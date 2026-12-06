@@ -19,6 +19,10 @@ const T = Date.now();
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const SESSION = randomBytes(32).toString("base64url");
 const WRITER = randomBytes(32).toString("base64url");
+const OTTO = randomBytes(32).toString("base64url");
+// The owner the calls act as by default. The batch tests switch to a second owner: the write
+// limit (300 a minute) counts per user, and one owner would pass it over the whole file.
+let who = "session";
 const fixture = (n) => readFileSync(new URL(`./fixtures/gps/${n}`, import.meta.url));
 const TELLS = ["Fixture", "http://ns.adobe.com", "GPS"];
 
@@ -29,8 +33,9 @@ before(async () => {
     vars: { PLUMBLOG_TEST_PAUSES: "1", PLUMBLOG_TEST_DISCARD_AGE_MS: "0" },
     seedSql: `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
         (1, 'olga', 'olga', 'Olga', '', 'owner', NULL, NULL, ${T}, ${T}),
-        (2, 'wren', 'wren', 'Wren', '', 'writer', NULL, NULL, ${T}, ${T});
-      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY});`,
+        (2, 'wren', 'wren', 'Wren', '', 'writer', NULL, NULL, ${T}, ${T}),
+        (3, 'otto', 'otto', 'Otto', '', 'owner', NULL, NULL, ${T}, ${T});
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY}), ('${sha(OTTO)}', 3, ${T}, ${T + DAY});`,
   });
   reset();
 });
@@ -38,10 +43,11 @@ after(async () => {
   await w?.stop();
 });
 
-const call = async (method, path, { body, auth = "session", raw, query, on = w } = {}) => {
+const call = async (method, path, { body, auth = who, raw, query, on = w } = {}) => {
   const headers = { origin: on.url };
   if (auth === "session") headers.cookie = `__Host-plumblog_session=${SESSION}`;
   if (auth === "writer") headers.cookie = `__Host-plumblog_session=${WRITER}`;
+  if (auth === "otto") headers.cookie = `__Host-plumblog_session=${OTTO}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const q = query ? `?${new URLSearchParams(query)}` : "";
   const res = await fetch(`${on.url}${path}${q}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
@@ -120,7 +126,10 @@ function othersBody(id) {
   return { stem: r.r2_key.split("/").pop().slice(0, 16), original, variants: sizes.map((v, index) => ({ index, key: v.key, bytes: v.bytes, sha256: v.sha256 })) };
 }
 const partsOf = (body) => [body.original.key, ...body.variants.map((v) => v.key)];
-const commit = (id, body) => call("POST", `/api/v1/media/${id}/clean/commit`, { body });
+/** Commits items `[{ id, ...body }]` in one call. */
+const commitAll = (items) => call("POST", "/api/v1/media/clean/commit", { body: { items } });
+/** Commits one item: a batch of one. */
+const commit = (id, body) => commitAll([{ id, ...body }]);
 const trash = () => call("POST", "/api/v1/media/clean/trash");
 /** Hides an R2 object as if it were lost (HEAD answers none); `back()` restores it. */
 const lose = (key) => {
@@ -152,7 +161,7 @@ async function assertClean(id) {
   assert.equal(t.status, 200, t.text);
   assert.deepEqual(t.json.failed, []);
   const keys = keysOf(id);
-  for (const k of keys) assert.match(k, /^media-clean\/[A-Za-z0-9_-]{22}\/[0-9a-f]{16}(-\d+-[0-9a-f]{64})?\.(jpg|webp)$/, k);
+  for (const k of keys) assert.match(k, /^media-clean\/[A-Za-z0-9_-]{22}\/[0-9a-f]{16}(-\d+-[0-9a-f]{64})?\.(jpg|webp|avif)$/, k);
   const all = r2Keys();
   for (const k of keys) assert.ok(all.includes(k), `${k} exists`);
   assert.deepEqual(trashKeys(), [], "nothing left in media_trash");
@@ -165,7 +174,7 @@ async function assertClean(id) {
 
 const ROUTES = [
   ["POST", "/api/v1/media/1/clean/stage", { part: "original" }],
-  ["POST", "/api/v1/media/1/clean/commit", { stem: "0123456789abcdef", original: {}, variants: [] }],
+  ["POST", "/api/v1/media/clean/commit", { items: [{ id: 1, stem: "0123456789abcdef", original: {}, variants: [] }] }],
   ["POST", "/api/v1/media/clean/discard", { keys: [] }],
   ["POST", "/api/v1/media/clean/trash", undefined],
 ];
@@ -329,6 +338,7 @@ test("a commit with a wrong etag or hash, a wrong key or another item's key chan
     const r = await commit(it.id, b);
     assert.equal(r.status, status, `${why}: ${r.text}`);
     if (status === 409) assert.equal(r.json.error, "media.clean_conflict", why);
+    assert.equal(r.json.media_id, it.id, `${why}: the error names the item`);
     assert.equal(snapshot(), was, `${why}: nothing changed`);
   }
   await everythingRenders([it.slug, done.slug]);
@@ -653,4 +663,136 @@ test("a discard that HEADs before a commit lands keeps the copies; a spare copy 
   assert.ok(r2Keys().includes(spare.json.key));
   await assertClean(it.id);
   await everythingRenders([it.slug]);
+});
+
+/** Everything a commit may change for `items`, as one string. */
+function batchState(items) {
+  const each = items.map((it) => [
+    w.query(`SELECT r2_key, variants_json, sha256, bytes, clean_run FROM media WHERE id = ${it.id}`),
+    w.query(`SELECT markdown, html, excerpt, version FROM posts WHERE id = ${it.post}`),
+    w.query(`SELECT markdown FROM revisions WHERE post_id = ${it.post} ORDER BY id`),
+    w.query(`SELECT body, body_html FROM comments WHERE post_id = ${it.post} ORDER BY id`),
+    w.query(`SELECT body FROM posts_fts WHERE rowid = ${it.post}`),
+  ]);
+  return JSON.stringify([each, trashKeys(), version()]);
+}
+/** Item `it` named in a comment and an older revision too. */
+function moreNames(it) {
+  const path = `/media/${it.id}/${it.name}`;
+  w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${it.post}, 'Batch', 'see ${path}', 'approved', ${T});
+    INSERT INTO revisions (post_id, author_id, title, markdown, created_at) VALUES (${it.post}, 1, 'older', 'was ![x](${path})', 1);`);
+}
+/** Stages every item of `items`: the commit's `items`. */
+async function stageItems(items) {
+  const out = [];
+  for (const it of items) out.push({ id: it.id, ...(await stageAll(it.id)) });
+  return out;
+}
+
+test("a batch of three commits in one call: every item clean, one bump", async () => {
+  who = "otto";
+  const items = [await oldItem(), await oldItem(), await oldItem()];
+  for (const it of items) moreNames(it);
+  const old = items.map((it) => keysOf(it.id));
+  const bodies = await stageItems(items);
+  const v0 = version();
+  const r = await commitAll(bodies);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { old_keys_left: old.flat() }, "every item's old keys are queued");
+  assert.equal(version(), v0 + 1, "one content bump for the batch");
+  for (const [i, it] of items.entries()) {
+    assert.deepEqual(keysOf(it.id), partsOf(bodies[i]));
+    const orig = partsOf(bodies[i])[0].split("/").pop();
+    const texts = [
+      w.query(`SELECT markdown FROM posts WHERE id = ${it.post}`)[0].markdown,
+      w.query(`SELECT markdown FROM revisions WHERE post_id = ${it.post} AND title = 'older'`)[0].markdown,
+      w.query(`SELECT body FROM comments WHERE post_id = ${it.post} AND author_name = 'Batch'`)[0].body,
+    ];
+    for (const t of texts) assert.ok(t.includes(`/media/${it.id}/${orig}`) && !t.includes(it.name), t);
+  }
+  for (const it of items) await assertClean(it.id);
+  await everythingRenders(items.map((it) => it.slug));
+});
+
+test("a batch whose middle item lost its race changes nothing for any of the three", async () => {
+  who = "otto";
+  const items = [await oldItem(), await oldItem(), await oldItem()];
+  for (const it of items) moreNames(it);
+  const bodies = await stageItems(items);
+  const avif = fixture("photo.avif");
+  let before;
+  const res = await holdAt("clean:before_batch", () => commitAll(bodies), async () => {
+    // A size added to the middle item after it was staged: its row no longer matches.
+    const add = await call("POST", `/api/v1/media/${items[1].id}/variants`, { raw: avif, query: { mime: "image/avif", width: 64, height: 48, sha256: sha(avif) } });
+    assert.equal(add.status, 201, add.text);
+    before = batchState(items);
+  });
+  assert.equal(res.status, 409, res.text);
+  assert.equal(res.json.error, "media.clean_conflict");
+  assert.equal(res.json.media_id, items[1].id, "the error names the middle item");
+  assert.equal(batchState(items), before, "no row, post, revision, comment, search text, trash entry or version changed");
+  await everythingRenders(items.map((it) => it.slug));
+  // Staged again, the same three commit.
+  assert.equal((await commitAll(await stageItems(items))).status, 200);
+  for (const it of items) await assertClean(it.id);
+  await everythingRenders(items.map((it) => it.slug));
+});
+
+test("a copy gone after the batch undoes every item of it", async () => {
+  who = "otto";
+  const items = [await oldItem(), await oldItem(), await oldItem()];
+  const old = items.map((it) => keysOf(it.id));
+  const bodies = await stageItems(items);
+  let lost;
+  const res = await holdAt("clean:after_batch", () => commitAll(bodies), async () => {
+    lost = lose(bodies[2].variants[0].key);
+  });
+  assert.equal(res.status, 409, res.text);
+  assert.equal(res.json.error, "media.clean_conflict");
+  assert.equal(res.json.media_id, items[2].id);
+  for (const [i, it] of items.entries()) assert.deepEqual(keysOf(it.id), old[i], `item ${i} is back on its old keys`);
+  assert.deepEqual(trashKeys(), []);
+  await everythingRenders(items.map((it) => it.slug));
+  lost.back();
+});
+
+test("a batch over the file limit is 413 media.clean_too_many; duplicates are 400; nothing changes", async () => {
+  who = "otto";
+  const it = await oldItem();
+  const body = await stageAll(it.id);
+  const was = batchState([it]);
+  // This item and 9 more of an original and one size each: 20 files, over 18.
+  const many = [{ id: it.id, ...body }];
+  for (let i = 0; i < 9; i++) many.push({ ...body, id: 900_000 + i, stem: `${i}`.repeat(16) });
+  const r = await commitAll(many);
+  assert.equal(r.status, 413, r.text);
+  assert.equal(r.json.error, "media.clean_too_many");
+  assert.equal(r.json.limit_objects, 18);
+  assert.equal(r.json.objects, 20);
+  const dup = await commitAll([{ id: it.id, ...body }, { id: it.id, ...body }]);
+  assert.equal(dup.status, 400, dup.text);
+  assert.equal(dup.json.media_id, it.id);
+  assert.equal((await commitAll([])).status, 400);
+  assert.equal(batchState([it]), was);
+  assert.equal((await commit(it.id, body)).status, 200);
+  await assertClean(it.id);
+});
+
+test("a batch sent again after a lost answer is 200 and lists nothing", async () => {
+  who = "otto";
+  reset();
+  const items = [await oldItem(), await oldItem()];
+  const old = items.map((it) => keysOf(it.id));
+  const bodies = await stageItems(items);
+  w.exec("INSERT INTO test_fail (point) VALUES ('clean:after_batch')");
+  assert.equal((await commitAll(bodies)).status, 500);
+  reset();
+  const v = version();
+  const again = await commitAll(bodies);
+  assert.equal(again.status, 200, again.text);
+  assert.deepEqual(again.json, { old_keys_left: [] });
+  assert.equal(version(), v, "nothing written again");
+  assert.deepEqual(trashKeys(), old.flat().sort(), "queued once, by the first send");
+  for (const it of items) await assertClean(it.id);
+  await everythingRenders(items.map((it) => it.slug));
 });

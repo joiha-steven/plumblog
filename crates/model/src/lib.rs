@@ -191,6 +191,10 @@ stable_codes! {
         // Deleting an item's old files was stopped: a file the item uses now (its original or
         // a size) is missing from storage, so nothing was deleted (the log names the file).
         MediaCleanMissing => "media.clean_missing",
+        // A commit named more staged files (originals and sizes, over all its items) than one
+        // request can check under the Free plan's subrequest limit: nothing was changed; send
+        // the items in smaller commits.
+        MediaCleanTooMany => "media.clean_too_many",
     }
 }
 
@@ -570,6 +574,7 @@ mod tests {
                 (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
                 (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
                 (ErrorCode::MediaCleanMissing, "media.clean_missing"),
+                (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
             ]
         );
     }

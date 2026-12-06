@@ -8,7 +8,7 @@ parts.
 ## Shape
 
 Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the mode is on:
-`POST /api/v1/media/{id}/clean/stage`, `.../clean/commit`, `POST /api/v1/media/clean/discard` and
+`POST /api/v1/media/{id}/clean/stage`, `POST /api/v1/media/clean/commit`, `.../clean/discard` and
 `.../clean/trash` (crates/worker/src/api/v1/media_clean.rs, crates/worker/src/d1/media_clean.rs).
 
 - Stage copies one part per call (the original, or one size), stripped with `Mode::All`, to a new key;
@@ -23,24 +23,35 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   row at them instead of copying them back under `media/`. The prefix tells a staged copy from a live
   original by its key alone, so discard can refuse every `media/` key without a lookup. Each part has its
   own random folder (a size is staged without knowing where its original went); the stem ties them.
-- Commit checks the body against the row (stem, type, width and hash in each key, one entry per size in
-  order), that no item uses the keys, and HEADs each copy (size must match, and a size's stored
+- Commit takes a batch: `items`, each `{id, stem, original, variants}`, at most 18 staged files
+  (originals plus sizes) in all, else 413 `media.clean_too_many` (`limit_objects`, `objects`) before
+  any read (see Answers and budgets). It reads every row in one query, checks each body against its
+  row (stem, type, width and hash in each key, one entry per size in order; each item once, each its
+  own stem), that no item uses the keys, and HEADs each copy (size must match, and a size's stored
   SHA-256 or the original's etag; no re-hash). The row's `sha256` becomes NULL: upload dedupe
   (`find_media_by_sha256`, its only reader) matches a known hash only, and NULLs never collide in
-  the unique `(uploaded_by, sha256)` index, so a re-upload of the old photo is a new item. Then one D1 batch: the row update first, guarded by the old key and the old `variants_json`,
-  which also writes a random per-commit value into `media.clean_run`; every other statement runs only
-  while the row holds that value. So a commit that lost a race, even to one with the same body (the
-  row's new state would then match, which is why the guard is not "the row holds the new key"), or
-  whose item got a new size since staging, changes nothing (409 `media.clean_conflict`). The old keys go
-  into `media_trash` (migration 0029, with the item's id) in that batch.
-- After the batch the commit HEADs the new copies again. A discard may have deleted them between the
+  the unique `(uploaded_by, sha256)` index, so a re-upload of the old photo is a new item. Then one
+  D1 batch for all items: one row update per item, each guarded by its old key and old
+  `variants_json`, each writing the same random per-commit value into `media.clean_run`. If any of
+  them changed nothing (its race lost, even to a commit with the same body, which is why the guard
+  is not "the row holds the new key"; a size added since staging; the row gone), the next statement
+  puts the rows that did move back on their old state (their old `clean_run` too), and every other
+  statement runs only while every row of the batch holds the run (a count by primary key, `CROSS
+  JOIN` so the planner cannot scan `media`). So the batch is all or nothing: 409
+  `media.clean_conflict`, nothing changed for any item, and every error after the body's shape
+  carries `media_id`, the item at fault. The old keys go into `media_trash` (migration 0029, with
+  each item's id) in that batch.
+- After the batch the commit HEADs every new copy again. A discard may have deleted one between the
   first HEADs and the batch (no row named them yet): then an undo batch, guarded by the same run, puts
-  every name back, removes the run's trash rows and last moves the row back to its old keys, which
-  still exist; nothing is deleted and the answer is 409 `media.clean_conflict`.
+  every name of every item back, removes the run's trash rows and last moves every row back to its
+  old keys, which still exist; nothing is deleted and the answer is 409 `media.clean_conflict` naming
+  the item whose copy went. That last statement's count is read once, before it moves a row (SQLite
+  evaluates an uncorrelated subquery once; a unit test checks it with two items).
 - Commit deletes no object: `old_keys_left` lists the old keys it queued, and the client calls the
-  trash route after (one place deletes old objects, so commits can later be batched). The same commit
-  sent again (its answer was lost after the batch) finds the row already on exactly its keys and
-  answers 200, listing none.
+  trash route after (one place deletes old objects, so commits can be batched). The same commit
+  sent again (its answer was lost after the batch) finds each row already on exactly its keys,
+  skips those items and answers 200, listing none (a batch lands whole or not at all, so a resend
+  finds all or none of its items done).
 - A size added while a clean commits: `POST /api/v1/media/{id}/variants` now swaps `variants_json`
   only while the row still has the `r2_key` it read (`replace_media_variants_at`); otherwise it deletes
   its object and answers 409 `media.clean_conflict` (add it again). Before, its retry appended an entry
@@ -63,12 +74,17 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   Neither route can reach a live original.
 - Answers and budgets: stage answers `{clean, key, bytes, sha256, etag, stem}` (`sha256` null for the
   original; `clean: true`, nothing copied, when every key is already of one `media-clean/` stem and
-  nothing is left to strip); the original picks the stem, a size sends it. Commit takes the original as
-  `{key, bytes, etag}` and each size as `{index, key, bytes, sha256}`. Trash deletes up to 100 keys a
-  call (`more` says call again). Discard and trash each make one R2 `delete_multiple`. Commit costs at
-  most 23 subrequests of its own (3 reads, 9 HEADs before and 9 after the batch, the batch, the log
-  entry), about 27 with the principal and the write counter; discard about 37 (3 reads, 30 HEADs, the
-  delete); trash about 42 (2 reads, 36 HEADs, the delete, one D1 delete).
+  nothing is left to strip); the original picks the stem, a size sends it. Commit takes each item's
+  original as `{key, bytes, etag}` and each size as `{index, key, bytes, sha256}`. Trash deletes up to
+  100 keys a call (`more` says call again). Discard and trash each make one R2 `delete_multiple`.
+- The commit's size is counted in files, not items, because each file costs two HEADs and the Free
+  plan allows 50 subrequests a request: 18 files (`MAX_CLEAN_COMMIT_OBJECTS` in
+  crates/model/src/api.rs) are 36 HEADs; with 3 reads (the mode, the rows, the keys in use), the
+  batch, the log entry and a possible undo batch that is 42 of its own, about 46 with the principal
+  and the write counter. An item with all 8 sizes is 9 files, so the worst case is 2 items a
+  commit; originals without sizes, 18. A batch of 18 binds at most 59 parameters a statement (D1
+  allows 100). Discard costs about 37 (3 reads, 30 HEADs, the delete); trash about 42 (2 reads, 36
+  HEADs, the delete, one D1 delete).
 
 ## Where a media path can be stored, and what commit does with it
 
@@ -76,8 +92,10 @@ Every store is matched by its text holding `/media/<id>/`, not by `post_media`: 
 images a post shows, so a post that merely links the file (a Markdown link, an absolute
 `https://<site>/media/<id>/<name>`, a raw `<a href>`) would keep a name that 404s. Each old file name
 (original and every size) is replaced as the path `/media/<id>/<name>`, longest first, so an absolute
-URL is rewritten too and another item's `/media/<other id>/` never is. The undo runs the same
-statements with the pairs swapped, so it selects the same rows.
+URL is rewritten too and another item's `/media/<other id>/` never is. A batch has one statement per
+store: its WHERE ORs the `/media/<id>/` of every item (behind one search for `/media/` when there are
+several, so a text naming no media costs one search), its SET chains REPLACE over every item's pairs.
+The undo runs the same statements with the pairs swapped, so it selects the same rows.
 
 Rewritten, in the commit's guarded batch (and its undo):
 
@@ -104,14 +122,29 @@ than 7 days, so one naming an old path is gone within a week).
 
 The text match cannot use an index, so each commit reads every row of `posts`, `revisions`,
 `posts_fts`, `comments`, `users`, `series` and `extension_options` (EXPLAIN QUERY PLAN: SCAN for each;
-`settings` by key, webhooks by index). `commit_at_scale` (ignored test, in-memory SQLite on the build
-machine, two revisions, one search row and one comment per post; six posts name the item, three only
-by link): 25 / 81 / 133 ms at 1.7k / 8.5k / 15k posts with 0.5 KB bodies, 157 / 738 / 1,296 ms with
-6 KB bodies. D1 bills rows read: one commit at 15k posts reads about 75,000 rows (15k posts, 30k
-revisions, 15k search rows, about 15k comments, a few hundred more), the undo as much again. The Free
-plan's 5 million rows a day then allows about 65 cleans a day; a site with 15k posts and 1,000 images
-needs about 15 days of Free quota (at 1.7k posts about 8,500 rows a clean, 1,000 images in about two
-days). Paid plans include 25 billion rows a month, so there it is time, not money.
+`settings` by key, webhooks by index, `media` by primary key only). D1 bills rows read, and a batch
+reads them once for all its items, so the cost per image falls with the batch size.
+`commit_at_scale` (ignored test, in-memory SQLite on the build machine; two revisions, one search row
+and one comment per post; every post shows an image of its own; each item named by six posts, three
+only by link; rows read from table sizes and the plans, matching SQLite's full-scan count plus the
+search table):
+
+| posts | batch | ms (0.5 KB / 6 KB bodies) | rows read per batch | rows per 1,000 images | days of Free quota (5M/day) per 1,000 images |
+|---|---|---|---|---|---|
+| 1,700 | 1 item, 8 sizes | 28 / 158 | 8,521 | 8.5M | 1.7 |
+| 1,700 | 2 items, 8 sizes each | 55 / 438 | 8,538 | 4.3M | 0.9 |
+| 1,700 | 18 originals | 271 / 2,681 | 9,082 | 0.5M | 0.1 |
+| 8,500 | 1 item, 8 sizes | 86 / 743 | 42,521 | 42.5M | 8.5 |
+| 8,500 | 2 items, 8 sizes each | 229 / 2,129 | 42,538 | 21.3M | 4.3 |
+| 8,500 | 18 originals | 1,382 / 13,644 | 43,082 | 2.4M | 0.5 |
+| 15,000 | 1 item, 8 sizes | 163 / 1,483 | 75,021 | 75.0M | 15.0 |
+| 15,000 | 2 items, 8 sizes each | 372 / 3,899 | 75,038 | 37.5M | 7.5 |
+| 15,000 | 18 originals | 2,211 / 24,937 | 75,582 | 4.2M | 0.8 |
+
+An undo reads as much again (only after a lost race). Time grows with the items (one search per item
+per text): 18 items at 15k posts with 6 KB bodies took 25 s here, near D1's 30 s limit for a query,
+and D1 serves nothing else while the batch runs; the client should start small and grow the batch only
+while commits stay quick. Paid plans include 25 billion rows a month, so there it is time, not money.
 
 ## Limits, said plainly
 

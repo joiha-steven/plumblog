@@ -14,6 +14,13 @@ pub const MAX_POST_BODY: usize = 160 * 1024;
 /// memory, since the Worker holds the whole body to check its header (docs/ARCHITECTURE.md,
 /// Budgets).
 pub const MAX_MEDIA_BODY: usize = 20 * 1024 * 1024;
+
+/// Staged files (originals and sizes, over all items) one media clean commit may name. The
+/// Worker HEADs each before its D1 batch and again after it, and the Free plan allows a request
+/// 50 subrequests: 18 files are 36 HEADs, plus about 10 more (principal, write counter, the
+/// mode, row and in-use reads, the batch, the log entry, a possible undo batch). Worst case,
+/// items with an original and all 8 sizes, that is 2 items a commit; originals alone, 18.
+pub const MAX_CLEAN_COMMIT_OBJECTS: usize = 18;
 /// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
 /// WebP of at most 2400 px wide, or the original's width, stays far under it.
 pub const MAX_VARIANT_BODY: usize = 8 * 1024 * 1024;
@@ -562,7 +569,7 @@ const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Co
 
 const MEDIA_CLEAN_STAGE_NOTE: &str = "Only while anonymity mode is on (409 `media.anonymity_off` otherwise). Copies one part of the item, stripped of every metadata block, to a new key under `media-clean/`; the item itself is unchanged. `part` `\"original\"` picks a new random `stem`; a variant (`part` = its index in `variants`) needs that `stem`. An item already clean answers `clean` true and copies nothing. A variant's answer has its `sha256`; the original's has `sha256` null (it is not hashed) and the `etag` to send back in the commit. A copy counts against the daily upload cap (429 `media.daily_quota`)";
 
-const MEDIA_CLEAN_COMMIT_NOTE: &str = "Points the item at the staged copies (`original` {key, bytes, etag} and one entry per variant {index, key, bytes, sha256}, in order) and rewrites its old file names in its posts, their revisions and search text, `site_icon`, `site_image` and extension options, in one transaction; posts' versions move, so an open editor gets the usual conflict. Another clean committed first: 409 `media.clean_conflict`, nothing changed (discard your copies). Deletes nothing: `old_keys_left` lists the old objects it queued; call `POST /api/v1/media/clean/trash` after. The same commit sent again after it landed answers 200 (listing none)";
+const MEDIA_CLEAN_COMMIT_NOTE: &str = "Commits one or more staged items in one transaction: `items` is a list of {id, stem, `original` {key, bytes, etag}, `variants` (one entry per variant {index, key, bytes, sha256}, in order)}. Each item points at its staged copies and its old file names are rewritten in posts, their revisions and search text, comments, bios, series, pending webhook payloads, `site_icon`, `site_image` and extension options; posts' versions move, so an open editor gets the usual conflict. At most 18 files (originals plus variants, over all items) a call, else 413 `media.clean_too_many` (`limit_objects`, `objects`), nothing changed: an item with 8 variants is 9 files, so 2 such items fit. All or nothing: when any item fails (bad body, a staged copy missing, another clean committed first: 409 `media.clean_conflict`), nothing in the call changes and the error's `media_id` names that item. Deletes nothing: `old_keys_left` lists the old objects it queued; call `POST /api/v1/media/clean/trash` after. The same call sent again after it landed answers 200; items already on their copies are skipped and list nothing";
 
 const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than five minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
 
@@ -663,12 +670,7 @@ const MEDIA_VARIANT: &[Field] = &[
 /// Cleaning an existing item for anonymity mode (docs/ARCHITECTURE.md, Anonymity mode):
 /// `part` is `"original"` or a variant index; `stem` is the one staging the original picked.
 const MEDIA_CLEAN_STAGE: &[Field] = &[path("id"), req("part", Type::Json), opt("stem", Type::Str)];
-const MEDIA_CLEAN_COMMIT: &[Field] = &[
-    path("id"),
-    req("stem", Type::Str),
-    req("original", Type::Json),
-    req("variants", Type::Json),
-];
+const MEDIA_CLEAN_COMMIT: &[Field] = &[req("items", Type::Json)];
 const MEDIA_CLEAN_KEYS: &[Field] = &[req("keys", Type::Json)];
 const MODERATE: Access = Access::Require(Permission::ModerateComments);
 const COMMENT_QUEUE: &[Field] = &[
@@ -1120,7 +1122,7 @@ pub const ROUTES: &[Route] = &[
         ..route(
             RouteId::MediaCleanCommit,
             Method::Post,
-            "/api/v1/media/{id}/clean/commit",
+            "/api/v1/media/clean/commit",
             SETTINGS,
             MEDIA_CLEAN_COMMIT,
             200,
@@ -1700,6 +1702,13 @@ mod tests {
         Access, Body, In, MAX_POST_BODY, Method, ORIGINAL, ROUTES, RouteId, Type, find, match_path,
         tool_name,
     };
+
+    /// The commit route's note states the limit the Worker enforces.
+    #[test]
+    fn clean_commit_note_states_the_object_limit() {
+        let limit = format!("At most {} files", super::MAX_CLEAN_COMMIT_OBJECTS);
+        assert!(super::MEDIA_CLEAN_COMMIT_NOTE.contains(&limit), "{limit}");
+    }
 
     #[test]
     fn table_is_consistent() {

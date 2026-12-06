@@ -7,10 +7,12 @@
 //! on SQLite with the real migrations.
 
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
+use plumblog_store::Media;
 use worker::wasm_bindgen::JsValue;
 
-use super::media::ON_PUBLISHED;
+use super::media::{MEDIA_COLS, ON_PUBLISHED, read_media};
 use super::{D1Store, Stmt, bound, bump_if, int, storage, text};
+use crate::api::body::{Out, object, quote};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
 /// Prefix of every cleaned copy, and the bounds of its range on the `r2_key` index
@@ -22,30 +24,49 @@ const CLEAN_END: &str = "media-clean0";
 pub(crate) enum Param {
     Text(String),
     Int(i64),
-    Null,
 }
 
-/// One commit: the row's old and new state, each old file name with its new one, and the
-/// random `run` the first statement writes into `media.clean_run`.
-pub(crate) struct Commit<'a> {
+/// One item of a commit batch: its row's old and new state, and each old file name with its
+/// new one.
+pub(crate) struct Item {
     pub id: i64,
-    pub run: &'a str,
-    pub old_key: &'a str,
-    pub old_variants_json: &'a str,
+    pub old_key: String,
+    pub old_variants_json: String,
     pub old_bytes: i64,
-    pub old_sha256: Option<&'a str>,
-    pub new_key: &'a str,
+    pub old_sha256: Option<String>,
+    /// The row's `clean_run` before this commit, put back if the batch reverts.
+    pub old_run: Option<String>,
+    pub new_key: String,
     pub bytes: i64,
-    pub variants_json: &'a str,
+    pub variants_json: String,
     /// (old file name, new file name) of the original and every variant.
-    pub names: &'a [(String, String)],
+    pub names: Vec<(String, String)>,
     /// Old R2 keys, recorded in `media_trash` in the same batch.
-    pub trash: &'a [String],
+    pub trash: Vec<String>,
+}
+
+/// One commit of one or more items as one D1 batch, and the random `run` its row updates write
+/// into `media.clean_run`.
+pub(crate) struct Commit<'a> {
+    pub run: &'a str,
+    pub items: &'a [Item],
     pub now: i64,
 }
 
-/// Every statement after the row's runs only while the row holds this run (`?1` id, `?2` run).
-const GUARD: &str = "EXISTS (SELECT 1 FROM media WHERE id = ?1 AND clean_run = ?2)";
+/// The rows of the batch (`?1`, a JSON list of ids) that hold the run (`?2`). `CROSS JOIN`
+/// keeps the ids the outer loop, so it is one primary-key lookup per item whatever the planner
+/// thinks of `media` (without it, a small analyzed table got a scan and an automatic index).
+macro_rules! holding {
+    () => {
+        "(SELECT count(*) FROM json_each(?1) j CROSS JOIN media m \
+         ON m.id = j.value AND m.clean_run = ?2)"
+    };
+}
+const HOLDING: &str = holding!();
+
+/// Every statement after the row updates runs only while every row of the batch holds the run
+/// (`?3` item count): one lost item stops them all. SQLite evaluates it once a statement.
+const GUARD: &str = concat!(holding!(), " = ?3");
 
 /// `REPLACE(REPLACE(col, ?a, ?b), ...)` over the name pairs bound from `?first` on, longest old
 /// path first: no old path can then be cut out of a longer one it is a prefix of.
@@ -58,11 +79,21 @@ fn rewrite(col: &str, pairs: usize, first: usize) -> String {
     out
 }
 
-/// The `/media/<id>/<name>` pairs, longest `from` path first, as params.
-fn path_params(id: i64, names: &[(String, String)]) -> Vec<Param> {
-    let mut pairs: Vec<(String, String)> = names
+/// The `/media/<id>/<name>` pairs of every item (from -> to, or swapped for the undo), longest
+/// `from` path first, as params. Each path carries its item's id, so one item's pair never
+/// matches another item's path.
+fn path_params(items: &[Item], back: bool) -> Vec<Param> {
+    let mut pairs: Vec<(String, String)> = items
         .iter()
-        .map(|(o, n)| (format!("/media/{id}/{o}"), format!("/media/{id}/{n}")))
+        .flat_map(|it| {
+            it.names.iter().map(move |(o, n)| {
+                let (from, to) = if back { (n, o) } else { (o, n) };
+                (
+                    format!("/media/{}/{from}", it.id),
+                    format!("/media/{}/{to}", it.id),
+                )
+            })
+        })
         .collect();
     pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
     pairs
@@ -73,22 +104,51 @@ fn path_params(id: i64, names: &[(String, String)]) -> Vec<Param> {
 
 type Sql = (&'static str, String, Vec<Param>);
 
-/// The statements that rewrite `names` (from -> to) wherever item `id` is named, each guarded
-/// by [`GUARD`]. Rows are picked by their text holding `/media/<id>/`, never by `post_media`:
-/// that lists only images, and a post that merely links the file (a Markdown link, an absolute
-/// URL, a raw `<a href>`) would keep a name that 404s. A post's version moves with its text, so
-/// an open editor's next save gets the usual conflict instead of writing the old name back.
-/// Revisions and search text are matched on their own text (a post that dropped the item can
-/// still have revisions naming it); webhook payloads only while still to be sent.
-fn rewrites(id: i64, run: &str, names: &[(String, String)]) -> Vec<Sql> {
-    let pairs = names.len();
-    let mut p = vec![Param::Int(id), Param::Text(run.to_owned())];
-    p.extend(path_params(id, names));
-    let own = 3 + 2 * pairs;
-    p.push(Param::Text(format!("/media/{id}/")));
-    let r = |col: &str| rewrite(col, pairs, 3);
-    let has = |col: &str| format!("instr({col}, ?{own}) > 0");
-    // One column of one table, rewritten where it holds the path.
+/// `?1`..`?3` of [`GUARD`].
+fn guard_params(c: &Commit<'_>) -> Vec<Param> {
+    let ids: Vec<String> = c.items.iter().map(|it| it.id.to_string()).collect();
+    vec![
+        Param::Text(format!("[{}]", ids.join(","))),
+        Param::Text(c.run.to_owned()),
+        Param::Int(i64::try_from(c.items.len()).unwrap_or(i64::MAX)),
+    ]
+}
+
+/// The statements that rewrite every item's names (from -> to, or back for the undo) wherever
+/// an item is named, each guarded by [`GUARD`]: one statement, so one scan, per table for the
+/// whole batch. Rows are picked by their text holding `/media/<id>/` of any item, never by
+/// `post_media`: that lists only images, and a post that merely links the file (a Markdown
+/// link, an absolute URL, a raw `<a href>`) would keep a name that 404s. A post's version moves
+/// only when its text changed, so an open editor's next save gets the usual conflict instead of
+/// writing the old name back. Revisions and search text are matched on their own text (a post
+/// that dropped the item can still have revisions naming it); webhook payloads only while still
+/// to be sent.
+fn rewrites(c: &Commit<'_>, back: bool) -> Vec<Sql> {
+    let mut p = guard_params(c);
+    let paths = path_params(c.items, back);
+    let pairs = paths.len() / 2;
+    p.extend(paths);
+    let own = 4 + 2 * pairs;
+    p.extend(
+        c.items
+            .iter()
+            .map(|it| Param::Text(format!("/media/{}/", it.id))),
+    );
+    let after = own + c.items.len();
+    let r = |col: &str| rewrite(col, pairs, 4);
+    // With several items, one search for the common part first: a row naming no media at all
+    // (most comments, text-only posts) then costs one search, not one per item.
+    let has = |col: &str| {
+        let any: Vec<String> = (own..after)
+            .map(|i| format!("instr({col}, ?{i}) > 0"))
+            .collect();
+        if any.len() > 1 {
+            format!("(instr({col}, '/media/') > 0 AND ({}))", any.join(" OR "))
+        } else {
+            format!("({})", any.join(" OR "))
+        }
+    };
+    // One column of one table, rewritten where it holds a path.
     let single = |name: &'static str, table: &str, col: &str, extra: &str| {
         (
             name,
@@ -147,8 +207,8 @@ fn rewrites(id: i64, run: &str, names: &[(String, String)]) -> Vec<Sql> {
             format!(
                 "UPDATE settings SET value_json = {} WHERE key IN (?{}, ?{}) AND {} AND {GUARD}",
                 r("value_json"),
-                own + 1,
-                own + 2,
+                after,
+                after + 1,
                 has("value_json")
             ),
             s,
@@ -157,88 +217,130 @@ fn rewrites(id: i64, run: &str, names: &[(String, String)]) -> Vec<Sql> {
     ]
 }
 
-/// The statements of one commit, in order. The first moves the row and writes this run only
-/// while the row still holds the keys and sizes the parts were staged from; every other one is
-/// guarded by the run, so when the first changed nothing (another clean won, even one with the
-/// same body) the batch changes nothing at all.
+/// Every row's state before the commit as JSON keyed by id, for the statements that put rows
+/// back: one parameter however many items (D1 allows 100 a statement).
+fn old_rows_json(items: &[Item]) -> String {
+    let opt = |v: &Option<String>| v.as_ref().map_or(Out::Null, |s| Out::Str(s.clone()));
+    let rows: Vec<String> = items
+        .iter()
+        .map(|it| {
+            format!(
+                "{}:{}",
+                quote(&it.id.to_string()),
+                object(&[
+                    ("key", Out::Str(it.old_key.clone())),
+                    ("bytes", Out::Int(it.old_bytes)),
+                    ("variants_json", Out::Str(it.old_variants_json.clone())),
+                    ("sha256", opt(&it.old_sha256)),
+                    ("run", opt(&it.old_run)),
+                ])
+            )
+        })
+        .collect();
+    format!("{{{}}}", rows.join(","))
+}
+
+/// Puts every row of the batch that holds the run back on its old state, while the count of
+/// rows holding the run compares to the item count with `cmp`.
+fn rows_back(name: &'static str, c: &Commit<'_>, cmp: &str) -> Sql {
+    let old = |f: &str| format!("json_extract(?4, '$.\"' || id || '\".{f}')");
+    let mut p = guard_params(c);
+    p.push(Param::Text(old_rows_json(c.items)));
+    (
+        name,
+        format!(
+            "UPDATE media SET r2_key = {}, bytes = {}, variants_json = {}, sha256 = {}, \
+             clean_run = {} WHERE id IN (SELECT value FROM json_each(?1)) AND clean_run = ?2 \
+             AND {HOLDING} {cmp} ?3",
+            old("key"),
+            old("bytes"),
+            old("variants_json"),
+            old("sha256"),
+            old("run"),
+        ),
+        p,
+    )
+}
+
+/// The statements of one commit, in order. First one row update per item: it moves the row and
+/// writes the run only while the row still holds the keys and sizes the parts were staged from.
+/// Then, if any of them changed nothing (another clean won, even one with the same body; a size
+/// was added; the row is gone), the rows that did move go back, so the batch is all or nothing;
+/// every later statement is guarded by [`GUARD`] and changes nothing either.
 pub(crate) fn commit_sql(c: &Commit<'_>) -> Vec<Sql> {
     let mut out = Vec::new();
     // The cleaned original is never hashed (SHA-256 of 20 MiB would pass the Free plan's CPU
     // limit), so the row's hash is cleared: upload dedupe matches only a known hash, never NULL.
-    out.push((
-        "media_clean_row",
-        "UPDATE media SET r2_key = ?1, bytes = ?2, variants_json = ?3, clean_run = ?7, \
-         sha256 = NULL WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
-            .to_owned(),
-        vec![
-            Param::Text(c.new_key.to_owned()),
-            Param::Int(c.bytes),
-            Param::Text(c.variants_json.to_owned()),
-            Param::Int(c.id),
-            Param::Text(c.old_key.to_owned()),
-            Param::Text(c.old_variants_json.to_owned()),
-            Param::Text(c.run.to_owned()),
-        ],
-    ));
-    out.extend(rewrites(c.id, c.run, c.names));
+    for it in c.items {
+        out.push((
+            "media_clean_row",
+            "UPDATE media SET r2_key = ?1, bytes = ?2, variants_json = ?3, clean_run = ?7, \
+             sha256 = NULL WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
+                .to_owned(),
+            vec![
+                Param::Text(it.new_key.clone()),
+                Param::Int(it.bytes),
+                Param::Text(it.variants_json.clone()),
+                Param::Int(it.id),
+                Param::Text(it.old_key.clone()),
+                Param::Text(it.old_variants_json.clone()),
+                Param::Text(c.run.to_owned()),
+            ],
+        ));
+    }
+    // Rows only leave the run here, so once short of the count it stays short.
+    out.push(rows_back("media_clean_revert", c, "<"));
+    out.extend(rewrites(c, false));
+    let entries: Vec<String> = c
+        .items
+        .iter()
+        .flat_map(|it| {
+            it.trash
+                .iter()
+                .map(move |k| format!("[{},{}]", quote(k), it.id))
+        })
+        .collect();
+    let mut p = guard_params(c);
+    p.extend([
+        Param::Int(c.now),
+        Param::Text(format!("[{}]", entries.join(","))),
+    ]);
     out.push((
         "media_clean_trash",
         format!(
-            "INSERT INTO media_trash (key, media_id, at) SELECT value, ?1, ?3 FROM json_each(?4) \
-             WHERE {GUARD} ON CONFLICT (key) DO NOTHING"
+            "INSERT INTO media_trash (key, media_id, at) \
+             SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), ?4 \
+             FROM json_each(?5) WHERE {GUARD} ON CONFLICT (key) DO NOTHING"
         ),
-        vec![
-            Param::Int(c.id),
-            Param::Text(c.run.to_owned()),
-            Param::Int(c.now),
-            Param::Text(json_list(c.trash)),
-        ],
+        p,
     ));
     out
 }
 
 /// The undo of a committed run whose new copies turned out missing (a discard raced it): every
-/// name back, its trash rows gone, and last the row back on its old keys, all while the row
-/// still holds this run. The old objects still exist: only the trash route deletes them, and it
-/// refuses while any file the row names is missing.
+/// name back, its trash rows gone, and last every row back on its old keys, all while every row
+/// of the batch still holds this run. The last statement's count is read once, before it moves
+/// any row (SQLite evaluates an uncorrelated subquery once; `an_undo_puts_everything_back`
+/// checks it with several items). The old objects still exist: only the trash route deletes
+/// them, and it refuses while any file a row names is missing.
 pub(crate) fn undo_sql(c: &Commit<'_>) -> Vec<Sql> {
-    let back: Vec<(String, String)> = c
-        .names
-        .iter()
-        .map(|(o, n)| (n.clone(), o.clone()))
-        .collect();
-    let mut out = rewrites(c.id, c.run, &back);
+    let mut out = rewrites(c, true);
+    let keys: Vec<String> = c.items.iter().flat_map(|it| it.trash.clone()).collect();
+    let mut p = guard_params(c);
+    p.push(Param::Text(json_list(&keys)));
     out.push((
         "media_clean_untrash_run",
         format!(
-            "DELETE FROM media_trash WHERE key IN (SELECT value FROM json_each(?3)) AND {GUARD}"
+            "DELETE FROM media_trash WHERE key IN (SELECT value FROM json_each(?4)) AND {GUARD}"
         ),
-        vec![
-            Param::Int(c.id),
-            Param::Text(c.run.to_owned()),
-            Param::Text(json_list(c.trash)),
-        ],
+        p,
     ));
-    out.push((
-        "media_clean_row_back",
-        "UPDATE media SET r2_key = ?3, bytes = ?4, variants_json = ?5, sha256 = ?6, \
-         clean_run = NULL WHERE id = ?1 AND clean_run = ?2"
-            .to_owned(),
-        vec![
-            Param::Int(c.id),
-            Param::Text(c.run.to_owned()),
-            Param::Text(c.old_key.to_owned()),
-            Param::Int(c.old_bytes),
-            Param::Text(c.old_variants_json.to_owned()),
-            c.old_sha256
-                .map_or(Param::Null, |s| Param::Text(s.to_owned())),
-        ],
-    ));
+    out.push(rows_back("media_clean_row_back", c, "="));
     out
 }
 
 pub(crate) fn json_list(keys: &[String]) -> String {
-    let items: Vec<String> = keys.iter().map(|k| crate::api::body::quote(k)).collect();
+    let items: Vec<String> = keys.iter().map(|k| quote(k)).collect();
     format!("[{}]", items.join(","))
 }
 
@@ -284,7 +386,6 @@ fn js(p: &Param) -> Result<JsValue> {
     match p {
         Param::Text(t) => Ok(text(t)),
         Param::Int(n) => int(*n),
-        Param::Null => Ok(JsValue::NULL),
     }
 }
 
@@ -294,33 +395,60 @@ impl D1Store {
         self.stmt(name, sql, &values)
     }
 
-    /// The reader's pages are cached by content version: one bump, while the row holds the run,
-    /// as a save of a published post bumps (the item may be named by a published post, the
+    /// The reader's pages are cached by content version: one bump, while every row holds the
+    /// run, as a save of a published post bumps (an item may be named by a published post, the
     /// site icon or an option).
     fn run_bump(&self, c: &Commit<'_>) -> Result<Stmt> {
-        bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM media WHERE id = ? AND clean_run = ?)",
-            &[int(c.id)?, text(c.run)],
-        )
+        let values = guard_params(c).iter().map(js).collect::<Result<Vec<_>>>()?;
+        bump_if(self, GUARD, &values)
     }
 
-    /// Runs one commit as one batch. `false`: the row no longer held the old keys or sizes
-    /// (another clean committed, or a size was added), so nothing changed.
-    pub(crate) async fn commit_media_clean(&self, c: &Commit<'_>) -> Result<bool> {
+    /// The rows of the items a commit names, each with its `clean_run`, in one read by primary
+    /// key (a batch reads them all in one subrequest).
+    pub(crate) async fn media_for_clean(
+        &self,
+        ids: &[i64],
+    ) -> Result<Vec<(Media, Option<String>)>> {
+        let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+        let s = self.stmt(
+            "media_for_clean",
+            &format!(
+                "SELECT {MEDIA_COLS}, clean_run FROM media \
+                 WHERE id IN (SELECT value FROM json_each(?1))"
+            ),
+            &[text(&format!("[{}]", list.join(",")))],
+        )?;
+        let mut out = Vec::new();
+        for mut r in self.rows(s).await? {
+            let m = read_media(&mut r)?;
+            out.push((m, r.opt_text()?));
+        }
+        Ok(out)
+    }
+
+    /// Runs one commit as one batch. Answers the ids whose row no longer held the old keys or
+    /// sizes (another clean committed, a size was added, the row is gone); when there is any,
+    /// the batch changed nothing.
+    pub(crate) async fn commit_media_clean(&self, c: &Commit<'_>) -> Result<Vec<i64>> {
         let mut stmts = Vec::new();
         for (name, sql, params) in commit_sql(c) {
             stmts.push(self.param_stmt(name, &sql, &params)?);
         }
         stmts.push(self.run_bump(c)?);
         let results = self.batch("media_clean_commit", stmts).await?;
-        let first = results
-            .first()
-            .ok_or_else(|| storage("media_clean_commit", "no result for the row update"))?;
-        Ok(Self::changes("media_clean_row", first)? == 1)
+        if results.len() < c.items.len() {
+            return Err(storage("media_clean_commit", "no result for a row update"));
+        }
+        let mut lost = Vec::new();
+        for (it, r) in c.items.iter().zip(&results) {
+            if Self::changes("media_clean_row", r)? != 1 {
+                lost.push(it.id);
+            }
+        }
+        Ok(lost)
     }
 
-    /// Undoes a committed run ([`undo_sql`]); `false` when the row no longer held it.
+    /// Undoes a committed run ([`undo_sql`]); `false` when its rows no longer held it.
     pub(crate) async fn undo_media_clean(&self, c: &Commit<'_>) -> Result<bool> {
         let mut stmts = vec![self.run_bump(c)?];
         for (name, sql, params) in undo_sql(c) {
@@ -330,7 +458,7 @@ impl D1Store {
         let last = results
             .last()
             .ok_or_else(|| storage("media_clean_undo", "no result for the row update"))?;
-        Ok(Self::changes("media_clean_row_back", last)? == 1)
+        Ok(usize::try_from(Self::changes("media_clean_row_back", last)?) == Ok(c.items.len()))
     }
 
     /// See [`IN_USE_SQL`].
@@ -488,7 +616,6 @@ mod tests {
                     .map(|p| match p {
                         Param::Text(t) => Value::Text(t.clone()),
                         Param::Int(n) => Value::Integer(*n),
-                        Param::Null => Value::Null,
                     })
                     .collect();
                 c.execute(&sql, params_from_iter(values)).unwrap()
@@ -513,21 +640,42 @@ mod tests {
         ]
     }
 
-    fn commit<'a>(run: &'a str, names: &'a [(String, String)], trash: &'a [String]) -> Commit<'a> {
-        Commit {
+    /// Item 7 (heron.jpg and one size) as the tests commit it.
+    fn heron() -> Item {
+        Item {
             id: 7,
-            run,
-            old_key: "media/r/heron.jpg",
-            old_variants_json: "[{\"key\":\"media/r/heron-480-aa.avif\"}]",
+            old_key: "media/r/heron.jpg".into(),
+            old_variants_json: "[{\"key\":\"media/r/heron-480-aa.avif\"}]".into(),
             old_bytes: 10,
-            old_sha256: Some("old"),
-            new_key: "media-clean/n/0123456789abcdef.jpg",
+            old_sha256: Some("old".into()),
+            old_run: None,
+            new_key: "media-clean/n/0123456789abcdef.jpg".into(),
             bytes: 9,
-            variants_json: "[{\"key\":\"media-clean/n/0123456789abcdef-480-bb.avif\"}]",
-            names,
-            trash,
-            now: 5,
+            variants_json: "[{\"key\":\"media-clean/n/0123456789abcdef-480-bb.avif\"}]".into(),
+            names: names(),
+            trash: trash(),
         }
+    }
+
+    /// Item 8 (other.jpg, no size).
+    fn other() -> Item {
+        Item {
+            id: 8,
+            old_key: "media/q/other.jpg".into(),
+            old_variants_json: "[]".into(),
+            old_bytes: 10,
+            old_sha256: Some("same".into()),
+            old_run: None,
+            new_key: "media-clean/m/fedcba9876543210.jpg".into(),
+            bytes: 8,
+            variants_json: "[]".into(),
+            names: vec![("other.jpg".into(), "fedcba9876543210.jpg".into())],
+            trash: vec!["media/q/other.jpg".into()],
+        }
+    }
+
+    fn commit<'a>(run: &'a str, items: &'a [Item]) -> Commit<'a> {
+        Commit { run, items, now: 5 }
     }
 
     fn one(c: &Connection, sql: &str) -> String {
@@ -590,8 +738,8 @@ mod tests {
     fn rows_are_picked_by_their_text_not_by_post_media() {
         let c = db();
         stores(&c);
-        let (names, trash) = (names(), trash());
-        run(&c, commit_sql(&commit("r1", &names, &trash)));
+        let items = [heron()];
+        run(&c, commit_sql(&commit("r1", &items)));
         let q = |sql: &str| one(&c, sql);
         assert_eq!(
             q("SELECT markdown || ' | ' || html || ' | ' || version FROM posts WHERE id = 3"),
@@ -647,8 +795,8 @@ mod tests {
     #[test]
     fn a_commit_moves_the_row_and_rewrites_every_name_once() {
         let c = db();
-        let (names, trash) = (names(), trash());
-        assert_eq!(run(&c, commit_sql(&commit("r1", &names, &trash)))[0], 1);
+        let items = [heron()];
+        assert_eq!(run(&c, commit_sql(&commit("r1", &items)))[0], 1);
         // The cleaned original is not hashed: its row holds no hash (NULL never dedupes).
         assert_eq!(
             c.query_row(
@@ -728,63 +876,79 @@ mod tests {
     #[test]
     fn a_losing_commit_changes_nothing_even_with_the_same_body() {
         let c = db();
-        let (names, trash) = (names(), trash());
-        assert_eq!(run(&c, commit_sql(&commit("winner", &names, &trash)))[0], 1);
+        let items = [heron()];
+        assert_eq!(run(&c, commit_sql(&commit("winner", &items)))[0], 1);
         // The winner deletes its old objects and forgets them.
         c.execute_batch("DELETE FROM media_trash").unwrap();
         let won = snapshot(&c);
-        let changed = run(&c, commit_sql(&commit("loser", &names, &trash)));
+        let changed = run(&c, commit_sql(&commit("loser", &items)));
         assert!(changed.iter().all(|n| *n == 0), "{changed:?}");
         assert_eq!(snapshot(&c), won);
         let loser = vec![("heron.jpg".to_owned(), "fedcba9876543210.jpg".to_owned())];
-        let mut other = commit("other", &loser, &trash);
-        other.new_key = "media-clean/l/fedcba9876543210.jpg";
-        assert!(run(&c, commit_sql(&other)).iter().all(|n| *n == 0));
+        let mut o = heron();
+        o.names = loser;
+        o.new_key = "media-clean/l/fedcba9876543210.jpg".into();
+        let others = [o];
+        assert!(
+            run(&c, commit_sql(&commit("other", &others)))
+                .iter()
+                .all(|n| *n == 0)
+        );
         assert_eq!(snapshot(&c), won);
     }
 
+    /// Two items: the undo's last statement reads its count once, so both rows go back.
     #[test]
     fn an_undo_puts_everything_back() {
         let c = db();
         stores(&c);
+        c.execute_batch(
+            "UPDATE posts SET markdown = markdown || ' /media/8/other.jpg' WHERE id = 2; \
+             UPDATE comments SET body = body || ' /media/8/other.jpg' WHERE id = 1;",
+        )
+        .unwrap();
         let before = texts(&c);
-        let (names, trash) = (names(), trash());
-        let cm = commit("r1", &names, &trash);
+        let items = [heron(), other()];
+        let cm = commit("r1", &items);
         run(&c, commit_sql(&cm));
         assert_ne!(texts(&c), before);
         // Another run's undo does nothing.
         assert!(
-            run(&c, undo_sql(&commit("r2", &names, &trash)))
+            run(&c, undo_sql(&commit("r2", &items)))
                 .iter()
                 .all(|n| *n == 0)
         );
-        assert_eq!(*run(&c, undo_sql(&cm)).last().unwrap(), 1);
+        assert_eq!(*run(&c, undo_sql(&cm)).last().unwrap(), 2);
         // Same text everywhere; post versions moved twice (each a change an editor must see).
         assert_eq!(texts(&c), before);
         assert_eq!(
-            one(&c, "SELECT CAST(version AS TEXT) FROM posts WHERE id = 1"),
-            "3"
+            one(
+                &c,
+                "SELECT group_concat(version) FROM posts WHERE id IN (1, 2)"
+            ),
+            "3,3"
         );
         assert_eq!(
             one(
                 &c,
-                "SELECT coalesce(clean_run, '-') FROM media WHERE id = 7"
+                "SELECT group_concat(coalesce(clean_run, '-') || sha256) FROM media WHERE id IN (7, 8)"
             ),
-            "-"
+            "-old,-same"
         );
-        assert_eq!(one(&c, "SELECT sha256 FROM media WHERE id = 7"), "old");
     }
 
     #[test]
     fn a_size_added_after_staging_makes_the_commit_lose() {
         let c = db();
-        let names = names();
+        let mut h = heron();
+        h.trash = Vec::new();
+        let items = [h];
         c.execute_batch(
             "UPDATE media SET variants_json = '[{\"key\":\"x\"},{\"key\":\"y\"}]' WHERE id = 7",
         )
         .unwrap();
         assert!(
-            run(&c, commit_sql(&commit("r", &names, &[])))
+            run(&c, commit_sql(&commit("r", &items)))
                 .iter()
                 .all(|n| *n == 0)
         );
@@ -792,6 +956,93 @@ mod tests {
             one(&c, "SELECT r2_key FROM media WHERE id = 7"),
             "media/r/heron.jpg"
         );
+    }
+
+    /// Two items in one batch: one statement (one scan) per table renames both, a post naming
+    /// both moves its version once, and the trash gets every old key with its item.
+    #[test]
+    fn a_batch_renames_every_item_in_one_statement_per_table() {
+        let c = db();
+        c.execute_batch(
+            "UPDATE posts SET markdown = markdown || ' /media/8/other.jpg' WHERE id = 1; \
+             INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES \
+               (1, 1, 'a', '/media/8/other.jpg and /media/7/heron.jpg', 'approved', 0);",
+        )
+        .unwrap();
+        let items = [heron(), other()];
+        let stmts = commit_sql(&commit("b", &items));
+        assert_eq!(
+            stmts.iter().filter(|s| s.0 == "media_clean_posts").count(),
+            1
+        );
+        let changed = run(&c, stmts);
+        assert_eq!(&changed[..3], &[1, 1, 0], "both rows move, none goes back");
+        assert_eq!(
+            one(
+                &c,
+                "SELECT markdown || ' | ' || version FROM posts WHERE id = 1"
+            ),
+            "![x](/media/7/0123456789abcdef.jpg) /media/7/0123456789abcdef-480-bb.avif \
+             /media/70/heron.jpg /media/8/fedcba9876543210.jpg | 2"
+        );
+        assert_eq!(
+            one(&c, "SELECT body FROM comments WHERE id = 1"),
+            "/media/8/fedcba9876543210.jpg and /media/7/0123456789abcdef.jpg"
+        );
+        assert_eq!(
+            one(
+                &c,
+                "SELECT group_concat(key || ':' || media_id, ' ') FROM media_trash"
+            ),
+            "media/q/other.jpg:8 media/r/heron-480-aa.avif:7 media/r/heron.jpg:7"
+        );
+    }
+
+    /// A batch of three whose middle item lost (a size was added since it was staged): the rows
+    /// of the other two go back in the same batch, to their old run too, and nothing else
+    /// changes for any of the three.
+    #[test]
+    fn a_batch_with_one_lost_item_changes_nothing_for_any() {
+        let c = db();
+        stores(&c);
+        c.execute_batch(
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at, sha256, clean_run) VALUES \
+               (9, 'media/z/third.png', 'image/png', 10, 64, 48, '[]', 1, 0, 'third', 'earlier'); \
+             UPDATE posts SET markdown = markdown || ' /media/8/other.jpg /media/9/third.png' WHERE id = 2; \
+             INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (2, 't', '/media/9/third.png', 0); \
+             UPDATE comments SET body = body || ' /media/8/other.jpg' WHERE id = 1; \
+             UPDATE media SET variants_json = '[{\"key\":\"media/q/other-480-cc.avif\"}]' WHERE id = 8;",
+        )
+        .unwrap();
+        let state = |c: &Connection| {
+            format!(
+                "{} {}",
+                snapshot(c),
+                one(
+                    c,
+                    "SELECT group_concat(coalesce(clean_run, '-')) FROM (SELECT clean_run FROM media ORDER BY id)"
+                )
+            )
+        };
+        let before = state(&c);
+        let third = Item {
+            id: 9,
+            old_key: "media/z/third.png".into(),
+            old_variants_json: "[]".into(),
+            old_bytes: 10,
+            old_sha256: Some("third".into()),
+            old_run: Some("earlier".into()),
+            new_key: "media-clean/t/1111111111111111.png".into(),
+            bytes: 7,
+            variants_json: "[]".into(),
+            names: vec![("third.png".into(), "1111111111111111.png".into())],
+            trash: vec!["media/z/third.png".into()],
+        };
+        let items = [heron(), other(), third];
+        let changed = run(&c, commit_sql(&commit("batch", &items)));
+        assert_eq!(&changed[..3], &[1, 0, 1], "7 and 9 moved, 8 lost");
+        assert!(changed[4..].iter().all(|n| *n == 0), "{changed:?}");
+        assert_eq!(state(&c), before);
     }
 
     #[test]
@@ -906,76 +1157,208 @@ mod tests {
         assert_eq!(found, stems[..2].to_vec());
     }
 
-    /// migration-drill step 4: the commit batch at 1.7k, 8.5k and 15k posts, each with two
-    /// revisions, its search row and one comment; the item shown by three posts (listed in
-    /// `post_media`) and only linked by three more (not listed). `PLUMBLOG_BODY_REPEAT` sets the
-    /// body length (12 bytes a repeat, default 40). Prints the time and every statement's plan.
+    /// `count` items from id 1000 on, each an original and `sizes` sizes.
+    fn scale_items(count: usize, sizes: usize) -> Vec<Item> {
+        (0..count)
+            .map(|j| {
+                let id = 1000 + i64::try_from(j).unwrap();
+                let stem = format!("{j:016x}");
+                let widths: Vec<usize> = (1..=sizes).map(|s| 100 * s).collect();
+                let old_sizes: Vec<String> = widths
+                    .iter()
+                    .map(|w| format!("{{\"key\":\"media/r{j}/item{j}-{w}-aa.avif\"}}"))
+                    .collect();
+                let mut names = vec![(format!("item{j}.jpg"), format!("{stem}.jpg"))];
+                names.extend(widths.iter().map(|w| {
+                    (
+                        format!("item{j}-{w}-aa.avif"),
+                        format!("{stem}-{w}-bb.avif"),
+                    )
+                }));
+                let mut trash = vec![format!("media/r{j}/item{j}.jpg")];
+                trash.extend(
+                    widths
+                        .iter()
+                        .map(|w| format!("media/r{j}/item{j}-{w}-aa.avif")),
+                );
+                Item {
+                    id,
+                    old_key: format!("media/r{j}/item{j}.jpg"),
+                    old_variants_json: format!("[{}]", old_sizes.join(",")),
+                    old_bytes: 10,
+                    old_sha256: None,
+                    old_run: None,
+                    new_key: format!("media-clean/n/{stem}.jpg"),
+                    bytes: 9,
+                    variants_json: "[]".into(),
+                    names,
+                    trash,
+                }
+            })
+            .collect()
+    }
+
+    fn values(params: &[Param]) -> Vec<Value> {
+        params
+            .iter()
+            .map(|p| match p {
+                Param::Text(t) => Value::Text(t.clone()),
+                Param::Int(v) => Value::Integer(*v),
+            })
+            .collect()
+    }
+
+    /// The database of `commit_at_scale`: `n` posts and `most` items of 8 sizes.
+    fn scale_db(n: i64, repeat: usize, most: usize) -> Connection {
+        let c = db();
+        c.execute_batch("BEGIN").unwrap();
+        for i in 100..100 + n {
+            // Every post shows an image of its own, so a text never skips the per-item
+            // searches by naming no media at all (the worst case for a batch).
+            let own = 50_000 + i;
+            let md = format!(
+                "Post {i} body text {} ![p](/media/{own}/photo-{i}.jpg)",
+                "lorem ipsum ".repeat(repeat)
+            );
+            c.execute(
+            "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) \
+             VALUES (?1, 'post', ?1, 'en', 's' || ?1, 'published', 1, 1, 't', ?2, ?2, 0, 0)",
+            rusqlite::params![i, md],
+        )
+        .unwrap();
+            c.execute(
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at) \
+             VALUES (?1, 'media/p/photo-' || ?2 || '.jpg', 'image/jpeg', 10, 64, 48, '[]', 1, 0)",
+            rusqlite::params![own, i],
+        )
+        .unwrap();
+            for _ in 0..2 {
+                c.execute("INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (?1, 't', ?2, 0)", rusqlite::params![i, md]).unwrap();
+            }
+            c.execute(
+                "INSERT INTO posts_fts (rowid, title, body) VALUES (?1, 't', ?2)",
+                rusqlite::params![i, md],
+            )
+            .unwrap();
+            c.execute("INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (?1, 'a', 'nice post', '<p>nice post</p>', 'approved', 0)", [i]).unwrap();
+        }
+        for it in scale_items(most, 8) {
+            c.execute(
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at) \
+             VALUES (?1, ?2, 'image/jpeg', 10, 64, 48, ?3, 1, 0)",
+            rusqlite::params![it.id, it.old_key, it.old_variants_json],
+        )
+        .unwrap();
+            let j = it.id - 1000;
+            let name = &it.names[0].0;
+            for k in 0..3 {
+                let post = 100 + j * 6 + k;
+                c.execute("UPDATE posts SET markdown = markdown || ' ![x](/media/' || ?2 || '/' || ?3 || ')', html = html || '<img src=\"/media/' || ?2 || '/' || ?3 || '\">' WHERE id = ?1", rusqlite::params![post, it.id, name]).unwrap();
+                c.execute(
+                    "INSERT INTO post_media (post_id, media_id) VALUES (?1, ?2)",
+                    rusqlite::params![post, it.id],
+                )
+                .unwrap();
+                // Only linked: no post_media row, still rewritten.
+                c.execute("UPDATE posts SET markdown = markdown || ' [o](https://blog.example/media/' || ?2 || '/' || ?3 || ')' WHERE id = ?1", rusqlite::params![post + 3, it.id, name]).unwrap();
+            }
+        }
+        c.execute_batch("COMMIT; ANALYZE").unwrap();
+        c
+    }
+
+    /// Rows D1 would read for `stmts`, from their plans: a SCAN reads its whole table, a
+    /// SEARCH one row per item. Prints the plans when `show`.
+    fn rows_read(c: &Connection, stmts: &[Sql], k: usize, show: bool) -> i64 {
+        let mut est = 0_i64;
+        for (_, sql, params) in stmts {
+            let mut q = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let plan: Vec<String> = q
+                .query_map(params_from_iter(values(params)), |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            for line in &plan {
+                let mut words = line.split_whitespace();
+                match (words.next(), words.next()) {
+                    (Some("SCAN"), Some(t)) if t != "j" && !t.starts_with("json_each") => {
+                        est += c
+                            .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| {
+                                r.get::<_, i64>(0)
+                            })
+                            .unwrap();
+                    }
+                    (Some("SEARCH"), _) => est += i64::try_from(k).unwrap(),
+                    _ => {}
+                }
+            }
+            if show {
+                println!("plan: {}", plan.join(" | "));
+            }
+        }
+        est
+    }
+    /// migration-drill step 4: one commit batch at 1.7k, 8.5k and 15k posts, each post with two
+    /// revisions, its search row and one comment; batches of 1 item (an original and 8 sizes),
+    /// 2 items with 8 sizes each and 18 originals (both the most `MAX_CLEAN_COMMIT_OBJECTS` allows).
+    /// Each item is shown by three posts (listed in `post_media`) and only linked by three more;
+    /// every post also shows an image of its own (one `media` row per post).
+    /// `PLUMBLOG_BODY_REPEAT` sets the body length (12 bytes a repeat, default 40). Prints the
+    /// plans once, then per batch its time, the rows D1 would read (each SCAN in the plan reads
+    /// its whole table; each SEARCH a row per item), SQLite's own full-scan step count (native
+    /// tables only: FTS5 reads its shadow tables outside it) and the Free plan cost of 1,000
+    /// images at that batch size.
     #[test]
     #[ignore = "measurement"]
     fn commit_at_scale() {
+        use plumblog_model::api::MAX_CLEAN_COMMIT_OBJECTS as MAX_COMMIT_OBJECTS;
         let repeat: usize = std::env::var("PLUMBLOG_BODY_REPEAT")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(40);
+        let shapes = [(1_usize, 8_usize), (2, 8), (MAX_COMMIT_OBJECTS, 0)];
+        let most = shapes.iter().map(|s| s.0).max().unwrap();
+        println!(
+            "| posts | items x sizes (objects) | batch ms | rows read per batch | full-scan steps | rows per 1,000 images | days of Free quota (5M/day) |"
+        );
+        println!("|---|---|---|---|---|---|---|");
         for n in [1_700_i64, 8_500, 15_000] {
-            let c = db();
-            c.execute_batch("BEGIN").unwrap();
-            for i in 100..100 + n {
-                let md = format!("Post {i} body text {}", "lorem ipsum ".repeat(repeat));
-                c.execute(
-                    "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) \
-                     VALUES (?1, 'post', ?1, 'en', 's' || ?1, 'published', 1, 1, 't', ?2, ?2, 0, 0)",
-                    rusqlite::params![i, md],
-                )
-                .unwrap();
-                for _ in 0..2 {
-                    c.execute("INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (?1, 't', ?2, 0)", rusqlite::params![i, md]).unwrap();
+            let c = scale_db(n, repeat, most);
+            for (k, sizes) in shapes {
+                let mut items = scale_items(k, sizes);
+                for it in &mut items {
+                    // The rows hold 8 sizes; a batch of originals commits rows without any.
+                    if sizes == 0 {
+                        c.execute(
+                            "UPDATE media SET variants_json = '[]' WHERE id = ?1",
+                            [it.id],
+                        )
+                        .unwrap();
+                        it.old_variants_json = "[]".into();
+                    }
                 }
-                c.execute(
-                    "INSERT INTO posts_fts (rowid, title, body) VALUES (?1, 't', ?2)",
-                    rusqlite::params![i, md],
-                )
-                .unwrap();
-                c.execute("INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (?1, 'a', 'nice post', '<p>nice post</p>', 'approved', 0)", [i]).unwrap();
+                let stmts = commit_sql(&commit("run", &items));
+                let est = rows_read(&c, &stmts, k, n == 1_700 && k == 1);
+                c.execute_batch("SAVEPOINT m").unwrap();
+                let t = std::time::Instant::now();
+                let mut scanned = 0;
+                let mut changed = Vec::new();
+                for (_, sql, params) in &stmts {
+                    let mut st = c.prepare(sql).unwrap();
+                    changed.push(st.execute(params_from_iter(values(params))).unwrap());
+                    scanned += st.get_status(rusqlite::StatementStatus::FullscanStep);
+                }
+                let ms = t.elapsed().as_secs_f64() * 1e3;
+                assert!(changed[..k].iter().all(|n| *n == 1), "{changed:?}");
+                c.execute_batch("ROLLBACK TO m; RELEASE m").unwrap();
+                let batches = i64::try_from(1000_usize.div_ceil(k)).unwrap();
+                let per_1000 = est * batches;
+                println!(
+                    "| {n} | {k} x {sizes} ({}) | {ms:.0} | {est} | {scanned} | {per_1000} | {:.1} |",
+                    k * (1 + sizes),
+                    f64::from(u32::try_from(per_1000).unwrap()) / 5e6
+                );
             }
-            for i in [100, 200, 300] {
-                c.execute("UPDATE posts SET markdown = markdown || ' ![x](/media/7/heron.jpg)', html = html || '<img src=\"/media/7/heron.jpg\">' WHERE id = ?1", [i]).unwrap();
-                c.execute(
-                    "INSERT INTO post_media (post_id, media_id) VALUES (?1, 7)",
-                    [i],
-                )
-                .unwrap();
-            }
-            // Only linked: no post_media row, still rewritten.
-            for i in [400, 500, 600] {
-                c.execute("UPDATE posts SET markdown = markdown || ' [o](https://blog.example/media/7/heron.jpg)', html = html || '<a href=\"https://blog.example/media/7/heron.jpg\">o</a>' WHERE id = ?1", [i]).unwrap();
-            }
-            c.execute_batch("COMMIT; ANALYZE").unwrap();
-            let (names, trash) = (names(), trash());
-            let stmts = commit_sql(&commit("run", &names, &trash));
-            for (_, sql, params) in &stmts {
-                let values: Vec<Value> = params
-                    .iter()
-                    .map(|p| match p {
-                        Param::Text(t) => Value::Text(t.clone()),
-                        Param::Int(v) => Value::Integer(*v),
-                        Param::Null => Value::Null,
-                    })
-                    .collect();
-                let mut q = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-                let plan: Vec<String> = q
-                    .query_map(params_from_iter(values), |r| r.get::<_, String>(3))
-                    .unwrap()
-                    .map(|r| r.unwrap())
-                    .collect();
-                println!("plan {n}: {}", plan.join(" | "));
-            }
-            let t = std::time::Instant::now();
-            let changed = run(&c, stmts);
-            println!(
-                "posts {n}: commit batch {:.2} ms, rows changed {changed:?}",
-                t.elapsed().as_secs_f64() * 1e3
-            );
         }
     }
 }

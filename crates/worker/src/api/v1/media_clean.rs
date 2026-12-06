@@ -12,7 +12,7 @@
 
 use plumblog_auth::json::Value;
 use plumblog_auth::{Crypto, base64url};
-use plumblog_model::api::{ANONYMITY_SETTING, MAX_MEDIA_BODY};
+use plumblog_model::api::{ANONYMITY_SETTING, MAX_CLEAN_COMMIT_OBJECTS, MAX_MEDIA_BODY};
 use plumblog_model::image_strip::{self, Mode};
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
 use plumblog_store::{Media, MediaStore, SettingsStore, anonymity};
@@ -22,7 +22,8 @@ use super::media::{bucket, ext_of, invalid, random_stem, release, reserve, sha25
 use super::{Input, Principal, changed};
 use crate::api::body::{Out, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::d1::media_clean::{CLEAN_PREFIX, Commit, json_list};
+use crate::d1::media_clean::{CLEAN_PREFIX, Commit, Item, json_list};
+use crate::d1::not_found;
 use crate::media::{Variant, last_segment, variants};
 use crate::test_hooks::{fail_at, pause};
 
@@ -478,124 +479,282 @@ async fn check_staged(r2: &worker::Bucket, orig: &Staged, parts: &[Staged]) -> R
     Ok(())
 }
 
+/// The error of one item of a commit: carries its id as `media_id`, so a client of a batch
+/// knows which item to look at (nothing in the batch changed).
+fn of_item(id: i64) -> impl Fn(Error) -> Error {
+    move |e| e.with_number("media_id", id)
+}
+
+fn too_many(objects: usize) -> Error {
+    let n = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
+    Error::new(
+        ErrorCode::MediaCleanTooMany,
+        format!(
+            "a commit names at most {MAX_CLEAN_COMMIT_OBJECTS} staged files (originals and \
+             sizes, over all items); this one names {objects}: send the items in smaller commits"
+        ),
+    )
+    .with_number("limit_objects", n(MAX_CLEAN_COMMIT_OBJECTS))
+    .with_number("objects", n(objects))
+}
+
+/// One item of a commit body, its shape checked; checked against its row later.
+struct BodyItem<'a> {
+    id: i64,
+    stem: &'a str,
+    original: &'a Value,
+    variants: &'a Value,
+}
+
+/// The body's `items`: each once, each with its own stem, and at most
+/// [`MAX_CLEAN_COMMIT_OBJECTS`] files in all (counted from the body, before any read).
+fn items_of(input: &Input) -> Result<Vec<BodyItem<'_>>> {
+    let list = match input.value("items") {
+        Some(Value::Arr(list)) if !list.is_empty() => list,
+        _ => return Err(invalid("items", "a non-empty array of items")),
+    };
+    if list.len() > MAX_CLEAN_COMMIT_OBJECTS {
+        return Err(too_many(list.len()));
+    }
+    let mut out: Vec<BodyItem<'_>> = Vec::new();
+    for v in list {
+        let Value::Obj(f) = v else {
+            return Err(invalid(
+                "items",
+                "each an object with id, stem, original and variants",
+            ));
+        };
+        let id = match field(f, "id") {
+            Some(Value::Int(n)) if *n > 0 => *n,
+            _ => return Err(invalid("items", "id: a media id")),
+        };
+        let at = of_item(id);
+        let stem = match field(f, "stem") {
+            Some(Value::Str(s)) if is_stem(s) => s.as_str(),
+            _ => return Err(at(invalid("stem", "16 hex characters"))),
+        };
+        let (Some(original), Some(variants)) = (field(f, "original"), field(f, "variants")) else {
+            return Err(at(invalid(
+                "original",
+                "original and variants are required",
+            )));
+        };
+        if out.iter().any(|b| b.id == id) {
+            return Err(at(invalid("items", "each item once")));
+        }
+        // Every staged key carries its stem, so distinct stems keep the items' keys apart.
+        if out.iter().any(|b| b.stem == stem) {
+            return Err(at(invalid("stem", "each item its own stem")));
+        }
+        out.push(BodyItem {
+            id,
+            stem,
+            original,
+            variants,
+        });
+    }
+    let objects: usize = out
+        .iter()
+        .map(|b| {
+            1 + if let Value::Arr(v) = b.variants {
+                v.len()
+            } else {
+                0
+            }
+        })
+        .sum();
+    if objects > MAX_CLEAN_COMMIT_OBJECTS {
+        return Err(too_many(objects));
+    }
+    Ok(out)
+}
+
 async fn undo_if_gone(
     ctx: &Ctx,
     r2: &worker::Bucket,
     c: &Commit<'_>,
-    new_keys: &[String],
+    new_keys: &[(i64, String)],
 ) -> Result<()> {
     // The copies were seen before the batch, but a discard may have deleted them since (they
-    // were no row's yet). Seen again before any old object goes: if one is missing the batch
-    // is undone, so the item goes back to its old objects, which still exist.
+    // were no row's yet). Seen again before any old object goes: if one is missing the whole
+    // batch is undone, so every item goes back to its old objects, which still exist.
     let rid = ctx.request_id.as_str();
     let mut missing = Vec::new();
-    for key in new_keys {
+    for (id, key) in new_keys {
         match r2.head(key.clone()).await {
             Ok(Some(_)) => {}
-            Ok(None) => missing.push(key.clone()),
-            Err(e) => missing.push(format!("{key} ({e})")),
+            Ok(None) => missing.push((*id, key.clone())),
+            Err(e) => missing.push((*id, format!("{key} ({e})"))),
         }
     }
-    if !missing.is_empty() {
-        worker::console_error!(
-            "[{rid}] media {}: staged copies gone after the commit, undoing it: {}",
-            c.id,
-            missing.join(", ")
-        );
-        return Err(match ctx.store.undo_media_clean(c).await {
-            Ok(_) => {
-                lost("a staged copy was deleted while the commit ran; nothing changed: stage again")
-            }
-            Err(e) => failed(
-                &format!(
-                    "media {}: staged copies {} are gone and undoing the commit failed (old keys: {})",
-                    c.id,
-                    missing.join(", "),
-                    c.trash.join(", ")
-                ),
-                e,
+    let Some(&(first, _)) = missing.first() else {
+        return Ok(());
+    };
+    let named: Vec<String> = missing
+        .iter()
+        .map(|(id, k)| format!("media {id}: {k}"))
+        .collect();
+    worker::console_error!(
+        "[{rid}] media clean: staged copies gone after the commit, undoing it: {}",
+        named.join(", ")
+    );
+    let at = of_item(first);
+    Err(match ctx.store.undo_media_clean(c).await {
+        Ok(true) => at(lost(
+            "a staged copy was deleted while the commit ran; nothing changed: stage again",
+        )),
+        Ok(false) => at(failed(
+            &format!(
+                "staged copies {} are gone and the undo found the items changed (old keys: {})",
+                named.join(", "),
+                old_keys(c).join(", ")
             ),
-        });
-    }
-    Ok(())
+            "not undone",
+        )),
+        Err(e) => at(failed(
+            &format!(
+                "staged copies {} are gone and undoing the commit failed (old keys: {})",
+                named.join(", "),
+                old_keys(c).join(", ")
+            ),
+            e,
+        )),
+    })
 }
 
-/// `POST /api/v1/media/{id}/clean/commit`. Deletes nothing: the old keys go into `media_trash`
-/// and the trash route deletes them (after checking every file the row now names exists).
-/// Cost: 3 D1 reads, one HEAD per part before the batch and one after (at most 9 each), one D1
-/// batch of 12 statements and the log entry: at most 23 subrequests of its own, about 27 with
-/// the principal and the write counter (the Free plan allows 50).
+fn old_keys(c: &Commit<'_>) -> Vec<String> {
+    c.items.iter().flat_map(|it| it.trash.clone()).collect()
+}
+
+/// An item of a commit, checked against its row and not already on its copies.
+struct Planned<'a> {
+    m: &'a Media,
+    run: Option<String>,
+    sizes: Vec<Variant>,
+    orig: Staged,
+    parts: Vec<Staged>,
+}
+
+/// `POST /api/v1/media/clean/commit`: one or more items, all or nothing, in one D1 batch whose
+/// rewrites scan each table once for the whole batch. Deletes nothing: the old keys go into
+/// `media_trash` and the trash route deletes them (after checking every file the rows now name
+/// exists). Cost: 3 D1 reads (the mode, the rows, the in-use keys), one HEAD per staged file
+/// before the batch and one after (at most [`MAX_CLEAN_COMMIT_OBJECTS`] each), one D1 batch and
+/// the log entry, an undo batch if a copy went: at most 42 subrequests of its own, about 46
+/// with the principal and the write counter (the Free plan allows 50).
 pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
-    let m = ctx.store.get_media(MediaId(input.id())).await?;
-    let sizes = sizes_of(&m)?;
-    let stem = input
-        .str("stem")
-        .filter(|s| is_stem(s))
-        .ok_or_else(|| invalid("stem", "16 hex characters"))?;
-    let (Some(original), Some(list)) = (input.value("original"), input.value("variants")) else {
-        return Err(invalid("original", "required"));
-    };
-    let (orig, parts) = checked_parts(&m, &sizes, stem, original, list)?;
-    let r2 = bucket(ctx)?;
-    // The same commit sent again after its answer was lost: the row already holds exactly
-    // these copies, so it answers 200 instead of a 409. Its old keys were queued by the first
-    // send (none listed here); the trash route deletes them.
-    if m.r2_key == orig.key && sizes.iter().zip(&parts).all(|(v, s)| v.key == s.key) {
+    let body = items_of(input)?;
+    let ids: Vec<i64> = body.iter().map(|b| b.id).collect();
+    let rows = ctx.store.media_for_clean(&ids).await?;
+    let mut plans = Vec::new();
+    for b in &body {
+        let at = of_item(b.id);
+        let (m, run) = rows
+            .iter()
+            .find(|(m, _)| m.id.0 == b.id)
+            .ok_or_else(|| at(not_found("media", b.id)))?;
+        let sizes = sizes_of(m).map_err(&at)?;
+        let (orig, parts) =
+            checked_parts(m, &sizes, b.stem, b.original, b.variants).map_err(&at)?;
+        // The same commit sent again after its answer was lost: the row already holds exactly
+        // these copies, so the item is skipped instead of a 409. Its old keys were queued by
+        // the first send (none listed here); the trash route deletes them.
+        if m.r2_key == orig.key && sizes.iter().zip(&parts).all(|(v, s)| v.key == s.key) {
+            continue;
+        }
+        plans.push(Planned {
+            m,
+            run: run.clone(),
+            sizes,
+            orig,
+            parts,
+        });
+    }
+    if plans.is_empty() {
         return Ok(Reply::json(
             200,
             object(&[("old_keys_left", keys_json(&[]))]),
         ));
     }
-    let mut new_keys = vec![orig.key.clone()];
-    new_keys.extend(parts.iter().map(|s| s.key.clone()));
-    if !ctx.store.media_keys_in_use(&new_keys).await?.is_empty() {
-        return Err(lost("a staged key is already used by an item"));
+    let new_keys: Vec<(i64, String)> = plans
+        .iter()
+        .flat_map(|pl| {
+            std::iter::once(&pl.orig)
+                .chain(&pl.parts)
+                .map(|s| (pl.m.id.0, s.key.clone()))
+        })
+        .collect();
+    let keys: Vec<String> = new_keys.iter().map(|(_, k)| k.clone()).collect();
+    if let Some(used) = ctx.store.media_keys_in_use(&keys).await?.first() {
+        let id = new_keys
+            .iter()
+            .find(|(_, k)| k == used)
+            .map_or(0, |(id, _)| *id);
+        return Err(of_item(id)(lost("a staged key is already used by an item")));
     }
-    check_staged(&r2, &orig, &parts).await?;
+    let r2 = bucket(ctx)?;
+    for pl in &plans {
+        check_staged(&r2, &pl.orig, &pl.parts)
+            .await
+            .map_err(of_item(pl.m.id.0))?;
+    }
     pause(ctx, "clean:before_batch").await;
     fail_at(ctx, "clean:before_batch", ErrorCode::Storage).await?;
+    let items: Vec<Item> = plans.iter().map(item_of).collect();
+    let mut nonce = [0u8; 16];
+    ctx.crypto.random_bytes(&mut nonce)?;
+    let run = base64url::hex(&nonce);
+    let c = Commit {
+        run: &run,
+        items: &items,
+        now: ctx.now,
+    };
+    if let Some(id) = ctx.store.commit_media_clean(&c).await?.first() {
+        return Err(of_item(*id)(lost(
+            "the item changed since its parts were staged; nothing in this commit changed",
+        )));
+    }
+    let subject: Vec<String> = items.iter().map(|it| it.id.to_string()).collect();
+    changed(ctx, p, "media.clean", &subject.join(",")).await;
+    pause(ctx, "clean:after_batch").await;
+    fail_at(ctx, "clean:after_batch", ErrorCode::Storage).await?;
+    undo_if_gone(ctx, &r2, &c, &new_keys).await?;
+    Ok(Reply::json(
+        200,
+        object(&[("old_keys_left", keys_json(&old_keys(&c)))]),
+    ))
+}
+
+/// The batch item of a planned one: each old file name with its new one, the old keys to
+/// queue, the row's state before and after.
+fn item_of(pl: &Planned<'_>) -> Item {
+    let m = pl.m;
     let mut names = vec![(
         last_segment(&m.r2_key).to_owned(),
-        last_segment(&orig.key).to_owned(),
+        last_segment(&pl.orig.key).to_owned(),
     )];
-    names.extend(sizes.iter().zip(&parts).map(|(v, s)| {
+    names.extend(pl.sizes.iter().zip(&pl.parts).map(|(v, s)| {
         (
             last_segment(&v.key).to_owned(),
             last_segment(&s.key).to_owned(),
         )
     }));
     let mut trash = vec![m.r2_key.clone()];
-    trash.extend(sizes.iter().map(|v| v.key.clone()));
-    let sizes_json = new_sizes_json(&sizes, &parts);
-    let mut nonce = [0u8; 16];
-    ctx.crypto.random_bytes(&mut nonce)?;
-    let run = base64url::hex(&nonce);
-    let c = Commit {
+    trash.extend(pl.sizes.iter().map(|v| v.key.clone()));
+    Item {
         id: m.id.0,
-        run: &run,
-        old_key: &m.r2_key,
-        old_variants_json: &m.variants_json,
+        old_key: m.r2_key.clone(),
+        old_variants_json: m.variants_json.clone(),
         old_bytes: m.bytes,
-        old_sha256: m.sha256.as_deref(),
-        new_key: &orig.key,
-        bytes: orig.bytes,
-        variants_json: &sizes_json,
-        names: &names,
-        trash: &trash,
-        now: ctx.now,
-    };
-    if !ctx.store.commit_media_clean(&c).await? {
-        return Err(lost("the item changed since its parts were staged"));
+        old_sha256: m.sha256.clone(),
+        old_run: pl.run.clone(),
+        new_key: pl.orig.key.clone(),
+        bytes: pl.orig.bytes,
+        variants_json: new_sizes_json(&pl.sizes, &pl.parts),
+        names,
+        trash,
     }
-    changed(ctx, p, "media.clean", &m.id.0.to_string()).await;
-    pause(ctx, "clean:after_batch").await;
-    fail_at(ctx, "clean:after_batch", ErrorCode::Storage).await?;
-    undo_if_gone(ctx, &r2, &c, &new_keys).await?;
-    Ok(Reply::json(
-        200,
-        object(&[("old_keys_left", keys_json(&trash))]),
-    ))
 }
 
 fn keys_json(keys: &[String]) -> Out {

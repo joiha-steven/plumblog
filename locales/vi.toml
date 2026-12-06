@@ -2256,6 +2256,7 @@ post_multilang_off = "Một bài ở ngôn ngữ khác bị từ chối: đa ng�
 media_anonymity_off = "Làm sạch một ảnh bị từ chối: chế độ ẩn danh đang tắt"
 media_clean_conflict = "Làm sạch một ảnh bị từ chối: một lần làm sạch khác xong trước, hoặc ảnh đã đổi"
 media_clean_missing = "Đã dừng xoá tệp cũ của một ảnh: một tệp ảnh đang dùng bị thiếu, nên không xoá gì"
+media_clean_too_many = "Làm sạch ảnh bị từ chối: một yêu cầu nêu quá nhiều tệp, nên không đổi gì"
 
 [admin.langs]
 language = "Ngôn ngữ"
