@@ -417,6 +417,12 @@ fn pages(rows: Vec<ReaderTaxonPage>) -> Vec<TaxonPage> {
 fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
     rows.into_iter()
         .filter_map(|m| {
+            // A file or video row holds 1 x 1: never an image to size or wrap in <picture>.
+            if plumblog_model::media_types::kind_of(&m.mime)
+                != plumblog_model::media_types::Kind::Picture
+            {
+                return None;
+            }
             let (width, height) = (u32::try_from(m.width).ok()?, u32::try_from(m.height).ok()?);
             let variants = match media::variants(&m.variants_json) {
                 Ok(v) => v

@@ -133,6 +133,8 @@ pub struct CleanStatus {
     /// D1 rows one commit reads; only counted when asked (`cost`), else `None`.
     pub rows_per_batch: Option<i64>,
     pub trash_queued: i64,
+    /// Files and videos the clean leaves alone (they carry metadata it cannot remove).
+    pub files_kept: i64,
 }
 
 /// The site's API with one bearer token, held in memory only.
@@ -242,6 +244,7 @@ impl SiteApi {
                 number(&v, "rows_per_batch")
             },
             trash_queued: n("trash_queued")?,
+            files_kept: n("files_kept")?,
         })
     }
 

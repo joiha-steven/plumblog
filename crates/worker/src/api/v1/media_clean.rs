@@ -117,6 +117,17 @@ async fn require_on(ctx: &Ctx) -> Result<()> {
     }
 }
 
+fn only_picture(m: &Media) -> Result<()> {
+    if plumblog_model::media_types::kind_of(&m.mime) == plumblog_model::media_types::Kind::Picture {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::MediaTypeRefused,
+        "mime: only a picture is cleaned",
+    )
+    .at("mime"))
+}
+
 fn sizes_of(m: &Media) -> Result<Vec<Variant>> {
     variants(&m.variants_json).map_err(|why| {
         Error::new(
@@ -191,6 +202,9 @@ async fn new_stem(ctx: &Ctx, m: &Media, sizes: &[Variant]) -> Result<String> {
 pub async fn stage(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
     let m = ctx.store.get_media(MediaId(input.id())).await?;
+    // A PDF, Office file or video would be copied as it is and marked clean with its author or
+    // location still inside: only a picture is ever cleaned.
+    only_picture(&m)?;
     let sizes = sizes_of(&m)?;
     let part = part_of(input, sizes.len())?;
     // Only the server's mark says a row is clean, never its key: a photo uploaded before the
@@ -694,6 +708,7 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             .iter()
             .find(|(m, _)| m.id.0 == b.id)
             .ok_or_else(|| at(not_found("media", b.id)))?;
+        only_picture(m).map_err(&at)?;
         let sizes = sizes_of(m).map_err(&at)?;
         let (orig, parts) =
             checked_parts(m, &sizes, b.stem, b.original, b.variants).map_err(&at)?;
@@ -919,6 +934,7 @@ pub async fn status(ctx: &Ctx, input: &Input) -> Result<Reply> {
                 s.rows_per_batch.map_or(Out::Null, Out::Int),
             ),
             ("trash_queued", Out::Int(s.trash_queued)),
+            ("files_kept", Out::Int(s.files_kept)),
         ]),
     ))
 }

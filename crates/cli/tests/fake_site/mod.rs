@@ -331,6 +331,7 @@ fn normal(
                 // As the Worker: counted only when asked.
                 "rows_per_batch": cost.then(|| st.rows_per_batch.unwrap_or(1000)),
                 "trash_queued": st.trash.len(),
+                "files_kept": 0,
             });
             (200, v)
         }

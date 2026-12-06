@@ -460,9 +460,10 @@ pub(crate) const STATUS_SQL: &str = concat!(
      + (SELECT COUNT(*) FROM extension_options) \
      + (SELECT COUNT(*) FROM webhook_deliveries WHERE next_at_ms IS NOT NULL), \
      (SELECT COUNT(*) FROM media_trash), \
-     COALESCE(SUM((SELECT COUNT(*) FROM post_media p WHERE p.media_id = media.id)), 0) \
+     COALESCE(SUM((SELECT COUNT(*) FROM post_media p WHERE p.media_id = media.id)), 0), \
+     (SELECT COUNT(*) FROM media WHERE kind <> 'picture') \
      FROM media WHERE ",
-    "stripped = 0"
+    "stripped = 0 AND kind = 'picture'"
 );
 
 /// D1 rows a commit reads beyond the table scans [`STATUS_SQL`] counts, measured with D1's own
@@ -516,9 +517,10 @@ fn rows_per_batch(scans: i64, left: i64, objects_left: i64, refs: i64) -> i64 {
 pub(crate) const STATUS_CHEAP_SQL: &str = concat!(
     "SELECT COUNT(*), \
      COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
-     (SELECT COUNT(*) FROM media_trash) \
+     (SELECT COUNT(*) FROM media_trash), \
+     (SELECT COUNT(*) FROM media WHERE kind <> 'picture') \
      FROM media WHERE ",
-    "stripped = 0"
+    "stripped = 0 AND kind = 'picture'"
 );
 
 /// One row of [`STATUS_SQL`] (`rows_per_batch` is `None` for [`STATUS_CHEAP_SQL`]).
@@ -527,6 +529,8 @@ pub(crate) struct CleanStatus {
     pub objects_left: i64,
     pub rows_per_batch: Option<i64>,
     pub trash_queued: i64,
+    /// Files and videos: never cleaned (their metadata cannot be removed), so not in `left`.
+    pub files_kept: i64,
 }
 
 pub(crate) const UNTRASH_SQL: &str =
@@ -681,11 +685,13 @@ impl D1Store {
         let scans = if cost { Some(r.int()?) } else { None };
         let trash_queued = r.int()?;
         let refs = if cost { r.int()? } else { 0 };
+        let files_kept = r.int()?;
         Ok(CleanStatus {
             left,
             objects_left,
             rows_per_batch: scans.map(|n| rows_per_batch(n, left, objects_left, refs)),
             trash_queued,
+            files_kept,
         })
     }
 

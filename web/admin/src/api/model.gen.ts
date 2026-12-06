@@ -60,6 +60,8 @@ export const ERROR_CODES = [
   "settings.multilang_slug_clash",
   "post.multilang_off",
   "media.anonymity_off",
+  "media.type_refused",
+  "media.anonymity_files",
   "media.clean_conflict",
   "media.clean_missing",
   "media.clean_too_many",
@@ -381,6 +383,7 @@ export interface MediaCleanStatus {
   objects_left: number;
   rows_per_batch: number | null;
   trash_queued: number;
+  files_kept: number;
 }
 export interface Webhook {
   id: number;
@@ -955,6 +958,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "objects_left": "integer",
     "rows_per_batch": "integer|null",
     "trash_queued": "integer",
+    "files_kept": "integer",
   },
   "webhook": {
     "id": "integer",

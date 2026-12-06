@@ -95,6 +95,27 @@ test("an empty scrubbed body is refused 400 and nothing is stored", async () => 
   assert.equal(rows(), before);
 });
 
+test("only a picture type may be sent scrubbed: a PDF is 400 on scrubbed and nothing is stored (it needs the full path's sniff)", async () => {
+  const before = rows();
+  const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+  for (const [name, mime] of [["doc.pdf", "application/pdf"], ["notes.txt", "text/plain"], ["a.zip", "application/zip"], ["v.mp4", "video/mp4"]]) {
+    const r = await upload(pdf, { name, mime });
+    assert.equal(r.status, 400, `${name}: ${JSON.stringify(r.json)}`);
+    assert.equal(r.json.field, "scrubbed", name);
+  }
+  assert.equal(rows(), before);
+});
+
+test("the stored name takes the declared picture type's own extension, as on the full path", async () => {
+  const body = Buffer.concat([fixture("plain.png"), Buffer.from("-name-test")]);
+  for (const [name, end] of [["evil.html", "evil.png"], ["evil.hta", "evil.png"], ["photo", "photo.png"]]) {
+    const r = await upload(Buffer.concat([body, Buffer.from(name)]), { name, mime: "image/png" });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.ok(r.json.src.endsWith(`/${end}`), `${name} -> ${r.json.src}`);
+    assert.ok(w.query(`SELECT r2_key FROM media WHERE id = ${r.json.id}`)[0].r2_key.endsWith(`/${end}`), name);
+  }
+});
+
 test("a writer's browser session may send a scrubbed body too", async () => {
   const body = Buffer.concat([fixture("plain.png"), Buffer.from("w")]);
   const r = await upload(body, { auth: "writer", name: "writer.png", mime: "image/png" });

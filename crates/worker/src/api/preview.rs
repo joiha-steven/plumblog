@@ -182,6 +182,14 @@ async fn draft(ctx: &Ctx, me: &plumblog_store::User, f: Form) -> Result<Draft> {
     let cover = match id_of("cover_media_id", &f.cover_media_id)? {
         Some(id) => {
             let m = store.get_media(MediaId(id)).await?;
+            if plumblog_model::media_types::kind_of(&m.mime)
+                != plumblog_model::media_types::Kind::Picture
+            {
+                return Err(
+                    Error::new(ErrorCode::InvalidInput, "cover_media_id: not a picture")
+                        .at("cover_media_id"),
+                );
+            }
             Some(ReaderCover {
                 id: m.id,
                 r2_key: m.r2_key,

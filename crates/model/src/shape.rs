@@ -404,6 +404,7 @@ const MEDIA_CLEAN_STATUS: &[Prop] = &[
     p("objects_left", Ty::Int),
     nullable("rows_per_batch", Ty::Int),
     p("trash_queued", Ty::Int),
+    p("files_kept", Ty::Int),
 ];
 
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.

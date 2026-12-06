@@ -37,7 +37,8 @@ pays. Hashing is not in the Worker (the client sends the sha256). Only not readi
    a body without reading it: it streams the request body to R2 (R2 checks the sha256), reserves the day's bytes
    from `Content-Length`, and writes the row as for any upload. It does not sniff the type or the size either:
    the declared `mime`, `width` and `height` are taken as sent.
-3. **Who may say it**: only a signed-in browser session (an owner or a writer), never an API token, so never MCP
+3. **Who may say it**: only for a picture type (a PDF, Office file, ZIP, video or text is 400 on `scrubbed`, since
+   those are sniffed and capped on the full path), and only a signed-in browser session (an owner or a writer), never an API token, so never MCP
    or `blog` (403 on `scrubbed`, nothing stored); never while anonymity mode is on, which needs the whole-file
    rebuild (409 on `scrubbed`, nothing stored; the admin then sends the file again without the flag and stops
    scrubbing for the page's lifetime). Everything without the flag, old admin tabs included, takes the server

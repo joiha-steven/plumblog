@@ -212,11 +212,13 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
         | ErrorCode::MediaAnonymityOff
+        | ErrorCode::MediaAnonymityFiles
         | ErrorCode::MediaCleanConflict
         | ErrorCode::MediaCleanMissing
         | ErrorCode::PostMultilangOff => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
+        ErrorCode::MediaTypeRefused => 415,
         // A size cap like the byte cap: the client must send less, not fix a field.
         ErrorCode::BodyTooLarge | ErrorCode::TooComplex | ErrorCode::MediaCleanTooMany => 413,
         ErrorCode::Locked
@@ -438,6 +440,9 @@ fn respond(reply: Reply) -> worker::Result<Response> {
             h.set("x-robots-tag", "noindex")?;
             h.set("server-timing", &format!("render;dur={ms}"))?;
         } else {
+            if !plumblog_model::media_types::inline(&raw.mime) {
+                h.set("content-disposition", "attachment")?;
+            }
             // Defence in depth: even if a browser renders the bytes as a document, it runs
             // sandboxed, with no scripts and an opaque origin.
             h.set("content-security-policy", "sandbox")?;

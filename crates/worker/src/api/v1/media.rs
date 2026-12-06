@@ -9,10 +9,11 @@
 
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
-    ANONYMITY_SETTING, DEFAULT_LIMIT, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY, MEDIA_MIMES,
+    ANONYMITY_SETTING, DEFAULT_LIMIT, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY,
     UPLOAD_DAILY_BYTES_SETTING,
 };
 use plumblog_model::image_strip::Mode;
+use plumblog_model::media_types::{self, Kind};
 use plumblog_model::sizes::{self, Stored};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, UserId, image};
 use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore, anonymity};
@@ -110,6 +111,10 @@ pub(super) async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes
     }
 }
 
+fn type_refused(field: &str, why: &str) -> Error {
+    Error::new(ErrorCode::MediaTypeRefused, format!("{field}: {why}")).at(field)
+}
+
 pub(super) fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
@@ -159,15 +164,26 @@ fn ids_json(ids: &[PostId]) -> Out {
     Out::Raw(format!("[{}]", items.join(",")))
 }
 
+fn pixels(kind: Kind, side: i64) -> Out {
+    if kind == Kind::Picture {
+        Out::Int(side)
+    } else {
+        Out::Null
+    }
+}
+
 fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
     let name = m.r2_key.rsplit('/').next().unwrap_or_default();
+    let kind = media_types::kind_of(&m.mime);
     let mut fields = vec![
         ("id", Out::Int(m.id.0)),
         ("src", Out::Str(format!("/media/{}/{name}", m.id.0))),
         ("mime", Out::Str(m.mime.clone())),
         ("bytes", Out::Int(m.bytes)),
-        ("width", Out::Int(m.width)),
-        ("height", Out::Int(m.height)),
+        ("kind", Out::Str(kind.as_str().to_owned())),
+        // Files and video have no pixel size: the row keeps 1 x 1 (its CHECKs) and the API says null.
+        ("width", pixels(kind, m.width)),
+        ("height", pixels(kind, m.height)),
         ("alt", Out::Str(m.alt.clone())),
         (
             "variants",
@@ -190,6 +206,10 @@ fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
 /// Whether the item lacks sizes by the shared rule. A `variants_json` this code cannot read
 /// counts as lacking (the response shows it as `null` and logs it): the owner can make sizes again.
 pub(crate) fn lacks_sizes(m: &Media) -> bool {
+    // A file or video has no pixels and never gets sizes; its 1 x 1 row is not a tiny picture.
+    if media_types::kind_of(&m.mime) != Kind::Picture {
+        return false;
+    }
     match variants(&m.variants_json) {
         Ok(list) => {
             let stored: Vec<Stored> = list
@@ -332,13 +352,13 @@ pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
 pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let m = ctx.store.get_media(MediaId(input.id())).await?;
     let rid = ctx.request_id.as_str();
-    // Uploads only accept raster types; a row holding anything else (SVG, HTML) was written
-    // around the API and must never be served from the site's origin.
-    if !MEDIA_MIMES.contains(&m.mime.as_str()) {
+    // Uploads only accept the types of `media_types::TYPES`; a row holding anything else (HTML)
+    // was written around the API and must never be served from the site's origin.
+    if media_types::find(&m.mime).is_none() {
         return Err(Error::new(
             ErrorCode::Storage,
             format!(
-                "media {}: stored mime {:?} is not an accepted image type",
+                "media {}: stored mime {:?} is not an accepted media type",
                 m.id.0, m.mime
             ),
         ));
@@ -631,6 +651,18 @@ fn new_variant(
     })
 }
 
+/// Only a picture has sizes, and the bytes are the declared type: this answer comes before the
+/// scrub, which reads the bytes as the declared type.
+fn variant_type(m: &Media, want: &str, body: &[u8]) -> Result<()> {
+    if media_types::kind_of(&m.mime) != Kind::Picture {
+        return Err(type_refused("mime", "only a picture has sizes"));
+    }
+    if VARIANT_TYPES.iter().any(|(t, _)| *t == want) && image::sniff(body) != Some(want) {
+        return Err(invalid("mime", "the bytes are not this type"));
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/media/<id>/variants`: one smaller AVIF or WebP of the original, made by the
 /// admin's encoder, checked by [`new_variant`]. One size per (mime, width): the same bytes
 /// again answer 200 with the item, other bytes 409. The key is the original's with
@@ -642,11 +674,7 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     let m = owned(ctx, p, MediaId(input.id())).await?;
     // Before the checks, so the size entry records the bytes that are stored.
     let sha = sha256_field(input.str("sha256").unwrap_or_default())?;
-    // The wrong-type answer comes before the scrub, which reads the bytes as the declared type.
-    let want = input.str("mime").unwrap_or_default();
-    if VARIANT_TYPES.iter().any(|(t, _)| *t == want) && image::sniff(&body) != Some(want) {
-        return Err(invalid("mime", "the bytes are not this type"));
-    }
+    variant_type(&m, input.str("mime").unwrap_or_default(), &body)?;
     let mode = strip_mode(ctx).await?;
     // A size not stripped whole clears the row's `stripped` mark when it lands.
     let whole = mode == Mode::All;
@@ -828,9 +856,13 @@ pub(crate) async fn strip_mode(ctx: &Ctx) -> Result<Mode> {
 
 /// The file name an upload is stored under: as sent, or with anonymity mode on random, so
 /// neither the R2 key nor the public URL keeps the name the file had on the owner's device.
-fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String> {
+fn stored_name(ctx: &Ctx, mode: Mode, name: &str, mime: &str) -> Result<String> {
     if mode == Mode::Location {
-        return Ok(name);
+        // The extension is always the sniffed type's own: `invoice.hta` with a text body, or a
+        // JPEG named `evil.html`, would otherwise save from our domain as a runnable file.
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        let stem = if stem.is_empty() { "file" } else { stem };
+        return Ok(format!("{stem}.{}", ext_of(mime)));
     }
     Ok(format!("{}.{}", random_stem(ctx)?, ext_of(mime)))
 }
@@ -844,14 +876,7 @@ pub(super) fn random_stem(ctx: &Ctx) -> Result<String> {
 
 /// The file extension a random name gets for `mime`.
 pub(super) fn ext_of(mime: &str) -> &'static str {
-    match mime {
-        "image/jpeg" => "jpg",
-        "image/png" => "png",
-        "image/webp" => "webp",
-        "image/avif" => "avif",
-        "image/gif" => "gif",
-        _ => "img",
-    }
+    media_types::find(mime).map_or("img", |t| t.ext)
 }
 
 /// The caller's row with hash `sha256` that may answer the upload. While anonymity mode is on
@@ -872,6 +897,62 @@ async fn reusable_match(
         .await
 }
 
+/// The accepted type an upload declares and the pixel size it must send: pictures only, a file
+/// or video row keeps the 1 x 1 its CHECKs need.
+fn upload_type(input: &Input) -> Result<(&'static media_types::MediaType, i64, i64)> {
+    let mime = input.str("mime").unwrap_or_default();
+    let Some(ty) = media_types::find(mime) else {
+        return Err(type_refused("mime", "not an accepted type"));
+    };
+    let (width, height) = if ty.kind == Kind::Picture {
+        (
+            input.int("width").unwrap_or(0),
+            input.int("height").unwrap_or(0),
+        )
+    } else {
+        (1, 1)
+    };
+    for (field, v) in [("width", width), ("height", height)] {
+        if !(1..=MAX_SIDE).contains(&v) {
+            return Err(invalid(field, "1-65536"));
+        }
+    }
+    Ok((ty, width, height))
+}
+
+/// The bytes are the declared type, within its cap and, for a picture, its declared size.
+fn vet_body(
+    ty: &media_types::MediaType,
+    mime: &str,
+    body: &[u8],
+    width: i64,
+    height: i64,
+) -> Result<()> {
+    // The cap first: sniffing text reads the whole body.
+    if let Some(cap) = ty.cap.filter(|cap| body.len() > *cap) {
+        return Err(Error::new(
+            ErrorCode::BodyTooLarge,
+            format!("body: over this type's {cap} byte cap"),
+        )
+        .at("body"));
+    }
+    match media_types::sniff(body) {
+        Some(found) if media_types::matches(found, mime) => {}
+        Some(_) => return Err(type_refused("mime", "the bytes are not this type")),
+        None => {
+            let why = match media_types::refused(body) {
+                Some(what) => format!("the bytes are {what}, which the library never stores"),
+                None => "the bytes are not an accepted type".to_owned(),
+            };
+            return Err(type_refused("mime", &why));
+        }
+    }
+    if ty.kind == Kind::Picture && !image::size_matches(mime, body, width, height) {
+        return Err(invalid("width", "not the size in the image header"));
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
 /// say and `width` x `height` what its header declares.
 ///
@@ -884,18 +965,32 @@ async fn reusable_match(
 pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let f = upload_fields(input)?;
-    if image::sniff(&body) != Some(f.mime) {
-        return Err(invalid("mime", "the bytes are not this type"));
-    }
-    if !image::size_matches(f.mime, &body, f.width, f.height) {
-        return Err(invalid("width", "not the size in the image header"));
-    }
+    vet_body(f.ty, f.mime, &body, f.width, f.height)?;
     let mode = strip_mode(ctx).await?;
-    if let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
+    // A file the Worker cannot scrub may carry the owner's name or location (PDF, Office, video).
+    if mode == Mode::All && !f.ty.anonymous_ok {
+        return Err(Error::new(
+            ErrorCode::MediaAnonymityFiles,
+            "anonymity mode is on: this type can carry your name or location and cannot be cleaned",
+        )
+        .at("mime"));
+    }
+    // A file in anonymity mode is never matched to an older row and keeps no hash: the old row
+    // may hold the real file name (stored while the mode was off), and answering it would put
+    // that name in an anonymous post. R2 still checks the client's hash on the put.
+    let picture = f.ty.kind == Kind::Picture;
+    let dedupe = picture || mode != Mode::All;
+    if dedupe && let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
-    let (body, sha256, scrubbed) = clean(ctx, mode, f.mime, body, f.sha256.clone()).await?;
-    let name = stored_name(ctx, mode, f.name.clone(), f.mime)?;
+    // Only pictures are scrubbed; the other types allowed in this mode carry no metadata of
+    // their own (text, archives stored as sent).
+    let (body, sha256, scrubbed) = if picture {
+        clean(ctx, mode, f.mime, body, f.sha256.clone()).await?
+    } else {
+        (body, f.sha256.clone(), false)
+    };
+    let name = stored_name(ctx, mode, &f.name, f.mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
     if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
@@ -908,7 +1003,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         &f,
         name,
         mode,
-        sha256,
+        (sha256, dedupe),
         Payload::Bytes(body),
         bytes,
     )
@@ -922,12 +1017,16 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
 /// does not check them: the declared type and size are taken as sent, and R2 checks `sha256`.
 /// A client that lies here leaks only its own uploader's metadata, which the owner accepted.
 ///
+/// Only a picture type may be sent this way (the types the browser's scrub knows): any other
+/// file is sniffed, capped and checked by the full path, so it never goes through unread.
 /// Only a signed-in browser session may say it (never a token, MCP or `blog`, which keep the
 /// full path), and never while anonymity mode is on, which needs the whole-file rebuild.
+/// The stored name and its extension come from the declared type, as on the full path.
 ///
 /// # Errors
 /// `Forbidden` for a token, `Conflict` on `scrubbed` while anonymity is on (the client sends
-/// the file again without the flag), `InvalidInput` without a `sha256`.
+/// the file again without the flag), `InvalidInput` on `scrubbed` for a type that is not a
+/// picture, and on `sha256` when it is missing.
 pub async fn upload_scrubbed(
     ctx: &Ctx,
     p: &Principal,
@@ -952,13 +1051,16 @@ pub async fn upload_scrubbed(
         .at("scrubbed"));
     }
     let f = upload_fields(input)?;
+    if f.ty.kind != Kind::Picture {
+        return Err(invalid("scrubbed", "only a picture can be sent scrubbed"));
+    }
     if f.sha256.is_none() {
         return Err(invalid("sha256", "required with scrubbed"));
     }
     if let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
-    let name = stored_name(ctx, mode, f.name.clone(), f.mime)?;
+    let name = stored_name(ctx, mode, &f.name, f.mime)?;
     worker::console_log!(
         "[{}] media upload: {} bytes streamed to R2, scrubbed in the browser",
         ctx.request_id.as_str(),
@@ -973,7 +1075,7 @@ pub async fn upload_scrubbed(
         &f,
         name,
         mode,
-        sha256,
+        (sha256, true),
         Payload::Stream(stream),
         bytes,
     )
@@ -983,6 +1085,7 @@ pub async fn upload_scrubbed(
 /// What an upload's query says, checked.
 struct UploadFields<'a> {
     mime: &'a str,
+    ty: &'static media_types::MediaType,
     width: i64,
     height: i64,
     alt: &'a str,
@@ -992,22 +1095,14 @@ struct UploadFields<'a> {
 
 fn upload_fields(input: &Input) -> Result<UploadFields<'_>> {
     let mime = input.str("mime").unwrap_or_default();
-    if !MEDIA_MIMES.contains(&mime) {
-        return Err(invalid("mime", "not an accepted image type"));
-    }
-    let width = input.int("width").unwrap_or(0);
-    let height = input.int("height").unwrap_or(0);
-    for (field, v) in [("width", width), ("height", height)] {
-        if !(1..=MAX_SIDE).contains(&v) {
-            return Err(invalid(field, "1-65536"));
-        }
-    }
+    let (ty, width, height) = upload_type(input)?;
     let alt_text = input.str("alt").unwrap_or_default();
     alt(alt_text)?;
     let name = key_name(input.str("name").unwrap_or_default())?;
     let sha256 = input.str("sha256").map(sha256_field).transpose()?;
     Ok(UploadFields {
         mime,
+        ty,
         width,
         height,
         alt: alt_text,
@@ -1023,7 +1118,7 @@ enum Payload {
 }
 
 /// Reserves the day's bytes, puts the object, then the row (deleting the object if the row
-/// fails), as every upload does.
+/// fails), as every upload does. `hash` is the hash R2 checks and whether the row keeps it.
 #[allow(clippy::too_many_arguments)]
 async fn store(
     ctx: &Ctx,
@@ -1032,13 +1127,15 @@ async fn store(
     f: &UploadFields<'_>,
     name: String,
     mode: Mode,
-    sha256: Option<(String, Vec<u8>)>,
+    hash: (Option<(String, Vec<u8>)>, bool),
     payload: Payload,
     bytes: i64,
 ) -> Result<Reply> {
     let mime = f.mime;
     let (width, height) = (f.width, f.height);
     let alt_text = f.alt;
+    let picture = f.ty.kind == Kind::Picture;
+    let (sha256, dedupe) = hash;
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
     let mut random = [0u8; 16];
     ctx.crypto.random_bytes(&mut random)?;
@@ -1076,10 +1173,11 @@ async fn store(
         variants_json: "[]".to_owned(),
         uploaded_by: Some(user),
         created_at: ctx.now,
-        sha256: sha256.map(|(hex, _)| hex),
+        sha256: sha256.filter(|_| dedupe).map(|(hex, _)| hex),
         // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the
         // stored body is proven free of all metadata; the mark rides the insert itself.
-        stripped: mode == Mode::All,
+        // Only a picture is scrubbed: a file is never marked clean (its metadata stays).
+        stripped: picture && mode == Mode::All,
     };
     let removed = || async {
         if let Err(r2e) = r2.delete(key.clone()).await {

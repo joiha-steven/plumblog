@@ -151,7 +151,8 @@ fn status_mints_a_one_hour_media_clean_token_calls_the_site_and_revokes_it() {
             objects_left: 4,
             // The run's smallest call asks the cheap status: no cost counted.
             rows_per_batch: None,
-            trash_queued: 0
+            trash_queued: 0,
+            files_kept: 0
         }
     );
     assert_eq!(revoked, Revoked::Now);
@@ -401,7 +402,8 @@ fn fake_answers_match_the_model_and_errors_come_back_typed() {
             left: 1,
             objects_left: 1,
             rows_per_batch: Some(1000),
-            trash_queued: 0
+            trash_queued: 0,
+            files_kept: 0
         }
     );
 
@@ -512,7 +514,7 @@ fn injected_errors_come_back_typed() {
 #[test]
 fn the_shape_check_rejects_answers_that_do_not_fit() {
     let props = shape::all_props(shape::shape("media_clean_status").unwrap());
-    let good = json!({"left": 1, "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0});
+    let good = json!({"left": 1, "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "files_kept": 0});
     assert_eq!(fits(&good, &props), Ok(()));
     assert!(
         fits(
@@ -523,14 +525,14 @@ fn the_shape_check_rejects_answers_that_do_not_fit() {
     );
     assert!(
         fits(
-            &json!({"left": 1, "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "x": 1}),
+            &json!({"left": 1, "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "files_kept": 0, "x": 1}),
             &props
         )
         .is_err()
     );
     assert!(
         fits(
-            &json!({"left": "1", "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0}),
+            &json!({"left": "1", "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "files_kept": 0}),
             &props
         )
         .is_err()

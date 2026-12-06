@@ -369,9 +369,11 @@ mod tests {
         ];
         assert!(parse(Method::Post, "/api/v1/media", &q, "\u{89}PNG").is_ok());
         assert_eq!(
-            field(parse(Method::Post, "/api/v1/media", &q[..3], "")).as_deref(),
-            Some("height")
+            field(parse(Method::Post, "/api/v1/media", &q[..1], "")).as_deref(),
+            Some("mime")
         );
+        // The size is for pictures only: a file sends none.
+        assert!(parse(Method::Post, "/api/v1/media", &q[..2], "%PDF-").is_ok());
     }
 
     #[test]
