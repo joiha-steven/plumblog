@@ -1506,6 +1506,25 @@ test("plan: a refused Paid shows the saved plan again with the reason", async ()
   assert.match(s.$("#set-cloudflare_plan-err").textContent, /can't be set to Paid: your Cloudflare account was detected as free/);
 });
 
+test("plan: a network error on save re-reads and shows what the Worker holds", async () => {
+  // The save may have landed before the answer was lost: the Worker says Paid.
+  const s = await mount({ fail: { cloudflare_plan: { code: "network", status: 0 } }, reread: { ...STORED, cloudflare_plan: "paid" } });
+  s.type("cloudflare_plan", "paid");
+  await s.submit();
+  assert.equal(s.$("#set-cloudflare_plan").value, "paid");
+  assert.equal(s.$("#set-plan-table td.now").getAttribute("data-plan"), "paid");
+  assert.equal(s.calls.filter((c) => c.method === "GET" && c.path === "/api/v1/settings").length, 2, "one re-read");
+});
+
+test("plan: a rate limit on save keeps the choice and shows the error", async () => {
+  const s = await mount({ fail: { cloudflare_plan: { code: "api.rate_limited", status: 429, retry_after: "42" } } });
+  s.type("cloudflare_plan", "paid");
+  await s.submit();
+  assert.equal(s.$("#set-cloudflare_plan").value, "paid", "still the owner's choice");
+  assert.equal(s.$("#set-plan-table td.now").getAttribute("data-plan"), "paid");
+  assert.equal(s.$("#set-cloudflare_plan-err").hidden, false);
+});
+
 test("plan: an older Worker that sends no table still shows the choice, without the table", async () => {
   const s = await mount({ plans: null });
   assert.equal(s.$("#set-plan-table"), null);
