@@ -283,6 +283,25 @@ fn v1_who(r: &api::Route) -> String {
 }
 
 /// The Markdown between the markers: one row per write, then what each protection means.
+/// Every `(method, path pattern)` of a write the router sees under `/api` or `/mcp`: the
+/// `/api/v1` table and [`OTHER`] without the reader pages, comment form and test routes. The
+/// demo role's refusal test walks it (`api/demo.rs`).
+pub fn all_writes() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = OTHER
+        .iter()
+        .filter(|o| matches!(o.method, "POST" | "PUT" | "PATCH" | "DELETE"))
+        .filter(|o| o.path.starts_with("/api/") || o.path == "/mcp")
+        .map(|o| (o.method.to_owned(), o.path.to_owned()))
+        .collect();
+    out.extend(
+        api::ROUTES
+            .iter()
+            .filter(|r| r.method != Method::Get)
+            .map(|r| (r.method.as_str().to_owned(), r.path.to_owned())),
+    );
+    out
+}
+
 fn table() -> String {
     let mut rows: Vec<(String, String, String, Guard)> = OTHER
         .iter()

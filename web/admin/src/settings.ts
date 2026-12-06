@@ -248,7 +248,8 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
     // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
     type Zones = { timezones: string[]; resolved: string | null };
     const zones = api.call<Zones>("GET", "/api/v1/timezones");
-    void Promise.all([getOnce<{ settings: Record<string, unknown>; plans?: Plans }>(api, "/api/v1/settings"), parts, zones]).then(async ([r, p, z]) => {
+    void Promise.all([getOnce<{ settings: Record<string, unknown>; plans?: Plans }>(api, "/api/v1/settings"), parts, zones])
+      .then(async ([r, p, z]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -266,7 +267,12 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
         if (a.ok && typeof a.value?.resolved === "string" && names.includes(a.value.resolved)) here = a.value.resolved;
       }
       content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, here }, { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans }));
-    });
+      })
+      .catch((e: unknown) => {
+        // Whatever throws while the form is built must not leave the skeleton up for good.
+        console.error("admin: the general settings failed to load", e);
+        content.replaceChildren(failed({ code: "network", status: 0 }, load));
+      });
   };
   load();
 }

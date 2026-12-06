@@ -347,7 +347,8 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     if (e.code === "auth.unauthenticated") return; // the client sends the writer to sign in
     // A tag, series or cover deleted elsewhere while its id sat in the draft, or an excerpt the
     // server refused: say which field to fix. The draft stays; the next change tries again.
-    if (!failing) {
+    // The demo site refuses every save and says so once itself (`session.demo`); the draft stays in this browser.
+    if (!failing && e.code !== "demo.read_only") {
       if (e.field) console.error(`admin editor: save refused: ${e.code} (${e.status}) ${e.field}`);
       toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? limitText(e) ?? failText(e)), 6000, slugTakenLink(e));
     }

@@ -33,6 +33,10 @@ pub const MEDIA_CLEAN_PREFIX: &str = "media-clean/";
 /// Keys one media clean discard may name: the Worker HEADs each (its upload time), so 30 keep
 /// the request near 36 subrequests with the principal, under the Free plan's 50.
 pub const MAX_CLEAN_DISCARD_KEYS: usize = 30;
+/// HEADs one media clean trash call may make before deleting: the current files of the items it
+/// deletes old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's
+/// 50. `blog media clean` uses it to estimate how many trash calls a run makes.
+pub const MAX_CLEAN_TRASH_HEADS: usize = 36;
 /// A media clean discard keeps copies younger than this (ms). A commit sees its copies before
 /// its batch and again after it (undoing itself when one went), so a discard racing it cannot
 /// break the item; this only keeps a run's copies safe while that run is plausibly still going
