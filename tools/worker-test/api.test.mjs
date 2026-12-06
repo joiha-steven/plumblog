@@ -51,6 +51,11 @@ const ROUTES = [
   "DELETE /api/v1/media/{id}",
   "GET /api/v1/media/{id}/original",
   "POST /api/v1/media/{id}/variants",
+  "POST /api/v1/media/{id}/clean/stage",
+  "POST /api/v1/media/clean/commit",
+  "POST /api/v1/media/clean/discard",
+  "POST /api/v1/media/clean/trash",
+  "GET /api/v1/media/clean/status",
   "GET /api/v1/comments",
   "GET /api/v1/comments/queue",
   "GET /api/v1/comments/counts",
@@ -201,7 +206,7 @@ describe("api v1", () => {
   // Reads a read token may not make: plugin options may hold a plugin's secrets; comments are
   // moderation data (writer and owner); users, invites and webhooks are owner only (invites
   // session only); the icon status is the settings permission, upload usage needs media.upload.
-  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage"]);
+  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/clean/status"]);
 
   test("read token: every read answers (owner-only reads aside), every write is 403 and changes nothing", async () => {
     const made = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("read-target") });
