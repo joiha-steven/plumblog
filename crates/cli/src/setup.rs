@@ -544,7 +544,14 @@ pub fn run(
     apply_migrations(&mut run, &database, opts.clear_failed_migration)?;
 
     // 5. Placeholder Worker and its workers.dev address.
-    let secrets = worker(&mut run, &name, script, subdomain.is_some(), &host)?;
+    let secrets = worker(
+        &mut run,
+        &database,
+        &name,
+        script,
+        subdomain.is_some(),
+        &host,
+    )?;
 
     // 6. WEBHOOK_KEY: created once, never rotated (rotating loses every webhook secret).
     if secrets.iter().any(|s| s == WEBHOOK_KEY) {
@@ -778,6 +785,7 @@ fn str_of<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
 /// The script (a placeholder if new) and its workers.dev address; returns its secret names.
 fn worker(
     run: &mut Run,
+    db: &Database,
     name: &str,
     existing: Option<Existing>,
     workers_dev: bool,
@@ -841,6 +849,16 @@ fn worker(
         return Ok(secrets);
     }
     let on = workers_dev_enabled(client, name).map_err(|e| run.api(&e))?;
+    // `blog deploy` turned it off for anonymity mode once the domain served the site; setup
+    // must not undo that. A failed read stops here rather than turn it on.
+    if !on
+        && crate::anonymity::domain_works(&run.state)
+        && crate::anonymity::on(db).map_err(|e| run.api(&e))?
+    {
+        let s = run.t(key!("cli.setup.status_kept_off"), &[]);
+        run.line(key!("cli.setup.workers_dev"), &[("status", s)]);
+        return Ok(secrets);
+    }
     if !on {
         client
             .call(
