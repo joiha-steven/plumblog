@@ -5,7 +5,7 @@
 .log-rows { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 /* The row's surface reaches 12 px past the text so hover and open read as a key, while the button itself (and so the text) sits on the page gutter. */
 .log-item { min-width: 0; margin-inline: calc(-1 * var(--sp-12)); padding: var(--sp-12); border-radius: var(--r-12); background-color: var(--surface); transition: background-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
-.log-item:hover { background-color: rgb(var(--tint) / var(--a-hover)); }
+@media (hover: hover) { .log-item:hover { background-color: rgb(var(--tint) / var(--a-hover)); } }
 .log-item.open { background-color: var(--key); box-shadow: var(--sh-sel); }
 .log-item:has(.log-btn:focus-visible) { box-shadow: var(--focus-ring); }
 .log-btn { display: grid; grid-template-columns: var(--col-level) minmax(0, 1fr) var(--col-meta); gap: var(--sp-16); align-items: start; width: 100%; padding: 0; border: 0; border-radius: var(--r-12); background: transparent; color: inherit; font: var(--type-body); text-align: left; outline: none; }
