@@ -348,7 +348,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 183275 -> 183285 by the media cleanup count in Settings (#395): measured 183282 with Python zlib, +3.
 # 183285 -> 183288 by the image cleanup token scope label (#398): measured 183285 with Python zlib, +3.
 # -> 183457 by the app icon badge (#415): measured 183454 against 183285 on main (+169, all in the shell), +3.
-EDITOR_LOAD_BUDGET=183457
+# -> 183534 by Share after publishing (#416): measured 183531 against 183454 on main (+77: the share/copy action and its failures in the editor chunk and five keys in the editor text area; the shell measures 23996, under its cap), +3.
+EDITOR_LOAD_BUDGET=183534
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
