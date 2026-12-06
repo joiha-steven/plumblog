@@ -67,8 +67,8 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # and its concentric key radius are added), +3 for CI.
 # 21338 -> 21445 by the Cloudflare plan block (#389): css 21442 against 21335 on main (+107: the table of what each plan changes, one rule each for
 # its cells, first and last column, caption and the chosen column, the hint link style and the no-wrap code), +3 for CI.
-# 21445 -> 21555 by the shared "?" help (#391): css 21552 against 21442 on #389 (+110: the label row, the help panel and its link, the toggle label, the button's touch margin and icon size).
-CSS_BUDGET=21555
+# 21445 -> 21550 by the shared "?" help (#391): css 21547 against 21442 on #389 (+105: the label row, the help panel and its link, the toggle label, the button's touch area and icon size).
+CSS_BUDGET=21550
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
