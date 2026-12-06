@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 # Raised to 23552 by the multilang switch (#303): CI measured 23057 (main 22792): +78 core text
 # (every `error.*` ships in core, and it added `error.post.multilang_off` in two languages) and
 # the editor's one settings read for the new post's language. CI also measures ~20 bytes above
-# a local build, so a margin under that is not a margin.
+# a local build, so a margin under that is not a margin. (Since #400 they read the same: the gap was gzip.)
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
@@ -32,7 +32,7 @@ cd "$(dirname "$0")/.."
 # role's nav, the header kept when the account check fails, and the editor's docked offline banner.
 # Raised to 24320 by the Stats screen: local 24054, +518 over main: the nav entry and its icon, the route (with a
 # post id), the lazy frame (stats/load.ts), and the phone bar's More key with its sheet entries (shell.ts); the screen
-# itself is a chunk. CI measures ~20 above a local build, so the margin is a fix, not a feature.
+# itself is a chunk. CI measured ~20 above a local build then (system gzip, until #400); the margin is a fix, not a feature.
 # Raised to 24700 by adding the two above (#327 Stats and #333 a11y), each approved on its own: the union
 # measured 24681 locally (main 23808), the two deltas overlapping a little. A ceiling: nothing raises it again.
 # 24700 -> 25461 by post search in the posts and pages lists (#322): its measured delta over main is +741 (local
@@ -58,10 +58,13 @@ cd "$(dirname "$0")/.."
 # 23715 -> 23848 by the demo site's refusal toast (#393): CI measured 23845 against 23715 on main (+130: `fail` calls the
 # `session.demo` hook for `demo.read_only`, main.ts sets it to a throttled toast, `limitText` answers the same sentence to
 # every screen that falls back on it, the new code in the generated ERROR_CODES list, and the sentence in core text), +3 for
-# CI. A local build reads about 8 bytes less than CI.
-# 23848 -> 23877 by cleaning existing media (#388): a local build reads about 29 bytes over main (four error codes in the
-# generated ERROR_CODES list and their re-hashed chunks), added to the CI-set value; CI to confirm.
-SHELL_JS_BUDGET=23877
+# CI. (That gap was the system gzip; since #400 a local build and CI read the same bytes, see gz().)
+# 23848 -> 23655 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 23652 with it, +3 for CI.
+# -> 23652 on the merge with main (#400 with #394 and #403): measured 23649 with Python zlib, same on a Mac and CI, +3.
+# -> 23653 on the second merge with main (#400): measured 23650 with Python zlib, +3.
+# 23653 -> 23675 by cleaning existing media (#388): measured 23672 with Python zlib (four error codes in the generated
+# ERROR_CODES list and their re-hashed chunks), +3.
+SHELL_JS_BUDGET=23675
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -76,7 +79,10 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # 21445 -> 21550 by the shared "?" help (#391): css 21547 against 21442 on #389 (+105: the label row, the help panel and its link, the toggle label, the button's touch area and icon size).
 # 21550 -> 21600 by the demo site's sign-in notice (#394): css 21597 against 21547 on main (+50: the notice, its text column and its plain code), +3 for CI.
 # 21600 -> 21672 by the posts-list row fix (#406): css 21669 against 21600 (+69: the chip count per row and the meta's room for them), +3 for CI.
-CSS_BUDGET=21672
+# 21550 -> 21542 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 21539 with it, +3 for CI.
+# -> 21589 on the merge with main (#400 with #394 and #403): measured 21586 with Python zlib, same on a Mac and CI, +3.
+# -> 21760 on the second merge with main (#400): measured 21757 with Python zlib, +3.
+CSS_BUDGET=21760
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -190,7 +196,10 @@ for d in "$out"/i18n/*/; do
   printf '/admin/i18n/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n' "$(basename "$d")" >> "$out/_headers"
 done
 
-gz() { gzip -9 -c "$1" | wc -c | tr -d ' '; }
+# Gzip size as Python's zlib makes it (level 9, no name or time): the same bytes on every machine
+# with stock zlib (#400). `gzip -9` is not: GNU gzip (CI) and macOS gzip differ, so caps set from
+# CI failed on a Mac. Node's zlib is Chromium's fork and differs from both, so it is not used.
+gz() { python3 -c 'import gzip, sys; print(len(gzip.compress(open(sys.argv[1], "rb").read(), 9, mtime=0)))' "$1"; }
 over=""
 check_size() { # file budget label
   local size; size=$(gz "$1")
@@ -279,7 +288,10 @@ echo "admin-build: auth ($(echo $auth_files | wc -w | tr -d ' ') files) gzip = $
 # The editor frame (web/admin/src/editor/frame.ts) paints the post before the editor chunk: it must
 # fit the first round trip (one TCP window less headers) and import nothing outside the shell, or a
 # second round trip comes back (docs/decisions/2026-11-30-editor-frame.md).
-FRAME_JS_BUDGET=4130
+# 4130 -> 3795 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 3792 with it, +3 for CI.
+# -> 3793 on the merge with main (#400 with #394 and #403): measured 3790 with Python zlib, same on a Mac and CI, +3.
+# -> 3792 on the second merge with main (#400): measured 3789 with Python zlib, +3.
+FRAME_JS_BUDGET=3792
 frame_file=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n"));
   const f = Object.keys(m).filter((k) => /web\/admin\/src\/editor\/frame\.ts$/.test(m[k].entryPoint ?? ""));
@@ -321,9 +333,14 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # measured without --dev on main with #393 merged (183292 locally, shell 23841, css 21597, +8 for CI's reading of the shell
 # and +3), added to the value main now carries. CI to confirm.
 # 183414 -> 183485 by the posts-list row fix (#406): measured 183474 locally with css 21669 (+60 over main's reading), +11 for CI. CI to confirm.
-# 183485 -> 183501 by cleaning existing media (#388): +16 over main locally (the shell's codes), added to the CI-set
-# value; CI to confirm. #388 changes no CSS.
-EDITOR_LOAD_BUDGET=183501
+# 182988 -> 183099 by the Safari time zone fix (zone-clock.ts cannot throw, settings.ts catches a failed General load):
+# a local build reads 183360 against 183249 on main (+111). This machine's baseline is already over the budget, so the
+# delta is added to the CI-set value (which already has its +3); CI to confirm. Shell: -1, unchanged.
+# 183099 -> 182888 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 182885 with it, +3 for CI.
+# -> 182927 on the merge with main (#400 with #394 and #403): measured 182924 with Python zlib, same on a Mac and CI, +3.
+# -> 183101 on the second merge with main (#400): measured 183098 with Python zlib, +3.
+# 183101 -> 183121 by cleaning existing media (#388): measured 183118 with Python zlib (the shell's codes; no CSS), +3.
+EDITOR_LOAD_BUDGET=183121
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

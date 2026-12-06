@@ -278,7 +278,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
 }
 
 /** The one plain message for a failed write. */
-function explain(e: ApiError, image = false, key?: Key): string {
+function explain(e: ApiError, image = false, key?: Key, turningOff = false): string {
   switch (e.code) {
     case "network":
       return t("admin.settings.err_network");
@@ -297,9 +297,10 @@ function explain(e: ApiError, image = false, key?: Key): string {
       return key === "site_lang" ? t("admin.settings.err_lang_slug_clash") : t("admin.settings.err_multilang_slug_clash");
     case "settings.languages_over_d1":
     case "settings.languages_over_budget":
-      return languagesText(e);
+      return languagesText(e, key === "multilang" && turningOff);
     case "settings.languages_over_save":
       // A flip has no smaller step to suggest; its numbers are in the system log.
+      if (key === "multilang" && turningOff) return t("admin.settings.err_multilang_off_over_save");
       if (key === "multilang") return t("admin.settings.err_multilang_over_save");
       return t("admin.settings.err_languages_over_save", {
         reads: (e.estimated_reads ?? 0).toLocaleString(lang()),
@@ -332,12 +333,21 @@ function clashLine(a: number, b: number, known: NonNullable<ApiError["clash_post
 }
 
 /** A refused change of site languages, with its numbers; without `resets_at` the change needs more than a whole free day. */
-function languagesText(e: ApiError): string {
+function languagesText(e: ApiError, off = false): string {
   const n = (v: number | undefined): string => (v ?? 0).toLocaleString(lang());
   const args = { rows: n(e.estimated_rows), limit: n(e.limit_rows), left: n(e.left_rows) };
-  if (e.resets_at === undefined) return t("admin.settings.err_languages_over_d1_never", args);
+  // Turning the switch off says "Still on: nothing changed" in the switch's own words.
+  if (e.resets_at === undefined) {
+    if (off) return t("admin.settings.err_multilang_off_over_d1_never", args);
+    return t("admin.settings.err_languages_over_d1_never", args);
+  }
   const time = new Date(e.resets_at).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit" });
-  return e.code === "settings.languages_over_d1" ? t("admin.settings.err_languages_over_d1", { ...args, time }) : t("admin.settings.err_languages_over_budget", { ...args, time });
+  if (e.code === "settings.languages_over_d1") {
+    if (off) return t("admin.settings.err_multilang_off_over_d1", { ...args, time });
+    return t("admin.settings.err_languages_over_d1", { ...args, time });
+  }
+  if (off) return t("admin.settings.err_multilang_off_over_budget", { ...args, time });
+  return t("admin.settings.err_languages_over_budget", { ...args, time });
 }
 
 /** Text where `...` marks code, as the locale files write it for the terminal too: the marked parts become <code>. */
@@ -864,7 +874,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
         }
         drawn ||= key === "site_title" || key === "site_icon";
       } else {
-        setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
+        setError(key, explain(r.error, key === "site_icon" || key === "site_image", key, key === "multilang" && cur.multilang === OFF), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
         // Another session switched the mode on: the server has no zone and refuses one, so the form shows that state.
         if (key === "site_timezone" && r.error.code === "settings.anonymity_on") {
