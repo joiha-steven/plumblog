@@ -447,3 +447,12 @@ test("Settings lists People for an owner at /admin/settings/users and draws it",
   assert.ok(box.querySelectorAll(".usr").length === 3);
   assert.ok(btn(head, T("inv_add")), "Invite someone is in the page header");
 });
+
+test("help: the invite form's role and expiry each have a \"?\"", async () => {
+  const s = await ready();
+  btn(s.head, T("inv_add")).click();
+  const form = $(s.box, "form");
+  const gaps = [...form.querySelectorAll("input, select, textarea")].filter((c) => c.type !== "hidden" && !c.closest(".field")?.querySelector("button.help-btn"));
+  assert.deepEqual(gaps.map((c) => c.id || c.name), []);
+  assert.equal(form.querySelectorAll("button.help-btn").length, 2);
+});

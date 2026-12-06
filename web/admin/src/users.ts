@@ -8,6 +8,7 @@
 import type { Api, ApiError, Result } from "./api/client";
 import type { Invite, InviteCreated, InviteList, User, UserPage } from "./api/model.gen";
 import { h } from "./dom";
+import { helpPair, labelRow } from "./help";
 import { getOnce } from "./early";
 import { t } from "./i18n";
 import { icon } from "./icons";
@@ -333,6 +334,8 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     select.addEventListener("change", () => (expiry = select.value as Expiry));
     const cancel = h("button", { class: "btn", type: "button", onclick: closeAdd }, t("admin.common.cancel"));
     const submit = h("button", { class: "btn primary", type: "submit" }, t("admin.users.inv_submit"));
+    const roleHelp = helpPair("inv-role", t("admin.users.inv_role"), { text: t("admin.users.help_inv_role") });
+    const expHelp = helpPair("inv-exp", t("admin.users.inv_expiry"), { text: t("admin.users.help_inv_expiry") });
     const form = h(
       "form",
       {
@@ -343,8 +346,8 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
           void go();
         },
       },
-      h("div", { class: "field" }, h("div", { class: "label" }, t("admin.users.inv_role")), roles, warn),
-      h("div", { class: "field" }, h("label", { for: "inv-exp" }, t("admin.users.inv_expiry")), select),
+      h("div", { class: "field" }, labelRow(h("div", { class: "label" }, t("admin.users.inv_role")), roleHelp.btn), roles, warn, roleHelp.panel),
+      h("div", { class: "field" }, labelRow(h("label", { for: "inv-exp" }, t("admin.users.inv_expiry")), expHelp.btn), select, expHelp.panel),
       h("div", { class: "btn-row end" }, cancel, submit),
     );
 

@@ -525,3 +525,11 @@ test("offline: New secret is off, and a confirm left open sends nothing", async 
   await settle();
   assert.equal(s.writes().length, 0);
 });
+
+test("help: the add form's address and events each have a \"?\"", async () => {
+  const s = await ready();
+  const form = await addForm(s);
+  const gaps = [...form.querySelectorAll("input, select, textarea")].filter((c) => c.type !== "hidden" && !c.closest(".field")?.querySelector("button.help-btn"));
+  assert.deepEqual(gaps.map((c) => c.id || c.name), []);
+  assert.equal(form.querySelectorAll("button.help-btn").length, 2);
+});

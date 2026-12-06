@@ -1533,3 +1533,45 @@ test("plan: an older Worker that sends no table still shows the choice, without 
   assert.match(hint, /Empty means the plan's default\.$/);
   assert.doesNotMatch(hint, /on Free|on Paid/, "no numbers the Worker did not send");
 });
+
+// A new option ships its help: this fails when a control in Settings has no "?" beside its label.
+const helpGaps = (root) =>
+  [...root.querySelectorAll("input, select, textarea")]
+    .filter((c) => c.type !== "hidden" && !c.classList.contains("cb") && !c.closest(".help-panel"))
+    .filter((c) => !c.closest(".field")?.querySelector("button.help-btn"))
+    .map((c) => c.id || c.name || c.className);
+
+test("help: every option on General has a \"?\" with its text, hidden until asked for", async () => {
+  const s = await mount({ settings: { ...STORED, multilang: "by_lang" } });
+  assert.deepEqual(helpGaps(s.box), []);
+  const buttons = [...s.box.querySelectorAll("button.help-btn")];
+  assert.ok(buttons.length >= 14, `one per option, got ${buttons.length}`);
+  for (const b of buttons) {
+    const panel = s.box.querySelector(`#${b.getAttribute("aria-controls")}`);
+    assert.ok(panel, `${b.id} controls a panel`);
+    assert.equal(panel.hidden, true);
+    assert.equal(b.getAttribute("aria-expanded"), "false");
+    assert.ok(panel.textContent.trim().length > 20, "a sentence, not a stub");
+    assert.match(b.getAttribute("aria-label"), /^Help: .+/);
+  }
+});
+
+test("help: the \"?\" opens and closes its text, Escape closes it and keeps the focus on the button, Read more goes to the guide", async () => {
+  const s = await mount();
+  const b = s.$("#set-site_title-help-btn");
+  const panel = s.$("#set-site_title-help");
+  b.click();
+  assert.equal(panel.hidden, false);
+  assert.equal(b.getAttribute("aria-expanded"), "true");
+  const link = panel.querySelector("a");
+  assert.equal(link.getAttribute("href"), "https://github.com/joiha-steven/plumblog/blob/main/guides/site.md");
+  assert.equal(link.getAttribute("rel"), "noopener");
+  panel.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(panel.hidden, true);
+  assert.equal(b.getAttribute("aria-expanded"), "false");
+  assert.equal(win.document.activeElement, b);
+  b.click();
+  b.click();
+  assert.equal(panel.hidden, true, "a second click closes it");
+  assert.equal(s.$("#set-upload_daily_bytes-help").querySelector("a"), null, "no guide, no link");
+});
