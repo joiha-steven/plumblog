@@ -1,6 +1,6 @@
 # plumblog
 
-![status: alpha](https://img.shields.io/badge/status-alpha-orange) ![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
+[![release](https://img.shields.io/github/v/release/joiha-steven/plumblog)](https://github.com/joiha-steven/plumblog/releases/latest) ![status: alpha](https://img.shields.io/badge/status-alpha-orange) ![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 I've run WordPress blogs for more than ten years, several at a time, and somewhere along the way I started spending more evenings on servers than on writing. A plugin update would break the theme, then a PHP update would break the plugin. I never stopped worrying that someone would get in. So I built plumblog.
 
@@ -59,25 +59,26 @@ To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECT
 - Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats
 - Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload
 - Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
-- **Not yet:** ready-made downloads (until 0.1.0 is published you build from source, below), a second bundled theme, a cleanup of images uploaded before you switch anonymity mode on, and a one-click installer (you need a terminal)
+- **Not yet:** a second bundled theme, a cleanup of images uploaded before you switch anonymity mode on, and a one-click installer (you need a terminal)
 
 ## Install
 
-You need a Cloudflare account (free is enough), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer, and git.
+You need a Cloudflare account (free is enough) and a terminal. No Rust, no Node.js, no git. Download the `blog` file for your computer from the [latest release](https://github.com/joiha-steven/plumblog/releases/latest): macOS (Apple silicon or Intel), Linux (arm64 or x86_64) or Windows (x86_64). Unpack it into a new, empty folder and run every `blog` command from there. The folder holds your site records and backups, and your posts never live in it. `blog` fetches the rest of plumblog (the Worker and the pages) from the same release by itself, and checks its hash first. To check the download too, save [release/minisign.pub](release/minisign.pub) next to `SHA256SUMS` and its signature from the release:
 
 ```sh
-git clone https://github.com/joiha-steven/plumblog.git && cd plumblog
-cargo install --path crates/cli --locked   # builds the `blog` command
-blog guide token                           # says which Cloudflare API token to make
-cp .env.example .env                       # put the token and your account id in .env
-blog setup --check-token
-blog setup                                 # database, image storage, Worker (add --domain blog.example.com for your own domain)
-blog deploy --build                        # the first build takes a few minutes
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
+./blog --version
+./blog guide token                  # says which Cloudflare API token to make
+                                    # then make a file named .env: CLOUDFLARE_API_TOKEN=... and CLOUDFLARE_ACCOUNT_ID=... on two lines
+./blog setup --check-token
+./blog setup                        # database, image storage, Worker (add --domain blog.example.com for your own domain)
+./blog deploy
 ```
 
-`blog setup` prints your site address and a one-time code. Open `<your site>/admin/setup`, enter the code and create your account.
+`blog setup` prints your site address and a one-time code. Open `<your site>/admin/setup`, enter the code and create your account. To update, run `./blog update` (it downloads a signed release, checks it, and only then replaces `blog`), then `./blog deploy`. Every deploy backs up first.
 
-Run every `blog` command in this folder. Your site records and backups stay here, git ignores them, and your posts never live in the repo. To update: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`. Every deploy backs up first.
+To change plumblog itself, build from source: you need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and git. Run `git clone https://github.com/joiha-steven/plumblog.git && cd plumblog`, then `cargo install --path crates/cli --locked` and `blog deploy --build`.
 
 ## Coming from WordPress?
 
