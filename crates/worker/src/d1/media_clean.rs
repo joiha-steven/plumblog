@@ -271,22 +271,29 @@ fn old_rows_json(items: &[Item]) -> String {
 
 /// Puts every row of the batch that holds the run back on its old state, while the count of
 /// rows holding the run compares to the item count with `cmp`.
+///
+/// The commit cleared each row's hash, so an upload of the same bytes by the same uploader may
+/// have stored its own row with (uploader, old hash, old mark) since. Putting the hash back would
+/// then fail the UNIQUE `media_uploader_sha256` and leave posts naming missing copies, so the
+/// row goes back without it (only dedupe is lost for it). The EXISTS is a lookup on that index.
 fn rows_back(name: &'static str, c: &Commit<'_>, cmp: &str) -> Sql {
-    let old = |f: &str| format!("json_extract(?4, '$.\"' || id || '\".{f}')");
+    // `media.id`: inside the EXISTS a bare `id` would be the other row's.
+    let old = |f: &str| format!("json_extract(?4, '$.\"' || media.id || '\".{f}')");
     let mut p = guard_params(c);
     p.push(Param::Text(old_rows_json(c.items)));
+    let (sha, stripped) = (old("sha256"), old("stripped"));
     (
         name,
         format!(
-            "UPDATE media SET r2_key = {}, bytes = {}, variants_json = {}, sha256 = {}, \
-             clean_run = {}, stripped = {} WHERE id IN (SELECT value FROM json_each(?1)) \
+            "UPDATE media SET r2_key = {}, bytes = {}, variants_json = {}, \
+             sha256 = CASE WHEN EXISTS (SELECT 1 FROM media o WHERE o.uploaded_by = media.uploaded_by \
+             AND o.sha256 = {sha} AND o.stripped = {stripped} AND o.id <> media.id) THEN NULL ELSE {sha} END, \
+             clean_run = {}, stripped = {stripped} WHERE id IN (SELECT value FROM json_each(?1)) \
              AND clean_run = ?2 AND {HOLDING} {cmp} ?3",
             old("key"),
             old("bytes"),
             old("variants_json"),
-            old("sha256"),
             old("run"),
-            old("stripped"),
         ),
         p,
     )
@@ -1123,6 +1130,83 @@ mod tests {
             "0,1",
             "a reverted batch leaves every mark as it was"
         );
+    }
+
+    /// A row of the same uploader with item 7's old hash and mark, as an upload of the same
+    /// bytes stores it while a commit holds item 7's hash cleared.
+    const SAME_BYTES: &str = "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at, sha256, stripped) VALUES \
+         (20, 'media/s/heron.jpg', 'image/jpeg', 10, 64, 48, '[]', 1, 1, 'old', 0)";
+
+    /// Row 7 back on its old keys without its hash (row 20 holds it), row 8 with its own, row
+    /// 20 untouched: id, key, hash, mark, run.
+    const BACK_WITHOUT_HASH: &str =
+        "7:media/r/heron.jpg:-:0:- 8:media/q/other.jpg:same:0:- 20:media/s/heron.jpg:old:0:-";
+
+    fn hash_rows(c: &Connection) -> String {
+        one(
+            c,
+            "SELECT group_concat(id || ':' || r2_key || ':' || coalesce(sha256, '-') || ':' || stripped || ':' || coalesce(clean_run, '-'), ' ') \
+             FROM (SELECT * FROM media WHERE id IN (7, 8, 20) ORDER BY id)",
+        )
+    }
+
+    /// An upload of the same bytes lands between a commit and its undo: putting the old hash
+    /// back would fail the UNIQUE index and leave posts naming missing copies.
+    #[test]
+    fn an_undo_after_a_same_bytes_upload_goes_back_without_the_hash() {
+        let c = db();
+        let items = [heron(), other()];
+        let cm = commit("r1", &items);
+        run(&c, commit_sql(&cm));
+        c.execute_batch(SAME_BYTES).unwrap();
+        assert_eq!(*run(&c, undo_sql(&cm)).last().unwrap(), 2);
+        assert_eq!(hash_rows(&c), BACK_WITHOUT_HASH);
+    }
+
+    /// The revert of a batch with a lost item (8: a size was added) while another row holds
+    /// item 7's old hash. A D1 batch is one transaction, so this stands in for a body whose old
+    /// hash another row holds by the time the batch runs.
+    #[test]
+    fn a_revert_after_a_same_bytes_upload_goes_back_without_the_hash() {
+        let c = db();
+        c.execute_batch("UPDATE media SET variants_json = '[{\"key\":\"x\"}]' WHERE id = 8")
+            .unwrap();
+        let items = [heron(), other()];
+        let mut stmts = commit_sql(&commit("r2", &items));
+        let rest = stmts.split_off(2);
+        assert_eq!(run(&c, stmts), [1, 0], "row 7 moved, row 8 lost");
+        c.execute_batch(SAME_BYTES).unwrap();
+        assert_eq!(run(&c, rest)[0], 1, "row 7 reverted");
+        assert_eq!(hash_rows(&c), BACK_WITHOUT_HASH);
+    }
+
+    /// The hash check in the statements that put rows back is an index lookup, not a scan.
+    #[test]
+    fn the_hash_check_of_rows_back_searches_the_index() {
+        let c = db();
+        let items = [heron()];
+        let (_, sql, params) = rows_back("t", &commit("r", &items), "=");
+        let values: Vec<Value> = params
+            .iter()
+            .map(|p| match p {
+                Param::Text(t) => Value::Text(t.clone()),
+                Param::Int(n) => Value::Integer(*n),
+            })
+            .collect();
+        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let plan: Vec<String> = st
+            .query_map(params_from_iter(values), |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        let plan = plan.join("\n");
+        println!("{plan}");
+        assert!(
+            plan.contains("SEARCH o USING COVERING INDEX media_uploader_sha256")
+                || plan.contains("SEARCH o USING INDEX media_uploader_sha256"),
+            "{plan}"
+        );
+        assert!(!plan.contains("SCAN o"), "{plan}");
     }
 
     #[test]
