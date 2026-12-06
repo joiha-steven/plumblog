@@ -31,7 +31,7 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   own stem), that no item uses the keys, and HEADs each copy (size must match, and a size's stored
   SHA-256 or the original's etag; no re-hash). The row's `sha256` becomes NULL: upload dedupe
   (`find_media_by_sha256`, its only reader) matches a known hash only, and NULLs never collide in
-  the unique `(uploaded_by, sha256)` index, so a re-upload of the old photo is a new item. Then one
+  the unique `(uploaded_by, sha256, stripped)` index, so a re-upload of the old photo is a new item. Then one
   D1 batch for all items: one row update per item, each guarded by its old key and old
   `variants_json`, each writing the same random per-commit value into `media.clean_run`. If any of
   them changed nothing (its race lost, even to a commit with the same body, which is why the guard
@@ -69,9 +69,15 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   already made under the mode included; those are cleaned again, a redundant copy and no harm.
   Stage and the status read use it (see "Already clean" below). Upload dedupe uses it too: while
   the mode is on, a `sha256` match answers only a row with `stripped = 1`; a row stored while off
-  (real name, camera EXIF) is skipped and the upload is stripped into a new row, stored without
-  `sha256` when its stripped bytes still have the old row's hash (the unique `(uploaded_by,
-  sha256)` index would hand the old row back), so such a copy is not deduped.
+  (real name, camera EXIF) is skipped and the upload is stripped into a new row. Bytes with
+  nothing to strip keep their hash, so that copy and the row stored while off share (uploader,
+  `sha256`): 0029 rebuilds the unique index as `(uploaded_by, sha256, stripped)`, so both keep
+  their real hash and a retry while on dedupes to the stripped copy (one row, one object). Before,
+  the copy was stored without `sha256` and every retry made another row and object. While off, a
+  match answers either row, a stripped one first (it holds less). A row that loses the mark (a size
+  added while off) drops its `sha256` in the same update, so it never collides with its twin; such
+  an item is no longer deduped. The insert race keeps its rule: only a row with the same `stripped`
+  collides, the loser looks the winner up by it and answers it, or 409 if it is gone.
 - The order keeps every post showing an image: before the batch every reference names the old objects,
   which exist; after it the new ones, which were HEADed first; the old objects go only after.
 - Trash waits two minutes. Without it a discard and a commit could lose both files: a discard

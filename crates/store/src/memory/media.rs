@@ -57,11 +57,13 @@ impl MediaStore for MemoryStore {
                     media.r2_key
                 )));
             }
-            // UNIQUE (uploaded_by, sha256): NULL in either column never collides.
+            // UNIQUE (uploaded_by, sha256, stripped): NULL in either column never collides.
             if let (Some(u), Some(h)) = (media.uploaded_by, media.sha256.as_deref())
-                && s.media
-                    .values()
-                    .any(|m| m.uploaded_by == Some(u) && m.sha256.as_deref() == Some(h))
+                && s.media.values().any(|m| {
+                    m.uploaded_by == Some(u)
+                        && m.sha256.as_deref() == Some(h)
+                        && m.stripped == media.stripped
+                })
             {
                 return Err(
                     conflict(format!("uploader {} already has sha256 {h}", u.0)).at("sha256")
@@ -89,11 +91,18 @@ impl MediaStore for MemoryStore {
         })
     }
 
-    async fn find_media_by_sha256(&self, uploader: UserId, sha256: &str) -> Result<Option<Media>> {
+    async fn find_media_by_sha256(
+        &self,
+        uploader: UserId,
+        sha256: &str,
+        stripped_only: bool,
+    ) -> Result<Option<Media>> {
         Ok(self.read(|s| {
             s.media
                 .values()
-                .find(|m| m.uploaded_by == Some(uploader) && m.sha256.as_deref() == Some(sha256))
+                .filter(|m| m.uploaded_by == Some(uploader) && m.sha256.as_deref() == Some(sha256))
+                .filter(|m| m.stripped || !stripped_only)
+                .max_by_key(|m| m.stripped)
                 .cloned()
         }))
     }
@@ -166,6 +175,10 @@ impl MediaStore for MemoryStore {
                 )));
             }
             new.clone_into(&mut m.variants_json);
+            if m.stripped {
+                // As D1: an unmarked row keeps no hash a twin stored while off may hold.
+                m.sha256 = None;
+            }
             m.stripped = false;
             if s.on_published(id) {
                 s.bump();

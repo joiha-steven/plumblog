@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
+import { r2 } from "./r2.mjs";
 import { DAILY, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
 
 const DAY = 86_400_000;
@@ -313,5 +314,48 @@ test("on: the same bytes as an upload made while off are stored again, stripped;
   const again = await upload(kept, "IMG_9 Olga third.jpg");
   assert.equal(again.status, 200, again.text);
   assert.equal(again.json.id, on.json.id, "dedupes to the stripped copy");
+  assert.equal((await setAnon(false)).status, 204);
+});
+
+// Bytes with nothing to strip keep their hash when stripped, so the row stored while off and the
+// stripped copy share (uploader, sha256): the unique index tells them apart by `stripped`, and a
+// retry while on must find the stripped copy instead of storing yet another row and object.
+test("on: a retry of bytes with nothing to strip, first stored while off, dedupes to one stripped copy", async () => {
+  // photo.jpg without its EXIF block (APP1): JFIF and pixel data only.
+  const jpg = fixture("photo.jpg");
+  const parts = [jpg.subarray(0, 2)];
+  let i = 2;
+  while (jpg[i + 1] !== 0xda) {
+    const end = i + 2 + jpg.readUInt16BE(i + 2);
+    if (jpg[i + 1] !== 0xe1) parts.push(jpg.subarray(i, end));
+    i = end;
+  }
+  parts.push(jpg.subarray(i));
+  const plain = Buffer.concat(parts);
+  const upload = (name) => {
+    const q = new URLSearchParams({ name, mime: "image/jpeg", width: 64, height: 48, sha256: sha(plain) });
+    return call("POST", `/api/v1/media?${q}`, { raw: plain });
+  };
+  const rowOf = (id) => w.query(`SELECT r2_key, sha256, stripped FROM media WHERE id = ${id}`)[0];
+  const objects = () => r2(w, (db) => db.prepare("SELECT COUNT(*) AS n FROM _mf_objects WHERE key LIKE 'media/%'").get().n, 0);
+  assert.equal((await setAnon(false)).status, 204);
+  const off = await upload("IMG_20 Olga plain.jpg");
+  assert.equal(off.status, 201, off.text);
+  assert.equal(rowOf(off.json.id).sha256, sha(plain), "nothing to strip while off: stored as sent");
+  assert.equal((await setAnon(true)).status, 204);
+  const before = objects();
+  const on = await upload("IMG_21 Olga plain.jpg");
+  assert.equal(on.status, 201, `a new row, not the one stored while off: ${on.text}`);
+  assert.notEqual(on.json.id, off.json.id);
+  const again = await upload("IMG_22 Olga plain.jpg");
+  assert.equal(again.json.id, on.json.id, `the retry dedupes to the stripped copy: ${again.text}`);
+  assert.equal(again.status, 200, again.text);
+  assert.equal(objects(), before + 1, "one new R2 object for both uploads");
+  const row = rowOf(on.json.id);
+  assert.equal(row.stripped, 1);
+  assert.equal(row.sha256, sha(plain), "the stripped copy keeps its real hash");
+  const file = (key) => key.split("/").pop();
+  assert.match(file(row.r2_key), /^[0-9a-f]{16}\.jpg$/, "random name");
+  assert.notEqual(file(row.r2_key), file(rowOf(off.json.id).r2_key));
   assert.equal((await setAnon(false)).status, 204);
 });
