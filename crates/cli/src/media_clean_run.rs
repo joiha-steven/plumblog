@@ -23,7 +23,7 @@ use plumblog_i18n::{Key, key};
 use plumblog_model::api::MEDIA_CLEAN_PREFIX as CLEAN_PREFIX;
 use plumblog_model::api::{
     ANONYMITY_SETTING, CLEAN_TRASH_MIN_AGE_MS, MAX_CLEAN_COMMIT_ITEMS, MAX_CLEAN_COMMIT_OBJECTS,
-    MAX_CLEAN_DISCARD_KEYS, UPLOAD_DAILY_BYTES_SETTING,
+    MAX_CLEAN_DISCARD_KEYS, MAX_CLEAN_TRASH_HEADS, UPLOAD_DAILY_BYTES_SETTING,
 };
 use plumblog_model::plan::{FREE, PLAN_SETTING, Plan};
 use serde_json::{Value, json};
@@ -39,9 +39,10 @@ const MAX_YOUNG_WAITS: usize = 5;
 const MAX_TRASH_CALLS: usize = 1_000;
 /// A token is swapped for a new one this long after its mint (it works for an hour).
 const TOKEN_SWAP_MS: i64 = 50 * 60 * 1000;
-/// Old keys one trash call deletes, about: the Worker HEADs at most 36 files the items use now
-/// before deleting, and an item has about as many old keys as current files.
-const TRASH_KEYS_PER_CALL: usize = 36;
+/// Old keys one trash call deletes, about: the Worker HEADs at most [`MAX_CLEAN_TRASH_HEADS`]
+/// files the items use now before deleting, and an item has about as many old keys as current
+/// files.
+const TRASH_KEYS_PER_CALL: usize = MAX_CLEAN_TRASH_HEADS;
 /// `api.rate_limited` answers waited out per call.
 const RATE_TRIES: usize = 3;
 /// Wait when a rate limit answer has no `Retry-After`.

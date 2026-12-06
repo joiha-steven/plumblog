@@ -14,7 +14,7 @@ use plumblog_auth::json::Value;
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
     ANONYMITY_SETTING, CLEAN_DISCARD_MIN_AGE_MS, CLEAN_TRASH_MIN_AGE_MS, MAX_CLEAN_COMMIT_ITEMS,
-    MAX_CLEAN_COMMIT_OBJECTS, MAX_CLEAN_DISCARD_KEYS, MAX_MEDIA_BODY,
+    MAX_CLEAN_COMMIT_OBJECTS, MAX_CLEAN_DISCARD_KEYS, MAX_CLEAN_TRASH_HEADS, MAX_MEDIA_BODY,
 };
 use plumblog_model::image_strip::{self, Mode};
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
@@ -33,9 +33,8 @@ use crate::test_hooks::{fail_at, pause};
 /// Trash keys one call deletes: one R2 `delete_multiple` (one subrequest), so the bound is
 /// D1's parameter size, not the subrequest limit.
 const MAX_KEYS: usize = 100;
-/// HEADs one trash call may make before deleting: the current files of the items it deletes
-/// old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's 50.
-const MAX_TRASH_HEADS: usize = 36;
+/// HEADs one trash call may make before deleting ([`MAX_CLEAN_TRASH_HEADS`]).
+const MAX_TRASH_HEADS: usize = MAX_CLEAN_TRASH_HEADS;
 
 /// A cleaned key: `media-clean/<22 base64url>/<16 hex>.<ext>`, or for a size
 /// `media-clean/<22 base64url>/<16 hex>-<width>-<64 hex>.<ext>`.
