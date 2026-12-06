@@ -55,10 +55,11 @@ cd "$(dirname "$0")/.."
 # 23685 -> 23691 by the anonymity switch (#378): measured 23688 against 23682 on main (+6: four shared chunks
 # 1 to 2 bytes each, their names re-hashed by the Settings change), +3 for CI.
 # 23691 -> 23715 by the "?" help icon (#391): shell 23712 against 23688 on main (+24: one icon path in the shared icon table), +3 for CI.
-# 23715 -> 23837 by the demo site's refusal toast (#393): measured 23837 against 23715 on main (+122: `fail` calls the `session.demo`
-# hook for `demo.read_only`, main.ts sets it to a throttled toast, `limitText` answers the same sentence to every screen
-# that falls back on it, the new code in the generated ERROR_CODES list, and the sentence in core text, +35), +3 for CI.
-SHELL_JS_BUDGET=23837
+# 23715 -> 23848 by the demo site's refusal toast (#393): CI measured 23845 against 23715 on main (+130: `fail` calls the
+# `session.demo` hook for `demo.read_only`, main.ts sets it to a throttled toast, `limitText` answers the same sentence to
+# every screen that falls back on it, the new code in the generated ERROR_CODES list, and the sentence in core text), +3 for
+# CI. A local build reads about 8 bytes less than CI.
+SHELL_JS_BUDGET=23848
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -310,9 +311,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182873 -> 182882 by the anonymity switch (#378): measured 182879 against 182870 on main (+9: the
 # re-hashed shell chunks and the editor's chunk shared with Settings), +3 for CI.
 # 182882 -> 183123 by the "?" help (#391): measured 183120 against 182879 on main (+241: the icon, the help module and css above), +3 for CI.
-# 183123 -> 183242 by the demo site's refusal toast (#393): +119 over main, all of it the shell (see SHELL_JS_BUDGET), +3 for CI. A local
-# build measures main above its budget where CI meets it, so the numbers here are deltas added to main's budget.
-EDITOR_LOAD_BUDGET=183242
+# 183123 -> 182988 by the demo site's refusal toast (#393): CI measured 182985 with it, +3 for CI. Lower than the line above
+# because that one left room that main's later changes did not use; the total is still set from a measurement.
+EDITOR_LOAD_BUDGET=182988
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
