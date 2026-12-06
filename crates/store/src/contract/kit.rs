@@ -178,6 +178,7 @@ pub fn media(key: &str, created_at: i64) -> NewMedia {
         uploaded_by: None,
         created_at,
         sha256: None,
+        stripped: false,
     }
 }
 

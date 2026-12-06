@@ -11,13 +11,13 @@ use plumblog_store::Media;
 use worker::wasm_bindgen::JsValue;
 
 use super::media::{MEDIA_COLS, ON_PUBLISHED, read_media};
-use super::{D1Store, Stmt, bound, bump_if, int, storage, text};
+use super::{D1Store, Stmt, bound, bump_if, flag, int, storage, text};
 use crate::api::body::{Out, object, quote};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
 /// Prefix of every cleaned copy, and the bounds of its range on the `r2_key` index
 /// (`'0'` is the character after `'/'`).
-pub(crate) const CLEAN_PREFIX: &str = "media-clean/";
+pub(crate) const CLEAN_PREFIX: &str = plumblog_model::api::MEDIA_CLEAN_PREFIX;
 const CLEAN_END: &str = "media-clean0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +36,8 @@ pub(crate) struct Item {
     pub old_sha256: Option<String>,
     /// The row's `clean_run` before this commit, put back if the batch reverts.
     pub old_run: Option<String>,
+    /// The row's `stripped` before this commit, put back if the batch reverts or is undone.
+    pub old_stripped: bool,
     pub new_key: String,
     pub bytes: i64,
     pub variants_json: String,
@@ -259,6 +261,7 @@ fn old_rows_json(items: &[Item]) -> String {
                     ("variants_json", Out::Str(it.old_variants_json.clone())),
                     ("sha256", opt(&it.old_sha256)),
                     ("run", opt(&it.old_run)),
+                    ("stripped", Out::Int(i64::from(it.old_stripped))),
                 ])
             )
         })
@@ -276,13 +279,14 @@ fn rows_back(name: &'static str, c: &Commit<'_>, cmp: &str) -> Sql {
         name,
         format!(
             "UPDATE media SET r2_key = {}, bytes = {}, variants_json = {}, sha256 = {}, \
-             clean_run = {} WHERE id IN (SELECT value FROM json_each(?1)) AND clean_run = ?2 \
-             AND {HOLDING} {cmp} ?3",
+             clean_run = {}, stripped = {} WHERE id IN (SELECT value FROM json_each(?1)) \
+             AND clean_run = ?2 AND {HOLDING} {cmp} ?3",
             old("key"),
             old("bytes"),
             old("variants_json"),
             old("sha256"),
             old("run"),
+            old("stripped"),
         ),
         p,
     )
@@ -297,11 +301,13 @@ pub(crate) fn commit_sql(c: &Commit<'_>) -> Vec<Sql> {
     let mut out = Vec::new();
     // The cleaned original is never hashed (SHA-256 of 20 MiB would pass the Free plan's CPU
     // limit), so the row's hash is cleared: upload dedupe matches only a known hash, never NULL.
+    // Every staged copy was stripped with Mode::All by the stage route, so the row is marked
+    // stripped in the same update that points it at them.
     for it in c.items {
         out.push((
             "media_clean_row",
             "UPDATE media SET r2_key = ?1, bytes = ?2, variants_json = ?3, clean_run = ?7, \
-             sha256 = NULL WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
+             sha256 = NULL, stripped = 1 WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
                 .to_owned(),
             vec![
                 Param::Text(it.new_key.clone()),
@@ -409,26 +415,10 @@ pub(crate) struct TrashRow {
     pub young: bool,
 }
 
-/// The rows still to clean: outside the cleaned range (`?1`..`?2`) and not an upload made while
-/// anonymity mode is on (`media/<id>/<16 hex>.<ext>`: exactly two `/`, a non-empty id, the file
-/// name `n` after the second). Mirrors `plumblog_model::media_key::media_key_is_clean`; a test
-/// runs both over the same keys. The hex check is a GLOB on the first 16 characters, not one
-/// 16-class pattern: D1 refuses a LIKE or GLOB pattern over 50 bytes.
-macro_rules! not_clean {
-    () => {
-        "NOT (r2_key >= ?1 AND r2_key < ?2) \
-         AND NOT (r2_key GLOB 'media/?*/?*' AND r2_key NOT GLOB 'media/*/*/*' \
-         AND substr(substr(r2_key, 7 + instr(substr(r2_key, 7), '/')), 17, 1) = '.' \
-         AND length(substr(r2_key, 7 + instr(substr(r2_key, 7), '/'))) > 17 \
-         AND substr(substr(r2_key, 7 + instr(substr(r2_key, 7), '/')), 1, 16) \
-             NOT GLOB '*[^0-9a-f]*')"
-    };
-}
-#[cfg(test)]
-const NOT_CLEAN: &str = not_clean!();
-
-/// What is left to clean, in one statement (`GET /api/v1/media/clean/status`): items not
-/// yet clean (see `NOT_CLEAN`) and their files (one scan of `media`), the rows of every
+/// What is left to clean, in one statement (`GET /api/v1/media/clean/status`): items with
+/// `stripped = 0` and their files (one scan of `media`; `stripped` is the server's own mark, set
+/// only by an upload stripped under anonymity mode and by a clean commit; a key's shape proves
+/// nothing, as a photo uploaded before the mode may have a 16-hex name and keep its GPS), the rows of every
 /// table a commit scans in full (each COUNT reads its table, so this costs about one commit's
 /// reads; a test holds the sum to the commit's plan), and the queued trash. An unreadable
 /// `variants_json` fails the query, as in [`TRASH_SQL`]: nothing is counted on a guess.
@@ -441,7 +431,7 @@ pub(crate) const STATUS_SQL: &str = concat!(
      + (SELECT COUNT(*) FROM extension_options), \
      (SELECT COUNT(*) FROM media_trash) \
      FROM media WHERE ",
-    not_clean!()
+    "stripped = 0"
 );
 
 /// [`STATUS_SQL`] without the table COUNTs: the default of the status route, which a settings
@@ -451,7 +441,7 @@ pub(crate) const STATUS_CHEAP_SQL: &str = concat!(
      COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
      (SELECT COUNT(*) FROM media_trash) \
      FROM media WHERE ",
-    not_clean!()
+    "stripped = 0"
 );
 
 /// One row of [`STATUS_SQL`] (`rows_per_batch` is `None` for [`STATUS_CHEAP_SQL`]).
@@ -603,7 +593,7 @@ impl D1Store {
         let s = self.stmt(
             "media_clean_status",
             if cost { STATUS_SQL } else { STATUS_CHEAP_SQL },
-            &[text(CLEAN_PREFIX), text(CLEAN_END)],
+            &[],
         )?;
         let mut r = self
             .rows(s)
@@ -631,12 +621,15 @@ impl D1Store {
     /// original the new size was made from and named after: a clean committed in between moved
     /// the item, and appending this size would put the old name back in a cleaned row.
     /// `MediaCleanConflict` then; `Conflict` when only the sizes changed (re-read and retry).
+    /// `stripped`: the new size was stripped with `Mode::All`; when it was not, the row's
+    /// `stripped` mark goes to 0 (one file it names may now carry metadata), else it stays.
     pub(crate) async fn replace_media_variants_at(
         &self,
         id: MediaId,
         r2_key: &str,
         expected: &str,
         new: &str,
+        stripped: bool,
     ) -> Result<()> {
         let bump = bump_if(
             self,
@@ -648,9 +641,15 @@ impl D1Store {
         )?;
         let s = self.stmt(
             "replace_media_variants",
-            "UPDATE media SET variants_json = ?4 WHERE id = ?1 AND variants_json = ?2 \
-             AND r2_key = ?3",
-            &[bound(id.0), text(expected), text(r2_key), text(new)],
+            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5 WHERE id = ?1 \
+             AND variants_json = ?2 AND r2_key = ?3",
+            &[
+                bound(id.0),
+                text(expected),
+                text(r2_key),
+                text(new),
+                flag(stripped),
+            ],
         )?;
         let results = self.batch("replace_media_variants", vec![bump, s]).await?;
         if Self::changes("replace_media_variants", &results[1])? == 1 {
@@ -754,6 +753,7 @@ mod tests {
             old_bytes: 10,
             old_sha256: Some("old".into()),
             old_run: None,
+            old_stripped: false,
             new_key: "media-clean/n/0123456789abcdef.jpg".into(),
             bytes: 9,
             variants_json: "[{\"key\":\"media-clean/n/0123456789abcdef-480-bb.avif\"}]".into(),
@@ -771,6 +771,7 @@ mod tests {
             old_bytes: 10,
             old_sha256: Some("same".into()),
             old_run: None,
+            old_stripped: false,
             new_key: "media-clean/m/fedcba9876543210.jpg".into(),
             bytes: 8,
             variants_json: "[]".into(),
@@ -1081,6 +1082,47 @@ mod tests {
         );
     }
 
+    /// The `stripped` mark: a commit sets it on every row in the row update; its undo and a
+    /// reverted batch put back each row's own old value (0 on one, 1 on the other here).
+    #[test]
+    fn a_commit_marks_rows_stripped_and_its_undo_or_revert_puts_the_old_mark_back() {
+        let marks = |c: &Connection| {
+            one(
+                c,
+                "SELECT group_concat(stripped) FROM (SELECT stripped FROM media WHERE id IN (7, 8) ORDER BY id)",
+            )
+        };
+        let c = db();
+        c.execute_batch("UPDATE media SET stripped = 1 WHERE id = 8")
+            .unwrap();
+        let mut o = other();
+        o.old_stripped = true;
+        let items = [heron(), o];
+        let cm = commit("r1", &items);
+        run(&c, commit_sql(&cm));
+        assert_eq!(marks(&c), "1,1", "the commit marks both rows");
+        assert_eq!(*run(&c, undo_sql(&cm)).last().unwrap(), 2);
+        assert_eq!(marks(&c), "0,1", "the undo puts each row's old mark back");
+
+        // Item 8 lost its race (a size was added): item 7's row update ran, then the revert.
+        let c = db();
+        c.execute_batch(
+            "UPDATE media SET stripped = 1, variants_json = '[{\"key\":\"x\"}]' WHERE id = 8",
+        )
+        .unwrap();
+        let changed = run(&c, commit_sql(&commit("r2", &items)));
+        assert_eq!(
+            changed[..3],
+            [1, 0, 1],
+            "row 7 moved, row 8 lost, row 7 reverted"
+        );
+        assert_eq!(
+            marks(&c),
+            "0,1",
+            "a reverted batch leaves every mark as it was"
+        );
+    }
+
     #[test]
     fn a_size_added_after_staging_makes_the_commit_lose() {
         let c = db();
@@ -1176,6 +1218,7 @@ mod tests {
             old_bytes: 10,
             old_sha256: Some("third".into()),
             old_run: Some("earlier".into()),
+            old_stripped: false,
             new_key: "media-clean/t/1111111111111111.png".into(),
             bytes: 7,
             variants_json: "[]".into(),
@@ -1335,18 +1378,16 @@ mod tests {
         // statement instead of reading it by key, which the measured table never does.
         let n = 400;
         let c = scale_db(n, 1, 2);
-        // Item 7 already clean; one key queued.
+        // Item 7 already clean (marked by its commit); one key queued.
         c.execute_batch(
-            "UPDATE media SET r2_key = 'media-clean/x/0123456789abcdef.jpg', variants_json = '[]' WHERE id = 7; \
+            "UPDATE media SET r2_key = 'media-clean/x/0123456789abcdef.jpg', variants_json = '[]', stripped = 1 WHERE id = 7; \
              INSERT INTO media_trash (key, media_id, at) VALUES ('media/r/heron.jpg', 7, 0);",
         )
         .unwrap();
         let status = |c: &Connection| {
-            c.query_row(
-                STATUS_SQL,
-                rusqlite::params![CLEAN_PREFIX, CLEAN_END],
-                |r| Ok([r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
-            )
+            c.query_row(STATUS_SQL, [], |r| {
+                Ok([r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+            })
         };
         let got = status(&c).unwrap();
         // Item 8, the posts' own images (no sizes), 2 items of 8 sizes.
@@ -1375,60 +1416,50 @@ mod tests {
         assert!(status(&c).is_err());
     }
 
+    /// Only the `stripped` mark decides what is left, never the key: a pre-mode photo with a
+    /// 16-hex name, or even a `media-clean/` key, still counts while its mark is 0.
     #[test]
-    fn sql_clean_rule_agrees_with_the_model_rule() {
-        let keys = [
-            "media-clean/x/0123456789abcdef.jpg",
-            "media/abc/0123456789abcdef.jpg",
-            "media/abc/0123456789abcdef.tar.gz",
-            "media/abc/heron.jpg",
-            "media/abc/0123456789abcde.jpg",
-            "media/abc/0123456789abcdef0.jpg",
-            "media/abc/0123456789ABCDEF.jpg",
-            "media/abc/0123456789abcdefx.jpg",
-            "media/abc/0123456789abcdef-480-0123.avif",
-            "media/a/b/0123456789abcdef.jpg",
-            "media/abc/0123456789abcdef.jpg/x",
-            "media/abc/0123456789abcdef",
-            "media/abc/0123456789abcdef.",
-            "media//0123456789abcdef.jpg",
-            "media/0123456789abcdef.jpg",
-            "media/abc/0123456789abcdef.jpg.",
-            "other/abc/0123456789abcdef.jpg",
-        ];
-        let c = Connection::open_in_memory().unwrap();
-        for k in keys {
-            let not_clean: bool = c
-                .query_row(
-                    &format!("SELECT (SELECT {NOT_CLEAN} FROM (SELECT ?3 AS r2_key))"),
-                    rusqlite::params![CLEAN_PREFIX, CLEAN_END, k],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            assert_eq!(
-                !not_clean,
-                plumblog_model::media_key::media_key_is_clean(k),
-                "{k}"
-            );
-        }
+    fn both_status_queries_count_only_rows_not_marked_stripped() {
+        let c = db();
+        // The fixture's own items are marked, so only the rows below are in question.
+        c.execute_batch(
+            "UPDATE media SET stripped = 1; \
+             INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at, stripped) VALUES \
+             (901, 'media/a/0123456789abcdef.jpg', 'image/jpeg', 1, 1, 1, '[{\"key\":\"s\"}]', 1, 0, 0), \
+             (902, 'media-clean/x/0123456789abcdef.jpg', 'image/jpeg', 1, 1, 1, '[]', 1, 0, 0), \
+             (903, 'media/b/heron.jpg', 'image/jpeg', 1, 1, 1, '[{\"key\":\"s1\"},{\"key\":\"s2\"}]', 1, 0, 0), \
+             (904, 'media/c/fedcba9876543210.jpg', 'image/jpeg', 1, 1, 1, '[{\"key\":\"t\"}]', 1, 0, 1), \
+             (905, 'media/d/holiday.jpg', 'image/jpeg', 1, 1, 1, '[]', 1, 0, 1);",
+        )
+        .unwrap();
+        let full: [i64; 2] = c
+            .query_row(STATUS_SQL, [], |r| Ok([r.get(0)?, r.get(1)?]))
+            .unwrap();
+        let cheap: [i64; 2] = c
+            .query_row(STATUS_CHEAP_SQL, [], |r| Ok([r.get(0)?, r.get(1)?]))
+            .unwrap();
+        // Rows 901, 902, 903: 3 originals and 1 + 0 + 2 sizes.
+        assert_eq!(full, [3, 6]);
+        assert_eq!(cheap, [3, 6]);
+        c.execute_batch("UPDATE media SET stripped = 1").unwrap();
+        let none: [i64; 2] = c
+            .query_row(STATUS_CHEAP_SQL, [], |r| Ok([r.get(0)?, r.get(1)?]))
+            .unwrap();
+        assert_eq!(none, [0, 0]);
     }
 
     #[test]
     fn cheap_status_matches_the_full_one_without_the_row_counts() {
         let c = scale_db(400, 1, 2);
         let cheap: [i64; 3] = c
-            .query_row(
-                STATUS_CHEAP_SQL,
-                rusqlite::params![CLEAN_PREFIX, CLEAN_END],
-                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?]),
-            )
+            .query_row(STATUS_CHEAP_SQL, [], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?])
+            })
             .unwrap();
         let full: [i64; 4] = c
-            .query_row(
-                STATUS_SQL,
-                rusqlite::params![CLEAN_PREFIX, CLEAN_END],
-                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
-            )
+            .query_row(STATUS_SQL, [], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+            })
             .unwrap();
         assert_eq!(cheap, [full[0], full[1], full[3]]);
     }
@@ -1464,6 +1495,7 @@ mod tests {
                     old_bytes: 10,
                     old_sha256: None,
                     old_run: None,
+                    old_stripped: false,
                     new_key: format!("media-clean/n/{stem}.jpg"),
                     bytes: 9,
                     variants_json: "[]".into(),

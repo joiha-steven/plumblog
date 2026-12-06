@@ -18,10 +18,10 @@ use crate::setup::{Context, Failure, Run, printable};
 use crate::site_api::{SiteApi, SiteError};
 use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
+use plumblog_model::api::MEDIA_CLEAN_PREFIX as CLEAN_PREFIX;
 use plumblog_model::api::{
     ANONYMITY_SETTING, MAX_CLEAN_COMMIT_ITEMS, MAX_CLEAN_COMMIT_OBJECTS, UPLOAD_DAILY_BYTES_SETTING,
 };
-use plumblog_model::media_key::CLEAN_PREFIX;
 use plumblog_model::plan::{FREE, PLAN_SETTING, Plan};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;

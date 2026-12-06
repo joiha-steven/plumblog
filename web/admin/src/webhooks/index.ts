@@ -8,6 +8,7 @@
 import type { Api, ApiError } from "../api/client";
 import type { Webhook, WebhookCreated, WebhookDelivery, WebhookEvent, WebhookItem, WebhookList } from "../api/model.gen";
 import { h } from "../dom";
+import { helpPair, labelRow } from "../help";
 import { getOnce } from "../early";
 import { t } from "../i18n";
 import { icon } from "../icons";
@@ -431,7 +432,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     secretBox.replaceChildren();
     alert.textContent = "";
     const urlErr = h("span", { class: "err", id: "wh-url-err", hidden: true });
-    const url = h("input", { class: "input mono", type: "url", id: "wh-new-url", autocomplete: "off", inputmode: "url", placeholder: t("admin.webhooks.url_placeholder"), "aria-describedby": "wh-new-url-hint" });
+    const url = h("input", { class: "input mono", type: "url", id: "wh-new-url", autocomplete: "off", inputmode: "url", placeholder: t("admin.webhooks.url_placeholder"), "aria-describedby": "wh-new-url-hint wh-new-url-help" });
     const evErr = h("span", { class: "err", id: "wh-ev-err", hidden: true });
     const chosen = new Set<WebhookEvent>();
     const boxes = EVENTS.map((e) => {
@@ -453,7 +454,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       el.hidden = false;
       if (which === "url") {
         url.setAttribute("aria-invalid", "true");
-        url.setAttribute("aria-describedby", "wh-new-url-hint wh-url-err");
+        url.setAttribute("aria-describedby", "wh-new-url-hint wh-new-url-help wh-url-err");
         url.focus();
       } else boxes[0]?.querySelector("input")?.focus();
     };
@@ -464,7 +465,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       evErr.hidden = true;
       msg.textContent = "";
       url.removeAttribute("aria-invalid");
-      url.setAttribute("aria-describedby", "wh-new-url-hint");
+      url.setAttribute("aria-describedby", "wh-new-url-hint wh-new-url-help");
       const address = cleanUrl(url.value);
       if (address === "") return setErr("url", t("admin.webhooks.err_url_empty"));
       const events = pickEvents(chosen);
@@ -499,6 +500,8 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       showSecret(hook.url, secret);
     }
 
+    const urlHelp = helpPair("wh-new-url", t("admin.webhooks.url"), { text: t("admin.webhooks.help_url") });
+    const evHelp = helpPair("wh-ev", t("admin.webhooks.events"), { text: t("admin.webhooks.help_events") });
     const form = h(
       "form",
       {
@@ -509,8 +512,8 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
           void go();
         },
       },
-      h("div", { class: "field" }, h("label", { for: "wh-new-url" }, t("admin.webhooks.url")), url, h("span", { class: "hint", id: "wh-new-url-hint" }, t("admin.webhooks.url_hint")), urlErr),
-      h("div", { class: "field", role: "group", "aria-labelledby": "wh-ev-l" }, h("div", { class: "label", id: "wh-ev-l" }, t("admin.webhooks.events")), ...boxes, evErr),
+      h("div", { class: "field" }, labelRow(h("label", { for: "wh-new-url" }, t("admin.webhooks.url")), urlHelp.btn), url, h("span", { class: "hint", id: "wh-new-url-hint" }, t("admin.webhooks.url_hint")), urlHelp.panel, urlErr),
+      h("div", { class: "field", role: "group", "aria-labelledby": "wh-ev-l", "aria-describedby": "wh-ev-help" }, labelRow(h("div", { class: "label", id: "wh-ev-l" }, t("admin.webhooks.events")), evHelp.btn), ...boxes, evHelp.panel, evErr),
       msg,
       h("div", { class: "btn-row end" }, cancel, submit),
     );

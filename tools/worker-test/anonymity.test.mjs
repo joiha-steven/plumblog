@@ -163,7 +163,9 @@ test("on: an upload loses every metadata block and its name", async () => {
   const name = json.src.split("/").pop();
   assert.match(name, /^[0-9a-f]{16}\.jpg$/, "random name");
   const key = w.query(`SELECT r2_key FROM media WHERE id = ${json.id}`)[0].r2_key;
-  assert.doesNotMatch(key, /img|olga|holiday/i);
+  // The folder is random base64url and may spell anything ("IMg" once failed this); the name is what
+  // must not carry the upload's own name.
+  assert.doesNotMatch(key.split("/").pop(), /img|olga|holiday/i);
   const stored = Buffer.from(await (await fetch(`${w.url}/api/v1/media/${json.id}/original`, { headers: { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` } })).arrayBuffer());
   for (const tell of ["Fixture", "http://ns.adobe.com", "GPS"]) assert.ok(!stored.includes(Buffer.from(tell)), `${tell} left`);
   // Only the minimal orientation block may remain: one IFD0 entry.
@@ -280,4 +282,36 @@ test("switching off brings nothing back, and the normal rules apply again", asyn
   const zone = await call("PUT", "/api/v1/settings/site_timezone", { body: { value: "Asia/Ho_Chi_Minh" } });
   assert.equal(zone.status, 204, zone.text);
   assert.match(await page("/feed.xml"), /2024-12-31T20:00:00Z/, "instants again");
+});
+
+// Dedupe by hash must not hand back, while on, a row stored while off: it keeps its real name and
+// its camera EXIF. The bytes stored while off (GPS gone, EXIF kept) are uploaded again with their
+// hash, which is exactly the row's `sha256`.
+test("on: the same bytes as an upload made while off are stored again, stripped; a second upload dedupes to that copy", async () => {
+  const upload = (raw, name) => {
+    const q = new URLSearchParams({ name, mime: "image/jpeg", width: 64, height: 48, sha256: sha(raw) });
+    return call("POST", `/api/v1/media?${q}`, { raw });
+  };
+  const original = async (id) => Buffer.from(await (await fetch(`${w.url}/api/v1/media/${id}/original`, { headers: { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` } })).arrayBuffer());
+  const rowOf = (id) => w.query(`SELECT r2_key, sha256, stripped FROM media WHERE id = ${id}`)[0];
+  assert.equal((await setAnon(false)).status, 204);
+  const off = await upload(fixture("photo.jpg"), "IMG_7 Olga camera.jpg");
+  assert.equal(off.status, 201, off.text);
+  const kept = await original(off.json.id);
+  assert.ok(kept.includes(Buffer.from("Fixture")), "the camera EXIF stays while off");
+  assert.equal(rowOf(off.json.id).sha256, sha(kept));
+  assert.equal(rowOf(off.json.id).stripped, 0);
+  assert.equal((await setAnon(true)).status, 204);
+  const on = await upload(kept, "IMG_8 Olga again.jpg");
+  assert.equal(on.status, 201, `a new row, not the one stored while off: ${on.text}`);
+  assert.notEqual(on.json.id, off.json.id);
+  assert.equal(rowOf(on.json.id).stripped, 1);
+  assert.match(on.json.src.split("/").pop(), /^[0-9a-f]{16}\.jpg$/, "random name");
+  // The key's folder is random base64url and may spell anything; the file name may not.
+  assert.match(rowOf(on.json.id).r2_key, /\/[0-9a-f]{16}\.jpg$/, "random name in the key");
+  assert.ok(!(await original(on.json.id)).includes(Buffer.from("Fixture")), "no camera EXIF in the stored bytes");
+  const again = await upload(kept, "IMG_9 Olga third.jpg");
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.json.id, on.json.id, "dedupes to the stripped copy");
+  assert.equal((await setAnon(false)).status, 204);
 });
