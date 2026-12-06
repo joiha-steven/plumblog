@@ -21,7 +21,17 @@ svg.i { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke:
 /* A section heading (h2) above caption sub-headings (h3): the section type, in the text colour. */
 .cap.sec { font: var(--type-section); color: var(--text); }
 .hint { font: var(--type-small); color: var(--faint); }
-.label, .field > label { font: var(--type-label); color: var(--muted); }
+.label, .field > label, .lab > label { font: var(--type-label); color: var(--muted); }
+.lab { display: flex; align-items: center; min-width: 0; }
+.lab.between { justify-content: space-between; }
+.lab > label.opt { font: var(--type-body); color: var(--text); }
+/* The drawn icon is 16 px, 4 px from the label; the 44 px touch area is a pseudo-element that starts at the icon's top-left and reaches right and down, so it never covers the label. Hover and the focus ring stay around the icon. */
+.ib.sm.help-btn { position: relative; width: var(--icon); height: var(--icon); margin-inline-start: var(--sp-4); }
+.ib.sm.help-btn::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; width: var(--ctl-chip); height: var(--ctl-chip); }
+.ib.sm.help-btn svg { width: var(--icon); height: var(--icon); }
+.help-panel { padding: var(--sp-8) var(--sp-12); border: 1px solid var(--line); border-radius: var(--r-10); background-color: var(--field); color: var(--muted); font: var(--type-small); }
+.help-panel > p { margin: 0; }
+.help-panel > a { display: inline-block; margin-top: var(--sp-4); color: var(--text); text-decoration: underline; text-underline-offset: var(--sp-2); }
 .err { font: var(--type-small); color: var(--st-err); }
 /* A link inside a message (the posts that share an address): the message's colour, underlined, so it reads as part of it. */
 .err a { color: inherit; text-decoration: underline; text-underline-offset: var(--sp-2); }

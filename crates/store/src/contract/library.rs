@@ -321,6 +321,16 @@ pub async fn media_round_trip<S: Store>(db: &S) -> Check {
     let mut zero = media("f.png", T0);
     zero.bytes = 0;
     ok("zero bytes is allowed", db.create_media(zero).await)?;
+    // The stripped mark is stored as given: off unless the server stripped the upload whole.
+    eq!("stripped by default", got.stripped, false)?;
+    let mut whole = media("s.png", T0);
+    whole.stripped = true;
+    let sid = ok("create stripped", db.create_media(whole).await)?;
+    eq!(
+        "stripped kept",
+        ok("get_media", db.get_media(sid).await)?.stripped,
+        true
+    )?;
     ok("delete_media", db.delete_media(id).await)?;
     fails(
         "get deleted media",
@@ -334,7 +344,9 @@ pub async fn media_round_trip<S: Store>(db: &S) -> Check {
 /// when a published post uses the item, else not at all, and a refused one never;
 /// `delete_media` hands back the text as it was at the delete.
 pub async fn media_variants_swap<S: Store>(db: &S) -> Check {
-    let id = ok("create_media", db.create_media(media("v.png", T0)).await)?;
+    let mut whole = media("v.png", T0);
+    whole.stripped = true;
+    let id = ok("create_media", db.create_media(whole).await)?;
     let read = ok("get_media", db.get_media(id).await)?.variants_json;
     let a = r#"[{"key":"a"}]"#;
     let b = r#"[{"key":"b"}]"#;
@@ -343,6 +355,12 @@ pub async fn media_variants_swap<S: Store>(db: &S) -> Check {
     // Both requests read `read`; A swaps first.
     ok("swap a", db.replace_media_variants(id, &read, a).await)?;
     version_is(db, "a swap on unused media", v).await?;
+    // Nothing says the new size was stripped whole, so the mark goes.
+    eq!(
+        "a swap clears stripped",
+        ok("get_media", db.get_media(id).await)?.stripped,
+        false
+    )?;
     fails(
         "swap b from the stale read",
         db.replace_media_variants(id, &read, b).await,

@@ -98,6 +98,7 @@ choices = [
 type = "toggle"
 group = "look"
 label = "options.list_images"
+help = "options.list_images_help"
 default = false
 
 [options.excerpt_words]

@@ -10,6 +10,7 @@ import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { getOnce } from "./early";
+import { helpPair, labelRow, type Help } from "./help";
 import { resetPhrase, unitText } from "./units";
 import { browserZone, setSiteZone, zoneCity, zoneNice } from "./zone-clock";
 import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
@@ -345,14 +346,17 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   const fields = {} as Record<Key, { input: HTMLElement; err: HTMLElement; hintId: string }>;
 
-  const field = (key: Key, label: string, hint: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, extra: { beside?: HTMLElement; below?: HTMLElement } = {}): HTMLElement => {
+  const field = (key: Key, label: string, hint: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, extra: { help?: Help; beside?: HTMLElement; below?: HTMLElement } = {}): HTMLElement => {
     const id = `set-${key}`;
     const err = h("span", { class: "err", id: `${id}-err` });
     err.hidden = true;
     control.id = id;
     control.name = key;
-    control.setAttribute("aria-describedby", `${id}-hint`);
-    fields[key] = { input: control, err, hintId: `${id}-hint` };
+    const help = extra.help && helpPair(id, label, extra.help);
+    // The help text is part of what a screen reader says for the control, after the hint.
+    const described = help ? `${id}-hint ${id}-help` : `${id}-hint`;
+    control.setAttribute("aria-describedby", described);
+    fields[key] = { input: control, err, hintId: described };
     control.addEventListener(control.tagName === "SELECT" ? "change" : "input", () => {
       cur[key] = control.value;
       if (!saving) idle();
@@ -363,9 +367,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     return h(
       "div",
       { class: "field" },
-      h("label", { for: id }, label),
+      help ? labelRow(h("label", { for: id }, label), help.btn) : h("label", { for: id }, label),
       extra.beside ? h("div", { class: "btn-row img-row" }, control, extra.beside) : control,
       h("span", { class: "hint", id: `${id}-hint` }, ...rich(hint)),
+      help?.panel,
       err,
       ...(extra.below ? [extra.below] : []),
     );
@@ -507,7 +512,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     );
   };
   const upload = plan.plans ? t("admin.settings.upload_limit_hint", { free: String(plan.plans.free.upload_daily_bytes / GIB), paid: String(plan.plans.paid.upload_daily_bytes / GIB) }) : t("admin.settings.upload_limit_hint_plain");
-  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), upload, cap);
+  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), upload, cap, { help: { text: t("admin.settings.help_upload_daily_bytes") } });
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
   // The unit right after the number, in the admin's language (Intl's short "gigabyte").
@@ -563,19 +568,21 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     planNotes.replaceChildren(...notes);
     for (const el of planTable.querySelectorAll("[data-plan]")) el.classList.toggle("now", el.getAttribute("data-plan") === cur.cloudflare_plan);
   };
-  const planField = field("cloudflare_plan", t("admin.settings.plan"), t("admin.settings.plan_hint"), planSel, { below: h("div", { class: "field" }, planNotes, planTable) });
+  const planField = field("cloudflare_plan", t("admin.settings.plan"), t("admin.settings.plan_hint"), planSel, { help: { text: t("admin.settings.help_cloudflare_plan") }, below: h("div", { class: "field" }, planNotes, planTable) });
   planSel.addEventListener("change", paintPlan);
   paintPlan();
 
   /** A switch row (label left, switch right, hint under it): its value is `on` or `off` in `cur`, like the other keys. */
-  const toggle = (key: Key, label: string, hint: string, on: string, off: string, after: () => void = () => undefined): { box: HTMLInputElement; hint: HTMLElement; field: HTMLElement } => {
+  const toggle = (key: Key, label: string, hint: string, help: Help | undefined, on: string, off: string, after: () => void = () => undefined): { box: HTMLInputElement; hint: HTMLElement; field: HTMLElement } => {
     const id = `set-${key}`;
     const box = h("input", { class: "sw", type: "checkbox", role: "switch", id, name: key, checked: initial[key] === on });
     box.checked = initial[key] === on;
-    box.setAttribute("aria-describedby", `${id}-hint`);
+    const pair = help && helpPair(id, label, help);
+    const described = pair ? `${id}-hint ${id}-help` : `${id}-hint`;
+    box.setAttribute("aria-describedby", described);
     const err = h("span", { class: "err", id: `${id}-err` });
     err.hidden = true;
-    fields[key] = { input: box, err, hintId: `${id}-hint` };
+    fields[key] = { input: box, err, hintId: described };
     box.addEventListener("change", () => {
       cur[key] = box.checked ? on : off;
       if (!saving) idle();
@@ -584,16 +591,16 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       refresh();
     });
     const note = h("span", { class: "hint", id: `${id}-hint` }, hint);
-    return { box, hint: note, field: h("div", { class: "field" }, h("label", { class: "opt between", for: id }, h("span", {}, label), h("span", { class: "sw-hit" }, box)), note, err) };
+    return { box, hint: note, field: h("div", { class: "field" }, h("div", { class: "lab between" }, h("div", { class: "lab" }, h("label", { class: "opt", for: id }, label), pair?.btn), h("label", { class: "sw-hit", for: id }, box)), note, pair?.panel, err) };
   };
   // The Comments switch holds "true"/"false" in the same map as the text fields.
-  const commentsSw = toggle("site_comments", t("admin.settings.comments"), t("admin.settings.comments_hint"), "true", "false");
+  const commentsSw = toggle("site_comments", t("admin.settings.comments"), t("admin.settings.comments_hint"), undefined, "true", "false");
   const comments = commentsSw.box;
   const commentsField = commentsSw.field;
 
   // Anonymity mode: its own block after Language. Not a pending edit like the others: flipping it asks at once, the
   // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
-  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), "true", "false", () => askAnon());
+  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), undefined, "true", "false", () => askAnon());
 
   // Under the switch, while it is on: images uploaded before the mode still hold their hidden data until `blog media clean`
   // runs. Read without `cost`: the cheap form of the status route. A failed read shows nothing and never blocks the switch.
@@ -632,7 +639,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
   const hintFor = (): string => cur.multilang === BY_LANG ? t("admin.settings.multilang_on_hint") : t("admin.settings.multilang_off_hint");
-  const multi = toggle("multilang", t("admin.settings.multilang"), hintFor(), BY_LANG, OFF, () => showOthers());
+  const multi = toggle("multilang", t("admin.settings.multilang"), hintFor(), { text: t("admin.settings.help_multilang"), guide: "translate" }, BY_LANG, OFF, () => showOthers());
   // One row per language but the main one: a stored set stays as stored (the main language too, hidden) until a box is changed.
   const rows = codes.map((c) => {
     const cb = h("input", { class: "cb", type: "checkbox", value: c, checked: kept.has(c) });
@@ -650,16 +657,18 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const othersErr = h("span", { class: "err", id: "set-site_languages-err" });
   othersErr.hidden = true;
   const othersNone = h("span", { class: "hint" }, t("admin.settings.other_langs_none"));
-  const othersList = h("div", { role: "group", "aria-labelledby": "set-site_languages-label", "aria-describedby": "set-site_languages-hint" }, ...rows.map((r) => r.row), othersNone);
+  const othersList = h("div", { role: "group", "aria-labelledby": "set-site_languages-label", "aria-describedby": "set-site_languages-hint set-site_languages-help" }, ...rows.map((r) => r.row), othersNone);
+  const othersHelp = helpPair("set-site_languages", t("admin.settings.other_langs"), { text: t("admin.settings.help_site_languages"), guide: "translate" });
   const others = h(
     "div",
     { class: "field" },
-    h("span", { class: "label", id: "set-site_languages-label" }, t("admin.settings.other_langs")),
+    labelRow(h("span", { class: "label", id: "set-site_languages-label" }, t("admin.settings.other_langs")), othersHelp.btn),
     othersList,
     h("span", { class: "hint", id: "set-site_languages-hint" }, t("admin.settings.other_langs_hint")),
+    othersHelp.panel,
     othersErr,
   );
-  fields.site_languages = { input: othersList, err: othersErr, hintId: "set-site_languages-hint" };
+  fields.site_languages = { input: othersList, err: othersErr, hintId: "set-site_languages-hint set-site_languages-help" };
   /** The list shows only while the switch is on, and never the main language. */
   const showOthers = (): void => {
     multi.hint.textContent = hintFor();
@@ -697,12 +706,12 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       "section",
       { class: "sec" },
       h("h2", { id: "set-general" }, t("admin.settings.general")),
-      field("site_title", t("admin.settings.title"), t("admin.settings.title_hint"), text("site_title", t("admin.settings.title_default"))),
-      field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", "")),
+      field("site_title", t("admin.settings.title"), t("admin.settings.title_hint"), text("site_title", t("admin.settings.title_default")), { help: { text: t("admin.settings.help_site_title"), guide: "site" } }),
+      field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", ""), { help: { text: t("admin.settings.help_site_description"), guide: "site" } }),
       field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
-      field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
-      field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
-      field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
+      field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { help: { text: t("admin.settings.help_site_icon"), guide: "site" }, ...(icon.choose && { beside: icon.choose }), below: icon.below }),
+      field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { help: { text: t("admin.settings.help_site_image"), guide: "site" }, ...(social.choose && { beside: social.choose }), below: social.below }),
+      field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per, { help: { text: t("admin.settings.help_site_per_page"), guide: "site" } }),
       field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: h("div", {}, tzAnon, tzNote) }),
       commentsField,
       capField,
@@ -711,7 +720,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       "section",
       { class: "sec", "aria-labelledby": "set-language" },
       h("h3", { class: "grp", id: "set-language" }, t("admin.settings.section_lang")),
-      field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select),
+      field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select, { help: { text: t("admin.settings.help_site_lang"), guide: "translate" } }),
       multi.field,
       others,
     ),
