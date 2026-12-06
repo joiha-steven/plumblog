@@ -16,6 +16,9 @@ export interface Params {
   turnstile_site_key: string | null;
   /** True while the site has no owner, so only setup can let anyone in. Missing (an older Worker) reads as false. */
   setup_required?: boolean;
+  /** A demo site publishes its sign-in (`DEMO_MODE` and `DEMO_PASSWORD` on the Worker); absent everywhere else. */
+  demo_login?: string;
+  demo_password?: string;
 }
 
 /** `passkey_json` in passkey.rs. Times are Unix milliseconds. */

@@ -1349,6 +1349,9 @@ trashed = "Đã xoá"
 cancel = "Huỷ"
 
 [admin.auth]
+# Shown under the sign-in form of a demo site (DEMO_MODE), which publishes its login and password.
+demo_fill = "Điền sẵn"
+demo_hint = "Đây là trang demo. Đăng nhập bằng tên {login} và mật khẩu {password}. Mọi thay đổi đều không được lưu."
 title_reset = "Vào lại {site}"
 sub_reset = "Nhập mã đặt lại mà blog admin reset đã in, tên đăng nhập và mật khẩu mới. Bạn cũng có thể đổi tên đăng nhập ở đây."
 code_reset = "Mã đặt lại"
