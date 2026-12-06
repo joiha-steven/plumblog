@@ -1300,7 +1300,8 @@ mod tests {
     }
     /// migration-drill step 4: one commit batch at 1.7k, 8.5k and 15k posts, each post with two
     /// revisions, its search row and one comment; batches of 1 item (an original and 8 sizes),
-    /// 2 items with 8 sizes each and 18 originals (both the most `MAX_CLEAN_COMMIT_OBJECTS` allows).
+    /// 2 items with 8 sizes each (the most `MAX_CLEAN_COMMIT_OBJECTS` allows) and 6 originals (the
+    /// most `MAX_CLEAN_COMMIT_ITEMS` allows).
     /// Each item is shown by three posts (listed in `post_media`) and only linked by three more;
     /// every post also shows an image of its own (one `media` row per post).
     /// `PLUMBLOG_BODY_REPEAT` sets the body length (12 bytes a repeat, default 40). Prints the
@@ -1311,12 +1312,12 @@ mod tests {
     #[test]
     #[ignore = "measurement"]
     fn commit_at_scale() {
-        use plumblog_model::api::MAX_CLEAN_COMMIT_OBJECTS as MAX_COMMIT_OBJECTS;
+        use plumblog_model::api::MAX_CLEAN_COMMIT_ITEMS;
         let repeat: usize = std::env::var("PLUMBLOG_BODY_REPEAT")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(40);
-        let shapes = [(1_usize, 8_usize), (2, 8), (MAX_COMMIT_OBJECTS, 0)];
+        let shapes = [(1_usize, 8_usize), (2, 8), (MAX_CLEAN_COMMIT_ITEMS, 0)];
         let most = shapes.iter().map(|s| s.0).max().unwrap();
         println!(
             "| posts | items x sizes (objects) | batch ms | rows read per batch | full-scan steps | rows per 1,000 images | days of Free quota (5M/day) |"

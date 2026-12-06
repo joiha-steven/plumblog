@@ -12,7 +12,9 @@
 
 use plumblog_auth::json::Value;
 use plumblog_auth::{Crypto, base64url};
-use plumblog_model::api::{ANONYMITY_SETTING, MAX_CLEAN_COMMIT_OBJECTS, MAX_MEDIA_BODY};
+use plumblog_model::api::{
+    ANONYMITY_SETTING, MAX_CLEAN_COMMIT_ITEMS, MAX_CLEAN_COMMIT_OBJECTS, MAX_MEDIA_BODY,
+};
 use plumblog_model::image_strip::{self, Mode};
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
 use plumblog_store::{Media, MediaStore, SettingsStore, anonymity};
@@ -485,15 +487,18 @@ fn of_item(id: i64) -> impl Fn(Error) -> Error {
     move |e| e.with_number("media_id", id)
 }
 
-fn too_many(objects: usize) -> Error {
+fn too_many(items: usize, objects: usize) -> Error {
     let n = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
     Error::new(
         ErrorCode::MediaCleanTooMany,
         format!(
-            "a commit names at most {MAX_CLEAN_COMMIT_OBJECTS} staged files (originals and \
-             sizes, over all items); this one names {objects}: send the items in smaller commits"
+            "a commit names at most {MAX_CLEAN_COMMIT_ITEMS} items and \
+             {MAX_CLEAN_COMMIT_OBJECTS} staged files (originals and sizes, over all items); this \
+             one names {items} items and {objects} files: send the items in smaller commits"
         ),
     )
+    .with_number("limit_items", n(MAX_CLEAN_COMMIT_ITEMS))
+    .with_number("items", n(items))
     .with_number("limit_objects", n(MAX_CLEAN_COMMIT_OBJECTS))
     .with_number("objects", n(objects))
 }
@@ -506,15 +511,22 @@ struct BodyItem<'a> {
     variants: &'a Value,
 }
 
-/// The body's `items`: each once, each with its own stem, and at most
-/// [`MAX_CLEAN_COMMIT_OBJECTS`] files in all (counted from the body, before any read).
+/// The body's `items`: each once, each with its own stem, at most [`MAX_CLEAN_COMMIT_ITEMS`]
+/// of them and [`MAX_CLEAN_COMMIT_OBJECTS`] files in all (counted from the body, before any read).
 fn items_of(input: &Input) -> Result<Vec<BodyItem<'_>>> {
     let list = match input.value("items") {
         Some(Value::Arr(list)) if !list.is_empty() => list,
         _ => return Err(invalid("items", "a non-empty array of items")),
     };
-    if list.len() > MAX_CLEAN_COMMIT_OBJECTS {
-        return Err(too_many(list.len()));
+    let files = |v: &Value| match v {
+        Value::Obj(f) => match field(f, "variants") {
+            Some(Value::Arr(v)) => 1 + v.len(),
+            _ => 1,
+        },
+        _ => 1,
+    };
+    if list.len() > MAX_CLEAN_COMMIT_ITEMS {
+        return Err(too_many(list.len(), list.iter().map(files).sum()));
     }
     let mut out: Vec<BodyItem<'_>> = Vec::new();
     for v in list {
@@ -564,7 +576,7 @@ fn items_of(input: &Input) -> Result<Vec<BodyItem<'_>>> {
         })
         .sum();
     if objects > MAX_CLEAN_COMMIT_OBJECTS {
-        return Err(too_many(objects));
+        return Err(too_many(out.len(), objects));
     }
     Ok(out)
 }

@@ -23,8 +23,9 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   row at them instead of copying them back under `media/`. The prefix tells a staged copy from a live
   original by its key alone, so discard can refuse every `media/` key without a lookup. Each part has its
   own random folder (a size is staged without knowing where its original went); the stem ties them.
-- Commit takes a batch: `items`, each `{id, stem, original, variants}`, at most 18 staged files
-  (originals plus sizes) in all, else 413 `media.clean_too_many` (`limit_objects`, `objects`) before
+- Commit takes a batch: `items`, each `{id, stem, original, variants}`, at most 6 items and 18 staged
+  files (originals plus sizes) in all, else 413 `media.clean_too_many` (`limit_items`, `items`,
+  `limit_objects`, `objects`) before
   any read (see Answers and budgets). It reads every row in one query, checks each body against its
   row (stem, type, width and hash in each key, one entry per size in order; each item once, each its
   own stem), that no item uses the keys, and HEADs each copy (size must match, and a size's stored
@@ -82,7 +83,8 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   crates/model/src/api.rs) are 36 HEADs; with 3 reads (the mode, the rows, the keys in use), the
   batch, the log entry and a possible undo batch that is 42 of its own, about 46 with the principal
   and the write counter. An item with all 8 sizes is 9 files, so the worst case is 2 items a
-  commit; originals without sizes, 18. A batch of 18 binds at most 59 parameters a statement (D1
+  commit; originals without sizes, 6 (the item cap below, which time sets, not subrequests). A batch
+  of 18 files binds at most 59 parameters a statement (D1
   allows 100). Discard costs about 37 (3 reads, 30 HEADs, the delete); trash about 42 (2 reads, 36
   HEADs, the delete, one D1 delete).
 
@@ -133,18 +135,19 @@ search table):
 |---|---|---|---|---|---|
 | 1,700 | 1 item, 8 sizes | 28 / 158 | 8,521 | 8.5M | 1.7 |
 | 1,700 | 2 items, 8 sizes each | 55 / 438 | 8,538 | 4.3M | 0.9 |
-| 1,700 | 18 originals | 271 / 2,681 | 9,082 | 0.5M | 0.1 |
+| 1,700 | 6 originals | 101 / 1,001 | 8,626 | 1.4M | 0.3 |
 | 8,500 | 1 item, 8 sizes | 86 / 743 | 42,521 | 42.5M | 8.5 |
 | 8,500 | 2 items, 8 sizes each | 229 / 2,129 | 42,538 | 21.3M | 4.3 |
-| 8,500 | 18 originals | 1,382 / 13,644 | 43,082 | 2.4M | 0.5 |
+| 8,500 | 6 originals | 460 / 4,862 | 42,626 | 7.1M | 1.4 |
 | 15,000 | 1 item, 8 sizes | 163 / 1,483 | 75,021 | 75.0M | 15.0 |
 | 15,000 | 2 items, 8 sizes each | 372 / 3,899 | 75,038 | 37.5M | 7.5 |
-| 15,000 | 18 originals | 2,211 / 24,937 | 75,582 | 4.2M | 0.8 |
+| 15,000 | 6 originals | 799 / 8,578 | 75,126 | 12.5M | 2.5 |
 
 An undo reads as much again (only after a lost race). Time grows with the items (one search per item
 per text): 18 items at 15k posts with 6 KB bodies took 25 s here, near D1's 30 s limit for a query,
-and D1 serves nothing else while the batch runs; the client should start small and grow the batch only
-while commits stay quick. Paid plans include 25 billion rows a month, so there it is time, not money.
+and D1 serves nothing else while the batch runs. So a commit also takes at most 6 items
+(`MAX_CLEAN_COMMIT_ITEMS`, enforced by the Worker with the same 413): 8.6 s in the same case. A
+client that grew the batch while commits stayed quick would add a failure mode for little gain. Paid plans include 25 billion rows a month, so there it is time, not money.
 
 ## Limits, said plainly
 

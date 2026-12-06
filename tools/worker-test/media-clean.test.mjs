@@ -756,7 +756,7 @@ test("a copy gone after the batch undoes every item of it", async () => {
   lost.back();
 });
 
-test("a batch over the file limit is 413 media.clean_too_many; duplicates are 400; nothing changes", async () => {
+test("a batch over the file or item limit is 413 media.clean_too_many; duplicates are 400; nothing changes", async () => {
   who = "otto";
   const it = await oldItem();
   const body = await stageAll(it.id);
@@ -769,6 +769,17 @@ test("a batch over the file limit is 413 media.clean_too_many; duplicates are 40
   assert.equal(r.json.error, "media.clean_too_many");
   assert.equal(r.json.limit_objects, 18);
   assert.equal(r.json.objects, 20);
+  assert.equal(r.json.limit_items, 6);
+  assert.equal(r.json.items, 10);
+  // 7 originals alone are only 7 files, under 18, but over 6 items: each item adds a text
+  // search to every full scan, and 18 took 25 s of D1's 30 s at 15k posts.
+  const originals = [{ id: it.id, ...body, variants: [] }];
+  for (let i = 0; i < 6; i++) originals.push({ ...body, variants: [], id: 910_000 + i, stem: `${"abcdef"[i]}`.repeat(16) });
+  const seven = await commitAll(originals);
+  assert.equal(seven.status, 413, seven.text);
+  assert.equal(seven.json.error, "media.clean_too_many");
+  assert.equal(seven.json.items, 7);
+  assert.equal(seven.json.objects, 7);
   const dup = await commitAll([{ id: it.id, ...body }, { id: it.id, ...body }]);
   assert.equal(dup.status, 400, dup.text);
   assert.equal(dup.json.media_id, it.id);
