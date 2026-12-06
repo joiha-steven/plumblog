@@ -308,7 +308,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # re-hashed shell chunks and the editor's chunk shared with Settings), +3 for CI.
 # 182882 -> 182900 by cleaning existing media: measured 182897 against 182879 on main (+18: the shell's
 # ERROR_CODES above), +3 for CI.
-EDITOR_LOAD_BUDGET=182900
+# 182900 -> 182995 after merging main into cleaning existing media: measured 182992 on the merged
+# tree (main's per-plan media limits plus this PR's two error codes), +3 for CI.
+EDITOR_LOAD_BUDGET=182995
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
