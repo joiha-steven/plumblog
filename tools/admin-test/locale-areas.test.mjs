@@ -59,6 +59,7 @@ const LOADS = {
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
+  "onboarding.ts": ["onboarding"], // the first-run checklist on Posts, loaded for owners with its text
   "zone.ts": [], // the site zone for post-list dates: state only, no text
   "langs.ts": ["langs"], // the posts list's language chips, loaded after the rows
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text

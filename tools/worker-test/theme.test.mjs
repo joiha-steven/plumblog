@@ -279,6 +279,16 @@ describe("pushed theme", () => {
     } finally {
       w.exec("ALTER TABLE tags_gone RENAME TO tags");
     }
+    // The Worker's own connection can still see the renamed schema for a moment after the restore
+    // (the next test then read "no such table: tags", issue #302): leave only once it reads `tags` again.
+    let back = 500;
+    for (let i = 0; i < 100 && back === 500; i++) {
+      const res = await fetch(`${w.url}/tag/anything`);
+      await res.text();
+      back = res.status;
+      if (back === 500) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(back, 404, "the Worker reads the restored tags table again");
     assert.doesNotMatch(w.log(), /theme\.pushed_render_failed/, "a D1 error is not a theme failure");
   });
 
