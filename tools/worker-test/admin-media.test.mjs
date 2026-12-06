@@ -873,11 +873,13 @@ test("a server 400 names the field, a 413 and a lost connection each have their 
     const send = (f) => page.locator(".up-add input[type=file]").setInputFiles(f);
     const msg = () => page.locator(".up-row.is-err .up-msg");
     const dismiss = () => page.locator(".up-row.is-err").getByRole("button", { name: tx("admin.media.up_dismiss") }).click();
-    // A real 400: the request goes out with a width the file does not have.
+    // A real 400: the request goes out with a width no picture has (a scrubbed body is stored as
+    // sent, so the Worker only range-checks it; a width the header disagrees with is refused in
+    // the browser, see scrub.test.mjs and the PNG with an EXIF turn in admin-media-encode).
     await page.route("**/api/v1/media?**", (route) => {
       if (route.request().method() !== "POST") return route.continue();
       const u = new URL(route.request().url());
-      u.searchParams.set("width", "999");
+      u.searchParams.set("width", "0");
       return route.continue({ url: u.toString() });
     });
     await send(pngFile("lies.png", 6, 6, [1, 2, 3]));

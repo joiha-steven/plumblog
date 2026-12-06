@@ -289,6 +289,81 @@ async fn raw_v1_body(
     read_body(req, max).await
 }
 
+/// The answer of an `/api/v1` route. `(max, raw)`: the body cap and whether the body is raw bytes
+/// (an upload, which the browser may have scrubbed: then nobody here reads it).
+async fn v1_reply(
+    ctx: &Ctx,
+    principal: &Principal,
+    method: &Method,
+    path: &str,
+    req: &mut Request,
+    (max, raw): (usize, bool),
+    body: Vec<u8>,
+) -> Result<Reply> {
+    let reply = if scrubbed_upload(req, method, path, raw)? {
+        scrubbed_v1(ctx, principal, method, path, req, max).await?
+    } else {
+        let body = if raw {
+            raw_v1_body(ctx, principal, method, path, req, max).await?
+        } else {
+            body
+        };
+        let query = query_of(req)?;
+        v1::dispatch(ctx, principal, method, path, &query, body).await?
+    };
+    Ok(demo::scrub(principal.is_demo(), method, path, reply))
+}
+
+/// Whether this request is `POST /api/v1/media?scrubbed=true`.
+fn scrubbed_upload(req: &Request, method: &Method, path: &str, raw: bool) -> Result<bool> {
+    Ok(raw
+        && *method == Method::Post
+        && path == "/api/v1/media"
+        && query_of(req)?
+            .iter()
+            .any(|(k, v)| k == "scrubbed" && v == "true"))
+}
+
+/// An upload whose body the browser scrubbed: the access and limit checks of a raw body, then the
+/// request body itself goes to R2 as a stream (see `media::upload_scrubbed`), never read here.
+async fn scrubbed_v1(
+    ctx: &Ctx,
+    principal: &Principal,
+    method: &Method,
+    path: &str,
+    req: &mut Request,
+    max: usize,
+) -> Result<Reply> {
+    let content_type = req.headers().get("content-type").ok().flatten();
+    v1::check_before_body(ctx, principal, method, path, content_type.as_deref()).await?;
+    // The length must be declared (and is within `max`): a stream of unknown length cannot be put.
+    if !declared_length(req, max)? {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "an upload needs a body",
+        ));
+    }
+    let len: usize = req
+        .headers()
+        .get("content-length")
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse().ok())
+        .ok_or_else(|| Error::new(ErrorCode::LengthRequired, "body without Content-Length"))?;
+    if len == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "an upload needs a body",
+        ));
+    }
+    let stream = req
+        .inner()
+        .body()
+        .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "an upload needs a body"))?;
+    let query = query_of(req)?;
+    v1::dispatch_scrubbed(ctx, principal, path, &query, stream, len).await
+}
+
 /// The request's query pairs.
 fn query_of(req: &Request) -> Result<Vec<(String, String)>> {
     let url = req
@@ -565,17 +640,8 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         // The demo role reads everything and writes nothing: one check ahead of every route.
         demo::guard(principal.is_demo(), &method, &path)?;
         if path.starts_with(v1::PREFIX) {
-            return v1::settled(&ctx, async {
-                let body = if raw {
-                    raw_v1_body(&ctx, &principal, &method, &path, &mut req, max).await?
-                } else {
-                    body
-                };
-                let query = query_of(&req)?;
-                let reply = v1::dispatch(&ctx, &principal, &method, &path, &query, body).await?;
-                Ok(demo::scrub(principal.is_demo(), &method, &path, reply))
-            })
-            .await;
+            let call = v1_reply(&ctx, &principal, &method, &path, &mut req, (max, raw), body);
+            return v1::settled(&ctx, call).await;
         }
         v1::settled(&ctx, route(&ctx, &principal, &method, &path, &body)).await
     }

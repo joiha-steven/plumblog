@@ -765,6 +765,9 @@ const MEDIA_UPLOAD: &[Field] = &[
     query("height", Type::Int),
     query("alt", Type::Str),
     query("sha256", Type::Str),
+    // `true`: the body was scrubbed in the browser; the Worker streams it to R2 unread (`sha256`
+    // then required). Browser session only, never with anonymity mode on.
+    query("scrubbed", Type::Bool),
 ];
 /// One size the admin encoder made (issue #13). `sha256` is required: R2 verifies it, and a
 /// repeat of the same (mime, width) is told apart from a different encoding by it.

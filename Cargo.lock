@@ -709,6 +709,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "plumblog-strip-wasm"
+version = "0.1.0"
+dependencies = [
+ "plumblog-model",
+]
+
+[[package]]
 name = "plumblog-syslog"
 version = "0.1.0"
 dependencies = [

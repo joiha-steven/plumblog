@@ -22,11 +22,11 @@ async function sizeOf(file: File): Promise<[number, number] | undefined> {
  * `POST /api/v1/media`: the file's own bytes as the body, its metadata in the query. XHR, not
  * fetch: fetch reports no upload progress.
  */
-export function upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
-  return retrying(() => uploadOnce(file, progress, signal, sha256), signal);
+export function upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string, scrubbed?: boolean): Promise<Result<Media>> {
+  return retrying(() => uploadOnce(file, progress, signal, sha256, scrubbed), signal);
 }
 
-async function uploadOnce(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
+async function uploadOnce(file: File, progress: Progress, signal?: AbortSignal, sha256?: string, scrubbed?: boolean): Promise<Result<Media>> {
   if (signal?.aborted) return fail("cancelled", 0);
   const size = await sizeOf(file);
   // Cancelled while the browser was reading the picture: nothing is sent.
@@ -34,6 +34,8 @@ async function uploadOnce(file: File, progress: Progress, signal?: AbortSignal, 
   if (!size) return fail("input.invalid", 0);
   const q = new URLSearchParams({ name: file.name, mime: file.type, width: String(size[0]), height: String(size[1]) });
   if (sha256) q.set("sha256", sha256);
+  // The bytes already lost their location here: the Worker stores them without reading them.
+  if (scrubbed) q.set("scrubbed", "true");
   const path = `/api/v1/media?${q}`;
   return new Promise((resolve) => {
     const x = new XMLHttpRequest();

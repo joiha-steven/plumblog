@@ -1,0 +1,22 @@
+[package]
+name = "plumblog-strip-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The admin's copy of `plumblog_model::image_strip`, as a tiny wasm module the browser runs before an
+# upload (decision 2026-12-07-upload-stream). Not linked into the Worker or the `blog` binary.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+plumblog-model.workspace = true
+
+# Not `workspace = true`: this one crate exports a C ABI for the browser (`#[unsafe(no_mangle)]`,
+# raw pointers into its own memory), which needs `unsafe`. Everything else is the workspace's set.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

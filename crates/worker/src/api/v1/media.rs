@@ -964,17 +964,11 @@ fn vet_body(
 /// the server stripped is answered (see the dedupe checks below).
 pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
-    let mime = input.str("mime").unwrap_or_default();
-    let (ty, width, height) = upload_type(input)?;
-    let picture = ty.kind == Kind::Picture;
-    let alt_text = input.str("alt").unwrap_or_default();
-    alt(alt_text)?;
-    let name = key_name(input.str("name").unwrap_or_default())?;
-    let sha256 = input.str("sha256").map(sha256_field).transpose()?;
-    vet_body(ty, mime, &body, width, height)?;
+    let f = upload_fields(input)?;
+    vet_body(f.ty, f.mime, &body, f.width, f.height)?;
     let mode = strip_mode(ctx).await?;
     // A file the Worker cannot scrub may carry the owner's name or location (PDF, Office, video).
-    if mode == Mode::All && !ty.anonymous_ok {
+    if mode == Mode::All && !f.ty.anonymous_ok {
         return Err(Error::new(
             ErrorCode::MediaAnonymityFiles,
             "anonymity mode is on: this type can carry your name or location and cannot be cleaned",
@@ -984,30 +978,175 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     // A file in anonymity mode is never matched to an older row and keeps no hash: the old row
     // may hold the real file name (stored while the mode was off), and answering it would put
     // that name in an anonymous post. R2 still checks the client's hash on the put.
+    let picture = f.ty.kind == Kind::Picture;
     let dedupe = picture || mode != Mode::All;
-    if dedupe && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
+    if dedupe && let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
     // Only pictures are scrubbed; the other types allowed in this mode carry no metadata of
     // their own (text, archives stored as sent).
     let (body, sha256, scrubbed) = if picture {
-        clean(ctx, mode, mime, body, sha256).await?
+        clean(ctx, mode, f.mime, body, f.sha256.clone()).await?
     } else {
-        (body, sha256, false)
+        (body, f.sha256.clone(), false)
     };
-    let name = stored_name(ctx, mode, &name, mime)?;
+    let name = stored_name(ctx, mode, &f.name, f.mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
     if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
+    let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
+    store(
+        ctx,
+        p,
+        user.id,
+        &f,
+        name,
+        mode,
+        (sha256, dedupe),
+        Payload::Bytes(body),
+        bytes,
+    )
+    .await
+}
+
+/// `POST /api/v1/media?scrubbed=true`: the browser already removed the location (the admin's
+/// copy of `image_strip`, decision 2026-12-07-upload-stream), so the body goes to R2 as a
+/// stream and the Worker never reads it: reading costs ~1.4 ms CPU per MB, over the free
+/// plan's 10 ms for any photo above ~5 MB. The Worker can no longer see the bytes, so it
+/// does not check them: the declared type and size are taken as sent, and R2 checks `sha256`.
+/// A client that lies here leaks only its own uploader's metadata, which the owner accepted.
+///
+/// Only a picture type may be sent this way (the types the browser's scrub knows): any other
+/// file is sniffed, capped and checked by the full path, so it never goes through unread.
+/// Only a signed-in browser session may say it (never a token, MCP or `blog`, which keep the
+/// full path), and never while anonymity mode is on, which needs the whole-file rebuild.
+/// The stored name and its extension come from the declared type, as on the full path.
+///
+/// # Errors
+/// `Forbidden` for a token, `Conflict` on `scrubbed` while anonymity is on (the client sends
+/// the file again without the flag), `InvalidInput` on `scrubbed` for a type that is not a
+/// picture, and on `sha256` when it is missing.
+pub async fn upload_scrubbed(
+    ctx: &Ctx,
+    p: &Principal,
+    input: &Input,
+    stream: worker::web_sys::ReadableStream,
+    len: usize,
+) -> Result<Reply> {
+    let user = p.require(Permission::UploadMedia)?;
+    if !matches!(p, Principal::Session { .. }) {
+        return Err(Error::new(
+            ErrorCode::Forbidden,
+            "scrubbed: only the admin in a browser may send a body it has scrubbed",
+        )
+        .at("scrubbed"));
+    }
+    let mode = strip_mode(ctx).await?;
+    if mode == Mode::All {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            "scrubbed: anonymity mode is on, so the server scrubs the whole file; send it without the flag",
+        )
+        .at("scrubbed"));
+    }
+    let f = upload_fields(input)?;
+    if f.ty.kind != Kind::Picture {
+        return Err(invalid("scrubbed", "only a picture can be sent scrubbed"));
+    }
+    if f.sha256.is_none() {
+        return Err(invalid("sha256", "required with scrubbed"));
+    }
+    if let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
+        return existing(ctx, &m).await;
+    }
+    let name = stored_name(ctx, mode, &f.name, f.mime)?;
+    worker::console_log!(
+        "[{}] media upload: {} bytes streamed to R2, scrubbed in the browser",
+        ctx.request_id.as_str(),
+        len
+    );
+    let bytes = i64::try_from(len).unwrap_or(i64::MAX);
+    let sha256 = f.sha256.clone();
+    store(
+        ctx,
+        p,
+        user.id,
+        &f,
+        name,
+        mode,
+        (sha256, true),
+        Payload::Stream(stream),
+        bytes,
+    )
+    .await
+}
+
+/// What an upload's query says, checked.
+struct UploadFields<'a> {
+    mime: &'a str,
+    ty: &'static media_types::MediaType,
+    width: i64,
+    height: i64,
+    alt: &'a str,
+    name: String,
+    sha256: Option<(String, Vec<u8>)>,
+}
+
+fn upload_fields(input: &Input) -> Result<UploadFields<'_>> {
+    let mime = input.str("mime").unwrap_or_default();
+    let (ty, width, height) = upload_type(input)?;
+    let alt_text = input.str("alt").unwrap_or_default();
+    alt(alt_text)?;
+    let name = key_name(input.str("name").unwrap_or_default())?;
+    let sha256 = input.str("sha256").map(sha256_field).transpose()?;
+    Ok(UploadFields {
+        mime,
+        ty,
+        width,
+        height,
+        alt: alt_text,
+        name,
+        sha256,
+    })
+}
+
+/// What goes to R2: the bytes the Worker holds, or the request body itself.
+enum Payload {
+    Bytes(Vec<u8>),
+    Stream(worker::web_sys::ReadableStream),
+}
+
+/// Reserves the day's bytes, puts the object, then the row (deleting the object if the row
+/// fails), as every upload does. `hash` is the hash R2 checks and whether the row keeps it.
+#[allow(clippy::too_many_arguments)]
+async fn store(
+    ctx: &Ctx,
+    p: &Principal,
+    user: plumblog_model::UserId,
+    f: &UploadFields<'_>,
+    name: String,
+    mode: Mode,
+    hash: (Option<(String, Vec<u8>)>, bool),
+    payload: Payload,
+    bytes: i64,
+) -> Result<Reply> {
+    let mime = f.mime;
+    let (width, height) = (f.width, f.height);
+    let alt_text = f.alt;
+    let picture = f.ty.kind == Kind::Picture;
+    let (sha256, dedupe) = hash;
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
     let mut random = [0u8; 16];
     ctx.crypto.random_bytes(&mut random)?;
     let key = format!("media/{}/{name}", base64url::encode(&random));
-    let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
     let r2 = bucket(ctx)?;
     let day = reserve(ctx, p, bytes).await?;
-    let mut put = r2.put(key.clone(), body).http_metadata(HttpMetadata {
+    let data = match payload {
+        Payload::Bytes(b) => worker::Data::Bytes(b),
+        Payload::Stream(s) => worker::Data::ReadableStream(s),
+    };
+    let mut put = r2.put(key.clone(), data).http_metadata(HttpMetadata {
         content_type: Some(mime.to_owned()),
         ..HttpMetadata::default()
     });
@@ -1032,7 +1171,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         height,
         alt: alt_text.to_owned(),
         variants_json: "[]".to_owned(),
-        uploaded_by: Some(user.id),
+        uploaded_by: Some(user),
         created_at: ctx.now,
         sha256: sha256.filter(|_| dedupe).map(|(hex, _)| hex),
         // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the

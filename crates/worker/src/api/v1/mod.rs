@@ -44,6 +44,29 @@ fn method(m: &Method) -> Option<M> {
     }
 }
 
+/// `POST /api/v1/media?scrubbed=true`: the same checks as [`dispatch`], then the body, as a stream
+/// the Worker never reads, to [`media::upload_scrubbed`].
+///
+/// # Errors
+/// As [`dispatch`], and what `upload_scrubbed` refuses.
+pub async fn dispatch_scrubbed(
+    ctx: &Ctx,
+    p: &Principal,
+    path: &str,
+    query: &[(String, String)],
+    stream: worker::web_sys::ReadableStream,
+    len: usize,
+) -> Result<Reply> {
+    let not_found = || Error::new(ErrorCode::RouteNotFound, format!("no route POST {path}"));
+    let (route, path_values) = api::find(api::Method::Post, path).map_err(|_| not_found())?;
+    if route.id != RouteId::MediaUpload {
+        return Err(not_found());
+    }
+    access(p, route)?;
+    let input = Input::parse(route, &path_values, query, &[])?;
+    media::upload_scrubbed(ctx, p, &input, stream, len).await
+}
+
 /// The body cap for this request: its route's, else the default.
 pub fn max_body(m: &Method, path: &str) -> usize {
     method(m)
