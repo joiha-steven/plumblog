@@ -6,13 +6,15 @@
 //! Order: refuse unless the mode is on; read what is left; estimate (one `cost=true` status
 //! call); stop there without `--yes`; back up and check the backup holds every file the run
 //! touches; then per batch stage each part and commit; then trash (waiting while old keys are
-//! too young) and one discard pass for spare copies.
+//! too young) and one discard pass for spare copies. With nothing left to clean but old keys
+//! queued or spare copies in R2 (a run cut during its trash), only the trash and discard run.
 
 use crate::admin;
 use crate::backup::{self, MANIFEST, Manifest, row_keys};
 use crate::cloudflare::{Call, Client, Endpoint};
 use crate::d1::{self, Database};
 use crate::deploy::{self, Lock, Site};
+use crate::dump;
 use crate::media_clean::{Options, Revoker, Session, install_ctrl_c, internal, site_failure};
 use crate::setup::{Context, Failure, Run, printable};
 use crate::site_api::{SiteApi, SiteError};
@@ -20,7 +22,8 @@ use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
 use plumblog_model::api::MEDIA_CLEAN_PREFIX as CLEAN_PREFIX;
 use plumblog_model::api::{
-    ANONYMITY_SETTING, MAX_CLEAN_COMMIT_ITEMS, MAX_CLEAN_COMMIT_OBJECTS, UPLOAD_DAILY_BYTES_SETTING,
+    ANONYMITY_SETTING, CLEAN_TRASH_MIN_AGE_MS, MAX_CLEAN_COMMIT_ITEMS, MAX_CLEAN_COMMIT_OBJECTS,
+    MAX_CLEAN_DISCARD_KEYS, UPLOAD_DAILY_BYTES_SETTING,
 };
 use plumblog_model::plan::{FREE, PLAN_SETTING, Plan};
 use serde_json::{Value, json};
@@ -28,9 +31,6 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::time::Duration;
 
-/// The Worker's trash keeps keys queued less than this (`TRASH_MIN_AGE_MS` in
-/// `crates/worker/src/api/v1/media_clean.rs`).
-const TRASH_MIN_AGE_MS: i64 = 2 * 60 * 1000;
 /// Added to every trash wait, for the clocks of this machine and the Worker.
 const WAIT_MARGIN_MS: i64 = 5_000;
 /// Young answers waited out before the run leaves the rest to a re-run.
@@ -39,8 +39,9 @@ const MAX_YOUNG_WAITS: usize = 5;
 const MAX_TRASH_CALLS: usize = 1_000;
 /// A token is swapped for a new one this long after its mint (it works for an hour).
 const TOKEN_SWAP_MS: i64 = 50 * 60 * 1000;
-/// Keys one discard call takes (the Worker's limit).
-const DISCARD_KEYS: usize = 30;
+/// Old keys one trash call deletes, about: the Worker HEADs at most 36 files the items use now
+/// before deleting, and an item has about as many old keys as current files.
+const TRASH_KEYS_PER_CALL: usize = 36;
 /// `api.rate_limited` answers waited out per call.
 const RATE_TRIES: usize = 3;
 /// Wait when a rate limit answer has no `Retry-After`.
@@ -414,14 +415,61 @@ fn check_manifest(run: &Run, dir: &str, items: &[Item]) -> Result<String, Failur
     ))
 }
 
-fn estimate(run: &mut Run, items: &[Item], n_batches: usize, per_batch: i64, cap: i64, dir: &str) {
+/// D1 rows the run reads besides its batches, from the row counts of the tables a backup dumps.
+#[derive(Clone, Copy)]
+struct Reads {
+    /// The dump reads every row of each table, then the backup's media pass reads `media` again.
+    backup: usize,
+    /// One COUNT per table (each reads its table), the `cost=true` status (about one batch) and
+    /// the read of what is left (one pass over `media`).
+    estimate: usize,
+    /// Each trash call reads `media` twice (the keys rows use) and the queue; the discard reads
+    /// `media` once.
+    finish: usize,
+}
+
+impl Reads {
+    fn new(tables: &[(String, u64)], per_batch: usize, files: usize) -> Self {
+        let size = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        let dumped = tables
+            .iter()
+            .fold(0_usize, |a, (_, n)| a.saturating_add(size(*n)));
+        let media = tables
+            .iter()
+            .find(|(t, _)| t == "media")
+            .map_or(0, |(_, n)| size(*n));
+        let calls = files.div_ceil(TRASH_KEYS_PER_CALL).max(1);
+        Self {
+            backup: dumped.saturating_add(media),
+            estimate: dumped.saturating_add(per_batch).saturating_add(media),
+            finish: calls
+                .saturating_mul(media.saturating_mul(2).saturating_add(files))
+                .saturating_add(media),
+        }
+    }
+}
+
+fn estimate(
+    run: &mut Run,
+    items: &[Item],
+    n_batches: usize,
+    per_batch: i64,
+    tables: &[(String, u64)],
+    cap: i64,
+    dir: &str,
+) {
     let text = run.cx.text;
     let files: usize = items.iter().map(|i| i.files.len()).sum();
     let bytes: u64 = items.iter().flat_map(|i| &i.files).map(|f| f.bytes).sum();
     let per_batch = usize::try_from(per_batch).unwrap_or(0);
     let rows = n_batches.saturating_mul(per_batch);
+    let reads = Reads::new(tables, per_batch, files);
+    let total = rows
+        .saturating_add(reads.backup)
+        .saturating_add(reads.estimate)
+        .saturating_add(reads.finish);
     let free = usize::try_from(FREE.d1_daily_reads).unwrap_or(usize::MAX);
-    let days = rows.div_ceil(free);
+    let days = total.div_ceil(free);
     let cap_u = u64::try_from(cap.max(1)).unwrap_or(1);
     let upload_days = usize::try_from(bytes.div_ceil(cap_u)).unwrap_or(usize::MAX);
     let files_text = text.t(key!("cli.media_clean.files"), &counted(text, files));
@@ -439,6 +487,15 @@ fn estimate(run: &mut Run, items: &[Item], n_batches: usize, per_batch: i64, cap
         &[
             ("per_batch", num(text, per_batch)),
             ("rows", num(text, rows)),
+        ],
+    );
+    run.line(
+        key!("cli.media_clean.estimate_reads"),
+        &[
+            ("backup", num(text, reads.backup)),
+            ("estimate", num(text, reads.estimate)),
+            ("finish", num(text, reads.finish)),
+            ("total", num(text, total)),
         ],
     );
     let mut args = counted(text, days.max(1)).to_vec();
@@ -488,8 +545,8 @@ fn trash(
         // a key still young was queued by someone else: wait the whole age again.
         let now = (hooks.now_ms)();
         let wait = match last_commit {
-            Some(at) if waits == 0 => at + TRASH_MIN_AGE_MS + WAIT_MARGIN_MS - now,
-            _ => TRASH_MIN_AGE_MS + WAIT_MARGIN_MS,
+            Some(at) if waits == 0 => at + CLEAN_TRASH_MIN_AGE_MS + WAIT_MARGIN_MS - now,
+            _ => CLEAN_TRASH_MIN_AGE_MS + WAIT_MARGIN_MS,
         }
         .max(WAIT_MARGIN_MS);
         waits += 1;
@@ -508,17 +565,9 @@ fn stem(key: &str) -> Option<&str> {
     key.rsplit('/').next().and_then(|n| n.get(..16))
 }
 
-/// Spare copies: this run's staged copies no commit took, and any `media-clean/` object in R2
-/// that no row names (copies of an interrupted run). The site deletes only those at least five
-/// minutes old that no row uses, and says which it kept.
-fn discard(
-    run: &mut Run,
-    hooks: &Hooks,
-    api: &SiteApi,
-    site: &Site,
-    db: &Database,
-    own: &[String],
-) -> Result<(), SiteError> {
+/// Spare copies: `own` (this run's staged copies no commit took) and any `media-clean/` object
+/// in R2 that no row names (copies of an interrupted run), minus keys and stems rows name now.
+fn spare_keys(run: &mut Run, site: &Site, db: &Database, own: &[String]) -> Vec<String> {
     let mut keys: BTreeSet<String> = own.iter().cloned().collect();
     let listed = run.client.call_all(
         &Call::new(Endpoint::R2ObjectList)
@@ -556,15 +605,27 @@ fn discard(
         }
     }
     let used_stems: BTreeSet<&str> = used_keys.iter().filter_map(|k| stem(k)).collect();
-    let send: Vec<String> = keys
-        .into_iter()
+    keys.into_iter()
         .filter(|k| !used_keys.contains(k) && stem(k).is_none_or(|s| !used_stems.contains(s)))
-        .collect();
+        .collect()
+}
+
+/// Sends the spare copies ([`spare_keys`]) to discard. The site deletes only those at least
+/// five minutes old that no row uses, and says which it kept.
+fn discard(
+    run: &mut Run,
+    hooks: &Hooks,
+    api: &SiteApi,
+    site: &Site,
+    db: &Database,
+    own: &[String],
+) -> Result<(), SiteError> {
+    let send = spare_keys(run, site, db, own);
     if send.is_empty() {
         return Ok(());
     }
     let (mut deleted, mut young) = (0, 0);
-    for chunk in send.chunks(DISCARD_KEYS) {
+    for chunk in send.chunks(MAX_CLEAN_DISCARD_KEYS) {
         let body = json!({ "keys": chunk });
         let v = call(run, hooks, &|| {
             api.post("/api/v1/media/clean/discard", Some(&body))
@@ -585,9 +646,21 @@ fn discard(
     Ok(())
 }
 
-/// Refuses unless anonymity mode is on; reads what is left (`None` and a line when nothing is)
-/// and the daily upload cap.
-fn prepare(run: &mut Run, db: &Database) -> Result<Option<(Vec<Item>, i64)>, Failure> {
+/// What a run has to do.
+enum Work {
+    /// Nothing to clean and nothing an earlier run left.
+    Nothing,
+    /// Nothing to clean, but an earlier run left old keys queued for the trash (`old`) or spare
+    /// copies in R2: only the trash and discard run.
+    Finish { old: usize, spare: Vec<String> },
+    /// Items to clean, and the daily upload cap.
+    Clean { items: Vec<Item>, cap: i64 },
+}
+
+/// Refuses unless anonymity mode is on; reads what is left and the daily upload cap. With
+/// nothing left, looks for what an earlier run left (read from D1 and R2, so no token is
+/// minted when there is nothing).
+fn prepare(run: &mut Run, site: &Site, db: &Database) -> Result<Work, Failure> {
     let text = run.cx.text;
     let settings = d1::settings(
         db,
@@ -610,14 +683,78 @@ fn prepare(run: &mut Run, db: &Database) -> Result<Option<(Vec<Item>, i64)>, Fai
     }
     let items = read_items(run, db)?;
     if items.is_empty() {
-        run.line(key!("cli.media_clean.nothing"), &[]);
-        return Ok(None);
+        let queued = db
+            .rows("SELECT COUNT(*) AS n FROM media_trash", &[])
+            .map_err(|e| run.api(&e))?
+            .first()
+            .and_then(|r| r.get("n"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let old = usize::try_from(queued).unwrap_or(usize::MAX);
+        let spare = spare_keys(run, site, db, &[]);
+        if old == 0 && spare.is_empty() {
+            run.line(key!("cli.media_clean.nothing"), &[]);
+            return Ok(Work::Nothing);
+        }
+        return Ok(Work::Finish { old, spare });
     }
     let plan = Plan::from_value_json(get(PLAN_SETTING));
     let cap = get(UPLOAD_DAILY_BYTES_SETTING)
         .and_then(|v| v.trim().parse::<i64>().ok())
         .unwrap_or(plan.limits().upload_daily_bytes);
-    Ok(Some((items, cap)))
+    Ok(Work::Clean { items, cap })
+}
+
+fn unconfirmed(text: &Text) -> Failure {
+    fail(
+        text,
+        Code::MediaCleanUnconfirmed,
+        key!("cli.error.media_clean_unconfirmed"),
+        &[],
+    )
+}
+
+/// Finishes an earlier run: trash until done, then discard. No estimate and no backup: trash
+/// deletes only old keys no row names, which the earlier run's backup holds (it checked them
+/// before its first stage), and a new backup copies only files rows name, so it would hold
+/// none of them; discard deletes only copies no row uses.
+fn finish_earlier(
+    run: &mut Run,
+    env: &Env,
+    old: usize,
+    spare: Vec<String>,
+) -> Result<Summary, Failure> {
+    let text = run.cx.text;
+    let old_text = text.t(key!("cli.media_clean.old_files"), &counted(text, old));
+    let spare_text = text.t(
+        key!("cli.media_clean.spare_copies"),
+        &counted(text, spare.len()),
+    );
+    run.line(
+        key!("cli.media_clean.finish_earlier"),
+        &[("old", old_text), ("spare", spare_text)],
+    );
+    if !env.opts.yes {
+        return Err(unconfirmed(text));
+    }
+    if env.opts.handle_ctrl_c {
+        install_ctrl_c(text)?;
+    }
+    let p = Progress {
+        sum: Summary::default(),
+        spare,
+        last_commit: None,
+        stop: None,
+    };
+    let mut slot = None;
+    let later = finish(run, &mut slot, env, &p)?;
+    if let Some(s) = slot.take() {
+        let _ = s.finish(run.out);
+    }
+    match later {
+        Some(e) => Err(stopped(text, &e, 0, 0)),
+        None => Ok(Summary::default()),
+    }
 }
 
 /// One `cost=true` status call, then the estimate. Its token lives only for that call: the
@@ -630,6 +767,7 @@ fn cost_estimate(
     n_batches: usize,
     cap: i64,
 ) -> Result<(), Failure> {
+    let tables = dump::table_rows(env.db).map_err(|e| run.api(&e))?;
     let cost = {
         let s = session(slot, run, env)?;
         let api = &s.api;
@@ -644,7 +782,15 @@ fn cost_estimate(
         .map_err(|e| stopped(run.cx.text, &e, 0, items.len()))?
         .as_i64()
         .unwrap_or(0);
-    estimate(run, items, n_batches, per_batch, cap, &backup::folder(None));
+    estimate(
+        run,
+        items,
+        n_batches,
+        per_batch,
+        &tables,
+        cap,
+        &backup::folder(None),
+    );
     Ok(())
 }
 
@@ -676,29 +822,26 @@ pub fn run(
     let text = cx.text;
     let db = Database::new(client, site.db_id.clone());
     admin::check_ours(&run, &site.worker, &db)?;
-    let Some((items, cap)) = prepare(&mut run, &db)? else {
-        return Ok(Summary::default());
-    };
-    (hooks.after_read)();
-    if opts.handle_ctrl_c {
-        install_ctrl_c(text)?;
-    }
-    let groups = batches(&items);
     let env = Env {
         site: &site,
         db: &db,
         opts,
         hooks,
     };
+    let (items, cap) = match prepare(&mut run, &site, &db)? {
+        Work::Nothing => return Ok(Summary::default()),
+        Work::Finish { old, spare } => return finish_earlier(&mut run, &env, old, spare),
+        Work::Clean { items, cap } => (items, cap),
+    };
+    (hooks.after_read)();
+    if opts.handle_ctrl_c {
+        install_ctrl_c(text)?;
+    }
+    let groups = batches(&items);
     let mut slot = None;
     cost_estimate(&mut run, &mut slot, &env, &items, groups.len(), cap)?;
     if !opts.yes {
-        return Err(fail(
-            text,
-            Code::MediaCleanUnconfirmed,
-            key!("cli.error.media_clean_unconfirmed"),
-            &[],
-        ));
+        return Err(unconfirmed(text));
     }
 
     let dir = backup::locked(&mut run, &site, &backup::Options::default())?;
