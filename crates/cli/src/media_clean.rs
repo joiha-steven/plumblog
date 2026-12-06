@@ -1,7 +1,9 @@
 //! `blog media clean`, the token part (docs/decisions/2026-12-06-clean-existing-media.md): each
 //! run mints its own `media_clean` token through `blog token`'s code (one hour, reaching only the
 //! media-clean routes), calls the site with it ([`SiteApi`]) and revokes it when the run ends,
-//! whichever way: done, error, panic or Ctrl-C. The secret lives in memory only: never printed,
+//! whichever way: done, error, a panic (from the panic hook, since release builds abort and run
+//! no destructor), Ctrl-C, or SIGTERM/SIGHUP (a closed terminal tab). Only SIGKILL, a power cut or
+//! a Ctrl-C during the mint request itself leave it live, until it expires within the hour. The secret lives in memory only: never printed,
 //! logged or written to a file. A revoke that fails prints the exact command, with the id only.
 
 use crate::admin;
@@ -127,21 +129,41 @@ fn now_ms() -> i64 {
 /// Tokens of runs still going, for the Ctrl-C handler (one process may in theory hold several).
 static LIVE: Mutex<Vec<Revoker>> = Mutex::new(Vec::new());
 
-/// Installs the Ctrl-C handler once per process: it revokes every live run's token, then exits
-/// 130 as a shell expects of an interrupted command.
+/// Revokes every live run's token: what Ctrl-C, SIGTERM/SIGHUP and the panic hook run. `try_lock`,
+/// so a panic raised while this thread holds the list cannot deadlock the hook.
+fn revoke_all_live() {
+    let live: Vec<Revoker> = match LIVE.try_lock() {
+        Ok(mut l) => l.drain(..).collect(),
+        Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner().drain(..).collect(),
+        Err(std::sync::TryLockError::WouldBlock) => return,
+    };
+    for r in &live {
+        let _ = r.interrupt();
+    }
+}
+
+/// Installs the panic hook once per process, ahead of the default one. Release builds set
+/// `panic = "abort"`, so [`Live`]'s `Drop` never runs on a panic there; hooks still do.
+fn revoke_on_panic() {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            revoke_all_live();
+            previous(info);
+        }));
+    });
+}
+
+/// Installs the signal handler once per process (Ctrl-C, and with ctrlc's `termination` feature
+/// SIGTERM and SIGHUP): it revokes every live run's token, then exits 130 as a shell expects of an
+/// interrupted command.
 fn handle_ctrl_c() -> Result<(), String> {
     static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
     INSTALLED
         .get_or_init(|| {
             ctrlc::set_handler(|| {
-                let live: Vec<Revoker> = LIVE
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .drain(..)
-                    .collect();
-                for r in &live {
-                    let _ = r.interrupt();
-                }
+                revoke_all_live();
                 std::process::exit(130);
             })
             .map_err(|e| e.to_string())
@@ -149,12 +171,14 @@ fn handle_ctrl_c() -> Result<(), String> {
         .clone()
 }
 
-/// Revokes on drop, so an early return or a panic cannot leave the token working; the normal
+/// Revokes on drop, so an early return (or a panic in a build that unwinds) cannot leave the token
+/// working; the panic hook covers aborting builds. The normal
 /// end calls [`Live::finish`] instead, to print a failure where the run's output goes.
 struct Live(Revoker);
 
 impl Live {
     fn new(r: Revoker) -> Self {
+        revoke_on_panic();
         LIVE.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(r.clone());

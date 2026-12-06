@@ -134,10 +134,12 @@ test("a writer's media_clean token, a revoked one and an expired one reach nothi
     const writer = mint(2);
     // The mint lands only for the role it was capped against; the CLI mints for an owner only, but
     // a row written by hand must still be refused at use time.
-    w.exec(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (2, 'hand', '${sha("plb_hand")}', 'media_clean', ${T})`);
-    const hand = await call("GET", "/api/v1/media/clean/status", { token: "plb_hand" });
-    assert.ok([401, 403].includes(hand.status), hand.text);
-    if (writer.row) assert.equal((await call("GET", "/api/v1/media/clean/status", { token: writer.token })).status, 403);
+    const handToken = `plb_${randomBytes(32).toString("base64url")}`;
+    w.exec(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (2, 'hand', '${sha(handToken)}', 'media_clean', ${T})`);
+    const hand = await call("GET", "/api/v1/media/clean/status", { token: handToken });
+    assert.equal(hand.status, 403, hand.text);
+    assert.equal(writer.row, undefined, "the CLI's mint writes no row for a writer");
+    assert.equal((await call("GET", "/api/v1/media/clean/status", { token: writer.token })).status, 401);
     const expired = mint(1, { expires: T - 1 });
     assert.equal((await call("GET", "/api/v1/media/clean/status", { token: expired.token })).status, 401);
   } finally {

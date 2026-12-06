@@ -227,8 +227,11 @@ owner token would be far more than it uses: a leak would hand over the whole sit
   The admin and `blog token create` cannot mint it (`TokenScope::grantable`).
 - **Minted by the run, through `blog token`'s own SQL** (the guarded insert and its log row), for
   the only active owner, expiring in one hour.
-- **Revoked when the run ends**: done, error, panic (a drop guard) or Ctrl-C (a `ctrlc` handler
-  revokes every live run's token, then exits 130). Exactly once: whichever path comes first
+- **Revoked when the run ends**: done or error (a drop guard and the normal end); a panic (the
+  panic hook: release builds set `panic = "abort"`, so no destructor runs, but hooks do); Ctrl-C,
+  SIGTERM and SIGHUP, so closing the terminal tab too (a `ctrlc` handler with its `termination`
+  feature revokes every live run's token, then exits 130). Not covered: SIGKILL, a power cut or a
+  crash of the machine; that token lives out its hour. Exactly once: whichever path comes first
   revokes, under a lock held through the D1 request. While anonymity mode is on, the 0027
   trigger deletes the revoked row.
 - **A failed revoke** prints `blog token revoke <id> --yes` with the id, never the secret; the
@@ -238,8 +241,6 @@ owner token would be far more than it uses: a leak would hand over the whole sit
   loopback override in tests), follows no redirect, and times out each call.
 
 Left open: a Ctrl-C while the mint request itself is in flight cannot revoke a token whose id it
-has not seen yet; that token lives out its hour. The media list (`GET /api/v1/media`) is a read
-the scope does not reach and has no model shape yet, so the part that picks items decides how to
-list them (from D1 directly, or by adding that route to the scope).
+has not seen yet; that token lives out its hour.
 
 The token cannot read the media list, and is not widened to: the CLI reads which items are left straight from D1 through the Cloudflare API, as every other `blog` command reads, and picks them with the same rule the status route counts with. The account page lists the token as "Image cleanup only" for its hour, never as Owner; it is never offered when creating a token.

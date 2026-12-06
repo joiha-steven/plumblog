@@ -229,6 +229,29 @@ fn ctrl_c_revokes_at_once_and_only_once() {
     assert_no_secret(&fake, &dir, &r.out);
 }
 
+/// The release build sets `panic = "abort"`, so no destructor runs on a panic: the panic hook
+/// must revoke on its own. A panic caught right where it happens runs the hook but drops nothing
+/// of the run, which is what abort leaves.
+#[test]
+fn a_panic_revokes_from_the_hook_without_any_drop() {
+    let (fake, dir) = set_up();
+    let site = FakeSite::start(items());
+    let seen = RefCell::new(None);
+    let r = run_opts(&fake, &dir, &opts(&site), &|rev| {
+        let caught = std::panic::catch_unwind(|| panic!("simulated panic under abort"));
+        assert!(caught.is_err());
+        *seen.borrow_mut() = Some((rev.id(), tokens(&fake)[0]["revoked_at"].is_i64()));
+    });
+    let (left, revoked) = seen.borrow().expect("the hook ran");
+    assert_eq!(left, None, "the panic hook took the token");
+    assert!(
+        revoked,
+        "the panic hook revoked it before anything was dropped"
+    );
+    assert_eq!(revokes(&fake), 1, "exactly one revoke");
+    assert_no_secret(&fake, &dir, &r.out);
+}
+
 #[test]
 fn a_failed_revoke_prints_the_command_with_the_id_and_no_secret() {
     let (fake, dir) = set_up();
