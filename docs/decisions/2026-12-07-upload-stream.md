@@ -54,6 +54,21 @@ pays. Hashing is not in the Worker (the client sends the sha256). Only not readi
 A scrubbed upload costs about 4 ms CPU at any size (measured with a stream to R2), plus auth and the D1 rows.
 The client-side scrub costs the writer a little time (a walk of the file, off the main thread), not the Worker.
 
+## Re-measured on the built branch
+
+Throwaway Worker (Workers Paid), 12 uploads per cell, `cpuTime` from `wrangler tail`, p50 / p90 in ms. "Old" is
+the server path (no flag, API token); "scrubbed" is the browser path (session cookie, `scrubbed=true`).
+
+| File | Old p50 / p90 | Scrubbed p50 / p90 |
+|---|---|---|
+| JPEG 3 MB | 18 / 24 | 5 / 7 |
+| JPEG 8 MB | 26 / 36 | 5 / 8 |
+| JPEG 17 MB | 54 / 80 | 6 / 8 |
+| PNG 19 MB | 79 / 87 | 8 / 9 |
+
+The old path grows with size; the scrubbed one stays flat and under the 10 ms free-plan limit. Teardown
+printed all four `gone:` lines (Worker, D1, R2 bucket, Turnstile widget).
+
 ## Budget
 
 The scrub module and wasm sit in the encoder's folder (about 35 KB gzip together, counted in the encoder budget
