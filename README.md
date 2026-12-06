@@ -1,5 +1,7 @@
 # plumblog
 
+**A whole blog on Cloudflare's free plan. No server to run.**
+
 [![release](https://img.shields.io/github/v/release/joiha-steven/plumblog)](https://github.com/joiha-steven/plumblog/releases/latest) ![status: alpha](https://img.shields.io/badge/status-alpha-orange) ![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 I've run WordPress blogs for more than ten years, several at a time, and somewhere along the way I started spending more evenings on servers than on writing. A plugin update would break the theme, then a PHP update would break the plugin. I never stopped worrying that someone would get in. So I built plumblog.
@@ -14,15 +16,15 @@ plumblog runs your whole blog on Cloudflare, in your own account. There's no oth
 - **Stay anonymous.** One switch: no sign-in history, a 7-day log, day-only UTC dates, and uploads stripped of metadata and renamed. GPS is always stripped.
 - **Keep your data.** It sits in your own account. `blog backup` copies it to your computer, posts export as Markdown, and the code is AGPL-3.0.
 
+**[Install in 10 minutes](#install)**, or follow [the step-by-step install guide](docs/install.md).
+
 **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups.
 
 ## All on Cloudflare
 
 - **Workers** serve every page, the admin and the API from the Cloudflare data center closest to each reader.
-- **D1**, Cloudflare's database, holds your posts, settings and accounts.
-- **R2** holds your images and pages rendered ahead of time.
-- **Cron Triggers** wake the blog every 10 minutes to publish scheduled posts and send webhooks.
-- **Turnstile** stops bots on comments, and on sign-in after a few wrong passwords.
+- **D1**, Cloudflare's database, holds your posts, settings and accounts. **R2** holds your images and pages rendered ahead of time.
+- **Cron Triggers** wake the blog every 10 minutes to publish scheduled posts and send webhooks. **Turnstile** stops bots on comments, and on sign-in after a few wrong passwords.
 - **Your own domain** gets free HTTPS if its DNS is on Cloudflare. Without one, you get a `workers.dev` address.
 
 You don't rent a machine or patch PHP and an operating system, and nobody backs up a database box by hand. The free plan allows 100,000 Worker requests a day (every page view and every image counts), 5 GB of database and 10 GB of images. If you outgrow it, Workers Paid starts at $5 a month; pick Paid in Settings and plumblog raises its own caps to match (400,000 rows a day per token, 20 GB of uploads). plumblog keeps your writes inside the plan's daily limit: API tokens and other writers can save about 25,000 database rows a day (one post save is about 40), so a big import takes a few days. Your own signed-in session has no daily cap, uploads stop at about 2 GB a day for the whole site, and you can change both caps in Settings. Details: [guides/site.md](guides/site.md#settings) and issue [#197](https://github.com/joiha-steven/plumblog/issues/197).
@@ -31,55 +33,53 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 
 ## Fast by default
 
-- Lighthouse 12 on four demo pages (December 6, 2026): performance 100 on desktop and 98 to 100 on mobile. Accessibility, best practices and SEO are 100, and layout shift (CLS) is 0 on every page.
-- Home, the feed and the newest posts are rendered ahead of time into R2, and other pages are cached after their first view. A stored page takes about 2 ms to serve. Rendering one takes 40 to 130 ms.
-- A page is 93 to 138 KB over the wire, fonts and images included. The HTML is 15 to 20 KB, and the JavaScript is 18 KB in four small files, with no framework.
-- Images are resized in your browser when you upload them, to AVIF with WebP as a fallback, from 480 to 2400 px wide. Pages get `srcset`, width and height, and lazy loading.
-- The fonts (Inter and JetBrains Mono) are served from your own site and split by alphabet, so a page downloads only the letters it uses.
+- Lighthouse 12 on four demo pages (December 6, 2026): performance 100 on desktop and 98 to 100 on mobile. Accessibility, best practices and SEO are 100, and layout shift (CLS) is 0 on every page. Home, the feed and the newest posts are rendered ahead of time into R2, and other pages are cached after their first view. A stored page takes about 2 ms to serve. Rendering one takes 40 to 130 ms.
+- A page is 93 to 138 KB over the wire, fonts and images included. The HTML is 15 to 20 KB, and the JavaScript is 18 KB in four small files, with no framework. Images are resized in your browser when you upload them, to AVIF with WebP as a fallback, from 480 to 2400 px wide. Pages get `srcset`, width and height, and lazy loading. The fonts (Inter and JetBrains Mono) are served from your own site and split by alphabet, so a page downloads only the letters it uses.
 
 ## Build on it
 
-- **HTTP API** under `/api/v1/`, with scoped tokens. `blog guide api` prints every route, generated from the code.
-- **MCP server** at `<your site>/mcp`, so an AI client can read and write the blog: [guides/connect.md](guides/connect.md).
+- **HTTP API** under `/api/v1/`, with scoped tokens. `blog guide api` prints every route, generated from the code. **MCP server** at `<your site>/mcp`, so an AI client can read and write the blog: [guides/connect.md](guides/connect.md).
 - **`blog` command** for setup, deploys, backups, restores, updates, themes, plugins, tokens and stats. `blog --help` lists it all.
 - **Themes** are folders of [MiniJinja](https://github.com/mitsuhiko/minijinja) templates (Jinja syntax), CSS and locale files. `blog theme dev` previews one with sample posts: [guides/theme.md](guides/theme.md).
 - **Plugins** add HTML to theme slots, plus CSS and JavaScript that run in the reader's browser, never on the server: [guides/plugin-writing.md](guides/plugin-writing.md).
 - **Webhooks** tell your own service when a post is published, updated or deleted, signed with HMAC-SHA256: [guides/plugin.md](guides/plugin.md).
-
-To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The code is small Rust crates, and only `worker` touches the network and the database. The one check is `scripts/check` (it also needs `jq`).
 
 <picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/readme/code-map-narrow-dark.svg"><source media="(max-width: 600px)" srcset=".github/readme/code-map-narrow-light.svg"><source media="(prefers-color-scheme: dark)" srcset=".github/readme/code-map-dark.svg"><img src=".github/readme/code-map-light.svg" alt="How the code is laid out. Ten Rust crates, each using only the ones below it, with worker as the only crate that does I/O. Beside them: the admin in web/admin, the spring theme, plugins, locales, migrations and guides for AI agents." width="100%"></picture>
 
 ## What works today
 
 - Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized for you). On a phone, add the admin to your Home Screen, see waiting comments as a number on its icon, and share a post the moment you publish it
-- Sign in with a password or a passkey, invite other writers
-- Posts in several languages, linked to each other for search engines
-- One theme, `spring`, light and dark, that you can copy and change
-- Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats
+- Sign in with a password or a passkey, invite other writers. Posts can be in several languages, linked to each other for search engines
+- One theme, `spring`, light and dark, that you can copy and change. Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks and cookieless stats
 - Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload. `blog media clean` strips the images you uploaded before you turned it on, and `blog deploy` turns off Cloudflare's Workers Logs for you
 - Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
+- Settings has a "?" help on every option and a Free or Paid plan switch that sets plumblog's own limits
+- Demo mode, for a public showcase: set the Worker secret `DEMO_MODE` to `1` and the writer named `demo` can read the whole admin but save nothing
 - **Not yet:** a second bundled theme and a one-click installer (you need a terminal)
+
+## Screenshots
+
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-posts-dark.webp"><img src=".github/readme/admin-posts-light.webp" alt="The admin Posts list: published, draft and scheduled posts with language chips, a side menu with tags and a New post button." width="100%"></picture></p>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-editor-dark.webp"><img src=".github/readme/admin-editor-light.webp" alt="The editor writing a post in Markdown, with a toolbar, an outline on the left and a Publish button." width="100%"></picture></p>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-settings-dark.webp"><img src=".github/readme/admin-settings-light.webp" alt="Settings: the Cloudflare plan choice with a table of what Free and Paid change, and the Anonymity mode switch." width="100%"></picture></p>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-phone-dark.webp"><img src=".github/readme/admin-phone-light.webp" alt="The admin on a phone: the Posts list with a bottom bar, and the editor." width="100%"></picture></p>
 
 ## Install
 
 All you need is a Cloudflare account (the free plan is enough) and a terminal. Rust, Node.js and git are only for working on plumblog itself.
 
 1. Download the `blog` file for your computer from the [latest release](https://github.com/joiha-steven/plumblog/releases/latest): macOS, Linux (arm64 or x86_64) or Windows.
-2. Unpack it into a new, empty folder and run every `blog` command from there. The folder keeps your site records and backups, and your posts never live in it.
-3. On a Mac, a file saved from a browser is blocked until you run `xattr -d com.apple.quarantine blog`. macOS does that to any program Apple hasn't checked, and plumblog's releases aren't sent to Apple. On Windows, type `.\blog.exe` wherever this page says `./blog`.
-4. If you want to check the download, save `SHA256SUMS`, its signature `SHA256SUMS.minisig` and [release/minisign.pub](release/minisign.pub) in that folder, [install minisign](https://jedisct1.github.io/minisign/), and run:
+2. Unpack it into a new, empty folder and run every `blog` command from there. The folder keeps your site records and backups, and your posts never live in it. On a Mac, a file saved from a browser is blocked until you run `xattr -d com.apple.quarantine blog`. macOS does that to any program Apple hasn't checked, and plumblog's releases aren't sent to Apple. On Windows, type `.\blog.exe` wherever this page says `./blog`.
+3. If you want to check the download, save `SHA256SUMS`, its signature `SHA256SUMS.minisig` and [release/minisign.pub](release/minisign.pub) in that folder, [install minisign](https://jedisct1.github.io/minisign/), and run:
    ```sh
    shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
    minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
    ```
-5. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
-6. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain.
-7. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account.
+4. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
+5. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain.
+6. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account.
 
-To update, run `./blog update`, which downloads a signed release and checks it before it replaces `blog`, then `./blog deploy`. Every deploy backs up first.
-
-To change plumblog itself, build from source: you need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and git. Run `git clone https://github.com/joiha-steven/plumblog.git && cd plumblog`, then `cargo install --path crates/cli --locked` and `blog deploy --build`.
+To update, run `./blog update`, which downloads a signed release and checks it before it replaces `blog`, then `./blog deploy`. Every deploy backs up first. To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the code is small Rust crates, and only `worker` touches the network and the database. Build from source with [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and git: `git clone https://github.com/joiha-steven/plumblog.git && cd plumblog`, then `cargo install --path crates/cli --locked` and `blog deploy --build`. The one check is `scripts/check` (it also needs `jq`).
 
 ## Coming from WordPress?
 
