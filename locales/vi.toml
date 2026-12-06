@@ -1460,6 +1460,7 @@ menu_full = "Menu đã đầy ({n} thẻ). Bỏ bớt một thẻ để thêm th
 menu_remove = "Bỏ {name} khỏi menu"
 menu_up = "Đưa {name} lên"
 menu_down = "Đưa {name} xuống"
+menu_moved = "{name} đã chuyển sang vị trí {pos} trên {total}."
 menu_gone = { other = "{count} thẻ không còn tồn tại đã bị bỏ khỏi danh sách này. Bấm Lưu để menu không còn giữ chúng." }
 menu_save = "Lưu menu"
 

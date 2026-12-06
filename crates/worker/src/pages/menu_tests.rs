@@ -230,3 +230,30 @@ fn in_one_language_every_address_is_unprefixed() {
         ]
     );
 }
+
+/// The menu costs one read, and only on a page that prints it: a redirect, a feed, a document and
+/// a 404 never ask, and a site without a menu never asks at all.
+#[test]
+fn only_a_page_that_prints_the_menu_reads_it() {
+    use super::tests::{Fixture, get_from};
+    let with = |ids: &[u32]| {
+        Fixture::new(|_, s| s.menu_tags = ids.iter().map(|i| TagId(i64::from(*i))).collect())
+    };
+    let f = with(&[1]);
+    assert_eq!(get_from(&f, "/").0, 200);
+    assert_eq!(f.menu_reads.get(), 1, "the home page asks once");
+    for path in [
+        "/feed.xml",
+        "/sitemap.xml",
+        "/robots.txt",
+        "/no-such-post",
+        "/no/such/path/at/all",
+    ] {
+        let f = with(&[1]);
+        let _ = get_from(&f, path);
+        assert_eq!(f.menu_reads.get(), 0, "{path} must not read the menu");
+    }
+    let none = with(&[]);
+    assert_eq!(get_from(&none, "/").0, 200);
+    assert_eq!(none.menu_reads.get(), 0, "no menu set: no read");
+}

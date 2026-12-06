@@ -207,6 +207,20 @@ test("focus stays on the moved chip; at an end it moves to the chip's other key"
   assert.deepEqual(names(box), ["#Alpha", "#Beta", "#Gamma"]);
 });
 
+test("a move is said in the status line (one live region), with the new position, and Save stays on", async () => {
+  const box = await mount(fakeApi({ stored: [1, 2, 3] }));
+  const live = box.querySelectorAll("[role=status]");
+  const line = [...live].find((n) => n.tagName === "SPAN");
+  assert.ok(line, "the Save line is the polite status node");
+  click(keyOf(box, "Move #Alpha down"));
+  assert.equal(line.textContent, "#Alpha moved to position 2 of 3.");
+  assert.equal(box.querySelectorAll("[role=status]").length, live.length, "no new live region is made per move");
+  click(keyOf(box, "Move #Alpha down"));
+  assert.equal(line.textContent, "#Alpha moved to position 3 of 3.");
+  assert.equal(document.activeElement.getAttribute("data-act"), "up", "focus stays on the moved row's button (its Up key once Down is off)");
+  assert.equal(document.activeElement.closest("[data-id]").getAttribute("data-id"), "1");
+});
+
 test("every key is a real button, so Tab, Enter and Space operate it", async () => {
   const box = await mount(fakeApi({ stored: [1, 2] }));
   const keys = [...box.querySelectorAll(".chips button")];
@@ -308,7 +322,8 @@ test("offline: Save is off and the line says so; online again turns it back on",
   const box = await mount(api);
   click(keyOf(box, "Move #Beta up"));
   assert.equal(saveBtn(box).disabled, true);
-  assert.equal(statusText(box), en["admin.settings.offline"]);
+  // The move is said, and the offline notice is kept after it.
+  assert.equal(statusText(box), `#Beta moved to position 1 of 2. ${en["admin.settings.offline"]}`);
   api.state.offline = false;
   window.dispatchEvent(new win.Event("online"));
   assert.equal(saveBtn(box).disabled, false);

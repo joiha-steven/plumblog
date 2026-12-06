@@ -1502,6 +1502,7 @@ menu_full = "The menu is full ({n} tags). Remove one to add another."
 menu_remove = "Remove {name} from the menu"
 menu_up = "Move {name} up"
 menu_down = "Move {name} down"
+menu_moved = "{name} moved to position {pos} of {total}."
 menu_gone = { one = "{count} tag that no longer exists was removed from this list. Save to leave it out of the menu.", other = "{count} tags that no longer exist were removed from this list. Save to leave them out of the menu." }
 menu_save = "Save menu"
 

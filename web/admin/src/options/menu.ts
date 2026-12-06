@@ -118,6 +118,11 @@ export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean): v
       next.splice(i, 1);
       next.splice(to, 0, x);
       edit(next, { id: x.id, act });
+      // Said in the status line (a polite live region), for a reader who cannot see the row move.
+      status.className = "hint";
+      const said = t("admin.options.menu_moved", { name: t("admin.nav.tag_name", { name: x.name }), pos: String(to + 1), total: String(next.length) });
+      // The offline notice is not lost under it.
+      status.textContent = offline() ? `${said} ${t("admin.settings.offline")}` : said;
     }
 
     function draw(): void {

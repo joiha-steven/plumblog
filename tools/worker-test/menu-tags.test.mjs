@@ -146,6 +146,21 @@ test("with multilang off every address is unprefixed and a tag used only by anot
   assert.equal((await api("PUT", "/settings/multilang", { value: "by_lang" })).status, 204);
 });
 
+test("a tag name with markup is escaped in the menu, never raw", async () => {
+  const name = "<img src=x onerror=alert(1)>";
+  const made = await api("POST", "/tags", { slug: "xss", name });
+  assert.equal(made.status, 201, "a tag name may hold any text: escaping is the reader's job");
+  {
+    await create({ lang: "en", slug: "xss-post", title: "XSS post", tags: [made.json.id] });
+    assert.equal((await setMenu([made.json.id])).status, 204);
+    const home = (await page("/")).body;
+    assert.ok(home.includes("&lt;img"), "the name is shown escaped");
+    assert.ok(!home.includes("<img src=x"), "no raw markup from the name");
+    assert.ok(!home.includes("onerror=alert(1)>"), "no live attribute");
+    assert.deepEqual(menu(home).map((m) => m[1]), ["&lt;img src=x onerror=alert(1)&gt;"]);
+  }
+});
+
 test("an empty array clears the menu", async () => {
   assert.equal((await setMenu([ids.a])).status, 204);
   assert.equal(menu((await page("/")).body).length, 1);
