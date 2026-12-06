@@ -1,4 +1,4 @@
-# why: first-run checklist on Posts (owner-only lazy chunk + its own text area): measured on main 24051 / 21893 / 183720, with it 24412 / 22100 / 184292 (gzip, Python zlib); shell is the saved-state chunk and the Posts list glue, css the card and its steps.
-shell 361
+# why: first-run checklist on Posts (owner-only lazy chunk + its own text area): measured on main 24051 / 21893 / 183720, with it 24424 / 22100 / 184304 (gzip, Python zlib); shell is the saved-state chunk and the Posts list glue, css the card and its steps.
+shell 373
 css 207
-editor-load 572
+editor-load 584
