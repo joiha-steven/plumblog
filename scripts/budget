@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Effective size cap = base number (in scripts/admin-build, scripts/check) + the sum of every
+# budgets/<date>-<slug>.txt value for that key. One file per PR, so parallel PRs never conflict.
+#   scripts/budget <key> <base>          prints the cap
+#   scripts/budget --show <key> <base>   prints "24054 = 23885 + 169 (budgets/)", or just the cap when nothing was added
+#   scripts/budget --validate            checks every file, prints nothing when fine
+# Keys: shell css frame editor-load chunk auth encoder entry stats. BUDGETS_DIR overrides the folder (tests).
+set -euo pipefail
+dir=${BUDGETS_DIR:-$(dirname "$0")/../budgets}
+keys=" shell css frame editor-load chunk auth encoder entry stats "
+
+bad() { echo "budget: FAIL: $1" >&2; exit 1; }
+
+show=false validate=false
+case "${1:-}" in
+  --show) show=true; shift ;;
+  --validate) validate=true; shift ;;
+esac
+key="" base=0
+if ! $validate; then
+  [ $# -eq 2 ] || bad "usage: scripts/budget [--show] <key> <base> | --validate"
+  key=$1 base=$2
+  case "$keys" in *" $key "*) ;; *) bad "unknown key '$key' (known:$keys)" ;; esac
+  [[ "$base" =~ ^[0-9]+$ ]] || bad "base '$base' is not a non-negative integer"
+fi
+
+sum=0
+for f in "$dir"/* "$dir"/.[!.]*; do
+  [ -e "$f" ] || continue # an unmatched glob
+  name=$(basename "$f")
+  case "$name" in .gitkeep | .DS_Store) continue ;; esac # Finder writes .DS_Store; git ignores it
+  [ -f "$f" ] || bad "budgets/$name: not a file (budget files sit directly in budgets/)"
+  [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\.txt$ ]] || bad "budgets/$name: the name must be <YYYY-MM-DD>-<slug>.txt"
+  why=false n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%$'\r'} # a CRLF file would otherwise read as "'5' is not an integer"
+    case "$line" in
+      "# why: "?*) why=true; continue ;;
+      "# why:"*) bad "budgets/$name:$n: the '# why:' line is empty" ;;
+      "#"* | "") continue ;;
+    esac
+    k="" v="" extra=""
+    read -r k v extra <<< "$line"
+    [ -z "$extra" ] || bad "budgets/$name:$n: expected '<key> <bytes>', got '$line'"
+    case "$keys" in *" $k "*) ;; *) bad "budgets/$name:$n: unknown key '$k' (known:$keys)" ;; esac
+    [[ "$v" =~ ^-?[0-9]+$ ]] || bad "budgets/$name:$n: '$v' is not an integer"
+    [[ "$v" =~ ^-?[0-9]{1,7}$ ]] || bad "budgets/$name:$n: '$v' is too large (at most 7 digits; bash arithmetic would overflow)"
+    if [ "$k" = "$key" ]; then
+      if [ "${v:0:1}" = "-" ]; then sum=$((sum - 10#${v#-})); else sum=$((sum + 10#$v)); fi
+    fi
+  done < "$f"
+  $why || bad "budgets/$name: no '# why: ...' line"
+done
+
+$validate && exit 0
+cap=$((base + sum))
+[ "$cap" -ge 0 ] || bad "key '$key': cap $cap is negative (base $base, files $sum)"
+if $show && [ "$sum" -ne 0 ]; then echo "$cap = $base + $sum (budgets/)"; else echo "$cap"; fi
