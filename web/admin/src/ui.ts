@@ -282,8 +282,8 @@ export function afterPaint(fn: () => void): void {
   };
   try {
     if (!PerformanceObserver.supportedEntryTypes.includes("largest-contentful-paint")) throw new Error("no LCP entries");
-    const watch = new PerformanceObserver((_, o) => {
-      o.disconnect();
+    const watch: PerformanceObserver = new PerformanceObserver(() => {
+      watch.disconnect();
       run();
     });
     watch.observe({ type: "largest-contentful-paint", buffered: true });
