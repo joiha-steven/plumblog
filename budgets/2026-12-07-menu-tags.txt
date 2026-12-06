@@ -1,0 +1,4 @@
+# why: Main menu section in Settings > Appearance: one CSS rule (.sec-body keeps the section rhythm in a box that loads apart), so css +16 and editor load +16; the shell's +6 is gzip noise from changed chunk file names (no shell code changed); measured on this branch's HEAD (shell 24065, editor load 183842, css 21993) -> shell 24071, editor load 183857, css 22009. The menu itself is two lazy chunks (menu 1979, options 1244 -> 1315).
+css 16
+shell 6
+editor-load 16

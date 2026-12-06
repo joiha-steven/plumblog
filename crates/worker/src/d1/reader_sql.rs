@@ -609,6 +609,22 @@ pub(super) fn tag_counts_reps() -> String {
         .to_owned()
 }
 
+/// The tags among `n` ids (bound after the language) whose page in `lang` is no 404, with their
+/// ids: each tag by primary key, then the language's counter row of it by primary key (`kind`,
+/// `lang`, `key_id`). Driven from the ids: the planner would otherwise read every counter row
+/// of the language off the partial index. `reps`: a site in one language, any entry of the
+/// listing counts, as in [`tag_counts_reps`]; else a post written in the language, as in
+/// [`tag_counts`].
+pub(super) fn menu_tags(n: usize, reps: bool) -> String {
+    let col = if reps { "entries" } else { "native" };
+    let marks = vec!["?"; n].join(", ");
+    format!(
+        "SELECT t.id, t.slug, t.name FROM tags t CROSS JOIN listing_counts c \
+         ON c.kind = 'tag' AND c.lang = ? AND c.key_id = t.id \
+         WHERE t.id IN ({marks}) AND c.{col} > 0"
+    )
+}
+
 /// As [`tag_counts_reps`] for series.
 pub(super) fn series_counts_reps() -> String {
     "SELECT s.slug, s.title, s.description, c.entries FROM listing_counts c \
@@ -1488,6 +1504,20 @@ pub(in crate::d1) mod plans {
             ],
             false,
         );
+        // The menu's tags: one counter row per id by primary key, each tag by primary key; no
+        // scan of any table and no sort.
+        for reps in [false, true] {
+            check(
+                &c,
+                "menu tags",
+                &menu_tags(3, reps),
+                &[
+                    "SEARCH t USING INTEGER PRIMARY KEY",
+                    "SEARCH c USING PRIMARY KEY (kind=? AND lang=? AND key_id=?)",
+                ],
+                false,
+            );
+        }
         check(
             &c,
             "year counts",

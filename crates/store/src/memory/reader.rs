@@ -246,6 +246,26 @@ impl State {
         most_used(found, limit)
     }
 
+    /// The tags among `ids` with a tag page in `lang` (see `ReaderStore::reader_menu_tags`).
+    fn menu_tags(&self, lang: &str, ids: &[TagId], any: bool) -> Vec<(TagId, ReaderTag)> {
+        let shown = self.listing_reps(lang);
+        ids.iter()
+            .filter_map(|id| {
+                let t = self.tags.get(id)?;
+                let (entries, native) = tally(&shown, lang, |p| p.tag_ids.contains(&t.id));
+                (if any { entries } else { native } > 0).then(|| {
+                    (
+                        t.id,
+                        ReaderTag {
+                            slug: t.slug.clone(),
+                            name: t.name.clone(),
+                        },
+                    )
+                })
+            })
+            .collect()
+    }
+
     /// As [`State::tag_counts`] for series.
     fn series_counts(&self, lang: &str, limit: u32, any: bool) -> Vec<ReaderTaxonCount> {
         let shown = self.listing_reps(lang);
@@ -794,6 +814,15 @@ impl ReaderStore for MemoryStore {
         limit: u32,
     ) -> Result<Vec<ReaderTaxonCount>> {
         Ok(self.read(|s| s.series_counts(main, limit, true)))
+    }
+
+    async fn reader_menu_tags(
+        &self,
+        lang: &str,
+        ids: &[TagId],
+        reps: bool,
+    ) -> Result<Vec<(TagId, ReaderTag)>> {
+        Ok(self.read(|s| s.menu_tags(lang, ids, reps)))
     }
 
     async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {

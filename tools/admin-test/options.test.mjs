@@ -943,7 +943,8 @@ test("Appearance: the active theme is asked for by the alias, beside the list, a
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "appearance" });
   await settle();
   assert.ok(box.querySelector("form"), "the form is drawn from the early answers");
-  assert.equal(calls.length, 3, "nothing was fetched again");
+  // The Main menu section (options/menu.ts) reads the settings: its own read, not a repeat of the theme's.
+  assert.equal(calls.filter((p) => p !== "/api/v1/settings").length, 3, "nothing was fetched again");
   assert.ok(box.querySelector("section[aria-label=Themes]"), "the list is drawn from its early answer");
 });
 

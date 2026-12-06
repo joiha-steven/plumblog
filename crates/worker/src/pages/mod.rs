@@ -20,8 +20,8 @@ use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
 use plumblog_render::{
-    Alternate, Body, IndexItem, Link, PageInfo, Post, RelatedPost, Site, SiteIndexes, Theme,
-    ThemeError, YearItem,
+    Alternate, Body, IndexItem, Link, NavItem, PageInfo, Post, RelatedPost, Site, SiteIndexes,
+    Theme, ThemeError, YearItem,
 };
 use plumblog_store::{
     PostKind, PostStatus, PostStore, READER_MAX_OFFSET, ReaderStore, SettingsStore, comment,
@@ -29,7 +29,7 @@ use plumblog_store::{
 };
 use routes::Route;
 use search::SearchSource;
-use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost};
+use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost, Tag};
 use std::cell::{Cell, RefCell};
 use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 
@@ -858,6 +858,7 @@ pub async fn preview(
         complete: Cell::new(true),
         theme_failed: &failed,
         footer: None,
+        menu: None,
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
@@ -966,9 +967,11 @@ async fn route(
         complete: Cell::new(true),
         theme_failed: failed,
         footer: Some(footer),
+        menu: None,
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
+    p.load_menu().await;
     if settings.one_language()
         && let Some(outcome) = p.unprefixed(&parsed, path, query, ext).await?
     {
@@ -1283,6 +1286,8 @@ struct Pages<'a, S> {
     theme_failed: &'a Cell<bool>,
     /// Which index pages the page's language has, from the settings read (none in a preview).
     footer: Option<IndexPresence>,
+    /// The main menu's tags in the page's language, read when the menu is set (`None`: no menu).
+    menu: Option<(String, Vec<Tag>)>,
     /// The same for every site language, read on demand by the pages that link other
     /// languages' index pages.
     all_presence: RefCell<Option<Vec<IndexPresence>>>,
@@ -1307,6 +1312,55 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         *self.all_presence.borrow_mut() = Some(found.clone());
         found
+    }
+
+    /// Reads the main menu's tags for the language the settings read answered the footer for
+    /// (the site language while in one language, where every address is unprefixed). One query,
+    /// only while the menu is set; a failed read is logged, leaves the menu out and keeps the
+    /// page out of the cache.
+    async fn load_menu(&mut self) {
+        let (Some(footer), false) = (&self.footer, self.settings.menu_tags.is_empty()) else {
+            return;
+        };
+        let reps = self.settings.one_language();
+        let lang = if reps {
+            self.settings.lang.clone()
+        } else {
+            footer.lang.clone()
+        };
+        match self
+            .src
+            .menu_tags(&lang, &self.settings.menu_tags, reps)
+            .await
+        {
+            Ok(tags) => self.menu = Some((lang, tags)),
+            Err(e) => {
+                warn(&format!("menu.tags_failed detail={e}"));
+                self.complete.set(false);
+            }
+        }
+    }
+
+    /// The header menu of a page in `lang`: the owner's tags, each marked current on its own
+    /// pages. Only for the language the tags were read for, like the footer's links.
+    fn nav(&self, lang: &str, body: &Body<'_>) -> Vec<NavItem> {
+        let Some((menu_lang, tags)) = self.menu.as_ref().filter(|(l, _)| l == lang) else {
+            return Vec::new();
+        };
+        let here = match body {
+            Body::Tag { tag, .. } => Some(tag.url.as_str()),
+            _ => None,
+        };
+        tags.iter()
+            .map(|t| {
+                let url = routes::tag_in(menu_lang, &self.settings.lang, &t.slug, 1);
+                NavItem {
+                    label: t.name.clone(),
+                    current: here == Some(url.as_str()),
+                    url,
+                }
+            })
+            .collect()
     }
 
     /// The footer's links to the index pages of `lang` that have something to list. An
@@ -1370,6 +1424,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         });
         let (mut site, info) = other.unwrap_or_else(|| (self.site.clone(), self.info.clone()));
         site.indexes = indexes;
+        site.nav = self.nav(lang, body);
         // The original shown under another language's address (the not-translated page) names
         // the original as its canonical.
         let info = match body {
@@ -2656,6 +2711,8 @@ mod author_tests;
 mod docs_tests;
 #[cfg(test)]
 mod index_tests;
+#[cfg(test)]
+mod menu_tests;
 #[cfg(test)]
 mod off_tests;
 #[cfg(test)]

@@ -151,6 +151,8 @@ img { max-width: 100%; height: auto; }
 .menu-panel a:hover, .menu-sub > summary:hover { color: var(--c-text); background: var(--tint-hover); }
 .menu-panel a:active, .menu-sub > summary:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .menu-panel [aria-current] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
+/* Owner-named tags: a long unbroken name wraps inside the panel instead of pushing it wider */
+.site-nav a { overflow-wrap: anywhere; }
 /* Languages: a submenu row that shows the current language and opens in place. */
 .menu-sub > summary { list-style: none; cursor: pointer; }
 .menu-sub > summary::-webkit-details-marker { display: none; }

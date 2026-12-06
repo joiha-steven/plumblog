@@ -546,6 +546,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Sections: plain blocks separated by hairlines, no cards ===== */
 .sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding-bottom: var(--sp-32); margin-bottom: var(--sp-32); border-bottom: 1px solid var(--line); max-width: var(--measure); }
 .sec:last-child { border-bottom: 0; margin-bottom: 0; }
+/* A section whose content is drawn in a box of its own (it loads or fails apart from its heading) keeps the section's rhythm. */
+.sec > .sec-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); }
 .sec h2, .sec h3.grp, .panel-head h2, .pubpop h3 { font: var(--type-section); }
 .sec :is(h2, h3, h4).grp { display: flex; align-items: center; gap: var(--sp-8); }
 .sec :is(h2, h3, h4).grp svg { color: var(--muted); }

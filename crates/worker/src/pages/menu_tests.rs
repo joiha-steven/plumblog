@@ -1,0 +1,232 @@
+//! The owner's main menu (`site_menu_tags`) in the reader's header, over the in-memory store.
+//! tools/worker-test/menu-tags.test.mjs runs the same on D1.
+
+use super::reader_db::parse_menu_tags;
+use super::seed;
+use super::taxon_tests::{Add, T0, add, get, post};
+use super::tests_support::run;
+use plumblog_model::TagId;
+use plumblog_store::memory::MemoryStore;
+use plumblog_store::{NewUser, PostStatus, SettingsStore, TaxonomyStore, UserStore};
+
+fn site() -> MemoryStore {
+    let db = MemoryStore::default();
+    run(seed::sample_settings(&db)).unwrap();
+    run(db.create_user(NewUser {
+        login: "author".into(),
+        slug: "author".into(),
+        display_name: "Author".into(),
+        bio: String::new(),
+        role: plumblog_model::Role::Owner,
+        password_hash: None,
+        created_at: 0,
+    }))
+    .unwrap();
+    db
+}
+
+fn tag(db: &MemoryStore, slug: &str, name: &str) -> TagId {
+    run(db.ensure_tag(slug, name)).unwrap()
+}
+
+fn tagged(lang: &str, slug: &str, at: i64, tags: &[TagId]) -> Add {
+    Add {
+        tags: tags.to_vec(),
+        ..post(lang, slug, at)
+    }
+}
+
+fn set(db: &MemoryStore, ids: &str) {
+    run(db.put_setting("site_menu_tags", ids, 9)).unwrap();
+}
+
+/// `(href, label, current)` of the header menu's site nav.
+fn menu(html: &str) -> Vec<(String, String, bool)> {
+    let Some(nav) = html.split("<nav class=\"site-nav\"").nth(1) else {
+        return Vec::new();
+    };
+    nav.split("</nav>")
+        .next()
+        .unwrap()
+        .split("<a href=\"")
+        .skip(1)
+        .map(|a| {
+            let (href, rest) = a.split_once('"').unwrap();
+            let current = rest.starts_with(" aria-current=\"page\"");
+            let label = rest
+                .split_once('>')
+                .unwrap()
+                .1
+                .split_once("</a>")
+                .unwrap()
+                .0;
+            (href.to_owned(), label.to_owned(), current)
+        })
+        .collect()
+}
+
+fn item(href: &str, label: &str, current: bool) -> (String, String, bool) {
+    (href.to_owned(), label.to_owned(), current)
+}
+
+#[test]
+fn the_setting_is_up_to_six_distinct_positive_ids() {
+    let ids = |v: &[i64]| v.iter().map(|n| TagId(*n)).collect::<Vec<_>>();
+    assert_eq!(parse_menu_tags("[]"), Some(vec![]));
+    assert_eq!(parse_menu_tags(" [3, 1,2] "), Some(ids(&[3, 1, 2])));
+    assert_eq!(
+        parse_menu_tags("[1,2,3,4,5,6]"),
+        Some(ids(&[1, 2, 3, 4, 5, 6]))
+    );
+    for bad in [
+        "[1,2,3,4,5,6,7]",
+        "[1,1]",
+        "[0]",
+        "[-1]",
+        "[1.5]",
+        "[\"1\"]",
+        "[null]",
+        "[true]",
+        "[[1]]",
+        "{}",
+        "1",
+        "\"x\"",
+        "null",
+        "[1,",
+        "[1],\"x\":2",
+        "[01]",
+        "",
+    ] {
+        assert_eq!(parse_menu_tags(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn no_menu_until_set_and_a_bad_value_is_logged_and_ignored() {
+    let db = site();
+    let a = tag(&db, "a", "A");
+    add(&db, tagged("en", "e1", T0, &[a]));
+    assert!(menu(&get(&db, "/").1).is_empty());
+    set(&db, &format!("[{},{}]", a.0, a.0));
+    super::WARNINGS.with(|w| w.borrow_mut().clear());
+    assert!(menu(&get(&db, "/").1).is_empty());
+    let logged = super::WARNINGS.with(|w| w.borrow().join("\n"));
+    assert!(
+        logged.contains("settings.bad_value key=site_menu_tags"),
+        "{logged}"
+    );
+    set(&db, "[]");
+    assert!(menu(&get(&db, "/").1).is_empty());
+}
+
+#[test]
+fn the_menu_is_the_owners_tags_in_the_owners_order() {
+    let db = site();
+    let (a, b) = (tag(&db, "a", "Alpha"), tag(&db, "b", "Beta"));
+    add(&db, tagged("en", "e1", T0, &[a, b]));
+    set(&db, &format!("[{},{}]", b.0, a.0));
+    assert_eq!(
+        menu(&get(&db, "/").1),
+        [
+            item("/tag/b", "Beta", false),
+            item("/tag/a", "Alpha", false)
+        ]
+    );
+    set(&db, &format!("[{},{}]", a.0, b.0));
+    let (status, tag_page) = get(&db, "/tag/b");
+    assert_eq!(status, 200);
+    assert_eq!(
+        menu(&tag_page),
+        [item("/tag/a", "Alpha", false), item("/tag/b", "Beta", true)]
+    );
+    assert!(
+        menu(&get(&db, "/e1").1).iter().all(|m| !m.2),
+        "a post marks none"
+    );
+}
+
+#[test]
+fn a_deleted_tag_an_unused_tag_and_a_draft_only_tag_are_left_out() {
+    let db = site();
+    let (a, gone, unused, drafted) = (
+        tag(&db, "a", "A"),
+        tag(&db, "gone", "Gone"),
+        tag(&db, "unused", "Unused"),
+        tag(&db, "drafted", "Drafted"),
+    );
+    add(&db, tagged("en", "e1", T0, &[a, gone]));
+    add(
+        &db,
+        Add {
+            status: PostStatus::Draft,
+            ..tagged("en", "e2", T0, &[drafted])
+        },
+    );
+    set(
+        &db,
+        &format!("[{},{},{},{},{}]", unused.0, drafted.0, gone.0, a.0, 99_999),
+    );
+    assert_eq!(
+        menu(&get(&db, "/").1)
+            .iter()
+            .map(|m| m.1.as_str())
+            .collect::<Vec<_>>(),
+        ["Gone", "A"]
+    );
+    run(db.delete_tag(gone)).unwrap();
+    assert_eq!(
+        menu(&get(&db, "/").1)
+            .iter()
+            .map(|m| m.1.as_str())
+            .collect::<Vec<_>>(),
+        ["A"]
+    );
+    assert_eq!(
+        get(&db, "/tag/unused").0,
+        404,
+        "what the menu skips has no page"
+    );
+}
+
+#[test]
+fn each_language_shows_its_own_tags_by_lang() {
+    let db = site();
+    let (a, vi_only) = (tag(&db, "a", "A"), tag(&db, "chi-vi", "Chi vi"));
+    add(&db, tagged("en", "e1", T0, &[a]));
+    add(&db, tagged("vi", "v1", T0, &[a, vi_only]));
+    set(&db, &format!("[{},{}]", vi_only.0, a.0));
+    assert_eq!(menu(&get(&db, "/").1), [item("/tag/a", "A", false)]);
+    assert_eq!(
+        menu(&get(&db, "/vi/").1),
+        [
+            item("/vi/tag/chi-vi", "Chi vi", false),
+            item("/vi/tag/a", "A", false)
+        ]
+    );
+    assert_eq!(
+        menu(&get(&db, "/vi/tag/a").1),
+        [
+            item("/vi/tag/chi-vi", "Chi vi", false),
+            item("/vi/tag/a", "A", true)
+        ]
+    );
+}
+
+#[test]
+fn in_one_language_every_address_is_unprefixed() {
+    let db = site();
+    let (a, other) = (tag(&db, "a", "A"), tag(&db, "other", "Other"));
+    add(&db, tagged("en", "e1", T0, &[a]));
+    add(&db, tagged("vi", "v1", T0, &[other]));
+    run(db.put_setting("multilang", "\"off\"", 9)).unwrap();
+    set(&db, &format!("[{},{}]", other.0, a.0));
+    // The tag used only by an original written elsewhere has a page here, so it is listed.
+    assert_eq!(get(&db, "/tag/other").0, 200);
+    assert_eq!(
+        menu(&get(&db, "/").1),
+        [
+            item("/tag/other", "Other", false),
+            item("/tag/a", "A", false)
+        ]
+    );
+}
