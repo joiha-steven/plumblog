@@ -61,6 +61,7 @@ export const ERROR_CODES = [
   "post.multilang_off",
   "media.anonymity_off",
   "media.clean_conflict",
+  "media.clean_missing",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -353,6 +354,7 @@ export interface MediaCleanStage {
   key: string | null;
   bytes: number | null;
   sha256: string | null;
+  etag: string | null;
   stem: string | null;
 }
 export interface MediaCleanCommit {
@@ -917,6 +919,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "key": "string|null",
     "bytes": "integer|null",
     "sha256": "string|null",
+    "etag": "string|null",
     "stem": "string|null",
   },
   "media_clean_commit": {

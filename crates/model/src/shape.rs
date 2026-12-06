@@ -369,14 +369,17 @@ const UPLOAD_USAGE: &[Prop] = &[
 ];
 
 /// A staged copy of one part of a media item; all null when the item is already `clean`.
+/// `sha256` only for a size (the original is not hashed); `etag` is what commit checks the
+/// original by.
 const MEDIA_CLEAN_STAGE: &[Prop] = &[
     p("clean", Ty::Bool),
     nullable("key", Ty::Str),
     nullable("bytes", Ty::Int),
     nullable("sha256", Ty::Str),
+    nullable("etag", Ty::Str),
     nullable("stem", Ty::Str),
 ];
-/// Old object keys a commit could not delete (they stay listed for the trash route).
+/// Old object keys the commit queued in `media_trash` (the trash route deletes them).
 const MEDIA_CLEAN_COMMIT: &[Prop] = &[list("old_keys_left", Ty::Str)];
 const MEDIA_CLEAN_DISCARD: &[Prop] = &[
     list("deleted", Ty::Str),

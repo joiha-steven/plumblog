@@ -188,6 +188,9 @@ stable_codes! {
         // added) since its parts were staged: nothing was changed; discard the staged copies
         // and start again.
         MediaCleanConflict => "media.clean_conflict",
+        // Deleting an item's old files was stopped: a file the item uses now (its original or
+        // a size) is missing from storage, so nothing was deleted (the log names the file).
+        MediaCleanMissing => "media.clean_missing",
     }
 }
 
@@ -566,6 +569,7 @@ mod tests {
                 (ErrorCode::PostMultilangOff, "post.multilang_off"),
                 (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
                 (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
+                (ErrorCode::MediaCleanMissing, "media.clean_missing"),
             ]
         );
     }

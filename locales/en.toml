@@ -2290,6 +2290,7 @@ settings_multilang_slug_clash = "A change of languages was refused: with languag
 post_multilang_off = "A post in another language was refused: multilingual is off"
 media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
 media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
+media_clean_missing = "Deleting an image's old files was stopped: a file the image uses now is missing, so nothing was deleted"
 
 [admin.langs]
 language = "Language"

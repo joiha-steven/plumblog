@@ -5,8 +5,8 @@
 //! one request cannot copy a large original and all its sizes under the Free plan's CPU and
 //! subrequest limits, so the work is split: `stage` writes one cleaned part per call under
 //! `media-clean/` (the item is untouched), `commit` points the row at the staged copies and
-//! rewrites the old names in one D1 batch, then deletes the old objects; `discard` removes
-//! copies of a run that did not commit, `trash` the old objects a commit could not delete.
+//! rewrites the old names in one D1 batch, queuing the old keys; `discard` removes copies of
+//! a run that did not commit, `trash` deletes the queued old objects.
 //! Every order leaves the site serving images: until the batch, rows and posts name the old
 //! objects, which exist; after it, the new ones, which were checked to exist first.
 
@@ -37,8 +37,9 @@ const MAX_DISCARD: usize = 30;
 /// item; this only keeps a run's copies safe while that run is plausibly still going (a
 /// commit takes seconds; five minutes leaves room for a slow client between its stages).
 const DISCARD_MIN_AGE_MS: u64 = 5 * 60 * 1000;
-/// Old keys one item can have in the trash: its original and at most 8 sizes, per clean.
-const TRASH_PER_ITEM: i64 = 40;
+/// HEADs one trash call may make before deleting: the current files of the items it deletes
+/// old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's 50.
+const MAX_TRASH_HEADS: usize = 36;
 
 /// A cleaned key: `media-clean/<22 base64url>/<16 hex>.<ext>`, or for a size
 /// `media-clean/<22 base64url>/<16 hex>-<width>-<64 hex>.<ext>`.
@@ -163,8 +164,8 @@ fn part_of(input: &Input, count: usize) -> Result<Part> {
 }
 
 /// `POST /api/v1/media/{id}/clean/stage`: one part, stripped of every metadata block, put at a
-/// new key with R2's SHA-256 check. Cost: 2 D1 reads, 1 R2 get, 1 R2 put, one strip pass and
-/// one SHA-256 of the part.
+/// new key (a size with R2's SHA-256 check). Cost: 2 D1 reads, 1 R2 get, 1 R2 put, one strip
+/// pass, and for a size one SHA-256 of the copy (never of the original).
 pub async fn stage(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
     let m = ctx.store.get_media(MediaId(input.id())).await?;
@@ -224,65 +225,130 @@ pub async fn stage(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         return Ok(Reply::json(200, staged(None)));
     }
     let cleaned = stripped.bytes.unwrap_or(body);
-    let sum = ctx.crypto.sha256(&cleaned).await?;
-    let hex = base64url::hex(&sum);
+    // Only a size is hashed: its key and `variants_json` carry the hash, and a size is small.
+    // The original can be 20 MiB, whose SHA-256 alone would pass the Free plan's 10 ms CPU, so
+    // it is put unhashed and the commit checks it by the etag R2 computed for it.
+    let sum = match width {
+        Some(_) => Some(ctx.crypto.sha256(&cleaned).await?),
+        None => None,
+    };
+    let hex = sum.map(|s| base64url::hex(&s));
     let mut random = [0u8; 16];
     ctx.crypto.random_bytes(&mut random)?;
     let dir = base64url::encode(&random);
     let ext = ext_of(&mime);
-    let key = match width {
-        None => format!("{CLEAN_PREFIX}{dir}/{stem}.{ext}"),
-        Some(w) => format!("{CLEAN_PREFIX}{dir}/{stem}-{w}-{hex}.{ext}"),
+    let key = match (width, &hex) {
+        (Some(w), Some(hex)) => format!("{CLEAN_PREFIX}{dir}/{stem}-{w}-{hex}.{ext}"),
+        _ => format!("{CLEAN_PREFIX}{dir}/{stem}.{ext}"),
     };
     let bytes = i64::try_from(cleaned.len()).unwrap_or(i64::MAX);
     // A staged copy is stored bytes like an upload: it counts against the daily cap the same
     // way (refused with `media.daily_quota` before anything is written).
     let day = reserve(ctx, p, bytes).await?;
-    let put = r2
-        .put(key.clone(), cleaned)
-        .http_metadata(HttpMetadata {
-            content_type: Some(mime.clone()),
-            ..HttpMetadata::default()
-        })
-        .sha256(sum.to_vec())
-        .execute()
-        .await;
-    if let Err(e) = put {
-        release(&ctx.store, rid, day, bytes).await;
-        return Err(failed(&format!("R2 put {key}"), e));
-    }
+    let etag = match put_copy(&r2, &key, cleaned, &mime, sum).await {
+        Ok(etag) => etag,
+        Err(e) => {
+            release(&ctx.store, rid, day, bytes).await;
+            return Err(e);
+        }
+    };
     pause(ctx, "clean:staged").await;
     fail_at(ctx, "clean:staged", ErrorCode::Storage).await?;
-    Ok(Reply::json(200, staged(Some((&key, bytes, &hex, &stem)))))
+    Ok(Reply::json(
+        200,
+        staged(Some(&StagedOut {
+            key: &key,
+            bytes,
+            sha256: hex.as_deref(),
+            etag: &etag,
+            stem: &stem,
+        })),
+    ))
 }
 
-fn staged(part: Option<(&str, i64, &str, &str)>) -> String {
+/// Puts one cleaned copy (a size with R2's SHA-256 check); the etag R2 gives it.
+async fn put_copy(
+    r2: &worker::Bucket,
+    key: &str,
+    body: Vec<u8>,
+    mime: &str,
+    sum: Option<[u8; 32]>,
+) -> Result<String> {
+    let mut put = r2.put(key.to_owned(), body).http_metadata(HttpMetadata {
+        content_type: Some(mime.to_owned()),
+        ..HttpMetadata::default()
+    });
+    if let Some(sum) = sum {
+        put = put.sha256(sum.to_vec());
+    }
+    match put.execute().await {
+        Ok(Some(o)) => Ok(o.etag()),
+        Ok(None) => Err(failed(&format!("R2 put {key}"), "no object returned")),
+        Err(e) => Err(failed(&format!("R2 put {key}"), e)),
+    }
+}
+
+/// What a stage call answers for the copy it wrote.
+struct StagedOut<'a> {
+    key: &'a str,
+    bytes: i64,
+    /// A size's SHA-256 (in its key); `None` for the original, which is not hashed.
+    sha256: Option<&'a str>,
+    etag: &'a str,
+    stem: &'a str,
+}
+
+fn staged(part: Option<&StagedOut<'_>>) -> String {
     let opt = |v: Option<Out>| v.unwrap_or(Out::Null);
+    let p = part;
     object(&[
         ("clean", Out::Bool(part.is_none())),
-        ("key", opt(part.map(|p| Out::Str(p.0.to_owned())))),
-        ("bytes", opt(part.map(|p| Out::Int(p.1)))),
-        ("sha256", opt(part.map(|p| Out::Str(p.2.to_owned())))),
-        ("stem", opt(part.map(|p| Out::Str(p.3.to_owned())))),
+        ("key", opt(p.map(|p| Out::Str(p.key.to_owned())))),
+        ("bytes", opt(p.map(|p| Out::Int(p.bytes)))),
+        (
+            "sha256",
+            opt(p.and_then(|p| p.sha256).map(|s| Out::Str(s.to_owned()))),
+        ),
+        ("etag", opt(p.map(|p| Out::Str(p.etag.to_owned())))),
+        ("stem", opt(p.map(|p| Out::Str(p.stem.to_owned())))),
     ])
 }
 
-/// One staged part as the commit body names it.
+/// One staged part as the commit body names it. `check` is a size's SHA-256 (64 hex, also in
+/// its key) or the original's R2 etag (the original is never hashed in the Worker).
 #[derive(Debug, PartialEq, Eq)]
 struct Staged {
     key: String,
     bytes: i64,
-    sha256: String,
+    check: String,
+}
+
+/// How a staged part is identified: a size by its SHA-256, the original by its etag.
+#[derive(Clone, Copy)]
+enum Check {
+    Sha256,
+    Etag,
+}
+
+/// An R2 etag as the stage answered it: the MD5 in hex, or `<hex>-<parts>` for a multipart one.
+fn is_etag(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
 }
 
 fn field<'a>(fields: &'a [(String, Value)], name: &str) -> Option<&'a Value> {
     fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
 }
 
-fn staged_of(v: &Value, at: &str) -> Result<(Option<i64>, Staged)> {
+fn staged_of(v: &Value, at: &str, want: Check) -> Result<(Option<i64>, Staged)> {
     let bad = |why: &str| invalid(at, why);
     let Value::Obj(f) = v else {
-        return Err(bad("an object with key, bytes and sha256"));
+        return Err(bad(match want {
+            Check::Sha256 => "an object with key, bytes and sha256",
+            Check::Etag => "an object with key, bytes and etag",
+        }));
     };
     let key = match field(f, "key") {
         Some(Value::Str(s)) => s.clone(),
@@ -292,16 +358,22 @@ fn staged_of(v: &Value, at: &str) -> Result<(Option<i64>, Staged)> {
         Some(Value::Int(n)) if *n > 0 => *n,
         _ => return Err(bad("bytes: a positive integer")),
     };
-    let sha256 = match field(f, "sha256") {
-        Some(Value::Str(s)) if is_hex(s, 64) => s.clone(),
-        _ => return Err(bad("sha256: 64 lowercase hex characters")),
+    let check = match want {
+        Check::Sha256 => match field(f, "sha256") {
+            Some(Value::Str(s)) if is_hex(s, 64) => s.clone(),
+            _ => return Err(bad("sha256: 64 lowercase hex characters")),
+        },
+        Check::Etag => match field(f, "etag") {
+            Some(Value::Str(s)) if is_etag(s) => s.clone(),
+            _ => return Err(bad("etag: the etag the stage answered")),
+        },
     };
     let index = match field(f, "index") {
         Some(Value::Int(n)) => Some(*n),
         None => None,
         _ => return Err(bad("index: an integer")),
     };
-    Ok((index, Staged { key, bytes, sha256 }))
+    Ok((index, Staged { key, bytes, check }))
 }
 
 /// The commit body checked against the row: keys of this stem under `media-clean/`, one per
@@ -313,7 +385,7 @@ fn checked_parts(
     original: &Value,
     list: &Value,
 ) -> Result<(Staged, Vec<Staged>)> {
-    let (_, orig) = staged_of(original, "original")?;
+    let (_, orig) = staged_of(original, "original", Check::Etag)?;
     if !parse_key(&orig.key)
         .is_some_and(|k| k.size.is_none() && k.stem == stem && k.ext == ext_of(&m.mime))
     {
@@ -330,7 +402,7 @@ fn checked_parts(
     }
     let mut out = Vec::new();
     for (i, (item, v)) in items.iter().zip(sizes).enumerate() {
-        let (index, s) = staged_of(item, "variants")?;
+        let (index, s) = staged_of(item, "variants", Check::Sha256)?;
         if index != i64::try_from(i).ok() {
             return Err(invalid(
                 "variants",
@@ -340,7 +412,7 @@ fn checked_parts(
         let ok = parse_key(&s.key).is_some_and(|p| {
             p.stem == stem
                 && p.ext == ext_of(&v.mime)
-                && p.size == Some((v.width, s.sha256.as_str()))
+                && p.size == Some((v.width, s.check.as_str()))
         });
         if !ok {
             return Err(invalid(
@@ -365,14 +437,15 @@ fn new_sizes_json(sizes: &[Variant], parts: &[Staged]) -> String {
                 ("height", Out::Int(v.height)),
                 ("bytes", Out::Int(s.bytes)),
                 ("mime", Out::Str(v.mime.clone())),
-                ("sha256", Out::Str(s.sha256.clone())),
+                ("sha256", Out::Str(s.check.clone())),
             ])
         })
         .collect();
     format!("[{}]", items.join(","))
 }
 
-/// Each staged copy exists with the size and the R2-held SHA-256 the body names (no re-hash).
+/// Each staged copy exists with the size the body names, a size with the SHA-256 R2 holds for
+/// it and the original with its etag (no re-hash).
 async fn check_staged(r2: &worker::Bucket, orig: &Staged, parts: &[Staged]) -> Result<()> {
     for (s, field) in
         std::iter::once((orig, "original")).chain(parts.iter().map(|s| (s, "variants")))
@@ -385,7 +458,16 @@ async fn check_staged(r2: &worker::Bucket, orig: &Staged, parts: &[Staged]) -> R
         if u64::try_from(s.bytes).ok() != Some(head.size()) {
             return Err(invalid(field, "bytes: not the size of the staged copy"));
         }
-        let sum = sha256_field(&s.sha256)?.1;
+        if field == "original" {
+            if head.etag() != s.check {
+                return Err(invalid(
+                    field,
+                    "etag: not the etag R2 holds for the staged copy",
+                ));
+            }
+            continue;
+        }
+        let sum = sha256_field(&s.check)?.1;
         if head.checksum().sha256.as_deref() != Some(sum.as_slice()) {
             return Err(invalid(
                 field,
@@ -438,10 +520,11 @@ async fn undo_if_gone(
     Ok(())
 }
 
-/// `POST /api/v1/media/{id}/clean/commit`. Cost: 3 D1 reads, one HEAD per part before the batch and one
-/// after (at most 9 each), one D1 batch of 12 statements, the log entry, one R2 delete per old
-/// object (at most 9) and one D1 delete: at most 33 subrequests of its own, about 37 with the
-/// principal and the write counter (the Free plan allows 50).
+/// `POST /api/v1/media/{id}/clean/commit`. Deletes nothing: the old keys go into `media_trash`
+/// and the trash route deletes them (after checking every file the row now names exists).
+/// Cost: 3 D1 reads, one HEAD per part before the batch and one after (at most 9 each), one D1
+/// batch of 12 statements and the log entry: at most 23 subrequests of its own, about 27 with
+/// the principal and the write counter (the Free plan allows 50).
 pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
     let m = ctx.store.get_media(MediaId(input.id())).await?;
@@ -455,16 +538,13 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     };
     let (orig, parts) = checked_parts(&m, &sizes, stem, original, list)?;
     let r2 = bucket(ctx)?;
-    let rid = ctx.request_id.as_str();
     // The same commit sent again after its answer was lost: the row already holds exactly
-    // these copies. Finish its deletes (this item's trash keys only) instead of a 409.
+    // these copies, so it answers 200 instead of a 409. Its old keys were queued by the first
+    // send (none listed here); the trash route deletes them.
     if m.r2_key == orig.key && sizes.iter().zip(&parts).all(|(v, s)| v.key == s.key) {
-        let keys = ctx.store.media_trash(TRASH_PER_ITEM, Some(m.id)).await?;
-        let (gone, left) = delete_all(ctx, &keys).await?;
-        ctx.store.media_untrash(&gone).await?;
         return Ok(Reply::json(
             200,
-            object(&[("old_keys_left", keys_json(&left))]),
+            object(&[("old_keys_left", keys_json(&[]))]),
         ));
     }
     let mut new_keys = vec![orig.key.clone()];
@@ -500,7 +580,6 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         old_sha256: m.sha256.as_deref(),
         new_key: &orig.key,
         bytes: orig.bytes,
-        sha256: &orig.sha256,
         variants_json: &sizes_json,
         names: &names,
         trash: &trash,
@@ -513,27 +592,9 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     pause(ctx, "clean:after_batch").await;
     fail_at(ctx, "clean:after_batch", ErrorCode::Storage).await?;
     undo_if_gone(ctx, &r2, &c, &new_keys).await?;
-    let (mut gone, mut left) = (Vec::new(), Vec::new());
-    for (i, key) in trash.iter().enumerate() {
-        match r2.delete(key.clone()).await {
-            Ok(()) => gone.push(key.clone()),
-            Err(e) => {
-                worker::console_error!("[{rid}] media {}: old object {key} left: {e}", m.id.0);
-                left.push(key.clone());
-            }
-        }
-        if i == 0 {
-            fail_at(ctx, "clean:mid_delete", ErrorCode::Storage).await?;
-        }
-    }
-    // A failure here only leaves rows for objects already gone: the trash route deletes them
-    // again (a missing object deletes fine) and forgets them.
-    if let Err(e) = ctx.store.media_untrash(&gone).await {
-        worker::console_error!("[{rid}] media {}: media_trash rows left: {e}", m.id.0);
-    }
     Ok(Reply::json(
         200,
-        object(&[("old_keys_left", keys_json(&left))]),
+        object(&[("old_keys_left", keys_json(&trash))]),
     ))
 }
 
@@ -571,26 +632,44 @@ fn discard_min_age(ctx: &Ctx) -> u64 {
     DISCARD_MIN_AGE_MS
 }
 
-/// `POST /api/v1/media/clean/discard`. Cost: 2 D1 reads, one HEAD per key no row uses (at
-/// most 30), one R2 `delete_multiple`.
+/// `POST /api/v1/media/clean/discard`. Cost: 3 D1 reads, one HEAD per key (at most 30), one R2
+/// `delete_multiple`.
 pub async fn discard(ctx: &Ctx, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
     let keys = keys_of(input)?;
-    let in_use = ctx.store.media_keys_in_use(&keys).await?;
     let r2 = bucket(ctx)?;
     let now = u64::try_from(ctx.now).unwrap_or_default();
     let min_age = discard_min_age(ctx);
-    let (mut free, mut young) = (Vec::new(), Vec::new());
-    for key in keys.into_iter().filter(|k| !in_use.contains(k)) {
+    let mut old = Vec::new();
+    let mut young = Vec::new();
+    for key in keys {
         match r2.head(key.clone()).await {
             Ok(Some(o)) if now.saturating_sub(o.uploaded().as_millis()) < min_age => {
                 young.push(key);
             }
             // Gone already counts as deleted, so a retry is idempotent.
-            Ok(_) => free.push(key),
+            Ok(_) => old.push(key),
             Err(e) => return Err(failed(&format!("R2 head {key}"), e)),
         }
     }
+    pause(ctx, "clean:discard_headed").await;
+    // References are read last, right before the delete, so a commit that landed while the
+    // HEADs ran (its row now names the copies) keeps them. A key is kept when a row names it,
+    // or names its stem: every copy of a run whose commit landed stays with that run.
+    let mut in_use = ctx.store.media_keys_in_use(&old).await?;
+    let stems: Vec<String> = old
+        .iter()
+        .filter_map(|k| parse_key(k).map(|p| p.stem.to_owned()))
+        .collect();
+    let used_stems = ctx.store.media_stems_in_use(&stems).await?;
+    for key in &old {
+        let by_stem = parse_key(key).is_some_and(|p| used_stems.iter().any(|s| s == p.stem));
+        if by_stem && !in_use.contains(key) {
+            in_use.push(key.clone());
+        }
+    }
+    let free: Vec<String> = old.into_iter().filter(|k| !in_use.contains(k)).collect();
+    young.retain(|k| !in_use.contains(k));
     let (deleted, failed_keys) = delete_all(ctx, &free).await?;
     Ok(Reply::json(
         200,
@@ -621,13 +700,73 @@ async fn delete_all(ctx: &Ctx, keys: &[String]) -> Result<(Vec<String>, Vec<Stri
     }
 }
 
-/// `POST /api/v1/media/clean/trash`. Cost: 2 D1 reads, one R2 `delete_multiple`, one D1 delete.
+/// The keys an item uses now (its original and every size), from its row's columns.
+fn live_keys(id: i64, r2_key: &str, variants_json: &str) -> Result<Vec<String>> {
+    let sizes = variants(variants_json).map_err(|why| {
+        Error::new(
+            ErrorCode::Storage,
+            format!("media {id}: variants_json: {why}"),
+        )
+    })?;
+    let mut keys = vec![r2_key.to_owned()];
+    keys.extend(sizes.into_iter().map(|v| v.key));
+    Ok(keys)
+}
+
+/// `POST /api/v1/media/clean/trash`: deletes old keys commits queued, a few items per call.
+/// Before deleting anything it HEADs every key each of those items uses now; one missing (a
+/// commit whose copies went and whose undo did not run yet, or any other loss) deletes nothing:
+/// 409 `media.clean_missing`, logged with the item and the key, since the old file may be the
+/// only copy left. Cost: 2 D1 reads, at most 36 HEADs, one R2 `delete_multiple`, one D1 delete.
 pub async fn trash(ctx: &Ctx) -> Result<Reply> {
     require_on(ctx).await?;
     let limit = i64::try_from(MAX_KEYS).unwrap_or(100);
-    let mut keys = ctx.store.media_trash(limit + 1, None).await?;
-    let more = keys.len() > MAX_KEYS;
-    keys.truncate(MAX_KEYS);
+    let rows = ctx.store.media_trash(limit + 1).await?;
+    let mut more = rows.len() > MAX_KEYS;
+    // Whole items only, in order, while their HEADs fit the budget (the first always fits:
+    // an original and at most 8 sizes).
+    let (mut keys, mut checks): (Vec<String>, Vec<(i64, String)>) = (Vec::new(), Vec::new());
+    let mut heads = 0;
+    let mut item: Option<i64> = None;
+    for r in rows.iter().take(MAX_KEYS) {
+        if item != Some(r.media_id) {
+            let live = match &r.live {
+                Some((key, sizes)) => live_keys(r.media_id, key, sizes)?,
+                None => Vec::new(),
+            };
+            if item.is_some() && heads + live.len() > MAX_TRASH_HEADS {
+                more = true;
+                break;
+            }
+            heads += live.len();
+            checks.extend(live.into_iter().map(|k| (r.media_id, k)));
+            item = Some(r.media_id);
+        }
+        keys.push(r.key.clone());
+    }
+    let r2 = bucket(ctx)?;
+    let rid = ctx.request_id.as_str();
+    let mut missing = Vec::new();
+    for (id, key) in &checks {
+        match r2.head(key.clone()).await {
+            Ok(Some(_)) => {}
+            Ok(None) => missing.push(format!("media {id}: {key}")),
+            Err(e) => missing.push(format!("media {id}: {key} ({e})")),
+        }
+    }
+    if !missing.is_empty() {
+        worker::console_error!(
+            "[{rid}] media clean trash: deleted nothing, files in use are missing: {}",
+            missing.join(", ")
+        );
+        return Err(Error::new(
+            ErrorCode::MediaCleanMissing,
+            format!(
+                "files in use are missing, so no old file was deleted: {}",
+                missing.join(", ")
+            ),
+        ));
+    }
     let (deleted, failed_keys) = delete_all(ctx, &keys).await?;
     ctx.store.media_untrash(&deleted).await?;
     Ok(Reply::json(
@@ -646,6 +785,7 @@ mod tests {
 
     const DIR: &str = "AAAAAAAAAAAAAAAAAAAAAA";
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const ETAG: &str = "0123456789abcdef0123456789abcdef";
 
     fn media(key: &str, sizes: &str) -> Media {
         Media {
@@ -722,6 +862,7 @@ mod tests {
             ("key".to_owned(), Value::Str(key.to_owned())),
             ("bytes".to_owned(), Value::Int(5)),
             ("sha256".to_owned(), Value::Str(SHA.to_owned())),
+            ("etag".to_owned(), Value::Str(ETAG.to_owned())),
         ];
         if let Some(i) = index {
             f.push(("index".to_owned(), Value::Int(i)));
@@ -730,9 +871,9 @@ mod tests {
     }
 
     /// CPU of staging the largest original an upload allows (20 MiB JPEG with EXIF), for
-    /// `scripts/perf`: the strip pass, plus SHA-256 in pure Rust as an upper bound (the Worker
-    /// hashes with `WebCrypto`, native code). R2 get and put are I/O and not here. Free plan:
-    /// 10 ms CPU a request.
+    /// `scripts/perf`: the strip pass only. The original is not hashed (R2's etag identifies it;
+    /// a pure-Rust SHA-256 of these bytes took about 81 ms natively); R2 get and put are I/O and
+    /// not here. Free plan: 10 ms CPU a request.
     #[test]
     fn clean_stage_perf_largest_original() {
         let photo = include_bytes!("../../../../../tools/worker-test/fixtures/gps/photo.jpg");
@@ -754,11 +895,8 @@ mod tests {
             let out = image_strip::strip_with("image/jpeg", &big, Mode::All).unwrap();
             assert!(out.bytes.is_some(), "the fixture's metadata goes");
         });
-        let hash = time(&|| {
-            std::hint::black_box(plumblog_auth::sha256::sha256(&big));
-        });
         eprintln!(
-            "perf clean stage, 20 MiB JPEG: strip {strip:?}, sha256 (pure Rust, upper bound) {hash:?} natively (Free plan: 10ms CPU a request)"
+            "perf clean stage, 20 MiB JPEG original: strip {strip:?} natively, no hash (Free plan: 10ms CPU a request)"
         );
     }
 
@@ -793,6 +931,18 @@ mod tests {
                 good.clone(),
             ),
             ("live key", obj("media/r/h.jpg", None), good.clone()),
+            (
+                "original without its etag",
+                Value::Obj(vec![
+                    (
+                        "key".to_owned(),
+                        Value::Str(format!("media-clean/{DIR}/{stem}.jpg")),
+                    ),
+                    ("bytes".to_owned(), Value::Int(5)),
+                    ("sha256".to_owned(), Value::Str(SHA.to_owned())),
+                ]),
+                good.clone(),
+            ),
             ("missing size", orig.clone(), Value::Arr(vec![])),
             (
                 "wrong index",

@@ -1,7 +1,8 @@
 // Cleaning existing media for anonymity mode (docs/ARCHITECTURE.md, Anonymity mode, "Cleaning
 // existing media") through the real Worker, local D1 and R2: an item uploaded while the mode was
 // off keeps its metadata and real name; stage + commit replaces it with stripped copies under
-// media-clean/, rewrites every place its name is stored, and deletes the old objects. Refusals,
+// media-clean/ and rewrites every place its name is stored; the trash route deletes the old objects
+// (never while a file the item uses is missing, never a key an item uses). Refusals,
 // a lost race, and a failure injected at each step (PLUMBLOG_TEST_PAUSES, tables test_pause and
 // test_fail) must all leave every post showing its image, and finishing must reach the clean state.
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
 import { r2File, startWorker } from "./harness.mjs";
+import { r2Row, renameR2 } from "./r2.mjs";
 
 const DAY = 86_400_000;
 const T = Date.now();
@@ -107,17 +109,24 @@ async function stageAll(id) {
     assert.equal(s.status, 200, s.text);
     variants.push({ index: i, key: s.json.key, bytes: s.json.bytes, sha256: s.json.sha256 });
   }
-  return { stem: o.json.stem, original: { key: o.json.key, bytes: o.json.bytes, sha256: o.json.sha256 }, variants };
+  assert.equal(o.json.sha256, null, "the original is not hashed");
+  return { stem: o.json.stem, original: { key: o.json.key, bytes: o.json.bytes, etag: o.json.etag }, variants };
 }
 /** A commit body naming the copies item `id` already uses (its stem, keys, sizes and hashes). */
 function othersBody(id) {
   const r = w.query(`SELECT r2_key, bytes, sha256, variants_json FROM media WHERE id = ${id}`)[0];
   const sizes = JSON.parse(r.variants_json);
-  const original = { key: r.r2_key, bytes: r.bytes, sha256: r.sha256 ?? sha(Buffer.alloc(0)) };
+  const original = { key: r.r2_key, bytes: r.bytes, etag: r2Row(w, r.r2_key).etag };
   return { stem: r.r2_key.split("/").pop().slice(0, 16), original, variants: sizes.map((v, index) => ({ index, key: v.key, bytes: v.bytes, sha256: v.sha256 })) };
 }
 const partsOf = (body) => [body.original.key, ...body.variants.map((v) => v.key)];
 const commit = (id, body) => call("POST", `/api/v1/media/${id}/clean/commit`, { body });
+const trash = () => call("POST", "/api/v1/media/clean/trash");
+/** Hides an R2 object as if it were lost (HEAD answers none); `back()` restores it. */
+const lose = (key) => {
+  renameR2(w, key, `lost/${key}`);
+  return { back: () => renameR2(w, `lost/${key}`, key) };
+};
 
 /**
  * The one check every scenario ends with: each post page shows images of its items, and every
@@ -134,8 +143,14 @@ async function everythingRenders(slugs) {
   }
 }
 
-/** Item `id` is clean: only media-clean/ objects of its own in R2, nothing in the trash, no metadata. */
+/**
+ * Item `id` is clean once the trash route ran (as the client runs it after a commit): only
+ * media-clean/ objects of its own in R2, nothing in the trash, no metadata.
+ */
 async function assertClean(id) {
+  const t = await trash();
+  assert.equal(t.status, 200, t.text);
+  assert.deepEqual(t.json.failed, []);
   const keys = keysOf(id);
   for (const k of keys) assert.match(k, /^media-clean\/[A-Za-z0-9_-]{22}\/[0-9a-f]{16}(-\d+-[0-9a-f]{64})?\.(jpg|webp)$/, k);
   const all = r2Keys();
@@ -185,10 +200,13 @@ test("stage + commit cleans an old item everywhere it is named", async () => {
   assert.deepEqual(keysOf(it.id), old, "staging changes nothing in the row");
   const r = await commit(it.id, body);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { old_keys_left: [] });
+  assert.deepEqual(r.json, { old_keys_left: old }, "the commit queues the old keys");
+  assert.deepEqual(trashKeys(), [...old].sort());
+  for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept until the trash route`);
+  assert.equal(row(it.id).sha256, null, "a cleaned original keeps no hash");
   await assertClean(it.id);
   const mine = r2Keys().filter((k) => old.includes(k));
-  assert.deepEqual(mine, [], "the old objects are deleted");
+  assert.deepEqual(mine, [], "the old objects are deleted by the trash route");
   const [orig, size] = keysOf(it.id).map((k) => k.split("/").pop());
   const p = w.query(`SELECT markdown, html, version FROM posts WHERE id = ${it.post}`)[0];
   for (const text of [p.markdown, p.html]) {
@@ -214,7 +232,7 @@ test("stage + commit cleans an old item everywhere it is named", async () => {
   const before = r2Keys();
   const again = await call("POST", `/api/v1/media/${it.id}/clean/stage`, { body: { part: "original" } });
   assert.equal(again.status, 200, again.text);
-  assert.deepEqual(again.json, { clean: true, key: null, bytes: null, sha256: null, stem: null });
+  assert.deepEqual(again.json, { clean: true, key: null, bytes: null, sha256: null, etag: null, stem: null });
   assert.deepEqual(r2Keys(), before);
 });
 
@@ -289,7 +307,7 @@ test("pending webhook payloads, comments, a bio, a series description and an exc
   await everythingRenders([it.slug]);
 });
 
-test("a commit with a wrong hash, a wrong key or another item's key changes nothing", async () => {
+test("a commit with a wrong etag or hash, a wrong key or another item's key changes nothing", async () => {
   const done = await oldItem();
   assert.equal((await commit(done.id, await stageAll(done.id))).status, 200);
   const it = await oldItem();
@@ -297,7 +315,9 @@ test("a commit with a wrong hash, a wrong key or another item's key changes noth
   const snapshot = () => JSON.stringify([row(it.id), w.query(`SELECT markdown, html, version FROM posts WHERE id = ${it.post}`), trashKeys()]);
   const was = snapshot();
   const cases = [
-    ["wrong sha256", { ...body, original: { ...body.original, sha256: "0".repeat(64) } }, 400],
+    ["wrong etag", { ...body, original: { ...body.original, etag: "0".repeat(32) } }, 400],
+    ["no etag", { ...body, original: { key: body.original.key, bytes: body.original.bytes, sha256: "0".repeat(64) } }, 400],
+    ["wrong size sha256", { ...body, variants: body.variants.map((v) => ({ ...v, sha256: "0".repeat(64) })) }, 400],
     ["wrong bytes", { ...body, original: { ...body.original, bytes: body.original.bytes + 1 } }, 400],
     ["live key", { ...body, original: { ...body.original, key: row(it.id).r2_key } }, 400],
     ["other stem", { ...body, stem: "fedcba9876543210" }, 400],
@@ -416,31 +436,66 @@ test("a failure inside commit before the batch: nothing changes; discard and a n
   await everythingRenders([it.slug]);
 });
 
-for (const point of ["clean:after_batch", "clean:mid_delete"]) {
-  test(`a failure at ${point}: posts show the new copies; the trash route finishes`, async () => {
-    reset();
-    const it = await oldItem();
-    const old = keysOf(it.id);
-    const body = await stageAll(it.id);
-    w.exec(`INSERT INTO test_fail (point) VALUES ('${point}')`);
-    const r = await commit(it.id, body);
-    reset();
-    assert.equal(r.status, 500, r.text);
-    assert.deepEqual(keysOf(it.id), partsOf(body), "the batch landed");
-    assert.deepEqual(trashKeys(), [...old].sort(), "the old keys wait in media_trash");
-    const left = old.filter((k) => r2Keys().includes(k));
-    assert.equal(left.length, point === "clean:after_batch" ? 2 : 1, "old objects left");
-    await everythingRenders([it.slug]);
-    const t = await call("POST", "/api/v1/media/clean/trash");
+test("a failure after the batch: posts show the new copies; the trash route finishes", async () => {
+  reset();
+  const it = await oldItem();
+  const old = keysOf(it.id);
+  const body = await stageAll(it.id);
+  w.exec("INSERT INTO test_fail (point) VALUES ('clean:after_batch')");
+  const r = await commit(it.id, body);
+  reset();
+  assert.equal(r.status, 500, r.text);
+  assert.deepEqual(keysOf(it.id), partsOf(body), "the batch landed");
+  assert.deepEqual(trashKeys(), [...old].sort(), "the old keys wait in media_trash");
+  for (const k of old) assert.ok(r2Keys().includes(k), `${k} left`);
+  await everythingRenders([it.slug]);
+  const t = await trash();
+  assert.equal(t.status, 200, t.text);
+  assert.deepEqual(t.json, { deleted: [...old].sort(), failed: [], more: false });
+  for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
+  await assertClean(it.id);
+  await everythingRenders([it.slug]);
+  // Nothing is deleted twice: the table is empty, a second call does nothing.
+  assert.deepEqual((await trash()).json, { deleted: [], failed: [], more: false });
+});
+
+test("trash deletes nothing while a file the item uses now is missing", async () => {
+  reset();
+  const it = await oldItem();
+  const old = keysOf(it.id);
+  const body = await stageAll(it.id);
+  // A commit cut off after its batch: the row is on the copies, the old keys wait in the trash.
+  w.exec("INSERT INTO test_fail (point) VALUES ('clean:after_batch')");
+  assert.equal((await commit(it.id, body)).status, 500);
+  reset();
+  const missing = body.variants[0].key;
+  const lost = lose(missing);
+  const t = await trash();
+  assert.equal(t.status, 409, t.text);
+  assert.equal(t.json.error, "media.clean_missing");
+  for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept: it may be the only copy left`);
+  assert.deepEqual(trashKeys(), [...old].sort(), "the trash rows stay");
+  assert.ok(w.log().includes(`media ${it.id}: ${missing}`), "the log names the item and the missing key");
+  // The file is back: the same call now finishes.
+  lost.back();
+  await assertClean(it.id);
+  await everythingRenders([it.slug]);
+});
+
+test("trash never deletes a key an item uses, as its original or as a size", async () => {
+  const it = await oldItem();
+  const [orig, size] = keysOf(it.id);
+  w.exec(`INSERT INTO media_trash (key, media_id, at) VALUES ('${size}', ${it.id}, 1), ('${orig}', ${it.id}, 1)`);
+  try {
+    const t = await trash();
     assert.equal(t.status, 200, t.text);
-    assert.deepEqual(t.json, { deleted: [...old].sort(), failed: [], more: false });
-    for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
-    await assertClean(it.id);
+    assert.deepEqual(t.json, { deleted: [], failed: [], more: false });
+    assert.ok(r2Keys().includes(size) && r2Keys().includes(orig), "both kept");
     await everythingRenders([it.slug]);
-    // Nothing is deleted twice: the table is empty, a second call does nothing.
-    assert.deepEqual((await call("POST", "/api/v1/media/clean/trash")).json, { deleted: [], failed: [], more: false });
-  });
-}
+  } finally {
+    w.exec(`DELETE FROM media_trash WHERE key IN ('${size}', '${orig}')`);
+  }
+});
 
 /** Runs `held` until it holds at `point`, then `between()`, then releases it; its answer. */
 async function holdAt(point, held, between) {
@@ -517,13 +572,13 @@ test("two commits with the same body: one 200, one 409; one bump, the trash writ
   assert.equal(res.status, 409, res.text);
   assert.equal(res.json.error, "media.clean_conflict");
   assert.equal(version(), v0 + 1, "content_version bumped once");
-  assert.deepEqual(trashKeys(), [], "the loser wrote no trash rows back");
-  for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
+  assert.deepEqual(trashKeys(), [...old].sort(), "the winner queued the old keys once; the loser none");
   await assertClean(it.id);
+  for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
   await everythingRenders([it.slug]);
 });
 
-test("the same commit sent again after a lost answer is 200 and finishes the deletes", async () => {
+test("the same commit sent again after a lost answer is 200; the trash route deletes", async () => {
   reset();
   const it = await oldItem();
   const old = keysOf(it.id);
@@ -534,8 +589,9 @@ test("the same commit sent again after a lost answer is 200 and finishes the del
   const again = await commit(it.id, body);
   assert.equal(again.status, 200, again.text);
   assert.deepEqual(again.json, { old_keys_left: [] });
-  for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
+  for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept: a commit deletes nothing`);
   await assertClean(it.id);
+  for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
   await everythingRenders([it.slug]);
 });
 
@@ -566,11 +622,35 @@ test("a size added while a clean commits is refused, and the old name never come
   });
   assert.equal(res.status, 409, res.text);
   assert.equal(res.json.error, "media.clean_conflict");
-  assert.deepEqual(r2Keys().filter((k) => k.startsWith(oldDir)), [], "the refused size's object is deleted too");
   await assertClean(it.id);
+  // The old objects go with the trash route; the refused size's object was deleted by its own request.
+  assert.deepEqual(r2Keys().filter((k) => k.startsWith(oldDir)), [], "the refused size's object is deleted too");
   // Added again, it is named after the cleaned original.
   const again = await add();
   assert.equal(again.status, 201, again.text);
   for (const k of keysOf(it.id)) assert.match(k, /^media-clean\//);
+  await everythingRenders([it.slug]);
+});
+
+test("a discard that HEADs before a commit lands keeps the copies; a spare copy of a committed stem too", async () => {
+  const it = await oldItem();
+  const body = await stageAll(it.id);
+  // A size staged twice (a resend after a lost answer): the spare copy shares the run's stem.
+  const spare = await call("POST", `/api/v1/media/${it.id}/clean/stage`, { body: { part: 0, stem: body.stem } });
+  assert.equal(spare.status, 200, spare.text);
+  assert.notEqual(spare.json.key, body.variants[0].key);
+  const res = await holdAt("clean:discard_headed", () => call("POST", "/api/v1/media/clean/discard", { body: { keys: partsOf(body) } }), async () => {
+    const c = await commit(it.id, body);
+    assert.equal(c.status, 200, c.text);
+  });
+  assert.equal(res.status, 200, res.text);
+  assert.deepEqual(res.json.deleted, [], "nothing the committed row names is deleted");
+  assert.deepEqual(res.json.in_use, partsOf(body));
+  for (const k of partsOf(body)) assert.ok(r2Keys().includes(k), `${k} kept`);
+  const d = await call("POST", "/api/v1/media/clean/discard", { body: { keys: [spare.json.key] } });
+  assert.equal(d.status, 200, d.text);
+  assert.deepEqual(d.json, { deleted: [], in_use: [spare.json.key], young: [], failed: [] }, "kept by its stem");
+  assert.ok(r2Keys().includes(spare.json.key));
+  await assertClean(it.id);
   await everythingRenders([it.slug]);
 });

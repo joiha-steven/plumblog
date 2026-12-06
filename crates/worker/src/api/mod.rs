@@ -183,6 +183,7 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::AnonymityOn
         | ErrorCode::MediaAnonymityOff
         | ErrorCode::MediaCleanConflict
+        | ErrorCode::MediaCleanMissing
         | ErrorCode::PostMultilangOff => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,

@@ -36,7 +36,6 @@ pub(crate) struct Commit<'a> {
     pub old_sha256: Option<&'a str>,
     pub new_key: &'a str,
     pub bytes: i64,
-    pub sha256: &'a str,
     pub variants_json: &'a str,
     /// (old file name, new file name) of the original and every variant.
     pub names: &'a [(String, String)],
@@ -164,21 +163,17 @@ fn rewrites(id: i64, run: &str, names: &[(String, String)]) -> Vec<Sql> {
 /// same body) the batch changes nothing at all.
 pub(crate) fn commit_sql(c: &Commit<'_>) -> Vec<Sql> {
     let mut out = Vec::new();
-    // A cleaned body can equal another of the uploader's items (the same photo uploaded twice):
-    // the unique (uploaded_by, sha256) index would refuse it, so this row's hash is cleared;
-    // the other row still dedupes those bytes.
+    // The cleaned original is never hashed (SHA-256 of 20 MiB would pass the Free plan's CPU
+    // limit), so the row's hash is cleared: upload dedupe matches only a known hash, never NULL.
     out.push((
         "media_clean_row",
-        "UPDATE media SET r2_key = ?1, bytes = ?2, variants_json = ?3, clean_run = ?8, \
-         sha256 = CASE WHEN EXISTS (SELECT 1 FROM media o WHERE o.uploaded_by = media.uploaded_by \
-         AND o.sha256 = ?4 AND o.id <> media.id) THEN NULL ELSE ?4 END \
-         WHERE id = ?5 AND r2_key = ?6 AND variants_json = ?7"
+        "UPDATE media SET r2_key = ?1, bytes = ?2, variants_json = ?3, clean_run = ?7, \
+         sha256 = NULL WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
             .to_owned(),
         vec![
             Param::Text(c.new_key.to_owned()),
             Param::Int(c.bytes),
             Param::Text(c.variants_json.to_owned()),
-            Param::Text(c.sha256.to_owned()),
             Param::Int(c.id),
             Param::Text(c.old_key.to_owned()),
             Param::Text(c.old_variants_json.to_owned()),
@@ -204,8 +199,8 @@ pub(crate) fn commit_sql(c: &Commit<'_>) -> Vec<Sql> {
 
 /// The undo of a committed run whose new copies turned out missing (a discard raced it): every
 /// name back, its trash rows gone, and last the row back on its old keys, all while the row
-/// still holds this run. The old objects still exist: the commit deletes them only after it
-/// has seen the new ones.
+/// still holds this run. The old objects still exist: only the trash route deletes them, and it
+/// refuses while any file the row names is missing.
 pub(crate) fn undo_sql(c: &Commit<'_>) -> Vec<Sql> {
     let back: Vec<(String, String)> = c
         .names
@@ -254,11 +249,33 @@ pub(crate) const IN_USE_SQL: &str = "SELECT j.value AS key FROM json_each(?1) j 
      WHERE EXISTS (SELECT 1 FROM media m WHERE m.r2_key >= ?2 AND m.r2_key < ?3 \
      AND (m.r2_key = j.value OR instr(m.variants_json, '\"' || j.value || '\"') > 0))";
 
-/// The first `limit` keys of `media_trash` (of one item when `?2` is not NULL) that no row
-/// names as its original (a second fence: a commit records only keys it moved the row off).
-pub(crate) const TRASH_SQL: &str = "SELECT t.key AS key FROM media_trash t \
-     WHERE (?2 IS NULL OR t.media_id = ?2) \
-     AND NOT EXISTS (SELECT 1 FROM media m WHERE m.r2_key = t.key) ORDER BY t.key LIMIT ?1";
+/// Stems among `?1` (a JSON list of 16-hex stems) that any row's `r2_key` or `variants_json`
+/// contains. Discard keeps every copy of such a stem: a run that committed, however late, has
+/// its row on that stem. One pass over `media` (the outer loop), not one per stem.
+pub(crate) const STEMS_IN_USE_SQL: &str = "SELECT DISTINCT s.value AS stem \
+     FROM media m CROSS JOIN json_each(?1) s \
+     WHERE instr(m.r2_key, s.value) > 0 OR instr(m.variants_json, s.value) > 0";
+
+/// The first `?1` keys of `media_trash`, by item, each with its item's current `r2_key` and
+/// `variants_json` (NULL when the item is gone), so the route can see those files exist before
+/// it deletes anything. A key any row names, as its original or as a size, is never listed (a
+/// second fence: a commit records only keys it moved the row off). The live keys are built once
+/// (one pass over `media`); an invalid `variants_json` fails the whole read, so nothing goes.
+pub(crate) const TRASH_SQL: &str = "WITH live(key) AS (SELECT r2_key FROM media \
+     UNION SELECT json_extract(v.value, '$.key') FROM media m, json_each(m.variants_json) v) \
+     SELECT t.key AS key, t.media_id AS media_id, m.r2_key AS r2_key, \
+     m.variants_json AS variants_json \
+     FROM media_trash t LEFT JOIN media m ON m.id = t.media_id \
+     WHERE t.key NOT IN (SELECT key FROM live WHERE key IS NOT NULL) \
+     ORDER BY t.media_id, t.key LIMIT ?1";
+
+/// One row of [`TRASH_SQL`].
+pub(crate) struct TrashRow {
+    pub key: String,
+    pub media_id: i64,
+    /// The item's current `r2_key` and `variants_json`; `None` when the item was deleted.
+    pub live: Option<(String, String)>,
+}
 
 pub(crate) const UNTRASH_SQL: &str =
     "DELETE FROM media_trash WHERE key IN (SELECT value FROM json_each(?1))";
@@ -333,13 +350,37 @@ impl D1Store {
         Ok(out)
     }
 
-    /// See [`TRASH_SQL`]; `of` limits it to one item's keys.
-    pub(crate) async fn media_trash(&self, limit: i64, of: Option<MediaId>) -> Result<Vec<String>> {
-        let item = of.map_or(JsValue::NULL, |m| bound(m.0));
-        let s = self.stmt("media_trash", TRASH_SQL, &[int(limit)?, item])?;
+    /// See [`STEMS_IN_USE_SQL`].
+    pub(crate) async fn media_stems_in_use(&self, stems: &[String]) -> Result<Vec<String>> {
+        if stems.is_empty() {
+            return Ok(Vec::new());
+        }
+        let s = self.stmt(
+            "media_stems_in_use",
+            STEMS_IN_USE_SQL,
+            &[text(&json_list(stems))],
+        )?;
         let mut out = Vec::new();
         for mut r in self.rows(s).await? {
             out.push(r.text()?);
+        }
+        Ok(out)
+    }
+
+    /// See [`TRASH_SQL`].
+    pub(crate) async fn media_trash(&self, limit: i64) -> Result<Vec<TrashRow>> {
+        let s = self.stmt("media_trash", TRASH_SQL, &[int(limit)?])?;
+        let mut out = Vec::new();
+        for mut r in self.rows(s).await? {
+            let key = r.text()?;
+            let media_id = r.int()?;
+            let r2_key = r.opt_text()?;
+            let variants_json = r.opt_text()?;
+            out.push(TrashRow {
+                key,
+                media_id,
+                live: r2_key.zip(variants_json),
+            });
         }
         Ok(out)
     }
@@ -482,7 +523,6 @@ mod tests {
             old_sha256: Some("old"),
             new_key: "media-clean/n/0123456789abcdef.jpg",
             bytes: 9,
-            sha256: "same",
             variants_json: "[{\"key\":\"media-clean/n/0123456789abcdef-480-bb.avif\"}]",
             names,
             trash,
@@ -609,7 +649,7 @@ mod tests {
         let c = db();
         let (names, trash) = (names(), trash());
         assert_eq!(run(&c, commit_sql(&commit("r1", &names, &trash)))[0], 1);
-        // Another item of the same uploader already holds the cleaned hash: cleared here.
+        // The cleaned original is not hashed: its row holds no hash (NULL never dedupes).
         assert_eq!(
             c.query_row(
                 "SELECT r2_key, bytes, sha256 IS NULL, clean_run FROM media WHERE id = 7",
@@ -797,28 +837,73 @@ mod tests {
     }
 
     #[test]
-    fn trash_never_lists_a_live_original_and_filters_by_item() {
+    fn trash_never_lists_a_live_original_or_size_and_carries_the_live_keys() {
+        type Got = (String, i64, Option<String>, Option<String>);
         let c = db();
+        // A live size of another item (9), named in the trash under item 8.
         c.execute_batch(
-            "INSERT INTO media_trash (key, media_id, at) VALUES \
-             ('media/r/heron.jpg', 7, 1), ('media/r/gone.jpg', 7, 1), ('media/q/else.jpg', 8, 1)",
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, created_at) VALUES \
+             (9, 'media-clean/a/0123456789abcdef.jpg', 'image/jpeg', 1, 1, 1, \
+              '[{\"key\":\"media-clean/a/0123456789abcdef-480-cc.avif\"}]', 0); \
+             INSERT INTO media_trash (key, media_id, at) VALUES \
+             ('media/r/heron.jpg', 7, 1), ('media/r/heron-480-aa.avif', 7, 1), \
+             ('media/r/gone.jpg', 7, 1), ('media/q/else.jpg', 8, 1), \
+             ('media-clean/a/0123456789abcdef-480-cc.avif', 8, 1), ('media/x/orphan.jpg', 99, 1)",
         )
         .unwrap();
-        let list = |of: Option<i64>| -> Vec<String> {
-            c.prepare(TRASH_SQL)
-                .unwrap()
-                .query_map(rusqlite::params![10, of], |r| r.get(0))
-                .unwrap()
-                .map(std::result::Result::unwrap)
+        let list = |c: &Connection| -> rusqlite::Result<Vec<Got>> {
+            c.prepare(TRASH_SQL)?
+                .query_map([10], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
                 .collect()
         };
-        assert_eq!(list(None), vec!["media/q/else.jpg", "media/r/gone.jpg"]);
-        assert_eq!(list(Some(7)), vec!["media/r/gone.jpg"]);
-        c.execute(UNTRASH_SQL, [json_list(&list(Some(7)))]).unwrap();
+        let heron = Some("media/r/heron.jpg".to_owned());
+        let sizes = Some("[{\"key\":\"media/r/heron-480-aa.avif\"}]".to_owned());
         assert_eq!(
-            one(&c, "SELECT group_concat(key) FROM media_trash"),
-            "media/q/else.jpg,media/r/heron.jpg"
+            list(&c).unwrap(),
+            vec![
+                ("media/r/gone.jpg".into(), 7, heron, sizes),
+                (
+                    "media/q/else.jpg".into(),
+                    8,
+                    Some("media/q/other.jpg".into()),
+                    Some("[]".into())
+                ),
+                ("media/x/orphan.jpg".into(), 99, None, None),
+            ],
+            "a live original or size (any item's) is never listed"
         );
+        c.execute(UNTRASH_SQL, [json_list(&["media/r/gone.jpg".to_owned()])])
+            .unwrap();
+        assert_eq!(list(&c).unwrap().len(), 2);
+        // A row whose sizes cannot be read fails the read: nothing is deleted on a guess.
+        c.execute(
+            "UPDATE media SET variants_json = 'not json' WHERE id = 8",
+            [],
+        )
+        .unwrap();
+        assert!(list(&c).is_err());
+    }
+
+    #[test]
+    fn stems_in_use_finds_a_stem_in_any_original_or_size() {
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, created_at) VALUES \
+             (9, 'media-clean/a/0123456789abcdef.jpg', 'image/jpeg', 1, 1, 1, \
+              '[{\"key\":\"media-clean/b/fedcba9876543210-480-cc.avif\"}]', 0)",
+        )
+        .unwrap();
+        let stems = ["0123456789abcdef", "fedcba9876543210", "1111111111111111"].map(String::from);
+        let found: Vec<String> = c
+            .prepare(STEMS_IN_USE_SQL)
+            .unwrap()
+            .query_map([json_list(&stems)], |r| r.get(0))
+            .unwrap()
+            .map(std::result::Result::unwrap)
+            .collect();
+        let mut found = found;
+        found.sort();
+        assert_eq!(found, stems[..2].to_vec());
     }
 
     /// migration-drill step 4: the commit batch at 1.7k, 8.5k and 15k posts, each with two

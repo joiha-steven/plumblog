@@ -2,10 +2,9 @@
 -- mode, "Cleaning existing media").
 --
 -- `media_trash`: the R2 keys a clean's commit moved an item off. The commit records them in the
--- same D1 batch that points the row at the cleaned copies, then deletes the objects and the rows;
--- a key whose delete failed (or was cut off) stays, and `POST /api/v1/media/clean/trash` (or the
--- same commit sent again, for its own item) deletes it later. Nothing else is ever deleted from R2
--- by those routes, so a live original can never be listed here.
+-- same D1 batch that points the row at the cleaned copies and deletes nothing;
+-- `POST /api/v1/media/clean/trash` deletes the objects and the rows later, never a key a row names
+-- and never while a file the item uses now is missing.
 --
 -- `media.clean_run`: a random value each commit writes in its first statement; every later
 -- statement of that batch (and of its undo) runs only while the row holds it, so a commit that
