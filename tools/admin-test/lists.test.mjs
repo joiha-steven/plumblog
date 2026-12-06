@@ -294,6 +294,23 @@ test("Trashed rows have Restore; one click sends one request, removes the row an
   assert.ok(el.textContent.includes("admin.list.empty_status"), "the last restore leaves the empty state");
 });
 
+test("only an owner is offered the first-run checklist: a writer's Posts list reads no settings for it", async () => {
+  const calls = [];
+  const api = fakeApi([page([post(1)])]);
+  api.call = async (method, path) => (calls.push(`${method} ${path}`), { ok: true, value: { settings: {} } });
+  const el = mount(api, { owner: false });
+  await wait();
+  assert.equal(el.querySelector(".onb"), null);
+  assert.ok(!calls.includes("GET /api/v1/settings"), "no settings read for a writer");
+  const seen = [];
+  const oapi = fakeApi([page([post(1)])]);
+  oapi.call = async (method, path) => (seen.push(`${method} ${path}`), { ok: true, value: { settings: {} } });
+  const owner = mount(oapi, { owner: true });
+  await wait();
+  assert.ok(seen.includes("GET /api/v1/settings"), "the owner's card reads settings");
+  assert.ok(owner.querySelector(".onb"), "an owner gets the card");
+});
+
 test("a Restore whose call throws gives the button back instead of leaving it busy", async () => {
   const quiet = console.error;
   console.error = () => {};

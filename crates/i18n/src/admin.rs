@@ -51,6 +51,8 @@ mod build {
         ("admin.redirects.", "redirects"),
         // The Posts and Pages search, loaded when the search field is first used.
         ("admin.find.", "find"),
+        // The first-run checklist on Posts, loaded with its chunk.
+        ("admin.onboarding.", "onboarding"),
     ];
 
     /// The area files, each written for every language (empty ones too: an import never 404s).
@@ -72,6 +74,7 @@ mod build {
         "redirects",
         "tags",
         "find",
+        "onboarding",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the
