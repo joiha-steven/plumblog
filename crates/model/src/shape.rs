@@ -393,6 +393,13 @@ const MEDIA_CLEAN_TRASH: &[Prop] = &[
     p("more", Ty::Bool),
     list("young", Ty::Str),
 ];
+/// What is left to clean (`GET /api/v1/media/clean/status`).
+const MEDIA_CLEAN_STATUS: &[Prop] = &[
+    p("left", Ty::Int),
+    p("objects_left", Ty::Int),
+    nullable("rows_per_batch", Ty::Int),
+    p("trash_queued", Ty::Int),
+];
 
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
 const WEBHOOK: &[Prop] = &[
@@ -807,6 +814,11 @@ pub const SHAPES: &[Shape] = &[
         name: "media_clean_trash",
         extends: None,
         props: MEDIA_CLEAN_TRASH,
+    },
+    Shape {
+        name: "media_clean_status",
+        extends: None,
+        props: MEDIA_CLEAN_STATUS,
     },
     Shape {
         name: "webhook",

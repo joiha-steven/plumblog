@@ -467,6 +467,7 @@ pub enum RouteId {
     MediaCleanCommit,
     MediaCleanDiscard,
     MediaCleanTrash,
+    MediaCleanStatus,
     CommentList,
     CommentQueue,
     CommentCounts,
@@ -550,6 +551,8 @@ pub enum Dedupe {
     /// The caller's item with the same `sha256` query field (lowercase hex SHA-256 of the
     /// body, which R2 verifies on the put): answered unchanged with [`Self::status`], nothing
     /// written. Another uploader's identical bytes make their own item; no `sha256`, no dedupe.
+    /// While anonymity mode is on only an item the server stripped answers; one stored while
+    /// it was off is skipped and the upload is stripped into a new item.
     UploaderSha256,
 }
 
@@ -623,12 +626,13 @@ const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any 
 
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
-const MEDIA_CLEAN_STAGE_NOTE: &str = "Only while anonymity mode is on (409 `media.anonymity_off` otherwise). Copies one part of the item, stripped of every metadata block, to a new key under `media-clean/`; the item itself is unchanged. `part` `\"original\"` picks a new random `stem`; a variant (`part` = its index in `variants`) needs that `stem`. An item already clean answers `clean` true and copies nothing. A variant's answer has its `sha256`; the original's has `sha256` null (it is not hashed) and the `etag` to send back in the commit. A copy counts against the daily upload cap (429 `media.daily_quota`)";
+const MEDIA_CLEAN_STAGE_NOTE: &str = "Only while anonymity mode is on (409 `media.anonymity_off` otherwise). Copies one part of the item, stripped of every metadata block, to a new key under `media-clean/`; the item itself is unchanged. `part` `\"original\"` picks a new random `stem`; a variant (`part` = its index in `variants`) needs that `stem`. An item marked stripped (see the status route) answers `clean` true and copies nothing; any other item is copied, even with no metadata left, since the copy also drops the file name. A variant's answer has its `sha256`; the original's has `sha256` null (it is not hashed) and the `etag` to send back in the commit. A copy counts against the daily upload cap (429 `media.daily_quota`)";
 
 const MEDIA_CLEAN_COMMIT_NOTE: &str = "Commits one or more staged items in one transaction: `items` is a list of {id, stem, `original` {key, bytes, etag}, `variants` (one entry per variant {index, key, bytes, sha256}, in order)}. Each item points at its staged copies and its old file names are rewritten in posts, their revisions and search text, comments, bios, series, pending webhook payloads, `site_icon`, `site_image` and extension options; posts' versions move, so an open editor gets the usual conflict. At most 6 items and 18 files (originals plus variants, over all items) a call, else 413 `media.clean_too_many` (`limit_items`, `items`, `limit_objects`, `objects`), nothing changed: an item with 8 variants is 9 files, so 2 such items fit. All or nothing: when any item fails (bad body, a staged copy missing, another clean committed first: 409 `media.clean_conflict`), nothing in the call changes and the error's `media_id` names that item. Deletes nothing: `old_keys_left` lists the old objects it queued; call `POST /api/v1/media/clean/trash` after. The same call sent again after it landed answers 200; items already on their copies are skipped and list nothing";
 
 const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than five minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
 
+const MEDIA_CLEAN_STATUS_NOTE: &str = "What is left to clean, for an estimate and to resume: `left` items the server has not marked stripped (an upload made while the mode is on and a committed clean mark an item; a size added while the mode is off clears the mark; the file name never counts), `objects_left` their files (originals plus variants), `trash_queued` old keys waiting for the trash route. Cheap by default (one pass over the media table and the trash queue), `rows_per_batch` null. With `cost=true` it also gives `rows_per_batch`, the D1 rows one commit reads (every row of posts, revisions, search text, comments, users, series and extension options; a few more per item); each of those counts reads its whole table, so that call reads about as many rows as one commit: ask once per run";
 const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. Keys queued less than 2 minutes ago are kept and listed in `young`: call again after that. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
@@ -1209,6 +1213,18 @@ pub const ROUTES: &[Route] = &[
             "media_clean_trash",
         )
     },
+    Route {
+        note: MEDIA_CLEAN_STATUS_NOTE,
+        ..route(
+            RouteId::MediaCleanStatus,
+            Method::Get,
+            "/api/v1/media/clean/status",
+            SETTINGS,
+            &[query("cost", Type::Bool)],
+            200,
+            "media_clean_status",
+        )
+    },
     // Every status, so spam and trash included: moderation data, not for a read token.
     route(
         RouteId::CommentList,
@@ -1642,6 +1658,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::MediaCleanCommit => Some("media_clean_commit"),
         RouteId::MediaCleanDiscard => Some("media_clean_discard"),
         RouteId::MediaCleanTrash => Some("media_clean_trash"),
+        RouteId::MediaCleanStatus => Some("media_clean_status"),
         RouteId::CommentList => Some("comment_list"),
         RouteId::CommentQueue => Some("comment_queue"),
         RouteId::CommentCounts => Some("comment_counts"),

@@ -14,7 +14,7 @@ use plumblog_model::api::{
 };
 use plumblog_model::image_strip::Mode;
 use plumblog_model::sizes::{self, Stored};
-use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, image};
+use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, UserId, image};
 use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore, anonymity};
 use worker::js_sys::Reflect;
 use worker::wasm_bindgen::JsValue;
@@ -456,7 +456,9 @@ async fn insert_row<S: MediaStore, F: Future<Output = ()>>(
     if e.code == ErrorCode::Conflict
         && e.field.as_deref() == Some("sha256")
         && let (Some(uploader), Some(hex)) = (new.uploaded_by, new.sha256.as_deref())
-        && let Some(winner) = store.find_media_by_sha256(uploader, hex).await?
+        && let Some(winner) = store
+            .find_media_by_sha256(uploader, hex, new.stripped)
+            .await?
     {
         return Ok(Inserted::Winner(winner));
     }
@@ -852,6 +854,24 @@ pub(super) fn ext_of(mime: &str) -> &'static str {
     }
 }
 
+/// The caller's row with hash `sha256` that may answer the upload. While anonymity mode is on
+/// only a row the server stripped may: one stored while it was off keeps its real name and
+/// metadata. Such a row and its stripped copy may share the hash (bytes with nothing to strip);
+/// the unique index includes `stripped`, so both are stored with it and a retry finds its own.
+async fn reusable_match(
+    ctx: &Ctx,
+    uploader: UserId,
+    mode: Mode,
+    sha256: Option<&(String, Vec<u8>)>,
+) -> Result<Option<Media>> {
+    let Some((hex, _)) = sha256 else {
+        return Ok(None);
+    };
+    ctx.store
+        .find_media_by_sha256(uploader, hex, mode == Mode::All)
+        .await
+}
+
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
 /// say and `width` x `height` what its header declares.
 ///
@@ -859,7 +879,8 @@ pub(super) fn ext_of(mime: &str) -> &'static str {
 /// CPU budget, see Budgets), an upload whose (caller, sha256) exists answers that item with 200
 /// and writes nothing, so a retry makes no second copy; R2 checks the hash on put, so a wrong
 /// one stores nothing and is 400. Two identical uploads at once: the row's unique index picks
-/// one, the other removes its object and answers the winner.
+/// one, the other removes its object and answers the winner. With anonymity mode on only a row
+/// the server stripped is answered (see the dedupe checks below).
 pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let mime = input.str("mime").unwrap_or_default();
@@ -883,19 +904,14 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     if !image::size_matches(mime, &body, width, height) {
         return Err(invalid("width", "not the size in the image header"));
     }
-    if let Some((hex, _)) = &sha256
-        && let Some(m) = ctx.store.find_media_by_sha256(user.id, hex).await?
-    {
+    let mode = strip_mode(ctx).await?;
+    if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
-    let mode = strip_mode(ctx).await?;
     let (body, sha256, scrubbed) = clean(ctx, mode, mime, body, sha256).await?;
     let name = stored_name(ctx, mode, name, mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
-    if scrubbed
-        && let Some((hex, _)) = &sha256
-        && let Some(m) = ctx.store.find_media_by_sha256(user.id, hex).await?
-    {
+    if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
@@ -947,6 +963,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     };
     let id = match insert_row(&ctx.store, &new, removed).await? {
         Inserted::New(id) => id,
+        // Only a row with the same `stripped` collides, and the winner is looked up by it.
         Inserted::Winner(m) => return existing(ctx, &m).await,
     };
     changed(ctx, p, "media.upload", &id.0.to_string()).await;

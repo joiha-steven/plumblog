@@ -109,20 +109,6 @@ fn parse_key(key: &str) -> Option<CleanKey<'_>> {
     })
 }
 
-/// The row already points only at cleaned copies of one run: the original under
-/// `media-clean/` with a random stem, every size under that stem. (Each part has its own random
-/// folder: a size is staged without knowing where its original went.)
-fn row_is_clean(m: &Media, sizes: &[Variant]) -> bool {
-    let Some(k) = parse_key(&m.r2_key) else {
-        return false;
-    };
-    k.size.is_none()
-        && sizes.iter().all(|v| {
-            parse_key(&v.key)
-                .is_some_and(|s| s.stem == k.stem && s.size.is_some_and(|(w, _)| w == v.width))
-        })
-}
-
 fn off() -> Error {
     Error::new(
         ErrorCode::MediaAnonymityOff,
@@ -224,6 +210,13 @@ pub async fn stage(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let m = ctx.store.get_media(MediaId(input.id())).await?;
     let sizes = sizes_of(&m)?;
     let part = part_of(input, sizes.len())?;
+    // Only the server's mark says a row is clean, never its key: a photo uploaded before the
+    // mode can have a 16-hex name and keep its GPS. A row with mark 0 is always copied, even
+    // with nothing to strip (the copy also drops the real file name), and even under
+    // `media-clean/` (not reachable after a commit, which sets the mark).
+    if m.stripped {
+        return Ok(Reply::json(200, staged(None)));
+    }
     let (src, mime, stem, width) = match part {
         Part::Original => (
             m.r2_key.clone(),
@@ -278,9 +271,6 @@ pub async fn stage(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     })?;
     if let Some(note) = &stripped.note {
         worker::console_warn!("[{rid}] media {} clean ({mime}): {note}", m.id.0);
-    }
-    if stripped.bytes.is_none() && row_is_clean(&m, &sizes) {
-        return Ok(Reply::json(200, staged(None)));
     }
     let cleaned = stripped.bytes.unwrap_or(body);
     // Only a size is hashed: its key and `variants_json` carry the hash, and a size is small.
@@ -918,6 +908,27 @@ pub async fn discard(ctx: &Ctx, input: &Input) -> Result<Reply> {
     ))
 }
 
+/// `GET /api/v1/media/clean/status`. Cost: one settings read and one D1 query over `media` and
+/// `media_trash`; with `cost=true` it also reads every table a commit scans (about one commit's
+/// rows read), so a settings screen asks without it.
+pub async fn status(ctx: &Ctx, input: &Input) -> Result<Reply> {
+    require_on(ctx).await?;
+    let cost = input.bool("cost").unwrap_or(false);
+    let s = ctx.store.media_clean_status(cost).await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("left", Out::Int(s.left)),
+            ("objects_left", Out::Int(s.objects_left)),
+            (
+                "rows_per_batch",
+                s.rows_per_batch.map_or(Out::Null, Out::Int),
+            ),
+            ("trash_queued", Out::Int(s.trash_queued)),
+        ]),
+    ))
+}
+
 /// Deletes `keys` in one R2 call: (deleted, failed).
 async fn delete_all(ctx: &Ctx, keys: &[String]) -> Result<(Vec<String>, Vec<String>)> {
     if keys.is_empty() {
@@ -1109,28 +1120,6 @@ mod tests {
         ] {
             assert_eq!(parse_key(&bad), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn a_row_is_clean_only_when_every_key_is_of_one_run() {
-        let orig = format!("media-clean/{DIR}/0123456789abcdef.jpg");
-        let size = format!("media-clean/{DIR}/0123456789abcdef-480-{SHA}.avif");
-        let list = format!("[{{\"key\":\"{size}\",\"mime\":\"image/avif\",\"width\":480}}]");
-        let m = media(&orig, &list);
-        assert!(row_is_clean(&m, &variants(&list).unwrap()));
-        assert!(row_is_clean(&media(&orig, "[]"), &[]));
-        let other = format!("media-clean/{DIR}/fedcba9876543210-480-{SHA}.avif");
-        let list = format!("[{{\"key\":\"{other}\",\"mime\":\"image/avif\",\"width\":480}}]");
-        assert!(!row_is_clean(
-            &media(&orig, &list),
-            &variants(&list).unwrap()
-        ));
-        let old = "[{\"key\":\"media/r/heron-480-aa.avif\",\"mime\":\"image/avif\",\"width\":480}]";
-        assert!(!row_is_clean(&media(&orig, old), &variants(old).unwrap()));
-        assert!(!row_is_clean(
-            &media("media/r/0123456789abcdef.jpg", "[]"),
-            &[]
-        ));
     }
 
     fn obj(key: &str, index: Option<i64>) -> Value {

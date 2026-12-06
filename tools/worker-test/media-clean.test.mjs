@@ -190,6 +190,7 @@ const ROUTES = [
   ["POST", "/api/v1/media/clean/commit", { items: [{ id: 1, stem: "0123456789abcdef", original: {}, variants: [] }] }],
   ["POST", "/api/v1/media/clean/discard", { keys: [] }],
   ["POST", "/api/v1/media/clean/trash", undefined],
+  ["GET", "/api/v1/media/clean/status", undefined],
 ];
 
 test("mode off: every route is 409 media.anonymity_off; a writer is 403", async () => {
@@ -601,9 +602,10 @@ test("discard keeps copies younger than five minutes", async () => {
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY});`,
   });
   try {
-    assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true }, on: w2 })).status, 204);
+    // Uploaded while the mode is off: an upload made with it on is already clean and stages nothing.
     const up = await call("POST", "/api/v1/media", { raw: fixture("photo.jpg"), query: { name: "x.jpg", mime: "image/jpeg", width: 64, height: 48 }, on: w2 });
     assert.equal(up.status, 201, up.text);
+    assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true }, on: w2 })).status, 204);
     const s = await call("POST", `/api/v1/media/${up.json.id}/clean/stage`, { body: { part: "original" }, on: w2 });
     assert.equal(s.status, 200, s.text);
     const d = await call("POST", "/api/v1/media/clean/discard", { body: { keys: [s.json.key] }, on: w2 });
@@ -788,6 +790,11 @@ test("a copy gone after the batch undoes every item of it", async () => {
   const items = [await oldItem(), await oldItem(), await oldItem()];
   const old = items.map((it) => keysOf(it.id));
   const bodies = await stageItems(items);
+  // The middle row reads 1 when the commit loads it, so an undo that writes 0 instead of the
+  // value it read fails here.
+  w.exec(`UPDATE media SET stripped = 1 WHERE id = ${items[1].id}`);
+  const marks = items.map((it) => strippedOf(it.id));
+  assert.deepEqual(marks, [0, 1, 0]);
   let lost;
   const res = await holdAt("clean:after_batch", () => commitAll(bodies), async () => {
     lost = lose(bodies[2].variants[0].key);
@@ -797,7 +804,7 @@ test("a copy gone after the batch undoes every item of it", async () => {
   assert.equal(res.json.media_id, items[2].id);
   for (const [i, it] of items.entries()) {
     assert.deepEqual(keysOf(it.id), old[i], `item ${i} is back on its old keys`);
-    assert.equal(strippedOf(it.id), 0, `item ${i} is back on its old marker`);
+    assert.equal(strippedOf(it.id), marks[i], `item ${i} is back on its old marker`);
   }
   assert.deepEqual(trashKeys(), []);
   await everythingRenders(items.map((it) => it.slug));
@@ -988,4 +995,84 @@ test("trash keeps keys queued less than two minutes ago and lists them as young"
   for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted once old enough`);
   await assertClean(it.id);
   await everythingRenders([it.slug]);
+});
+
+/** What the status route should answer, counted here row by row. */
+function expectedStatus(cost = true) {
+  // Left means the server never marked the row stripped, whatever its key looks like.
+  const left = w.query("SELECT variants_json FROM media WHERE stripped = 0");
+  const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
+  // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
+  const scanned = ["posts", "revisions", "posts_fts", "comments", "users", "series", "extension_options"];
+  return {
+    left: left.length,
+    objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
+    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), 0) : null,
+    trash_queued: count("media_trash"),
+  };
+}
+
+test("status counts items left, their files, the rows a commit reads and the queued trash", async () => {
+  reset();
+  const it = await oldItem();
+  const cheap = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(cheap.status, 200, cheap.text);
+  assert.deepEqual(cheap.json, expectedStatus(false), "without cost=true the row counts are skipped");
+  assert.equal(cheap.json.rows_per_batch, null);
+  const s0 = await call("GET", "/api/v1/media/clean/status?cost=true");
+  assert.equal(s0.status, 200, s0.text);
+  assert.deepEqual(s0.json, expectedStatus());
+  assert.ok(s0.json.left >= 1 && s0.json.rows_per_batch > 0, s0.text);
+  const r = await commit(it.id, await stageAll(it.id));
+  assert.equal(r.status, 200, r.text);
+  const s1 = await call("GET", "/api/v1/media/clean/status?cost=true");
+  assert.deepEqual(s1.json, expectedStatus());
+  assert.equal(s1.json.left, s0.json.left - 1, "the cleaned item is no longer left");
+  assert.equal(s1.json.objects_left, s0.json.objects_left - 2, "its original and its one size");
+  assert.equal(s1.json.trash_queued, s0.json.trash_queued + 2, "its two old keys wait in the trash");
+});
+
+test("an upload made while the mode is on is already clean: not left, and stage writes nothing", async () => {
+  reset();
+  await setAnon(true);
+  const before = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(before.status, 200, before.text);
+  const up = await call("POST", "/api/v1/media", { raw: fixture("photo.jpg"), query: { name: "IMG_9 Olga.jpg", mime: "image/jpeg", width: 64, height: 48 } });
+  assert.equal(up.status, 201, up.text);
+  assert.match(row(up.json.id).r2_key, /^media\/[^/]+\/[0-9a-f]{16}\.jpg$/, "the upload got a random name");
+  const keys = r2Keys();
+  const after = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(after.json.left, before.json.left, "the new upload is not counted as left");
+  assert.equal(after.json.objects_left, before.json.objects_left);
+  const s = await call("POST", `/api/v1/media/${up.json.id}/clean/stage`, { body: { part: "original" } });
+  assert.equal(s.status, 200, s.text);
+  assert.equal(s.json.clean, true, s.text);
+  assert.deepEqual(r2Keys(), keys, "stage wrote nothing");
+});
+
+test("an old image whose name is 16 hex characters is still left, and stage copies it", async () => {
+  reset();
+  await setAnon(false);
+  const named = async (fixtureName, name, mime) => {
+    const up = await call("POST", "/api/v1/media", { raw: fixture(fixtureName), query: { name, mime, width: 64, height: 48 } });
+    assert.equal(up.status, 201, up.text);
+    assert.match(row(up.json.id).r2_key, new RegExp(`^media/[^/]+/${name.replace(".", "\\.")}$`), "the name is kept while off");
+    assert.equal(strippedOf(up.json.id), 0);
+    return up.json.id;
+  };
+  // A photo with GPS, and one with nothing to strip: both look like uploads made under the mode.
+  const gps = await named("photo.jpg", "0123456789abcdef.jpg", "image/jpeg");
+  const plain = await named("plain.png", "fedcba9876543210.png", "image/png");
+  await setAnon(true);
+  const s = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(s.status, 200, s.text);
+  assert.deepEqual(s.json, expectedStatus(false), "both count as left");
+  for (const id of [gps, plain]) {
+    const keys = r2Keys();
+    const o = await call("POST", `/api/v1/media/${id}/clean/stage`, { body: { part: "original" } });
+    assert.equal(o.status, 200, o.text);
+    assert.equal(o.json.clean, false, o.text);
+    assert.match(o.json.key, /^media-clean\//);
+    assert.deepEqual(r2Keys(), [...keys, o.json.key].sort(), "stage wrote one copy");
+  }
 });

@@ -31,7 +31,7 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   own stem), that no item uses the keys, and HEADs each copy (size must match, and a size's stored
   SHA-256 or the original's etag; no re-hash). The row's `sha256` becomes NULL: upload dedupe
   (`find_media_by_sha256`, its only reader) matches a known hash only, and NULLs never collide in
-  the unique `(uploaded_by, sha256)` index, so a re-upload of the old photo is a new item. Then one
+  the unique `(uploaded_by, sha256, stripped)` index, so a re-upload of the old photo is a new item. Then one
   D1 batch for all items: one row update per item, each guarded by its old key and old
   `variants_json`, each writing the same random per-commit value into `media.clean_run`. If any of
   them changed nothing (its race lost, even to a commit with the same body, which is why the guard
@@ -70,8 +70,17 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   plain `replace_media_variants`, which knows nothing of how the size was made, sets 0. No
   backfill: nothing on record proves an old file was stripped, so every existing row is 0, uploads
   already made under the mode included; those are cleaned again, a redundant copy and no harm.
-  Stage and the status read do not use it yet; the next part (#395) switches them to
-  `stripped = 0`.
+  Stage and the status read use it (see "Already clean" below). Upload dedupe uses it too: while
+  the mode is on, a `sha256` match answers only a row with `stripped = 1`; a row stored while off
+  (real name, camera EXIF) is skipped and the upload is stripped into a new row. Bytes with
+  nothing to strip keep their hash, so that copy and the row stored while off share (uploader,
+  `sha256`): 0029 rebuilds the unique index as `(uploaded_by, sha256, stripped)`, so both keep
+  their real hash and a retry while on dedupes to the stripped copy (one row, one object). Before,
+  the copy was stored without `sha256` and every retry made another row and object. While off, a
+  match answers either row, a stripped one first (it holds less). A row that loses the mark (a size
+  added while off) drops its `sha256` in the same update, so it never collides with its twin; such
+  an item is no longer deduped. The insert race keeps its rule: only a row with the same `stripped`
+  collides, the loser looks the winner up by it and answers it, or 409 if it is gone.
 - The order keeps every post showing an image: before the batch every reference names the old objects,
   which exist; after it the new ones, which were HEADed first; the old objects go only after.
 - Trash waits two minutes. Without it a discard and a commit could lose both files: a discard
@@ -99,8 +108,8 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   staged twice) shares the stem and is kept too: it holds no metadata, and stays until deleted by hand.
   Neither route can reach a live original.
 - Answers and budgets: stage answers `{clean, key, bytes, sha256, etag, stem}` (`sha256` null for the
-  original; `clean: true`, nothing copied, when every key is already of one `media-clean/` stem and
-  nothing is left to strip); the original picks the stem, a size sends it. Commit takes each item's
+  original; `clean: true`, nothing copied, when the row is already clean, see "Already clean"
+  below); the original picks the stem, a size sends it. Commit takes each item's
   original as `{key, bytes, etag}` and each size as `{index, key, bytes, sha256}`. Trash deletes up to
   100 keys a call (`more` says call again; `young` lists keys to retry after two minutes). Discard and trash each make one R2 `delete_multiple`.
 - The commit's size is counted in files, not items, because each file costs two HEADs and the Free
@@ -112,6 +121,26 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   of 18 files binds at most 59 parameters a statement (D1
   allows 100). Discard costs about 37 (3 reads, 30 HEADs, the delete); trash about 42 (2 reads, 36
   HEADs, the delete, one D1 delete).
+- `GET /api/v1/media/clean/status` answers `{left, objects_left, rows_per_batch, trash_queued}` in one
+  D1 query, for a client's estimate and resume. By default it is cheap (a settings screen calls it):
+  one pass over `media` plus the `media_trash` count, `rows_per_batch` null. `?cost=true` adds the
+  COUNTs described below. `left` counts rows not
+  yet clean (see "Already clean" below) and `objects_left` their files (originals plus sizes), both from one scan of
+  `media`; `rows_per_batch` adds a COUNT of each table a commit scans in full (`posts`,
+  `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`), the "rows read per
+  batch" of the table below less a few rows per item read by key (a unit test holds it to the plan
+  estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
+  costs about one commit's rows plus `media` and `media_trash`: ask it once per run, not per batch.
+- Already clean: the row's `stripped` is 1, nothing else; the status counts `stripped = 0` (no
+  index: one scan of `media`, which the status read made already). A file name proves nothing (an
+  old photo named with 16 hex characters keeps its GPS), so the key's shape is never read. Stage
+  answers `clean: true` for a row with 1 and writes nothing; a row with 0 is always copied, even
+  when nothing is left to strip (the copy also drops the file name) and even with a key under
+  `media-clean/` (a commit sets 1, so only a size added while the mode is off leads there, and
+  then the whole row is copied again). Uploads made under the mode before migration 0029 read 0
+  and get cleaned again: a redundant copy, no harm.
+- No separate revisions sweep: the commit rewrites every revision of every post (and of posts that
+  no longer use the item) in its own batch, so nothing is left for a later pass.
 
 ## Where a media path can be stored, and what commit does with it
 
