@@ -49,4 +49,12 @@ expect FAIL '.own + .seg { gap: var(--sp-8); }' 'page restyles component .seg'
 expect FAIL '.auth-lang .seg { gap: var(--sp-8); }' 'page restyles component .seg'
 expect FAIL '.own { padding: 3px; }' 'raw length'
 
+# Hover only behind @media (hover: hover) (#407); the review state .is-hover is not hover.
+expect FAIL '.own:hover { gap: var(--sp-8); }' "':hover' outside @media (hover: hover)"
+expect FAIL '.own:is(:hover, .is-hover) { gap: var(--sp-8); }' "':hover' outside"
+expect FAIL '@media (min-width: 600px) { .own:hover { gap: var(--sp-8); } }' "':hover' outside"
+expect PASS '@media (hover: hover) { .own:hover { gap: var(--sp-8); } }'
+expect PASS '@media (hover: hover) and (min-width: 600px) { .own:hover { gap: var(--sp-8); } }'
+expect PASS '.own.is-hover { gap: var(--sp-8); }'
+
 echo "check-admin-css-test: ok"

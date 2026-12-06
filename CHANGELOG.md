@@ -8,7 +8,7 @@ into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
 - The login `demo` is now reserved for demo sites. If any user on your site (writer or owner) is named `demo`, rename them before updating. A writer named `demo` cannot sign in after the update and its API tokens are refused; an owner named `demo` cannot finish an owner reset under that name. Nobody can take or change to that name.
 
-- Demo mode: set the Worker secret `DEMO_MODE` to `1` and the writer `demo` can read the whole admin but never change anything, and sees sample values instead of real secrets.
+- Demo mode: set the Worker secret `DEMO_MODE` to `1` and the writer `demo` can read the whole admin but never change anything, and sees sample values instead of real secrets. The bundled `demo-bar` plugin adds a thin bar of demo links to the reader, and `DEMO_PASSWORD` prints the demo sign-in under the sign-in form.
 
 ## 0.1.0 Alpha
 
