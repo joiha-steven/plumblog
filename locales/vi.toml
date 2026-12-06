@@ -635,6 +635,7 @@ trash_failed = { other = "{n} tệp cũ chưa xoá được; lần chạy sau s�
 trash_left = "Vẫn còn tệp cũ quá mới để xoá; vài phút nữa hãy chạy lại lệnh này."
 trash_done = { other = "Đã xoá {n} tệp cũ." }
 discard_list_failed = "Không liệt kê được các bản thừa trong R2 ({error}); chỉ xoá những bản của lần chạy này."
+discard_rows_failed = "Không đọc được bản nào đang dùng ({error}); lần này không xoá bản thừa nào."
 discard_done = "Bản thừa: đã xoá {deleted}, tạm giữ {young}."
 discard_young = "Bản mới tạo chưa tới 5 phút được giữ lại; lần chạy sau sẽ xoá."
 done = "Xong. Đã làm sạch: {cleaned}. Sạch sẵn: {already}. Bỏ qua: {skipped}."

@@ -653,6 +653,7 @@ trash_failed = { one = "{n} old file could not be deleted; a re-run tries again.
 trash_left = "Some old files are still too new to delete; run this again in a few minutes."
 trash_done = { one = "Deleted {n} old file.", other = "Deleted {n} old files." }
 discard_list_failed = "Could not list spare copies in R2 ({error}); only this run's are removed."
+discard_rows_failed = "Could not read which copies are in use ({error}); no spare copy is removed this time."
 discard_done = "Spare copies: {deleted} deleted, {young} kept for now."
 discard_young = "Copies less than 5 minutes old are kept; a later run removes them."
 done = "Done. Cleaned: {cleaned}. Already clean: {already}. Skipped: {skipped}."
