@@ -3,6 +3,8 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { helpPair } from "./help";
+import { browserZone } from "./zone-clock";
 import { canModerate } from "./comments/logic";
 import { clearAppBadge, refreshPending } from "./comments/pending";
 import { h } from "./dom";
@@ -287,3 +289,9 @@ if ("serviceWorker" in navigator) {
     console.error("admin: service worker not registered", e);
   });
 }
+
+/**
+ * Kept in app.js on purpose (an entry's exports are never dropped): the Settings chunk imports these two modules, and a
+ * chunk found only after it has run costs Settings a round trip on its first paint (Lighthouse mobile, #229).
+ */
+export const sharedWithSettings = { helpPair, browserZone };
