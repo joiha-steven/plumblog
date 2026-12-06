@@ -804,6 +804,47 @@ test("a copy gone after the batch undoes every item of it", async () => {
   lost.back();
 });
 
+test("an upload of the same bytes between the batch and its undo: the undo still puts the old image back", async () => {
+  who = "otto";
+  // An item stored while off with its hash (the client sent it), so dedupe knows it.
+  await setAnon(false);
+  const photo = fixture("photo.jpg");
+  const query = { name: "same bytes.jpg", mime: "image/jpeg", width: 64, height: 48, sha256: sha(photo) };
+  const up = await call("POST", "/api/v1/media", { raw: photo, query });
+  assert.equal(up.status, 201, up.text);
+  const name = up.json.src.split("/").pop();
+  const slug = "same-bytes";
+  const post = await call("POST", "/api/v1/posts", { body: { lang: "en", slug, title: "Same bytes", status: "published", markdown: `![Same](/media/${up.json.id}/${name})\n` } });
+  assert.equal(post.status, 201, post.text);
+  await setAnon(true);
+  // The hash of the stored body (GPS is scrubbed even while off): what a retry is found by.
+  const hash = row(up.json.id).sha256;
+  assert.match(hash ?? "", /^[0-9a-f]{64}$/, "the row holds its hash");
+  const old = keysOf(up.json.id);
+  const body = await stageAll(up.json.id);
+  let again;
+  let lost;
+  const res = await holdAt("clean:after_batch", () => commit(up.json.id, body), async () => {
+    // The batch cleared the row's hash, so dedupe misses and the upload stores its own row
+    // with (uploader, sha256, stripped 0): the hash the undo would put back.
+    await setAnon(false);
+    again = await call("POST", "/api/v1/media", { raw: photo, query });
+    await setAnon(true);
+    lost = lose(body.original.key);
+  });
+  assert.equal(again.status, 201, again.text);
+  assert.notEqual(again.json.id, up.json.id, "dedupe missed: a new row");
+  assert.equal(res.status, 409, res.text);
+  assert.equal(res.json.error, "media.clean_conflict");
+  assert.deepEqual(keysOf(up.json.id), old, "the row is back on its old keys");
+  assert.equal(strippedOf(up.json.id), 0);
+  assert.equal(row(up.json.id).sha256, null, "the hash stays with the newer row");
+  assert.equal(row(again.json.id).sha256, hash, "the newer row is untouched");
+  assert.deepEqual(trashKeys(), []);
+  await everythingRenders([slug]);
+  lost.back();
+});
+
 test("a batch over the file or item limit is 413 media.clean_too_many; duplicates are 400; nothing changes", async () => {
   who = "otto";
   const it = await oldItem();
