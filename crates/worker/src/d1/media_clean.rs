@@ -409,25 +409,56 @@ pub(crate) struct TrashRow {
     pub young: bool,
 }
 
-/// What is left to clean, in one statement (`GET /api/v1/media/clean/status`): items whose
-/// `r2_key` is outside the cleaned range and their files (one scan of `media`), the rows of every
+/// The rows still to clean: outside the cleaned range (`?1`..`?2`) and not an upload made while
+/// anonymity mode is on (`media/<id>/<16 hex>.<ext>`: exactly two `/`, a non-empty id, the file
+/// name `n` after the second). Mirrors `plumblog_model::media_key::media_key_is_clean`; a test
+/// runs both over the same keys. The hex check is a GLOB on the first 16 characters, not one
+/// 16-class pattern: D1 refuses a LIKE or GLOB pattern over 50 bytes.
+macro_rules! not_clean {
+    () => {
+        "NOT (r2_key >= ?1 AND r2_key < ?2) \
+         AND NOT (r2_key GLOB 'media/?*/?*' AND r2_key NOT GLOB 'media/*/*/*' \
+         AND substr(substr(r2_key, 7 + instr(substr(r2_key, 7), '/')), 17, 1) = '.' \
+         AND length(substr(r2_key, 7 + instr(substr(r2_key, 7), '/'))) > 17 \
+         AND substr(substr(r2_key, 7 + instr(substr(r2_key, 7), '/')), 1, 16) \
+             NOT GLOB '*[^0-9a-f]*')"
+    };
+}
+#[cfg(test)]
+const NOT_CLEAN: &str = not_clean!();
+
+/// What is left to clean, in one statement (`GET /api/v1/media/clean/status`): items not
+/// yet clean (see `NOT_CLEAN`) and their files (one scan of `media`), the rows of every
 /// table a commit scans in full (each COUNT reads its table, so this costs about one commit's
 /// reads; a test holds the sum to the commit's plan), and the queued trash. An unreadable
 /// `variants_json` fails the query, as in [`TRASH_SQL`]: nothing is counted on a guess.
-pub(crate) const STATUS_SQL: &str = "SELECT COUNT(*), \
+pub(crate) const STATUS_SQL: &str = concat!(
+    "SELECT COUNT(*), \
      COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
      (SELECT COUNT(*) FROM posts) + (SELECT COUNT(*) FROM revisions) \
      + (SELECT COUNT(*) FROM posts_fts) + (SELECT COUNT(*) FROM comments) \
      + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
      + (SELECT COUNT(*) FROM extension_options), \
      (SELECT COUNT(*) FROM media_trash) \
-     FROM media WHERE NOT (r2_key >= ?1 AND r2_key < ?2)";
+     FROM media WHERE ",
+    not_clean!()
+);
 
-/// One row of [`STATUS_SQL`].
+/// [`STATUS_SQL`] without the table COUNTs: the default of the status route, which a settings
+/// screen calls, so it reads only `media` and `media_trash`.
+pub(crate) const STATUS_CHEAP_SQL: &str = concat!(
+    "SELECT COUNT(*), \
+     COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
+     (SELECT COUNT(*) FROM media_trash) \
+     FROM media WHERE ",
+    not_clean!()
+);
+
+/// One row of [`STATUS_SQL`] (`rows_per_batch` is `None` for [`STATUS_CHEAP_SQL`]).
 pub(crate) struct CleanStatus {
     pub left: i64,
     pub objects_left: i64,
-    pub rows_per_batch: i64,
+    pub rows_per_batch: Option<i64>,
     pub trash_queued: i64,
 }
 
@@ -567,11 +598,11 @@ impl D1Store {
         Ok(out)
     }
 
-    /// See [`STATUS_SQL`].
-    pub(crate) async fn media_clean_status(&self) -> Result<CleanStatus> {
+    /// See [`STATUS_SQL`]; `cost` also counts the rows a commit scans.
+    pub(crate) async fn media_clean_status(&self, cost: bool) -> Result<CleanStatus> {
         let s = self.stmt(
             "media_clean_status",
-            STATUS_SQL,
+            if cost { STATUS_SQL } else { STATUS_CHEAP_SQL },
             &[text(CLEAN_PREFIX), text(CLEAN_END)],
         )?;
         let mut r = self
@@ -582,7 +613,7 @@ impl D1Store {
         Ok(CleanStatus {
             left: r.int()?,
             objects_left: r.int()?,
-            rows_per_batch: r.int()?,
+            rows_per_batch: if cost { Some(r.int()?) } else { None },
             trash_queued: r.int()?,
         })
     }
@@ -1342,6 +1373,64 @@ mod tests {
         c.execute("UPDATE media SET variants_json = 'x' WHERE id = 8", [])
             .unwrap();
         assert!(status(&c).is_err());
+    }
+
+    #[test]
+    fn sql_clean_rule_agrees_with_the_model_rule() {
+        let keys = [
+            "media-clean/x/0123456789abcdef.jpg",
+            "media/abc/0123456789abcdef.jpg",
+            "media/abc/0123456789abcdef.tar.gz",
+            "media/abc/heron.jpg",
+            "media/abc/0123456789abcde.jpg",
+            "media/abc/0123456789abcdef0.jpg",
+            "media/abc/0123456789ABCDEF.jpg",
+            "media/abc/0123456789abcdefx.jpg",
+            "media/abc/0123456789abcdef-480-0123.avif",
+            "media/a/b/0123456789abcdef.jpg",
+            "media/abc/0123456789abcdef.jpg/x",
+            "media/abc/0123456789abcdef",
+            "media/abc/0123456789abcdef.",
+            "media//0123456789abcdef.jpg",
+            "media/0123456789abcdef.jpg",
+            "media/abc/0123456789abcdef.jpg.",
+            "other/abc/0123456789abcdef.jpg",
+        ];
+        let c = Connection::open_in_memory().unwrap();
+        for k in keys {
+            let not_clean: bool = c
+                .query_row(
+                    &format!("SELECT (SELECT {NOT_CLEAN} FROM (SELECT ?3 AS r2_key))"),
+                    rusqlite::params![CLEAN_PREFIX, CLEAN_END, k],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                !not_clean,
+                plumblog_model::media_key::media_key_is_clean(k),
+                "{k}"
+            );
+        }
+    }
+
+    #[test]
+    fn cheap_status_matches_the_full_one_without_the_row_counts() {
+        let c = scale_db(400, 1, 2);
+        let cheap: [i64; 3] = c
+            .query_row(
+                STATUS_CHEAP_SQL,
+                rusqlite::params![CLEAN_PREFIX, CLEAN_END],
+                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?]),
+            )
+            .unwrap();
+        let full: [i64; 4] = c
+            .query_row(
+                STATUS_SQL,
+                rusqlite::params![CLEAN_PREFIX, CLEAN_END],
+                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
+            )
+            .unwrap();
+        assert_eq!(cheap, [full[0], full[1], full[3]]);
     }
 
     /// `count` items from id 1000 on, each an original and `sizes` sizes.

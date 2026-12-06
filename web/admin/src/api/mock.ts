@@ -27,6 +27,7 @@
  * `anonymity` (owner only, true/false): switching on sweeps (deletes `site_timezone`, clears passkey names and last-used times)
  * and, while on, writing `site_timezone` fails with 409 `settings.anonymity_on`;
  * `?settings=anon_late` turns it on just before a zone write (another tab did), `anon_fail` loses the switch's save (network),
+ * `?clean=N` (with `anon`) is how many older images still hold hidden data, read by `GET /api/v1/media/clean/status` (default 3, `0` none, `error` fails it),
  * `anon_unfinished` saves it and then answers 500 (the clearing failed), `anon_unknown` loses the save and the read after it;
  * `?plan=free|paid|unknown|override` sets the Cloudflare plan the account was detected on (and the site's choice): `free`
  * (detected free, Paid cannot be chosen), `paid`, `unknown` (nothing detected, the default), `override` (detected paid, the
@@ -879,6 +880,12 @@ export function mockApi(params: URLSearchParams): Api {
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);
+      if (method === "GET" && path.startsWith("/api/v1/media/clean/status")) {
+        const n = params.get("clean");
+        if (n === "error") return fail("internal", 500);
+        const left = n === null ? 3 : Number(n) || 0;
+        return { ok: true, value: { left, objects_left: left * 4, rows_per_batch: null, trash_queued: 0 } as T };
+      }
       const pm = await people<T>(method, path, body);
       if (pm) return pm;
       if (path.startsWith("/api/v1/webhooks")) {

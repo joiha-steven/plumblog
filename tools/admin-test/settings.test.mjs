@@ -35,6 +35,9 @@ const en = {};
     if (s) section = s[1];
     const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
     if (kv) en[`${section}.${kv[1]}`] = kv[2];
+    // A plural message: `key = { one = "..", other = ".." }` is looked up as `key.one`, `key.other`.
+    const pl = /^(\w+) = \{ (.+) \}$/.exec(line);
+    if (pl) for (const f of pl[2].matchAll(/(\w+) = "((?:[^"\\]|\\.)*)"/g)) en[`${section}.${pl[1]}.${f[1]}`] = f[2];
   }
 }
 
@@ -73,7 +76,7 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -86,6 +89,7 @@ async function mount({ mod = m, settings = STORED, reread = null, offline: off =
   let offline = off;
   const calls = [];
   const zoneReads = [];
+  const cleanReads = [];
   const onces = [];
   let mediaCalls = 0;
   let release;
@@ -103,6 +107,12 @@ async function mount({ mod = m, settings = STORED, reread = null, offline: off =
         const asked = decodeURIComponent(path.split("resolve=")[1] ?? "");
         const names = ["America/New_York", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "UTC"];
         return { ok: true, value: { timezones: names, resolved: names.includes(asked) ? asked : ({ "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata" }[asked] ?? null) } };
+      }
+      // `clean`: the count of older images still holding hidden data; "fail" loses the read; "throw" rejects it.
+      if (path.startsWith("/api/v1/media/clean/status")) {
+        cleanReads.push(path);
+        if (clean === "throw") throw new Error("boom");
+        return clean === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { left: clean, objects_left: clean * 2, rows_per_batch: null, trash_queued: 0 } };
       }
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
@@ -136,7 +146,7 @@ async function mount({ mod = m, settings = STORED, reread = null, offline: off =
     await tick();
     await tick();
   };
-  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, zoneReads, onces, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
+  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, zoneReads, cleanReads, onces, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
 }
 
 test("shows the stored values, and the defaults for keys that are absent", async () => {
@@ -1532,4 +1542,55 @@ test("plan: an older Worker that sends no table still shows the choice, without 
   const hint = s.$("#set-upload_daily_bytes-hint").textContent;
   assert.match(hint, /Empty means the plan's default\.$/);
   assert.doesNotMatch(hint, /on Free|on Paid/, "no numbers the Worker did not send");
+});
+
+// --- Anonymity mode: older images that still keep their hidden data ---
+
+const cleanHint = (s) => s.$("#set-anonymity-clean");
+
+test("anonymity: older images still holding hidden data are named under the switch, once, without the cost counts", async () => {
+  const s = await mount({ settings: ANON, clean: 3 });
+  assert.deepEqual(s.cleanReads, ["/api/v1/media/clean/status"]);
+  assert.equal(cleanHint(s).hidden, false);
+  assert.equal(cleanHint(s).className, "hint");
+  assert.equal(cleanHint(s).textContent, "3 images you uploaded earlier still keep their hidden data. Run blog media clean to clean them.");
+  assert.equal(cleanHint(s).querySelector("code").textContent, "blog media clean");
+  assert.equal(cleanHint(s).previousElementSibling.id, "set-anonymity-hint", "right under the switch's own hint");
+  assert.equal(s.$("#set-anonymity").getAttribute("aria-describedby"), "set-anonymity-hint set-anonymity-clean", "the switch is described by the count line too");
+});
+
+test("anonymity: one image reads in the singular", async () => {
+  const s = await mount({ settings: ANON, clean: 1 });
+  assert.match(cleanHint(s).textContent, /^1 image you uploaded earlier still keeps its hidden data\. Run blog media clean to clean it\.$/);
+});
+
+test("anonymity: nothing extra at 0 left, while off, or when the read fails or throws", async () => {
+  const zero = await mount({ settings: ANON, clean: 0 });
+  assert.equal(cleanHint(zero).hidden, true);
+  assert.equal(zero.$("#set-anonymity").getAttribute("aria-describedby"), "set-anonymity-hint", "a hidden line is not announced");
+  const off = await mount({ settings: STORED, clean: 5 });
+  assert.equal(cleanHint(off).hidden, true);
+  assert.deepEqual(off.cleanReads, [], "no read while off");
+  const errs = [];
+  const orig = console.error;
+  console.error = (...a) => errs.push(a.join(" "));
+  try {
+    for (const clean of ["fail", "throw"]) {
+      const s = await mount({ settings: ANON, clean });
+      assert.equal(cleanHint(s).hidden, true, clean);
+      assert.equal(s.$("#set-anonymity").disabled, false, "the switch still works");
+    }
+  } finally {
+    console.error = orig;
+  }
+  assert.equal(errs.length, 2, errs.join("\n"));
+  assert.match(errs[0], /media\/clean\/status/);
+});
+
+test("anonymity: turning it on reads the count, and the hint shows", async () => {
+  const s = await mount({ settings: STORED, clean: 2 });
+  setChecked(s.$("#set-anonymity"), true);
+  await answer(1);
+  assert.equal(cleanHint(s).hidden, false);
+  assert.match(cleanHint(s).textContent, /^2 images you uploaded earlier/);
 });

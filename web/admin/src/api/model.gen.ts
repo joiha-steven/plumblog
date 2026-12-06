@@ -376,7 +376,7 @@ export interface MediaCleanTrash {
 export interface MediaCleanStatus {
   left: number;
   objects_left: number;
-  rows_per_batch: number;
+  rows_per_batch: number | null;
   trash_queued: number;
 }
 export interface Webhook {
@@ -948,7 +948,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "media_clean_status": {
     "left": "integer",
     "objects_left": "integer",
-    "rows_per_batch": "integer",
+    "rows_per_batch": "integer|null",
     "trash_queued": "integer",
   },
   "webhook": {

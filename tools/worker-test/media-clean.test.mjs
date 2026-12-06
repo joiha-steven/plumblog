@@ -568,9 +568,10 @@ test("discard keeps copies younger than five minutes", async () => {
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY});`,
   });
   try {
-    assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true }, on: w2 })).status, 204);
+    // Uploaded while the mode is off: an upload made with it on is already clean and stages nothing.
     const up = await call("POST", "/api/v1/media", { raw: fixture("photo.jpg"), query: { name: "x.jpg", mime: "image/jpeg", width: 64, height: 48 }, on: w2 });
     assert.equal(up.status, 201, up.text);
+    assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true }, on: w2 })).status, 204);
     const s = await call("POST", `/api/v1/media/${up.json.id}/clean/stage`, { body: { part: "original" }, on: w2 });
     assert.equal(s.status, 200, s.text);
     const d = await call("POST", "/api/v1/media/clean/discard", { body: { keys: [s.json.key] }, on: w2 });
@@ -914,15 +915,15 @@ test("trash keeps keys queued less than two minutes ago and lists them as young"
 });
 
 /** What the status route should answer, counted here row by row. */
-function expectedStatus() {
-  const left = w.query("SELECT r2_key, variants_json FROM media").filter((r) => !r.r2_key.startsWith("media-clean/"));
+function expectedStatus(cost = true) {
+  const left = w.query("SELECT r2_key, variants_json FROM media").filter((r) => !r.r2_key.startsWith("media-clean/") && !/^media\/[^/]+\/[0-9a-f]{16}\.[^/]+$/.test(r.r2_key));
   const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
   // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
   const scanned = ["posts", "revisions", "posts_fts", "comments", "users", "series", "extension_options"];
   return {
     left: left.length,
     objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
-    rows_per_batch: scanned.reduce((n, t) => n + count(t), 0),
+    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), 0) : null,
     trash_queued: count("media_trash"),
   };
 }
@@ -930,15 +931,37 @@ function expectedStatus() {
 test("status counts items left, their files, the rows a commit reads and the queued trash", async () => {
   reset();
   const it = await oldItem();
-  const s0 = await call("GET", "/api/v1/media/clean/status");
+  const cheap = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(cheap.status, 200, cheap.text);
+  assert.deepEqual(cheap.json, expectedStatus(false), "without cost=true the row counts are skipped");
+  assert.equal(cheap.json.rows_per_batch, null);
+  const s0 = await call("GET", "/api/v1/media/clean/status?cost=true");
   assert.equal(s0.status, 200, s0.text);
   assert.deepEqual(s0.json, expectedStatus());
   assert.ok(s0.json.left >= 1 && s0.json.rows_per_batch > 0, s0.text);
   const r = await commit(it.id, await stageAll(it.id));
   assert.equal(r.status, 200, r.text);
-  const s1 = await call("GET", "/api/v1/media/clean/status");
+  const s1 = await call("GET", "/api/v1/media/clean/status?cost=true");
   assert.deepEqual(s1.json, expectedStatus());
   assert.equal(s1.json.left, s0.json.left - 1, "the cleaned item is no longer left");
   assert.equal(s1.json.objects_left, s0.json.objects_left - 2, "its original and its one size");
   assert.equal(s1.json.trash_queued, s0.json.trash_queued + 2, "its two old keys wait in the trash");
+});
+
+test("an upload made while the mode is on is already clean: not left, and stage writes nothing", async () => {
+  reset();
+  await setAnon(true);
+  const before = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(before.status, 200, before.text);
+  const up = await call("POST", "/api/v1/media", { raw: fixture("photo.jpg"), query: { name: "IMG_9 Olga.jpg", mime: "image/jpeg", width: 64, height: 48 } });
+  assert.equal(up.status, 201, up.text);
+  assert.match(row(up.json.id).r2_key, /^media\/[^/]+\/[0-9a-f]{16}\.jpg$/, "the upload got a random name");
+  const keys = r2Keys();
+  const after = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(after.json.left, before.json.left, "the new upload is not counted as left");
+  assert.equal(after.json.objects_left, before.json.objects_left);
+  const s = await call("POST", `/api/v1/media/${up.json.id}/clean/stage`, { body: { part: "original" } });
+  assert.equal(s.status, 200, s.text);
+  assert.equal(s.json.clean, true, s.text);
+  assert.deepEqual(r2Keys(), keys, "stage wrote nothing");
 });

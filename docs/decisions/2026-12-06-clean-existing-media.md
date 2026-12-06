@@ -84,8 +84,8 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   staged twice) shares the stem and is kept too: it holds no metadata, and stays until deleted by hand.
   Neither route can reach a live original.
 - Answers and budgets: stage answers `{clean, key, bytes, sha256, etag, stem}` (`sha256` null for the
-  original; `clean: true`, nothing copied, when every key is already of one `media-clean/` stem and
-  nothing is left to strip); the original picks the stem, a size sends it. Commit takes each item's
+  original; `clean: true`, nothing copied, when the row is already clean (see "Already clean" below)
+  and nothing is left to strip); the original picks the stem, a size sends it. Commit takes each item's
   original as `{key, bytes, etag}` and each size as `{index, key, bytes, sha256}`. Trash deletes up to
   100 keys a call (`more` says call again; `young` lists keys to retry after two minutes). Discard and trash each make one R2 `delete_multiple`.
 - The commit's size is counted in files, not items, because each file costs two HEADs and the Free
@@ -98,13 +98,24 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   allows 100). Discard costs about 37 (3 reads, 30 HEADs, the delete); trash about 42 (2 reads, 36
   HEADs, the delete, one D1 delete).
 - `GET /api/v1/media/clean/status` answers `{left, objects_left, rows_per_batch, trash_queued}` in one
-  D1 query, for a client's estimate and resume: `left` counts rows whose `r2_key` is outside the
-  `media-clean/` range and `objects_left` their files (originals plus sizes), both from one scan of
+  D1 query, for a client's estimate and resume. By default it is cheap (a settings screen calls it):
+  one pass over `media` plus the `media_trash` count, `rows_per_batch` null. `?cost=true` adds the
+  COUNTs described below. `left` counts rows not
+  yet clean (see "Already clean" below) and `objects_left` their files (originals plus sizes), both from one scan of
   `media`; `rows_per_batch` adds a COUNT of each table a commit scans in full (`posts`,
   `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`), the "rows read per
   batch" of the table below less a few rows per item read by key (a unit test holds it to the plan
-  estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so one status call
+  estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
   costs about one commit's rows plus `media` and `media_trash`: ask it once per run, not per batch.
+- Already clean: a row's original key is under `media-clean/`, or has the shape an upload gets while the
+  mode is on, `media/<id>/<16 lowercase hex>.<ext>` (stripped on the way in, random name; its sizes sit
+  beside it as `<stem>-<width>-<sha>.<ext>`). One rule, `plumblog_model::media_key::media_key_is_clean`, mirrored
+  in the status SQL (`NOT_CLEAN`: GLOB on `media/?*/?*` with no third `/`, then the 17th character of the name `.`
+  and its first 16 characters without a non-hex one; D1 refuses a LIKE or GLOB pattern over 50 bytes, so
+  not one 16-class pattern); a test runs both over the same keys. The CLI picks items with the Rust rule.
+  Stage answers `clean: true` for such a row (original and sizes) when there is nothing to strip, so it writes
+  nothing. Known edge: an item uploaded before the mode whose file name was exactly 16 lowercase hex characters
+  counts as clean in the status; a stage call on it directly still strips it when there is anything to strip.
 - No separate revisions sweep: the commit rewrites every revision of every post (and of posts that
   no longer use the item) in its own batch, so nothing is left for a later pass.
 
