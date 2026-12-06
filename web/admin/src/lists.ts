@@ -119,7 +119,16 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
         if (btn.disabled) return;
         btn.disabled = true;
         btn.setAttribute("aria-busy", "true");
-        void api.call<PostSummary>("POST", `/api/v1/posts/${p.id}/restore`).then((r) => {
+        void api.call<PostSummary>("POST", `/api/v1/posts/${p.id}/restore`).catch((e: unknown) => {
+          // The button must not stay busy for good when the call throws. This catch comes before the
+          // success branch, so a throw in `gone` or `toast` there never shows "failed".
+          console.error(`admin list: restoring post ${p.id} failed`, e);
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          toast(t("admin.editor.pub.failed"), 6000);
+          return undefined;
+        }).then((r) => {
+          if (!r) return;
           if (r.ok) {
             gone(wrap);
             toast(t("admin.editor.pub.restored"), 5000);
@@ -295,7 +304,12 @@ function searchUi(kind: PostKind, find: HTMLElement, label: string, run: () => v
   const wake = (): void => {
     if (woke) return;
     woke = true;
-    void findCode().then((m) => (m ? (clear = m.wire({ find, input, key, max: Q_MAX }, run, want)) : (woke = false)));
+    void findCode()
+      .then((m) => (m ? (clear = m.wire({ find, input, key, max: Q_MAX }, run, want)) : (woke = false)))
+      .catch((e: unknown) => {
+        console.error("admin list: wiring the search failed", e);
+        woke = false;
+      });
   };
   find.addEventListener("focusin", wake);
   key.addEventListener("click", () => {
@@ -372,11 +386,14 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const read = deviceStrip(o.user, o.drafts ?? readKeptDrafts);
   // Too late for the first rows: drawn when it comes.
   let late = false;
-  void read.then((kids) => late && strip.replaceChildren(...kids));
+  void read.then((kids) => late && strip.replaceChildren(...kids)).catch((e: unknown) => console.error("admin list: drawing the kept drafts failed", e));
   const hold = (): Promise<void> =>
     Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]).then((kids) => {
       if (kids) strip.replaceChildren(...kids);
       else late = true;
+    }).catch((e: unknown) => {
+      // The rows must still draw: this only gates them on a strip.
+      console.error("admin list: drawing the kept drafts failed", e);
     });
   // Dates read in the site's zone: nothing waits for it, and dates already drawn are redrawn when it arrives.
   void import("./zone")
