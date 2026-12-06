@@ -9,6 +9,8 @@ pub struct Media {
     pub r2_key: String,
     pub mime: String,
     pub bytes: i64,
+    /// Pixels. **Only meaningful for a picture** (`media_types::kind_of(&mime)`): a file or video
+    /// row holds the sentinel 1 x 1 its CHECKs need, so every reader checks the kind first.
     pub width: i64,
     pub height: i64,
     /// `""` = missing description.
@@ -32,9 +34,9 @@ pub struct NewMedia {
     pub mime: String,
     /// `>= 0`, else `InvalidInput`.
     pub bytes: i64,
-    /// `> 0`, else `InvalidInput`.
+    /// `> 0`, else `InvalidInput`; 1 for a file or video (sentinel, see [`Media::width`]).
     pub width: i64,
-    /// `> 0`, else `InvalidInput`.
+    /// `> 0`, else `InvalidInput`; 1 for a file or video.
     pub height: i64,
     pub alt: String,
     pub variants_json: String,

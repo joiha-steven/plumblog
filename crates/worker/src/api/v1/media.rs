@@ -206,6 +206,10 @@ fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
 /// Whether the item lacks sizes by the shared rule. A `variants_json` this code cannot read
 /// counts as lacking (the response shows it as `null` and logs it): the owner can make sizes again.
 pub(crate) fn lacks_sizes(m: &Media) -> bool {
+    // A file or video has no pixels and never gets sizes; its 1 x 1 row is not a tiny picture.
+    if media_types::kind_of(&m.mime) != Kind::Picture {
+        return false;
+    }
     match variants(&m.variants_json) {
         Ok(list) => {
             let stored: Vec<Stored> = list

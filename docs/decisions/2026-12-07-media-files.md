@@ -108,7 +108,17 @@ table in `crates/model/src/media_types.rs` (sniffer, canonical mime, extension, 
 scrubbable flag) used by the Worker, the CLI and the admin (a JSON generated from it, like
 `sizes-cases.json`, so the TypeScript copy cannot drift).
 
-### Out of scope
+#### The 1 x 1 sentinel (PM, 2026-12-07)
+
+A file or video row keeps width = height = 1 (the table is not rebuilt). Condition: every reader checks
+`kind` first. Done: the API and MCP answer null and `missing_sizes` false (`media_json`, `lacks_sizes`),
+the sizes route refuses non-pictures, the reader and the preview never size or wrap a non-picture in
+`<picture>` (`post_images`), a cover must be a picture (save and preview: 400 `cover_media_id`), and
+backup, restore and export read no pixel size. Still to do with its PR: the admin (PR 2: types and
+tiles read `kind`), video rendering (PR 3), `blog media clean` (PR 4). The pin test is
+`tools/worker-test/media-files.test.mjs` ("a file never reaches a reader as 1x1").
+
+## Out of scope
 
 Direct-to-R2 / multipart upload and files over 20 MiB; video transcoding and posters; a PDF
 viewer; HTML/JS/executables (never); Figma/AI *native* files (only their exports); virus

@@ -13,6 +13,7 @@ const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const OWNER = randomBytes(32).toString("base64url");
 const WRITER = `plb_${randomBytes(32).toString("base64url")}`;
+const OWNER_TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
 
 /** A ZIP of empty stored entries named `names`: all the Worker reads is their names. */
 function zip(names) {
@@ -56,7 +57,8 @@ before(async () => {
         (2, 'will', 'will', 'Will', '', 'writer', NULL, NULL, ${T}, ${T});`,
       `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER)}', 1, ${T}, ${T + 20 * DAY});`,
       `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
-        (12, 2, 'writer', '${sha(WRITER)}', 'writer', ${T}, NULL, NULL);`,
+        (12, 2, 'writer', '${sha(WRITER)}', 'writer', ${T}, NULL, NULL),
+        (13, 1, 'owner', '${sha(OWNER_TOKEN)}', 'owner', ${T}, NULL, NULL);`,
     ].join("\n"),
   });
 });
@@ -221,6 +223,60 @@ describe("served as downloads", () => {
     assert.equal(r.status, 200);
     assert.equal(r.headers.get("content-disposition"), "attachment");
     assert.equal(r.headers.get("content-type"), "application/pdf");
+  });
+});
+
+// A file or video row holds 1 x 1 (its CHECKs); nothing a reader sees may show it as a picture.
+describe("a file never reaches a reader as 1x1", () => {
+  const mcp = async (name, args) => {
+    const res = await fetch(`${w.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${OWNER_TOKEN}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const j = await res.json();
+    assert.equal(j.result.isError, false, JSON.stringify(j));
+    return j.result.structuredContent;
+  };
+
+  test("the API: get, list and the missing-sizes filter", async () => {
+    for (const label of ["pdf", "mp4", "svg"]) {
+      const got = await call("GET", `/api/v1/media/${made[label].id}`);
+      assert.equal(got.json.width, null, label);
+      assert.equal(got.json.height, null, label);
+      assert.equal(got.json.missing_sizes, false, label);
+    }
+    const all = await call("GET", "/api/v1/media?limit=100");
+    for (const m of all.json.media.filter((x) => x.kind !== "picture")) assert.deepEqual([m.width, m.height, m.missing_sizes], [null, null, false], m.src);
+    const missing = await call("GET", "/api/v1/media?missing_sizes=true&limit=100");
+    assert.deepEqual(missing.json.media.filter((m) => m.kind !== "picture"), []);
+  });
+
+  test("MCP: media_get and media_list", async () => {
+    const got = await mcp("media_get", { id: made.pdf.id });
+    assert.deepEqual([got.kind, got.width, got.height], ["file", null, null]);
+    const list = await mcp("media_list", { limit: 100 });
+    for (const m of list.media.filter((x) => x.kind !== "picture")) assert.deepEqual([m.width, m.height], [null, null], m.src);
+    assert.ok(list.media.some((m) => m.id === made.pdf.id));
+  });
+
+  test("a page: an image tag pointing at a file is not sized, wrapped or counted as unsized", async () => {
+    const md = `![the guide](${made.pdf.src})\n\n![the clip](${made.mp4.src})`;
+    const r = await call("POST", "/api/v1/posts", { body: { lang: "en", slug: "pin-files", title: "Pin", markdown: md, status: "published" } });
+    assert.equal(r.status, 201, r.bytes.toString());
+    assert.ok(!JSON.stringify(r.json.notices ?? []).includes("missing_sizes"), JSON.stringify(r.json.notices));
+    const html = await (await fetch(`${w.url}/pin-files`)).text();
+    assert.ok(html.includes(made.pdf.src), "the tag is kept as written");
+    assert.doesNotMatch(html, /width="1"|height="1"|<picture/);
+  });
+
+  test("a file or video cannot be a cover, on save or in the preview", async () => {
+    for (const label of ["pdf", "mp4"]) {
+      const r = await call("POST", "/api/v1/posts", { body: { lang: "en", slug: `cover-${label}`, title: "C", markdown: "x", cover_media_id: made[label].id } });
+      assert.equal(r.status, 400, r.bytes.toString());
+      assert.equal(r.json.field, "cover_media_id");
+    }
+    assert.deepEqual(w.query("SELECT slug FROM posts WHERE slug LIKE 'cover-%'"), []);
   });
 });
 
