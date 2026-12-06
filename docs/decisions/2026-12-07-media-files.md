@@ -69,7 +69,7 @@ access rules are unchanged: only media a published post uses.
 ### In a post
 
 - The editor's "Insert from library" inserts, by class: picture, `![alt](/media/id/name)` (as
-  today); file, `[Name (PDF, 2.1 MB)](/media/id/name)` as a normal Markdown link; mp4/webm, a
+  today); file, `[Name (PDF, 2.1 MB)](/media/id/name)` as a normal Markdown link; mp4/webm,
   a normal Markdown link too, with no new syntax in core: `plumblog_markdown` renders a link whose
   text equals its own library path as `<video controls preload="none" src=...>` when `post_media`
   says the item is a video.
