@@ -85,8 +85,14 @@ async function flip(value, what) {
 }
 
 test("three frozen languages: turning off and on again after edits, each estimate within 10% (writes) and 15% (reads) of D1", async () => {
+  // Under the bound of en's fallback rows from the counters (about 21,600 here, the real count
+  // is 0: every group has an en post), so the guard counts them (migration 0028).
+  leave(3_000);
   const off = await flip("off", "multilang off, 2,000 posts, 3 frozen");
-  assert.ok(off.listing < 400, `turning off reads no listing row: ${off.listing}`);
+  assert.match(off.log, /fallback=read:en:Fallbacks \{ rows: 0,/);
+  // No frozen row is read; 0028's fallback step reads each published group once (its post
+  // and its en row) to find those with no en row: about 2 reads per post.
+  assert.ok(off.listing < 400 + 3 * 2_000, `turning off reads no frozen row: ${off.listing}`);
   // The guard looks at every live post once: about 5 reads each (2,000 posts here).
   assert.ok(off.guard > 4 * 2_000 && off.guard < 6 * 2_000, `the slug guard read ${off.guard} rows`);
   assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang").map((r) => r.lang), ["de", "fr", "vi"]);
@@ -95,7 +101,9 @@ test("three frozen languages: turning off and on again after edits, each estimat
   assert.match(none.log, /diff=dirty /);
   // No edit: the settings and the empty set, never the frozen languages' rows (a full
   // rebuild reads about 94,000 here).
-  assert.ok(none.read < 1_000, `turning on after no edit reads ${none.read} rows`);
+  // Plus 0028's purge, which walks en's 1,000 rows once for fallback rows (none here).
+  assert.ok(none.read < 1_000 + 1_000, `turning on after no edit reads ${none.read} rows`);
+  leave(3_000);
   await flip("off", "multilang off again");
   // 200 edits (10%): dates, tags swapped, posts trashed, new posts.
   w.exec(`UPDATE posts SET published_at = published_at + 5 WHERE id BETWEEN 101 AND 150;
