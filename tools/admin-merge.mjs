@@ -26,11 +26,14 @@ while (todo.length) {
 }
 const chunks = [...shell].filter((f) => f !== app).sort();
 
-const alias = (i, name) => `c${i}_${name}`;
+// Named from the chunk's hashed file name, which esbuild derives from its content and its imports: the same name always
+// means the same exports. A position in the sorted list would shift when an unrelated shell chunk came or went, and a
+// lazy chunk keeps its file name (cached `immutable` for a year) while its text would change under it.
+const alias = (file, name) => `c${path.basename(file, ".js").replace(/^chunk-/, "").replace(/[^A-Za-z0-9]/g, "")}_${name}`;
 let stub = `import ${JSON.stringify(app)};\n`;
-chunks.forEach((f, i) => {
+chunks.forEach((f) => {
   const names = byAbs.get(f).exports;
-  if (names.length) stub += `export {${names.map((n) => `${n} as ${alias(i, n)}`).join(",")}} from ${JSON.stringify(f)};\n`;
+  if (names.length) stub += `export {${names.map((n) => `${n} as ${alias(f, n)}`).join(",")}} from ${JSON.stringify(f)};\n`;
 });
 
 const rel = (from, to) => {
@@ -55,17 +58,17 @@ const result = await build({
 });
 if (result.outputFiles.length !== 1) throw new Error("admin-merge: expected one output file");
 
-for (const [i, f] of chunks.entries()) {
+for (const f of chunks) {
   const names = byAbs.get(f).exports;
   const from = rel(f, app);
-  fs.writeFileSync(f, names.length ? `export{${names.map((n) => `${alias(i, n)} as ${n}`).join(",")}}from${JSON.stringify(from)};\n` : `import${JSON.stringify(from)};\n`);
+  fs.writeFileSync(f, names.length ? `export{${names.map((n) => `${alias(f, n)} as ${n}`).join(",")}}from${JSON.stringify(from)};\n` : `import${JSON.stringify(from)};\n`);
 }
 fs.writeFileSync(app, result.outputFiles[0].contents);
 
 // Lazy chunks read the shared code straight from app.js: through a shim they would first fetch it (a round
 // trip on the editor's first paint, whose frame imports four of these chunks).
-const index = new Map(chunks.map((f, i) => [path.basename(f), i]));
-const names = [...index.keys()].map((n) => n.replace(/[.]/g, "\\.")).join("|");
+const index = new Set(chunks.map((f) => path.basename(f)));
+const names = [...index].map((n) => n.replace(/[.]/g, "\\.")).join("|");
 const named = new RegExp(`(import|export)\\{([^}]*)\\}from"\\./(${names})"`, "g");
 const bare = new RegExp(`import"\\./(${names})"`, "g");
 const left = new Set();
@@ -74,10 +77,9 @@ for (const f of lazy) {
   const to = rel(f, app);
   let src = fs.readFileSync(f, "utf8");
   src = src.replace(named, (_, kind, list, file) => {
-    const i = index.get(file);
     const items = list.split(",").map((it) => {
       const [n, local] = it.split(" as ");
-      return `${alias(i, n)} as ${local ?? n}`;
+      return `${alias(file, n)} as ${local ?? n}`;
     });
     return `${kind}{${items.join(",")}}from${JSON.stringify(to)}`;
   });

@@ -1,3 +1,3 @@
-# why: Posts runs its language chips, site time zone and comment count after the first paint (#229, ui.ts afterPaint): measured on main 24051 / 183720, with it 24224 / 183894 (gzip, Python zlib, the shell chunks counted as separate files; they are served folded into app.js, which is smaller).
-shell 176
-editor-load 177
+# why: Posts runs its language chips, site time zone and comment count after the first paint (#229, ui.ts afterPaint): measured on main 24051 / 183720, with it 24235 / 183907 (gzip, Python zlib, the shell chunks counted as separate files; they are served folded into app.js, which is smaller).
+shell 190
+editor-load 190

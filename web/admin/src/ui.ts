@@ -287,7 +287,7 @@ export function afterPaint(fn: () => void): void {
       run();
     });
     watch.observe({ type: "largest-contentful-paint", buffered: true });
-    setTimeout(run, 1000);
+    setTimeout(() => (watch.disconnect(), run()), 1000);
   } catch {
     // No observer (an old browser, the tests' DOM): nothing to wait for.
     ran = true;
