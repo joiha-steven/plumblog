@@ -63,20 +63,21 @@ To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECT
 
 ## Install
 
-You need a Cloudflare account (free is enough) and a terminal. No Rust, no Node.js, no git. Download the `blog` file for your computer from the [latest release](https://github.com/joiha-steven/plumblog/releases/latest): macOS (Apple silicon or Intel), Linux (arm64 or x86_64) or Windows (x86_64). Unpack it into a new, empty folder and run every `blog` command from there. The folder holds your site records and backups, and your posts never live in it. `blog` fetches the rest of plumblog (the Worker and the pages) from the same release by itself, and checks its hash first. To check the download too, save [release/minisign.pub](release/minisign.pub) next to `SHA256SUMS` and its signature from the release:
+All you need is a Cloudflare account (the free plan is enough) and a terminal. Rust, Node.js and git are only for working on plumblog itself.
 
+1. Download the `blog` file for your computer from the [latest release](https://github.com/joiha-steven/plumblog/releases/latest): macOS, Linux (arm64 or x86_64) or Windows.
+2. Unpack it into a new, empty folder and run every `blog` command from there. The folder keeps your site records and backups, and your posts never live in it.
+3. On a Mac, a file saved from a browser is blocked until you run `xattr -d com.apple.quarantine blog`. macOS does that to any program Apple hasn't checked, and plumblog's releases aren't sent to Apple. On Windows, type `.\blog.exe` wherever this page says `./blog`.
+4. If you want to check the download, save `SHA256SUMS`, its signature `SHA256SUMS.minisig` and [release/minisign.pub](release/minisign.pub) in that folder, [install minisign](https://jedisct1.github.io/minisign/), and run:
 ```sh
 shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
 minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
-./blog --version
-./blog guide token                  # says which Cloudflare API token to make
-                                    # then make a file named .env: CLOUDFLARE_API_TOKEN=... and CLOUDFLARE_ACCOUNT_ID=... on two lines
-./blog setup --check-token
-./blog setup                        # database, image storage, Worker (add --domain blog.example.com for your own domain)
-./blog deploy
 ```
+5. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
+6. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain.
+7. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account.
 
-`blog setup` prints your site address and a one-time code. Open `<your site>/admin/setup`, enter the code and create your account. To update, run `./blog update` (it downloads a signed release, checks it, and only then replaces `blog`), then `./blog deploy`. Every deploy backs up first.
+To update, run `./blog update`, which downloads a signed release and checks it before it replaces `blog`, then `./blog deploy`. Every deploy backs up first.
 
 To change plumblog itself, build from source: you need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and git. Run `git clone https://github.com/joiha-steven/plumblog.git && cd plumblog`, then `cargo install --path crates/cli --locked` and `blog deploy --build`.
 
