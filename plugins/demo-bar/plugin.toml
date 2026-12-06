@@ -1,0 +1,9 @@
+name = "demo-bar"
+version = "0.1.0"
+author = "plumblog"
+slots = ["body_start"]
+css = ["assets/demo-bar.css"]
+# The bar shows only while DEMO_MODE is 1 on the Worker (a secret on a demo site): a missing binding
+# keeps a plugin inactive even when it is switched on (docs/ARCHITECTURE.md, Plugins); DEMO_MODE
+# alone is read by value (`theme_runtime::has_binding`).
+requires = ["DEMO_MODE"]

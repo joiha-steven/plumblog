@@ -1383,6 +1383,9 @@ trashed = "Trashed"
 cancel = "Cancel"
 
 [admin.auth]
+# Shown under the sign-in form of a demo site (DEMO_MODE), which publishes its login and password.
+demo_fill = "Fill in"
+demo_hint = "This is a demo site. Sign in as {login} with the password {password}. Nothing you change is saved."
 title_reset = "Get back into {site}"
 sub_reset = "Enter the reset code blog admin reset printed, your login and a new password. You can change your login here too."
 code_reset = "Reset code"
