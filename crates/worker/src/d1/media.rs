@@ -88,7 +88,7 @@ impl MediaStore for D1Store {
         let s = self.stmt(
             "create_media",
             "INSERT INTO media (r2_key, mime, bytes, width, height, alt, variants_json, \
-             uploaded_by, created_at, sha256, stripped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             uploaded_by, created_at, sha256, stripped, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             &[
                 text(&media.r2_key),
                 text(&media.mime),
@@ -101,6 +101,7 @@ impl MediaStore for D1Store {
                 int(media.created_at)?,
                 opt_text(media.sha256.as_deref()),
                 flag(media.stripped),
+                text(plumblog_model::media_types::kind_of(&media.mime).as_str()),
             ],
         )?;
         let r = self.exec(s).await.map_err(sha256_conflict)?;

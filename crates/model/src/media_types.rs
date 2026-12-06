@@ -1,0 +1,286 @@
+//! The types the media library stores, sniffed from their bytes (decision 2026-12-07-media-files).
+//! Pictures keep their own sniffer and size checks in [`crate::image`]; everything else is
+//! recognised here by magic bytes alone and is only ever served as a download (video excepted).
+//! Nothing is decoded or decompressed: Office files are told from a plain ZIP by the names in
+//! the central directory.
+
+use crate::image;
+
+/// What a stored item is. `kind` is the one name in SQL (`media.kind`), Rust and TypeScript;
+/// "icon" (below) is only the grouping the admin draws a tile with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Picture,
+    File,
+    Video,
+}
+
+impl Kind {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Picture => "picture",
+            Self::File => "file",
+            Self::Video => "video",
+        }
+    }
+}
+
+/// One accepted type.
+#[derive(Debug)]
+pub struct MediaType {
+    pub mime: &'static str,
+    /// The extension a random (anonymity mode) name gets.
+    pub ext: &'static str,
+    pub kind: Kind,
+    /// Tile grouping in the admin: picture, document, sheet, slide, archive, video, design, text.
+    pub icon: &'static str,
+    /// A cap below the plan's upload cap, in bytes.
+    pub cap: Option<usize>,
+    /// Allowed while anonymity mode is on: the Worker scrubs it (pictures) or the type carries
+    /// no author or location of its own (text, archives).
+    pub anonymous_ok: bool,
+}
+
+const MIB: usize = 1024 * 1024;
+
+const fn t(
+    mime: &'static str,
+    ext: &'static str,
+    kind: Kind,
+    icon: &'static str,
+    cap: Option<usize>,
+    anonymous_ok: bool,
+) -> MediaType {
+    MediaType {
+        mime,
+        ext,
+        kind,
+        icon,
+        cap,
+        anonymous_ok,
+    }
+}
+
+pub const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+pub const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+pub const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+/// Every type an upload may be, in sniff order of nothing: the sniffers decide.
+pub const TYPES: &[MediaType] = &[
+    t("image/avif", "avif", Kind::Picture, "picture", None, true),
+    t("image/webp", "webp", Kind::Picture, "picture", None, true),
+    t("image/jpeg", "jpg", Kind::Picture, "picture", None, true),
+    t("image/png", "png", Kind::Picture, "picture", None, true),
+    t("image/gif", "gif", Kind::Picture, "picture", None, true),
+    t(
+        "application/pdf",
+        "pdf",
+        Kind::File,
+        "document",
+        None,
+        false,
+    ),
+    t(DOCX, "docx", Kind::File, "document", None, false),
+    t(XLSX, "xlsx", Kind::File, "sheet", None, false),
+    t(PPTX, "pptx", Kind::File, "slide", None, false),
+    t("application/zip", "zip", Kind::File, "archive", None, true),
+    t(
+        "application/x-7z-compressed",
+        "7z",
+        Kind::File,
+        "archive",
+        None,
+        true,
+    ),
+    t(
+        "application/vnd.rar",
+        "rar",
+        Kind::File,
+        "archive",
+        None,
+        true,
+    ),
+    t("video/mp4", "mp4", Kind::Video, "video", None, false),
+    t("video/webm", "webm", Kind::Video, "video", None, false),
+    t(
+        "image/vnd.adobe.photoshop",
+        "psd",
+        Kind::File,
+        "design",
+        None,
+        false,
+    ),
+    t("image/svg+xml", "svg", Kind::File, "design", None, false),
+    t("text/plain", "txt", Kind::File, "text", Some(5 * MIB), true),
+    t("text/csv", "csv", Kind::File, "text", Some(5 * MIB), true),
+];
+
+#[must_use]
+pub fn find(mime: &str) -> Option<&'static MediaType> {
+    TYPES.iter().find(|t| t.mime == mime)
+}
+
+/// The kind of a stored mime; anything unknown is a file (it is served as a download).
+#[must_use]
+pub fn kind_of(mime: &str) -> Kind {
+    find(mime).map_or(Kind::File, |t| t.kind)
+}
+
+/// Types the admin and the reader may play or show inline: pictures and video.
+#[must_use]
+pub fn inline(mime: &str) -> bool {
+    matches!(kind_of(mime), Kind::Picture | Kind::Video) && find(mime).is_some()
+}
+
+/// The type the bytes say they are, among [`TYPES`]. `None`: not an accepted type.
+#[must_use]
+pub fn sniff(b: &[u8]) -> Option<&'static str> {
+    if let Some(m) = image::sniff(b) {
+        return Some(m);
+    }
+    if b.get(..1024).unwrap_or(b).windows(5).any(|w| w == b"%PDF-") {
+        return Some("application/pdf");
+    }
+    if b.starts_with(b"7z\xBC\xAF\x27\x1C") {
+        return Some("application/x-7z-compressed");
+    }
+    if b.starts_with(b"Rar!\x1A\x07") {
+        return Some("application/vnd.rar");
+    }
+    if b.starts_with(b"8BPS\0\x01") {
+        return Some("image/vnd.adobe.photoshop");
+    }
+    if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
+        return zip_kind(b);
+    }
+    if is_mp4(b) {
+        return Some("video/mp4");
+    }
+    if b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+        && b.get(..64).unwrap_or(b).windows(4).any(|w| w == b"webm")
+    {
+        return Some("video/webm");
+    }
+    if is_svg(b) {
+        return Some("image/svg+xml");
+    }
+    if refused(b).is_none() && is_text(b) {
+        return Some("text/plain");
+    }
+    None
+}
+
+/// Whether bytes sniffed as `found` may be stored under the declared `mime`. Text is one sniff
+/// for two types, so a text body may declare either.
+#[must_use]
+pub fn matches(found: &str, declared: &str) -> bool {
+    found == declared || (found == "text/plain" && declared == "text/csv")
+}
+
+/// What an upload that is not an accepted type looks like, when it is something we always
+/// refuse by name: used only to say why (the error's `why`, never a user-facing string).
+#[must_use]
+pub fn refused(b: &[u8]) -> Option<&'static str> {
+    let head = String::from_utf8_lossy(b.get(..512).unwrap_or(b)).to_ascii_lowercase();
+    let t = head.trim_start_matches('\u{feff}').trim_start();
+    if [
+        "<!doctype html",
+        "<html",
+        "<head",
+        "<body",
+        "<script",
+        "<iframe",
+        "<meta",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p))
+    {
+        return Some("html");
+    }
+    if t.starts_with("<?php") || t.starts_with("#!") {
+        return Some("script");
+    }
+    if b.starts_with(b"MZ")
+        || b.starts_with(b"\x7fELF")
+        || [
+            [0xFE, 0xED, 0xFA, 0xCE],
+            [0xFE, 0xED, 0xFA, 0xCF],
+            [0xCE, 0xFA, 0xED, 0xFE],
+            [0xCF, 0xFA, 0xED, 0xFE],
+            [0xCA, 0xFE, 0xBA, 0xBE],
+        ]
+        .iter()
+        .any(|m| b.starts_with(m))
+    {
+        return Some("program");
+    }
+    None
+}
+
+fn is_text(b: &[u8]) -> bool {
+    !b.is_empty() && !b.contains(&0) && std::str::from_utf8(b).is_ok()
+}
+
+fn is_svg(b: &[u8]) -> bool {
+    let head = &b[..b.len().min(4096)];
+    if head.contains(&0) {
+        return false;
+    }
+    let s = String::from_utf8_lossy(head).to_ascii_lowercase();
+    let s = s.trim_start_matches('\u{feff}').trim_start();
+    s.starts_with('<') && s.contains("<svg")
+}
+
+const MP4_BRANDS: &[&[u8]] = &[
+    b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"dash", b"M4V ",
+    b"mmp4",
+];
+
+fn is_mp4(b: &[u8]) -> bool {
+    b.len() >= 12 && &b[4..8] == b"ftyp" && MP4_BRANDS.contains(&&b[8..12])
+}
+
+/// Office, or a plain ZIP, from the names in the central directory (read from the end: the
+/// end-of-central-directory record is in the last 64 KiB plus its own 22 bytes).
+fn zip_kind(b: &[u8]) -> Option<&'static str> {
+    const END: &[u8] = b"PK\x05\x06";
+    let from = b.len().saturating_sub(22 + 65535);
+    let eocd = b[from..].windows(4).rposition(|w| w == END)? + from;
+    let rec = b.get(eocd..eocd + 22)?;
+    let count = usize::from(u16::from_le_bytes([rec[10], rec[11]]));
+    let size = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize;
+    let off = u32::from_le_bytes([rec[16], rec[17], rec[18], rec[19]]) as usize;
+    if count == 0 {
+        return Some("application/zip");
+    }
+    let end = off.checked_add(size)?;
+    let dir = b.get(off..end).filter(|_| end <= eocd)?;
+    let (mut at, mut types, mut word, mut sheet, mut slide) = (0usize, false, false, false, false);
+    for _ in 0..count.min(20_000) {
+        let head = dir.get(at..at + 46)?;
+        if &head[..4] != b"PK\x01\x02" {
+            return None;
+        }
+        let name_len = usize::from(u16::from_le_bytes([head[28], head[29]]));
+        let extra = usize::from(u16::from_le_bytes([head[30], head[31]]));
+        let comment = usize::from(u16::from_le_bytes([head[32], head[33]]));
+        match dir.get(at + 46..at + 46 + name_len)? {
+            b"[Content_Types].xml" => types = true,
+            b"word/document.xml" => word = true,
+            b"xl/workbook.xml" => sheet = true,
+            b"ppt/presentation.xml" => slide = true,
+            _ => {}
+        }
+        at += 46 + name_len + extra + comment;
+    }
+    Some(match (types, word, sheet, slide) {
+        (true, true, _, _) => DOCX,
+        (true, _, true, _) => XLSX,
+        (true, _, _, true) => PPTX,
+        _ => "application/zip",
+    })
+}
+
+#[cfg(test)]
+mod tests;

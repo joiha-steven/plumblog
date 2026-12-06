@@ -181,7 +181,7 @@ describe("api v1 site", () => {
     assert.equal(up.variants, "admin_encoder");
     assert.equal(up.max_body, MAX_MEDIA_BODY);
     assert.equal(up.access, "media.upload");
-    assert.deepEqual(up.fields.filter((f) => f.required).map((f) => f.name).sort(), ["height", "mime", "name", "width"]);
+    assert.deepEqual(up.fields.filter((f) => f.required).map((f) => f.name).sort(), ["mime", "name"]);
     assert.deepEqual(up.fields.find((f) => f.name === "sha256"), { name: "sha256", type: "string", in: "query", required: false });
     assert.equal(up.status, 201);
     assert.deepEqual(up.dedupe, { by: "uploader_sha256", field: "sha256", status: 200 });
@@ -232,14 +232,10 @@ describe("api v1 site", () => {
     assert.notEqual(r2Key(a.json.id), r2Key(b.json.id));
   });
 
-  test("media: wrong magic bytes, bad type, bad or missing size are 400 and store nothing", async () => {
+  test("media: wrong magic bytes, bad type, bad or missing size are refused and store nothing", async () => {
     const before = w.query("SELECT COUNT(*) AS n FROM media")[0].n;
     const [, pngBytes] = IMAGES[0];
     const bad = [
-      [{ mime: "image/jpeg", width: 3, height: 2 }, pngBytes, "mime"],
-      [{ mime: "image/png", width: 3, height: 2 }, Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "mime"],
-      [{ mime: "image/svg+xml", width: 3, height: 2 }, Buffer.from("<svg/>"), "mime"],
-      [{ mime: "image/png", width: 3, height: 2 }, Buffer.alloc(0), "mime"],
       [{ mime: "image/png", width: 2, height: 3 }, pngBytes, "width"],
       [{ mime: "image/png", width: 3, height: 3 }, pngBytes, "width"],
       [{ mime: "image/png", width: 0, height: 2 }, pngBytes, "width"],
@@ -254,6 +250,17 @@ describe("api v1 site", () => {
     for (const [q, bytes, field] of bad) {
       const r = await api(w, "POST", uploadPath({ name: "x.png", ...q }), { as: AS.writerSession, raw: bytes });
       assertError(r, 400, "input.invalid", field);
+    }
+    // A type the library does not take, or bytes that are not what was declared: 415.
+    const refused = [
+      [{ mime: "image/jpeg", width: 3, height: 2 }, pngBytes],
+      [{ mime: "image/png", width: 3, height: 2 }, Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")],
+      [{ mime: "text/html" }, Buffer.from("<svg/>")],
+      [{ mime: "image/png", width: 3, height: 2 }, Buffer.alloc(0)],
+    ];
+    for (const [q, bytes] of refused) {
+      const r = await api(w, "POST", uploadPath({ name: "x.png", ...q }), { as: AS.writerSession, raw: bytes });
+      assertError(r, 415, "media.type_refused", "mime");
     }
     // Missing name.
     const r = await api(w, "POST", uploadPath({ mime: "image/png", width: 3, height: 2 }), { as: AS.writerToken, raw: pngBytes });

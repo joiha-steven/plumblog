@@ -9,10 +9,11 @@
 
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
-    ANONYMITY_SETTING, DEFAULT_LIMIT, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY, MEDIA_MIMES,
+    ANONYMITY_SETTING, DEFAULT_LIMIT, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY,
     UPLOAD_DAILY_BYTES_SETTING,
 };
 use plumblog_model::image_strip::Mode;
+use plumblog_model::media_types::{self, Kind};
 use plumblog_model::sizes::{self, Stored};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, UserId, image};
 use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore, anonymity};
@@ -110,6 +111,10 @@ pub(super) async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes
     }
 }
 
+fn type_refused(field: &str, why: &str) -> Error {
+    Error::new(ErrorCode::MediaTypeRefused, format!("{field}: {why}")).at(field)
+}
+
 pub(super) fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
@@ -159,15 +164,26 @@ fn ids_json(ids: &[PostId]) -> Out {
     Out::Raw(format!("[{}]", items.join(",")))
 }
 
+fn pixels(kind: Kind, side: i64) -> Out {
+    if kind == Kind::Picture {
+        Out::Int(side)
+    } else {
+        Out::Null
+    }
+}
+
 fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
     let name = m.r2_key.rsplit('/').next().unwrap_or_default();
+    let kind = media_types::kind_of(&m.mime);
     let mut fields = vec![
         ("id", Out::Int(m.id.0)),
         ("src", Out::Str(format!("/media/{}/{name}", m.id.0))),
         ("mime", Out::Str(m.mime.clone())),
         ("bytes", Out::Int(m.bytes)),
-        ("width", Out::Int(m.width)),
-        ("height", Out::Int(m.height)),
+        ("kind", Out::Str(kind.as_str().to_owned())),
+        // Files and video have no pixel size: the row keeps 1 x 1 (its CHECKs) and the API says null.
+        ("width", pixels(kind, m.width)),
+        ("height", pixels(kind, m.height)),
         ("alt", Out::Str(m.alt.clone())),
         (
             "variants",
@@ -332,13 +348,13 @@ pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
 pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let m = ctx.store.get_media(MediaId(input.id())).await?;
     let rid = ctx.request_id.as_str();
-    // Uploads only accept raster types; a row holding anything else (SVG, HTML) was written
-    // around the API and must never be served from the site's origin.
-    if !MEDIA_MIMES.contains(&m.mime.as_str()) {
+    // Uploads only accept the types of `media_types::TYPES`; a row holding anything else (HTML)
+    // was written around the API and must never be served from the site's origin.
+    if media_types::find(&m.mime).is_none() {
         return Err(Error::new(
             ErrorCode::Storage,
             format!(
-                "media {}: stored mime {:?} is not an accepted image type",
+                "media {}: stored mime {:?} is not an accepted media type",
                 m.id.0, m.mime
             ),
         ));
@@ -631,6 +647,18 @@ fn new_variant(
     })
 }
 
+/// Only a picture has sizes, and the bytes are the declared type: this answer comes before the
+/// scrub, which reads the bytes as the declared type.
+fn variant_type(m: &Media, want: &str, body: &[u8]) -> Result<()> {
+    if media_types::kind_of(&m.mime) != Kind::Picture {
+        return Err(type_refused("mime", "only a picture has sizes"));
+    }
+    if VARIANT_TYPES.iter().any(|(t, _)| *t == want) && image::sniff(body) != Some(want) {
+        return Err(invalid("mime", "the bytes are not this type"));
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/media/<id>/variants`: one smaller AVIF or WebP of the original, made by the
 /// admin's encoder, checked by [`new_variant`]. One size per (mime, width): the same bytes
 /// again answer 200 with the item, other bytes 409. The key is the original's with
@@ -642,11 +670,7 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     let m = owned(ctx, p, MediaId(input.id())).await?;
     // Before the checks, so the size entry records the bytes that are stored.
     let sha = sha256_field(input.str("sha256").unwrap_or_default())?;
-    // The wrong-type answer comes before the scrub, which reads the bytes as the declared type.
-    let want = input.str("mime").unwrap_or_default();
-    if VARIANT_TYPES.iter().any(|(t, _)| *t == want) && image::sniff(&body) != Some(want) {
-        return Err(invalid("mime", "the bytes are not this type"));
-    }
+    variant_type(&m, input.str("mime").unwrap_or_default(), &body)?;
     let mode = strip_mode(ctx).await?;
     // A size not stripped whole clears the row's `stripped` mark when it lands.
     let whole = mode == Mode::All;
@@ -844,14 +868,7 @@ pub(super) fn random_stem(ctx: &Ctx) -> Result<String> {
 
 /// The file extension a random name gets for `mime`.
 pub(super) fn ext_of(mime: &str) -> &'static str {
-    match mime {
-        "image/jpeg" => "jpg",
-        "image/png" => "png",
-        "image/webp" => "webp",
-        "image/avif" => "avif",
-        "image/gif" => "gif",
-        _ => "img",
-    }
+    media_types::find(mime).map_or("img", |t| t.ext)
 }
 
 /// The caller's row with hash `sha256` that may answer the upload. While anonymity mode is on
@@ -872,6 +889,61 @@ async fn reusable_match(
         .await
 }
 
+/// The accepted type an upload declares and the pixel size it must send: pictures only, a file
+/// or video row keeps the 1 x 1 its CHECKs need.
+fn upload_type(input: &Input) -> Result<(&'static media_types::MediaType, i64, i64)> {
+    let mime = input.str("mime").unwrap_or_default();
+    let Some(ty) = media_types::find(mime) else {
+        return Err(type_refused("mime", "not an accepted type"));
+    };
+    let (width, height) = if ty.kind == Kind::Picture {
+        (
+            input.int("width").unwrap_or(0),
+            input.int("height").unwrap_or(0),
+        )
+    } else {
+        (1, 1)
+    };
+    for (field, v) in [("width", width), ("height", height)] {
+        if !(1..=MAX_SIDE).contains(&v) {
+            return Err(invalid(field, "1-65536"));
+        }
+    }
+    Ok((ty, width, height))
+}
+
+/// The bytes are the declared type, within its cap and, for a picture, its declared size.
+fn vet_body(
+    ty: &media_types::MediaType,
+    mime: &str,
+    body: &[u8],
+    width: i64,
+    height: i64,
+) -> Result<()> {
+    match media_types::sniff(body) {
+        Some(found) if media_types::matches(found, mime) => {}
+        Some(_) => return Err(type_refused("mime", "the bytes are not this type")),
+        None => {
+            let why = match media_types::refused(body) {
+                Some(what) => format!("the bytes are {what}, which the library never stores"),
+                None => "the bytes are not an accepted type".to_owned(),
+            };
+            return Err(type_refused("mime", &why));
+        }
+    }
+    if let Some(cap) = ty.cap.filter(|cap| body.len() > *cap) {
+        return Err(Error::new(
+            ErrorCode::BodyTooLarge,
+            format!("body: over this type's {cap} byte cap"),
+        )
+        .at("body"));
+    }
+    if ty.kind == Kind::Picture && !image::size_matches(mime, body, width, height) {
+        return Err(invalid("width", "not the size in the image header"));
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
 /// say and `width` x `height` what its header declares.
 ///
@@ -884,31 +956,32 @@ async fn reusable_match(
 pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let mime = input.str("mime").unwrap_or_default();
-    if !MEDIA_MIMES.contains(&mime) {
-        return Err(invalid("mime", "not an accepted image type"));
-    }
-    let width = input.int("width").unwrap_or(0);
-    let height = input.int("height").unwrap_or(0);
-    for (field, v) in [("width", width), ("height", height)] {
-        if !(1..=MAX_SIDE).contains(&v) {
-            return Err(invalid(field, "1-65536"));
-        }
-    }
+    let (ty, width, height) = upload_type(input)?;
+    let picture = ty.kind == Kind::Picture;
     let alt_text = input.str("alt").unwrap_or_default();
     alt(alt_text)?;
     let name = key_name(input.str("name").unwrap_or_default())?;
     let sha256 = input.str("sha256").map(sha256_field).transpose()?;
-    if image::sniff(&body) != Some(mime) {
-        return Err(invalid("mime", "the bytes are not this type"));
-    }
-    if !image::size_matches(mime, &body, width, height) {
-        return Err(invalid("width", "not the size in the image header"));
-    }
+    vet_body(ty, mime, &body, width, height)?;
     let mode = strip_mode(ctx).await?;
+    // A file the Worker cannot scrub may carry the owner's name or location (PDF, Office, video).
+    if mode == Mode::All && !ty.anonymous_ok {
+        return Err(Error::new(
+            ErrorCode::MediaAnonymityFiles,
+            "anonymity mode is on: this type can carry your name or location and cannot be cleaned",
+        )
+        .at("mime"));
+    }
     if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
-    let (body, sha256, scrubbed) = clean(ctx, mode, mime, body, sha256).await?;
+    // Only pictures are scrubbed; the other types allowed in this mode carry no metadata of
+    // their own (text, archives stored as sent).
+    let (body, sha256, scrubbed) = if picture {
+        clean(ctx, mode, mime, body, sha256).await?
+    } else {
+        (body, sha256, false)
+    };
     let name = stored_name(ctx, mode, name, mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
     if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {

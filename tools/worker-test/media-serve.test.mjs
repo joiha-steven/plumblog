@@ -159,7 +159,7 @@ describe("/media on the public site", () => {
     INSERT INTO post_media (post_id, media_id) VALUES
       (1, ${id("body")}), (1, ${id("svg")}), (1, ${id("short")}), (1, ${id("lost")}),
       (2, ${id("page")}), (3, ${id("draft")}), (5, ${id("trashed")});
-    UPDATE media SET mime = 'image/svg+xml' WHERE id = ${id("svg")};
+    UPDATE media SET mime = 'text/html' WHERE id = ${id("svg")};
     UPDATE media SET bytes = bytes + 1 WHERE id = ${id("short")};
     UPDATE media SET r2_key = 'media/no-such-object/lost.png' WHERE id = ${id("lost")};`);
     // What the admin encoder (#13) will write: a variant entry whose key names its own object.
@@ -330,7 +330,7 @@ describe("/media on the public site", () => {
     }
   });
 
-  test("a row whose mime is not an image type, or whose size is wrong, is never served: 500", async () => {
+  test("a row whose mime is not a media type, or whose size is wrong, is never served: 500", async () => {
     for (const l of ["svg", "short"]) {
       for (const as of [AS.anonymous, AS.ownerSession]) {
         const r = await get(files[l].src, as);
@@ -338,7 +338,7 @@ describe("/media on the public site", () => {
         assert.equal(r.bytes.length, 0, l);
       }
     }
-    await logged(/media \d+ failed: media\/\S+: stored mime "image\/svg\+xml" is not an accepted image type/);
+    await logged(/media \d+ failed: media\/\S+: stored mime "text\/html" is not an accepted media type/);
     await logged(/media \d+ failed: R2 object \S+ is \d+ bytes, row says \d+/);
   });
 

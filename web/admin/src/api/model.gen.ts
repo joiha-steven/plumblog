@@ -60,6 +60,8 @@ export const ERROR_CODES = [
   "settings.multilang_slug_clash",
   "post.multilang_off",
   "media.anonymity_off",
+  "media.type_refused",
+  "media.anonymity_files",
   "media.clean_conflict",
   "media.clean_missing",
   "media.clean_too_many",

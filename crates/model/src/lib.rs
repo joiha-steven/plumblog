@@ -5,6 +5,7 @@ use std::fmt;
 pub mod api;
 pub mod image;
 pub mod image_strip;
+pub mod media_types;
 pub mod plan;
 pub mod shape;
 pub mod site_image;
@@ -185,6 +186,13 @@ stable_codes! {
         // Cleaning an existing media item (`/api/v1/media/{id}/clean/...`) needs anonymity
         // mode on: turn it on first.
         MediaAnonymityOff => "media.anonymity_off",
+        // An upload whose bytes are not a type the library accepts (`media_types::TYPES`), or
+        // are not the `mime` it declared, or are HTML, a script or a program: nothing was stored.
+        MediaTypeRefused => "media.type_refused",
+        // Anonymity mode is on and the file is of a type that can carry the owner's name or
+        // location and cannot be cleaned (`MediaType::anonymous_ok`): turn the mode off to
+        // upload it.
+        MediaAnonymityFiles => "media.anonymity_files",
         // Another clean of the same item committed first, or the item changed (a size was
         // added) since its parts were staged: nothing was changed; discard the staged copies
         // and start again.
@@ -599,6 +607,8 @@ mod tests {
                 ),
                 (ErrorCode::PostMultilangOff, "post.multilang_off"),
                 (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
+                (ErrorCode::MediaTypeRefused, "media.type_refused"),
+                (ErrorCode::MediaAnonymityFiles, "media.anonymity_files"),
                 (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
                 (ErrorCode::MediaCleanMissing, "media.clean_missing"),
                 (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),

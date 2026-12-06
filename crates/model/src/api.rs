@@ -747,8 +747,9 @@ const MEDIA_FILTERS: &[Field] = &[
 const MEDIA_UPLOAD: &[Field] = &[
     query_req("name", Type::Str),
     query_req("mime", Type::Str),
-    query_req("width", Type::Int),
-    query_req("height", Type::Int),
+    // Pictures only (required then, refused when 0 or off the header); a file or video has none.
+    query("width", Type::Int),
+    query("height", Type::Int),
     query("alt", Type::Str),
     query("sha256", Type::Str),
 ];

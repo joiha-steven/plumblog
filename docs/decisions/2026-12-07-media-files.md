@@ -1,6 +1,6 @@
 # Media library accepts files beyond pictures (issue #286)
 
-Status: accepted 2026-12-07 (PM).
+Status: accepted 2026-12-07 (PM). Built so far: types, upload, serving, anonymity refusal (PR 1). `width`/`height` are optional query fields (pictures only; the handler requires them for a picture). The `kind` column is written from the mime (`media_types::kind_of`), so the struct carries no second copy of it.
 
 ## Decision
 
@@ -102,7 +102,7 @@ Scrubbing office/PDF/MP4 is a possible later decision; not promised.
 
 ### Data model
 
-Migration (number checked free against origin/main at PR time): `media.kind TEXT NOT NULL DEFAULT 'picture'` (`picture|file|video`; `kind` is the one name in SQL, Rust and TypeScript; "class" only means the icon grouping); `width`/`height`
+Migration (0031): `media.kind TEXT NOT NULL DEFAULT 'picture'` (`picture|file|video`; `kind` is the one name in SQL, Rust and TypeScript; "class" only means the icon grouping); `width`/`height`
 are NULL for files (already nullable? to verify in the migration PR). `MEDIA_MIMES` becomes a
 table in `crates/model/src/media_types.rs` (sniffer, canonical mime, extension, kind, icon class, cap,
 scrubbable flag) used by the Worker, the CLI and the admin (a JSON generated from it, like
