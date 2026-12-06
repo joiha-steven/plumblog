@@ -140,6 +140,12 @@ impl Input {
         self.values.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
     }
 
+    /// A field as parsed, for a [`Type::Json`] value with a structure of its own.
+    #[must_use]
+    pub fn value(&self, name: &str) -> Option<&Value> {
+        self.get(name)
+    }
+
     #[must_use]
     pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()

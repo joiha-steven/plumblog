@@ -10,6 +10,7 @@ mod input;
 mod lang_budget;
 mod log;
 mod media;
+mod media_clean;
 pub(crate) mod post_body;
 mod posts;
 mod settings;
@@ -423,6 +424,10 @@ pub async fn dispatch(
         RouteId::MediaDelete => media::delete(ctx, p, &input).await,
         RouteId::MediaOriginal => media::original(ctx, &input).await,
         RouteId::MediaVariant => media::add_variant(ctx, p, &input, body).await,
+        RouteId::MediaCleanStage => media_clean::stage(ctx, p, &input).await,
+        RouteId::MediaCleanCommit => media_clean::commit(ctx, p, &input).await,
+        RouteId::MediaCleanDiscard => media_clean::discard(ctx, &input).await,
+        RouteId::MediaCleanTrash => media_clean::trash(ctx).await,
         RouteId::CommentList => export::comments(ctx, &input).await,
         RouteId::CommentQueue => comments::queue(ctx, &input).await,
         RouteId::CommentCounts => comments::counts(ctx).await,

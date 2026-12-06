@@ -21,6 +21,9 @@ pub struct Media {
     /// Lowercase hex SHA-256 of the original, when the upload sent one; `None` is never
     /// matched by [`MediaStore::find_media_by_sha256`].
     pub sha256: Option<String>,
+    /// Every file the row names was stripped of all metadata by the server (anonymity mode's
+    /// `image_strip::Mode::All`). Only the server sets it, never guessed from a file name.
+    pub stripped: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +42,8 @@ pub struct NewMedia {
     pub created_at: i64,
     /// Unique per uploader (see [`MediaStore::create_media`]).
     pub sha256: Option<String>,
+    /// See [`Media::stripped`]: true only for an upload stripped with anonymity mode on.
+    pub stripped: bool,
 }
 
 /// Most ids [`MediaStore::media_by_ids`] reads in its one query (D1 binds at most 100 values).
@@ -88,7 +93,8 @@ pub trait MediaStore {
     /// read: R2 and D1 share no transaction, so two sizes added at once each read, append and
     /// swap, and the loser re-reads instead of dropping the winner's size. `NotFound`;
     /// `Conflict` when the row changed since. Bumps the content version only when a
-    /// published post uses the item (sizes are in reader `srcset`s).
+    /// published post uses the item (sizes are in reader `srcset`s). Clears
+    /// [`Media::stripped`]: nothing here says the new size was stripped.
     async fn replace_media_variants(&self, id: MediaId, expected: &str, new: &str) -> Result<()>;
     /// `NotFound`. `Conflict` while any post uses it (see `media_usage`); the detail lists
     /// those post ids and nothing is deleted. Never bumps the content version: unused media

@@ -182,6 +182,20 @@ stable_codes! {
         // No longer returned: `lang` is free while `multilang` is off too. The code stays so
         // clients that still list it (the admin's text table) keep working.
         PostMultilangOff => "post.multilang_off",
+        // Cleaning an existing media item (`/api/v1/media/{id}/clean/...`) needs anonymity
+        // mode on: turn it on first.
+        MediaAnonymityOff => "media.anonymity_off",
+        // Another clean of the same item committed first, or the item changed (a size was
+        // added) since its parts were staged: nothing was changed; discard the staged copies
+        // and start again.
+        MediaCleanConflict => "media.clean_conflict",
+        // Deleting an item's old files was stopped: a file the item uses now (its original or
+        // a size) is missing from storage, so nothing was deleted (the log names the file).
+        MediaCleanMissing => "media.clean_missing",
+        // A commit named more staged files (originals and sizes, over all its items) than one
+        // request can check under the Free plan's subrequest limit: nothing was changed; send
+        // the items in smaller commits.
+        MediaCleanTooMany => "media.clean_too_many",
         // The demo account (`DEMO_MODE`, docs/decisions/2026-12-06-demo-mode.md) tried to
         // write: nothing was saved. Answered before any route runs, so the text is one
         // plain sentence the admin shows as a toast.
@@ -562,6 +576,10 @@ mod tests {
                     "settings.multilang_slug_clash"
                 ),
                 (ErrorCode::PostMultilangOff, "post.multilang_off"),
+                (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
+                (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
+                (ErrorCode::MediaCleanMissing, "media.clean_missing"),
+                (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
                 (ErrorCode::DemoReadOnly, "demo.read_only"),
             ]
         );

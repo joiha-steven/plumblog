@@ -274,6 +274,7 @@ fn media(db: &MemoryStore, alt: &str, variants: &str) -> MediaId {
         uploaded_by: None,
         created_at: 1,
         sha256: None,
+        stripped: false,
     }))
     .unwrap()
 }

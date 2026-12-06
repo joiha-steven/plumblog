@@ -63,8 +63,9 @@ cd "$(dirname "$0")/.."
 # -> 23652 on the merge with main (#400 with #394 and #403): measured 23649 with Python zlib, same on a Mac and CI, +3.
 # -> 23653 on the second merge with main (#400): measured 23650 with Python zlib, +3.
 # 23653 -> 23811 by the stalled-skeleton catches (#408): measured 23808 with Python zlib (main 23650 / 3789 / 183098: shell +158), +3.
-# -> 23978 by the app icon badge (#415): measured 23975 with Python zlib against 23808 on main (+167: the installed-app check, the Badging calls and the guards that keep a missing matchMedia or a throwing browser from breaking a screen, the clear on the sign-in screens), +3.
-SHELL_JS_BUDGET=23978
+# 23811 -> 23829 by cleaning existing media (#388): measured 23826 with Python zlib, +3.
+# -> 23998 by the app icon badge (#415): measured 23995 with Python zlib against 23826 on main (+169: the installed-app check, the Badging calls and the guards that keep a missing matchMedia or a throwing browser from breaking a screen, the clear on the sign-in screens), +3.
+SHELL_JS_BUDGET=23998
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -341,8 +342,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # -> 182927 on the merge with main (#400 with #394 and #403): measured 182924 with Python zlib, same on a Mac and CI, +3.
 # -> 183101 on the second merge with main (#400): measured 183098 with Python zlib, +3.
 # 183101 -> 183261 by the stalled-skeleton catches (#408): measured 183258 with Python zlib (main 23650 / 3789 / 183098: shell +158), +3.
-# -> 183428 by the app icon badge (#415): measured 183425 against 183258 on main (+167, all in the shell), +3.
-EDITOR_LOAD_BUDGET=183428
+# 183261 -> 183275 by cleaning existing media (#388): measured 183272 with Python zlib, +3.
+# -> 183444 by the app icon badge (#415): measured 183441 against 183272 on main (+169, all in the shell), +3.
+EDITOR_LOAD_BUDGET=183444
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
