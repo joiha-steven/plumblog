@@ -100,6 +100,12 @@ not a speed gate.
 
    Never raise the cap without the timing table in the PR.
 
+## 6b. admin-build or check says a size cap is exceeded
+
+Do not edit the base number. Add one file `budgets/<YYYY-MM-DD>-<slug>.txt` (rules: docs/ARCHITECTURE.md,
+Budgets): `# why: <what grew, PR number>`, then `<key> <bytes>` per cap, bytes = growth measured against
+main + 3. After merging main in, re-measure only your own growth; the file never conflicts.
+
 ## 7. After merge: clean up
 
 ```sh

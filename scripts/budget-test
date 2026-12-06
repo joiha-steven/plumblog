@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Tests scripts/budget on fake budgets folders. Run by scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "budget-test: FAIL: $1" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export BUDGETS_DIR="$tmp"
+
+# expect_ok <key> <base> <want>
+expect_ok() {
+  out=$(scripts/budget "$1" "$2" 2>&1) || fail "'$1 $2' failed: $out"
+  [ "$out" = "$3" ] || fail "'$1 $2': want $3, got $out"
+}
+# expect_fail <message part> <args...>
+expect_fail() {
+  want=$1; shift
+  out=$(scripts/budget "$@" 2>&1) && fail "'$*' should fail"
+  grep -qF -- "$want" <<< "$out" || fail "'$*': want '$want' in: $out"
+  return 0
+}
+put() { printf '%b' "$2" > "$tmp/$1"; }
+
+# Empty folder, and a .gitkeep, leave the base alone.
+expect_ok shell 1000 1000
+: > "$tmp/.gitkeep"
+expect_ok shell 1000 1000
+
+# Sum across files, per key; negative values; comments and blank lines are fine.
+put 2026-12-01-a.txt '# why: first\nshell 169\neditor-load 169\ncss 0\n'
+put 2026-12-02-b.txt '# why: second\n\n# a note\nshell -20\n'
+expect_ok shell 1000 1149
+expect_ok editor-load 500 669
+expect_ok css 77 77
+expect_ok frame 5 5
+[ "$(scripts/budget --show shell 1000)" = "1149 = 1000 + 149 (budgets/)" ] || fail "--show text"
+[ "$(scripts/budget --show frame 5)" = "5" ] || fail "--show with nothing added"
+scripts/budget --validate || fail "--validate on good files"
+
+# A key can go back to zero, but never below.
+put 2026-12-03-c.txt '# why: shrink\nshell -1149\n'
+expect_ok shell 1000 0
+expect_fail "negative" shell 10
+
+rm -f "$tmp"/*.txt
+# Each validation failure names the file and, where it applies, the line.
+put 2026-12-01-x.txt 'shell 5\n';             expect_fail "budgets/2026-12-01-x.txt: no '# why:" shell 1
+put 2026-12-01-x.txt '# why:\nshell 5\n';     expect_fail "2026-12-01-x.txt:1: the '# why:' line is empty" shell 1
+put 2026-12-01-x.txt '# why: x\nshel 5\n';    expect_fail "2026-12-01-x.txt:2: unknown key 'shel'" shell 1
+put 2026-12-01-x.txt '# why: x\nshell 5.5\n'; expect_fail "2026-12-01-x.txt:2: '5.5' is not an integer" shell 1
+put 2026-12-01-x.txt '# why: x\nshell\n';     expect_fail "2026-12-01-x.txt:2: '' is not an integer" shell 1
+put 2026-12-01-x.txt '# why: x\nshell 5 6\n'; expect_fail "2026-12-01-x.txt:2: expected" shell 1
+put 2026-12-01-x.txt '# why: x\nshell +5\n';  expect_fail "is not an integer" shell 1
+rm -f "$tmp"/*.txt
+put bad-name.txt '# why: x\nshell 5\n';       expect_fail "budgets/bad-name.txt: the name must be" shell 1
+rm -f "$tmp/bad-name.txt"
+put 2026-12-01-x.md '# why: x\n';             expect_fail "the name must be" shell 1
+rm -f "$tmp"/*.md
+expect_fail "unknown key 'nope'" nope 1
+expect_fail "not a non-negative integer" shell abc
+expect_fail "usage" shell
+put 2026-12-01-x.txt 'shell 5\n';             expect_fail "no '# why:" --validate
+
+# The real folder is valid.
+unset BUDGETS_DIR
+scripts/budget --validate || fail "the real budgets/ folder is invalid"
+echo "budget-test: ok"
