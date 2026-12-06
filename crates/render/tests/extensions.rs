@@ -1132,6 +1132,23 @@ fn back_to_top_is_translated_and_can_be_limited_to_posts() {
 }
 
 #[test]
+fn demo_bar_links_the_admin_the_tour_and_github_in_both_languages() {
+    let (on, problems) = with_bundled("demo-bar", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let en = home(&on).html;
+    assert!(en.contains("<nav class=\"demo-bar\" aria-label=\"Demo site links\">"));
+    for link in [
+        "<a class=\"demo-bar-main\" href=\"/admin/\">Admin<span class=\"demo-bar-go\" aria-hidden=\"true\">&rarr;</span></a>",
+        "<a href=\"/the-feature-tour\">Feature tour</a>",
+        "https://github.com/joiha-steven/plumblog",
+    ] {
+        assert!(en.contains(link), "{link}");
+    }
+    assert!(post_html(&on, "vi").contains("Tham quan</a>"));
+    assert_zero_when_off("demo-bar");
+}
+
+#[test]
 fn external_links_hands_its_text_and_setting_to_the_script() {
     let (on, problems) = with_bundled("external-links", &[]);
     assert!(problems.is_empty(), "{problems:?}");
@@ -1156,6 +1173,7 @@ fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
         "external-links",
         "custom-css",
         "custom-html",
+        "demo-bar",
     ] {
         let files = bundled(name);
         assert!(
