@@ -119,7 +119,16 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
         if (btn.disabled) return;
         btn.disabled = true;
         btn.setAttribute("aria-busy", "true");
-        void api.call<PostSummary>("POST", `/api/v1/posts/${p.id}/restore`).then((r) => {
+        void api.call<PostSummary>("POST", `/api/v1/posts/${p.id}/restore`).catch((e: unknown) => {
+          // The button must not stay busy for good when the call throws. This catch comes before the
+          // success branch, so a throw in `gone` or `toast` there never shows "failed".
+          console.error(`admin list: restoring post ${p.id} failed`, e);
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          toast(t("admin.editor.pub.failed"), 6000);
+          return undefined;
+        }).then((r) => {
+          if (!r) return;
           if (r.ok) {
             gone(wrap);
             toast(t("admin.editor.pub.restored"), 5000);
@@ -138,12 +147,6 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
             .then(([m]) => m.restoreRefusal(r.error))
             .catch(() => undefined)
             .then((why) => toast(why?.text ?? generic, 8000, why?.link));
-        }).catch((e: unknown) => {
-          // The button must not stay busy for good when the answer cannot be handled.
-          console.error(`admin list: restoring post ${p.id} failed`, e);
-          btn.disabled = false;
-          btn.removeAttribute("aria-busy");
-          toast(t("admin.editor.pub.failed"), 6000);
         });
       },
     },

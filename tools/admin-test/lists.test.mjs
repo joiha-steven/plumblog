@@ -298,6 +298,7 @@ test("a Restore whose call throws gives the button back instead of leaving it bu
   const quiet = console.error;
   console.error = () => {};
   try {
+    document.querySelectorAll(".toast").forEach((x) => x.remove());
     const api = trashApi([post(1, "trashed")], async () => {
       throw new Error("boom");
     });
@@ -308,7 +309,7 @@ test("a Restore whose call throws gives the button back instead of leaving it bu
     await wait();
     assert.equal(first.disabled, false, "usable again");
     assert.equal(first.getAttribute("aria-busy"), null);
-    assert.ok(document.querySelector(".toast"), "and it says it failed");
+    assert.ok(document.querySelector(".toast")?.textContent.includes("admin.editor.pub.failed"), "and it says it failed");
   } finally {
     console.error = quiet;
   }
