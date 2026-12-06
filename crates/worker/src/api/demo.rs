@@ -40,6 +40,21 @@ pub fn enabled(env: &Env) -> bool {
         .is_ok_and(|v| v.trim() == "1")
 }
 
+/// The password the sign-in page publishes: the Worker secret `DEMO_PASSWORD`, only while
+/// [`enabled`]. It is the demo account's ordinary password; setting it here only shows it.
+#[must_use]
+pub fn published_password(env: &Env) -> Option<String> {
+    if !enabled(env) {
+        return None;
+    }
+    env.secret("DEMO_PASSWORD")
+        .map(|v| v.to_string())
+        .or_else(|_| env.var("DEMO_PASSWORD").map(|v| v.to_string()))
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
 /// Whether `user` is the demo account: the writer whose login is [`LOGIN`]. Reserved in both
 /// modes: with the flag off no session or sign-in works for it, and with it on or off no API
 /// token of it does (`principal.rs`), so the published password opens nothing but the demo.

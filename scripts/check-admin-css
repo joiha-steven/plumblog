@@ -174,4 +174,37 @@ for (const f of files(process.argv[2])) {
 process.exit(bad);
 JS
 fi
+# Hover only where a pointer can hover (#407): on a phone a tap leaves :hover stuck until the next tap, so
+# every rule that uses :hover sits inside `@media (hover: hover)`. The review states (.is-hover) stay outside.
+node - "$dir" <<'JS' || status=1
+const { readFileSync, readdirSync, statSync } = require("node:fs");
+const { join } = require("node:path");
+const files = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? files(join(d, f)) : /\.css$/.test(f) ? [join(d, f)] : []));
+let bad = 0;
+for (const f of files(process.argv[2])) {
+  const src = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  const stack = [];
+  let pre = "", line = 1, preLine = 1;
+  for (const ch of src) {
+    if (ch === "\n") line++;
+    if (ch === "{") {
+      const p = pre.trim().replace(/\s+/g, " ");
+      const gated = stack.some((s) => /^@media[^{]*\(hover:\s*hover\)/.test(s));
+      if (/:hover\b/.test(p) && !p.startsWith("@") && !gated) {
+        console.log(`  ${f}:${preLine}: ':hover' outside @media (hover: hover) in '${p.slice(0, 70)}'`);
+        bad = 1;
+      }
+      stack.push(p);
+      pre = "";
+    } else if (ch === "}" || ch === ";") {
+      if (ch === "}") stack.pop();
+      pre = "";
+    } else {
+      if (pre.trim() === "" && !/\s/.test(ch)) preLine = line;
+      pre += ch;
+    }
+  }
+}
+process.exit(bad);
+JS
 exit "$status"

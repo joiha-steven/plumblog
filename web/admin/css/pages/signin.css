@@ -31,5 +31,9 @@
 .auth.solo .auth-id { display: flex; }
 .auth-alert { padding: var(--sp-12) var(--sp-16); border-radius: var(--r-10); background: var(--st-err-bg); color: var(--st-err); font: var(--type-small); }
 .auth-alert:empty { display: none; }
+/* A demo site's published sign-in (screens.ts): quiet, like the banner, with a button that fills the fields. */
+.auth-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-12); padding: var(--sp-12) var(--sp-16); border-radius: var(--r-10); background: var(--st-sched-bg); color: var(--st-sched); font: var(--type-small); }
+.auth-notice p { margin: 0; flex: 1 1 14rem; overflow-wrap: anywhere; }
+.auth-notice code { white-space: nowrap; }
 .auth-challenge { display: grid; justify-content: center; min-height: var(--ctl-lg); }
 .auth-challenge[hidden] { display: none; }
