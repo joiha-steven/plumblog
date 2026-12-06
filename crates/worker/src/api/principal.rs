@@ -231,6 +231,14 @@ async fn from_api_token(ctx: &Ctx, value: &str) -> Result<Principal> {
     if user.disabled_at.is_some() {
         return Err(unauthenticated("API token user disabled"));
     }
+    // The demo account holds no token: one made while the flag was off must not write on
+    // /api/v1 or /mcp, now or after the flag comes back (docs/decisions/2026-12-06-demo-mode.md).
+    if super::demo::is_login(&user) {
+        return Err(Error::new(
+            ErrorCode::DemoReadOnly,
+            "demo account: API tokens are refused",
+        ));
+    }
     Ok(Principal::Token {
         user,
         token_id: found.id,
@@ -278,7 +286,17 @@ async fn from_token(
             }
         }
     }
-    let (user, demo) = super::demo::elevate(super::demo::enabled(&ctx.env), user);
+    let on = super::demo::enabled(&ctx.env);
+    // The flag is off: the demo account does not exist, whatever session it holds.
+    if !on && super::demo::is_login(&user) {
+        return Ok((
+            Principal::Anonymous {
+                stale_hash: Some(hash),
+            },
+            Some(session::clear_cookie()),
+        ));
+    }
+    let (user, demo) = super::demo::elevate(on, user);
     Ok((
         Principal::Session {
             user,
