@@ -1,4 +1,4 @@
-# why: Main menu section in Settings > Appearance: one CSS rule (.sec-body keeps the section rhythm in a box that loads apart), so css +16 and editor load +16; the shell's +6 is gzip noise from changed chunk file names (no shell code changed); measured against #429 merged with main (40f005a1): shell 24517 -> 24527, editor load 184498 -> 184519, css 22200 -> 22211. The menu itself is two lazy chunks (menu 1979, options 1244 -> 1315).
+# why: Main menu section in Settings > Appearance: one CSS rule (.sec-body keeps the section rhythm in a box that loads apart), so css +11, editor load +21 and shell +10 (the shell code is unchanged: chunk names differ, so gzip does); measured against #429 merged with main (40f005a1): shell 24517 -> 24527, editor load 184498 -> 184519, css 22200 -> 22211. The menu itself is two lazy chunks (menu 1979, options 1244 -> 1315).
 css 11
 shell 10
 editor-load 21
