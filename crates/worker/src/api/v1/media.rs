@@ -646,6 +646,8 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
         return Err(invalid("mime", "the bytes are not this type"));
     }
     let mode = strip_mode(ctx).await?;
+    // A size not stripped whole clears the row's `stripped` mark when it lands.
+    let whole = mode == Mode::All;
     let (body, sha, _) = clean(
         ctx,
         mode,
@@ -721,7 +723,7 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
         crate::test_hooks::pause(ctx, "variant:before_swap").await;
         match ctx
             .store
-            .replace_media_variants_at(m.id, &m.r2_key, &cur.variants_json, &next)
+            .replace_media_variants_at(m.id, &m.r2_key, &cur.variants_json, &next, whole)
             .await
         {
             Ok(()) => {
@@ -931,6 +933,9 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         uploaded_by: Some(user.id),
         created_at: ctx.now,
         sha256: sha256.map(|(hex, _)| hex),
+        // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the
+        // stored body is proven free of all metadata; the mark rides the insert itself.
+        stripped: mode == Mode::All,
     };
     let removed = || async {
         if let Err(r2e) = r2.delete(key.clone()).await {
@@ -957,6 +962,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         uploaded_by: new.uploaded_by,
         created_at: new.created_at,
         sha256: new.sha256,
+        stripped: new.stripped,
     };
     Ok(Reply::json(201, media_json(ctx, &m, Some(&[]))))
 }
@@ -1032,7 +1038,22 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Slot, decode_cursor, key_name, slot, variant_key};
+    use super::{Slot, VARIANT_TYPES, decode_cursor, key_name, slot, variant_key};
+
+    /// An upload or size stored while the mode is on is marked `stripped` from the mode alone,
+    /// so every accepted type must have a `Mode::All` walker: an unknown type passes through
+    /// unchanged (`Ok`), a known one refuses bytes it cannot walk.
+    #[test]
+    fn every_upload_type_is_stripped_whole() {
+        use plumblog_model::image_strip::{Mode, strip_with};
+        let types = plumblog_model::api::MEDIA_MIMES
+            .iter()
+            .chain(VARIANT_TYPES.iter().map(|(t, _)| t));
+        for mime in types {
+            assert!(strip_with(mime, b"", Mode::All).is_err(), "{mime}");
+        }
+        assert!(strip_with("image/x-new", b"", Mode::All).is_ok());
+    }
 
     #[test]
     fn key_names() {
@@ -1152,6 +1173,7 @@ mod insert_tests {
             uploaded_by: Some(user),
             created_at: 1,
             sha256: sha256.map(str::to_owned),
+            stripped: false,
         }
     }
 

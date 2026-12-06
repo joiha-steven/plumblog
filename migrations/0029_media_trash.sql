@@ -10,11 +10,20 @@
 -- statement of that batch (and of its undo) runs only while the row holds it, so a commit that
 -- lost to another, even one with the same body, changes nothing.
 --
--- Existing rows: none in the new table; `clean_run` is NULL on every media row until a commit.
+-- `media.stripped`: 1 once every file the row names was stripped of all metadata by this server
+-- (`image_strip::Mode::All`): an upload while anonymity mode is on sets it in its insert, a clean
+-- commit in its row update (its undo puts the old value back), and a size added while the mode
+-- is off sets it back to 0. Only the server writes it: "already clean" is never guessed from a
+-- file name, since a false yes would leave GPS in an old photo with no warning.
+--
+-- Existing rows: none in the new table; `clean_run` is NULL and `stripped` 0 on every media row.
+-- No backfill: nothing on record proves an old file was stripped, uploads made under the mode
+-- included, so they are cleaned again (a redundant copy, harmless).
 -- Re-running: the migration table applies it once; run again by hand, the table is skipped
--- (IF NOT EXISTS) and the ALTER fails on the existing column, changing nothing.
--- Rollback: DROP TABLE media_trash; ALTER TABLE media DROP COLUMN clean_run (list any keys still
--- in media_trash first: they stay in R2 unreferenced). A Worker from before names neither.
+-- (IF NOT EXISTS) and the first ALTER fails on the existing column, changing nothing.
+-- Rollback: DROP TABLE media_trash; ALTER TABLE media DROP COLUMN stripped; ALTER TABLE media
+-- DROP COLUMN clean_run (list any keys still in media_trash first: they stay in R2
+-- unreferenced). A Worker from before names none of them.
 
 CREATE TABLE IF NOT EXISTS media_trash (
   key      TEXT    PRIMARY KEY,                         -- R2 key to delete
@@ -23,3 +32,4 @@ CREATE TABLE IF NOT EXISTS media_trash (
 ) WITHOUT ROWID;
 
 ALTER TABLE media ADD COLUMN clean_run TEXT;
+ALTER TABLE media ADD COLUMN stripped INTEGER NOT NULL DEFAULT 0;   -- 0/1, see above

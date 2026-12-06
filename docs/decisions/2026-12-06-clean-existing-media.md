@@ -57,6 +57,18 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   only while the row still has the `r2_key` it read (`replace_media_variants_at`); otherwise it deletes
   its object and answers 409 `media.clean_conflict` (add it again). Before, its retry appended an entry
   named after the old original into the cleaned row, bringing the real name back.
+- What marks a row clean: `media.stripped` (migration 0029, `INTEGER NOT NULL DEFAULT 0`), written by
+  the server only, never guessed from a file name (a random-looking name can be a camera's, and a
+  false "clean" would leave GPS in an old photo with no warning). It becomes 1 in the insert of an
+  upload stripped with `Mode::All` (the mode on) and in the commit's row update (every staged copy
+  was stripped with `Mode::All`); the revert and the undo put each row's old value back. A size
+  added while the mode is off sets it to 0 (one file the row names may carry metadata again); one
+  added while on leaves it as it was (a clean size does not make the original clean). The store's
+  plain `replace_media_variants`, which knows nothing of how the size was made, sets 0. No
+  backfill: nothing on record proves an old file was stripped, so every existing row is 0, uploads
+  already made under the mode included; those are cleaned again, a redundant copy and no harm.
+  Stage and the status read do not use it yet; the next part (#395) switches them to
+  `stripped = 0`.
 - The order keeps every post showing an image: before the batch every reference names the old objects,
   which exist; after it the new ones, which were HEADed first; the old objects go only after.
 - Trash waits two minutes. Without it a discard and a commit could lose both files: a discard

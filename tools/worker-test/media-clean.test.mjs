@@ -64,6 +64,8 @@ const reset = () =>
     "CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause; CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY); DELETE FROM test_fail; CREATE TABLE IF NOT EXISTS test_stem (stem TEXT NOT NULL, tries INTEGER NOT NULL); DELETE FROM test_stem;",
   );
 const row = (id) => w.query(`SELECT r2_key, variants_json, sha256 FROM media WHERE id = ${id}`)[0];
+/** The server's own "stripped under anonymity mode" marker of item `id` (0 or 1). */
+const strippedOf = (id) => w.query(`SELECT stripped FROM media WHERE id = ${id}`)[0].stripped;
 const keysOf = (id) => {
   const r = row(id);
   return [r.r2_key, ...JSON.parse(r.variants_json).map((v) => v.key)];
@@ -205,6 +207,35 @@ test("mode off: every route is 409 media.anonymity_off; a writer is 403", async 
   assert.equal(r2Keys().filter((k) => k.startsWith("media-clean/")).length, 0, "nothing staged");
 });
 
+test("the stripped marker: 1 only for files stripped while the mode is on; a size added while off resets it", async () => {
+  const photo = fixture("photo.jpg");
+  const webp = fixture("photo.webp");
+  const avif = fixture("photo.avif");
+  const upload = async () => {
+    const up = await call("POST", "/api/v1/media", { raw: photo, query: { name: "marker.jpg", mime: "image/jpeg", width: 64, height: 48 } });
+    assert.equal(up.status, 201, up.text);
+    return up.json.id;
+  };
+  const size = async (id, raw, mime) => {
+    const v = await call("POST", `/api/v1/media/${id}/variants`, { raw, query: { mime, width: 64, height: 48, sha256: sha(raw) } });
+    assert.equal(v.status, 201, v.text);
+  };
+  await setAnon(false);
+  const off = await upload();
+  assert.equal(strippedOf(off), 0, "an upload while off is not marked");
+  await setAnon(true);
+  await size(off, webp, "image/webp");
+  assert.equal(strippedOf(off), 0, "a size stripped while on does not clean the original");
+  const on = await upload();
+  assert.equal(strippedOf(on), 1, "an upload while on is marked in its insert");
+  await size(on, webp, "image/webp");
+  assert.equal(strippedOf(on), 1, "a size added while on keeps the mark");
+  await setAnon(false);
+  await size(on, avif, "image/avif");
+  assert.equal(strippedOf(on), 0, "a size added while off resets the mark");
+  await setAnon(true);
+});
+
 test("stage + commit cleans an old item everywhere it is named", async () => {
   const it = await oldItem();
   const old = keysOf(it.id);
@@ -218,8 +249,10 @@ test("stage + commit cleans an old item everywhere it is named", async () => {
 
   const body = await stageAll(it.id);
   assert.deepEqual(keysOf(it.id), old, "staging changes nothing in the row");
+  assert.equal(strippedOf(it.id), 0, "an item uploaded while off is not marked");
   const r = await commit(it.id, body);
   assert.equal(r.status, 200, r.text);
+  assert.equal(strippedOf(it.id), 1, "the commit marks the row in its row update");
   assert.deepEqual(r.json, { old_keys_left: old }, "the commit queues the old keys");
   assert.deepEqual(trashKeys(), [...old].sort());
   for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept until the trash route`);
@@ -551,6 +584,7 @@ test("a discard racing a commit: the commit undoes itself and the old image keep
   assert.equal(res.status, 409, res.text);
   assert.equal(res.json.error, "media.clean_conflict");
   assert.deepEqual(keysOf(it.id), old, "the row is back on its old keys");
+  assert.equal(strippedOf(it.id), 0, "the undo puts the old marker back");
   for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept`);
   assert.deepEqual(trashKeys(), []);
   const md = w.query(`SELECT markdown, html FROM posts WHERE id = ${it.post}`)[0];
@@ -761,7 +795,10 @@ test("a copy gone after the batch undoes every item of it", async () => {
   assert.equal(res.status, 409, res.text);
   assert.equal(res.json.error, "media.clean_conflict");
   assert.equal(res.json.media_id, items[2].id);
-  for (const [i, it] of items.entries()) assert.deepEqual(keysOf(it.id), old[i], `item ${i} is back on its old keys`);
+  for (const [i, it] of items.entries()) {
+    assert.deepEqual(keysOf(it.id), old[i], `item ${i} is back on its old keys`);
+    assert.equal(strippedOf(it.id), 0, `item ${i} is back on its old marker`);
+  }
   assert.deepEqual(trashKeys(), []);
   await everythingRenders(items.map((it) => it.slug));
   lost.back();

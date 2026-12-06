@@ -11,7 +11,7 @@ use plumblog_store::Media;
 use worker::wasm_bindgen::JsValue;
 
 use super::media::{MEDIA_COLS, ON_PUBLISHED, read_media};
-use super::{D1Store, Stmt, bound, bump_if, int, storage, text};
+use super::{D1Store, Stmt, bound, bump_if, flag, int, storage, text};
 use crate::api::body::{Out, object, quote};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
@@ -36,6 +36,8 @@ pub(crate) struct Item {
     pub old_sha256: Option<String>,
     /// The row's `clean_run` before this commit, put back if the batch reverts.
     pub old_run: Option<String>,
+    /// The row's `stripped` before this commit, put back if the batch reverts or is undone.
+    pub old_stripped: bool,
     pub new_key: String,
     pub bytes: i64,
     pub variants_json: String,
@@ -259,6 +261,7 @@ fn old_rows_json(items: &[Item]) -> String {
                     ("variants_json", Out::Str(it.old_variants_json.clone())),
                     ("sha256", opt(&it.old_sha256)),
                     ("run", opt(&it.old_run)),
+                    ("stripped", Out::Int(i64::from(it.old_stripped))),
                 ])
             )
         })
@@ -276,13 +279,14 @@ fn rows_back(name: &'static str, c: &Commit<'_>, cmp: &str) -> Sql {
         name,
         format!(
             "UPDATE media SET r2_key = {}, bytes = {}, variants_json = {}, sha256 = {}, \
-             clean_run = {} WHERE id IN (SELECT value FROM json_each(?1)) AND clean_run = ?2 \
-             AND {HOLDING} {cmp} ?3",
+             clean_run = {}, stripped = {} WHERE id IN (SELECT value FROM json_each(?1)) \
+             AND clean_run = ?2 AND {HOLDING} {cmp} ?3",
             old("key"),
             old("bytes"),
             old("variants_json"),
             old("sha256"),
             old("run"),
+            old("stripped"),
         ),
         p,
     )
@@ -297,11 +301,13 @@ pub(crate) fn commit_sql(c: &Commit<'_>) -> Vec<Sql> {
     let mut out = Vec::new();
     // The cleaned original is never hashed (SHA-256 of 20 MiB would pass the Free plan's CPU
     // limit), so the row's hash is cleared: upload dedupe matches only a known hash, never NULL.
+    // Every staged copy was stripped with Mode::All by the stage route, so the row is marked
+    // stripped in the same update that points it at them.
     for it in c.items {
         out.push((
             "media_clean_row",
             "UPDATE media SET r2_key = ?1, bytes = ?2, variants_json = ?3, clean_run = ?7, \
-             sha256 = NULL WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
+             sha256 = NULL, stripped = 1 WHERE id = ?4 AND r2_key = ?5 AND variants_json = ?6"
                 .to_owned(),
             vec![
                 Param::Text(it.new_key.clone()),
@@ -558,12 +564,15 @@ impl D1Store {
     /// original the new size was made from and named after: a clean committed in between moved
     /// the item, and appending this size would put the old name back in a cleaned row.
     /// `MediaCleanConflict` then; `Conflict` when only the sizes changed (re-read and retry).
+    /// `stripped`: the new size was stripped with `Mode::All`; when it was not, the row's
+    /// `stripped` mark goes to 0 (one file it names may now carry metadata), else it stays.
     pub(crate) async fn replace_media_variants_at(
         &self,
         id: MediaId,
         r2_key: &str,
         expected: &str,
         new: &str,
+        stripped: bool,
     ) -> Result<()> {
         let bump = bump_if(
             self,
@@ -575,9 +584,15 @@ impl D1Store {
         )?;
         let s = self.stmt(
             "replace_media_variants",
-            "UPDATE media SET variants_json = ?4 WHERE id = ?1 AND variants_json = ?2 \
-             AND r2_key = ?3",
-            &[bound(id.0), text(expected), text(r2_key), text(new)],
+            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5 WHERE id = ?1 \
+             AND variants_json = ?2 AND r2_key = ?3",
+            &[
+                bound(id.0),
+                text(expected),
+                text(r2_key),
+                text(new),
+                flag(stripped),
+            ],
         )?;
         let results = self.batch("replace_media_variants", vec![bump, s]).await?;
         if Self::changes("replace_media_variants", &results[1])? == 1 {
@@ -681,6 +696,7 @@ mod tests {
             old_bytes: 10,
             old_sha256: Some("old".into()),
             old_run: None,
+            old_stripped: false,
             new_key: "media-clean/n/0123456789abcdef.jpg".into(),
             bytes: 9,
             variants_json: "[{\"key\":\"media-clean/n/0123456789abcdef-480-bb.avif\"}]".into(),
@@ -698,6 +714,7 @@ mod tests {
             old_bytes: 10,
             old_sha256: Some("same".into()),
             old_run: None,
+            old_stripped: false,
             new_key: "media-clean/m/fedcba9876543210.jpg".into(),
             bytes: 8,
             variants_json: "[]".into(),
@@ -1008,6 +1025,47 @@ mod tests {
         );
     }
 
+    /// The `stripped` mark: a commit sets it on every row in the row update; its undo and a
+    /// reverted batch put back each row's own old value (0 on one, 1 on the other here).
+    #[test]
+    fn a_commit_marks_rows_stripped_and_its_undo_or_revert_puts_the_old_mark_back() {
+        let marks = |c: &Connection| {
+            one(
+                c,
+                "SELECT group_concat(stripped) FROM (SELECT stripped FROM media WHERE id IN (7, 8) ORDER BY id)",
+            )
+        };
+        let c = db();
+        c.execute_batch("UPDATE media SET stripped = 1 WHERE id = 8")
+            .unwrap();
+        let mut o = other();
+        o.old_stripped = true;
+        let items = [heron(), o];
+        let cm = commit("r1", &items);
+        run(&c, commit_sql(&cm));
+        assert_eq!(marks(&c), "1,1", "the commit marks both rows");
+        assert_eq!(*run(&c, undo_sql(&cm)).last().unwrap(), 2);
+        assert_eq!(marks(&c), "0,1", "the undo puts each row's old mark back");
+
+        // Item 8 lost its race (a size was added): item 7's row update ran, then the revert.
+        let c = db();
+        c.execute_batch(
+            "UPDATE media SET stripped = 1, variants_json = '[{\"key\":\"x\"}]' WHERE id = 8",
+        )
+        .unwrap();
+        let changed = run(&c, commit_sql(&commit("r2", &items)));
+        assert_eq!(
+            changed[..3],
+            [1, 0, 1],
+            "row 7 moved, row 8 lost, row 7 reverted"
+        );
+        assert_eq!(
+            marks(&c),
+            "0,1",
+            "a reverted batch leaves every mark as it was"
+        );
+    }
+
     #[test]
     fn a_size_added_after_staging_makes_the_commit_lose() {
         let c = db();
@@ -1103,6 +1161,7 @@ mod tests {
             old_bytes: 10,
             old_sha256: Some("third".into()),
             old_run: Some("earlier".into()),
+            old_stripped: false,
             new_key: "media-clean/t/1111111111111111.png".into(),
             bytes: 7,
             variants_json: "[]".into(),
@@ -1287,6 +1346,7 @@ mod tests {
                     old_bytes: 10,
                     old_sha256: None,
                     old_run: None,
+                    old_stripped: false,
                     new_key: format!("media-clean/n/{stem}.jpg"),
                     bytes: 9,
                     variants_json: "[]".into(),

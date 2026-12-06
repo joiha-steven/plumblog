@@ -825,6 +825,7 @@ fn item_of(pl: &Planned<'_>) -> Item {
         old_bytes: m.bytes,
         old_sha256: m.sha256.clone(),
         old_run: pl.run.clone(),
+        old_stripped: m.stripped,
         new_key: pl.orig.key.clone(),
         bytes: pl.orig.bytes,
         variants_json: new_sizes_json(&pl.sizes, &pl.parts),
@@ -1043,6 +1044,7 @@ mod tests {
             uploaded_by: None,
             created_at: 0,
             sha256: None,
+            stripped: false,
         }
     }
 
