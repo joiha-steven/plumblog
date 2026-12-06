@@ -988,12 +988,39 @@ pub struct Written {
     pub left_out: Vec<(String, u64)>,
 }
 
-/// Writes the dump of `db` to `out`; `bookmark` is the Time Travel bookmark taken just
-/// before, recorded in the header.
+/// The rows each table holds now, for every table whose rows a dump reads: what a backup costs
+/// in D1 rows read (`blog media clean`'s estimate). Each COUNT reads its table too, so asking
+/// costs about as much again.
 ///
 /// # Errors
-/// [`DumpError`]: the API, a row too large for D1 import, or `out`.
-pub fn write(db: &Database, bookmark: &str, out: &mut dyn Write) -> Result<Written, DumpError> {
+/// The D1 query API's error.
+pub(crate) fn table_rows(db: &Database) -> Result<Vec<(String, u64)>, ApiError> {
+    let names: Vec<String> = objects(db)?
+        .iter()
+        .filter(|o| text(o, "type") == "table")
+        .map(|o| text(o, "name"))
+        .filter(|n| !NO_ROWS.contains(&n.as_str()))
+        .collect();
+    let sqls: Vec<String> = names
+        .iter()
+        .map(|n| format!("SELECT COUNT(*) AS n FROM {}", ident(n)))
+        .collect();
+    let mut counts = Vec::new();
+    for chunk in sqls.chunks(BATCH) {
+        let stmts: Vec<(&str, &[&str])> = chunk.iter().map(|s| (s.as_str(), &[][..])).collect();
+        counts.extend(db.batch(&stmts)?.into_iter().map(|r| {
+            r.results
+                .first()
+                .and_then(|row| row.get("n"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        }));
+    }
+    Ok(names.into_iter().zip(counts).collect())
+}
+
+/// The schema objects a dump writes: all but SQLite's, D1's and FTS5's shadow tables.
+fn objects(db: &Database) -> Result<Vec<Map<String, Value>>, ApiError> {
     let objects = db.rows(
         "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL \
          AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' \
@@ -1009,10 +1036,19 @@ pub fn write(db: &Database, bookmark: &str, out: &mut dyn Write) -> Result<Writt
         .iter()
         .flat_map(|v| SHADOW.iter().map(move |s| format!("{v}_{s}")))
         .collect();
-    let objects: Vec<Map<String, Value>> = objects
+    Ok(objects
         .into_iter()
         .filter(|o| !shadows.contains(&text(o, "name")) && !shadows.contains(&text(o, "tbl_name")))
-        .collect();
+        .collect())
+}
+
+/// Writes the dump of `db` to `out`; `bookmark` is the Time Travel bookmark taken just
+/// before, recorded in the header.
+///
+/// # Errors
+/// [`DumpError`]: the API, a row too large for D1 import, or `out`.
+pub fn write(db: &Database, bookmark: &str, out: &mut dyn Write) -> Result<Written, DumpError> {
+    let objects = objects(db)?;
 
     let mut head = String::new();
     let _ = writeln!(head, "-- plumblog database dump, format 1");

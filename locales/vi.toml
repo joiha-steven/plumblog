@@ -387,6 +387,7 @@ status_set = "đã đặt"
 status_already_set = "đã có sẵn"
 status_turned_on = "đã bật"
 status_already_on = "đã bật sẵn"
+status_kept_off = "giữ tắt (chế độ ẩn danh đang bật và tên miền riêng chạy được)"
 status_attached = "đã gắn"
 status_written = "đã ghi ({keys})"
 status_unchanged = "không đổi"
@@ -438,6 +439,12 @@ tag_doc_changed = "theme.json đã đổi sau khi được liệt kê để tả
 log_failed = "Lưu ý: không ghi được lần đưa lên này vào nhật ký hệ thống của trang: {error}"
 done = "Đã đưa phiên bản {version} lên {origin}."
 markers_failed = "Chưa cập nhật được danh sách tiện ích trang đánh dấu là bật ({error}). Cho tới khi lệnh này chạy lại, một tiện ích có thể vẫn tắt, hoặc một tiện ích đã tắt có thể vẫn chạy."
+anonymity_logs_off = "Chế độ ẩn danh: Workers Logs và Logpush của Worker này đã tắt."
+anonymity_tail_consumers = "Cảnh báo: log vẫn được gửi tới các tail Worker này: {services}. Hãy gỡ chúng trong Cloudflare nếu bạn không muốn vậy."
+anonymity_workers_dev_off = "Chế độ ẩn danh: địa chỉ workers.dev và các URL xem trước của nó đã tắt; trang chỉ trả lời ở {origin}."
+anonymity_no_domain = "Chế độ ẩn danh: trang vẫn vào được qua địa chỉ workers.dev, vì trang chưa có tên miền riêng. Hãy thêm bằng blog setup --domain <host>, rồi chạy lại blog deploy."
+anonymity_domain_pending = "Chế độ ẩn danh: địa chỉ workers.dev vẫn bật, vì {origin} chưa qua lần kiểm. Hãy chạy lại blog deploy khi {origin} đã chạy được trang."
+anonymity_step_failed = "Chế độ ẩn danh: {error}"
 theme_default_help = "Chuyển về giao diện mặc định: không mang giao diện đã đẩy lên sang phiên bản mới"
 theme_dropped = "Bỏ giao diện đã đẩy lên {name} (--theme-default): phiên bản mới dùng giao diện mặc định."
 theme_local = "Giữ giao diện đã đẩy lên {name} ({hash}) từ bản sao trong thư mục này."
@@ -602,6 +609,63 @@ show_post_head = "Bài {id} \"{title}\", {from} đến {to}: {views} lượt xem
 show_day_row = "  {day}: {views} lượt xem, {visitors} người đọc"
 show_depth = "Mức độ đọc (trên {measured} lượt xem đo được): 25% {p25}, 50% {p50}, 75% {p75}, 100% {p100}."
 
+[cli.media]
+about = "Công cụ cho tệp media"
+clean_about = "Xoá siêu dữ liệu và tên tệp gốc trên máy khỏi những ảnh tải lên trước khi bật chế độ ẩn danh: cho biết tốn bao nhiêu, sao lưu toàn bộ, rồi làm sạch theo từng đợt. Dừng giữa chừng rồi chạy lại vẫn an toàn"
+yes_help = "Làm tiếp sau phần ước tính (không có cờ này, blog chỉ in ước tính rồi dừng)"
+login_help = "Chủ trang sở hữu mã một giờ của lần chạy (cần khi trang có nhiều chủ)"
+login_value = "LOGIN"
+
+[cli.media_clean]
+nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."
+finish_earlier = "Hoàn tất lần chạy trước: còn {old} và {spare} cần xoá."
+old_files = { other = "{n} tệp cũ" }
+spare_copies = { other = "{n} bản sao thừa" }
+estimate_items = { other = "Còn {n} ảnh cần làm sạch: {files}, {size}." }
+files = { other = "{n} tệp" }
+estimate_batches = { other = "{n} đợt, mỗi đợt tối đa {max_items} ảnh và {max_files} tệp." }
+estimate_rows = "Mỗi đợt đọc khoảng {per_batch} dòng cơ sở dữ liệu, các đợt cộng lại {rows} dòng."
+estimate_reads = "Tính cả bản sao lưu ({backup}), lần ước tính này ({estimate}) và việc xoá tệp cũ ({finish}): tổng cộng khoảng {total} dòng đọc."
+estimate_free = { other = "Trên gói Free ({free} dòng đọc mỗi ngày), việc này mất {n} ngày." }
+estimate_paid = "Gói trả phí có sẵn 25 tỷ dòng đọc mỗi tháng: ở đó chỉ tốn thời gian, không tốn tiền."
+estimate_upload = { other = "Bản đã làm sạch tính vào hạn mức tải lên {cap} mỗi ngày: việc này cần {n} ngày." }
+estimate_days = "Mỗi ngày lệnh dừng khi chạm hạn mức; hôm sau chạy lại, lệnh sẽ làm tiếp từ chỗ đã dừng."
+estimate_backup = "Trước khi đổi bất cứ gì, mọi thứ được sao lưu vào {dir}/."
+backup_checked = { other = "Đã kiểm bản sao lưu: đủ {n} tệp mà lần chạy này động tới đều nằm trong {path}." }
+batch_done = "Xong đợt {b}/{total}. Còn lại: {left}."
+already_clean = "Ảnh {id} đã sạch sẵn; bỏ qua."
+gone = "Ảnh {id} bị xoá trong lúc chạy; bỏ qua."
+conflict = "Bỏ qua ảnh {id}: một lần làm sạch khác xong trước, hoặc ảnh vừa bị đổi. Lần chạy sau sẽ làm lại."
+rate_wait = "Trang yêu cầu blog chậm lại; chờ {secs} giây."
+trash_wait = "Chờ {secs} giây cho các tệp cũ đủ 2 phút tuổi. Bấm Ctrl-C lúc này vẫn an toàn: chạy lại lệnh để làm nốt."
+trash_failed = { other = "{n} tệp cũ chưa xoá được; lần chạy sau sẽ thử lại." }
+trash_left = "Vẫn còn tệp cũ quá mới để xoá; vài phút nữa hãy chạy lại lệnh này."
+trash_done = { other = "Đã xoá {n} tệp cũ." }
+discard_list_failed = "Không liệt kê được các bản thừa trong R2 ({error}); chỉ xoá những bản của lần chạy này."
+discard_rows_failed = "Không đọc được bản nào đang dùng ({error}); lần này không xoá bản thừa nào."
+discard_done = "Bản thừa: đã xoá {deleted}, tạm giữ {young}."
+discard_young = "Bản mới tạo chưa tới 5 phút được giữ lại; lần chạy sau sẽ xoá."
+done = "Xong. Đã làm sạch: {cleaned}. Sạch sẵn: {already}. Bỏ qua: {skipped}."
+done_retry = "Chạy lại blog media clean để làm lại những ảnh đã bỏ qua."
+mismatch_missing = "{key} không có trong bản sao lưu"
+mismatch_size = "{key} là {backup} trong bản sao lưu nhưng {database} trong cơ sở dữ liệu"
+limit_upload = "hết hạn mức tải lên hôm nay"
+limit_d1 = "hết hạn mức dòng mỗi ngày của D1"
+limit_write = "hết hạn mức ghi mỗi ngày của trang"
+midnight_utc = "0 giờ UTC"
+
+[cli.number]
+# Dấu phân cách hàng nghìn và dấu thập phân của số CLI in ra.
+group = "."
+decimal = ","
+
+[cli.size]
+bytes = { other = "{n} byte" }
+kb = "{n}\u00a0KB"
+mb = "{n}\u00a0MB"
+gb = "{n}\u00a0GB"
+tb = "{n}\u00a0TB"
+
 [cli.restore]
 about = "Thay toàn bộ cơ sở dữ liệu bằng một bản sao lưu .sql (do blog backup hay blog deploy tạo), kể cả bản cũ hơn 7 ngày, hoặc với --media đưa ảnh trong bản sao lưu trở lại"
 file_help = "Tệp sao lưu .sql"
@@ -709,10 +773,11 @@ secret_put = "đặt secret cho Worker"
 secret_list = "liệt kê tên các secret của Worker"
 secret_delete = "xoá một secret của Worker"
 script_settings_get = "đọc các binding của Worker"
+script_settings_edit = "tắt Workers Logs và Logpush ở chế độ ẩn danh"
 schedules_put = "đặt lịch chạy định kỳ (cron)"
 subdomain_get = "đọc tên miền con workers.dev của tài khoản"
 script_subdomain_get = "kiểm tra địa chỉ workers.dev đã bật chưa"
-script_subdomain_set = "bật địa chỉ workers.dev"
+script_subdomain_set = "bật địa chỉ workers.dev, hoặc tắt nó ở chế độ ẩn danh"
 domain_list = "liệt kê tên miền riêng"
 domain_attach = "gắn tên miền riêng"
 zones_list = "tìm zone của tên miền riêng"
@@ -809,6 +874,14 @@ token_user_changed = "Chưa tạo gì. Từ lúc lệnh này đọc trang, {logi
 token_not_found = "Chưa có gì thay đổi. Không có mã API số {id}: xem blog token list."
 token_unconfirmed = "Chưa có gì thay đổi. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 token_not_shown = "Đã tạo mã {id} nhưng blog không in được nó ({error}), nên không ai có mã này. Hãy thu hồi bằng `blog token revoke {id} --yes`, rồi chạy lại blog token create sao cho bạn đọc được kết quả."
+media_clean_revoke_failed = "Không thu hồi được mã {id} của lần chạy này ({error}). Mã tự hết hiệu lực trong vòng một giờ; muốn dừng ngay, hãy chạy: {command}"
+media_clean_anonymity_off = "blog media clean chỉ chạy khi chế độ ẩn danh đang bật, mà hiện nó đang tắt. Chưa có gì thay đổi. Hãy bật nó trong trang quản trị (Cài đặt), rồi chạy lại lệnh này."
+media_clean_unconfirmed = "Chưa có gì thay đổi. Muốn làm tiếp, chạy blog media clean --yes."
+media_clean_row_invalid = "Dòng media {id}: {reason}. Chưa có gì thay đổi. Hãy sửa dòng đó hoặc xoá tệp đó, rồi chạy lại blog media clean."
+media_clean_backup_mismatch = "Đã dừng trước khi đổi bất cứ gì: bản sao lưu trong {path} không khớp với những gì lần chạy này sẽ làm sạch ({found} trên {total} tệp khớp): {list}. Chạy lại blog media clean để sao lưu mới."
+media_clean_stopped = "Đã dừng vì {limit}. Đã làm sạch: {done}; còn lại: {left}. Chạy lại blog media clean sau khi hạn mức ngày được đặt lại; lệnh sẽ làm tiếp từ chỗ đã dừng."
+media_clean_stopped_at = "Đã dừng vì {limit}. Đã làm sạch: {done}; còn lại: {left}. Hạn mức được đặt lại lúc {at}; khi đó chạy lại blog media clean, lệnh sẽ làm tiếp từ chỗ đã dừng."
+site_api = "Trang không trả lời như blog cần: {detail}."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."
 restore_not_a_backup = "{path} không phải bản sao lưu cơ sở dữ liệu do blog tạo: {reason}. Chưa có gì thay đổi."
@@ -850,6 +923,8 @@ bundle_symlink = "Gói có một liên kết tượng trưng (symlink): {path}. 
 plugins_unreadable = "Chưa thay đổi gì: không đọc được những plugin nào đang bật ({error}). Bản mới phải biết plugin thống kê có bật không, nếu không nó sẽ lên mà thiếu liên kết STATS và ngừng đếm lượt xem. Hãy kiểm tra mạng và token, rồi chạy lại lệnh."
 bundle_older = "Gói cũ hơn cơ sở dữ liệu: thiếu các bản cập nhật cơ sở dữ liệu đã chạy ({list}). Đưa gói này lên là chạy mã cũ trên cấu trúc dữ liệu mới. Hãy đưa lên gói mới hơn, hoặc thêm --allow-older nếu bạn cố ý (bản cập nhật chỉ đảm bảo chạy được với bản phát hành ngay trước)."
 cron_failed = "Phiên bản {version} đã được đưa lên và qua kiểm tra, nhưng đặt lịch chạy định kỳ bị lỗi: {error} Bài hẹn giờ và webhook sẽ chờ tới khi lịch được đặt. Hãy chạy lại blog deploy; lệnh sẽ đặt lại lịch."
+anonymity_unreadable = "Chưa thay đổi gì: không đọc được chế độ ẩn danh có đang bật không ({error}). Hãy kiểm tra mạng và token, rồi chạy lại lệnh."
+anonymity_incomplete = "Phiên bản mới đã được đưa lên, nhưng trang chưa ở đúng trạng thái mà chế độ ẩn danh hứa: xem các dòng ở trên. Hãy chạy lại blog deploy; lệnh sẽ làm lại các bước này."
 rollback_placeholder = "Phiên bản {version} là bản tạm blog setup tải lên (trả lời 503 cho mọi truy cập), nên blog không quay về nó. Hãy dùng --to với một mã phiên bản thật, hoặc đưa lên lại."
 rollback_smoke_restored = "Phiên bản {version} không qua được kiểm tra: {seen}. Phiên bản {previous}, bản chạy trước khi quay lại, đã chạy trang trở lại."
 restore_unsaved = "Cơ sở dữ liệu đã được khôi phục về mốc {bookmark}; đừng chạy khôi phục lần nữa. Nhưng lưu file trạng thái bị lỗi: {error} Lệnh huỷ khôi phục đã in ở trên."
@@ -1200,6 +1275,7 @@ timezone_anon_hint = "Khi bật chế độ ẩn danh, site chạy theo giờ UT
 section_privacy = "Riêng tư"
 anonymity = "Chế độ ẩn danh"
 anonymity_hint = "Không ghi lịch sử đăng nhập, nhật ký hệ thống chỉ giữ 7 ngày gần nhất. Khoá truy cập được lưu mà không có tên thiết bị hay lần dùng cuối. Mã truy cập đã thu hồi và lời mời đã dùng bị xoá. Site chạy theo giờ UTC, ngày công khai chỉ ghi ngày. Ảnh tải lên bị gỡ thông tin ẩn như vị trí và được đặt tên ngẫu nhiên."
+anonymity_clean = { other = "{count} ảnh bạn tải lên trước đó vẫn còn giữ thông tin ẩn. Chạy `blog media clean` để dọn sạch." }
 anonymity_title = "Bật chế độ ẩn danh?"
 anonymity_text = "Những thứ sau bị xoá vĩnh viễn: lịch sử đăng nhập, nhật ký cũ hơn 7 ngày, mã truy cập đã thu hồi, lời mời đã dùng, tên và lần dùng cuối của khoá truy cập, múi giờ của site. Nhật ký lớn sẽ được dọn xong trong vòng một ngày. Ảnh đã tải lên vẫn giữ thông tin ẩn. Muốn làm sạch ảnh nào, hãy xoá rồi tải lại ảnh đó."
 anonymity_yes = "Bật"
@@ -1480,6 +1556,7 @@ scope_hint = "Chỉ đọc là chỉ xem. Người viết còn viết và đăng
 scope_read = "Chỉ đọc"
 scope_writer = "Người viết"
 scope_owner = "Chủ blog"
+scope_media_clean = "Chỉ dọn ảnh"
 expiry = "Hết hạn"
 exp_never = "Không bao giờ"
 exp_30 = "Sau 30 ngày"
@@ -2319,6 +2396,10 @@ settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: gi
 settings_anonymity_on = "Một thay đổi múi giờ bị từ chối: chế độ ẩn danh đang bật, nên trang chạy theo giờ UTC"
 settings_multilang_slug_clash = "Một thay đổi ngôn ngữ bị từ chối: khi tắt đa ngôn ngữ, có bài liệt kê ở ngôn ngữ chính sẽ trùng địa chỉ"
 post_multilang_off = "Một bài ở ngôn ngữ khác bị từ chối: đa ngôn ngữ đang tắt"
+media_anonymity_off = "Làm sạch một ảnh bị từ chối: chế độ ẩn danh đang tắt"
+media_clean_conflict = "Làm sạch một ảnh bị từ chối: một lần làm sạch khác xong trước, hoặc ảnh đã đổi"
+media_clean_missing = "Đã dừng xoá tệp cũ của một ảnh: một tệp ảnh đang dùng bị thiếu, nên không xoá gì"
+media_clean_too_many = "Làm sạch ảnh bị từ chối: một yêu cầu nêu quá nhiều tệp, nên không đổi gì"
 demo_read_only = "Một thay đổi bị từ chối: đây là trang demo, không có gì được lưu"
 
 [admin.langs]

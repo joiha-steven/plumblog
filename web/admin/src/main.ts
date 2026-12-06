@@ -4,7 +4,7 @@ import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./
 import { PERMISSION_ROLES } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
 import { canModerate } from "./comments/logic";
-import { refreshPending } from "./comments/pending";
+import { clearAppBadge, refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
 import { earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
@@ -187,6 +187,7 @@ async function load(): Promise<void> {
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */
 async function signedOut(kind: "signin" | "setup" | "invite" | "reset"): Promise<void> {
   rememberRole(null);
+  clearAppBadge();
   try {
     const [{ mountAuth }] = await Promise.all([import("./auth/screens"), loadArea("auth")]);
     mountAuth({ root, api, kind, site: boot.site, query: params });
@@ -251,7 +252,7 @@ if (isAuth(first)) {
     meCall = api.me();
     void meCall.then((r) => {
       if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, [hooks ? "/api/v1/webhooks" : REDIRECTS_FIRST]);
-    });
+    }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
     void import("./settings").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     if (hooks) {

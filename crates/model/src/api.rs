@@ -15,6 +15,42 @@ pub const MAX_POST_BODY: usize = 160 * 1024;
 /// well inside the 128 MB isolate memory, since the Worker holds the whole body to check its
 /// header (docs/ARCHITECTURE.md, Budgets).
 pub const MAX_MEDIA_BODY: usize = crate::plan::PAID.media_body_max;
+
+/// Staged files (originals and sizes, over all items) one media clean commit may name. The
+/// Worker HEADs each before its D1 batch and again after it, and the Free plan allows a request
+/// 50 subrequests: 18 files are 36 HEADs, plus about 10 more (principal, write counter, the
+/// mode, row and in-use reads, the batch, the log entry, a possible undo batch). Worst case,
+/// items with an original and all 8 sizes, that is 2 items a commit; originals alone are held
+/// to [`MAX_CLEAN_COMMIT_ITEMS`].
+pub const MAX_CLEAN_COMMIT_OBJECTS: usize = 18;
+/// Items one media clean commit may name. Each item adds one `instr`/REPLACE per text in every
+/// full scan, so time grows with items while rows read do not: 18 originals at 15k posts of 6 KB
+/// took 25 s natively, next to D1's 30 s query limit. 6 leaves the margin.
+pub const MAX_CLEAN_COMMIT_ITEMS: usize = 6;
+/// Where cleaned copies of media live, and stay (R2 cannot rename): the Worker writes under it,
+/// `blog media clean` lists it for leftover copies to discard.
+pub const MEDIA_CLEAN_PREFIX: &str = "media-clean/";
+/// Keys one media clean discard may name: the Worker HEADs each (its upload time), so 30 keep
+/// the request near 36 subrequests with the principal, under the Free plan's 50.
+pub const MAX_CLEAN_DISCARD_KEYS: usize = 30;
+/// HEADs one media clean trash call may make before deleting: the current files of the items it
+/// deletes old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's
+/// 50. `blog media clean` uses it to estimate how many trash calls a run makes.
+pub const MAX_CLEAN_TRASH_HEADS: usize = 36;
+/// A media clean discard keeps copies younger than this (ms). A commit sees its copies before
+/// its batch and again after it (undoing itself when one went), so a discard racing it cannot
+/// break the item; this only keeps a run's copies safe while that run is plausibly still going
+/// (a commit takes seconds; five minutes leaves room for a slow client between its stages).
+pub const CLEAN_DISCARD_MIN_AGE_MS: u64 = 5 * 60 * 1000;
+/// The media clean trash keeps old keys queued less than this ago (ms, the unit of
+/// `media_trash.at`). A discard that read the references before a commit's batch may delete
+/// that commit's new copies after it; the commit's own HEADs after the batch catch that and undo
+/// it, but only while it still runs. Trash HEADs the current files and then deletes the old
+/// ones, so if it ran inside that window both could go. Waiting longer than a commit or discard
+/// request can live (a D1 query stops at 30 s; each has a few dozen subrequests more) means the
+/// discard's delete has landed and the commit has looked again before trash looks, so trash sees
+/// a missing file and keeps the old one.
+pub const CLEAN_TRASH_MIN_AGE_MS: i64 = 2 * 60 * 1000;
 /// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
 /// WebP of at most 2400 px wide, or the original's width, stays far under it. The largest any
 /// plan takes; narrowed to the site's plan like [`MAX_MEDIA_BODY`].
@@ -62,6 +98,16 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
     crate::plan::PLAN_SETTING,
+];
+
+/// The only routes a [`crate::TokenScope::MediaClean`] token reaches (an owner's, as a session
+/// with `settings.manage` does); every other route, reads included, answers it 403.
+pub const MEDIA_CLEAN_ROUTES: &[RouteId] = &[
+    RouteId::MediaCleanStage,
+    RouteId::MediaCleanCommit,
+    RouteId::MediaCleanDiscard,
+    RouteId::MediaCleanTrash,
+    RouteId::MediaCleanStatus,
 ];
 
 /// Sizes of the PNG renderings of the site icon the admin uploads (`PUT /api/v1/site/icons/{size}`):
@@ -451,6 +497,11 @@ pub enum RouteId {
     MediaDelete,
     MediaOriginal,
     MediaVariant,
+    MediaCleanStage,
+    MediaCleanCommit,
+    MediaCleanDiscard,
+    MediaCleanTrash,
+    MediaCleanStatus,
     CommentList,
     CommentQueue,
     CommentCounts,
@@ -534,6 +585,8 @@ pub enum Dedupe {
     /// The caller's item with the same `sha256` query field (lowercase hex SHA-256 of the
     /// body, which R2 verifies on the put): answered unchanged with [`Self::status`], nothing
     /// written. Another uploader's identical bytes make their own item; no `sha256`, no dedupe.
+    /// While anonymity mode is on only an item the server stripped answers; one stored while
+    /// it was off is skipped and the upload is stripped into a new item.
     UploaderSha256,
 }
 
@@ -606,6 +659,15 @@ const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in th
 const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`";
 
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
+
+const MEDIA_CLEAN_STAGE_NOTE: &str = "Only while anonymity mode is on (409 `media.anonymity_off` otherwise). Copies one part of the item, stripped of every metadata block, to a new key under `media-clean/`; the item itself is unchanged. `part` `\"original\"` picks a new random `stem`; a variant (`part` = its index in `variants`) needs that `stem`. An item marked stripped (see the status route) answers `clean` true and copies nothing; any other item is copied, even with no metadata left, since the copy also drops the file name. A variant's answer has its `sha256`; the original's has `sha256` null (it is not hashed) and the `etag` to send back in the commit. A copy counts against the daily upload cap (429 `media.daily_quota`)";
+
+const MEDIA_CLEAN_COMMIT_NOTE: &str = "Commits one or more staged items in one transaction: `items` is a list of {id, stem, `original` {key, bytes, etag}, `variants` (one entry per variant {index, key, bytes, sha256}, in order)}. Each item points at its staged copies and its old file names are rewritten in posts, their revisions and search text, comments, bios, series, pending webhook payloads, `site_icon`, `site_image` and extension options; posts' versions move, so an open editor gets the usual conflict. At most 6 items and 18 files (originals plus variants, over all items) a call, else 413 `media.clean_too_many` (`limit_items`, `items`, `limit_objects`, `objects`), nothing changed: an item with 8 variants is 9 files, so 2 such items fit. All or nothing: when any item fails (bad body, a staged copy missing, another clean committed first: 409 `media.clean_conflict`), nothing in the call changes and the error's `media_id` names that item. Deletes nothing: `old_keys_left` lists the old objects it queued; call `POST /api/v1/media/clean/trash` after. The same call sent again after it landed answers 200; items already on their copies are skipped and list nothing";
+
+const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than 5 minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
+
+const MEDIA_CLEAN_STATUS_NOTE: &str = "What is left to clean, for an estimate and to resume: `left` items the server has not marked stripped (an upload made while the mode is on and a committed clean mark an item; a size added while the mode is off clears the mark; the file name never counts), `objects_left` their files (originals plus variants), `trash_queued` old keys waiting for the trash route. Cheap by default (one pass over the media table and the trash queue), `rows_per_batch` null. With `cost=true` it also gives `rows_per_batch`, the D1 rows one commit reads (every row of posts, revisions, search text, comments, users, series and extension options; a few more per item); each of those counts reads its whole table, so that call reads about as many rows as one commit: ask once per run";
+const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. Keys queued less than 2 minutes ago are kept and listed in `young`: call again after that. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
 const PUBLISH_OR_ANY: &[Permission] = &[Permission::PublishPost, Permission::EditAnyPost];
@@ -699,6 +761,11 @@ const MEDIA_VARIANT: &[Field] = &[
     query_req("height", Type::Int),
     query_req("sha256", Type::Str),
 ];
+/// Cleaning an existing item for anonymity mode (docs/ARCHITECTURE.md, Anonymity mode):
+/// `part` is `"original"` or a variant index; `stem` is the one staging the original picked.
+const MEDIA_CLEAN_STAGE: &[Field] = &[path("id"), req("part", Type::Json), opt("stem", Type::Str)];
+const MEDIA_CLEAN_COMMIT: &[Field] = &[req("items", Type::Json)];
+const MEDIA_CLEAN_KEYS: &[Field] = &[req("keys", Type::Json)];
 const MODERATE: Access = Access::Require(Permission::ModerateComments);
 const COMMENT_QUEUE: &[Field] = &[
     query("status", Type::Str),
@@ -1130,6 +1197,68 @@ pub const ROUTES: &[Route] = &[
             "media",
         )
     },
+    // Anonymity mode only (409 `media.anonymity_off` otherwise); owner only, since a cleaned
+    // copy replaces the name in every post, setting and option that uses the item.
+    Route {
+        note: MEDIA_CLEAN_STAGE_NOTE,
+        ..route(
+            RouteId::MediaCleanStage,
+            Method::Post,
+            "/api/v1/media/{id}/clean/stage",
+            SETTINGS,
+            MEDIA_CLEAN_STAGE,
+            200,
+            "media_clean_stage",
+        )
+    },
+    Route {
+        note: MEDIA_CLEAN_COMMIT_NOTE,
+        ..route(
+            RouteId::MediaCleanCommit,
+            Method::Post,
+            "/api/v1/media/clean/commit",
+            SETTINGS,
+            MEDIA_CLEAN_COMMIT,
+            200,
+            "media_clean_commit",
+        )
+    },
+    Route {
+        note: MEDIA_CLEAN_DISCARD_NOTE,
+        ..route(
+            RouteId::MediaCleanDiscard,
+            Method::Post,
+            "/api/v1/media/clean/discard",
+            SETTINGS,
+            MEDIA_CLEAN_KEYS,
+            200,
+            "media_clean_discard",
+        )
+    },
+    Route {
+        note: MEDIA_CLEAN_TRASH_NOTE,
+        ..route(
+            RouteId::MediaCleanTrash,
+            Method::Post,
+            "/api/v1/media/clean/trash",
+            SETTINGS,
+            &[],
+            200,
+            "media_clean_trash",
+        )
+    },
+    Route {
+        note: MEDIA_CLEAN_STATUS_NOTE,
+        ..route(
+            RouteId::MediaCleanStatus,
+            Method::Get,
+            "/api/v1/media/clean/status",
+            SETTINGS,
+            &[query("cost", Type::Bool)],
+            200,
+            "media_clean_status",
+        )
+    },
     // Every status, so spam and trash included: moderation data, not for a read token.
     route(
         RouteId::CommentList,
@@ -1559,6 +1688,11 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::InviteCreate
         | RouteId::InviteRevoke => None,
         RouteId::Me => Some("me"),
+        RouteId::MediaCleanStage => Some("media_clean_stage"),
+        RouteId::MediaCleanCommit => Some("media_clean_commit"),
+        RouteId::MediaCleanDiscard => Some("media_clean_discard"),
+        RouteId::MediaCleanTrash => Some("media_clean_trash"),
+        RouteId::MediaCleanStatus => Some("media_clean_status"),
         RouteId::CommentList => Some("comment_list"),
         RouteId::CommentQueue => Some("comment_queue"),
         RouteId::CommentCounts => Some("comment_counts"),
@@ -1675,6 +1809,57 @@ mod tests {
         Access, Body, In, MAX_POST_BODY, Method, ORIGINAL, ROUTES, RouteId, Type, find, match_path,
         tool_name,
     };
+
+    /// The media-clean token's routes are exactly the media-clean routes, all owner only: a
+    /// new route never joins by accident, and none of them is a plain read.
+    #[test]
+    fn media_clean_scope_reaches_only_the_clean_routes() {
+        let clean: Vec<RouteId> = ROUTES
+            .iter()
+            .filter(|r| r.path.contains("/clean/"))
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(clean, super::MEDIA_CLEAN_ROUTES);
+        for id in super::MEDIA_CLEAN_ROUTES {
+            let r = ROUTES.iter().find(|r| r.id == *id).expect("in the table");
+            assert_eq!(
+                r.access,
+                Access::Require(crate::Permission::ManageSettings),
+                "{id:?}"
+            );
+        }
+    }
+
+    /// The commit route's note states the limit the Worker enforces.
+    #[test]
+    fn clean_commit_note_states_the_object_limit() {
+        let limit = format!(
+            "At most {} items and {} files",
+            super::MAX_CLEAN_COMMIT_ITEMS,
+            super::MAX_CLEAN_COMMIT_OBJECTS
+        );
+        assert!(super::MEDIA_CLEAN_COMMIT_NOTE.contains(&limit), "{limit}");
+    }
+
+    /// The discard and trash notes state the limits the Worker enforces.
+    #[test]
+    fn clean_discard_and_trash_notes_state_their_limits() {
+        let discard = [
+            format!(
+                "younger than {} minutes",
+                super::CLEAN_DISCARD_MIN_AGE_MS / 60_000
+            ),
+            format!("at most {} keys", super::MAX_CLEAN_DISCARD_KEYS),
+        ];
+        for want in &discard {
+            assert!(super::MEDIA_CLEAN_DISCARD_NOTE.contains(want), "{want}");
+        }
+        let trash = format!(
+            "queued less than {} minutes ago",
+            super::CLEAN_TRASH_MIN_AGE_MS / 60_000
+        );
+        assert!(super::MEDIA_CLEAN_TRASH_NOTE.contains(&trash), "{trash}");
+    }
 
     #[test]
     fn table_is_consistent() {

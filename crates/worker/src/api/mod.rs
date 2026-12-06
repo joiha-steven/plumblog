@@ -211,11 +211,14 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::WebhookLimit
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
+        | ErrorCode::MediaAnonymityOff
+        | ErrorCode::MediaCleanConflict
+        | ErrorCode::MediaCleanMissing
         | ErrorCode::PostMultilangOff => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         // A size cap like the byte cap: the client must send less, not fix a field.
-        ErrorCode::BodyTooLarge | ErrorCode::TooComplex => 413,
+        ErrorCode::BodyTooLarge | ErrorCode::TooComplex | ErrorCode::MediaCleanTooMany => 413,
         ErrorCode::Locked
         | ErrorCode::CommentRateLimited
         | ErrorCode::RateLimited

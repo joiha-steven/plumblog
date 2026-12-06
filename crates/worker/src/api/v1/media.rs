@@ -14,7 +14,7 @@ use plumblog_model::api::{
 };
 use plumblog_model::image_strip::Mode;
 use plumblog_model::sizes::{self, Stored};
-use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, image};
+use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, UserId, image};
 use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore, anonymity};
 use worker::js_sys::Reflect;
 use worker::wasm_bindgen::JsValue;
@@ -61,7 +61,7 @@ async fn daily_cap(ctx: &Ctx) -> Result<i64> {
 /// Reserves `bytes` of today's upload cap before anything goes to R2; the day reserved on.
 /// A refusal is a Worker log line, a system log entry at most once a minute per caller
 /// (`v1::log_refusal`), and an error carrying the cap, what is left today and when it resets.
-async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64> {
+pub(super) async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64> {
     let day = ctx.now.div_euclid(DAY_MS);
     let cap = daily_cap(ctx).await?;
     if ctx.store.reserve_upload_bytes(day, bytes, cap).await? {
@@ -102,7 +102,7 @@ pub async fn usage(ctx: &Ctx) -> Result<Reply> {
 /// Gives back a reservation whose R2 put stored nothing. Bytes reserved for an object that
 /// was stored and later removed (a lost race, a failed row) stay counted: conservative, and
 /// those paths are rare.
-async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
+pub(super) async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
     if let Err(e) = store.release_upload_bytes(day, bytes).await {
         worker::console_error!(
             "[{rid}] upload cap: releasing {bytes} bytes of day {day} failed: {e}"
@@ -110,11 +110,11 @@ async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
     }
 }
 
-fn invalid(field: &str, why: &str) -> Error {
+pub(super) fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
 
-fn bucket(ctx: &Ctx) -> Result<Bucket> {
+pub(super) fn bucket(ctx: &Ctx) -> Result<Bucket> {
     ctx.env
         .bucket("MEDIA")
         .map_err(|e| Error::new(ErrorCode::Internal, format!("R2 binding MEDIA: {e}")))
@@ -392,7 +392,7 @@ pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
 
 /// The `sha256` query field: 64 lowercase hex characters, as text and as the 32 bytes R2
 /// checks the body against.
-fn sha256_field(text: &str) -> Result<(String, Vec<u8>)> {
+pub(super) fn sha256_field(text: &str) -> Result<(String, Vec<u8>)> {
     let bad = || invalid("sha256", "64 lowercase hex characters");
     if text.len() != 64 {
         return Err(bad());
@@ -456,7 +456,9 @@ async fn insert_row<S: MediaStore, F: Future<Output = ()>>(
     if e.code == ErrorCode::Conflict
         && e.field.as_deref() == Some("sha256")
         && let (Some(uploader), Some(hex)) = (new.uploaded_by, new.sha256.as_deref())
-        && let Some(winner) = store.find_media_by_sha256(uploader, hex).await?
+        && let Some(winner) = store
+            .find_media_by_sha256(uploader, hex, new.stripped)
+            .await?
     {
         return Ok(Inserted::Winner(winner));
     }
@@ -646,6 +648,8 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
         return Err(invalid("mime", "the bytes are not this type"));
     }
     let mode = strip_mode(ctx).await?;
+    // A size not stripped whole clears the row's `stripped` mark when it lands.
+    let whole = mode == Mode::All;
     let (body, sha, _) = clean(
         ctx,
         mode,
@@ -718,9 +722,10 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
                 return Err(full());
             }
         };
+        crate::test_hooks::pause(ctx, "variant:before_swap").await;
         match ctx
             .store
-            .replace_media_variants(m.id, &cur.variants_json, &next)
+            .replace_media_variants_at(m.id, &m.r2_key, &cur.variants_json, &next, whole)
             .await
         {
             Ok(()) => {
@@ -743,15 +748,16 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     ))
 }
 
-/// A failed row write: the object goes only when the row is gone (nothing can name the key);
-/// on any other failure the row may still come to name it, so it stays and is logged.
+/// A failed row write: the object goes only when the row is gone or was cleaned meanwhile
+/// (`replace_media_variants_at`): nothing can name the key then. On any other failure the row
+/// may still come to name it, so it stays and is logged.
 async fn gone<F: Future<Output = ()>>(
     e: Error,
     remove: impl FnOnce() -> F,
     rid: &str,
     key: &str,
 ) -> Error {
-    if e.code == ErrorCode::NotFound {
+    if matches!(e.code, ErrorCode::NotFound | ErrorCode::MediaCleanConflict) {
         remove().await;
     } else {
         worker::console_error!(
@@ -826,17 +832,44 @@ fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String
     if mode == Mode::Location {
         return Ok(name);
     }
+    Ok(format!("{}.{}", random_stem(ctx)?, ext_of(mime)))
+}
+
+/// 16 hex characters of 64 random bits: the stem of a name that tells nothing.
+pub(super) fn random_stem(ctx: &Ctx) -> Result<String> {
     let mut r = [0u8; 8];
     ctx.crypto.random_bytes(&mut r)?;
-    let ext = match mime {
+    Ok(base64url::hex(&r))
+}
+
+/// The file extension a random name gets for `mime`.
+pub(super) fn ext_of(mime: &str) -> &'static str {
+    match mime {
         "image/jpeg" => "jpg",
         "image/png" => "png",
         "image/webp" => "webp",
         "image/avif" => "avif",
         "image/gif" => "gif",
         _ => "img",
+    }
+}
+
+/// The caller's row with hash `sha256` that may answer the upload. While anonymity mode is on
+/// only a row the server stripped may: one stored while it was off keeps its real name and
+/// metadata. Such a row and its stripped copy may share the hash (bytes with nothing to strip);
+/// the unique index includes `stripped`, so both are stored with it and a retry finds its own.
+async fn reusable_match(
+    ctx: &Ctx,
+    uploader: UserId,
+    mode: Mode,
+    sha256: Option<&(String, Vec<u8>)>,
+) -> Result<Option<Media>> {
+    let Some((hex, _)) = sha256 else {
+        return Ok(None);
     };
-    Ok(format!("{}.{ext}", base64url::hex(&r)))
+    ctx.store
+        .find_media_by_sha256(uploader, hex, mode == Mode::All)
+        .await
 }
 
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
@@ -846,7 +879,8 @@ fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String
 /// CPU budget, see Budgets), an upload whose (caller, sha256) exists answers that item with 200
 /// and writes nothing, so a retry makes no second copy; R2 checks the hash on put, so a wrong
 /// one stores nothing and is 400. Two identical uploads at once: the row's unique index picks
-/// one, the other removes its object and answers the winner.
+/// one, the other removes its object and answers the winner. With anonymity mode on only a row
+/// the server stripped is answered (see the dedupe checks below).
 pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let mime = input.str("mime").unwrap_or_default();
@@ -870,19 +904,14 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     if !image::size_matches(mime, &body, width, height) {
         return Err(invalid("width", "not the size in the image header"));
     }
-    if let Some((hex, _)) = &sha256
-        && let Some(m) = ctx.store.find_media_by_sha256(user.id, hex).await?
-    {
+    let mode = strip_mode(ctx).await?;
+    if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
-    let mode = strip_mode(ctx).await?;
     let (body, sha256, scrubbed) = clean(ctx, mode, mime, body, sha256).await?;
     let name = stored_name(ctx, mode, name, mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
-    if scrubbed
-        && let Some((hex, _)) = &sha256
-        && let Some(m) = ctx.store.find_media_by_sha256(user.id, hex).await?
-    {
+    if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
@@ -920,6 +949,9 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         uploaded_by: Some(user.id),
         created_at: ctx.now,
         sha256: sha256.map(|(hex, _)| hex),
+        // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the
+        // stored body is proven free of all metadata; the mark rides the insert itself.
+        stripped: mode == Mode::All,
     };
     let removed = || async {
         if let Err(r2e) = r2.delete(key.clone()).await {
@@ -931,6 +963,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     };
     let id = match insert_row(&ctx.store, &new, removed).await? {
         Inserted::New(id) => id,
+        // Only a row with the same `stripped` collides, and the winner is looked up by it.
         Inserted::Winner(m) => return existing(ctx, &m).await,
     };
     changed(ctx, p, "media.upload", &id.0.to_string()).await;
@@ -946,6 +979,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         uploaded_by: new.uploaded_by,
         created_at: new.created_at,
         sha256: new.sha256,
+        stripped: new.stripped,
     };
     Ok(Reply::json(201, media_json(ctx, &m, Some(&[]))))
 }
@@ -1021,7 +1055,22 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Slot, decode_cursor, key_name, slot, variant_key};
+    use super::{Slot, VARIANT_TYPES, decode_cursor, key_name, slot, variant_key};
+
+    /// An upload or size stored while the mode is on is marked `stripped` from the mode alone,
+    /// so every accepted type must have a `Mode::All` walker: an unknown type passes through
+    /// unchanged (`Ok`), a known one refuses bytes it cannot walk.
+    #[test]
+    fn every_upload_type_is_stripped_whole() {
+        use plumblog_model::image_strip::{Mode, strip_with};
+        let types = plumblog_model::api::MEDIA_MIMES
+            .iter()
+            .chain(VARIANT_TYPES.iter().map(|(t, _)| t));
+        for mime in types {
+            assert!(strip_with(mime, b"", Mode::All).is_err(), "{mime}");
+        }
+        assert!(strip_with("image/x-new", b"", Mode::All).is_ok());
+    }
 
     #[test]
     fn key_names() {
@@ -1141,6 +1190,7 @@ mod insert_tests {
             uploaded_by: Some(user),
             created_at: 1,
             sha256: sha256.map(str::to_owned),
+            stripped: false,
         }
     }
 

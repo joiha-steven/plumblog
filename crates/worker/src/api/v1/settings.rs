@@ -22,6 +22,7 @@ use super::{Input, Principal, changed, stored_json};
 use crate::api::body::{Out, json_string, object};
 use crate::api::{Ctx, Reply, site};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
+use crate::test_hooks::pause;
 
 /// Longest redirect path; real URLs are far shorter.
 const MAX_PATH: usize = 1000;
@@ -1019,72 +1020,10 @@ async fn marker(ctx: &Ctx, id: &str, on: bool) -> Result<()> {
     })
 }
 
-/// Test builds only (the cargo feature, `PLUMBLOG_CONTRACT_TESTS` and `PLUMBLOG_TEST_PAUSES`):
-/// whether `sql` (bound to `point` and this request's id) returns a row; a missing test table
-/// returns none.
-#[cfg(feature = "contract-tests")]
-async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
-    let env = &ctx.env;
-    let unlocked = env
-        .var("PLUMBLOG_CONTRACT_TESTS")
-        .is_ok_and(|v| v.to_string() == "wipe-db")
-        && env.var("PLUMBLOG_TEST_PAUSES").is_ok();
-    let Ok(db) = env.d1("DB") else { return false };
-    if !unlocked {
-        return false;
-    }
-    match db
-        .prepare(sql)
-        .bind(&[point.into(), ctx.request_id.as_str().into()])
-    {
-        Ok(q) => matches!(q.first::<i64>(Some("held")).await, Ok(Some(_))),
-        Err(_) => false,
-    }
-}
-
-/// Test builds only: the first toggle to reach `point` while the table `test_pause` names it
-/// claims the row and is held there until the test sets `released`, so the test can run a
-/// whole other toggle in between (tools/worker-test/plugin-marker.test.mjs). Bounded at ~10 s.
-#[cfg(feature = "contract-tests")]
-async fn pause(ctx: &Ctx, point: &str) {
-    let claim = "UPDATE test_pause SET holder = ?2 WHERE point = ?1 AND holder IS NULL \
-                 RETURNING 1 AS held";
-    if !test_row(ctx, claim, point).await {
-        return;
-    }
-    let held = "SELECT 1 AS held FROM test_pause WHERE point = ?1 AND holder = ?2 AND released = 0";
-    for _ in 0..400 {
-        worker::Delay::from(std::time::Duration::from_millis(25)).await;
-        if !test_row(ctx, held, point).await {
-            return;
-        }
-    }
-}
-
-/// Test builds only: fails this step while the table `test_fail` names `point`, for the
-/// toggle that claimed a pause (or any toggle if none did).
-#[cfg(feature = "contract-tests")]
+/// A failure injected at `point` (test builds only, [`crate::test_hooks::fail_at`]), as the
+/// marker error the toggle reports.
 async fn fail_at(ctx: &Ctx, point: &str) -> Result<()> {
-    let sql = "SELECT 1 AS held FROM test_fail WHERE point = ?1 AND \
-               (NOT EXISTS (SELECT 1 FROM test_pause WHERE holder IS NOT NULL) \
-                OR EXISTS (SELECT 1 FROM test_pause WHERE holder = ?2))";
-    if test_row(ctx, sql, point).await {
-        return Err(Error::new(
-            ErrorCode::PluginMarkerFailed,
-            format!("test: a failure injected at {point}"),
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(not(feature = "contract-tests"))]
-fn pause(_: &Ctx, _: &str) -> std::future::Ready<()> {
-    std::future::ready(())
-}
-
-#[cfg(not(feature = "contract-tests"))]
-fn fail_at(_: &Ctx, _: &str) -> std::future::Ready<Result<()>> {
-    std::future::ready(Ok(()))
+    crate::test_hooks::fail_at(ctx, point, ErrorCode::PluginMarkerFailed).await
 }
 
 /// The marker's bucket; a test build may name a missing binding to make every marker write

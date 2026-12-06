@@ -564,19 +564,31 @@ pub fn run(
         state: st,
         secrets: Vec::new(),
     };
-    crate::restore::remind_reset(&mut run);
+    locked(&mut run, &site, opts).map(drop)
+}
+
+/// The backup itself, for a command that already holds the lock and has the site
+/// (`blog media clean` backs up first). Returns the backup folder, as given (relative to the
+/// site folder unless absolute).
+///
+/// # Errors
+/// As [`run`].
+pub(crate) fn locked(run: &mut Run, site: &Site, opts: &Options) -> Result<String, Failure> {
+    let cx = run.cx;
+    let client = run.client;
+    crate::restore::remind_reset(run);
     let dir = folder(opts.out.as_deref());
     let (_, stamp) = utc(cx.now_ms);
     run.line(key!("cli.backup.warning"), &[]);
     let db = Database::new(client, site.db_id.clone());
     let mark = migrations::bookmark(&db, client).map_err(|e| run.api(&e))?;
     run.line(key!("cli.backup.bookmark"), &[("bookmark", mark.clone())]);
-    crate::dump::export(&mut run, &site, &db, &mark, &stamp, &dir, Purpose::Backup)?;
+    crate::dump::export(run, site, &db, &mark, &stamp, &dir, Purpose::Backup)?;
     let (tally, stopped) = if opts.no_media {
         run.line(key!("cli.backup.media_skipped"), &[]);
         (None, None)
     } else {
-        let (t, stopped) = media(&mut run, &site, &db, &dir);
+        let (t, stopped) = media(run, site, &db, &dir);
         (Some(t), stopped)
     };
     let media = tally.as_ref().map(Tally::record);
@@ -587,7 +599,7 @@ pub fn run(
         media,
         complete,
     };
-    let saved = record(&mut run, &db, rec);
+    let saved = record(run, &db, rec);
     if let Some(f) = stopped {
         // The run stopped early: its own error is the one to show.
         if let Err(e) = saved {
@@ -597,7 +609,7 @@ pub fn run(
     }
     let Some(t) = tally else {
         run.line(key!("cli.backup.database_only"), &[]);
-        return saved;
+        return saved.map(|()| dir);
     };
     run.line(
         key!("cli.backup.media_done"),
@@ -636,7 +648,7 @@ pub fn run(
         ));
     }
     run.line(key!("cli.backup.complete"), &[]);
-    Ok(())
+    Ok(dir)
 }
 
 #[cfg(test)]
@@ -648,6 +660,23 @@ mod tests {
         for ok in ["media/abc_-/photo.jpg", "media/a/b c.png", "a/b"] {
             assert!(safe_key(ok), "{ok}");
         }
+        // A cleaned item (anonymity mode) lives under its own prefix, original and sizes.
+        let clean = "media-clean/AbCdEfGhIjKlMnOpQrSt_-/0123456789abcdef.jpg";
+        let size = format!("media-clean/x/0123456789abcdef-480-{}.avif", "a".repeat(64));
+        assert!(safe_key(clean) && safe_key(&size));
+        let variants = format!(r#"[{{"key":"{size}","bytes":3,"mime":"image/avif","width":480}}]"#);
+        let row = serde_json::json!({
+            "r2_key": clean,
+            "bytes": 5,
+            "mime": "image/jpeg",
+            "variants_json": variants,
+        });
+        let keys: Vec<String> = row_keys(row.as_object().unwrap())
+            .unwrap_or_else(|_| panic!("a media-clean row is readable"))
+            .into_iter()
+            .map(|k| k.key)
+            .collect();
+        assert_eq!(keys, vec![clean.to_owned(), size]);
         for bad in [
             "",
             "/etc/passwd",

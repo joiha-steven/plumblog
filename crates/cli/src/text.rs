@@ -81,6 +81,8 @@ codes! {
     BundleOlder => "deploy.bundle_older",
     PluginsUnreadable => "deploy.plugins_unreadable",
     CronFailed => "deploy.cron_failed",
+    AnonymityUnreadable => "deploy.anonymity_unreadable",
+    AnonymityIncomplete => "deploy.anonymity_incomplete",
     RollbackPlaceholder => "rollback.placeholder",
     ReleaseDevBuild => "release.dev_build",
     ReleaseDownloadFailed => "release.download_failed",
@@ -140,6 +142,13 @@ codes! {
     TokenNotFound => "token.not_found",
     TokenUnconfirmed => "token.unconfirmed",
     TokenNotShown => "token.not_shown",
+    MediaCleanRevokeFailed => "media_clean.revoke_failed",
+    MediaCleanAnonymityOff => "media_clean.anonymity_off",
+    MediaCleanUnconfirmed => "media_clean.unconfirmed",
+    MediaCleanRowInvalid => "media_clean.row_invalid",
+    MediaCleanBackupMismatch => "media_clean.backup_mismatch",
+    MediaCleanStopped => "media_clean.stopped",
+    SiteApi => "site.api_failed",
     RestoreUnconfirmed => "restore.unconfirmed",
     RestoreUnreadable => "restore.unreadable",
     RestoreNotABackup => "restore.not_a_backup",
@@ -215,6 +224,50 @@ impl Text {
         self.catalog.t(key, args)
     }
 
+    /// `n` with this language's thousands separator: "5,000,000" (en), "5.000.000" (vi).
+    #[must_use]
+    pub fn number(&self, n: u64) -> String {
+        group(n, &self.t(key!("cli.number.group"), &[]))
+    }
+
+    /// A size as people read it, 1024-based like the admin and file managers: "14 bytes",
+    /// "1.5\u{a0}KB", "2\u{a0}GB" (one decimal at most, this language's decimal mark).
+    #[must_use]
+    pub fn bytes(&self, n: u64) -> String {
+        const UNITS: [Key; 4] = [
+            key!("cli.size.kb"),
+            key!("cli.size.mb"),
+            key!("cli.size.gb"),
+            key!("cli.size.tb"),
+        ];
+        if n < 1024 {
+            return self.t(
+                key!("cli.size.bytes"),
+                &[("count", n.to_string()), ("n", self.number(n))],
+            );
+        }
+        let mut i = 0;
+        let mut div: u128 = 1024;
+        // Tenths of the unit, rounded; a value that rounds up to 1024 moves to the next unit.
+        let tenths = |d: u128| (u128::from(n) * 10 + d / 2) / d;
+        while i + 1 < UNITS.len() && tenths(div) >= 10_240 {
+            i += 1;
+            div *= 1024;
+        }
+        let t = u64::try_from(tenths(div)).unwrap_or(u64::MAX);
+        let whole = self.number(t / 10);
+        let shown = if t % 10 == 0 {
+            whole
+        } else {
+            format!(
+                "{whole}{}{}",
+                self.t(key!("cli.number.decimal"), &[]),
+                t % 10
+            )
+        };
+        self.t(UNITS[i], &[("n", shown)])
+    }
+
     /// One error line: `error [<code>]: <message>`, in this language.
     #[must_use]
     pub fn error_line(&self, code: Code, message: &str) -> String {
@@ -259,8 +312,42 @@ pub fn pick_lang(flag: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> St
         .unwrap_or_else(|| "en".to_string())
 }
 
+/// `n`'s digits in groups of three, joined by `sep`.
+fn group(n: u64, sep: &str) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 * sep.len());
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(sep);
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn numbers_and_sizes_read_as_people_write_them() {
+        let en = super::Text::new("en");
+        let vi = super::Text::new("vi");
+        assert_eq!(en.number(0), "0");
+        assert_eq!(en.number(999), "999");
+        assert_eq!(en.number(1_000), "1,000");
+        assert_eq!(en.number(5_000_000), "5,000,000");
+        assert_eq!(vi.number(5_000_000), "5.000.000");
+        assert_eq!(vi.number(75_000), "75.000");
+        assert_eq!(en.bytes(1), "1 byte");
+        assert_eq!(en.bytes(14), "14 bytes");
+        assert_eq!(en.bytes(1536), "1.5\u{a0}KB");
+        assert_eq!(vi.bytes(1536), "1,5\u{a0}KB");
+        assert_eq!(en.bytes(2 * 1024 * 1024 * 1024), "2\u{a0}GB");
+        assert_eq!(en.bytes(1024 * 1024 - 1), "1\u{a0}MB");
+        assert_eq!(en.bytes(1_288_490_189), "1.2\u{a0}GB");
+        assert_eq!(en.bytes(3 * (1 << 40)), "3\u{a0}TB");
+        assert_eq!(en.bytes(2000 * (1 << 40)), "2,000\u{a0}TB");
+    }
+
     use super::*;
 
     #[test]

@@ -1,6 +1,7 @@
 //! Library half of the `blog` binary, so integration tests can drive the same code.
 
 pub mod admin;
+mod anonymity;
 pub mod backup;
 pub mod bundle;
 pub mod cloudflare;
@@ -12,11 +13,14 @@ pub mod help;
 pub mod listing;
 mod lock;
 mod markers;
+pub mod media_clean;
+pub mod media_clean_run;
 pub mod migrations;
 pub(crate) mod plan;
 pub mod release;
 pub mod restore;
 pub mod setup;
+pub mod site_api;
 pub mod state;
 pub mod stats;
 pub mod tag_keys;

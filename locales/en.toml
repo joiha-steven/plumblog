@@ -405,6 +405,7 @@ status_set = "set"
 status_already_set = "already set"
 status_turned_on = "turned on"
 status_already_on = "already on"
+status_kept_off = "kept off (anonymity mode is on and the custom domain works)"
 status_attached = "attached"
 status_written = "written ({keys})"
 status_unchanged = "unchanged"
@@ -456,6 +457,12 @@ tag_doc_changed = "theme.json changed after it was listed for upload"
 log_failed = "Note: the deploy could not be written to the site's system log: {error}"
 done = "Deployed version {version} to {origin}."
 markers_failed = "Could not update which plugins the site marks as on ({error}). Until this command runs again, a plugin may stay off, or one switched off may keep running."
+anonymity_logs_off = "Anonymity mode: Workers Logs and Logpush are off for this Worker."
+anonymity_tail_consumers = "Warning: logs still go to these tail Workers: {services}. Remove them in Cloudflare if you don't want that."
+anonymity_workers_dev_off = "Anonymity mode: the workers.dev address and its preview URLs are off; the site answers only at {origin}."
+anonymity_no_domain = "Anonymity mode: the site is still reachable at its workers.dev address, because it has no custom domain. Add one with blog setup --domain <host>, then run blog deploy again."
+anonymity_domain_pending = "Anonymity mode: the workers.dev address stays on, because {origin} has not passed its check yet. Run blog deploy again once {origin} serves the site."
+anonymity_step_failed = "Anonymity mode: {error}"
 theme_default_help = "Switch to the default theme: do not carry the pushed theme to the new version"
 theme_dropped = "The pushed theme {name} is dropped (--theme-default): the new version uses the default theme."
 theme_local = "Keeping the pushed theme {name} ({hash}) from this folder's copy."
@@ -620,6 +627,63 @@ show_post_head = "Post {id} \"{title}\", {from} to {to}: {views} views, {visitor
 show_day_row = "  {day}: {views} views, {visitors} visitors"
 show_depth = "Read through (of {measured} views measured): 25% {p25}, 50% {p50}, 75% {p75}, 100% {p100}."
 
+[cli.media]
+about = "Media tools"
+clean_about = "Strip metadata and device file names from images uploaded before anonymity mode was on: shows what it will cost, backs everything up, then cleans in batches. Safe to stop and run again"
+yes_help = "Go ahead after the estimate (without it, blog shows the estimate and stops)"
+login_help = "The owner the run's one-hour token belongs to (needed when the site has several owners)"
+login_value = "LOGIN"
+
+[cli.media_clean]
+nothing = "Nothing to clean: every image is already stripped."
+finish_earlier = "Finishing an earlier run: {old} and {spare} to delete."
+old_files = { one = "{n} old file", other = "{n} old files" }
+spare_copies = { one = "{n} spare copy", other = "{n} spare copies" }
+estimate_items = { one = "{n} image left to clean: {files}, {size}.", other = "{n} images left to clean: {files}, {size}." }
+files = { one = "{n} file", other = "{n} files" }
+estimate_batches = { one = "{n} batch, at most {max_items} images and {max_files} files.", other = "{n} batches, each at most {max_items} images and {max_files} files." }
+estimate_rows = "About {per_batch} database rows read per batch, {rows} for the batches."
+estimate_reads = "With the backup ({backup}), this estimate ({estimate}) and deleting the old files ({finish}): about {total} rows read in all."
+estimate_free = { one = "On the Free plan ({free} rows read a day), that fits in {n} day.", other = "On the Free plan ({free} rows read a day), that takes {n} days." }
+estimate_paid = "Paid plans include 25 billion rows read a month: there it costs time, not money."
+estimate_upload = { one = "Cleaned copies count against the upload cap of {cap} a day: this fits in {n} day.", other = "Cleaned copies count against the upload cap of {cap} a day: this needs {n} days." }
+estimate_days = "Each day the run stops at the limit; run it again the next day and it picks up where it stopped."
+estimate_backup = "Before anything changes, everything is backed up to {dir}/."
+backup_checked = { one = "Backup checked: the {n} file this run touches is in {path}.", other = "Backup checked: all {n} files this run touches are in {path}." }
+batch_done = "Batch {b} of {total} done. Left: {left}."
+already_clean = "Image {id} is already clean; skipped."
+gone = "Image {id} was deleted during the run; skipped."
+conflict = "Image {id} skipped: another clean got there first, or the image changed. A re-run picks it up."
+rate_wait = "The site asked blog to slow down; waiting {secs} s."
+trash_wait = "Waiting {secs} s for the old files to turn 2 minutes old. Ctrl-C is safe: run this again to finish."
+trash_failed = { one = "{n} old file could not be deleted; a re-run tries again.", other = "{n} old files could not be deleted; a re-run tries again." }
+trash_left = "Some old files are still too new to delete; run this again in a few minutes."
+trash_done = { one = "Deleted {n} old file.", other = "Deleted {n} old files." }
+discard_list_failed = "Could not list spare copies in R2 ({error}); only this run's are removed."
+discard_rows_failed = "Could not read which copies are in use ({error}); no spare copy is removed this time."
+discard_done = "Spare copies: {deleted} deleted, {young} kept for now."
+discard_young = "Copies less than 5 minutes old are kept; a later run removes them."
+done = "Done. Cleaned: {cleaned}. Already clean: {already}. Skipped: {skipped}."
+done_retry = "Run blog media clean again to retry the skipped images."
+mismatch_missing = "{key} is not in the backup"
+mismatch_size = "{key} is {backup} in the backup but {database} in the database"
+limit_upload = "today's upload cap"
+limit_d1 = "D1's daily row limit"
+limit_write = "the site's daily write limit"
+midnight_utc = "midnight UTC"
+
+[cli.number]
+# Thousands separator and decimal mark of numbers the CLI prints.
+group = ","
+decimal = "."
+
+[cli.size]
+bytes = { one = "{n} byte", other = "{n} bytes" }
+kb = "{n}\u00a0KB"
+mb = "{n}\u00a0MB"
+gb = "{n}\u00a0GB"
+tb = "{n}\u00a0TB"
+
 [cli.restore]
 about = "Replace the whole database with a .sql backup (from blog backup or blog deploy), even one older than 7 days, or with --media put the backup's media files back"
 file_help = "The .sql backup file"
@@ -731,10 +795,11 @@ secret_put = "set Worker secrets"
 secret_list = "list Worker secret names"
 secret_delete = "delete a Worker secret"
 script_settings_get = "read a Worker's bindings"
+script_settings_edit = "turn off Workers Logs and Logpush in anonymity mode"
 schedules_put = "set the cron trigger"
 subdomain_get = "read the account's workers.dev subdomain"
 script_subdomain_get = "check whether the workers.dev address is on"
-script_subdomain_set = "turn on the workers.dev address"
+script_subdomain_set = "turn the workers.dev address on, or off in anonymity mode"
 domain_list = "list custom domains"
 domain_attach = "attach the custom domain"
 zones_list = "find the custom domain's zone"
@@ -832,6 +897,14 @@ token_user_changed = "Nothing was created. {login} was disabled, changed role, o
 token_not_found = "Nothing was changed. There is no API token {id}: see blog token list."
 token_unconfirmed = "Nothing was changed. If that is what you want, run the same command again with --yes."
 token_not_shown = "Token {id} was created, but blog could not print it ({error}), so nobody has it. Revoke it with `blog token revoke {id} --yes`, then run blog token create again with the output going somewhere you can read."
+media_clean_revoke_failed = "Could not revoke this run's token {id} ({error}). It stops working by itself within the hour; to stop it now, run: {command}"
+media_clean_anonymity_off = "blog media clean works only while anonymity mode is on, and it is off. Nothing was changed. Turn it on in the admin (Settings), then run this again."
+media_clean_unconfirmed = "Nothing was changed. To go ahead, run blog media clean --yes."
+media_clean_row_invalid = "Media row {id}: {reason}. Nothing was changed. Fix that row or delete the item, then run blog media clean again."
+media_clean_backup_mismatch = "Stopped before changing anything: the backup in {path} does not match what this run would clean ({found} of {total} files match): {list}. Run blog media clean again to take a fresh backup."
+media_clean_stopped = "Stopped at {limit}. Cleaned: {done}; left: {left}. Run blog media clean again after the daily reset; it picks up where it stopped."
+media_clean_stopped_at = "Stopped at {limit}. Cleaned: {done}; left: {left}. It resets at {at}; run blog media clean again then and it picks up where it stopped."
+site_api = "The site did not give the answer blog needed: {detail}."
 restore_unconfirmed = "Nothing was changed. Restoring {path} replaces the whole database, as listed above, and cancels running queries. If that is what you want, run the same command again with --yes."
 restore_unreadable = "Cannot read {path}: {reason}. Nothing was changed."
 restore_not_a_backup = "{path} is not a database backup made by blog: {reason}. Nothing was changed."
@@ -873,6 +946,8 @@ bundle_symlink = "The bundle holds a symlink: {path}. A bundle must contain its 
 plugins_unreadable = "Nothing was changed: could not read which plugins are on ({error}). A new version must know whether the stats plugin is on, or it would ship without its STATS binding and stop counting visits. Check the internet connection and the token, then run the command again."
 bundle_older = "The bundle is older than the database: it lacks migrations the database already ran ({list}). Deploying it would run old code on a newer schema. Deploy a newer bundle, or add --allow-older if this is on purpose (migrations stay compatible with the previous release only)."
 cron_failed = "Version {version} is deployed and passed the check, but setting the cron trigger failed: {error} Scheduled posts and webhooks wait until it is set. Run blog deploy again; it sets the cron again."
+anonymity_unreadable = "Nothing was changed: could not read whether anonymity mode is on ({error}). Check the internet connection and the token, then run the command again."
+anonymity_incomplete = "The new version is deployed, but the site is not yet in the state anonymity mode promises: see the lines above. Run blog deploy again; it repeats these steps."
 rollback_placeholder = "Version {version} is the placeholder blog setup uploaded (it answers 503 to every request), so blog will not go back to it. Pass --to with a real version id, or deploy again."
 rollback_smoke_restored = "Version {version} failed the smoke check: {seen}. Version {previous}, which served before the rollback, serves the site again."
 restore_unsaved = "The database was restored to bookmark {bookmark}; do not run the restore again. But saving the state file failed: {error} The undo command is printed above."
@@ -1226,6 +1301,7 @@ timezone_anon_hint = "The site runs on UTC while anonymity mode is on. This admi
 section_privacy = "Privacy"
 anonymity = "Anonymity mode"
 anonymity_hint = "No sign-in history is kept, and the system log keeps only the last 7 days. Passkeys are saved without device names or last-used times. Revoked tokens and used invites are deleted. The site runs on UTC, and public dates show the day only. Uploaded images lose their hidden data, like location, and get random file names."
+anonymity_clean = { one = "{count} image you uploaded earlier still keeps its hidden data. Run `blog media clean` to clean it.", other = "{count} images you uploaded earlier still keep their hidden data. Run `blog media clean` to clean them." }
 anonymity_title = "Turn on anonymity mode?"
 anonymity_text = "This deletes, for good: the sign-in history, log entries older than 7 days, revoked tokens, used invites, passkey names and last-used times, and the site's time zone. Large logs finish clearing within a day. Images you already uploaded keep their hidden data. To clean one, delete it and upload it again."
 anonymity_yes = "Turn on"
@@ -1520,6 +1596,7 @@ scope_hint = "Read only looks. Writer also writes and publishes. Owner can also 
 scope_read = "Read"
 scope_writer = "Writer"
 scope_owner = "Owner"
+scope_media_clean = "Image cleanup only"
 expiry = "Expires"
 exp_never = "Never"
 exp_30 = "In 30 days"
@@ -2361,6 +2438,10 @@ settings_multilang_invalid = "A languages setting was refused: its value was not
 settings_anonymity_on = "A time zone change was refused: anonymity mode is on, so the site runs on UTC"
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
 post_multilang_off = "A post in another language was refused: multilingual is off"
+media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
+media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
+media_clean_missing = "Deleting an image's old files was stopped: a file the image uses now is missing, so nothing was deleted"
+media_clean_too_many = "Cleaning images was refused: one request named too many files, so nothing was changed"
 demo_read_only = "A change was refused: this is a demo site, nothing is saved"
 
 [admin.langs]

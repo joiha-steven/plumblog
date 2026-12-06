@@ -36,6 +36,7 @@ run --release -p plumblog-markdown --test perf
 run --release -p plumblog-auth --test perf
 run --release -p plumblog-worker every_page_renders
 run --release -p plumblog-worker stats_perf
+run --release -p plumblog-worker clean_stage_perf
 # The analytics hit (POST /_pb/hit) is plain JS (entry.mjs, stats.mjs): timed in Node with fake bindings.
 out=$(mktemp)
 node tools/perf/hit.mjs > "$out" 2>&1
