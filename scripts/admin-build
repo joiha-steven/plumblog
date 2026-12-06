@@ -54,7 +54,8 @@ cd "$(dirname "$0")/.."
 # 23700 -> 23685 by the reauth switch and font face fix (#376): measured 23682 against 23682 on main (0), +3 for CI.
 # 23685 -> 23691 by the anonymity switch (#378): measured 23688 against 23682 on main (+6: four shared chunks
 # 1 to 2 bytes each, their names re-hashed by the Settings change), +3 for CI.
-SHELL_JS_BUDGET=23691
+# 23691 -> 23970 by the first-run checklist mock (draft PR B): shell 23967 against 23688 on main (+279: the saved-state module, the lazy chunk's glue in the Posts list).
+SHELL_JS_BUDGET=23970
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -66,7 +67,8 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # and its concentric key radius are added), +3 for CI.
 # 21338 -> 21445 by the Cloudflare plan block (#389): css 21442 against 21335 on main (+107: the table of what each plan changes, one rule each for
 # its cells, first and last column, caption and the chosen column, the hint link style and the no-wrap code), +3 for CI.
-CSS_BUDGET=21445
+# 21445 -> 21653 by the first-run checklist mock (draft PR B): css 21650 against 21442 on main (+208: the card, its steps, marks and phone layout), +3 for CI.
+CSS_BUDGET=21653
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -304,7 +306,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182890 -> 182873 by the reauth switch and font face fix (#376): measured 182870 against 182888 on main (-18), +3 for CI.
 # 182873 -> 182882 by the anonymity switch (#378): measured 182879 against 182870 on main (+9: the
 # re-hashed shell chunks and the editor's chunk shared with Settings), +3 for CI.
-EDITOR_LOAD_BUDGET=182882
+# 182882 -> 183473 by the first-run checklist mock (draft PR B): measured 183470 against 182879 on main (+591: the shell and css above).
+EDITOR_LOAD_BUDGET=183473
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

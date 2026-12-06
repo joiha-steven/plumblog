@@ -11,6 +11,7 @@ import type { DraftEntry } from "./editor/drafts";
 import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
+import { readSaved } from "./onboarding-state";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
@@ -352,6 +353,8 @@ export interface PostsOptions {
   find: HTMLElement;
   /** The "New post" button for the empty state. */
   newPost: () => HTMLElement;
+  /** The owner sees the first-run checklist above the list. */
+  owner?: boolean;
   /** Where kept drafts come from; tests pass their own. */
   drafts?: (user: number) => Promise<DraftEntry[]>;
 }
@@ -459,6 +462,8 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
   root.append(filters, ui.line, body);
+  // First-run checklist: its own chunk, fetched only while the owner has not hidden it.
+  if (o.owner && !readSaved(o.user).hidden) void import("./onboarding").then((m) => root.prepend(m.onboarding(api, { user: o.user, newPost: o.newPost })));
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }
