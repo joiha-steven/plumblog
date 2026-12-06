@@ -67,27 +67,32 @@ fn languages(
 }
 
 /// The listing as the rule wants it, for the languages in the JSON array `?1`: a listed post
-/// represents its group in X when it is in X, or when its group has no listed post in X and
-/// none with a smaller id.
-fn want_listing() -> &'static str {
-    "SELECT p.translation_group AS grp, l.value AS lang, p.id AS post_id, p.pinned, \
-       p.published_at, p.author_id, p.series_id, p.series_position, p.lang = l.value AS native \
-     FROM json_each(?1) l JOIN posts p ON p.status = 'published' AND p.kind = 'post' \
-     WHERE p.lang = l.value OR NOT EXISTS (SELECT 1 FROM posts o \
-       WHERE o.translation_group = p.translation_group AND o.status = 'published' \
-       AND o.kind = 'post' AND (o.lang = l.value OR o.id < p.id))"
-}
-
-fn want_tags() -> String {
+/// represents its group in X when it is in X, or (not `strict`) when its group has no listed
+/// post in X and none with a smaller id. `strict`: multilang is `by_lang` from migration 0028 on,
+/// when no post stands in for a missing translation.
+fn want_listing(strict: bool) -> String {
+    let fallback = if strict { "0" } else { "1" };
     format!(
-        "SELECT w.grp, w.lang, pt.tag_id, w.published_at, w.post_id, w.native \
-         FROM ({}) w JOIN post_tags pt ON pt.post_id = w.post_id",
-        want_listing()
+        "SELECT p.translation_group AS grp, l.value AS lang, p.id AS post_id, p.pinned, \
+           p.published_at, p.author_id, p.series_id, p.series_position, \
+           p.lang = l.value AS native \
+         FROM json_each(?1) l JOIN posts p ON p.status = 'published' AND p.kind = 'post' \
+         WHERE p.lang = l.value OR ({fallback} AND NOT EXISTS (SELECT 1 FROM posts o \
+           WHERE o.translation_group = p.translation_group AND o.status = 'published' \
+           AND o.kind = 'post' AND (o.lang = l.value OR o.id < p.id)))"
     )
 }
 
-fn want_counts() -> String {
-    let w = want_listing();
+fn want_tags(strict: bool) -> String {
+    format!(
+        "SELECT w.grp, w.lang, pt.tag_id, w.published_at, w.post_id, w.native \
+         FROM ({}) w JOIN post_tags pt ON pt.post_id = w.post_id",
+        want_listing(strict)
+    )
+}
+
+fn want_counts(strict: bool) -> String {
+    let w = want_listing(strict);
     format!(
         "SELECT 'home', lang, 0, COUNT(*), SUM(native) FROM ({w}) GROUP BY lang \
          UNION ALL SELECT 'author', lang, author_id, COUNT(*), SUM(native) FROM ({w}) \
@@ -96,7 +101,7 @@ fn want_counts() -> String {
            WHERE series_id IS NOT NULL GROUP BY lang, series_id \
          UNION ALL SELECT 'tag', lang, tag_id, COUNT(*), SUM(native) FROM ({}) \
            GROUP BY lang, tag_id",
-        want_tags()
+        want_tags(strict)
     )
 }
 
@@ -158,6 +163,9 @@ pub fn frozen_rows(conn: &Connection) -> (Vec<String>, Vec<String>) {
 
 /// Every difference between the stored tables and the derivation, empty when they agree.
 pub fn drift(conn: &Connection, langs: &[String]) -> Vec<String> {
+    let fallbacks = has_table(conn, "listing_fallbacks");
+    let strict = fallbacks && by_lang(conn);
+    let listed = langs;
     let langs = serde_json::to_string(langs).unwrap();
     let nf = not_frozen(conn);
     let mut out = Vec::new();
@@ -165,17 +173,17 @@ pub fn drift(conn: &Connection, langs: &[String]) -> Vec<String> {
         (
             "listing",
             format!("{STORED_LISTING} WHERE {nf}"),
-            want_listing().to_owned(),
+            want_listing(strict),
         ),
         (
             "tag_listing",
             format!("{STORED_TAGS} WHERE {nf}"),
-            want_tags(),
+            want_tags(strict),
         ),
         (
             "listing_counts",
             format!("{STORED_COUNTS} AND {nf}"),
-            want_counts(),
+            want_counts(strict),
         ),
     ] {
         let (s, w) = (rows(conn, &stored, &langs), rows(conn, &want, &langs));
@@ -226,7 +234,69 @@ pub fn drift(conn: &Connection, langs: &[String]) -> Vec<String> {
             out.push(format!("listed and frozen {both:?}"));
         }
     }
+    if fallbacks {
+        out.extend(marks_drift(conn, strict, listed));
+    }
     out
+}
+
+/// 0028's marks: none while `by_lang` (no fallback row anywhere), every listed language while
+/// off (its fallbacks are built), and no fallback row of a language not marked.
+fn marks_drift(conn: &Connection, strict: bool, listed: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let marked = rows(conn, "SELECT lang FROM listing_fallbacks", "");
+    let stray = rows(
+        conn,
+        "SELECT lang, native FROM listing WHERE native = 0 \
+         UNION SELECT lang, native FROM tag_listing WHERE native = 0",
+        "",
+    );
+    if strict && !(marked.is_empty() && stray.is_empty()) {
+        out.push(format!(
+            "by_lang: marks {marked:?}, fallback rows {stray:?}"
+        ));
+    }
+    if !strict {
+        let unmarked = rows(
+            conn,
+            "SELECT DISTINCT lang FROM listing WHERE native = 0 \
+             AND lang NOT IN (SELECT lang FROM listing_fallbacks)",
+            "",
+        );
+        if !unmarked.is_empty() {
+            out.push(format!("off: fallback rows of unmarked {unmarked:?}"));
+        }
+        for l in listed {
+            let l = format!("{:?}|", rusqlite::types::Value::Text(l.clone()));
+            if !marked.contains(&l) {
+                out.push(format!("off: listed {l} not marked built"));
+            }
+        }
+    }
+    out
+}
+
+fn has_table(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?1)",
+        [name],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// The stored `multilang` parsed as the reader does (`languages` above): the JSON string
+/// `"by_lang"`, anything else (or no row) is off.
+fn by_lang(conn: &Connection) -> bool {
+    let v: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = 'multilang'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    v.and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok())
+        .is_some_and(|v| v == "by_lang")
 }
 
 /// Rows of the three tables, to compare before and after a write that must change none.
@@ -409,7 +479,7 @@ const MERGE_TAGS: [(&str, u8); 5] = [
 ];
 
 /// Runs the worker's tag merge as one transaction (the worker batches it atomically).
-fn merge_tags(conn: &Connection, from: i64, into: i64) {
+pub fn merge_tags(conn: &Connection, from: i64, into: i64) {
     conn.execute_batch("BEGIN").unwrap();
     for (i, (sql, n)) in MERGE_TAGS.iter().enumerate() {
         // Statement 3 binds `into` alone; the others bind `from` first.
@@ -909,8 +979,9 @@ fn run_ops(seed: u64, n: usize, untrust: bool) -> Ran {
 #[test]
 fn ops_keep_the_listing_equal_to_the_rule_fixed_seed() {
     let r = run_ops(0x5eed_0069, 1500, false);
+    // Tag rows were > 200 before 0028; by_lang now writes no fallback rows (149 at this seed).
     assert!(
-        r.listed > 100 && r.most > 200,
+        r.listed > 100 && r.most > 120,
         "the sequence must build a real site"
     );
     assert!(

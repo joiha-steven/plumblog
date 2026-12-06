@@ -1081,7 +1081,8 @@ fn sync_listing(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(),
         return Ok(());
     }
     let frozen = recorded.iter().any(|m| m == listing::FROZEN_MIGRATION);
-    let done = listing::sync(db, frozen, |_| {}).map_err(|e| match e {
+    let strict = recorded.iter().any(|m| m == listing::FALLBACKS_MIGRATION);
+    let done = listing::sync(db, frozen, strict, |_| {}).map_err(|e| match e {
         listing::Error::Api(e) => run.api(&e),
         listing::Error::MissingTriggers(names) => Failure::new(
             Code::ListingTriggersMissing,
