@@ -10,7 +10,20 @@ into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
 - The login `demo` is now reserved for demo sites. If any user on your site (writer or owner) is named `demo`, rename them before updating. A writer named `demo` cannot sign in after the update and its API tokens are refused; an owner named `demo` cannot finish an owner reset under that name. Nobody can take or change to that name.
 
-- Demo mode: set the Worker secret `DEMO_MODE` to `1` and the writer `demo` can read the whole admin but never change anything, and sees sample values instead of real secrets. The bundled `demo-bar` plugin adds a thin bar of demo links to the reader, and `DEMO_PASSWORD` prints the demo sign-in under the sign-in form.
+- Demo mode (#393, #394): set the Worker secret `DEMO_MODE` to `1` and the writer `demo` can read the whole admin but never change anything, and sees sample values instead of real secrets. The bundled `demo-bar` plugin adds a thin bar of demo links to the reader, and `DEMO_PASSWORD` prints the demo sign-in under the sign-in form.
+
+- Anonymity mode now has a cleanup for older images: `blog media clean` (#388, #395, #398, #401, #402). Run it in the site's folder after you turn the mode on. It prints an estimate and stops. Add `--yes` to go ahead. It backs up first, gives each older image a new file and name, rewrites every post, revision, comment and setting that used the old one, waits about 2 minutes, then deletes the old files. When a daily limit is hit it stops, and the same command picks up the next day. Settings shows how many images still hold hidden data. The guide is `blog guide media-clean`. Old image URLs answer 404 after a clean.
+- `blog media clean` also prints the database rows each batch really read and wrote, with a total (#423), and its estimate now counts what a commit reads, so it is never below the real number (#424).
+- While anonymity mode is on, `blog deploy` turns off Cloudflare's Workers Logs, traces and Logpush. With a custom domain that already serves the site, it also turns off the `workers.dev` address. Without a domain, `workers.dev` stays on and the deploy says so. If a step fails, the deploy still stands and the command exits with an error. Run it again to repair (#384).
+- `blog backup` downloads up to 6 media files at once instead of one by one (#422).
+- Settings has a Cloudflare block where you pick Free or Paid and see what each plan changes (#389).
+- Every option in Settings has a "?" button with a short explanation and a link to the matching guide (#391).
+- Turning "multiple languages" off, when the day's database writes can't cover it, now says "Still on" beside the switch instead of a generic message (#390).
+- Admin on a phone: the manifest gets an id and two long-press shortcuts, New post and Comments. On iOS Safari, in a browser tab, a card explains how to add the admin to the Home Screen. It shows once per device (#414). The installed app's icon shows the number of comments waiting (#415). After a post goes live, the "Published" toast has a Share button, or Copy link where the browser has no share sheet (#416).
+- Admin fixes: Settings no longer sits on its loading skeleton in Safari, which rejected time zones such as `CST6CDT` (#403). No other screen stays loading when a call fails: people, posts lists, the side navigation and early settings now show an error or a fallback (#408). Hover styles apply only where a pointer can hover, so buttons no longer look stuck after a tap on a phone (#410). In the posts list the date no longer runs under the language chips (#411).
+- The `demo-bar` sentence now shows whole or not at all, instead of being cut off at some widths (#413).
+
+For contributors: size caps now grow by adding one file in `budgets/` (#420), and the admin is tested in WebKit in CI (#412, #421).
 
 ## 0.1.0 Alpha
 
