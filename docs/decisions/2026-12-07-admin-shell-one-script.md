@@ -14,3 +14,9 @@ request that finishes before the observed LCP counts towards it. Measured on the
 
 Mobile LCP / score, main then now: Posts 1.9 s / 99 then 1.7 s / 100; Stats 1.6 s / 99 then 1.7 s / 100; Media 1.7 s / 99 then
 1.7 s / 100; Settings 1.9 s / 99 then 1.8 s / 99; Editor 2.1 s / 99 then 1.8 s / 99. Desktop stays 100.
+
+Follow-up (Settings): `help.ts` and `zone`/`zone-clock` (2.7 KB gzip, shared with Posts and the editor) are carried by `app.js`
+(`sharedWithSettings` in `main.ts`), so the Settings chunk no longer finds them a round trip after it ran. Settings mobile: 99 x5,
+LCP 1.8 s, then 100 x15 (three batches of 5), LCP 1.7 s; Posts and Stats 100 x5, Editor 99 x5 (1.8 s), Media unchanged within its own
+noise (100 in 2 of 10 runs on both builds, FCP flips between 1.2 s and 1.4 s with which of css and app.js ends first); desktop 100.
+Cost: shell +1827 B gzip (budgets/2026-12-07-admin-settings-shared.txt).

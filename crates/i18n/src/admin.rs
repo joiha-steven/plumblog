@@ -90,6 +90,8 @@ mod build {
         "admin.editor.pub.failed",
         "admin.editor.pub.restored",
         "admin.options.by",
+        "admin.settings.help_for",
+        "admin.settings.help_more",
         "admin.tags.find",
         "admin.tags.find_ph",
     ];
