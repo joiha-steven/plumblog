@@ -380,7 +380,12 @@ const MEDIA_CLEAN_STAGE: &[Prop] = &[
     nullable("stem", Ty::Str),
 ];
 /// Old object keys the commit queued in `media_trash` (the trash route deletes them).
-const MEDIA_CLEAN_COMMIT: &[Prop] = &[list("old_keys_left", Ty::Str)];
+/// `d1_rows_*`: what D1 counted for the commit's batch (0 when nothing was committed).
+const MEDIA_CLEAN_COMMIT: &[Prop] = &[
+    list("old_keys_left", Ty::Str),
+    p("d1_rows_read", Ty::Int),
+    p("d1_rows_written", Ty::Int),
+];
 const MEDIA_CLEAN_DISCARD: &[Prop] = &[
     list("deleted", Ty::Str),
     list("in_use", Ty::Str),

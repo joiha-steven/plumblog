@@ -639,7 +639,8 @@ estimate_upload = { other = "Bản đã làm sạch tính vào hạn mức tải
 estimate_days = "Mỗi ngày lệnh dừng khi chạm hạn mức; hôm sau chạy lại, lệnh sẽ làm tiếp từ chỗ đã dừng."
 estimate_backup = "Trước khi đổi bất cứ gì, mọi thứ được sao lưu vào {dir}/."
 backup_checked = { other = "Đã kiểm bản sao lưu: đủ {n} tệp mà lần chạy này động tới đều nằm trong {path}." }
-batch_done = "Xong đợt {b}/{total}. Còn lại: {left}."
+batch_done = "Xong đợt {b}/{total}: D1 đọc {read} dòng, ghi {written} dòng. Còn lại: {left}."
+d1_total = "D1 đếm được {read} dòng đọc và {written} dòng ghi cho các đợt (ước tính: khoảng {estimate} dòng đọc)."
 already_clean = "Ảnh {id} đã sạch sẵn; bỏ qua."
 gone = "Ảnh {id} bị xoá trong lúc chạy; bỏ qua."
 conflict = "Bỏ qua ảnh {id}: một lần làm sạch khác xong trước, hoặc ảnh vừa bị đổi. Lần chạy sau sẽ làm lại."

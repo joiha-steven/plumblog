@@ -343,6 +343,18 @@ fn a_manifest_mismatch_stops_before_any_stage() {
 }
 
 #[test]
+fn each_batch_line_and_the_total_show_the_rows_d1_counted() {
+    // The fake site answers 10 rows read and 2 written per old key (one key per item here).
+    let (fake, dir, site) = site_with(7, 0);
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    let has = |s: &str| assert!(r.out.contains(s), "{s}\n{}", r.out);
+    has("Batch 1 of 2 done: D1 read 60 rows and wrote 12. Left: 1.");
+    has("Batch 2 of 2 done: D1 read 10 rows and wrote 2. Left: 0.");
+    has("D1 counted 70 rows read and 14 rows written for the batches (estimate: about");
+}
+
+#[test]
 fn batches_respect_both_caps() {
     let (fake, dir, site) = site_with(7, 0);
     ok(&go(&fake, &dir, &site, true));

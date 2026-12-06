@@ -254,7 +254,9 @@ test("stage + commit cleans an old item everywhere it is named", async () => {
   const r = await commit(it.id, body);
   assert.equal(r.status, 200, r.text);
   assert.equal(strippedOf(it.id), 1, "the commit marks the row in its row update");
-  assert.deepEqual(r.json, { old_keys_left: old }, "the commit queues the old keys");
+  assert.deepEqual(r.json.old_keys_left, old, "the commit queues the old keys");
+  assert.ok(r.json.d1_rows_read > 0, `D1 rows read: ${r.text}`);
+  assert.ok(r.json.d1_rows_written > 0, `D1 rows written: ${r.text}`);
   assert.deepEqual(trashKeys(), [...old].sort());
   for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept until the trash route`);
   assert.equal(row(it.id).sha256, null, "a cleaned original keeps no hash");
@@ -645,7 +647,7 @@ test("the same commit sent again after a lost answer is 200; the trash route del
   reset();
   const again = await commit(it.id, body);
   assert.equal(again.status, 200, again.text);
-  assert.deepEqual(again.json, { old_keys_left: [] });
+  assert.deepEqual(again.json, { old_keys_left: [], d1_rows_read: 0, d1_rows_written: 0 });
   for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept: a commit deletes nothing`);
   await assertClean(it.id);
   for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
@@ -745,7 +747,7 @@ test("a batch of three commits in one call: every item clean, one bump", async (
   const v0 = version();
   const r = await commitAll(bodies);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { old_keys_left: old.flat() }, "every item's old keys are queued");
+  assert.deepEqual(r.json.old_keys_left, old.flat(), "every item's old keys are queued");
   assert.equal(version(), v0 + 1, "one content bump for the batch");
   for (const [i, it] of items.entries()) {
     assert.deepEqual(keysOf(it.id), partsOf(bodies[i]));
@@ -897,7 +899,7 @@ test("a batch sent again after a lost answer is 200 and lists nothing", async ()
   const v = version();
   const again = await commitAll(bodies);
   assert.equal(again.status, 200, again.text);
-  assert.deepEqual(again.json, { old_keys_left: [] });
+  assert.deepEqual(again.json, { old_keys_left: [], d1_rows_read: 0, d1_rows_written: 0 });
   assert.equal(version(), v, "nothing written again");
   assert.deepEqual(trashKeys(), old.flat().sort(), "queued once, by the first send");
   for (const it of items) await assertClean(it.id);

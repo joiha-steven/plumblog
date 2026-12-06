@@ -771,6 +771,8 @@ fn finish_earlier(
     }
     let p = Progress {
         sum: Summary::default(),
+        d1_read: 0,
+        d1_written: 0,
         spare,
         last_commit: None,
         stop: None,
@@ -795,7 +797,7 @@ fn cost_estimate(
     items: &[Item],
     n_batches: usize,
     cap: i64,
-) -> Result<(), Failure> {
+) -> Result<i64, Failure> {
     let tables = dump::table_rows(env.db).map_err(|e| run.api(&e))?;
     let cost = {
         let s = session(slot, run, env)?;
@@ -820,7 +822,7 @@ fn cost_estimate(
         cap,
         &backup::folder(None),
     );
-    Ok(())
+    Ok(per_batch)
 }
 
 /// `blog media clean`. Progress goes to `out`.
@@ -868,7 +870,7 @@ pub fn run(
     }
     let groups = batches(&items);
     let mut slot = None;
-    cost_estimate(&mut run, &mut slot, &env, &items, groups.len(), cap)?;
+    let per_batch = cost_estimate(&mut run, &mut slot, &env, &items, groups.len(), cap)?;
     if !opts.yes {
         return Err(unconfirmed(text));
     }
@@ -881,6 +883,20 @@ pub fn run(
     run.line(key!("cli.media_clean.backup_checked"), &args);
 
     let p = clean_batches(&mut run, &mut slot, &env, &items, &groups)?;
+    if p.d1_read > 0 || p.d1_written > 0 {
+        // Next to the estimate's rows (`estimate_rows`), for the batches that ran.
+        let batches = usize::try_from(per_batch)
+            .unwrap_or(0)
+            .saturating_mul(groups.len());
+        run.line(
+            key!("cli.media_clean.d1_total"),
+            &[
+                ("read", num(text, usize_of(p.d1_read))),
+                ("written", num(text, usize_of(p.d1_written))),
+                ("estimate", num(text, batches)),
+            ],
+        );
+    }
     // Old files and spare copies, unless D1 or the write budget is spent for the day (those
     // calls would be refused too) or the site failed in another way.
     let later = if matches!(p.stop, None | Some(SiteError::DailyQuota)) {
@@ -909,9 +925,16 @@ pub fn run(
     Ok(sum)
 }
 
+fn usize_of(n: u64) -> usize {
+    usize::try_from(n).unwrap_or(usize::MAX)
+}
+
 /// What the batches came to.
 struct Progress {
     sum: Summary,
+    /// D1's own count over every commit of the run, from the commit answers.
+    d1_read: u64,
+    d1_written: u64,
     /// Staged copies no commit took, for the discard.
     spare: Vec<String>,
     last_commit: Option<i64>,
@@ -931,6 +954,8 @@ fn clean_batches(
     let hooks = env.hooks;
     let mut p = Progress {
         sum: Summary::default(),
+        d1_read: 0,
+        d1_written: 0,
         spare: Vec::new(),
         last_commit: None,
         stop: None,
@@ -967,7 +992,11 @@ fn clean_batches(
             match call(run, hooks, &|| {
                 api.post("/api/v1/media/clean/commit", Some(&body))
             }) {
-                Ok(_) => {
+                Ok(answer) => {
+                    let read = answer["d1_rows_read"].as_u64().unwrap_or(0);
+                    let written = answer["d1_rows_written"].as_u64().unwrap_or(0);
+                    p.d1_read = p.d1_read.saturating_add(read);
+                    p.d1_written = p.d1_written.saturating_add(written);
                     p.sum.cleaned += ready.len();
                     p.last_commit = Some((hooks.now_ms)());
                     let left = items.len() - p.sum.cleaned - p.sum.already;
@@ -977,6 +1006,8 @@ fn clean_batches(
                             ("b", num(run.cx.text, n + 1)),
                             ("total", num(run.cx.text, groups.len())),
                             ("left", num(run.cx.text, left)),
+                            ("read", num(run.cx.text, usize_of(read))),
+                            ("written", num(run.cx.text, usize_of(written))),
                         ],
                     );
                     (hooks.after_commit)(&s.revoker);

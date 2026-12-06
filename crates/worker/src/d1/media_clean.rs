@@ -130,6 +130,28 @@ pub(crate) fn path_clash(items: &[Item]) -> Option<i64> {
     })
 }
 
+/// D1's own count of what a batch read and wrote (`meta.rows_read`, `meta.rows_written`,
+/// summed over its statements; a result without meta counts as none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Rows {
+    pub read: u64,
+    pub written: u64,
+}
+
+fn rows_of(results: &[worker::D1Result]) -> Rows {
+    results
+        .iter()
+        .filter_map(|r| r.meta().ok().flatten())
+        .fold(Rows::default(), |acc, m| Rows {
+            read: acc
+                .read
+                .saturating_add(m.rows_read.unwrap_or_default() as u64),
+            written: acc
+                .written
+                .saturating_add(m.rows_written.unwrap_or_default() as u64),
+        })
+}
+
 type Sql = (&'static str, String, Vec<Param>);
 
 /// `?1`..`?3` of [`GUARD`].
@@ -509,7 +531,7 @@ impl D1Store {
     /// Runs one commit as one batch. Answers the ids whose row no longer held the old keys or
     /// sizes (another clean committed, a size was added, the row is gone); when there is any,
     /// the batch changed nothing.
-    pub(crate) async fn commit_media_clean(&self, c: &Commit<'_>) -> Result<Vec<i64>> {
+    pub(crate) async fn commit_media_clean(&self, c: &Commit<'_>) -> Result<(Vec<i64>, Rows)> {
         let mut stmts = Vec::new();
         for (name, sql, params) in commit_sql(c) {
             stmts.push(self.param_stmt(name, &sql, &params)?);
@@ -525,7 +547,7 @@ impl D1Store {
                 lost.push(it.id);
             }
         }
-        Ok(lost)
+        Ok((lost, rows_of(&results)))
     }
 
     /// Undoes a committed run ([`undo_sql`]); `false` when its rows no longer held it.

@@ -25,7 +25,7 @@ use super::media::{bucket, ext_of, invalid, random_stem, release, reserve, sha25
 use super::{Input, Principal, changed};
 use crate::api::body::{Out, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::d1::media_clean::{CLEAN_PREFIX, Commit, Item, json_list, path_clash};
+use crate::d1::media_clean::{CLEAN_PREFIX, Commit, Item, Rows, json_list, path_clash};
 use crate::d1::not_found;
 use crate::media::{Variant, last_segment, variants};
 use crate::test_hooks::{fail_at, pause};
@@ -712,10 +712,7 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         });
     }
     if plans.is_empty() {
-        return Ok(Reply::json(
-            200,
-            object(&[("old_keys_left", keys_json(&[]))]),
-        ));
+        return Ok(committed(&[], Rows::default()));
     }
     let new_keys: Vec<(i64, String)> = plans
         .iter()
@@ -759,7 +756,8 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         items: &items,
         now: ctx.now,
     };
-    if let Some(id) = ctx.store.commit_media_clean(&c).await?.first() {
+    let (lost_ids, rows) = ctx.store.commit_media_clean(&c).await?;
+    if let Some(id) = lost_ids.first() {
         return Err(of_item(*id)(lost(
             "the item changed since its parts were staged; nothing in this commit changed",
         )));
@@ -769,10 +767,20 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     pause(ctx, "clean:after_batch").await;
     fail_at(ctx, "clean:after_batch", ErrorCode::Storage).await?;
     undo_if_gone(ctx, &r2, &c, &new_keys).await?;
-    Ok(Reply::json(
+    Ok(committed(&old_keys(&c), rows))
+}
+
+/// The commit answer: the queued old keys and D1's row counts of the batch.
+fn committed(old: &[String], rows: Rows) -> Reply {
+    let int = |n: u64| Out::Int(i64::try_from(n).unwrap_or(i64::MAX));
+    Reply::json(
         200,
-        object(&[("old_keys_left", keys_json(&old_keys(&c)))]),
-    ))
+        object(&[
+            ("old_keys_left", keys_json(old)),
+            ("d1_rows_read", int(rows.read)),
+            ("d1_rows_written", int(rows.written)),
+        ]),
+    )
 }
 
 /// The batch item of a planned one: each old file name with its new one, the old keys to

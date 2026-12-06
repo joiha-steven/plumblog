@@ -361,6 +361,8 @@ export interface MediaCleanStage {
 }
 export interface MediaCleanCommit {
   old_keys_left: string[];
+  d1_rows_read: number;
+  d1_rows_written: number;
 }
 export interface MediaCleanDiscard {
   deleted: string[];
@@ -933,6 +935,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "media_clean_commit": {
     "old_keys_left": "string[]",
+    "d1_rows_read": "integer",
+    "d1_rows_written": "integer",
   },
   "media_clean_discard": {
     "deleted": "string[]",
