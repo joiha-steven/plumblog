@@ -87,7 +87,7 @@
   --theme-min: 150px; --theme-h: 88px;
   --st-card-min: 148px; --st-col-min: 340px; --st-num-w: 80px; --st-chart-h: 96px; --st-track-h: 8px; --st-bar-max: 24px;
   --bar-h: 60px; --bar-item: 52px; --bar-gap: 12px; --bar-max: 440px;
-  --toast-y: 20px; --kb: 0px;
+  --install-w: 360px; --toast-y: 20px; --kb: 0px;
   --blur: 22px; --blur-sm: 12px; --blur-xs: 8px; --glass-sat: 1.8;
   --chip-ib: 22px; --slash-w: 248px; --stbl-min: 640px;
   --auth-w: 340px; --auth-side: 420px; --story-w: 32em; --story-gap: .7em; --story-p: 1em; --story-fade: 4em;

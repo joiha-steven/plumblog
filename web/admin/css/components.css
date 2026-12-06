@@ -634,6 +634,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (pointer: coarse) { .toast button { min-height: var(--ctl); padding-inline: var(--sp-8); } }
 .toast .toast-x { display: inline-grid; place-items: center; flex: none; width: var(--icon-xl); height: var(--icon-xl); text-decoration: none; border-radius: var(--r-round); }
 .toast .toast-x svg { width: var(--icon-md); height: var(--icon-md); }
+/* The one-time "Add to Home Screen" card on iOS Safari: a notice above the phone bar, closed by its one button. */
+.install-card { position: fixed; z-index: var(--z-toast); left: 50%; translate: -50% 0; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; width: min(calc(100% - var(--gutter) * 2), var(--install-w)); display: flex; gap: var(--sp-8); align-items: flex-start; padding: var(--sp-12) var(--sp-4) var(--sp-12) var(--sp-16); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }
+.install-body { flex: 1; min-width: 0; }
+.install-body p { margin: var(--sp-4) 0 0; }
+.install-card strong { color: var(--text); font-weight: var(--fw-semibold); }
+.install-card .install-glyph { width: var(--icon-md); height: var(--icon-md); vertical-align: middle; }
 /* The offline note of a screen that is never redrawn (the editor): docked to the bottom edge. */
 .banner.dock { position: fixed; z-index: var(--z-toast); left: 0; right: 0; bottom: 0; padding-bottom: calc(var(--sp-12) + env(safe-area-inset-bottom, 0px)); }
 /* Skip link: off-screen until the keyboard reaches it, then level with the page's content edge. */

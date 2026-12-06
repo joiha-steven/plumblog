@@ -43,6 +43,7 @@ mod build {
         ("admin.options.", "options"),
         ("admin.settings.", "settings"),
         ("admin.comments.", "comments"),
+        ("admin.install.", "install"),
         // One chunk draws tags and series.
         ("admin.taxa.", "taxonomy"),
         ("admin.taxa_tags.", "taxonomy"),
@@ -66,6 +67,7 @@ mod build {
         "options",
         "settings",
         "comments",
+        "install",
         "taxonomy",
         "redirects",
         "tags",

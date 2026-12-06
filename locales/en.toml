@@ -56,9 +56,18 @@ posts = "Posts"
 [admin]
 # Browser tab and installed app name.
 title = "{site} admin"
+# Long-press shortcuts on the installed app icon (the manifest).
+shortcut_new_post = "New post"
+shortcut_comments = "Comments"
 noscript = "The admin needs JavaScript. Turn it on for this site, then reload."
 # A missing admin file (an old script after a deploy): plain-text 404.
 file_not_found = "Not found"
+
+[admin.install]
+# The note on iOS Safari in a browser tab, shown once. {share} is drawn as Safari's Share icon.
+title = "Add plumblog to your Home Screen"
+steps = "Tap {share}, then Add to Home Screen."
+why = "Drafts stay safe on this device and comment alerts work."
 
 [admin.nav]
 main = "Main"

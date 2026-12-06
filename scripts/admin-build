@@ -67,7 +67,8 @@ cd "$(dirname "$0")/.."
 # 23829 -> 23834 by the media cleanup count in Settings (#395): measured 23831 with Python zlib, +3.
 # 23834 -> 23839 by the image cleanup token scope label (#398): measured 23836 with Python zlib, +3.
 # -> 24008 by the app icon badge (#415): measured 24005 with Python zlib against 23836 on main (+169: the installed-app check, the Badging calls and the guards that keep a missing matchMedia or a throwing browser from breaking a screen, the clear on the sign-in screens), +3.
-SHELL_JS_BUDGET=24008
+# -> 24054 by the iOS Home Screen card (#414): measured 24051 with Python zlib against 23996 on main (+55: the new "install" text area's entry in the core text and its list, and ui-extra.ts's one check that asks for the card; the card itself is a lazy chunk), +3.
+SHELL_JS_BUDGET=24054
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -85,7 +86,8 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # 21550 -> 21542 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 21539 with it, +3 for CI.
 # -> 21589 on the merge with main (#400 with #394 and #403): measured 21586 with Python zlib, same on a Mac and CI, +3.
 # -> 21760 on the second merge with main (#400): measured 21757 with Python zlib, +3.
-CSS_BUDGET=21760
+# -> 21896 by the iOS Home Screen card (#414): measured 21893 against 21757 on main (+136: the card, its text block and the glyph), +3.
+CSS_BUDGET=21896
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -349,7 +351,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 183285 -> 183288 by the image cleanup token scope label (#398): measured 183285 with Python zlib, +3.
 # -> 183457 by the app icon badge (#415): measured 183454 against 183285 on main (+169, all in the shell), +3.
 # -> 183534 by Share after publishing (#416): measured 183531 against 183454 on main (+77: the share/copy action and its failures in the editor chunk and five keys in the editor text area; the shell measures 23996, under its cap), +3.
-EDITOR_LOAD_BUDGET=183534
+# -> 183723 by the iOS Home Screen card (#414): measured 183720 against 183531 on main (+189: shell +55, css +136), +3.
+EDITOR_LOAD_BUDGET=183723
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

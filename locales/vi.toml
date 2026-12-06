@@ -44,8 +44,15 @@ posts = "Bài viết"
 
 [admin]
 title = "Quản trị {site}"
+shortcut_new_post = "Viết bài mới"
+shortcut_comments = "Bình luận"
 noscript = "Trang quản trị cần JavaScript. Hãy bật JavaScript cho trang này rồi tải lại."
 file_not_found = "Không tìm thấy"
+
+[admin.install]
+title = "Thêm plumblog vào Màn hình chính"
+steps = "Chạm {share}, rồi Thêm vào Màn hình chính."
+why = "Bản nháp được giữ an toàn trên máy này và nhận được thông báo bình luận."
 
 [admin.nav]
 main = "Chính"

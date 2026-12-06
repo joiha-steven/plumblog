@@ -315,13 +315,19 @@ fn font_preloads(lang: &str) -> String {
 
 fn manifest(lang: &str, site: &str) -> String {
     let name = text(lang, keys::ADMIN_TITLE, site);
+    let new_post = text(lang, keys::ADMIN_POSTS_NEW, site);
+    let comments = text(lang, keys::ADMIN_NAV_COMMENTS, site);
     format!(
-        "{{\"name\":{name},\"short_name\":{name},\"lang\":{lang},\"start_url\":\"/admin/\",\
+        "{{\"name\":{name},\"short_name\":{name},\"lang\":{lang},\"id\":\"/admin/\",\"start_url\":\"/admin/\",\
 \"scope\":\"/admin/\",\"display\":\"standalone\",\"background_color\":\"{BG_DARK}\",\
 \"theme_color\":\"{BG_DARK}\",\"icons\":[{{\"src\":\"/admin/icon.svg\",\"sizes\":\"any\",\
 \"type\":\"image/svg+xml\",\"purpose\":\"any\"}},{{\"src\":\"/admin/icon-maskable.svg\",\
-\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}}]}}",
+\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}}],\
+\"shortcuts\":[{{\"name\":{new_post},\"url\":\"/admin/posts/new\"}},\
+{{\"name\":{comments},\"url\":\"/admin/comments\"}}]}}",
         name = quote(&name),
+        new_post = quote(&new_post),
+        comments = quote(&comments),
         lang = quote(lang),
     )
 }
@@ -511,5 +517,15 @@ mod tests {
         assert!(m.contains("Plum \\\"Notes\\\""), "{m}");
         assert!(m.contains("\"src\":\"/admin/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\""), "{m}");
         assert!(m.contains("\"src\":\"/admin/icon-maskable.svg\""), "{m}");
+        // A stable identity, so a later change of start_url does not make a second app.
+        assert!(m.contains("\"id\":\"/admin/\""), "{m}");
+        // Long-press shortcuts on the home-screen icon (Android; iOS ignores them).
+        assert!(m.contains("\"shortcuts\":[{\"name\":\"New post\",\"url\":\"/admin/posts/new\"},{\"name\":\"Comments\",\"url\":\"/admin/comments\"}]"), "{m}");
+        let vi = manifest("vi", "x");
+        assert!(
+            vi.contains("\"name\":\"Vi\u{1ebf}t b\u{e0}i m\u{1edb}i\"")
+                && vi.contains("\"name\":\"B\u{ec}nh lu\u{1ead}n\""),
+            "{vi}"
+        );
     }
 }
