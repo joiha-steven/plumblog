@@ -57,8 +57,10 @@ async function mount({ settings = {}, posts = 0, forbidden = false, user = 1 } =
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.takeCounts(COUNTS(posts));
   const api = { call: async () => (forbidden ? { ok: false, error: { code: "auth.forbidden", status: 403 } } : { ok: true, value: { settings } }) };
-  const card = m.onboarding(api, { user, newPost: () => Object.assign(document.createElement("button"), { textContent: "New post", className: "newpost" }), nav: { counts: m.currentCounts, onData: m.onNavData }, afterHide: () => hidden++ });
+  const made = m.onboarding(api, { user, newPost: () => Object.assign(document.createElement("button"), { textContent: "New post", className: "newpost" }), nav: { counts: m.currentCounts, onData: m.onNavData }, afterHide: () => hidden++ });
+  const card = made.el;
   document.body.replaceChildren(card);
+  made.live();
   await settle();
   return card;
 }
@@ -126,7 +128,7 @@ test("a settings read that throws leaves the list hidden and logs, it does not b
   const logged = [];
   console.error = (...a) => logged.push(a);
   try {
-    const card = m.onboarding({ call: async () => Promise.reject(new Error("boom")) }, { user: 1, newPost: () => document.createElement("button"), nav: { counts: m.currentCounts, onData: m.onNavData }, afterHide: () => hidden++ });
+    const card = m.onboarding({ call: async () => Promise.reject(new Error("boom")) }, { user: 1, newPost: () => document.createElement("button"), nav: { counts: m.currentCounts, onData: m.onNavData }, afterHide: () => hidden++ }).el;
     document.body.replaceChildren(card);
     await settle();
     assert.equal(card.hidden, true);
@@ -200,4 +202,16 @@ test("skipping the last step in the list, with earlier ones still open, puts foc
   skipBtn(card, "backup").focus();
   skipBtn(card, "backup").click();
   assert.equal(fk(), "title");
+});
+
+test("the card is drawn as it will show before it is placed: ready settles after the settings and the post count", async () => {
+  localStorage.clear();
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
+  // No post count yet: the card must wait for it, or the post step would redraw (and the list move) later.
+  const made = m.onboarding({ call: async () => ({ ok: true, value: { settings: { site_title: "Tea", site_lang: "en" } } }) }, { user: 1, newPost: () => document.createElement("button"), nav: { counts: () => undefined, onData: () => undefined }, afterHide: () => undefined });
+  let done = false;
+  void made.ready.then(() => (done = true));
+  await settle();
+  assert.equal(done, false, "not ready without the post count");
+  assert.equal(made.el.hidden, true, "and nothing drawn yet");
 });

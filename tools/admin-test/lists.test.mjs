@@ -303,12 +303,14 @@ test("only an owner is offered the first-run checklist: a writer's Posts list re
   assert.equal(el.querySelector(".onb"), null);
   assert.ok(!calls.includes("GET /api/v1/settings"), "no settings read for a writer");
   const seen = [];
-  const oapi = fakeApi([page([post(1)])]);
+  const oapi = fakeApi([{ ...page([post(1)]), counts: { draft: 1, scheduled: 0, published: 0, trashed: 0, cap: 1000 } }]);
   oapi.call = async (method, path) => (seen.push(`${method} ${path}`), { ok: true, value: { settings: {} } });
   const owner = mount(oapi, { owner: true });
   await wait();
   assert.ok(seen.includes("GET /api/v1/settings"), "the owner's card reads settings");
   assert.ok(owner.querySelector(".onb"), "an owner gets the card");
+  const rowsBox = owner.querySelector(".rows").parentElement;
+  assert.ok(rowsBox.contains(owner.querySelector(".onb")), "placed in the rows' own box, with them");
 });
 
 test("a Restore whose call throws gives the button back instead of leaving it busy", async () => {

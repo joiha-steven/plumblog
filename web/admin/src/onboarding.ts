@@ -21,7 +21,7 @@ const rich = (text: string): (HTMLElement | string)[] => text.split("`").map((p,
  * here, so they stay until the owner dismisses them. Each step can be dismissed, and the list goes
  * away once every step is done or dismissed, or when the owner hides it.
  */
-export function onboarding(api: Api, o: { user: number; newPost: () => HTMLElement; nav: { counts: typeof currentCounts; onData: typeof onNavData }; afterHide: () => void }): HTMLElement {
+export function onboarding(api: Api, o: { user: number; newPost: () => HTMLElement; nav: { counts: typeof currentCounts; onData: typeof onNavData }; afterHide: () => void }): { el: HTMLElement; ready: Promise<void>; live: () => void } {
   const root = h("section", { class: "onb", "aria-labelledby": "onb-h" });
   root.hidden = true;
   let saved = readSaved(o.user);
@@ -121,17 +121,42 @@ export function onboarding(api: Api, o: { user: number; newPost: () => HTMLEleme
     o.afterHide();
   };
 
+  // `ready`: the card is drawn as it will first show (settings read, post count known), so the list can
+  // place it in the same frame as its first rows and nothing moves. It settles on a failed read too.
+  let settle = (): void => undefined;
+  const ready = new Promise<void>((r) => (settle = r));
   void getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings").then((r) => {
     // A writer cannot read settings: no list for them, it is the owner's first-run help.
-    if (!r.ok) return;
+    if (!r.ok) return settle();
     const s = r.value.settings ?? {};
     site = typeof s["site_title"] === "string" && s["site_title"].trim() !== "";
     // No row means the default language is in use (Settings shows it chosen), so the step is done.
     lang = s["site_lang"] !== "";
     known = true;
-    paint();
-  }).catch((e: unknown) => console.error("admin: reading settings for the first-run checklist failed", e));
-  // The post count arrives with the list; the step turns done when it does.
-  o.nav.onData(() => paint(), () => root.isConnected, true);
-  return root;
+    const first = (): void => {
+      paint();
+      settle();
+    };
+    if (o.nav.counts()) first();
+    else {
+      // The post count arrives with the list's first page; the "post" step is drawn right from the start.
+      let waiting = true;
+      o.nav.onData(() => {
+        if (!waiting || !o.nav.counts()) return;
+        waiting = false;
+        first();
+      }, () => waiting);
+    }
+  }).catch((e: unknown) => {
+    console.error("admin: reading settings for the first-run checklist failed", e);
+    settle();
+  });
+  let living = false;
+  /** Called once the card is on the page: from then on it redraws with the sidebar data. */
+  const live = (): void => {
+    if (living) return;
+    living = true;
+    o.nav.onData(() => paint(), () => root.isConnected, true);
+  };
+  return { el: root, ready, live };
 }
