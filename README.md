@@ -57,12 +57,12 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 - Demo mode, for a public showcase: set the Worker secret `DEMO_MODE` to `1` and the writer named `demo` can read the whole admin but save nothing
 - **Not yet:** a second bundled theme and a one-click installer (you need a terminal)
 
-## Screenshots
+## A look inside
 
-<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-posts-dark.webp"><img src=".github/readme/admin-posts-light.webp" alt="The admin Posts list: published, draft and scheduled posts with language chips, a side menu with tags and a New post button." width="100%"></picture></p>
-<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-editor-dark.webp"><img src=".github/readme/admin-editor-light.webp" alt="The editor writing a post in Markdown, with a toolbar, an outline on the left and a Publish button." width="100%"></picture></p>
-<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-settings-dark.webp"><img src=".github/readme/admin-settings-light.webp" alt="Settings: the Cloudflare plan choice with a table of what Free and Paid change, and the Anonymity mode switch." width="100%"></picture></p>
-<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-phone-dark.webp"><img src=".github/readme/admin-phone-light.webp" alt="The admin on a phone: the Posts list with a bottom bar, and the editor." width="100%"></picture></p>
+Here is the admin you write in, on a desktop and on a phone.
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-write-dark.webp"><img src=".github/readme/admin-write-light.webp" alt="The plumblog editor in a desktop browser, writing the post Coptic stitch, step by step in Markdown, with a toolbar and an outline of headings. Beside it, the same post in the editor on a phone." width="100%"></picture></p><p align="center"><b>Write in Markdown.</b> A toolbar, an outline of your headings, images you drop in, and a phone layout that keeps up.</p>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-posts-dark.webp"><img src=".github/readme/admin-posts-light.webp" alt="The Posts list in a desktop browser, showing drafts, scheduled and published posts with their language and a menu of tags. Beside it, the same list on a phone with a bottom bar." width="100%"></picture></p><p align="center"><b>See every post at a glance.</b> Drafts, scheduled and published, each with its language, and your tags down the side.</p>
+<p><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/admin-settings-dark.webp"><img src=".github/readme/admin-settings-light.webp" alt="The Settings page: the Cloudflare plan choice with a table of what Free and Paid change, and the Anonymity mode switch." width="100%"></picture></p><p align="center"><b>Know your limits.</b> Pick your Cloudflare plan and see what it changes. Anonymity is one switch.</p>
 
 ## Install
 

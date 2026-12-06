@@ -103,7 +103,7 @@ export function screen(name: Screen, me: Me, api: Api, section?: string, id?: nu
       // The search field is the header's rightmost control; the list fills it.
       const find = h("div", { class: "find q" });
       return name === "posts"
-        ? [head(t("admin.nav.posts"), postsMenu(), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false) })]
+        ? [head(t("admin.nav.posts"), postsMenu(), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner: me.role === "owner" })]
         : [head(t("admin.nav.pages"), find), pagesList(api, find)];
     }
     case "tags":

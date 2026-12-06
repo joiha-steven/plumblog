@@ -11,6 +11,7 @@ import type { DraftEntry } from "./editor/drafts";
 import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
+import { readSaved } from "./onboarding-state";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
@@ -366,6 +367,8 @@ export interface PostsOptions {
   find: HTMLElement;
   /** The "New post" button for the empty state. */
   newPost: () => HTMLElement;
+  /** The owner sees the first-run checklist above the list. */
+  owner?: boolean;
   /** Where kept drafts come from; tests pass their own. */
   drafts?: (user: number) => Promise<DraftEntry[]>;
 }
@@ -387,7 +390,29 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   // Too late for the first rows: drawn when it comes.
   let late = false;
   void read.then((kids) => late && strip.replaceChildren(...kids)).catch((e: unknown) => console.error("admin list: drawing the kept drafts failed", e));
-  const hold = (): Promise<void> =>
+  // First-run checklist: its own chunk, fetched only while the owner has not hidden it. It joins the strip's
+  // slot and is placed with the first rows, drawn as it will show; one that is late waits for the next visit
+  // rather than push the list down.
+  const slot = h("div");
+  const lead = h("div", {}, slot, strip);
+  type Card = ReturnType<(typeof import("./onboarding"))["onboarding"]>;
+  const card: Promise<Card | null> =
+    o.owner && !readSaved(o.user).hidden
+      ? Promise.all([import("./onboarding"), loadArea("onboarding")])
+          .then(([m]) => m.onboarding(api, { user: o.user, newPost: o.newPost, nav: { counts: currentCounts, onData: onNavData }, afterHide: () => seg.querySelector<HTMLElement>("button")?.focus() }))
+          .then((c) => c.ready.then(() => c))
+          .catch((e: unknown) => {
+            console.error("admin list: the first-run checklist did not load", e);
+            return null;
+          })
+      : Promise.resolve(null);
+  const holdCard = (): Promise<void> =>
+    Promise.race([card, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]).then((c) => {
+      if (!c) return;
+      slot.replaceChildren(c.el);
+      c.live();
+    });
+  const holdStrip = (): Promise<void> =>
     Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]).then((kids) => {
       if (kids) strip.replaceChildren(...kids);
       else late = true;
@@ -395,6 +420,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
       // The rows must still draw: this only gates them on a strip.
       console.error("admin list: drawing the kept drafts failed", e);
     });
+  const hold = (): Promise<void> => Promise.all([holdStrip(), holdCard()]).then(() => undefined);
   // Dates read in the site's zone: nothing waits for it, and dates already drawn are redrawn when it arrives.
   void import("./zone")
     .then(async (m) => {
@@ -464,7 +490,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     if (q !== "" && !finder && !broke) return void findCode().then(() => apply(filterOf(location.search), navFilter().tag));
     ui.note(q);
     const shown = q;
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: strip, hold }, (n, more) => ui.note(shown, n, more)));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: lead, hold }, (n, more) => ui.note(shown, n, more)));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
