@@ -105,6 +105,7 @@ cases! {
     library::media_round_trip,
     library::media_paging,
     library::media_sha256_per_uploader,
+    library::media_sha256_stripped_twin,
     library::media_variants_swap,
     library::upload_usage_reserve_and_release,
     library::media_usage_tracks_saves,

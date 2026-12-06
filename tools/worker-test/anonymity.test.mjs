@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
+import { r2 } from "./r2.mjs";
 import { DAILY, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
 
 const DAY = 86_400_000;
@@ -163,7 +164,9 @@ test("on: an upload loses every metadata block and its name", async () => {
   const name = json.src.split("/").pop();
   assert.match(name, /^[0-9a-f]{16}\.jpg$/, "random name");
   const key = w.query(`SELECT r2_key FROM media WHERE id = ${json.id}`)[0].r2_key;
-  assert.doesNotMatch(key, /img|olga|holiday/i);
+  // The folder is random base64url and may spell anything ("IMg" once failed this); the name is what
+  // must not carry the upload's own name.
+  assert.doesNotMatch(key.split("/").pop(), /img|olga|holiday/i);
   const stored = Buffer.from(await (await fetch(`${w.url}/api/v1/media/${json.id}/original`, { headers: { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` } })).arrayBuffer());
   for (const tell of ["Fixture", "http://ns.adobe.com", "GPS"]) assert.ok(!stored.includes(Buffer.from(tell)), `${tell} left`);
   // Only the minimal orientation block may remain: one IFD0 entry.
@@ -280,4 +283,79 @@ test("switching off brings nothing back, and the normal rules apply again", asyn
   const zone = await call("PUT", "/api/v1/settings/site_timezone", { body: { value: "Asia/Ho_Chi_Minh" } });
   assert.equal(zone.status, 204, zone.text);
   assert.match(await page("/feed.xml"), /2024-12-31T20:00:00Z/, "instants again");
+});
+
+// Dedupe by hash must not hand back, while on, a row stored while off: it keeps its real name and
+// its camera EXIF. The bytes stored while off (GPS gone, EXIF kept) are uploaded again with their
+// hash, which is exactly the row's `sha256`.
+test("on: the same bytes as an upload made while off are stored again, stripped; a second upload dedupes to that copy", async () => {
+  const upload = (raw, name) => {
+    const q = new URLSearchParams({ name, mime: "image/jpeg", width: 64, height: 48, sha256: sha(raw) });
+    return call("POST", `/api/v1/media?${q}`, { raw });
+  };
+  const original = async (id) => Buffer.from(await (await fetch(`${w.url}/api/v1/media/${id}/original`, { headers: { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` } })).arrayBuffer());
+  const rowOf = (id) => w.query(`SELECT r2_key, sha256, stripped FROM media WHERE id = ${id}`)[0];
+  assert.equal((await setAnon(false)).status, 204);
+  const off = await upload(fixture("photo.jpg"), "IMG_7 Olga camera.jpg");
+  assert.equal(off.status, 201, off.text);
+  const kept = await original(off.json.id);
+  assert.ok(kept.includes(Buffer.from("Fixture")), "the camera EXIF stays while off");
+  assert.equal(rowOf(off.json.id).sha256, sha(kept));
+  assert.equal(rowOf(off.json.id).stripped, 0);
+  assert.equal((await setAnon(true)).status, 204);
+  const on = await upload(kept, "IMG_8 Olga again.jpg");
+  assert.equal(on.status, 201, `a new row, not the one stored while off: ${on.text}`);
+  assert.notEqual(on.json.id, off.json.id);
+  assert.equal(rowOf(on.json.id).stripped, 1);
+  assert.match(on.json.src.split("/").pop(), /^[0-9a-f]{16}\.jpg$/, "random name");
+  // The key's folder is random base64url and may spell anything; the file name may not.
+  assert.match(rowOf(on.json.id).r2_key, /\/[0-9a-f]{16}\.jpg$/, "random name in the key");
+  assert.ok(!(await original(on.json.id)).includes(Buffer.from("Fixture")), "no camera EXIF in the stored bytes");
+  const again = await upload(kept, "IMG_9 Olga third.jpg");
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.json.id, on.json.id, "dedupes to the stripped copy");
+  assert.equal((await setAnon(false)).status, 204);
+});
+
+// Bytes with nothing to strip keep their hash when stripped, so the row stored while off and the
+// stripped copy share (uploader, sha256): the unique index tells them apart by `stripped`, and a
+// retry while on must find the stripped copy instead of storing yet another row and object.
+test("on: a retry of bytes with nothing to strip, first stored while off, dedupes to one stripped copy", async () => {
+  // photo.jpg without its EXIF block (APP1): JFIF and pixel data only.
+  const jpg = fixture("photo.jpg");
+  const parts = [jpg.subarray(0, 2)];
+  let i = 2;
+  while (jpg[i + 1] !== 0xda) {
+    const end = i + 2 + jpg.readUInt16BE(i + 2);
+    if (jpg[i + 1] !== 0xe1) parts.push(jpg.subarray(i, end));
+    i = end;
+  }
+  parts.push(jpg.subarray(i));
+  const plain = Buffer.concat(parts);
+  const upload = (name) => {
+    const q = new URLSearchParams({ name, mime: "image/jpeg", width: 64, height: 48, sha256: sha(plain) });
+    return call("POST", `/api/v1/media?${q}`, { raw: plain });
+  };
+  const rowOf = (id) => w.query(`SELECT r2_key, sha256, stripped FROM media WHERE id = ${id}`)[0];
+  const objects = () => r2(w, (db) => db.prepare("SELECT COUNT(*) AS n FROM _mf_objects WHERE key LIKE 'media/%'").get().n, 0);
+  assert.equal((await setAnon(false)).status, 204);
+  const off = await upload("IMG_20 Olga plain.jpg");
+  assert.equal(off.status, 201, off.text);
+  assert.equal(rowOf(off.json.id).sha256, sha(plain), "nothing to strip while off: stored as sent");
+  assert.equal((await setAnon(true)).status, 204);
+  const before = objects();
+  const on = await upload("IMG_21 Olga plain.jpg");
+  assert.equal(on.status, 201, `a new row, not the one stored while off: ${on.text}`);
+  assert.notEqual(on.json.id, off.json.id);
+  const again = await upload("IMG_22 Olga plain.jpg");
+  assert.equal(again.json.id, on.json.id, `the retry dedupes to the stripped copy: ${again.text}`);
+  assert.equal(again.status, 200, again.text);
+  assert.equal(objects(), before + 1, "one new R2 object for both uploads");
+  const row = rowOf(on.json.id);
+  assert.equal(row.stripped, 1);
+  assert.equal(row.sha256, sha(plain), "the stripped copy keeps its real hash");
+  const file = (key) => key.split("/").pop();
+  assert.match(file(row.r2_key), /^[0-9a-f]{16}\.jpg$/, "random name");
+  assert.notEqual(file(row.r2_key), file(rowOf(off.json.id).r2_key));
+  assert.equal((await setAnon(false)).status, 204);
 });

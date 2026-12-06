@@ -422,6 +422,43 @@ pub(crate) struct TrashRow {
     pub young: bool,
 }
 
+/// What is left to clean, in one statement (`GET /api/v1/media/clean/status`): items with
+/// `stripped = 0` and their files (one scan of `media`; `stripped` is the server's own mark, set
+/// only by an upload stripped under anonymity mode and by a clean commit; a key's shape proves
+/// nothing, as a photo uploaded before the mode may have a 16-hex name and keep its GPS), the rows of every
+/// table a commit scans in full (each COUNT reads its table, so this costs about one commit's
+/// reads; a test holds the sum to the commit's plan), and the queued trash. An unreadable
+/// `variants_json` fails the query, as in [`TRASH_SQL`]: nothing is counted on a guess.
+pub(crate) const STATUS_SQL: &str = concat!(
+    "SELECT COUNT(*), \
+     COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
+     (SELECT COUNT(*) FROM posts) + (SELECT COUNT(*) FROM revisions) \
+     + (SELECT COUNT(*) FROM posts_fts) + (SELECT COUNT(*) FROM comments) \
+     + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
+     + (SELECT COUNT(*) FROM extension_options), \
+     (SELECT COUNT(*) FROM media_trash) \
+     FROM media WHERE ",
+    "stripped = 0"
+);
+
+/// [`STATUS_SQL`] without the table COUNTs: the default of the status route, which a settings
+/// screen calls, so it reads only `media` and `media_trash`.
+pub(crate) const STATUS_CHEAP_SQL: &str = concat!(
+    "SELECT COUNT(*), \
+     COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
+     (SELECT COUNT(*) FROM media_trash) \
+     FROM media WHERE ",
+    "stripped = 0"
+);
+
+/// One row of [`STATUS_SQL`] (`rows_per_batch` is `None` for [`STATUS_CHEAP_SQL`]).
+pub(crate) struct CleanStatus {
+    pub left: i64,
+    pub objects_left: i64,
+    pub rows_per_batch: Option<i64>,
+    pub trash_queued: i64,
+}
+
 pub(crate) const UNTRASH_SQL: &str =
     "DELETE FROM media_trash WHERE key IN (SELECT value FROM json_each(?1))";
 
@@ -558,6 +595,26 @@ impl D1Store {
         Ok(out)
     }
 
+    /// See [`STATUS_SQL`]; `cost` also counts the rows a commit scans.
+    pub(crate) async fn media_clean_status(&self, cost: bool) -> Result<CleanStatus> {
+        let s = self.stmt(
+            "media_clean_status",
+            if cost { STATUS_SQL } else { STATUS_CHEAP_SQL },
+            &[],
+        )?;
+        let mut r = self
+            .rows(s)
+            .await?
+            .pop()
+            .ok_or_else(|| storage("media_clean_status", "no row"))?;
+        Ok(CleanStatus {
+            left: r.int()?,
+            objects_left: r.int()?,
+            rows_per_batch: if cost { Some(r.int()?) } else { None },
+            trash_queued: r.int()?,
+        })
+    }
+
     /// Forgets trash keys whose objects are deleted.
     pub(crate) async fn media_untrash(&self, keys: &[String]) -> Result<()> {
         if keys.is_empty() {
@@ -591,8 +648,10 @@ impl D1Store {
         )?;
         let s = self.stmt(
             "replace_media_variants",
-            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5 WHERE id = ?1 \
-             AND variants_json = ?2 AND r2_key = ?3",
+            // A row losing its mark drops its hash, as in `replace_media_variants` (d1/media.rs).
+            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5, \
+             sha256 = CASE WHEN stripped = 1 AND ?5 = 0 THEN NULL ELSE sha256 END \
+             WHERE id = ?1 AND variants_json = ?2 AND r2_key = ?3",
             &[
                 bound(id.0),
                 text(expected),
@@ -1397,6 +1456,98 @@ mod tests {
         let mut found = found;
         found.sort();
         assert_eq!(found, stems[..2].to_vec());
+    }
+
+    #[test]
+    fn status_counts_items_left_and_matches_the_rows_a_commit_scans() {
+        // Below a few hundred rows SQLite's planner scans the small `media` table in the revert
+        // statement instead of reading it by key, which the measured table never does.
+        let n = 400;
+        let c = scale_db(n, 1, 2);
+        // Item 7 already clean (marked by its commit); one key queued.
+        c.execute_batch(
+            "UPDATE media SET r2_key = 'media-clean/x/0123456789abcdef.jpg', variants_json = '[]', stripped = 1 WHERE id = 7; \
+             INSERT INTO media_trash (key, media_id, at) VALUES ('media/r/heron.jpg', 7, 0);",
+        )
+        .unwrap();
+        let status = |c: &Connection| {
+            c.query_row(STATUS_SQL, [], |r| {
+                Ok([r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+            })
+        };
+        let got = status(&c).unwrap();
+        // Item 8, the posts' own images (no sizes), 2 items of 8 sizes.
+        assert_eq!(got[0], 1 + n + 2);
+        assert_eq!(got[1], 1 + n + 2 * 9);
+        assert_eq!(got[3], 1);
+        // The plan of a real commit reads those tables in full plus a few rows per item by key.
+        for k in [1_usize, 2] {
+            let est = rows_read(
+                &c,
+                &commit_sql(&commit("run", &scale_items(k, 8))),
+                k,
+                false,
+            );
+            let extra = est - got[2];
+            let k = i64::try_from(k).unwrap();
+            assert!(
+                (0..=30 * k).contains(&extra),
+                "plan {est}, status {}",
+                got[2]
+            );
+        }
+        // A bad `variants_json` on an item left fails the count instead of guessing.
+        c.execute("UPDATE media SET variants_json = 'x' WHERE id = 8", [])
+            .unwrap();
+        assert!(status(&c).is_err());
+    }
+
+    /// Only the `stripped` mark decides what is left, never the key: a pre-mode photo with a
+    /// 16-hex name, or even a `media-clean/` key, still counts while its mark is 0.
+    #[test]
+    fn both_status_queries_count_only_rows_not_marked_stripped() {
+        let c = db();
+        // The fixture's own items are marked, so only the rows below are in question.
+        c.execute_batch(
+            "UPDATE media SET stripped = 1; \
+             INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at, stripped) VALUES \
+             (901, 'media/a/0123456789abcdef.jpg', 'image/jpeg', 1, 1, 1, '[{\"key\":\"s\"}]', 1, 0, 0), \
+             (902, 'media-clean/x/0123456789abcdef.jpg', 'image/jpeg', 1, 1, 1, '[]', 1, 0, 0), \
+             (903, 'media/b/heron.jpg', 'image/jpeg', 1, 1, 1, '[{\"key\":\"s1\"},{\"key\":\"s2\"}]', 1, 0, 0), \
+             (904, 'media/c/fedcba9876543210.jpg', 'image/jpeg', 1, 1, 1, '[{\"key\":\"t\"}]', 1, 0, 1), \
+             (905, 'media/d/holiday.jpg', 'image/jpeg', 1, 1, 1, '[]', 1, 0, 1);",
+        )
+        .unwrap();
+        let full: [i64; 2] = c
+            .query_row(STATUS_SQL, [], |r| Ok([r.get(0)?, r.get(1)?]))
+            .unwrap();
+        let cheap: [i64; 2] = c
+            .query_row(STATUS_CHEAP_SQL, [], |r| Ok([r.get(0)?, r.get(1)?]))
+            .unwrap();
+        // Rows 901, 902, 903: 3 originals and 1 + 0 + 2 sizes.
+        assert_eq!(full, [3, 6]);
+        assert_eq!(cheap, [3, 6]);
+        c.execute_batch("UPDATE media SET stripped = 1").unwrap();
+        let none: [i64; 2] = c
+            .query_row(STATUS_CHEAP_SQL, [], |r| Ok([r.get(0)?, r.get(1)?]))
+            .unwrap();
+        assert_eq!(none, [0, 0]);
+    }
+
+    #[test]
+    fn cheap_status_matches_the_full_one_without_the_row_counts() {
+        let c = scale_db(400, 1, 2);
+        let cheap: [i64; 3] = c
+            .query_row(STATUS_CHEAP_SQL, [], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?])
+            })
+            .unwrap();
+        let full: [i64; 4] = c
+            .query_row(STATUS_SQL, [], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+            })
+            .unwrap();
+        assert_eq!(cheap, [full[0], full[1], full[3]]);
     }
 
     /// `count` items from id 1000 on, each an original and `sizes` sizes.

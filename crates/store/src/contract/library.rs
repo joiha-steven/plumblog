@@ -432,7 +432,7 @@ pub async fn media_sha256_per_uploader<S: Store>(db: &S) -> Check {
     };
     eq!(
         "find before any upload",
-        ok("find", db.find_media_by_sha256(a, &h).await)?,
+        ok("find", db.find_media_by_sha256(a, &h, false).await)?,
         None,
     )?;
     // Rows without a hash (old rows, clients that send none) neither match nor collide.
@@ -443,14 +443,14 @@ pub async fn media_sha256_per_uploader<S: Store>(db: &S) -> Check {
     )?;
     eq!(
         "a NULL sha256 is not found",
-        ok("find", db.find_media_by_sha256(a, &h).await)?,
+        ok("find", db.find_media_by_sha256(a, &h, false).await)?,
         None,
     )?;
     let first = ok(
         "create a",
         db.create_media(with("a.png", a, Some(&h))).await,
     )?;
-    let got = ok("find a", db.find_media_by_sha256(a, &h).await)?;
+    let got = ok("find a", db.find_media_by_sha256(a, &h, false).await)?;
     eq!(
         "found a",
         got.as_ref().map(|m| (m.id, m.sha256.clone())),
@@ -485,18 +485,83 @@ pub async fn media_sha256_per_uploader<S: Store>(db: &S) -> Check {
     that("another uploader gets their own item", theirs != first)?;
     eq!(
         "find b",
-        ok("find b", db.find_media_by_sha256(b, &h).await)?.map(|m| m.id),
+        ok("find b", db.find_media_by_sha256(b, &h, false).await)?.map(|m| m.id),
         Some(theirs),
     )?;
     eq!(
         "find a still",
-        ok("find a", db.find_media_by_sha256(a, &h).await)?.map(|m| m.id),
+        ok("find a", db.find_media_by_sha256(a, &h, false).await)?.map(|m| m.id),
         Some(first),
     )?;
     eq!(
         "another hash",
-        ok("find", db.find_media_by_sha256(a, &"cd".repeat(32)).await)?,
+        ok(
+            "find",
+            db.find_media_by_sha256(a, &"cd".repeat(32), false).await
+        )?,
         None,
+    )
+}
+
+/// One item per (uploader, `sha256`, `stripped`): a copy stripped under anonymity mode may share
+/// the hash of the item stored before it (bytes with nothing to strip), so a retry while the
+/// mode is on finds the stripped copy, `stripped_only` never answers the other, and a second
+/// copy of either is a `Conflict` on `sha256`.
+pub async fn media_sha256_stripped_twin<S: Store>(db: &S) -> Check {
+    let a = user(db, "alice").await?;
+    let h = "ef".repeat(32);
+    let with = |key: &str, stripped: bool| {
+        let mut m = media(key, T0);
+        m.uploaded_by = Some(a);
+        m.sha256 = Some(h.clone());
+        m.stripped = stripped;
+        m
+    };
+    let off = ok("create off", db.create_media(with("off.png", false)).await)?;
+    eq!(
+        "stripped_only skips an unstripped item",
+        ok("find", db.find_media_by_sha256(a, &h, true).await)?,
+        None,
+    )?;
+    let on = ok(
+        "create the stripped twin",
+        db.create_media(with("on.png", true)).await,
+    )?;
+    eq!(
+        "stripped_only finds the stripped twin",
+        ok("find", db.find_media_by_sha256(a, &h, true).await)?.map(|m| m.id),
+        Some(on),
+    )?;
+    eq!(
+        "either: the stripped one first",
+        ok("find", db.find_media_by_sha256(a, &h, false).await)?.map(|m| m.id),
+        Some(on),
+    )?;
+    for (key, stripped) in [("off2.png", false), ("on2.png", true)] {
+        match db.create_media(with(key, stripped)).await {
+            Err(e) if e.code == ErrorCode::Conflict && e.field.as_deref() == Some("sha256") => {}
+            other => {
+                return Err(format!("{key}: expected Conflict on sha256, got {other:?}"));
+            }
+        }
+    }
+    // A size that clears the mark clears the hash too, so the twin never collides.
+    let read = ok("get_media", db.get_media(on).await)?.variants_json;
+    ok(
+        "swap",
+        db.replace_media_variants(on, &read, r#"[{"key":"s"}]"#)
+            .await,
+    )?;
+    let got = ok("get_media", db.get_media(on).await)?;
+    eq!(
+        "unmarked, no hash",
+        (got.stripped, got.sha256),
+        (false, None),
+    )?;
+    eq!(
+        "the item stored while off is found",
+        ok("find", db.find_media_by_sha256(a, &h, false).await)?.map(|m| m.id),
+        Some(off),
     )
 }
 

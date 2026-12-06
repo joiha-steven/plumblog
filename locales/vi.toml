@@ -1210,6 +1210,7 @@ timezone_anon_hint = "Khi bật chế độ ẩn danh, site chạy theo giờ UT
 section_privacy = "Riêng tư"
 anonymity = "Chế độ ẩn danh"
 anonymity_hint = "Không ghi lịch sử đăng nhập, nhật ký hệ thống chỉ giữ 7 ngày gần nhất. Khoá truy cập được lưu mà không có tên thiết bị hay lần dùng cuối. Mã truy cập đã thu hồi và lời mời đã dùng bị xoá. Site chạy theo giờ UTC, ngày công khai chỉ ghi ngày. Ảnh tải lên bị gỡ thông tin ẩn như vị trí và được đặt tên ngẫu nhiên."
+anonymity_clean = { other = "{count} ảnh bạn tải lên trước đó vẫn còn giữ thông tin ẩn. Chạy `blog media clean` để dọn sạch." }
 anonymity_title = "Bật chế độ ẩn danh?"
 anonymity_text = "Những thứ sau bị xoá vĩnh viễn: lịch sử đăng nhập, nhật ký cũ hơn 7 ngày, mã truy cập đã thu hồi, lời mời đã dùng, tên và lần dùng cuối của khoá truy cập, múi giờ của site. Nhật ký lớn sẽ được dọn xong trong vòng một ngày. Ảnh đã tải lên vẫn giữ thông tin ẩn. Muốn làm sạch ảnh nào, hãy xoá rồi tải lại ảnh đó."
 anonymity_yes = "Bật"
