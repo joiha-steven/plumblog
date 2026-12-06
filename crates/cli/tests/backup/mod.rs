@@ -586,17 +586,14 @@ fn thirty_files_download_in_parallel() {
     let (fake, dir) = set_up();
     many_files(&fake, 30);
     fake.state().object_delay = GET_DELAY;
-    let serial = GET_DELAY * 30;
-    let t = std::time::Instant::now();
     let r = backup(&fake, &dir);
-    let took = t.elapsed();
     ok(&r);
-    eprintln!("30 files, {GET_DELAY:?} per GET: {took:?} (serial would be {serial:?})");
     assert_eq!(object_gets(&fake).len(), 30);
-    assert!(
-        took < serial / 2,
-        "{took:?} is not under half of {serial:?}"
-    );
+    // Overlap is counted at the fake, not timed: more than one GET at once, never more than
+    // the CLI's cap (`backup::PARALLEL`).
+    let peak = fake.state().max_gets_in_flight;
+    assert!(peak > 1, "downloads ran one at a time (peak {peak})");
+    assert!(peak <= 6, "{peak} GETs at once, over the cap of 6");
     assert_eq!(manifest(&dir)["objects"].as_object().unwrap().len(), 30);
     for i in 0..30 {
         let body = std::fs::read_to_string(media_file(&dir, &format!("media/p{i:02}.png")));

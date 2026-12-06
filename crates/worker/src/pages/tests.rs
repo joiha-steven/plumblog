@@ -666,6 +666,7 @@ fn every_page_renders_list_images() {
     use plumblog_render::{Image, ImageSource};
     use plumblog_store::{OptionOwner, SettingsStore};
     const K: f64 = 8.0;
+    const ROUNDS: u32 = 5;
     let srcset = |ext: &str| {
         [480, 960, 1440, 1920]
             .iter()
@@ -726,14 +727,25 @@ fn every_page_renders_list_images() {
             std::time::Duration::MAX,
             std::time::Duration::MAX,
         );
-        for _ in 0..100 {
-            let t = std::time::Instant::now();
-            html(&on, path);
-            with = with.min(t.elapsed());
-            let t = std::time::Instant::now();
-            html(&off, path);
-            without = without.min(t.elapsed());
-            calibration = calibration.min(reference());
+        // Best of up to ROUNDS x 100 interleaved runs, with the minimums kept across rounds: a
+        // busy machine inflates a whole burst of runs, but a real blowup (per-image or
+        // quadratic) stays over K in every round. Stop at the first round that passes.
+        for round in 0..ROUNDS {
+            for _ in 0..100 {
+                let t = std::time::Instant::now();
+                html(&on, path);
+                with = with.min(t.elapsed());
+                let t = std::time::Instant::now();
+                html(&off, path);
+                without = without.min(t.elapsed());
+                calibration = calibration.min(reference());
+            }
+            if with.as_secs_f64() < K * calibration.as_secs_f64() {
+                break;
+            }
+            if round + 1 < ROUNDS {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
         eprintln!(
             "perf page render {path} with list images: {with:?} (without {without:?}; budget 2ms natively); reference {calibration:?}, ratio {:.2} (limit {K})",
