@@ -3,6 +3,91 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. The PM writes it once a day; feature PRs never touch it.
 
+## 2026-12-06
+
+Done:
+- **Release.** v0.1.0 Alpha is out: https://github.com/joiha-steven/plumblog/releases/tag/v0.1.0.
+  Signed with minisign; the notes come from CHANGELOG.
+- **Features.**
+  - Admin: a Cloudflare plan setting that says what each plan changes (#389).
+  - Admin: one shared "?" help for every option in Settings (#391).
+- **Fixes.**
+  - CLI: one keep-alive HTTP agent per run (#387, #383).
+- **Demo.** Runs main 4c55a1cd as version 7bfc3da4, with the plan profile (#389) and help (#391).
+
+In progress:
+- #384 deploy turns logs off; #386 and #390 D1 listing rows; #388 and #395 anonymity media
+  clean; #393 and #394 demo mode; #396 README plan caps.
+- Mocks waiting for the owner: #381, #392.
+
+Open:
+- #368 layout audit false positives; #347 upload CPU on a real free-plan account; #332 unread
+  by_lang fallback rows; #302 worker test flakes under load; #286 non-image uploads; #229 admin
+  speed on phones.
+
+## 2026-12-05
+
+Done:
+- **Features.**
+  - Anonymity mode: server and data rules (#369), admin switch and screens (#378).
+  - Plan profile: a limits table by Cloudflare plan, detected by setup and deploy (#382).
+  - Site time zone (#335).
+  - Admin Stats screen (#327).
+  - Admin post search (#322).
+  - A post's language and its translations in the admin; one list row per translation group
+    (#346, #353).
+  - Translations readable at /<lang>/<slug> with multilang off (#354); language labels on rows,
+    cards and the post page (#356).
+  - Strict by_lang listings: only posts written in the page language (#334).
+  - Webhooks ride the write batch; bounded daily upkeep (#323).
+  - Demo content: a 50-post fictional workshop blog, with importer and test (#344, #361, #371,
+    #373, #379).
+- **Security.**
+  - Auth hardening: re-auth for tokens, own re-auth key, known device, 90-day sessions (#324).
+  - Limiter keys are HMACs under a secret outside D1, with rotation (#341).
+  - GPS and XMP location stripped from every uploaded image (#336).
+  - Backup leaves out sessions and sign-in limiter rows (#339).
+  - Release signing key, public half (#380).
+- **Fixes.**
+  - One-address slug rule enforced in the write with multilang off (#358, #304).
+  - A shape redirect stays in the edge cache only when its target exists (#375).
+  - Autosave of a draft writes 19 D1 rows, not 33 (#377).
+  - Webhook on a refused port: use port 443 (#337).
+  - Reader polish (#329, #317) and admin polish (#330, #333, #364, #376, #359, #362).
+  - One inline confirm for every admin question (#351).
+  - Admin shell diet: draft store out of the shell, -1995 B gzip (#360).
+- **CI and checks.**
+  - The commit hook runs only quick steps; CI runs the rest (#331, #340).
+  - Check fails on merge conflict markers (#352).
+  - CI in five shards; limit-key starts its workers one at a time (#355).
+  - Admin tests: failed DOM asserts stay small, one runner with a memory cap (#348, #367).
+  - Flakes: admin-media retry button (#366); editor-load cap refits (#345, #372).
+- **Docs.**
+  - README: maintainer's story, three promises, works/not-yet table, screenshots (#363).
+  - Stats drill on the demo and how to check it counts (#343).
+  - README and CHANGELOG: anonymity mode is in 0.1.0 (#385).
+- **Release.** 0.1 Alpha prep: CHANGELOG 0.1.0, Alpha release titles, release skill, Windows
+  dry-run fix (#365).
+
+## 2026-12-04
+
+No merges.
+
+## 2026-12-03
+
+Done:
+- **Features.**
+  - Stats: nightly rollup, read API, MCP tools and `blog stats show` (#325).
+  - Editor preview: POST /api/preview, editor wired to it (#319).
+  - Post settings: an overlay that never moves the text (#320).
+  - Admin: Installed and Settings tabs on Plugins and Appearance (#318).
+  - Admin shell: plum-leaf mark, no title ring, no flash on page change, View blog (#321).
+- **Fixes.**
+  - Edge: https redirect, intended Cache-Control on cache hits, CSP, nosniff and HSTS, stats
+    same-origin, webhook port 443 (#326).
+  - Reader: math decimal comma, table header scope, back-to-top focus and shape, no load-time
+    layout (#328).
+
 ## 2026-12-02
 
 Done:

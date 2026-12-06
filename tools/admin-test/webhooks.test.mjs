@@ -2,6 +2,7 @@
 // secret shown once, switch, delete and new secret with a confirm, field errors under their fields, a vanished
 // webhook, offline, and the pure error mapping.
 import assert from "node:assert/strict";
+import { helpProblems } from "./help-check.mjs";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -524,4 +525,12 @@ test("offline: New secret is off, and a confirm left open sends nothing", async 
   btn(pop, T("rotate_submit")).click();
   await settle();
   assert.equal(s.writes().length, 0);
+});
+
+test("help: the add form's address and events are described and the help does not repeat the hint", async () => {
+  const s = await ready();
+  const form = await addForm(s);
+  assert.deepEqual(helpProblems(form), []);
+  assert.equal(form.querySelectorAll("button.help-btn").length, 2);
+  assert.match($(form, "#wh-new-url").getAttribute("aria-describedby"), /wh-new-url-hint wh-new-url-help/);
 });

@@ -57,6 +57,21 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   only while the row still has the `r2_key` it read (`replace_media_variants_at`); otherwise it deletes
   its object and answers 409 `media.clean_conflict` (add it again). Before, its retry appended an entry
   named after the old original into the cleaned row, bringing the real name back.
+- What marks a row clean: `media.stripped` (migration 0029, `INTEGER NOT NULL DEFAULT 0`), written by
+  the server only, never guessed from a file name (a random-looking name can be a camera's, and a
+  false "clean" would leave GPS in an old photo with no warning). It becomes 1 in the insert of an
+  upload stripped with `Mode::All` (the mode on) and in the commit's row update (every staged copy
+  was stripped with `Mode::All`); the revert and the undo put each row's old value back. A size
+  added while the mode is off sets it to 0 (one file the row names may carry metadata again); one
+  added while on leaves it as it was (a clean size does not make the original clean). The store's
+  plain `replace_media_variants`, which knows nothing of how the size was made, sets 0. No
+  backfill: nothing on record proves an old file was stripped, so every existing row is 0, uploads
+  already made under the mode included; those are cleaned again, a redundant copy and no harm.
+  Stage and the status read use it (see "Already clean" below). Upload dedupe uses it too: while
+  the mode is on, a `sha256` match answers only a row with `stripped = 1`; a row stored while off
+  (real name, camera EXIF) is skipped and the upload is stripped into a new row, stored without
+  `sha256` when its stripped bytes still have the old row's hash (the unique `(uploaded_by,
+  sha256)` index would hand the old row back), so such a copy is not deduped.
 - The order keeps every post showing an image: before the batch every reference names the old objects,
   which exist; after it the new ones, which were HEADed first; the old objects go only after.
 - Trash waits two minutes. Without it a discard and a commit could lose both files: a discard
@@ -84,8 +99,8 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   staged twice) shares the stem and is kept too: it holds no metadata, and stays until deleted by hand.
   Neither route can reach a live original.
 - Answers and budgets: stage answers `{clean, key, bytes, sha256, etag, stem}` (`sha256` null for the
-  original; `clean: true`, nothing copied, when the row is already clean (see "Already clean" below)
-  and nothing is left to strip); the original picks the stem, a size sends it. Commit takes each item's
+  original; `clean: true`, nothing copied, when the row is already clean, see "Already clean"
+  below); the original picks the stem, a size sends it. Commit takes each item's
   original as `{key, bytes, etag}` and each size as `{index, key, bytes, sha256}`. Trash deletes up to
   100 keys a call (`more` says call again; `young` lists keys to retry after two minutes). Discard and trash each make one R2 `delete_multiple`.
 - The commit's size is counted in files, not items, because each file costs two HEADs and the Free
@@ -107,15 +122,14 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   batch" of the table below less a few rows per item read by key (a unit test holds it to the plan
   estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
   costs about one commit's rows plus `media` and `media_trash`: ask it once per run, not per batch.
-- Already clean: a row's original key is under `media-clean/`, or has the shape an upload gets while the
-  mode is on, `media/<id>/<16 lowercase hex>.<ext>` (stripped on the way in, random name; its sizes sit
-  beside it as `<stem>-<width>-<sha>.<ext>`). One rule, `plumblog_model::media_key::media_key_is_clean`, mirrored
-  in the status SQL (`NOT_CLEAN`: GLOB on `media/?*/?*` with no third `/`, then the 17th character of the name `.`
-  and its first 16 characters without a non-hex one; D1 refuses a LIKE or GLOB pattern over 50 bytes, so
-  not one 16-class pattern); a test runs both over the same keys. The CLI picks items with the Rust rule.
-  Stage answers `clean: true` for such a row (original and sizes) when there is nothing to strip, so it writes
-  nothing. Known edge: an item uploaded before the mode whose file name was exactly 16 lowercase hex characters
-  counts as clean in the status; a stage call on it directly still strips it when there is anything to strip.
+- Already clean: the row's `stripped` is 1, nothing else; the status counts `stripped = 0` (no
+  index: one scan of `media`, which the status read made already). A file name proves nothing (an
+  old photo named with 16 hex characters keeps its GPS), so the key's shape is never read. Stage
+  answers `clean: true` for a row with 1 and writes nothing; a row with 0 is always copied, even
+  when nothing is left to strip (the copy also drops the file name) and even with a key under
+  `media-clean/` (a commit sets 1, so only a size added while the mode is off leads there, and
+  then the whole row is copied again). Uploads made under the mode before migration 0029 read 0
+  and get cleaned again: a redundant copy, no harm.
 - No separate revisions sweep: the commit rewrites every revision of every post (and of posts that
   no longer use the item) in its own batch, so nothing is left for a later pass.
 
