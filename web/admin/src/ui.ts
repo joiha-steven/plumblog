@@ -267,6 +267,35 @@ export function setTitle(route: Route, site: string): void {
 
 
 /**
+ * Runs `fn` after the page's first large paint (its LCP candidate): work that draws nothing the reader
+ * is waiting for (language chips, the site's time zone, the comment count) stays out of the first load,
+ * where each request it starts counts against Lighthouse's LCP (#229). When a paint was already reported
+ * (a later screen) it runs at once; a browser that reports none runs it after one second.
+ */
+export function afterPaint(fn: () => void): void {
+  let ran = false;
+  const run = (): void => {
+    if (ran) return;
+    ran = true;
+    // The entry is reported a little before its paint time counts: the pause keeps the work's requests behind it.
+    setTimeout(fn, 150);
+  };
+  try {
+    if (!PerformanceObserver.supportedEntryTypes.includes("largest-contentful-paint")) throw new Error("no LCP entries");
+    const watch = new PerformanceObserver((_, o) => {
+      o.disconnect();
+      run();
+    });
+    watch.observe({ type: "largest-contentful-paint", buffered: true });
+    setTimeout(run, 1000);
+  } catch {
+    // No observer (an old browser, the tests' DOM): nothing to wait for.
+    ran = true;
+    fn();
+  }
+}
+
+/**
  * The parts only a toast or an open popover needs (hold, Undo, close, Tab handling) live in their own
  * chunk, asked for once the first screen has painted so it is not counted in the first load. A toast
  * or popover before it arrives waits for it (a failed load shows the text alone).

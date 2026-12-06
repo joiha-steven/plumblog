@@ -11,7 +11,7 @@ import type { DraftEntry } from "./editor/drafts";
 import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
-import { empty, failed, limitText, loadingRows, toast } from "./ui";
+import { afterPaint, empty, failed, limitText, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -208,7 +208,7 @@ function pager(
     if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
     rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
     // The language chips come from a chunk of their own, after the rows; each row keeps their room meanwhile.
-    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(rowsEl, rows), (e) => console.error(`admin list: the language chips did not load: ${e}`));
+    afterPaint(() => void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(rowsEl, rows), (e) => console.error(`admin list: the language chips did not load: ${e}`)));
     more.disabled = false;
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");
@@ -396,13 +396,15 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
       console.error("admin list: drawing the kept drafts failed", e);
     });
   // Dates read in the site's zone: nothing waits for it, and dates already drawn are redrawn when it arrives.
-  void import("./zone")
-    .then(async (m) => {
-      await m.loadSiteZone(api);
-      zone = m.siteZone();
-      for (const el of root.querySelectorAll<HTMLElement>(".row-date[data-at]")) el.textContent = date(Number(el.dataset["at"]), el.dataset["time"] === "1");
-    })
-    .catch(() => undefined);
+  afterPaint(() =>
+    void import("./zone")
+      .then(async (m) => {
+        await m.loadSiteZone(api);
+        zone = m.siteZone();
+        for (const el of root.querySelectorAll<HTMLElement>(".row-date[data-at]")) el.textContent = date(Number(el.dataset["at"]), el.dataset["time"] === "1");
+      })
+      .catch(() => undefined),
+  );
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const nums = new Map<Filter, HTMLElement>();

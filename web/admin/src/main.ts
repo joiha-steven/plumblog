@@ -15,7 +15,7 @@ import { screen } from "./screens";
 import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
+import { afterPaint, chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -157,7 +157,7 @@ function render(): void {
   else if (!me.ok) main.append(failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
-    if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
+    if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void refreshPending(api));
   }
   // Focus moves once the page is on screen (a hidden title cannot take it), and only from where the
   // route change left it: never from a control the user went on to while the page was loading.

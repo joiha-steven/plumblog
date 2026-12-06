@@ -173,11 +173,16 @@ if $mock; then cp -R web/admin/fixtures/media "$out/mock"; fi
 
 # The service worker precaches exactly this build's scripts, styles and fonts, in a cache named after their hash:
 # a new deploy gets a new cache and the old one (with its old chunks) is deleted.
-files=$(cd "$out" && find . -type f -not -path './encode/*' \( -name '*.js' -o -name '*.css' -o -name '*.woff2' \) | sed 's#^\./#/admin/#' | sort)
-build=$(cd "$out" && find . -type f -print0 | sort -z | xargs -0 cat | shasum -a 256 | cut -c1-12)
-list=$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)
-"$bin/esbuild" web/admin/src/sw.ts "${common[@]}" --format=iife --outfile="$out/sw.js" \
-  --define:BUILD="\"$build\"" --define:ASSETS="[$list]" || fail "esbuild: service worker"
+# A function: the shell merge below changes the scripts, so it runs again after it.
+make_sw() {
+  local files build list
+  files=$(cd "$out" && find . -type f -not -path './encode/*' \( -name '*.js' -o -name '*.css' -o -name '*.woff2' \) | sed 's#^\./#/admin/#' | sort)
+  build=$(cd "$out" && find . -type f -print0 | sort -z | xargs -0 cat | shasum -a 256 | cut -c1-12)
+  list=$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)
+  "$bin/esbuild" web/admin/src/sw.ts "${common[@]}" --format=iife --outfile="$out/sw.js" \
+    --define:BUILD="\"$build\"" --define:ASSETS="[$list]" || fail "esbuild: service worker"
+}
+make_sw
 
 # Hashed chunks and area text files never change: cache them for a year. Everything else
 # revalidates, so a deploy is seen on the next load.
@@ -398,3 +403,11 @@ node -e '
   if (enc.length < 2 || leaked.length) { console.error("encoder inputs:", enc.length, "in the admin bundle:", leaked.join(", ")); process.exit(1); }
 ' "$PWD/$encmeta" "$PWD/$meta" || fail "the image encoder leaked into the admin script bundle (shell or chunks)"
 [ -z "$over" ] || fail "over budget: $over"
+# The shell's static chunks become part of app.js (tools/admin-merge.mjs): one script request on the
+# first load. The sizes above are the separate files', which the merge only joins. The mock build keeps
+# them apart (its top-level await import would wait on app.js).
+if ! $mock; then
+  node tools/admin-merge.mjs "$out" "$meta" "$preload" || fail "merging the shell chunks into app.js"
+  echo "admin-build: shell after the merge: app.js gzip = $(gz "$out/app.js") bytes"
+  make_sw
+fi

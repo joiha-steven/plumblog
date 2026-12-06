@@ -104,3 +104,7 @@ time: here removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s, more
   Transfer size is gzip plus ~250 B of headers, so the real gzip limit is ~4130 B (`scripts/admin-build` warns).
 - A Settings section whose chunk and first API read start only after the Settings chunk runs adds
   155 ms per hop: start both from `main.ts` with `me`, as People and Webhooks do (#223).
+- The shell is one script since #229: `app.js` holds the static chunks (tools/admin-merge.mjs), so the first wave is css, app.js, the
+  locale and the icons. Lantern counts every request that ends before the observed LCP (about 150 ms real), so a request a screen
+  makes at once after its first paint (chips, zone, counts) still costs; `afterPaint` (ui.ts) moves such work behind the LCP.
+  Starting a screen's reads at boot (`startEarly`) added a request to the first wave and made Settings 0.2 s slower: measure each.
