@@ -459,35 +459,56 @@ pub(crate) const STATUS_SQL: &str = concat!(
      + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
      + (SELECT COUNT(*) FROM extension_options) \
      + (SELECT COUNT(*) FROM webhook_deliveries WHERE next_at_ms IS NOT NULL), \
-     (SELECT COUNT(*) FROM media_trash) \
+     (SELECT COUNT(*) FROM media_trash), \
+     COALESCE(SUM((SELECT COUNT(*) FROM post_media p WHERE p.media_id = media.id)), 0) \
      FROM media WHERE ",
     "stripped = 0"
 );
 
 /// D1 rows a commit reads beyond the table scans [`STATUS_SQL`] counts, measured with D1's own
-/// `rows_read` (worker test `media-clean.test.mjs`, "the status estimate"): a fixed part (the
-/// guard, settings, the trash insert, the log) and a part per item (its row, the guard's lookup
-/// in each statement, the search-text and post rows it changes). Files add no reads, only
-/// writes. Rounded up so the estimate is not below a real commit.
+/// `rows_read` (worker test `media-clean.test.mjs`, "the status estimate"), rounded up so the
+/// estimate is not below a real commit: a fixed part (the guard, settings, the trash insert, the
+/// log), a part per item (its row and the guard's lookups) and a part per post that shows an
+/// item (the post's rewrite, its search row and revisions), and a part per
+/// file (a 9-file item cost about one more read a file in the trash insert). A post that only links an item is
+/// not counted: the status cannot find it without a scan.
 const ROWS_FIXED: i64 = 25;
-const ROWS_PER_ITEM: i64 = 24;
+const ROWS_PER_ITEM: i64 = 3;
+const ROWS_PER_POST: i64 = 22;
+const ROWS_PER_FILE: i64 = 1;
 
-/// `rows_per_batch` of a run: the scans plus one typical batch. The client fills a batch to
-/// the caps (`MAX_CLEAN_COMMIT_ITEMS`, `MAX_CLEAN_COMMIT_OBJECTS`), so the items of one are
-/// the caps over the average files an item has.
-fn rows_per_batch(scans: i64, left: i64, objects_left: i64) -> i64 {
-    let files = (objects_left.max(1) + left.max(1) - 1) / left.max(1);
-    let by_files = i64::try_from(plumblog_model::api::MAX_CLEAN_COMMIT_OBJECTS).unwrap_or(i64::MAX)
-        / files.max(1);
-    let items = by_files
+/// Items of one batch as the client packs them: the item cap, or the file cap over the files an
+/// item has on average (one division, so items of 4 and 5 files pack 4), and no more than are left.
+fn batch_items(left: i64, objects_left: i64) -> i64 {
+    let by_files = i64::try_from(plumblog_model::api::MAX_CLEAN_COMMIT_OBJECTS)
+        .unwrap_or(i64::MAX)
+        .saturating_mul(left)
+        / objects_left.max(1);
+    by_files
         .clamp(
             1,
             i64::try_from(plumblog_model::api::MAX_CLEAN_COMMIT_ITEMS).unwrap_or(i64::MAX),
         )
-        .min(left);
+        .min(left)
+}
+
+/// `rows_per_batch` of a run: the scans plus one typical batch. `refs` is the posts showing the
+/// items left (`post_media` rows), spread evenly over them.
+fn rows_per_batch(scans: i64, left: i64, objects_left: i64, refs: i64) -> i64 {
+    let items = batch_items(left, objects_left);
+    let share = |n: i64| {
+        if left > 0 {
+            n.saturating_mul(items).saturating_add(left - 1) / left
+        } else {
+            0
+        }
+    };
+    let (posts, files) = (share(refs), share(objects_left));
     scans
         .saturating_add(ROWS_FIXED)
         .saturating_add(ROWS_PER_ITEM.saturating_mul(items))
+        .saturating_add(ROWS_PER_POST.saturating_mul(posts))
+        .saturating_add(ROWS_PER_FILE.saturating_mul(files))
 }
 
 /// [`STATUS_SQL`] without the table COUNTs: the default of the status route, which a settings
@@ -658,11 +679,13 @@ impl D1Store {
             .ok_or_else(|| storage("media_clean_status", "no row"))?;
         let (left, objects_left) = (r.int()?, r.int()?);
         let scans = if cost { Some(r.int()?) } else { None };
+        let trash_queued = r.int()?;
+        let refs = if cost { r.int()? } else { 0 };
         Ok(CleanStatus {
             left,
             objects_left,
-            rows_per_batch: scans.map(|n| rows_per_batch(n, left, objects_left)),
-            trash_queued: r.int()?,
+            rows_per_batch: scans.map(|n| rows_per_batch(n, left, objects_left, refs)),
+            trash_queued,
         })
     }
 
@@ -1511,15 +1534,21 @@ mod tests {
 
     #[test]
     fn a_batch_of_the_estimate_follows_the_client_caps() {
-        let batch = |items: i64| ROWS_FIXED + ROWS_PER_ITEM * items;
+        let batch = |items: i64, posts: i64, files: i64| {
+            ROWS_FIXED + ROWS_PER_ITEM * items + ROWS_PER_POST * posts + ROWS_PER_FILE * files
+        };
         // Originals alone: the item cap (6). Two files each: still 6 (12 files).
-        assert_eq!(rows_per_batch(100, 50, 50), 100 + batch(6));
-        assert_eq!(rows_per_batch(100, 50, 100), 100 + batch(6));
+        assert_eq!(rows_per_batch(100, 50, 50, 50), 100 + batch(6, 6, 6));
+        assert_eq!(rows_per_batch(100, 50, 100, 50), 100 + batch(6, 6, 12));
         // Nine files each: two items fill 18 files.
-        assert_eq!(rows_per_batch(100, 10, 90), 100 + batch(2));
+        assert_eq!(rows_per_batch(100, 10, 90, 10), 100 + batch(2, 2, 18));
+        // Items of 4 and 5 files alternate: the client packs 4 (18 files), not 3.
+        assert_eq!(batch_items(10, 45), 4);
+        // Three posts an item: a batch of 6 touches 18 posts.
+        assert_eq!(rows_per_batch(0, 12, 24, 36), batch(6, 18, 12));
         // Fewer left than a batch: only those. Nothing left: no per-item part.
-        assert_eq!(rows_per_batch(100, 3, 6), 100 + batch(3));
-        assert_eq!(rows_per_batch(100, 0, 0), 100 + ROWS_FIXED);
+        assert_eq!(rows_per_batch(100, 3, 6, 3), 100 + batch(3, 3, 6));
+        assert_eq!(rows_per_batch(100, 0, 0, 0), 100 + ROWS_FIXED);
     }
 
     #[test]
