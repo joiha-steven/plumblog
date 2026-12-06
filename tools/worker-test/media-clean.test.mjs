@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
 import { r2File, startWorker } from "./harness.mjs";
-import { r2Row, renameR2 } from "./r2.mjs";
+import { r2, r2Row, renameR2 } from "./r2.mjs";
 
 const DAY = 86_400_000;
 const T = Date.now();
@@ -20,6 +20,7 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 const SESSION = randomBytes(32).toString("base64url");
 const WRITER = randomBytes(32).toString("base64url");
 const OTTO = randomBytes(32).toString("base64url");
+const PIA = randomBytes(32).toString("base64url");
 // The owner the calls act as by default. The batch tests switch to a second owner: the write
 // limit (300 a minute) counts per user, and one owner would pass it over the whole file.
 let who = "session";
@@ -34,8 +35,9 @@ before(async () => {
     seedSql: `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
         (1, 'olga', 'olga', 'Olga', '', 'owner', NULL, NULL, ${T}, ${T}),
         (2, 'wren', 'wren', 'Wren', '', 'writer', NULL, NULL, ${T}, ${T}),
-        (3, 'otto', 'otto', 'Otto', '', 'owner', NULL, NULL, ${T}, ${T});
-      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY}), ('${sha(OTTO)}', 3, ${T}, ${T + DAY});`,
+        (3, 'otto', 'otto', 'Otto', '', 'owner', NULL, NULL, ${T}, ${T}),
+        (4, 'pia', 'pia', 'Pia', '', 'owner', NULL, NULL, ${T}, ${T});
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY}), ('${sha(OTTO)}', 3, ${T}, ${T + DAY}), ('${sha(PIA)}', 4, ${T}, ${T + DAY});`,
   });
   reset();
 });
@@ -48,6 +50,7 @@ const call = async (method, path, { body, auth = who, raw, query, on = w } = {})
   if (auth === "session") headers.cookie = `__Host-plumblog_session=${SESSION}`;
   if (auth === "writer") headers.cookie = `__Host-plumblog_session=${WRITER}`;
   if (auth === "otto") headers.cookie = `__Host-plumblog_session=${OTTO}`;
+  if (auth === "pia") headers.cookie = `__Host-plumblog_session=${PIA}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const q = query ? `?${new URLSearchParams(query)}` : "";
   const res = await fetch(`${on.url}${path}${q}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
@@ -999,6 +1002,19 @@ test("trash keeps keys queued less than two minutes ago and lists them as young"
   await everythingRenders([it.slug]);
 });
 
+/** The status answer must be `expectedStatus()`, but its `rows_per_batch` adds a batch's own reads to the scans (the estimate test pins them against D1's count). */
+function assertStatus(json) {
+  const want = expectedStatus();
+  const { rows_per_batch: got, ...rest } = json;
+  const { rows_per_batch: scans, ...wantRest } = want;
+  assert.deepEqual(rest, wantRest);
+  // One batch: the item cap, or the file cap over the files an item has; no more than are left.
+  const items = Math.min(json.left, Math.max(1, Math.min(6, Math.floor((18 * json.left) / Math.max(1, json.objects_left)))));
+  const refs = w.query("SELECT COUNT(*) AS n FROM post_media p JOIN media m ON m.id = p.media_id WHERE m.stripped = 0")[0].n;
+  const share = (n) => (json.left > 0 ? Math.ceil((n * items) / json.left) : 0);
+  assert.equal(got, scans + ROWS_FIXED + ROWS_PER_ITEM * items + ROWS_PER_POST * share(refs) + ROWS_PER_FILE * share(json.objects_left), "the scans plus one batch");
+}
+
 /** What the status route should answer, counted here row by row. */
 function expectedStatus(cost = true) {
   // Left means the server never marked the row stripped, whatever its key looks like.
@@ -1006,10 +1022,11 @@ function expectedStatus(cost = true) {
   const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
   // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
   const scanned = ["posts", "revisions", "posts_fts", "comments", "users", "series", "extension_options"];
+  const pending = w.query("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE next_at_ms IS NOT NULL")[0].n;
   return {
     left: left.length,
     objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
-    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), 0) : null,
+    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), pending) : null,
     trash_queued: count("media_trash"),
   };
 }
@@ -1023,12 +1040,12 @@ test("status counts items left, their files, the rows a commit reads and the que
   assert.equal(cheap.json.rows_per_batch, null);
   const s0 = await call("GET", "/api/v1/media/clean/status?cost=true");
   assert.equal(s0.status, 200, s0.text);
-  assert.deepEqual(s0.json, expectedStatus());
+  assertStatus(s0.json);
   assert.ok(s0.json.left >= 1 && s0.json.rows_per_batch > 0, s0.text);
   const r = await commit(it.id, await stageAll(it.id));
   assert.equal(r.status, 200, r.text);
   const s1 = await call("GET", "/api/v1/media/clean/status?cost=true");
-  assert.deepEqual(s1.json, expectedStatus());
+  assertStatus(s1.json);
   assert.equal(s1.json.left, s0.json.left - 1, "the cleaned item is no longer left");
   assert.equal(s1.json.objects_left, s0.json.objects_left - 2, "its original and its one size");
   assert.equal(s1.json.trash_queued, s0.json.trash_queued + 2, "its two old keys wait in the trash");
@@ -1076,5 +1093,97 @@ test("an old image whose name is 16 hex characters is still left, and stage copi
     assert.equal(o.json.clean, false, o.text);
     assert.match(o.json.key, /^media-clean\//);
     assert.deepEqual(r2Keys(), [...keys, o.json.key].sort(), "stage wrote one copy");
+  }
+});
+
+// Constants of the estimate (`ROWS_FIXED`, `ROWS_PER_ITEM` in crates/worker/src/d1/media_clean.rs).
+const ROWS_FIXED = 25;
+const ROWS_PER_ITEM = 3;
+const ROWS_PER_POST = 22;
+const ROWS_PER_FILE = 1;
+/** Copies an R2 object under another key (same bytes), as a size the item "has". */
+function copyR2(from, to) {
+  r2(w, (db) => {
+    const o = db.prepare("SELECT * FROM _mf_objects WHERE key = ?").get(from);
+    const cols = Object.keys(o);
+    db.prepare(`INSERT INTO _mf_objects (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => (c === "key" ? to : o[c])));
+  });
+}
+/** Gives item `it` 8 sizes (9 files), copies of its one real size. */
+function eightSizes(it) {
+  const list = JSON.parse(row(it.id).variants_json);
+  const first = list[0];
+  for (let j = 1; j < 8; j++) {
+    const key = first.key.replace(/-(\d+)-/, (_, wd) => `-${Number(wd) + j}-`);
+    copyR2(first.key, key);
+    list.push({ ...first, key, width: first.width + j });
+  }
+  w.exec(`UPDATE media SET variants_json = '${JSON.stringify(list)}' WHERE id = ${it.id}`);
+}
+/** Item `it` shown in `extra` more posts, each with an older revision naming it. */
+async function morePosts(it, extra) {
+  for (let j = 0; j < extra; j++) {
+    const post = await call("POST", "/api/v1/posts", { body: { lang: "en", slug: `${it.slug}-more-${j}`, title: `More ${j}`, status: "published", markdown: `![x](/media/${it.id}/${it.name})\n` } });
+    assert.equal(post.status, 201, post.text);
+    w.exec(`INSERT INTO revisions (post_id, author_id, title, markdown, created_at) VALUES (${post.json.id}, 1, 'older', 'was ![x](/media/${it.id}/${it.name})', 1)`);
+  }
+  w.exec(`INSERT INTO revisions (post_id, author_id, title, markdown, created_at) VALUES (${it.post}, 1, 'older', 'was ![x](/media/${it.id}/${it.name})', 1)`);
+}
+
+test("the status estimate covers what a commit reads, and is not far above it", async () => {
+  // The write limit counts per user (300 a minute) and each item takes about 10 writes: the
+  // cases are shared between two owners.
+  who = "otto";
+  // `rows_per_batch` of a status taken with exactly `k` items left is one batch of the items
+  // the client packs; D1's own count of that commit is the truth.
+  const measure = async (k, { posts = 1, nine = false, hooks = false } = {}) => {
+    w.exec("UPDATE media SET stripped = 1");
+    const items = [];
+    for (let i = 0; i < k; i++) {
+      const it = await oldItem();
+      if (posts > 1) await morePosts(it, posts - 1);
+      if (nine) eightSizes(it);
+      if (hooks) {
+        w.exec(`INSERT INTO webhook_deliveries (webhook_id, msg_id, event, payload, next_at_ms, created_at_ms) VALUES (900, 'path_${it.id}', 'post.published', '{"markdown":"![x](/media/${it.id}/${it.name})"}', ${T + DAY}, ${T})`);
+      }
+      items.push(it);
+    }
+    const st = await call("GET", "/api/v1/media/clean/status?cost=true");
+    assert.equal(st.json.left, k, st.text);
+    const r = await commitAll(await stageItems(items));
+    assert.equal(r.status, 200, r.text);
+    return { estimate: st.json.rows_per_batch, real: r.json.d1_rows_read };
+  };
+  const table = [];
+  const check = async (site, k, opts) => {
+    const { estimate, real } = await measure(k, opts);
+    table.push(`${site} ${k} item(s): estimate ${estimate}, real ${real}, ratio ${(estimate / real).toFixed(2)}`);
+    assert.ok(estimate >= real, `estimate ${estimate} is below the real ${real} (${site}, ${k} items)`);
+    assert.ok(estimate <= real * 1.5, `estimate ${estimate} is over 1.5x the real ${real} (${site}, ${k} items)`);
+  };
+  try {
+    for (const k of [1, 2, 6]) await check("small", k);
+    // One image in 3 posts, each post with a revision and a search row.
+    await check("3 posts per image", 2, { posts: 3 });
+    who = "pia";
+    await check("3 posts per image", 6, { posts: 3 });
+    // An item with an original and 8 sizes (9 files): two fill a batch.
+    await check("9 files", 2, { nine: true });
+    who = "session";
+    // A bigger site: 50 posts with search rows, 3 revisions and 2 comments each, pending
+    // webhook deliveries (some naming the items).
+    for (let p = 0; p < 50; p++) {
+      w.exec(`INSERT INTO posts (translation_group, kind, lang, slug, title, markdown, html, excerpt, status, author_id, created_at, updated_at, published_at, version) VALUES ('g-${p}', 'post', 'en', 'bulk-${p}', 'Bulk ${p}', 'text', '<p>t</p>', 'e', 'published', 1, ${T}, ${T}, ${T}, 1)`);
+    }
+    w.exec(`INSERT INTO posts_fts (rowid, title, body) SELECT id, title, markdown FROM posts WHERE slug LIKE 'bulk-%';
+      INSERT INTO revisions (post_id, author_id, title, markdown, created_at) SELECT id, 1, 'r', 'rev', 1 FROM posts, (SELECT 1 UNION SELECT 2 UNION SELECT 3);
+      INSERT INTO comments (post_id, author_name, body, status, created_at) SELECT id, 'c', 'hello', 'approved', ${T} FROM posts, (SELECT 1 UNION SELECT 2);
+      INSERT OR IGNORE INTO webhooks (id, url, events, secret, enabled, created_at) VALUES (900, 'https://example.com/h', 'post.published', 'k', 1, ${T});
+      INSERT INTO webhook_deliveries (webhook_id, msg_id, event, payload, next_at_ms, created_at_ms) SELECT 900, 'est_' || id, 'post.published', '{}', ${T + DAY}, ${T} FROM posts WHERE id % 2 = 0`);
+    for (const k of [1, 2, 6]) await check("big", k, { hooks: true });
+    who = "pia";
+    await check("big, 3 posts per image", 6, { posts: 3, hooks: true });
+  } finally {
+    console.log(`status estimate vs D1 rows read\n${table.join("\n")}`);
   }
 });

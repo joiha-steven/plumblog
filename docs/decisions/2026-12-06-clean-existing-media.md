@@ -126,10 +126,20 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   one pass over `media` plus the `media_trash` count, `rows_per_batch` null. `?cost=true` adds the
   COUNTs described below. `left` counts rows not
   yet clean (see "Already clean" below) and `objects_left` their files (originals plus sizes), both from one scan of
-  `media`; `rows_per_batch` adds a COUNT of each table a commit scans in full (`posts`,
-  `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`), the "rows read per
-  batch" of the table below less a few rows per item read by key (a unit test holds it to the plan
-  estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
+  `media`.
+  `rows_per_batch` is, for one batch, the COUNT of every table a commit scans in full (`posts`,
+  `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`, pending
+  `webhook_deliveries`) plus what the commit reads besides: 25 fixed, 3 an item, 22 a post that
+  shows the item (`post_media`: the post, its search row and revisions) and 1 a file. A batch
+  is what the client packs: at most 6 items, and `18 * left / objects_left` items by the file cap.
+  The scans are the table's own "rows read per batch" below without the per-item keyed reads
+  (those are in the per-item parts). A post that only links an item is not counted (finding it
+  needs a scan), so such a site can read more than the estimate. The parts are rounded up from
+  D1's own `d1_rows_read`; a worker test commits batches on a small and a 50-post site, with 3
+  posts to an image, and with 9-file items, and holds the estimate between 1x and 1.5x of the
+  real count. Local D1 counts like Cloudflare for these statements; a real-D1 drill read less
+  than the estimate, never more.
+  `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
   costs about one commit's rows plus `media` and `media_trash`: ask it once per run, not per batch.
 - Already clean: the row's `stripped` is 1, nothing else; the status counts `stripped = 0` (no
   index: one scan of `media`, which the status read made already). A file name proves nothing (an
