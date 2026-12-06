@@ -457,11 +457,38 @@ pub(crate) const STATUS_SQL: &str = concat!(
      (SELECT COUNT(*) FROM posts) + (SELECT COUNT(*) FROM revisions) \
      + (SELECT COUNT(*) FROM posts_fts) + (SELECT COUNT(*) FROM comments) \
      + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
-     + (SELECT COUNT(*) FROM extension_options), \
+     + (SELECT COUNT(*) FROM extension_options) \
+     + (SELECT COUNT(*) FROM webhook_deliveries WHERE next_at_ms IS NOT NULL), \
      (SELECT COUNT(*) FROM media_trash) \
      FROM media WHERE ",
     "stripped = 0"
 );
+
+/// D1 rows a commit reads beyond the table scans [`STATUS_SQL`] counts, measured with D1's own
+/// `rows_read` (worker test `media-clean.test.mjs`, "the status estimate"): a fixed part (the
+/// guard, settings, the trash insert, the log) and a part per item (its row, the guard's lookup
+/// in each statement, the search-text and post rows it changes). Files add no reads, only
+/// writes. Rounded up so the estimate is not below a real commit.
+const ROWS_FIXED: i64 = 25;
+const ROWS_PER_ITEM: i64 = 24;
+
+/// `rows_per_batch` of a run: the scans plus one typical batch. The client fills a batch to
+/// the caps (`MAX_CLEAN_COMMIT_ITEMS`, `MAX_CLEAN_COMMIT_OBJECTS`), so the items of one are
+/// the caps over the average files an item has.
+fn rows_per_batch(scans: i64, left: i64, objects_left: i64) -> i64 {
+    let files = (objects_left.max(1) + left.max(1) - 1) / left.max(1);
+    let by_files = i64::try_from(plumblog_model::api::MAX_CLEAN_COMMIT_OBJECTS).unwrap_or(i64::MAX)
+        / files.max(1);
+    let items = by_files
+        .clamp(
+            1,
+            i64::try_from(plumblog_model::api::MAX_CLEAN_COMMIT_ITEMS).unwrap_or(i64::MAX),
+        )
+        .min(left);
+    scans
+        .saturating_add(ROWS_FIXED)
+        .saturating_add(ROWS_PER_ITEM.saturating_mul(items))
+}
 
 /// [`STATUS_SQL`] without the table COUNTs: the default of the status route, which a settings
 /// screen calls, so it reads only `media` and `media_trash`.
@@ -629,10 +656,12 @@ impl D1Store {
             .await?
             .pop()
             .ok_or_else(|| storage("media_clean_status", "no row"))?;
+        let (left, objects_left) = (r.int()?, r.int()?);
+        let scans = if cost { Some(r.int()?) } else { None };
         Ok(CleanStatus {
-            left: r.int()?,
-            objects_left: r.int()?,
-            rows_per_batch: if cost { Some(r.int()?) } else { None },
+            left,
+            objects_left,
+            rows_per_batch: scans.map(|n| rows_per_batch(n, left, objects_left)),
             trash_queued: r.int()?,
         })
     }
@@ -1478,6 +1507,19 @@ mod tests {
         let mut found = found;
         found.sort();
         assert_eq!(found, stems[..2].to_vec());
+    }
+
+    #[test]
+    fn a_batch_of_the_estimate_follows_the_client_caps() {
+        let batch = |items: i64| ROWS_FIXED + ROWS_PER_ITEM * items;
+        // Originals alone: the item cap (6). Two files each: still 6 (12 files).
+        assert_eq!(rows_per_batch(100, 50, 50), 100 + batch(6));
+        assert_eq!(rows_per_batch(100, 50, 100), 100 + batch(6));
+        // Nine files each: two items fill 18 files.
+        assert_eq!(rows_per_batch(100, 10, 90), 100 + batch(2));
+        // Fewer left than a batch: only those. Nothing left: no per-item part.
+        assert_eq!(rows_per_batch(100, 3, 6), 100 + batch(3));
+        assert_eq!(rows_per_batch(100, 0, 0), 100 + ROWS_FIXED);
     }
 
     #[test]

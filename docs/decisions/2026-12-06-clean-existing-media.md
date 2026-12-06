@@ -127,9 +127,15 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   COUNTs described below. `left` counts rows not
   yet clean (see "Already clean" below) and `objects_left` their files (originals plus sizes), both from one scan of
   `media`; `rows_per_batch` adds a COUNT of each table a commit scans in full (`posts`,
-  `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`), the "rows read per
-  batch" of the table below less a few rows per item read by key (a unit test holds it to the plan
-  estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
+  `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`, pending
+  `webhook_deliveries`), the "rows read per batch" of the table below, plus what a commit reads
+  besides those scans: a fixed 25 and 24 per item of one batch (the caps over the average files
+  an item has, at most 6 items). Files add writes, not reads. The constants are rounded up from
+  D1's own `d1_rows_read` of real commits; a worker test commits 1, 2 and 6 items on a small and
+  a 50-post site and holds the estimate between 1x and 1.5x of the real count. A site whose
+  items all sit in one post reads less (fewer changed rows), so the estimate is high there. The
+  constants come from local D1, which counts like Cloudflare for these statements; a real-D1 drill
+  measured fewer rows for one post, never more; `trash_queued` counts `media_trash`. Each COUNT reads its table, so a `cost=true` call
   costs about one commit's rows plus `media` and `media_trash`: ask it once per run, not per batch.
 - Already clean: the row's `stripped` is 1, nothing else; the status counts `stripped = 0` (no
   index: one scan of `media`, which the status read made already). A file name proves nothing (an

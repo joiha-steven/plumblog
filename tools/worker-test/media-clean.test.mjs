@@ -999,6 +999,15 @@ test("trash keeps keys queued less than two minutes ago and lists them as young"
   await everythingRenders([it.slug]);
 });
 
+/** The status answer must be `expectedStatus()`, but its `rows_per_batch` adds a batch's own reads to the scans (the estimate test pins them against D1's count). */
+function assertStatus(json) {
+  const want = expectedStatus();
+  const { rows_per_batch: got, ...rest } = json;
+  const { rows_per_batch: scans, ...wantRest } = want;
+  assert.deepEqual(rest, wantRest);
+  assert.ok(got > scans && got <= scans + 400, `rows_per_batch ${got} is the scans ${scans} plus one batch`);
+}
+
 /** What the status route should answer, counted here row by row. */
 function expectedStatus(cost = true) {
   // Left means the server never marked the row stripped, whatever its key looks like.
@@ -1006,10 +1015,11 @@ function expectedStatus(cost = true) {
   const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
   // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
   const scanned = ["posts", "revisions", "posts_fts", "comments", "users", "series", "extension_options"];
+  const pending = w.query("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE next_at_ms IS NOT NULL")[0].n;
   return {
     left: left.length,
     objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
-    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), 0) : null,
+    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), pending) : null,
     trash_queued: count("media_trash"),
   };
 }
@@ -1023,12 +1033,12 @@ test("status counts items left, their files, the rows a commit reads and the que
   assert.equal(cheap.json.rows_per_batch, null);
   const s0 = await call("GET", "/api/v1/media/clean/status?cost=true");
   assert.equal(s0.status, 200, s0.text);
-  assert.deepEqual(s0.json, expectedStatus());
+  assertStatus(s0.json);
   assert.ok(s0.json.left >= 1 && s0.json.rows_per_batch > 0, s0.text);
   const r = await commit(it.id, await stageAll(it.id));
   assert.equal(r.status, 200, r.text);
   const s1 = await call("GET", "/api/v1/media/clean/status?cost=true");
-  assert.deepEqual(s1.json, expectedStatus());
+  assertStatus(s1.json);
   assert.equal(s1.json.left, s0.json.left - 1, "the cleaned item is no longer left");
   assert.equal(s1.json.objects_left, s0.json.objects_left - 2, "its original and its one size");
   assert.equal(s1.json.trash_queued, s0.json.trash_queued + 2, "its two old keys wait in the trash");
@@ -1076,5 +1086,45 @@ test("an old image whose name is 16 hex characters is still left, and stage copi
     assert.equal(o.json.clean, false, o.text);
     assert.match(o.json.key, /^media-clean\//);
     assert.deepEqual(r2Keys(), [...keys, o.json.key].sort(), "stage wrote one copy");
+  }
+});
+
+test("the status estimate covers what a commit reads, and is not far above it", async () => {
+  // The write limit counts per user (300 a minute) and each item takes about 10 writes: the
+  // small site's items go as one owner, the big site's as another.
+  who = "otto";
+  // `rows_per_batch` of a status taken with exactly `k` items left (two files each) is one batch
+  // of `k`: the same batch the client sends. D1's own count of that commit is the truth.
+  const measure = async (k) => {
+    w.exec("UPDATE media SET stripped = 1");
+    const items = [];
+    for (let i = 0; i < k; i++) items.push(await oldItem());
+    const st = await call("GET", "/api/v1/media/clean/status?cost=true");
+    assert.equal(st.json.left, k, st.text);
+    const r = await commitAll(await stageItems(items));
+    assert.equal(r.status, 200, r.text);
+    return { estimate: st.json.rows_per_batch, real: r.json.d1_rows_read };
+  };
+  const table = [];
+  const check = async (site, k) => {
+    const { estimate, real } = await measure(k);
+    table.push(`${site} ${k} item(s): estimate ${estimate}, real ${real}, ratio ${(estimate / real).toFixed(2)}`);
+    assert.ok(estimate >= real, `estimate ${estimate} is below the real ${real} (${site}, ${k} items)`);
+    assert.ok(estimate <= real * 1.5, `estimate ${estimate} is over 1.5x the real ${real} (${site}, ${k} items)`);
+  };
+  try {
+    for (const k of [1, 2, 6]) await check("small", k);
+    // A bigger site: 50 posts with 3 revisions and 2 comments each, pending webhook deliveries.
+    for (let p = 0; p < 50; p++) {
+      w.exec(`INSERT INTO posts (translation_group, kind, lang, slug, title, markdown, html, excerpt, status, author_id, created_at, updated_at, published_at, version) VALUES ('g-${p}', 'post', 'en', 'bulk-${p}', 'Bulk ${p}', 'text', '<p>t</p>', 'e', 'published', 1, ${T}, ${T}, ${T}, 1)`);
+    }
+    w.exec(`INSERT INTO revisions (post_id, author_id, title, markdown, created_at) SELECT id, 1, 'r', 'rev', 1 FROM posts, (SELECT 1 UNION SELECT 2 UNION SELECT 3);
+      INSERT INTO comments (post_id, author_name, body, status, created_at) SELECT id, 'c', 'hello', 'approved', ${T} FROM posts, (SELECT 1 UNION SELECT 2);
+      INSERT OR IGNORE INTO webhooks (id, url, events, secret, enabled, created_at) VALUES (900, 'https://example.com/h', 'post.published', 'k', 1, ${T});
+      INSERT INTO webhook_deliveries (webhook_id, msg_id, event, payload, next_at_ms, created_at_ms) SELECT 900, 'est_' || id, 'post.published', '{}', ${T + DAY}, ${T} FROM posts WHERE id % 2 = 0`);
+    who = "session";
+    for (const k of [1, 2, 6]) await check("big", k);
+  } finally {
+    console.log(`status estimate vs D1 rows read\n${table.join("\n")}`);
   }
 });
