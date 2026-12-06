@@ -52,14 +52,14 @@ To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECT
 
 ## What works today
 
-- Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized for you)
+- Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized for you). On a phone, add the admin to your Home Screen, see waiting comments as a number on its icon, and share a post the moment you publish it
 - Sign in with a password or a passkey, invite other writers
 - Posts in several languages, linked to each other for search engines
 - One theme, `spring`, light and dark, that you can copy and change
 - Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats
-- Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload
+- Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload. `blog media clean` strips the images you uploaded before you turned it on, and `blog deploy` turns off Cloudflare's Workers Logs for you
 - Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
-- **Not yet:** a second bundled theme, a cleanup of images uploaded before you switch anonymity mode on, and a one-click installer (you need a terminal)
+- **Not yet:** a second bundled theme and a one-click installer (you need a terminal)
 
 ## Install
 
