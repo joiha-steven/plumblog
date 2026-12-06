@@ -169,10 +169,10 @@ test("the count starts over once the tray has emptied", async () => {
 test("an error row stays until it is dismissed, and the summary counts it", async () => {
   const { context, page, problems } = await open();
   try {
-    await send(page, [{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") }]);
+    await send(page, [{ name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("hello") }]);
     const row = page.locator(".tray .up-row.is-err");
     await row.waitFor();
-    assert.equal(await row.locator(".up-msg").innerText(), tx("admin.media.up_type", { name: "notes.txt" }));
+    assert.equal(await row.locator(".up-msg").innerText(), tx("admin.media.up_type", { name: "setup.exe" }));
     await summary(page).filter({ hasText: tx("admin.media.tray_sum_failed", { done: 0, total: 1, failed: 1 }) }).waitFor();
     // Longer than a finished row lasts.
     await page.waitForTimeout(3500);
@@ -189,7 +189,7 @@ test("finished rows stay (same height) while a message is unread, and leave toge
   const { context, page, problems, release } = await open();
   try {
     release();
-    await send(page, [...files(2, 60), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") }]);
+    await send(page, [...files(2, 60), { name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("hello") }]);
     await page.locator(".tray .up-row.is-done").nth(1).waitFor({ timeout: 90_000 });
     const before = await box(page, ".tray .up-row.is-done");
     await page.waitForTimeout(3500);
@@ -216,7 +216,7 @@ test("keyboard focus follows a row to its next step, and lands on Upload when th
     assert.equal(await inTray(), true, "focus stays in the tray while the row moves on");
     await page.locator(".tray .up-row.is-done").waitFor({ timeout: 90_000 });
     assert.equal(await inTray(), true, "and when the row is done");
-    await send(page, [{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") }]);
+    await send(page, [{ name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("hello") }]);
     const dismiss = page.locator(".tray .up-row.is-err button");
     await dismiss.focus();
     await dismiss.click();
@@ -296,9 +296,9 @@ test("each new message is announced once: an error assertively, a duplicate poli
     const dup = page.locator(".tray .up-row.is-dup");
     await dup.waitFor({ timeout: 90_000 });
     assert.deepEqual(await spoken(page, "polite"), [await dup.locator(".up-msg").innerText()]);
-    await send(page, [{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") }]);
+    await send(page, [{ name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("hello") }]);
     await page.locator(".tray .up-row.is-err").waitFor();
-    assert.deepEqual(await spoken(page, "assertive"), [tx("admin.media.up_type", { name: "notes.txt" })]);
+    assert.deepEqual(await spoken(page, "assertive"), [tx("admin.media.up_type", { name: "setup.exe" })]);
     await page.locator(".tray .up-row.is-err").getByRole("button", { name: tx("admin.media.up_dismiss") }).click();
     assert.deepEqual(await spoken(page, "assertive"), [], "a dismissed message is gone from the region too");
     assert.deepEqual(problems, []);

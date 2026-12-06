@@ -126,7 +126,7 @@ for (const width of [1100, 1440]) {
       await page.goto(at("/admin/media"));
       await page.locator(".media .empty").waitFor();
       assert.equal(await page.locator(".media .tile").count(), 0, "the library is empty");
-      assert.equal(await seen(page, ".inspector"), "A picture's details show here.");
+      assert.equal(await seen(page, ".inspector"), "An item's details show here.");
       const box = await page.locator(".inspector").boundingBox();
       assert.ok(box && box.width > 200, `the column is there (${box?.width} px wide)`);
       await assertFullRule(page, "empty");
@@ -177,7 +177,7 @@ for (const width of [1100, 1440]) {
       const total = shifts.reduce((s, x) => s + x.value, 0);
       assert.equal(total, 0, `layout shift ${total.toFixed(4)}: ${shifts.map((s) => `${s.value.toFixed(4)} ${s.moved}`).join("; ")}`);
       assert.equal(await mainW(), before, "the grid keeps its width");
-      assert.equal(await seen(page, ".inspector"), "Pick a picture to see its details.");
+      assert.equal(await seen(page, ".inspector"), "Pick an item to see its details.");
       await assertFullRule(page, "one picture");
       // A short library does not make the page scroll for the column.
       assert.equal(await page.locator(".main").evaluate((e) => e.scrollHeight - e.clientHeight), 0, "no scroll for one picture");
