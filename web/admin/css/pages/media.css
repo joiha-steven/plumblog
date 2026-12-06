@@ -28,7 +28,8 @@
 .stage img:not(.ld) { visibility: hidden; }
 .usage { min-height: var(--ctl-chip); }
 .stage-ico { position: absolute; right: var(--sp-12); bottom: var(--sp-12); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
-.stage:hover .stage-ico, .stage:focus-visible .stage-ico, .stage.is-focus .stage-ico { opacity: 1; }
+.stage:focus-visible .stage-ico, .stage.is-focus .stage-ico { opacity: 1; }
+@media (hover: hover) { .stage:hover .stage-ico { opacity: 1; } }
 @media (hover: none) { .stage-ico { opacity: 1; } }
 .insp-title { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
 .insp-title b { font: var(--type-item-strong); overflow-wrap: anywhere; }
