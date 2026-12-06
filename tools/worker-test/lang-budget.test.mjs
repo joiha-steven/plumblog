@@ -4,7 +4,7 @@
 // caller's daily budget has left (a token) or what D1's Free day has left (everyone, the
 // owner's session included). A refusal must leave settings and listings as they were and cost
 // only small reads; an allowed change must build or drop the listing, and the estimate must
-// stay close to what D1 billed. Fixture: tools/worker-test/listing-cost.test.mjs's 2,000 posts.
+// stay close to what D1 billed. Fixture: tools/worker-test/listing-cost.test.mjs's 2,000 posts, in en and fr.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -32,7 +32,9 @@ before(async () => {
         ('write_daily_rows', '${CAP}', ${T});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
-  // 2,000 published posts in groups of two (en, vi), 3 tags each of 50, every 3rd in a series.
+  // 2,000 published posts in groups of two (en, fr), 3 tags each of 50, every 3rd in a series.
+  // fr has posts of its own: by_lang keeps no fallback row (migration 0028), so a language with
+  // none would cost nothing to add or drop.
   d1Exec(
     w.state,
     `WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 50)
@@ -40,7 +42,7 @@ before(async () => {
      INSERT INTO series (id, slug, title) VALUES (1, 'sr', 'S');
      WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 2000)
      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at, series_id, series_position)
-     SELECT i, 'post', (i + 1) / 2, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 'c' || i, 'published', ${T - DAY} + i, 1,
+     SELECT i, 'post', (i + 1) / 2, CASE WHEN i % 2 = 0 THEN 'fr' ELSE 'en' END, 'c' || i, 'published', ${T - DAY} + i, 1,
             'Post ' || i, 'Words.', '<p>Words.</p>', ${T}, ${T}, CASE WHEN i % 3 = 0 THEN 1 END, i FROM s;
      INSERT OR IGNORE INTO post_tags SELECT id, id % 50 + 1 FROM posts;
      INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 50 + 1 FROM posts;
@@ -153,7 +155,7 @@ test("the same token under its budget drops the language; the estimate is within
 });
 
 test("the owner's session is held to D1's day too: refused when the counters saw it nearly spent, unchanged after", async () => {
-  // Another caller spent most of the Free day; adding fr writes about 11,000.
+  // Another caller spent most of the Free day; adding fr writes about 14,500.
   setDay("write:user:999", 100_000 - 3_000);
   const before = state();
   const { out, log } = await logged(() => put("session", ["en", "vi", "fr"]), /lang_budget/);
@@ -164,7 +166,9 @@ test("the owner's session is held to D1's day too: refused when the counters saw
   assert.equal(out.json.resets_at, (TODAY + 1) * DAY, "fits in a whole day: tomorrow helps");
   assert.deepEqual(state(), before);
   assert.doesNotMatch(log, /put_setting/);
-  assert.ok(budgetLine(log).read < 300);
+  // The counters, plus one `posts_home` index entry per published post of fr (1,000), the
+  // language being added: since 0028 those are its rows, so the estimate counts them.
+  assert.ok(budgetLine(log).read < 1_300);
   assert.equal(refusals("settings.languages_over_d1").length, 1, "one system log entry");
 });
 
