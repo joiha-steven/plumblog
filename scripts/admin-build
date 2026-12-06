@@ -62,8 +62,9 @@ cd "$(dirname "$0")/.."
 # 23848 -> 23655 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 23652 with it, +3 for CI.
 # -> 23652 on the merge with main (#400 with #394 and #403): measured 23649 with Python zlib, same on a Mac and CI, +3.
 # -> 23653 on the second merge with main (#400): measured 23650 with Python zlib, +3.
-# -> 23804 by the app icon badge (#415): measured 23801 with Python zlib against 23650 on main (+151: the installed-app check, the Badging calls with their refusals swallowed, the clear on the sign-in screens), +3 for CI.
-SHELL_JS_BUDGET=23804
+# 23653 -> 23811 by the stalled-skeleton catches (#408): measured 23808 with Python zlib (main 23650 / 3789 / 183098: shell +158), +3.
+# -> 23978 by the app icon badge (#415): measured 23975 with Python zlib against 23808 on main (+167: the installed-app check, the Badging calls and the guards that keep a missing matchMedia or a throwing browser from breaking a screen, the clear on the sign-in screens), +3.
+SHELL_JS_BUDGET=23978
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -290,7 +291,8 @@ echo "admin-build: auth ($(echo $auth_files | wc -w | tr -d ' ') files) gzip = $
 # 4130 -> 3795 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 3792 with it, +3 for CI.
 # -> 3793 on the merge with main (#400 with #394 and #403): measured 3790 with Python zlib, same on a Mac and CI, +3.
 # -> 3792 on the second merge with main (#400): measured 3789 with Python zlib, +3.
-FRAME_JS_BUDGET=3792
+# 3792 -> 3794 by the stalled-skeleton catches (#408): measured 3791 with Python zlib (main 23650 / 3789 / 183098: shell +158), +3.
+FRAME_JS_BUDGET=3794
 frame_file=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n"));
   const f = Object.keys(m).filter((k) => /web\/admin\/src\/editor\/frame\.ts$/.test(m[k].entryPoint ?? ""));
@@ -338,8 +340,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 183099 -> 182888 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 182885 with it, +3 for CI.
 # -> 182927 on the merge with main (#400 with #394 and #403): measured 182924 with Python zlib, same on a Mac and CI, +3.
 # -> 183101 on the second merge with main (#400): measured 183098 with Python zlib, +3.
-# -> 183254 by the app icon badge (#415): measured 183251 against 183098 on main (+153, all in the shell), +3 for CI.
-EDITOR_LOAD_BUDGET=183254
+# 183101 -> 183261 by the stalled-skeleton catches (#408): measured 183258 with Python zlib (main 23650 / 3789 / 183098: shell +158), +3.
+# -> 183428 by the app icon badge (#415): measured 183425 against 183258 on main (+167, all in the shell), +3.
+EDITOR_LOAD_BUDGET=183428
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

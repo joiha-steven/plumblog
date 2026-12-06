@@ -61,3 +61,14 @@ test("signing out clears it", () => {
   m.clearAppBadge({ nav: n, ...installed });
   assert.deepEqual(n.calls, [["clear"]]);
 });
+
+test("an engine with no matchMedia (the test DOM, old browsers) never throws from the badge (the comments screens, which call it through setPending, run in that DOM)", () => {
+  assert.equal(typeof globalThis.matchMedia, "undefined");
+  m.syncAppBadge(3);
+  m.clearAppBadge();
+});
+
+test("a badge call that throws synchronously is swallowed too", () => {
+  const n = nav({ setAppBadge: () => { throw new Error("boom"); } });
+  m.syncAppBadge(3, { nav: n, ...installed });
+});

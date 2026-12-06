@@ -69,8 +69,8 @@ const invite = (id, role, expires_at) => ({ id, role, created_by: 1, created_at:
 // Newest first: the live writer invite is 2, the expired owner invite 1.
 const INVITES = () => [invite(2, "writer", Date.now() + 3 * DAY), invite(1, "owner", Date.now() - DAY)];
 
-/** `refuse["METHOD /path"]` answers that call with an error; `pages` serves users in pages of that size. */
-function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, refuse = {}, hold = false, pages } = {}) {
+/** `refuse["METHOD /path"]` answers that call with an error, `boom[...]` makes it throw; `pages` serves users in pages of that size. */
+function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, refuse = {}, boom = {}, hold = false, pages } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
   m.closePop(false);
   let off = offline;
@@ -83,6 +83,7 @@ function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, 
       calls.push({ method, path, body });
       const key = `${method} ${path}`;
       if (refuse[key]) return { ok: false, error: refuse[key] };
+      if (boom[key]) throw new Error("boom");
       if (method !== "GET" && hold) await gate;
       let r;
       if ((r = /^GET \/api\/v1\/users(?:\?cursor=(\d+))?$/.exec(key))) {
@@ -456,4 +457,33 @@ test("help: the invite form's role and expiry are described and say more than a 
   assert.deepEqual(helpProblems(form), []);
   assert.equal(form.querySelectorAll("button.help-btn").length, 2);
   assert.equal($(form, "#inv-exp").getAttribute("aria-describedby"), "inv-exp-help");
+});
+
+test("a people list whose read throws shows the failure with Try again, never loading rows for good", async () => {
+  const errs = console.error;
+  console.error = () => undefined;
+  try {
+    const { box } = await ready({ boom: { "GET /api/v1/users": true } });
+    assert.equal(box.querySelectorAll(".skel, [aria-busy]").length, 0, "no skeleton left");
+    assert.ok($(box, "[role=alert]"), "the failure is shown");
+    assert.ok(btn(box, en["admin.state.retry"]), "with a way to retry");
+  } finally {
+    console.error = errs;
+  }
+});
+
+test("a confirmed delete whose call throws closes the question instead of leaving it busy", async () => {
+  const errs = console.error;
+  console.error = () => undefined;
+  try {
+    const s = await ready({ boom: { "DELETE /api/v1/users/2": true } });
+    btn(row(s.box, "minh"), T("delete")).click();
+    await settle();
+    btn(pop(), T("delete_submit")).click();
+    await settle();
+    assert.equal(pop(), null, "the question closed");
+    assert.ok(row(s.box, "minh"), "the person is still listed");
+  } finally {
+    console.error = errs;
+  }
 });

@@ -47,7 +47,8 @@ interface BadgeEnv {
 
 const badgeEnv = (): BadgeEnv => ({
   nav: navigator,
-  displayStandalone: matchMedia("(display-mode: standalone)").matches,
+  // No matchMedia (the test DOM, very old engines): not installed, so no badge.
+  displayStandalone: typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,
   standalone: (navigator as { standalone?: unknown }).standalone,
 });
 
@@ -56,14 +57,19 @@ const badgeEnv = (): BadgeEnv => ({
  * A browser without the API, or one that refuses (iOS asks for notification permission first), is no error:
  * the badge is a hint, the nav count is the state.
  */
-export function syncAppBadge(n: number, e: BadgeEnv = badgeEnv()): void {
-  if (!e.displayStandalone && e.standalone !== true) return;
-  const done = n > 0 ? e.nav.setAppBadge?.(n) : (e.nav.clearAppBadge?.() ?? e.nav.setAppBadge?.(0));
-  done?.catch(() => {});
+export function syncAppBadge(n: number, env?: BadgeEnv): void {
+  try {
+    const e = env ?? badgeEnv();
+    if (!e.displayStandalone && e.standalone !== true) return;
+    const done = n > 0 ? e.nav.setAppBadge?.(n) : (e.nav.clearAppBadge?.() ?? e.nav.setAppBadge?.(0));
+    done?.catch(() => {});
+  } catch {
+    // The badge is a hint; whatever the browser did, the count on screen is the state and must still draw.
+  }
 }
 
 /** The count is no longer this person's to see (signed out): take it off the icon. */
-export const clearAppBadge = (e: BadgeEnv = badgeEnv()): void => syncAppBadge(0, e);
+export const clearAppBadge = (e?: BadgeEnv): void => syncAppBadge(0, e);
 
 /** Asks for the count unless it is fresh; a failure leaves the last number (the badge is a hint, not a state). */
 export async function refreshPending(api: Api, force = false): Promise<void> {
