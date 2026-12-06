@@ -1,6 +1,6 @@
 # Media library accepts files beyond pictures (issue #286)
 
-Status: proposed, awaiting PM approval. Nothing is built yet.
+Status: accepted 2026-12-07 (PM).
 
 ## Decision
 
@@ -68,11 +68,11 @@ access rules are unchanged: only media a published post uses.
 
 ### In a post
 
-- The editor's "Insert from library" inserts, by class: picture, `![alt](/media/id/name)` (as
-  today); file, `[Name (PDF, 2.1 MB)](/media/id/name)` as a normal Markdown link; mp4/webm,
-  a normal Markdown link too, with no new syntax in core: `plumblog_markdown` renders a link whose
-  text equals its own library path as `<video controls preload="none" src=...>` when `post_media`
-  says the item is a video.
+- The editor's "Insert from library" inserts, by kind: picture, `![alt](/media/id/name)` (as
+  today); file, `[Name (PDF, 2.1 MB)](/media/id/name)` as a normal Markdown link; video, image
+  syntax `![description](/media/id/name.mp4)`, which `plumblog_render` turns into
+  `<video controls preload="none" src=...>` when `post_media` says the item's `kind` is video
+  (no new Markdown syntax). A plain link to a video stays a plain link.
   A link to any other file is an ordinary link; it counts in `post_media`, so the file is
   "in use" and public (answers anonymous GET) while the post is published, and cannot be deleted.
 - Reader performance: a file link adds no request; a video has `preload="none"`, so a page that
@@ -97,14 +97,14 @@ Scrubbing office/PDF/MP4 is a possible later decision; not promised.
 - `blog backup` already copies every R2 media object by row; files follow with no change except
   `MAX_OBJECT` (it uses `MAX_MEDIA_BODY`, same cap). Restore puts them back the same way.
   Test: a backup/restore round trip containing a PDF and an mp4.
-- `blog media clean` / the five clean routes skip rows whose `class` is not picture
+- `blog media clean` / the five clean routes skip rows whose `kind` is not picture
   (`stripped` stays 0, they are counted separately) so the estimate and the run still reach 0.
 
 ### Data model
 
-Migration: `media.kind TEXT NOT NULL DEFAULT 'picture'` (`picture|file|video`); `width`/`height`
+Migration (number checked free against origin/main at PR time): `media.kind TEXT NOT NULL DEFAULT 'picture'` (`picture|file|video`; `kind` is the one name in SQL, Rust and TypeScript; "class" only means the icon grouping); `width`/`height`
 are NULL for files (already nullable? to verify in the migration PR). `MEDIA_MIMES` becomes a
-table in `crates/model/src/media_types.rs` (sniffer, canonical mime, extension, class, cap,
+table in `crates/model/src/media_types.rs` (sniffer, canonical mime, extension, kind, icon class, cap,
 scrubbable flag) used by the Worker, the CLI and the admin (a JSON generated from it, like
 `sizes-cases.json`, so the TypeScript copy cannot drift).
 
@@ -113,6 +113,8 @@ scrubbable flag) used by the Worker, the CLI and the admin (a JSON generated fro
 Direct-to-R2 / multipart upload and files over 20 MiB; video transcoding and posters; a PDF
 viewer; HTML/JS/executables (never); Figma/AI *native* files (only their exports); virus
 scanning (the files are never executed on the site; the download is the visitor's choice).
+
+Size caps live only in `budgets/` files (new file per increase, base number never edited).
 
 ## PR plan
 
