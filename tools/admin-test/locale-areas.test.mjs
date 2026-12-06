@@ -61,6 +61,7 @@ const LOADS = {
   "zone.ts": [], // the site zone for post-list dates: state only, no text
   "langs.ts": ["langs"], // the posts list's language chips, loaded after the rows
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text
+  "install-hint.ts": [], // the iOS Home Screen note: core keys only (admin.install.*), loaded once the first screen is up
   "settings-icons.ts": [], // returns failure codes; settings.ts words them
 };
 

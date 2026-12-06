@@ -44,8 +44,14 @@ posts = "Bài viết"
 
 [admin]
 title = "Quản trị {site}"
+shortcut_new_post = "Viết bài mới"
+shortcut_comments = "Bình luận"
 noscript = "Trang quản trị cần JavaScript. Hãy bật JavaScript cho trang này rồi tải lại."
 file_not_found = "Không tìm thấy"
+
+[admin.install]
+hint = "Thêm trang quản trị vào Màn hình chính để bản nháp được giữ an toàn và nhận được thông báo bình luận. Chạm Chia sẻ, rồi Thêm vào Màn hình chính."
+got_it = "Đã hiểu"
 
 [admin.nav]
 main = "Chính"

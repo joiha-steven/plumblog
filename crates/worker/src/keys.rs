@@ -22,6 +22,12 @@ pub const LLMS_POSTS: Key = key!("llms.posts");
 /// Admin window title and installed app name; `{site}` is the site title.
 pub const ADMIN_TITLE: Key = key!("admin.title");
 
+/// Name of the installed app's "new post" shortcut (the shell has only the bare `[admin]` text, so it has its own copy of the words).
+pub const ADMIN_POSTS_NEW: Key = key!("admin.shortcut_new_post");
+
+/// Name of the installed app's "comments" shortcut.
+pub const ADMIN_NAV_COMMENTS: Key = key!("admin.shortcut_comments");
+
 /// Shown when the browser runs no JavaScript.
 pub const ADMIN_NOSCRIPT: Key = key!("admin.noscript");
 

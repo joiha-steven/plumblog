@@ -59,7 +59,9 @@ cd "$(dirname "$0")/.."
 # `session.demo` hook for `demo.read_only`, main.ts sets it to a throttled toast, `limitText` answers the same sentence to
 # every screen that falls back on it, the new code in the generated ERROR_CODES list, and the sentence in core text), +3 for
 # CI. A local build reads about 8 bytes less than CI.
-SHELL_JS_BUDGET=23848
+# 23848 -> 24009 by the iOS Home Screen note: +158 over main on the same local build (+114 core text for the note and its
+# button in one language, +44 for the one standalone check in main.ts that loads the note's own chunk), +3 for CI.
+SHELL_JS_BUDGET=24009
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -319,7 +321,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # measured without --dev on main with #393 merged (183292 locally, shell 23841, css 21597, +8 for CI's reading of the shell
 # and +3), added to the value main now carries. CI to confirm.
 # 183414 -> 183485 by the posts-list row fix (#406): measured 183474 locally with css 21669 (+60 over main's reading), +11 for CI. CI to confirm.
-EDITOR_LOAD_BUDGET=183485
+# 183485 -> 183646 by the iOS Home Screen note: +158 over main (all of it in the shell, see SHELL_JS_BUDGET), +3 for CI.
+EDITOR_LOAD_BUDGET=183646
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
