@@ -409,6 +409,28 @@ pub(crate) struct TrashRow {
     pub young: bool,
 }
 
+/// What is left to clean, in one statement (`GET /api/v1/media/clean/status`): items whose
+/// `r2_key` is outside the cleaned range and their files (one scan of `media`), the rows of every
+/// table a commit scans in full (each COUNT reads its table, so this costs about one commit's
+/// reads; a test holds the sum to the commit's plan), and the queued trash. An unreadable
+/// `variants_json` fails the query, as in [`TRASH_SQL`]: nothing is counted on a guess.
+pub(crate) const STATUS_SQL: &str = "SELECT COUNT(*), \
+     COALESCE(SUM(1 + json_array_length(variants_json)), 0), \
+     (SELECT COUNT(*) FROM posts) + (SELECT COUNT(*) FROM revisions) \
+     + (SELECT COUNT(*) FROM posts_fts) + (SELECT COUNT(*) FROM comments) \
+     + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
+     + (SELECT COUNT(*) FROM extension_options), \
+     (SELECT COUNT(*) FROM media_trash) \
+     FROM media WHERE NOT (r2_key >= ?1 AND r2_key < ?2)";
+
+/// One row of [`STATUS_SQL`].
+pub(crate) struct CleanStatus {
+    pub left: i64,
+    pub objects_left: i64,
+    pub rows_per_batch: i64,
+    pub trash_queued: i64,
+}
+
 pub(crate) const UNTRASH_SQL: &str =
     "DELETE FROM media_trash WHERE key IN (SELECT value FROM json_each(?1))";
 
@@ -543,6 +565,26 @@ impl D1Store {
             });
         }
         Ok(out)
+    }
+
+    /// See [`STATUS_SQL`].
+    pub(crate) async fn media_clean_status(&self) -> Result<CleanStatus> {
+        let s = self.stmt(
+            "media_clean_status",
+            STATUS_SQL,
+            &[text(CLEAN_PREFIX), text(CLEAN_END)],
+        )?;
+        let mut r = self
+            .rows(s)
+            .await?
+            .pop()
+            .ok_or_else(|| storage("media_clean_status", "no row"))?;
+        Ok(CleanStatus {
+            left: r.int()?,
+            objects_left: r.int()?,
+            rows_per_batch: r.int()?,
+            trash_queued: r.int()?,
+        })
     }
 
     /// Forgets trash keys whose objects are deleted.
@@ -1254,6 +1296,52 @@ mod tests {
         let mut found = found;
         found.sort();
         assert_eq!(found, stems[..2].to_vec());
+    }
+
+    #[test]
+    fn status_counts_items_left_and_matches_the_rows_a_commit_scans() {
+        // Below a few hundred rows SQLite's planner scans the small `media` table in the revert
+        // statement instead of reading it by key, which the measured table never does.
+        let n = 400;
+        let c = scale_db(n, 1, 2);
+        // Item 7 already clean; one key queued.
+        c.execute_batch(
+            "UPDATE media SET r2_key = 'media-clean/x/0123456789abcdef.jpg', variants_json = '[]' WHERE id = 7; \
+             INSERT INTO media_trash (key, media_id, at) VALUES ('media/r/heron.jpg', 7, 0);",
+        )
+        .unwrap();
+        let status = |c: &Connection| {
+            c.query_row(
+                STATUS_SQL,
+                rusqlite::params![CLEAN_PREFIX, CLEAN_END],
+                |r| Ok([r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
+            )
+        };
+        let got = status(&c).unwrap();
+        // Item 8, the posts' own images (no sizes), 2 items of 8 sizes.
+        assert_eq!(got[0], 1 + n + 2);
+        assert_eq!(got[1], 1 + n + 2 * 9);
+        assert_eq!(got[3], 1);
+        // The plan of a real commit reads those tables in full plus a few rows per item by key.
+        for k in [1_usize, 2] {
+            let est = rows_read(
+                &c,
+                &commit_sql(&commit("run", &scale_items(k, 8))),
+                k,
+                false,
+            );
+            let extra = est - got[2];
+            let k = i64::try_from(k).unwrap();
+            assert!(
+                (0..=30 * k).contains(&extra),
+                "plan {est}, status {}",
+                got[2]
+            );
+        }
+        // A bad `variants_json` on an item left fails the count instead of guessing.
+        c.execute("UPDATE media SET variants_json = 'x' WHERE id = 8", [])
+            .unwrap();
+        assert!(status(&c).is_err());
     }
 
     /// `count` items from id 1000 on, each an original and `sizes` sizes.

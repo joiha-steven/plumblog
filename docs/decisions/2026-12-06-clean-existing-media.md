@@ -97,6 +97,16 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   of 18 files binds at most 59 parameters a statement (D1
   allows 100). Discard costs about 37 (3 reads, 30 HEADs, the delete); trash about 42 (2 reads, 36
   HEADs, the delete, one D1 delete).
+- `GET /api/v1/media/clean/status` answers `{left, objects_left, rows_per_batch, trash_queued}` in one
+  D1 query, for a client's estimate and resume: `left` counts rows whose `r2_key` is outside the
+  `media-clean/` range and `objects_left` their files (originals plus sizes), both from one scan of
+  `media`; `rows_per_batch` adds a COUNT of each table a commit scans in full (`posts`,
+  `revisions`, `posts_fts`, `comments`, `users`, `series`, `extension_options`), the "rows read per
+  batch" of the table below less a few rows per item read by key (a unit test holds it to the plan
+  estimate); `trash_queued` counts `media_trash`. Each COUNT reads its table, so one status call
+  costs about one commit's rows plus `media` and `media_trash`: ask it once per run, not per batch.
+- No separate revisions sweep: the commit rewrites every revision of every post (and of posts that
+  no longer use the item) in its own batch, so nothing is left for a later pass.
 
 ## Where a media path can be stored, and what commit does with it
 

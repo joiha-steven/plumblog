@@ -188,6 +188,7 @@ const ROUTES = [
   ["POST", "/api/v1/media/clean/commit", { items: [{ id: 1, stem: "0123456789abcdef", original: {}, variants: [] }] }],
   ["POST", "/api/v1/media/clean/discard", { keys: [] }],
   ["POST", "/api/v1/media/clean/trash", undefined],
+  ["GET", "/api/v1/media/clean/status", undefined],
 ];
 
 test("mode off: every route is 409 media.anonymity_off; a writer is 403", async () => {
@@ -910,4 +911,34 @@ test("trash keeps keys queued less than two minutes ago and lists them as young"
   for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted once old enough`);
   await assertClean(it.id);
   await everythingRenders([it.slug]);
+});
+
+/** What the status route should answer, counted here row by row. */
+function expectedStatus() {
+  const left = w.query("SELECT r2_key, variants_json FROM media").filter((r) => !r.r2_key.startsWith("media-clean/"));
+  const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
+  // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
+  const scanned = ["posts", "revisions", "posts_fts", "comments", "users", "series", "extension_options"];
+  return {
+    left: left.length,
+    objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
+    rows_per_batch: scanned.reduce((n, t) => n + count(t), 0),
+    trash_queued: count("media_trash"),
+  };
+}
+
+test("status counts items left, their files, the rows a commit reads and the queued trash", async () => {
+  reset();
+  const it = await oldItem();
+  const s0 = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(s0.status, 200, s0.text);
+  assert.deepEqual(s0.json, expectedStatus());
+  assert.ok(s0.json.left >= 1 && s0.json.rows_per_batch > 0, s0.text);
+  const r = await commit(it.id, await stageAll(it.id));
+  assert.equal(r.status, 200, r.text);
+  const s1 = await call("GET", "/api/v1/media/clean/status");
+  assert.deepEqual(s1.json, expectedStatus());
+  assert.equal(s1.json.left, s0.json.left - 1, "the cleaned item is no longer left");
+  assert.equal(s1.json.objects_left, s0.json.objects_left - 2, "its original and its one size");
+  assert.equal(s1.json.trash_queued, s0.json.trash_queued + 2, "its two old keys wait in the trash");
 });

@@ -917,6 +917,22 @@ pub async fn discard(ctx: &Ctx, input: &Input) -> Result<Reply> {
     ))
 }
 
+/// `GET /api/v1/media/clean/status`. Cost: one settings read and one D1 query, which reads
+/// `media`, `media_trash` and every table a commit scans (about one commit's rows read).
+pub async fn status(ctx: &Ctx) -> Result<Reply> {
+    require_on(ctx).await?;
+    let s = ctx.store.media_clean_status().await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("left", Out::Int(s.left)),
+            ("objects_left", Out::Int(s.objects_left)),
+            ("rows_per_batch", Out::Int(s.rows_per_batch)),
+            ("trash_queued", Out::Int(s.trash_queued)),
+        ]),
+    ))
+}
+
 /// Deletes `keys` in one R2 call: (deleted, failed).
 async fn delete_all(ctx: &Ctx, keys: &[String]) -> Result<(Vec<String>, Vec<String>)> {
     if keys.is_empty() {
