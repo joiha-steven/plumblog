@@ -364,24 +364,26 @@ impl Lcg {
     }
 }
 
-/// The index pages equal the recount after `step`; whether a vi tag page of `tags` lists
-/// fallbacks beside posts of its own.
-async fn agrees_with_listings<S: Store>(db: &S, step: &str, tags: [TagId; 3]) -> Got<bool> {
+/// The index pages equal the recount after `step`; `(listed, fallbacks)`: whether a vi tag
+/// page of `tags` lists posts of its own, and whether one lists fallbacks beside them (never
+/// while `by_lang` since migration 0028).
+async fn agrees_with_listings<S: Store>(db: &S, step: &str, tags: [TagId; 3]) -> Got<(bool, bool)> {
     let got = shown(db).await?;
     eq!(
         &format!("{step}: counts equal the listings"),
         got,
         recount(db).await?
     )?;
-    let mut mixed = false;
+    let (mut listed, mut fallbacks) = (false, false);
     for t in tags {
         let page = ok(
             "tag listing",
             db.reader_posts(ReaderFilter::Tag(t, "vi"), 0, 1).await,
         )?;
-        mixed |= page.in_lang > 0 && page.total > page.in_lang;
+        listed |= page.in_lang > 0;
+        fallbacks |= page.total > page.in_lang;
     }
-    Ok(mixed)
+    Ok((listed, fallbacks))
 }
 
 /// After each write of a fixed-seed random sequence (posts in three site languages, some in
@@ -397,7 +399,7 @@ pub async fn reader_counts_follow_random_writes<S: Store>(db: &S) -> Check {
     let mut next = |n: usize| rng.next(n);
     // (id, last saved input, group, live: not trashed or deleted).
     let mut posts: Vec<(PostId, SavePost, PostId, bool)> = Vec::new();
-    let mut mixed = false;
+    let (mut listed, mut fallbacks) = (false, false);
     for step in 0..40 {
         let what = if posts.is_empty() { 0 } else { next(6) };
         let pick = if posts.is_empty() {
@@ -470,8 +472,13 @@ pub async fn reader_counts_follow_random_writes<S: Store>(db: &S) -> Check {
                 "trash or delete".to_owned()
             }
         };
-        mixed |= agrees_with_listings(db, &format!("step {step} ({label})"), tags).await?;
+        let (l, f) = agrees_with_listings(db, &format!("step {step} ({label})"), tags).await?;
+        listed |= l;
+        fallbacks |= f;
     }
-    // The sequence must reach the case the counts are about: a shown tag with fallbacks.
-    that("a tag page listed fallbacks beside its own posts", mixed)
+    // The sequence must reach a shown tag; before 0028 it also reached one listing fallbacks
+    // beside its own posts (the case the native counts were about), which by_lang no longer
+    // keeps at all.
+    that("a vi tag page listed posts of its own", listed)?;
+    that("no tag page listed a fallback while by_lang", !fallbacks)
 }
