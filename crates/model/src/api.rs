@@ -76,6 +76,16 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     crate::plan::PLAN_SETTING,
 ];
 
+/// The only routes a [`crate::TokenScope::MediaClean`] token reaches (an owner's, as a session
+/// with `settings.manage` does); every other route, reads included, answers it 403.
+pub const MEDIA_CLEAN_ROUTES: &[RouteId] = &[
+    RouteId::MediaCleanStage,
+    RouteId::MediaCleanCommit,
+    RouteId::MediaCleanDiscard,
+    RouteId::MediaCleanTrash,
+    RouteId::MediaCleanStatus,
+];
+
 /// Sizes of the PNG renderings of the site icon the admin uploads (`PUT /api/v1/site/icons/{size}`):
 /// 180 is the iOS `apple-touch-icon`, 192 and 512 the manifest's PNG icons.
 pub const ICON_PNG_SIZES: [u16; 3] = [180, 192, 512];
@@ -1775,6 +1785,26 @@ mod tests {
         Access, Body, In, MAX_POST_BODY, Method, ORIGINAL, ROUTES, RouteId, Type, find, match_path,
         tool_name,
     };
+
+    /// The media-clean token's routes are exactly the media-clean routes, all owner only: a
+    /// new route never joins by accident, and none of them is a plain read.
+    #[test]
+    fn media_clean_scope_reaches_only_the_clean_routes() {
+        let clean: Vec<RouteId> = ROUTES
+            .iter()
+            .filter(|r| r.path.contains("/clean/"))
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(clean, super::MEDIA_CLEAN_ROUTES);
+        for id in super::MEDIA_CLEAN_ROUTES {
+            let r = ROUTES.iter().find(|r| r.id == *id).expect("in the table");
+            assert_eq!(
+                r.access,
+                Access::Require(crate::Permission::ManageSettings),
+                "{id:?}"
+            );
+        }
+    }
 
     /// The commit route's note states the limit the Worker enforces.
     #[test]

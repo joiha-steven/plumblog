@@ -426,12 +426,16 @@ impl Role {
 }
 
 stable_codes! {
-    /// What an API token may do, stored in `api_tokens.scope`. Ordered `Read < Writer <
-    /// Owner` (declaration order), so the effective scope is a plain `min`.
+    /// What an API token may do, stored in `api_tokens.scope`. Ordered `MediaClean < Read <
+    /// Writer < Owner` ([`TokenScope::rank`]), so the effective scope is a plain `min`.
+    /// `MediaClean` is the one-hour token `blog media clean` mints for itself: it reaches only
+    /// the media-clean routes ([`crate::api::MEDIA_CLEAN_ROUTES`]), of an owner, and nothing
+    /// else, not even a read (docs/decisions/2026-12-06-clean-existing-media.md).
     pub enum TokenScope {
         Read => "read",
         Writer => "writer",
         Owner => "owner",
+        MediaClean => "media_clean",
     }
 }
 
@@ -443,7 +447,7 @@ impl PartialOrd for TokenScope {
 
 impl Ord for TokenScope {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (*self as u8).cmp(&(*other as u8))
+        self.rank().cmp(&other.rank())
     }
 }
 
@@ -457,6 +461,23 @@ impl From<Role> for TokenScope {
 }
 
 impl TokenScope {
+    /// The order: `MediaClean` holds less than `Read` (no read at all), so `min` keeps it.
+    const fn rank(self) -> u8 {
+        match self {
+            Self::MediaClean => 0,
+            Self::Read => 1,
+            Self::Writer => 2,
+            Self::Owner => 3,
+        }
+    }
+
+    /// Whether a person may mint it (the admin, `blog token create`). `MediaClean` is minted
+    /// only by `blog media clean`, for its own run, and revoked when it ends.
+    #[must_use]
+    pub const fn grantable(self) -> bool {
+        !matches!(self, Self::MediaClean)
+    }
+
     /// What a token acts as right now: never more than its user's current role, so a demoted
     /// owner's owner token acts as writer without touching the token row.
     #[must_use]
@@ -466,10 +487,11 @@ impl TokenScope {
 
     /// `Read` holds no permission at all (every [`Permission`] is a write or an owner
     /// action); `Writer` and `Owner` hold exactly what the role of the same name holds.
+    /// `MediaClean` holds none either: its routes check it by name, nothing else accepts it.
     #[must_use]
     pub fn can(self, permission: Permission) -> bool {
         match self {
-            Self::Read => false,
+            Self::Read | Self::MediaClean => false,
             Self::Writer => Role::Writer.can(permission),
             Self::Owner => Role::Owner.can(permission),
         }
@@ -627,14 +649,20 @@ mod tests {
     /// security model, so every pair is pinned.
     #[test]
     fn token_scopes_are_pinned_ordered_and_capped_by_role() {
-        use super::TokenScope::{self, Owner, Read, Writer};
+        use super::TokenScope::{self, MediaClean, Owner, Read, Writer};
         let codes: Vec<_> = TokenScope::ALL.iter().map(|s| s.as_str()).collect();
-        assert_eq!(codes, ["read", "writer", "owner"]);
+        assert_eq!(codes, ["read", "writer", "owner", "media_clean"]);
         for s in TokenScope::ALL {
             assert_eq!(TokenScope::parse(s.as_str()), Some(*s));
         }
         assert_eq!(TokenScope::parse("Read"), None);
         assert!(Read < Writer && Writer < Owner && Read < Owner);
+        assert!(
+            MediaClean < Read,
+            "media_clean must not reach what a read token reaches"
+        );
+        let grantable: Vec<_> = TokenScope::ALL.iter().filter(|s| s.grantable()).collect();
+        assert_eq!(grantable, [&Read, &Writer, &Owner]);
         assert_eq!(TokenScope::from(Role::Owner), Owner);
         assert_eq!(TokenScope::from(Role::Writer), Writer);
         for (scope, role, want) in [
@@ -644,11 +672,14 @@ mod tests {
             (Writer, Role::Writer, Writer),
             (Owner, Role::Owner, Owner),
             (Owner, Role::Writer, Writer),
+            (MediaClean, Role::Owner, MediaClean),
+            (MediaClean, Role::Writer, MediaClean),
         ] {
             assert_eq!(scope.effective(role), want, "{scope:?} of a {role:?}");
         }
         for p in Permission::ALL {
             assert!(!Read.can(*p), "read must not hold {p:?}");
+            assert!(!MediaClean.can(*p), "media_clean must not hold {p:?}");
             assert_eq!(Writer.can(*p), Role::Writer.can(*p), "writer and {p:?}");
             assert_eq!(Owner.can(*p), Role::Owner.can(*p), "owner and {p:?}");
         }

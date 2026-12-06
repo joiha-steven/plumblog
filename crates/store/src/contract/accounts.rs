@@ -688,7 +688,7 @@ pub async fn tokens<S: Store>(db: &S) -> Check {
     )
 }
 
-/// Every scope (read included, allowed by migration 0005) is stored and read back as
+/// Every scope (`read` allowed by migration 0005, `media_clean` by 0030) is stored and read back as
 /// itself, through create, find and list; the user's role does not change the stored scope.
 pub async fn token_scopes_round_trip<S: Store>(db: &S) -> Check {
     let w = user(db, "wanda").await?;
