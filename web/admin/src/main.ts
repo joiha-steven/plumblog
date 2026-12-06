@@ -251,7 +251,7 @@ if (isAuth(first)) {
     meCall = api.me();
     void meCall.then((r) => {
       if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, [hooks ? "/api/v1/webhooks" : REDIRECTS_FIRST]);
-    });
+    }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
     void import("./settings").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     if (hooks) {
