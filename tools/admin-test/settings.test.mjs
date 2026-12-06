@@ -1556,6 +1556,7 @@ test("anonymity: older images still holding hidden data are named under the swit
   assert.equal(cleanHint(s).textContent, "3 images you uploaded earlier still keep their hidden data. Run blog media clean to clean them.");
   assert.equal(cleanHint(s).querySelector("code").textContent, "blog media clean");
   assert.equal(cleanHint(s).previousElementSibling.id, "set-anonymity-hint", "right under the switch's own hint");
+  assert.equal(s.$("#set-anonymity").getAttribute("aria-describedby"), "set-anonymity-hint set-anonymity-clean", "the switch is described by the count line too");
 });
 
 test("anonymity: one image reads in the singular", async () => {
@@ -1566,6 +1567,7 @@ test("anonymity: one image reads in the singular", async () => {
 test("anonymity: nothing extra at 0 left, while off, or when the read fails or throws", async () => {
   const zero = await mount({ settings: ANON, clean: 0 });
   assert.equal(cleanHint(zero).hidden, true);
+  assert.equal(zero.$("#set-anonymity").getAttribute("aria-describedby"), "set-anonymity-hint", "a hidden line is not announced");
   const off = await mount({ settings: STORED, clean: 5 });
   assert.equal(cleanHint(off).hidden, true);
   assert.deepEqual(off.cleanReads, [], "no read while off");

@@ -601,9 +601,16 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   anonClean.hidden = true;
   anon.hint.after(anonClean);
   let cleanRead = 0;
+  // The switch is described by the count line only while it shows; `hintId` is what `setError` keeps.
+  const describeClean = (shown: boolean): void => {
+    const f = fields.anonymity;
+    f.hintId = shown ? "set-anonymity-hint set-anonymity-clean" : "set-anonymity-hint";
+    f.input.setAttribute("aria-describedby", f.err.hidden ? f.hintId : `${f.hintId} ${f.err.id}`);
+  };
   const paintClean = async (): Promise<void> => {
     const mine = ++cleanRead;
     anonClean.hidden = true;
+    describeClean(false);
     if (!anonOn() || !canEdit) return;
     let left = 0;
     try {
@@ -620,6 +627,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     if (mine !== cleanRead || !anonOn() || !(left > 0)) return;
     anonClean.replaceChildren(...rich(t("admin.settings.anonymity_clean", { count: left })));
     anonClean.hidden = false;
+    describeClean(true);
   };
 
   // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
