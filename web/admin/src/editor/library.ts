@@ -1,10 +1,12 @@
 /**
- * The picture popover: upload a new picture, or pick one already in the library. Only the
- * content lives here; the editor opens it, and inserts what is chosen (index.ts).
+ * The library popover: upload a new picture, or pick an item already in the library: a picture
+ * (the cover takes only those) or, for the editor, also a file or video. Only the content lives
+ * here; the caller opens it and inserts what is chosen (index.ts).
  */
 
 import type { Api, ApiError, MediaItem } from "../api/client";
 import { h } from "../dom";
+import { icon } from "../icons";
 import { t } from "../i18n";
 import { errorHint } from "../ui";
 import { nameOf, sizedSrc } from "../media/logic";
@@ -15,7 +17,12 @@ export interface LibraryOptions {
   canUpload: boolean;
   onUpload: () => void;
   onPick: (m: MediaItem) => void;
+  /** What the grid lists: pictures only (the cover), or every kind (the editor). Default: pictures. */
+  kinds?: "pictures" | "all";
 }
+
+/** The type label of a stored name: its extension, as the server wrote it (`guide.pdf` is `PDF`). */
+export const labelOf = (src: string): string => nameOf(src).replace(/^.*\./, "").toUpperCase();
 
 const PAGE = 12;
 /** A tile is 72 CSS px wide; at 2x the smallest stored size (480) is plenty. */
@@ -32,9 +39,11 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
 
   const tile = (m: MediaItem): HTMLElement => {
     const name = nameOf(m.src);
+    const label = m.alt || name;
+    if (m.kind !== "picture") return h("button", { type: "button", "aria-label": t("admin.editor.pic.item_label", { name: label, type: labelOf(m.src) }), title: label, onclick: () => o.onPick(m) }, h("span", { class: "lib-file" }, icon(m.kind === "video" ? "video" : "posts"), h("b", {}, labelOf(m.src))));
     return h(
       "button",
-      { type: "button", "aria-label": m.alt || name, title: m.alt || name, onclick: () => o.onPick(m) },
+      { type: "button", "aria-label": label, title: label, onclick: () => o.onPick(m) },
       // A stored size, not the original (which can be megabytes for a 72 px tile); `loading` before `src`, which starts the load.
       h("img", { loading: "lazy", src: sizedSrc(m, THUMB_PX), width: m.width ?? 4, height: m.height ?? 3, alt: "" }),
     );
@@ -61,7 +70,8 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
     } else {
       tail.replaceChildren(h("button", { type: "button", class: "btn quiet", disabled: true, "aria-busy": "true" }, t("admin.list.loading_more")));
     }
-    const r = await o.api.media(cursor === null ? { limit: PAGE, kind: "picture" } : { limit: PAGE, kind: "picture", cursor });
+    const q = o.kinds === "all" ? { limit: PAGE } : { limit: PAGE, kind: "picture" };
+    const r = await o.api.media(cursor === null ? q : { ...q, cursor });
     for (const p of holders) p.remove();
     if (!r.ok) {
       console.error(`editor: the picture library did not load (${r.error.code})`);
@@ -72,7 +82,7 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
     cursor = r.value.next_cursor;
     if (!grid.childElementCount) {
       grid.hidden = heading.hidden = true;
-      tail.replaceChildren(h("p", { class: "lib-msg" }, t("admin.editor.pic.empty")));
+      tail.replaceChildren(h("p", { class: "lib-msg" }, (o.kinds === "all" ? t("admin.editor.pic.empty_all") : t("admin.editor.pic.empty"))));
     } else if (cursor !== null) {
       tail.replaceChildren(h("button", { type: "button", class: "btn quiet", onclick: () => void load() }, t("admin.list.more")));
     } else {

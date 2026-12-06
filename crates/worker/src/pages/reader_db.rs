@@ -417,11 +417,24 @@ fn pages(rows: Vec<ReaderTaxonPage>) -> Vec<TaxonPage> {
 fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
     rows.into_iter()
         .filter_map(|m| {
-            // A file or video row holds 1 x 1: never an image to size or wrap in <picture>.
-            if plumblog_model::media_types::kind_of(&m.mime)
-                != plumblog_model::media_types::Kind::Picture
-            {
-                return None;
+            use plumblog_model::media_types::{Kind, kind_of};
+            match kind_of(&m.mime) {
+                // A video is drawn as `<video>`: its row holds 1 x 1, which no one may read as a size.
+                Kind::Video => {
+                    return Some((
+                        m.id.0,
+                        PostImage {
+                            name: media::last_segment(&m.r2_key).to_owned(),
+                            width: 0,
+                            height: 0,
+                            variants: Vec::new(),
+                            video: true,
+                        },
+                    ));
+                }
+                // A file is only ever linked; it holds 1 x 1 too: never an image to size or wrap in <picture>.
+                Kind::File => return None,
+                Kind::Picture => {}
             }
             let (width, height) = (u32::try_from(m.width).ok()?, u32::try_from(m.height).ok()?);
             let variants = match media::variants(&m.variants_json) {
@@ -448,6 +461,7 @@ fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
                 width,
                 height,
                 variants,
+                video: false,
             };
             Some((m.id.0, image))
         })

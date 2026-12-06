@@ -73,7 +73,8 @@ body {
 ::selection { background: color-mix(in srgb, var(--c-accent) 22%, transparent); }
 :focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; } /* never removed; follows each control's own shape */
 :where(a):focus-visible { border-radius: var(--r-sm); } /* inline links get a soft box */
-img { max-width: 100%; height: auto; }
+img, video { max-width: 100%; height: auto; }
+video { width: 100%; }
 
 .wrap { max-width: calc(var(--measure) + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
 /* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the

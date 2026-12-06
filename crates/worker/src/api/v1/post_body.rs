@@ -21,21 +21,31 @@ fn media_id(src: &str) -> Option<i64> {
     if ok { digits.parse().ok() } else { None }
 }
 
-/// Ids of our media in `<img src>` of rendered HTML, ascending, without duplicates. The
-/// renderer writes attributes as `src="..."`, so no other quoting needs handling.
+/// The value of `attr` (written as ` attr="..."`, the only way the renderer quotes) in one tag's
+/// attributes, without its quotes.
+fn attr<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
+    let key = format!(" {attr}=\"");
+    let at = tag
+        .find(&key)
+        .map(|i| i + key.len())
+        .or_else(|| tag.starts_with(&key[1..]).then_some(key.len() - 1))?;
+    let value = &tag[at..];
+    Some(&value[..value.find('"')?])
+}
+
+/// Ids of our media a body uses, ascending, without duplicates: pictures and videos in
+/// `<img src>`, files (and anything else) linked in `<a href>`. A linked file is in use, so it
+/// is public while the post is published and cannot be deleted under it. The renderer writes
+/// attributes as `src="..."` / `href="..."`, so no other quoting needs handling.
 #[must_use]
 pub fn media_ids(html: &str) -> Vec<i64> {
-    let mut ids: Vec<i64> = html
-        .split("<img ")
-        .skip(1)
-        .filter_map(|tag| {
-            let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
-            let at = tag
-                .find(" src=\"")
-                .map(|i| i + 6)
-                .or_else(|| tag.starts_with("src=\"").then_some(5))?;
-            let value = &tag[at..];
-            media_id(&value[..value.find('"')?])
+    let mut ids: Vec<i64> = [("<img ", "src"), ("<a ", "href")]
+        .into_iter()
+        .flat_map(|(open, name)| {
+            html.split(open).skip(1).filter_map(move |tag| {
+                let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
+                media_id(attr(tag, name)?)
+            })
         })
         .collect();
     ids.sort_unstable();
@@ -100,9 +110,13 @@ mod tests {
                   ![c](/media/12.jpg) ![d](/media/heron.avif) ![e](https://x.test/media/9.avif) \
                   ![f](/media/007.avif) ![g](/media/5)\n\n[link](/media/8.avif)";
         let html = plumblog_markdown::render(md, plumblog_markdown::Options::default()).html;
-        assert_eq!(media_ids(&html), vec![3, 5, 12], "{html}");
+        // A link to one of our items counts too (a linked file is in use); other hosts and bad ids do not.
+        assert_eq!(media_ids(&html), vec![3, 5, 8, 12], "{html}");
         assert!(media_ids("<p>no images</p>").is_empty());
         assert!(media_ids("<img src=\"/media/4.avif").is_empty());
+        let links = "<p><a href=\"/media/21/guide.pdf\">Guide</a> <a href=\"https://x.test/media/22/a.pdf\">x</a> \
+                     <a href=\"/media/23/a.pdf\" title=\"t\">y</a> <a href=\"/media/0/a.pdf\">z</a> <a href=\"/posts/24\">w</a></p>";
+        assert_eq!(media_ids(links), vec![21, 23]);
     }
 
     #[test]

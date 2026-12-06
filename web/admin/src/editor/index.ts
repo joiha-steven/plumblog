@@ -25,7 +25,8 @@ import { appKey, editorKeys, shortcutOf, withKey } from "./keys";
 import { openSheet } from "./sheet";
 import { openHeadings } from "./jump";
 import { type Outline, mountOutline } from "./outline";
-import { libraryContent } from "./library";
+import { labelOf, libraryContent } from "./library";
+import { formatBytes, nameOf } from "../media/logic";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
 import { draftFields, draftText, startState } from "./start";
@@ -953,6 +954,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   });
   /** A library picture, on its own line; with no description the writer is asked, as after an upload. */
   const insertLibrary = (m: MediaItem, at: number) => {
+    // A file is a link whose text says what it is and how big: `[Guide (PDF, 2.1 MB)](/media/...)`.
+    if (m.kind === "file") {
+      const name = mdAlt(m.alt || nameOf(m.src).replace(/\.[^.]*$/, ""));
+      insertOwnLine(Math.min(at, view.state.doc.length), `[${name} (${labelOf(m.src)}, ${formatBytes(m.bytes, o.lang)})](${m.src})`);
+      return;
+    }
+    // A picture and a video are written the same way: the reader draws a video for a video item.
     const alt = mdAlt(m.alt);
     insertOwnLine(Math.min(at, view.state.doc.length), `![${alt}](${m.src})`);
     if (!alt) requestAnimationFrame(() => requestAnimationFrame(() => altPrompt(m.src)));
@@ -969,6 +977,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       canUpload: o.upload,
       onUpload: () => (closePop(false), fileInput.click()),
       onPick: (m) => (closePop(false), view.focus(), insertLibrary(m, at)),
+      kinds: "all",
     });
     openPop(cmHost, content, t("admin.editor.pic.title"), c ? { at: new DOMRect(c.left, c.top, 0, c.bottom - c.top) } : {});
     // After the popover's own Escape handler (same phase, registered first): it closes, this returns focus.

@@ -194,7 +194,7 @@ test("an empty library says so and still offers Upload new", async () => {
   try {
     await pictureButton(page).click();
     const pop = popover(page);
-    await pop.getByText(tx("admin.editor.pic.empty")).waitFor();
+    await pop.getByText(tx("admin.editor.pic.empty_all")).waitFor();
     assert.equal(await pop.locator(".covers button").count(), 0);
     await pop.getByRole("button", { name: tx("admin.editor.pic.upload") }).waitFor();
     assert.deepEqual(problems, []);

@@ -15,6 +15,9 @@ pub struct PostImage {
     pub width: u32,
     pub height: u32,
     pub variants: Vec<ImageVariant>,
+    /// A video (mp4 or webm) written with image syntax: drawn as a `<video>`, never sized or
+    /// wrapped in a `<picture>`; `width`, `height` and `variants` mean nothing for it.
+    pub video: bool,
 }
 
 /// A stored size of an image, served at `/media/<id>/<name>`.
@@ -85,7 +88,15 @@ pub fn sized<'a>(
         out.push_str(before);
         let (tag, after) = tag_on.split_at(end + 1);
         match rewrite(tag, media, sizes, first) {
-            Some(new) => out.push_str(&new),
+            Some(new) => {
+                // A video is never the first-screen image: the slot stays for a picture after it.
+                let is_video = new.starts_with("<video");
+                out.push_str(&new);
+                if is_video {
+                    rest = after;
+                    continue;
+                }
+            }
             // A foreign image follows the same rule: eager only when it is the first-screen one.
             None if first && !tag.starts_with(PREFIX) && tag.ends_with(TAIL) => {
                 out.push_str(&tag[..tag.len() - TAIL.len()]);
@@ -111,11 +122,14 @@ fn rewrite(
     let (id, name) = path.split_once('/')?;
     let key: i64 = id.parse().ok()?;
     let image = media.get(&key).filter(|_| key.to_string() == id)?;
-    if name != escaped(&image.name) || image.width == 0 || image.height == 0 {
+    if name != escaped(&image.name) || (!image.video && (image.width == 0 || image.height == 0)) {
         return None;
     }
     // Only the exact tail our renderer writes; any other shape is not ours to edit.
     let alt = attrs.strip_suffix(TAIL)?;
+    if image.video {
+        return Some(video(id, name, alt));
+    }
     let mut out = String::new();
     let sources = sources(key, image, sizes);
     if !sources.is_empty() {
@@ -133,6 +147,18 @@ fn rewrite(
         out.push_str("</picture>");
     }
     Some(out)
+}
+
+/// A video element for `![description](/media/<id>/<name>)` of a video item. `preload="none"`:
+/// a page that holds a video loads exactly as one with a link. The description becomes the
+/// accessible name; the link inside is for a browser that cannot play it (and for no-JS readers
+/// of the plain HTML, who need nothing else: the element works without script).
+fn video(id: &str, name: &str, attrs: &str) -> String {
+    // `attrs` is ` alt="..."` plus an optional ` title="..."`, already escaped by the renderer.
+    let attrs = attrs.replacen(" alt=\"", " aria-label=\"", 1);
+    format!(
+        "<video src=\"/media/{id}/{name}\"{attrs} controls preload=\"none\"><a href=\"/media/{id}/{name}\">{name}</a></video>"
+    )
 }
 
 /// One `<source>` per format the image has, each listing all its widths.
@@ -206,8 +232,66 @@ mod tests {
                 width: 1200,
                 height: 800,
                 variants,
+                video: false,
             },
         )])
+    }
+
+    fn clip() -> BTreeMap<i64, PostImage> {
+        BTreeMap::from([(
+            9,
+            PostImage {
+                name: "clip.mp4".into(),
+                width: 0,
+                height: 0,
+                variants: vec![],
+                video: true,
+            },
+        )])
+    }
+
+    #[test]
+    fn a_video_becomes_a_player_that_loads_nothing_until_played() {
+        let md = "<img src=\"/media/9/clip.mp4\" alt=\"How it works\" title=\"T\" loading=\"lazy\" decoding=\"async\">";
+        let out = sized(md, &clip(), "100vw", false);
+        assert_eq!(
+            out,
+            "<video src=\"/media/9/clip.mp4\" aria-label=\"How it works\" title=\"T\" controls preload=\"none\"><a href=\"/media/9/clip.mp4\">clip.mp4</a></video>"
+        );
+        // Never a picture, never sized, never eager.
+        assert!(!out.contains("<img") && !out.contains("width=") && !out.contains("<picture"));
+    }
+
+    #[test]
+    fn a_video_does_not_take_the_eager_slot_and_a_plain_link_stays_a_link() {
+        let mut media = clip();
+        media.extend(one(vec![]));
+        let html = format!(
+            "<p><a href=\"/media/9/clip.mp4\">watch</a></p><img src=\"/media/9/clip.mp4\" alt=\"v\" loading=\"lazy\" decoding=\"async\">{IMG}"
+        );
+        let out = sized(&html, &media, "100vw", false);
+        assert!(
+            out.starts_with("<p><a href=\"/media/9/clip.mp4\">watch</a></p><video "),
+            "{out}"
+        );
+        // The picture after the video is still the first image: eager (no loading attribute).
+        assert!(
+            out.ends_with("width=\"1200\" height=\"800\" decoding=\"async\">"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn an_empty_description_is_an_empty_label_and_a_video_with_another_name_is_left_alone() {
+        let out = sized(
+            "<img src=\"/media/9/clip.mp4\" alt=\"\" loading=\"lazy\" decoding=\"async\">",
+            &clip(),
+            "100vw",
+            false,
+        );
+        assert!(out.contains(" aria-label=\"\" controls"), "{out}");
+        let other = "<img src=\"/media/9/other.mp4\" alt=\"\" loading=\"lazy\" decoding=\"async\">";
+        assert_eq!(sized(other, &clip(), "100vw", false), other);
     }
 
     const IMG: &str =

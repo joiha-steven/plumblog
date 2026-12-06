@@ -1847,10 +1847,12 @@ alt_save = "Lưu mô tả"
 alt_skip = "Để sau"
 
 [admin.editor.pic]
-title = "Thêm ảnh"
+title = "Thêm từ Media"
 upload = "Tải ảnh mới lên"
 library = "Từ Media"
 empty = "Media chưa có ảnh nào."
+empty_all = "Media đang trống."
+item_label = "{name} ({type})"
 
 [admin.editor.conflict]
 server_title = "Bài này đã đổi từ khi bạn bắt đầu bản nháp trên máy này."
