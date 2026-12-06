@@ -348,6 +348,12 @@ async fn scrubbed_v1(
         .flatten()
         .and_then(|v| v.trim().parse().ok())
         .ok_or_else(|| Error::new(ErrorCode::LengthRequired, "body without Content-Length"))?;
+    if len == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "an upload needs a body",
+        ));
+    }
     let stream = req
         .inner()
         .body()

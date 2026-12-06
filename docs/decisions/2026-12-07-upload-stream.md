@@ -42,8 +42,11 @@ pays. Hashing is not in the Worker (the client sends the sha256). Only not readi
    rebuild (409 on `scrubbed`, nothing stored; the admin then sends the file again without the flag and stops
    scrubbing for the page's lifetime). Everything without the flag, old admin tabs included, takes the server
    path unchanged: walked in full in both modes, never stored unscrubbed, an unwalkable file refused (400).
-4. **A file the browser cannot walk** (or no worker, or a type the module does not know) is sent the old way
-   without the flag; the server walks it and refuses what it cannot prove clean.
+4. **A file the browser cannot prove clean** goes the old way, without the flag: one it cannot walk, no worker,
+   a type the module does not know, or bytes that are not the type the file name claims (the type comes from
+   the name, and `Mode::Location` calls a GIF clean unread, so a JPEG with GPS named `.gif` would keep its
+   location; the module checks `sniff(bytes) == type` first). The server walks it, sniffs it and refuses what
+   it cannot prove clean (400). An empty scrubbed body is refused 400 as well.
 5. **Accepted trade-off**: a browser that claims `scrubbed=true` over an unscrubbed file is believed (tested and
    documented, `media-scrubbed.test.mjs`). It leaks only that uploader's own photo metadata, and can store
    bytes that are not the declared image type under an image type (media is served with the declared type, `nosniff`

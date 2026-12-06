@@ -88,6 +88,13 @@ test("scrubbed needs the sha256 and R2 checks it: a missing or wrong one stores 
   assert.equal(rows(), before, "nothing stored");
 });
 
+test("an empty scrubbed body is refused 400 and nothing is stored", async () => {
+  const before = rows();
+  const r = await upload(Buffer.alloc(0), { name: "empty.png", mime: "image/png" });
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.equal(rows(), before);
+});
+
 test("a writer's browser session may send a scrubbed body too", async () => {
   const body = Buffer.concat([fixture("plain.png"), Buffer.from("w")]);
   const r = await upload(body, { auth: "writer", name: "writer.png", mime: "image/png" });

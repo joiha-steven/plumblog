@@ -26,6 +26,11 @@ pub enum Outcome {
 /// The one function both the exports and the tests call.
 #[must_use]
 pub fn run(mime: &str, bytes: &[u8]) -> Outcome {
+    // The type comes from the file name. `Mode::Location` calls a GIF clean without reading it, so a
+    // JPEG with GPS named `.gif` would pass as scrubbed: the bytes must be what the type says.
+    if plumblog_model::image::sniff(bytes) != Some(mime) {
+        return Outcome::Unreadable;
+    }
     match strip_with(mime, bytes, Mode::Location) {
         Ok(s) => s.bytes.map_or(Outcome::Clean, Outcome::Scrubbed),
         Err(_) => Outcome::Unreadable,
@@ -122,6 +127,15 @@ mod tests {
     #[test]
     fn a_picture_with_nothing_to_remove_is_clean() {
         assert_eq!(run("image/png", PLAIN), Outcome::Clean);
+    }
+
+    #[test]
+    fn a_picture_under_the_wrong_type_is_unreadable_not_clean() {
+        // `Mode::Location` returns clean for a GIF without reading it: a JPEG with GPS named
+        // `.gif` would pass as scrubbed and keep its location.
+        assert_eq!(run("image/gif", JPG), Outcome::Unreadable);
+        assert_eq!(run("image/avif", JPG), Outcome::Unreadable);
+        assert_eq!(run("image/png", JPG), Outcome::Unreadable);
     }
 
     #[test]

@@ -145,6 +145,13 @@ test("a file that cannot be walked, and a type the module does not know, go the 
   assert.deepEqual(await m.scrub(file(Buffer.from("<svg/>"), "s.svg", "image/svg+xml")), { kind: "server" });
 });
 
+test("a JPEG with GPS under a wrong type (named .gif) is not scrubbed here: the old way", async () => {
+  const src = fixture("photo.jpg");
+  for (const type of ["image/gif", "image/avif", "image/png"]) {
+    assert.deepEqual(await m.scrub(file(src, "p.gif", type)), { kind: "server" }, type);
+  }
+});
+
 test("no worker (a browser that cannot start one) is not an error: the old way", async () => {
   failStart = true;
   try {
@@ -230,4 +237,11 @@ test("upload: when the server refuses the flag (anonymity mode is on) the file i
   assert.equal(calls[2].scrubbed, false);
   assert.equal(calls[2].f, second);
   assert.equal(workersStarted - before, 1, "scrubbed once, for the first try only");
+});
+
+test("upload: a JPEG with GPS named .gif is not sent as scrubbed", async () => {
+  const wrong = file(fixture("photo.jpg"), "holiday.gif", "image/gif");
+  const [call] = await send([wrong], []);
+  assert.equal(call.scrubbed, false, "the server sniffs it and refuses or scrubs it");
+  assert.equal(call.f, wrong);
 });
