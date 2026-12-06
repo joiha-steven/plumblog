@@ -164,6 +164,25 @@ pub const PAID: Limits = Limits {
     global_cap: 200,
 };
 
+/// What the admin shows of each plan, as JSON: `{"free": {...}, "paid": {...}}`. Only numbers
+/// that differ between the plans, so the admin lists what changes straight from the table.
+#[must_use]
+pub fn plans_json() -> String {
+    let one = |l: &Limits| {
+        format!(
+            "{{\"d1_daily_rows\":{},\"write_daily_rows\":{},\"upload_daily_bytes\":{},\
+             \"write_per_minute\":{},\"search_per_minute\":{},\"prerender_posts\":{}}}",
+            l.d1_daily_rows,
+            l.write_daily_rows,
+            l.upload_daily_bytes,
+            l.write_rate.limit,
+            l.search_rate.limit,
+            l.prerender_posts
+        )
+    };
+    format!("{{\"free\":{},\"paid\":{}}}", one(&FREE), one(&PAID))
+}
+
 /// Highest value of an upload byte setting, whatever the plan: 1 TiB, far past any blog's day
 /// and well inside D1's exact integers.
 pub const UPLOAD_DAILY_BYTES_MAX: i64 = 1 << 40;
@@ -224,6 +243,14 @@ mod tests {
     fn the_rate_periods_are_the_same_on_every_plan() {
         assert_eq!(FREE.search_rate.period, PAID.search_rate.period);
         assert_eq!(FREE.write_rate.period, PAID.write_rate.period);
+    }
+
+    #[test]
+    fn plans_json_holds_both_plans_numbers() {
+        let j = plans_json();
+        assert!(j.starts_with("{\"free\":{\"d1_daily_rows\":100000,"), "{j}");
+        assert!(j.contains("\"paid\":{\"d1_daily_rows\":1600000,"), "{j}");
+        assert!(j.contains("\"write_per_minute\":600"), "{j}");
     }
 
     #[test]
