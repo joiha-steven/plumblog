@@ -659,7 +659,10 @@ estimate_upload = { one = "Cleaned copies count against the upload cap of {cap} 
 estimate_days = "Each day the run stops at the limit; run it again the next day and it picks up where it stopped."
 estimate_backup = "Before anything changes, everything is backed up to {dir}/."
 backup_checked = { one = "Backup checked: the {n} file this run touches is in {path}.", other = "Backup checked: all {n} files this run touches are in {path}." }
-batch_done = "Batch {b} of {total} done. Left: {left}."
+batch_done = "Batch {b} of {total} done: D1 read {read} rows and wrote {written}. Left: {left}."
+batch_done_unmeasured = "Batch {b} of {total} done. Left: {left}. (This site did not report D1 rows.)"
+d1_total = "D1 counted {read} rows read and {written} rows written in {measured} of {batches} batches (estimate for those: about {estimate} read)."
+d1_total_no_estimate = "D1 counted {read} rows read and {written} rows written in {measured} of {batches} batches."
 already_clean = "Image {id} is already clean; skipped."
 gone = "Image {id} was deleted during the run; skipped."
 conflict = "Image {id} skipped: another clean got there first, or the image changed. A re-run picks it up."
