@@ -62,12 +62,26 @@ async function put(as, value, key = "site_languages") {
   return { status: res.status, retryAfter: res.headers.get("retry-after"), json: raw ? JSON.parse(raw) : null, raw };
 }
 
-/** Runs `fn`; returns its answer and the Worker log lines it produced (wrangler forwards them a moment late). */
+/** Waits until the Worker log stops growing for `quietMs` (wrangler forwards lines late). */
+async function settled(quietMs = 500) {
+  let len = -1;
+  for (let still = 0; still < quietMs; still += 100) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (w.log().length !== len) [len, still] = [w.log().length, -100];
+  }
+}
+
+/**
+ * Runs `fn`; returns its answer and the Worker log lines it produced. The log is settled first, so
+ * a late line of an earlier request cannot land in this slice (it once made the next save's
+ * `saveRows` read 2 instead of its own rows), and again at the end so this request's own lines are all in.
+ */
 async function logged(fn, until) {
+  await settled();
   const start = w.log().length;
   const out = await fn();
   for (let i = 0; i < 50 && !until.test(w.log().slice(start)); i++) await new Promise((r) => setTimeout(r, 100));
-  await new Promise((r) => setTimeout(r, 200));
+  await settled();
   return { out, log: w.log().slice(start) };
 }
 
@@ -88,8 +102,9 @@ function saveReads(log) {
 
 /** Rows written by the settings save itself (the trigger work happens inside it). */
 function saveRows(log) {
-  const m = log.match(/d1\.batch put_setting statements=\d+ rows_written=(\d+)/);
-  assert.ok(m, `a put_setting batch in:\n${log}`);
+  const lines = log.match(/d1\.batch put_setting statements=\d+ rows_written=\d+/g) ?? [];
+  assert.equal(lines.length, 1, `exactly one put_setting batch (this request's) in:\n${log}`);
+  const m = lines[0].match(/rows_written=(\d+)/);
   return Number(m[1]);
 }
 
