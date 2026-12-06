@@ -47,7 +47,10 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   every name of every item back, removes the run's trash rows and last moves every row back to its
   old keys, which still exist; nothing is deleted and the answer is 409 `media.clean_conflict` naming
   the item whose copy went. That last statement's count is read once, before it moves a row (SQLite
-  evaluates an uncorrelated subquery once; a unit test checks it with two items).
+  evaluates an uncorrelated subquery once; a unit test checks it with two items). The commit clears
+  each row's hash, so an upload of the same bytes may meanwhile store a row with the same (uploader,
+  sha256, stripped); the undo and the revert then put the row back with no hash (only its dedupe is
+  lost) instead of failing the UNIQUE index and leaving posts on missing copies.
 - Commit deletes no object: `old_keys_left` lists the old keys it queued, and the client calls the
   trash route after (one place deletes old objects, so commits can be batched). The same commit
   sent again (its answer was lost after the batch) finds each row already on exactly its keys,
