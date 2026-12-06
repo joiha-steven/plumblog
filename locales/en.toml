@@ -317,6 +317,8 @@ spam = "Comments you mark as spam are kept here until you delete them."
 trashed = "Comments you move to the trash are kept here until you delete them."
 
 [admin.state]
+# The one answer to any write on the demo site (DEMO_MODE): a toast, and the text of the failed form.
+demo_refused = "This is a demo site. Nothing you change here is saved."
 loading = "Loading"
 retry = "Try again"
 error_title = "Something went wrong"
@@ -2340,6 +2342,7 @@ settings_multilang_invalid = "A languages setting was refused: its value was not
 settings_anonymity_on = "A time zone change was refused: anonymity mode is on, so the site runs on UTC"
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
 post_multilang_off = "A post in another language was refused: multilingual is off"
+demo_read_only = "A change was refused: this is a demo site, nothing is saved"
 
 [admin.langs]
 language = "Language"

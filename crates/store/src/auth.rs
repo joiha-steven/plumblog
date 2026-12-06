@@ -243,4 +243,7 @@ pub trait InviteStore {
     /// marks the invite `used_at = now`, `used_by = <new id>`. A login or slug `Conflict`
     /// leaves the invite unused.
     async fn accept_invite(&self, code_hash: &str, user: NewUser, now: i64) -> Result<UserId>;
+    /// The role of the usable invite with this hash (the same conditions as [`Self::accept_invite`]),
+    /// or `None`. A read before the accept: an invite's role never changes, so it cannot go stale.
+    async fn invite_role(&self, code_hash: &str, now: i64) -> Result<Option<plumblog_model::Role>>;
 }

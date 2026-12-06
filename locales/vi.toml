@@ -301,6 +301,8 @@ spam = "Bình luận bạn đánh dấu là spam được giữ ở đây cho t�
 trashed = "Bình luận bạn chuyển vào thùng rác được giữ ở đây cho tới khi bạn xoá."
 
 [admin.state]
+# The one answer to any write on the demo site (DEMO_MODE): a toast, and the text of the failed form.
+demo_refused = "Đây là trang demo. Mọi thay đổi ở đây đều không được lưu."
 loading = "Đang tải"
 retry = "Thử lại"
 error_title = "Có lỗi xảy ra"
@@ -2305,6 +2307,7 @@ settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: gi
 settings_anonymity_on = "Một thay đổi múi giờ bị từ chối: chế độ ẩn danh đang bật, nên trang chạy theo giờ UTC"
 settings_multilang_slug_clash = "Một thay đổi ngôn ngữ bị từ chối: khi tắt đa ngôn ngữ, có bài liệt kê ở ngôn ngữ chính sẽ trùng địa chỉ"
 post_multilang_off = "Một bài ở ngôn ngữ khác bị từ chối: đa ngôn ngữ đang tắt"
+demo_read_only = "Một thay đổi bị từ chối: đây là trang demo, không có gì được lưu"
 
 [admin.langs]
 language = "Ngôn ngữ"
