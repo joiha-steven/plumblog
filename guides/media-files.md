@@ -5,6 +5,11 @@ Upload a PDF, Office file, archive, video, design file or text to the media libr
 `POST /api/v1/media?name=guide.pdf&mime=application/pdf&sha256=...&alt=...` with the file as the raw body, like
 a picture but with no `width` or `height`. Always send `sha256` (see `blog guide write`, Media).
 
+```sh
+blog guide media-files
+blog media clean
+```
+
 | Type | `mime` | Limit |
 |---|---|---|
 | PDF | `application/pdf` | 20 MiB |
@@ -20,6 +25,7 @@ a picture but with no `width` or `height`. Always send `sha256` (see `blog guide
 - The answer has `kind`: `picture`, `file` or `video`. `width` and `height` are null for a file or video.
 - Files are downloads (`Content-Disposition: attachment`), never shown in the page; only video plays
   in the page. A file reaches readers only while a published post uses it.
-- Anonymity mode on: only ZIP, 7z, RAR and text are taken (the rest 409 `media.anonymity_files`),
-  because PDF, Office and video files carry names and places that cannot be removed. Names are random.
+- Anonymity mode on: only pictures (scrubbed) and text are taken (the rest 409 `media.anonymity_files`),
+  because PDF, Office, video and archives carry names and places that cannot be removed. Names are random.
+  `blog media clean` never touches files: it counts them as kept (`files_kept`).
 - Files have no smaller sizes; the sizes route answers 415 for them.

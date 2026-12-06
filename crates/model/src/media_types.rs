@@ -38,11 +38,14 @@ pub struct MediaType {
     /// A cap below the plan's upload cap, in bytes.
     pub cap: Option<usize>,
     /// Allowed while anonymity mode is on: the Worker scrubs it (pictures) or the type carries
-    /// no author or location of its own (text, archives).
+    /// no author or location of its own (plain text). Archives are out: they can hold photos with
+    /// GPS, ODT or EPUB author fields.
     pub anonymous_ok: bool,
 }
 
 const MIB: usize = 1024 * 1024;
+/// Text and CSV are capped below the plan's upload cap; also bounds the UTF-8 scan.
+const TEXT_MAX: usize = 5 * MIB;
 
 const fn t(
     mime: &'static str,
@@ -84,14 +87,14 @@ pub const TYPES: &[MediaType] = &[
     t(DOCX, "docx", Kind::File, "document", None, false),
     t(XLSX, "xlsx", Kind::File, "sheet", None, false),
     t(PPTX, "pptx", Kind::File, "slide", None, false),
-    t("application/zip", "zip", Kind::File, "archive", None, true),
+    t("application/zip", "zip", Kind::File, "archive", None, false),
     t(
         "application/x-7z-compressed",
         "7z",
         Kind::File,
         "archive",
         None,
-        true,
+        false,
     ),
     t(
         "application/vnd.rar",
@@ -99,7 +102,7 @@ pub const TYPES: &[MediaType] = &[
         Kind::File,
         "archive",
         None,
-        true,
+        false,
     ),
     t("video/mp4", "mp4", Kind::Video, "video", None, false),
     t("video/webm", "webm", Kind::Video, "video", None, false),
@@ -112,8 +115,15 @@ pub const TYPES: &[MediaType] = &[
         false,
     ),
     t("image/svg+xml", "svg", Kind::File, "design", None, false),
-    t("text/plain", "txt", Kind::File, "text", Some(5 * MIB), true),
-    t("text/csv", "csv", Kind::File, "text", Some(5 * MIB), true),
+    t(
+        "text/plain",
+        "txt",
+        Kind::File,
+        "text",
+        Some(TEXT_MAX),
+        true,
+    ),
+    t("text/csv", "csv", Kind::File, "text", Some(TEXT_MAX), true),
 ];
 
 #[must_use]
@@ -139,9 +149,6 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
     if let Some(m) = image::sniff(b) {
         return Some(m);
     }
-    if b.get(..1024).unwrap_or(b).windows(5).any(|w| w == b"%PDF-") {
-        return Some("application/pdf");
-    }
     if b.starts_with(b"7z\xBC\xAF\x27\x1C") {
         return Some("application/x-7z-compressed");
     }
@@ -161,6 +168,10 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
         && b.get(..64).unwrap_or(b).windows(4).any(|w| w == b"webm")
     {
         return Some("video/webm");
+    }
+    // Not at offset 0, so after the magics that are: a ZIP whose first entry is a PDF is a ZIP.
+    if refused(b).is_none() && b.get(..1024).unwrap_or(b).windows(5).any(|w| w == b"%PDF-") {
+        return Some("application/pdf");
     }
     if is_svg(b) {
         return Some("image/svg+xml");
@@ -219,7 +230,7 @@ pub fn refused(b: &[u8]) -> Option<&'static str> {
 }
 
 fn is_text(b: &[u8]) -> bool {
-    !b.is_empty() && !b.contains(&0) && std::str::from_utf8(b).is_ok()
+    !b.is_empty() && b.len() <= TEXT_MAX && !b.contains(&0) && std::str::from_utf8(b).is_ok()
 }
 
 fn is_svg(b: &[u8]) -> bool {

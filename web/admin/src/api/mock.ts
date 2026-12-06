@@ -894,7 +894,7 @@ export function mockApi(params: URLSearchParams): Api {
         const n = params.get("clean");
         if (n === "error") return fail("internal", 500);
         const left = n === null ? 3 : Number(n) || 0;
-        return { ok: true, value: { left, objects_left: left * 4, rows_per_batch: null, trash_queued: 0 } as T };
+        return { ok: true, value: { left, objects_left: left * 4, rows_per_batch: null, trash_queued: 0, files_kept: 0 } as T };
       }
       const pm = await people<T>(method, path, body);
       if (pm) return pm;

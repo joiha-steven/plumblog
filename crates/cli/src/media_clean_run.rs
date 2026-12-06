@@ -141,7 +141,7 @@ fn read_items(run: &Run, db: &Database) -> Result<Vec<Item>, Failure> {
         // decides what is clean.
         let sql = format!(
             "SELECT id, r2_key, bytes, variants_json FROM media \
-             WHERE stripped = 0 AND id > {after} ORDER BY id LIMIT {PAGE}"
+             WHERE stripped = 0 AND kind = 'picture' AND id > {after} ORDER BY id LIMIT {PAGE}"
         );
         let rows = db.rows(&sql, &[]).map_err(|e| run.api(&e))?;
         for row in &rows {

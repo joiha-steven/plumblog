@@ -165,3 +165,39 @@ fn kinds_and_the_table() {
     }
     assert!(find("image/png").unwrap().anonymous_ok);
 }
+
+#[test]
+fn a_zip_holding_a_pdf_first_is_a_zip_and_text_has_a_bound() {
+    // The magic at offset 0 decides, not a PDF marker further in.
+    let mut padded = b"PK\x03\x04".to_vec();
+    padded.extend_from_slice(b"%PDF-1.4 inside");
+    assert_eq!(sniff(&zip(&["x%PDF-.txt"])), Some("application/zip"));
+    assert_eq!(
+        sniff(&padded),
+        None,
+        "a broken zip is still refused, not called a PDF"
+    );
+    // Past the text cap nothing is text, so the scan never reads a 20 MiB body.
+    assert_eq!(sniff(&vec![b'a'; TEXT_MAX]), Some("text/plain"));
+    assert_eq!(sniff(&vec![b'a'; TEXT_MAX + 1]), None);
+    // HTML that mentions a PDF marker is HTML, not a PDF.
+    assert_eq!(sniff(b"<html>%PDF-</html>"), None);
+}
+
+#[test]
+fn only_pictures_and_text_pass_anonymity_mode() {
+    let ok: Vec<_> = TYPES
+        .iter()
+        .filter(|t| t.anonymous_ok)
+        .map(|t| t.kind.as_str())
+        .collect();
+    assert!(ok.iter().all(|k| *k == "picture" || *k == "file"));
+    for m in [
+        "application/zip",
+        "application/x-7z-compressed",
+        "application/vnd.rar",
+    ] {
+        assert!(!find(m).unwrap().anonymous_ok, "{m}");
+    }
+    assert!(find("text/plain").unwrap().anonymous_ok && find("text/csv").unwrap().anonymous_ok);
+}

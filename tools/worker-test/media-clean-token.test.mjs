@@ -77,7 +77,7 @@ test("a media_clean token gets the normal answers of the five media-clean routes
   try {
     const status = await call("GET", "/api/v1/media/clean/status", { token });
     assert.equal(status.status, 200, status.text);
-    assert.deepEqual(Object.keys(status.json), ["left", "objects_left", "rows_per_batch", "trash_queued"]);
+    assert.deepEqual(Object.keys(status.json), ["left", "objects_left", "rows_per_batch", "trash_queued", "files_kept"]);
     const trash = await call("POST", "/api/v1/media/clean/trash", { token });
     assert.equal(trash.status, 200, trash.text);
     const discard = await call("POST", "/api/v1/media/clean/discard", { token, body: { keys: ["media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef.webp"] } });

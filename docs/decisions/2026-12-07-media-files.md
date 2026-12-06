@@ -44,7 +44,7 @@ served as an attachment, so no sanitising is promised. The extension is never tr
 
 ### Serving
 
-`/media/<id>/<name>` for a file answers with `Content-Disposition: attachment; filename*=UTF-8''<name>`,
+`/media/<id>/<name>` for a file answers with `Content-Disposition: attachment; filename="<name>"` (the stored name is folded to a-z0-9._-, so no encoding is needed),
 `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, and a `Content-Type` taken
 from a fixed table keyed by the sniffed type (never from the client). Exception: mp4/webm are
 served `inline` with their video type so `<video>` can play and range-seek (the existing `Range`
@@ -82,15 +82,21 @@ access rules are unchanged: only media a published post uses.
 ### Anonymity mode
 
 Pictures are scrubbed today. For files we **cannot scrub** metadata in general (Office core
-properties and author, PDF `/Info` and XMP, ZIP timestamps, MP4 GPS `udta`, PSD EXIF). Rule:
-while anonymity is on, **only types the Worker can scrub or that carry none are accepted**:
-pictures (existing), TXT/CSV, and ZIP/7z/RAR stored as is (file names inside are the user's
-content; timestamps are not rewritten, said in the message). Office, PDF, video and design files
-are refused with 409 `media.anonymity_files` ("Anonymity mode is on: this file type can carry
-your name or location and cannot be cleaned. Turn the mode off to upload it."). Files uploaded
-while it was off stay; `blog media clean` reports them under `files_not_cleanable` (count) and
-**never touches them**; the clean status adds `files_kept`. Honest, not silent.
-Scrubbing office/PDF/MP4 is a possible later decision; not promised.
+properties and author, PDF `/Info` and XMP, MP4 GPS `udta`, PSD EXIF, and ZIP/7z/RAR, which can
+hold photos with GPS or ODT/EPUB author fields). Rule: while anonymity is on, **only pictures
+(scrubbed) and TXT/CSV are accepted**. Everything else is refused with 409 `media.anonymity_files`
+("Anonymity mode is on: this file type can carry your name or location and cannot be cleaned.
+Turn the mode off to upload it."). A file is never marked `stripped` (nothing scrubbed it); a
+text file uploaded in the mode gets a random name. Files uploaded while the mode was off stay.
+`blog media clean` never touches them: `stage` and `commit` refuse a non-picture (415), and the
+status counts only pictures in `left` and reports `files_kept`. Honest, not silent. Scrubbing
+Office/PDF/MP4 is a possible later decision; not promised.
+
+### File names
+
+A file's stored name keeps the client's stem but always takes the sniffed type's canonical
+extension (`invoice.hta` with a text body is `invoice.txt`), so no runnable extension reaches
+`Content-Disposition`. A picture keeps its name (it is served inline as an image).
 
 ### Backup, restore, clean
 
@@ -103,7 +109,7 @@ Scrubbing office/PDF/MP4 is a possible later decision; not promised.
 ### Data model
 
 Migration (0031): `media.kind TEXT NOT NULL DEFAULT 'picture'` (`picture|file|video`; `kind` is the one name in SQL, Rust and TypeScript; "class" only means the icon grouping); `width`/`height`
-are NULL for files (already nullable? to verify in the migration PR). `MEDIA_MIMES` becomes a
+hold the 1 x 1 sentinel for files and videos (see below), not NULL. `MEDIA_MIMES` becomes a
 table in `crates/model/src/media_types.rs` (sniffer, canonical mime, extension, kind, icon class, cap,
 scrubbable flag) used by the Worker, the CLI and the admin (a JSON generated from it, like
 `sizes-cases.json`, so the TypeScript copy cannot drift).

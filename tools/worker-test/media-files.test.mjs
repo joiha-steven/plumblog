@@ -280,6 +280,62 @@ describe("a file never reaches a reader as 1x1", () => {
   });
 });
 
+describe("the extension comes from the sniffed type", () => {
+  test("a runnable extension in the name is replaced by the type's own", async () => {
+    for (const [name, mime, bytes, end] of [
+      ["invoice.hta", "text/plain", TXT, "invoice.txt"],
+      ["run.js", "text/csv", TXT, "run.csv"],
+      ["x.html", "application/pdf", PDF, "x.pdf"],
+      ["setup.bat", "application/zip", ZIP, "setup.zip"],
+      ["noext", "application/pdf", PDF, "noext.pdf"],
+      ["a.b.ps1", "text/plain", TXT, "a.b.txt"],
+    ]) {
+      const r = await up(name, mime, bytes);
+      assert.equal(r.status, 201, `${name}: ${r.bytes.toString()}`);
+      assert.ok(r.json.src.endsWith(`/${end}`), `${name} -> ${r.json.src}`);
+      assert.ok(w.query(`SELECT r2_key FROM media WHERE id = ${r.json.id}`)[0].r2_key.endsWith(`/${end}`));
+      w.exec(`INSERT OR IGNORE INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+        VALUES (1, 'post', 1, 'en', 'files', 'published', ${T - 1000}, 1, 'T', 'm', 'h', ${T}, ${T}); INSERT OR IGNORE INTO post_media (post_id, media_id) VALUES (1, ${r.json.id});`);
+      const got = await fetch(w.url + r.json.src);
+      assert.equal(got.headers.get("content-disposition"), `attachment; filename="${end}"`, name);
+    }
+  });
+
+  test("HTML with a PDF marker named x.html is refused, a ZIP holding a PDF first is a ZIP", async () => {
+    const html = Buffer.from("<!DOCTYPE html><script>1</script>%PDF-1.7");
+    assert.equal((await up("x.html", "application/pdf", html)).status, 415);
+    assert.equal((await up("x.html", "text/html", html)).status, 415);
+    const zipWithPdf = zip(["%PDF-1.7.pdf", "b.txt"]);
+    const r = await up("bundle.zip", "application/zip", zipWithPdf);
+    assert.equal(r.status, 201, r.bytes.toString());
+  });
+});
+
+describe("media clean leaves files alone", () => {
+  test("status counts only pictures and says how many files are kept; stage and commit refuse a file", async () => {
+    const lone = await up("lone2.pdf", "application/pdf", PDF);
+    assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true } })).status, 204);
+    try {
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+      const pic = await call("POST", `/api/v1/media?${new URLSearchParams({ name: "old.png", mime: "image/png", width: 1, height: 1 })}`, { raw: png });
+      w.exec(`UPDATE media SET stripped = 0 WHERE id = ${pic.json.id};`);
+      const st = await call("GET", "/api/v1/media/clean/status");
+      assert.equal(st.status, 200, st.bytes.toString());
+      const pictures = w.query("SELECT COUNT(*) AS n FROM media WHERE stripped = 0 AND kind = 'picture'")[0].n;
+      assert.equal(st.json.left, pictures);
+      assert.equal(st.json.files_kept, w.query("SELECT COUNT(*) AS n FROM media WHERE kind <> 'picture'")[0].n);
+      assert.ok(st.json.files_kept >= 1);
+      const stage = await call("POST", `/api/v1/media/${lone.json.id}/clean/stage`, { body: { part: "original" } });
+      assert.equal(stage.status, 415, stage.bytes.toString());
+      const commit = await call("POST", "/api/v1/media/clean/commit", { body: { items: [{ id: lone.json.id, stem: "0123456789abcdef", original: { key: "media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef.pdf", etag: "x" }, variants: [] }] } });
+      assert.equal(commit.status, 415, commit.bytes.toString());
+      assert.equal(w.query(`SELECT stripped FROM media WHERE id = ${lone.json.id}`)[0].stripped, 0);
+    } finally {
+      assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: false } })).status, 204);
+    }
+  });
+});
+
 describe("who may delete", () => {
   test("a writer deletes their own file, not the owner's; the owner deletes any", async () => {
     const mine = await up("mine.zip", "application/zip", ZIP, "writer");
@@ -305,20 +361,19 @@ describe("anonymity mode", () => {
       ["a.docx", DOCX_MIME, DOCX],
       ["a.mp4", "video/mp4", MP4],
       ["a.svg", "image/svg+xml", SVG],
+      ["a.zip", "application/zip", ZIP],
     ]) {
       const r = await up(name, mime, bytes, "owner");
       assert.equal(r.status, 409, `${name}: ${r.bytes.toString()}`);
       assert.equal(r.json.error, "media.anonymity_files");
     }
     assert.equal(count(), before);
-    for (const [name, mime, bytes, ext] of [
-      ["secret-name.zip", "application/zip", ZIP, "zip"],
-      ["secret-name.txt", "text/plain", TXT, "txt"],
-    ]) {
+    for (const [name, mime, bytes, ext] of [["secret-name.txt", "text/plain", TXT, "txt"]]) {
       const r = await up(name, mime, bytes, "owner");
       assert.equal(r.status, 201, r.bytes.toString());
       assert.match(r.json.src, new RegExp(`^/media/\\d+/[0-9a-f]{16}\\.${ext}$`));
-      assert.equal(w.query(`SELECT stripped FROM media WHERE id = ${r.json.id}`)[0].stripped, 1);
+      // Nothing scrubbed it, so it is never marked clean.
+      assert.equal(w.query(`SELECT stripped FROM media WHERE id = ${r.json.id}`)[0].stripped, 0);
     }
   });
 

@@ -858,7 +858,16 @@ pub(crate) async fn strip_mode(ctx: &Ctx) -> Result<Mode> {
 /// neither the R2 key nor the public URL keeps the name the file had on the owner's device.
 fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String> {
     if mode == Mode::Location {
-        return Ok(name);
+        // A file is a download named by the client: its extension must be the sniffed type's own,
+        // or `invoice.hta` with a text body would download from our domain as a runnable file.
+        if media_types::kind_of(mime) == Kind::Picture {
+            return Ok(name);
+        }
+        let stem = name
+            .rsplit_once('.')
+            .map_or(name.as_str(), |(stem, _)| stem);
+        let stem = if stem.is_empty() { "file" } else { stem };
+        return Ok(format!("{stem}.{}", ext_of(mime)));
     }
     Ok(format!("{}.{}", random_stem(ctx)?, ext_of(mime)))
 }
@@ -924,6 +933,14 @@ fn vet_body(
     width: i64,
     height: i64,
 ) -> Result<()> {
+    // The cap first: sniffing text reads the whole body.
+    if let Some(cap) = ty.cap.filter(|cap| body.len() > *cap) {
+        return Err(Error::new(
+            ErrorCode::BodyTooLarge,
+            format!("body: over this type's {cap} byte cap"),
+        )
+        .at("body"));
+    }
     match media_types::sniff(body) {
         Some(found) if media_types::matches(found, mime) => {}
         Some(_) => return Err(type_refused("mime", "the bytes are not this type")),
@@ -934,13 +951,6 @@ fn vet_body(
             };
             return Err(type_refused("mime", &why));
         }
-    }
-    if let Some(cap) = ty.cap.filter(|cap| body.len() > *cap) {
-        return Err(Error::new(
-            ErrorCode::BodyTooLarge,
-            format!("body: over this type's {cap} byte cap"),
-        )
-        .at("body"));
     }
     if ty.kind == Kind::Picture && !image::size_matches(mime, body, width, height) {
         return Err(invalid("width", "not the size in the image header"));
@@ -1028,7 +1038,8 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         sha256: sha256.map(|(hex, _)| hex),
         // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the
         // stored body is proven free of all metadata; the mark rides the insert itself.
-        stripped: mode == Mode::All,
+        // Only a picture is scrubbed: a file is never marked clean (its metadata stays).
+        stripped: picture && mode == Mode::All,
     };
     let removed = || async {
         if let Err(r2e) = r2.delete(key.clone()).await {
