@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::time::Duration;
 
+mod run;
+
 const NOW: i64 = 1_790_000_000_000;
 const DB: &str = "db-1";
 
@@ -147,7 +149,8 @@ fn status_mints_a_one_hour_media_clean_token_calls_the_site_and_revokes_it() {
         CleanStatus {
             left: 2,
             objects_left: 4,
-            rows_per_batch: 1000,
+            // The run's smallest call asks the cheap status: no cost counted.
+            rows_per_batch: None,
             trash_queued: 0
         }
     );
@@ -393,11 +396,11 @@ fn fake_answers_match_the_model_and_errors_come_back_typed() {
         3
     );
     assert_eq!(
-        a.clean_status().unwrap(),
+        a.clean_status(true).unwrap(),
         CleanStatus {
             left: 1,
             objects_left: 1,
-            rows_per_batch: 1000,
+            rows_per_batch: Some(1000),
             trash_queued: 0
         }
     );

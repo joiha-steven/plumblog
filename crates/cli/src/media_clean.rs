@@ -30,6 +30,8 @@ pub struct Options {
     pub timeout: Duration,
     /// Install the Ctrl-C handler (the command does; tests simulate it with [`Revoker::interrupt`]).
     pub handle_ctrl_c: bool,
+    /// `--yes`: clean after the estimate instead of stopping there.
+    pub yes: bool,
 }
 
 impl Default for Options {
@@ -39,6 +41,7 @@ impl Default for Options {
             site_base: None,
             timeout: crate::site_api::CALL_TIMEOUT,
             handle_ctrl_c: false,
+            yes: false,
         }
     }
 }
@@ -118,7 +121,7 @@ pub fn revoke_failed(text: &Text, id: i64, error: &str) -> String {
     )
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -204,7 +207,7 @@ impl Drop for Live {
     }
 }
 
-fn site_failure(text: &Text, e: &SiteError) -> Failure {
+pub(crate) fn site_failure(text: &Text, e: &SiteError) -> Failure {
     Failure::new(
         Code::SiteApi,
         text,
@@ -241,38 +244,93 @@ pub fn status(
     let db = Database::new(client, site.db_id.clone());
     admin::check_ours(&run, &site.worker, &db)?;
     if opts.handle_ctrl_c {
-        handle_ctrl_c().map_err(|e| internal(cx.text, &format!("Ctrl-C handler: {e}")))?;
+        install_ctrl_c(cx.text)?;
     }
-    // A second client for the revoke, so the Ctrl-C thread owns what it needs; made before
-    // the mint, so nothing can fail between the mint and the guard.
-    let revoke_client = client
-        .duplicate()
-        .ok_or_else(|| internal(cx.text, "Cloudflare client copy"))?;
-    let (minted, user) = token::mint_media_clean(&run, &db, opts.login.as_deref())?;
+    let session = Session::open(&run, &site, &db, opts, cx.now_ms)?;
     let Run { out, .. } = run;
-    let revoker = Revoker(Arc::new(Mutex::new(Some(Pending {
-        client: revoke_client,
-        db_id: site.db_id.clone(),
-        id: minted.id,
-        user,
-        lang: cx.text.lang().to_string(),
-    }))));
-    let live = Live::new(revoker.clone());
-    after_mint(&revoker);
-    let answer = SiteApi::new(
-        &site.origin,
-        opts.site_base.as_deref(),
-        minted.secret,
-        opts.timeout,
-    )
-    .and_then(|api| api.clean_status());
-    let outcome = live.finish(out);
+    after_mint(&session.revoker);
+    let answer = session.api.clean_status(false);
+    let outcome = session.finish(out);
     answer
         .map(|s| (s, outcome))
         .map_err(|e| site_failure(cx.text, &e))
 }
 
-fn internal(text: &Text, detail: &str) -> Failure {
+pub(crate) fn install_ctrl_c(text: &Text) -> Result<(), Failure> {
+    handle_ctrl_c().map_err(|e| internal(text, &format!("Ctrl-C handler: {e}")))
+}
+
+/// One minted token and the site client that sends it; the token is revoked when the session
+/// ends ([`Session::finish`]) or is dropped (early return, panic).
+pub(crate) struct Session {
+    live: Live,
+    pub(crate) revoker: Revoker,
+    pub(crate) api: SiteApi,
+    /// When it was minted (ms), so a long run can swap it before its hour is up.
+    pub(crate) minted_at: i64,
+}
+
+impl Session {
+    /// Mints a token for `now` (its hour counts from there) and opens the site client.
+    pub(crate) fn open(
+        run: &Run,
+        site: &deploy::Site,
+        db: &Database,
+        opts: &Options,
+        now: i64,
+    ) -> Result<Self, Failure> {
+        let cx = run.cx;
+        // A second client for the revoke, so the Ctrl-C thread owns what it needs; made before
+        // the mint, so nothing can fail between the mint and the guard.
+        let revoke_client = run
+            .client
+            .duplicate()
+            .ok_or_else(|| internal(cx.text, "Cloudflare client copy"))?;
+        let at = Context {
+            dir: cx.dir,
+            migrations: cx.migrations,
+            now_ms: now,
+            text: cx.text,
+        };
+        let mut sink = Vec::new();
+        let minting = Run {
+            client: run.client,
+            cx: &at,
+            out: &mut sink,
+            state: run.state.clone(),
+            secrets: Vec::new(),
+        };
+        let (minted, user) = token::mint_media_clean(&minting, db, opts.login.as_deref())?;
+        let revoker = Revoker(Arc::new(Mutex::new(Some(Pending {
+            client: revoke_client,
+            db_id: site.db_id.clone(),
+            id: minted.id,
+            user,
+            lang: cx.text.lang().to_string(),
+        }))));
+        let live = Live::new(revoker.clone());
+        let api = SiteApi::new(
+            &site.origin,
+            opts.site_base.as_deref(),
+            minted.secret,
+            opts.timeout,
+        )
+        .map_err(|e| site_failure(cx.text, &e))?;
+        Ok(Self {
+            live,
+            revoker,
+            api,
+            minted_at: now,
+        })
+    }
+
+    /// Revokes the token; a failure is printed to `out` (id and command, never the secret).
+    pub(crate) fn finish(self, out: &mut dyn Write) -> Revoked {
+        self.live.finish(out)
+    }
+}
+
+pub(crate) fn internal(text: &Text, detail: &str) -> Failure {
     Failure::new(
         Code::Internal,
         text,

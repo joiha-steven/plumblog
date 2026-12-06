@@ -13,6 +13,7 @@ pub mod listing;
 mod lock;
 mod markers;
 pub mod media_clean;
+pub mod media_clean_run;
 pub mod migrations;
 pub(crate) mod plan;
 pub mod release;

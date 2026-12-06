@@ -600,6 +600,58 @@ show_post_head = "Bài {id} \"{title}\", {from} đến {to}: {views} lượt xem
 show_day_row = "  {day}: {views} lượt xem, {visitors} người đọc"
 show_depth = "Mức độ đọc (trên {measured} lượt xem đo được): 25% {p25}, 50% {p50}, 75% {p75}, 100% {p100}."
 
+[cli.media]
+about = "Công cụ cho tệp media"
+clean_about = "Xoá siêu dữ liệu và tên tệp gốc trên máy khỏi những ảnh tải lên trước khi bật chế độ ẩn danh: cho biết tốn bao nhiêu, sao lưu toàn bộ, rồi làm sạch theo từng đợt. Dừng giữa chừng rồi chạy lại vẫn an toàn"
+yes_help = "Làm tiếp sau phần ước tính (không có cờ này, blog chỉ in ước tính rồi dừng)"
+login_help = "Chủ trang sở hữu mã một giờ của lần chạy (cần khi trang có nhiều chủ)"
+login_value = "LOGIN"
+
+[cli.media_clean]
+nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."
+estimate_items = { other = "Còn {n} ảnh cần làm sạch: {files}, {size}." }
+files = { other = "{n} tệp" }
+estimate_batches = { other = "{n} đợt, mỗi đợt tối đa {max_items} ảnh và {max_files} tệp." }
+estimate_rows = "Mỗi đợt đọc khoảng {per_batch} dòng cơ sở dữ liệu, tổng cộng {rows} dòng."
+estimate_free = { other = "Trên gói Free ({free} dòng đọc mỗi ngày), việc này mất {n} ngày." }
+estimate_paid = "Gói trả phí có sẵn 25 tỷ dòng đọc mỗi tháng: ở đó chỉ tốn thời gian, không tốn tiền."
+estimate_upload = { other = "Bản đã làm sạch tính vào hạn mức tải lên {cap} mỗi ngày: việc này cần {n} ngày." }
+estimate_days = "Mỗi ngày lệnh dừng khi chạm hạn mức; hôm sau chạy lại, lệnh sẽ làm tiếp từ chỗ đã dừng."
+estimate_backup = "Trước khi đổi bất cứ gì, mọi thứ được sao lưu vào {dir}/."
+backup_checked = { other = "Đã kiểm bản sao lưu: đủ {n} tệp mà lần chạy này động tới đều nằm trong {path}." }
+batch_done = "Xong đợt {b}/{total}. Còn lại: {left}."
+already_clean = "Ảnh {id} đã sạch sẵn; bỏ qua."
+gone = "Ảnh {id} bị xoá trong lúc chạy; bỏ qua."
+conflict = "Bỏ qua ảnh {id}: một lần làm sạch khác xong trước, hoặc ảnh vừa bị đổi. Lần chạy sau sẽ làm lại."
+rate_wait = "Trang yêu cầu blog chậm lại; chờ {secs} giây."
+trash_wait = "Chờ {secs} giây cho các tệp cũ đủ 2 phút tuổi. Bấm Ctrl-C lúc này vẫn an toàn: chạy lại lệnh để làm nốt."
+trash_failed = { other = "{n} tệp cũ chưa xoá được; lần chạy sau sẽ thử lại." }
+trash_left = "Vẫn còn tệp cũ quá mới để xoá; vài phút nữa hãy chạy lại lệnh này."
+trash_done = { other = "Đã xoá {n} tệp cũ." }
+discard_list_failed = "Không liệt kê được các bản thừa trong R2 ({error}); chỉ xoá những bản của lần chạy này."
+discard_done = "Bản thừa: đã xoá {deleted}, tạm giữ {young}."
+discard_young = "Bản mới tạo chưa tới 5 phút được giữ lại; lần chạy sau sẽ xoá."
+done = "Xong. Đã làm sạch: {cleaned}. Sạch sẵn: {already}. Bỏ qua: {skipped}."
+done_retry = "Chạy lại blog media clean để làm lại những ảnh đã bỏ qua."
+mismatch_missing = "{key} không có trong bản sao lưu"
+mismatch_size = "{key} là {backup} trong bản sao lưu nhưng {database} trong cơ sở dữ liệu"
+limit_upload = "hết hạn mức tải lên hôm nay"
+limit_d1 = "hết hạn mức dòng mỗi ngày của D1"
+limit_write = "hết hạn mức ghi mỗi ngày của trang"
+midnight_utc = "0 giờ UTC"
+
+[cli.number]
+# Dấu phân cách hàng nghìn và dấu thập phân của số CLI in ra.
+group = "."
+decimal = ","
+
+[cli.size]
+bytes = { other = "{n} byte" }
+kb = "{n}\u00a0KB"
+mb = "{n}\u00a0MB"
+gb = "{n}\u00a0GB"
+tb = "{n}\u00a0TB"
+
 [cli.restore]
 about = "Thay toàn bộ cơ sở dữ liệu bằng một bản sao lưu .sql (do blog backup hay blog deploy tạo), kể cả bản cũ hơn 7 ngày, hoặc với --media đưa ảnh trong bản sao lưu trở lại"
 file_help = "Tệp sao lưu .sql"
@@ -808,6 +860,12 @@ token_not_found = "Chưa có gì thay đổi. Không có mã API số {id}: xem 
 token_unconfirmed = "Chưa có gì thay đổi. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 token_not_shown = "Đã tạo mã {id} nhưng blog không in được nó ({error}), nên không ai có mã này. Hãy thu hồi bằng `blog token revoke {id} --yes`, rồi chạy lại blog token create sao cho bạn đọc được kết quả."
 media_clean_revoke_failed = "Không thu hồi được mã {id} của lần chạy này ({error}). Mã tự hết hiệu lực trong vòng một giờ; muốn dừng ngay, hãy chạy: {command}"
+media_clean_anonymity_off = "blog media clean chỉ chạy khi chế độ ẩn danh đang bật, mà hiện nó đang tắt. Chưa có gì thay đổi. Hãy bật nó trong trang quản trị (Cài đặt), rồi chạy lại lệnh này."
+media_clean_unconfirmed = "Chưa có gì thay đổi. Muốn làm tiếp, chạy blog media clean --yes."
+media_clean_row_invalid = "Dòng media {id}: {reason}. Chưa có gì thay đổi. Hãy sửa dòng đó hoặc xoá tệp đó, rồi chạy lại blog media clean."
+media_clean_backup_mismatch = "Đã dừng trước khi đổi bất cứ gì: bản sao lưu trong {path} không khớp với những gì lần chạy này sẽ làm sạch ({found} trên {total} tệp khớp): {list}. Chạy lại blog media clean để sao lưu mới."
+media_clean_stopped = "Đã dừng vì {limit}. Đã làm sạch: {done}; còn lại: {left}. Chạy lại blog media clean sau khi hạn mức ngày được đặt lại; lệnh sẽ làm tiếp từ chỗ đã dừng."
+media_clean_stopped_at = "Đã dừng vì {limit}. Đã làm sạch: {done}; còn lại: {left}. Hạn mức được đặt lại lúc {at}; khi đó chạy lại blog media clean, lệnh sẽ làm tiếp từ chỗ đã dừng."
 site_api = "Trang không trả lời như blog cần: {detail}."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."

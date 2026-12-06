@@ -130,7 +130,8 @@ pub fn parse_error(status: u16, body: &str, retry_after: Option<&str>) -> SiteEr
 pub struct CleanStatus {
     pub left: i64,
     pub objects_left: i64,
-    pub rows_per_batch: i64,
+    /// D1 rows one commit reads; only counted when asked (`cost`), else `None`.
+    pub rows_per_batch: Option<i64>,
     pub trash_queued: i64,
 }
 
@@ -213,12 +214,19 @@ impl SiteApi {
         self.send("POST", path, body)
     }
 
-    /// What is left to clean.
+    /// What is left to clean; `cost` also counts `rows_per_batch` (reads about one commit's
+    /// rows: once per run).
     ///
     /// # Errors
-    /// As [`Self::get`]; [`SiteError::BadReply`] when the answer lacks a count.
-    pub fn clean_status(&self) -> Result<CleanStatus, SiteError> {
-        let v = self.get("/api/v1/media/clean/status")?;
+    /// As [`Self::get`]; [`SiteError::BadReply`] when the answer lacks a count (or, with
+    /// `cost`, `rows_per_batch`).
+    pub fn clean_status(&self, cost: bool) -> Result<CleanStatus, SiteError> {
+        let path = if cost {
+            "/api/v1/media/clean/status?cost=true"
+        } else {
+            "/api/v1/media/clean/status"
+        };
+        let v = self.get(path)?;
         let n = |name| {
             number(&v, name).ok_or_else(|| SiteError::BadReply {
                 status: 200,
@@ -228,7 +236,11 @@ impl SiteApi {
         Ok(CleanStatus {
             left: n("left")?,
             objects_left: n("objects_left")?,
-            rows_per_batch: n("rows_per_batch")?,
+            rows_per_batch: if cost {
+                Some(n("rows_per_batch")?)
+            } else {
+                number(&v, "rows_per_batch")
+            },
             trash_queued: n("trash_queued")?,
         })
     }

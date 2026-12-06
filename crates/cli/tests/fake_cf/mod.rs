@@ -277,6 +277,14 @@ impl Fake {
         self.state.lock().unwrap()
     }
 
+    /// Another handle on the same fake (for a hook that runs on another thread).
+    pub fn handle(&self) -> Self {
+        Self {
+            base: self.base.clone(),
+            state: Arc::clone(&self.state),
+        }
+    }
+
     pub fn requests(&self) -> Vec<Recorded> {
         self.state().requests.clone()
     }

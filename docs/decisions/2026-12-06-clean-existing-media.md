@@ -244,3 +244,36 @@ Left open: a Ctrl-C while the mint request itself is in flight cannot revoke a t
 has not seen yet; that token lives out its hour.
 
 The token cannot read the media list, and is not widened to: the CLI reads which items are left straight from D1 through the Cloudflare API, as every other `blog` command reads, and picks them with the same rule the status route counts with. The account page lists the token as "Image cleanup only" for its hour, never as Owner; it is never offered when creating a token.
+
+## The CLI's run
+
+`blog media clean [--yes] [--login <owner>]` (crates/cli/src/media_clean_run.rs) keeps no local
+state, so a run cut short (Ctrl-C, a lost connection, a daily limit) is finished by running it again.
+
+1. Refused (`media_clean.anonymity_off`, nothing minted) unless the `anonymity` setting is on.
+2. Reads what is left from D1: media rows with `stripped = 0` (the server sets it, on uploads stripped
+   in the mode and on a commit), with their sizes. None left: says so and exits 0 with no token and
+   no backup.
+3. Estimate, from one `?cost=true` status call (its token is revoked right after, as the backup may
+   take long): images and files left, batches (greedy in id order within both caps, 6 items and 18
+   files), D1 rows read (batches times `rows_per_batch`), days of the Free plan's 5,000,000 reads a day
+   (rounded up; Paid includes 25 billion a month, so there it is time, not money), and days of the
+   daily upload cap the copies take (the `upload_daily_bytes` setting, else the plan's default).
+   Without `--yes` it stops there (`media_clean.unconfirmed`), as every other confirming command does.
+4. `blog backup`'s own code (under the same lock), then its `manifest.json` must hold every file the
+   run touches at the size D1 gave; otherwise it stops before any change
+   (`media_clean.backup_mismatch`, naming the folder and the files).
+5. A new one-hour token; it is swapped for a fresh one 50 minutes in. Per batch, each item's original
+   is staged, then each size with its stem; `clean: true` drops the item, a 404 (deleted meanwhile)
+   too. The commit is all or nothing: a 409 `media.clean_conflict` naming an item drops it and the
+   rest is resent. `api.rate_limited` is waited out (`Retry-After`, else 60 s, three times).
+6. Trash until done; while it answers `young`, the run sleeps until its last commit is two minutes
+   (plus 5 s) old, then a full two minutes for keys others queued, at most five waits. Ctrl-C there
+   still revokes, and a re-run finishes.
+7. Last, one discard pass: this run's staged copies no commit took, plus every `media-clean/` object
+   R2 lists that no row names (copies of an interrupted run), 30 keys a call. The Worker keeps copies
+   younger than five minutes; the run says a later run removes them.
+8. A daily limit (`media.daily_quota`, `store.daily_limit`, `api.daily_write_limit`) stops the run
+   cleanly: `media_clean.stopped` with images cleaned and left, and when it resets (midnight
+   UTC for the upload cap, D1's `resets_at` for its limit); exit 1 like every failure (the CLI has no separate code for "try later"). After an
+   upload-cap stop the trash and discard still run; after the other two they would be refused too.
