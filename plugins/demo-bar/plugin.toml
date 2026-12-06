@@ -3,3 +3,6 @@ version = "0.1.0"
 author = "plumblog"
 slots = ["body_start"]
 css = ["assets/demo-bar.css"]
+# The bar shows only while the Worker has DEMO_MODE (a secret, set to 1 on a demo site): a missing
+# binding keeps a plugin inactive even when it is switched on (docs/ARCHITECTURE.md, Plugins).
+requires = ["DEMO_MODE"]
