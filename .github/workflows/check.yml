@@ -84,9 +84,9 @@ jobs:
         run: scripts/perf
 
   # The admin in WebKit, Safari's engine (tools/webkit-smoke.mjs): the admin tests run in Node, so a
-  # Safari-only failure (the CST6CDT time zone, #403) reached a person first. One job, not a
-  # required check: it builds the admin and the Worker once (same cargo cache key family as the
-  # shards) and runs a short browser script. Not under `check` yet; a few green runs first.
+  # Safari-only failure (the CST6CDT time zone, #403) reached a person first. One job: it builds
+  # the admin and the Worker once (same cargo cache key family as the shards) and runs a short
+  # browser script. Under `check` since 38 green runs in a row (2026-12-06).
   webkit:
     name: admin in WebKit
     runs-on: ubuntu-latest
@@ -122,11 +122,12 @@ jobs:
       - name: Admin in WebKit
         run: scripts/webkit-smoke
 
-  # The one required check, still named "check": it passes only when every shard did.
+  # The one required check, still named "check": it passes only when every shard and WebKit did.
   check:
-    needs: shard
+    needs: [shard, webkit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.shard.result }}" = success
+      - run: test "${{ needs.webkit.result }}" = success

@@ -7,7 +7,7 @@
 //! `<dir>/media/manifest.json` records what was verified (key, bytes, SHA-256), written
 //! after every object, so an interrupted run resumes and a finished one downloads nothing.
 
-use crate::cloudflare::{ApiError, ApiErrorKind, Call, Client, Endpoint};
+use crate::cloudflare::{ApiError, ApiErrorKind, Call, Client, Endpoint, Object};
 use crate::d1::{self, Database};
 use crate::deploy::{BACKUP_DIR, Lock, Purpose, Site, start, utc};
 use crate::migrations;
@@ -24,6 +24,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Media rows read per D1 query.
 const PAGE: u32 = 100;
@@ -286,6 +288,40 @@ struct Media<'a, 'b> {
     manifest: Manifest,
     tally: Tally,
     seen: HashSet<String>,
+    /// Planned items not yet fetched and applied, in order.
+    pending: Vec<Plan>,
+    /// Sum of the sizes of the pending GETs: they are held in memory together.
+    pending_bytes: u64,
+}
+
+/// GETs in flight at once; R2's REST API answers each in about a second.
+const PARALLEL: usize = 6;
+/// A batch is applied when it holds this many GETs or bytes, so memory stays bounded.
+const BATCH_OBJECTS: usize = 24;
+const BATCH_BYTES: u64 = 128 * 1024 * 1024;
+
+/// What one object (or bad row) needs; decided without a request, applied in order.
+enum Plan {
+    /// Already planned in this run.
+    Skip,
+    Unsafe(String),
+    Kept(u64),
+    TooBig(String),
+    Invalid(serde_json::Map<String, Value>, RowReason),
+    Fetch {
+        key: String,
+        want: u64,
+        shown: String,
+    },
+}
+
+type Got = Result<Option<Object>, ApiError>;
+
+/// The outcome of a [`Plan::Fetch`]'s GET.
+enum Fetched {
+    Got(Got),
+    /// No GET was started, because an earlier one stopped the run.
+    NotStarted,
 }
 
 impl Media<'_, '_> {
@@ -316,44 +352,75 @@ impl Media<'_, '_> {
             && fs::read(path).is_ok_and(|b| b.len() as u64 == want && hex(&sha256(&b)) == e.sha256)
     }
 
-    /// One object. `Err` only for what stops the run (a bad token, a full disk).
-    fn object(&mut self, key: &str, want: u64) -> Result<(), Failure> {
+    /// Decides what one object needs, with no request: the checks that need none.
+    fn plan(&mut self, key: &str, want: u64) -> Plan {
         if !self.seen.insert(key.to_string()) {
-            return Ok(());
+            return Plan::Skip;
         }
         let shown = key.chars().filter(|c| !c.is_control()).collect::<String>();
         if !safe_key(key) {
-            self.tally.failed += 1;
-            problem(
-                self.run,
-                Code::BackupKeyUnsafe,
-                key!("cli.error.backup_key_unsafe"),
-                &[("key", shown)],
-            );
-            return Ok(());
+            return Plan::Unsafe(shown);
         }
-        let path = self.dir.join(key);
-        if self.verified(key, want, &path) {
-            self.tally.kept += 1;
-            self.tally.bytes += want;
-            return Ok(());
+        if self.verified(key, want, &self.dir.join(key)) {
+            return Plan::Kept(want);
         }
         if usize::try_from(want).is_ok_and(|w| w > MAX_OBJECT) {
-            self.tally.failed += 1;
-            problem(
-                self.run,
-                Code::BackupObjectTooBig,
-                key!("cli.error.backup_object_too_big"),
-                &[("key", shown), ("limit", MAX_OBJECT.to_string())],
-            );
-            return Ok(());
+            return Plan::TooBig(shown);
         }
-        let call = Call::new(Endpoint::R2ObjectGet)
-            .param("bucket_name", self.site.bucket.clone())
-            .param("object_key", key);
-        let object = match self.run.client.get_object(&call, MAX_OBJECT) {
-            Ok(Some(o)) => o,
-            Ok(None) => {
+        Plan::Fetch {
+            key: key.to_string(),
+            want,
+            shown,
+        }
+    }
+
+    /// Applies one planned object, in order. `fetched` is the GET's outcome for a
+    /// [`Plan::Fetch`]. `Err` only for what stops the run (a bad token, a full disk).
+    fn apply(&mut self, plan: Plan, fetched: Fetched) -> Result<(), Failure> {
+        let (key, want, shown) = match plan {
+            Plan::Skip => return Ok(()),
+            Plan::Unsafe(shown) => {
+                self.tally.failed += 1;
+                problem(
+                    self.run,
+                    Code::BackupKeyUnsafe,
+                    key!("cli.error.backup_key_unsafe"),
+                    &[("key", shown)],
+                );
+                return Ok(());
+            }
+            Plan::Kept(want) => {
+                self.tally.kept += 1;
+                self.tally.bytes += want;
+                return Ok(());
+            }
+            Plan::TooBig(shown) => {
+                self.tally.failed += 1;
+                problem(
+                    self.run,
+                    Code::BackupObjectTooBig,
+                    key!("cli.error.backup_object_too_big"),
+                    &[("key", shown), ("limit", MAX_OBJECT.to_string())],
+                );
+                return Ok(());
+            }
+            Plan::Invalid(row, reason) => {
+                self.tally.failed += 1;
+                row_invalid(
+                    self.run,
+                    &row,
+                    &reason,
+                    Code::BackupRowInvalid,
+                    key!("cli.error.backup_row_invalid"),
+                );
+                return Ok(());
+            }
+            Plan::Fetch { key, want, shown } => (key, want, shown),
+        };
+        let path = self.dir.join(&key);
+        let object = match fetched {
+            Fetched::Got(Ok(Some(o))) => o,
+            Fetched::Got(Ok(None)) => {
                 self.tally.missing += 1;
                 if self.tally.missing_keys.len() < MISSING_SHOWN {
                     self.tally.missing_keys.push(shown.clone());
@@ -366,7 +433,10 @@ impl Media<'_, '_> {
                 }
                 return Ok(());
             }
-            Err(e) => return self.read_failed(&e, shown),
+            Fetched::Got(Err(e)) => return self.read_failed(&e, shown),
+            // Every taken index gets its GET, so this only follows a run-stopping error
+            // earlier in order, which `apply` returned first.
+            Fetched::NotStarted => return Ok(()),
         };
         let got = object.bytes.len() as u64;
         if got != want {
@@ -397,7 +467,7 @@ impl Media<'_, '_> {
         }
         write_atomic(&path, &object.bytes).map_err(|e| self.unwritable(&path, &e))?;
         self.manifest.objects.insert(
-            key.to_string(),
+            key,
             Entry {
                 bytes: got,
                 sha256: hex(&sha256(&object.bytes)),
@@ -426,32 +496,114 @@ impl Media<'_, '_> {
         Ok(())
     }
 
+    /// Fetches the batch's objects up to [`PARALLEL`] at a time, then applies every item in
+    /// order from this thread (files, manifest, tallies, output), so the result is what a
+    /// serial run gives. A token error stops new GETs at once; items after it are dropped.
+    fn flush(&mut self) -> Result<(), Failure> {
+        let items = std::mem::take(&mut self.pending);
+        self.pending_bytes = 0;
+        // One byte over D1's size is enough to see a mismatch, and bounds what a wrong row
+        // can make the batch hold.
+        let jobs: Vec<(&str, usize)> = items
+            .iter()
+            .filter_map(|p| match p {
+                Plan::Fetch { key, want, .. } => Some((
+                    key.as_str(),
+                    usize::try_from(*want).map_or(MAX_OBJECT, |w| (w + 1).min(MAX_OBJECT)),
+                )),
+                _ => None,
+            })
+            .collect();
+        let slots: Vec<Mutex<Option<Got>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
+        let client: &Client = self.run.client;
+        let bucket = &self.site.bucket;
+        let next = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..PARALLEL.min(jobs.len()) {
+                scope.spawn(|| {
+                    loop {
+                        // Checked before taking an index: an index taken is always fetched,
+                        // so nothing before a failing item is skipped.
+                        if stop.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        let n = next.fetch_add(1, Ordering::SeqCst);
+                        let Some((key, limit)) = jobs.get(n) else {
+                            return;
+                        };
+                        let call = Call::new(Endpoint::R2ObjectGet)
+                            .param("bucket_name", bucket.clone())
+                            .param("object_key", *key);
+                        let got = client.get_object(&call, *limit);
+                        if got.as_ref().is_err_and(stops_run) {
+                            stop.store(true, Ordering::SeqCst);
+                        }
+                        if let Ok(mut slot) = slots[n].lock() {
+                            *slot = Some(got);
+                        }
+                    }
+                });
+            }
+        });
+        let mut results = slots
+            .into_iter()
+            .map(|m| m.into_inner().ok().flatten())
+            .collect::<Vec<_>>()
+            .into_iter();
+        for plan in items {
+            let fetched = if matches!(plan, Plan::Fetch { .. }) {
+                results
+                    .next()
+                    .flatten()
+                    .map_or(Fetched::NotStarted, Fetched::Got)
+            } else {
+                Fetched::NotStarted
+            };
+            self.apply(plan, fetched)?;
+        }
+        Ok(())
+    }
+
+    fn queue(&mut self, plan: Plan) -> Result<(), Failure> {
+        if let Plan::Fetch { want, .. } = &plan {
+            self.pending_bytes += want;
+        }
+        self.pending.push(plan);
+        let gets = self
+            .pending
+            .iter()
+            .filter(|p| matches!(p, Plan::Fetch { .. }))
+            .count();
+        if self.pending_bytes >= BATCH_BYTES || gets >= BATCH_OBJECTS {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
     /// Every media row's objects.
     fn all(&mut self, db: &Database) -> Result<(), Failure> {
-        each_media_row(db, "id, r2_key, bytes, variants_json", |row| {
+        let rows = each_media_row(db, "id, r2_key, bytes, variants_json", |row| {
             match row_keys(row) {
                 Ok(keys) => {
                     for k in keys {
-                        self.object(&k.key, k.bytes)?;
+                        let plan = self.plan(&k.key, k.bytes);
+                        self.queue(plan)?;
                     }
                 }
-                Err(reason) => {
-                    self.tally.failed += 1;
-                    row_invalid(
-                        self.run,
-                        row,
-                        &reason,
-                        Code::BackupRowInvalid,
-                        key!("cli.error.backup_row_invalid"),
-                    );
-                }
+                Err(reason) => self.queue(Plan::Invalid(row.clone(), reason))?,
             }
             Ok(())
-        })
-        .map_err(|stop| match stop {
-            RowsStop::Db(e) => self.run.api(&e),
-            RowsStop::Stopped(f) => f,
-        })
+        });
+        match rows {
+            Ok(()) => self.flush(),
+            Err(RowsStop::Stopped(f)) => Err(f),
+            Err(RowsStop::Db(e)) => {
+                // What was read before the failure still counts, as it does serially.
+                self.flush()?;
+                Err(self.run.api(&e))
+            }
+        }
     }
 }
 
@@ -498,6 +650,8 @@ fn media(run: &mut Run, site: &Site, db: &Database, dir: &str) -> (Tally, Option
         manifest,
         tally: Tally::default(),
         seen: HashSet::new(),
+        pending: Vec::new(),
+        pending_bytes: 0,
     };
     let stopped = m.all(db).err();
     (m.tally, stopped)
