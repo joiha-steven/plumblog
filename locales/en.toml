@@ -2157,14 +2157,6 @@ sort = "Sort by"
 sort_name = "Name"
 sort_posts = "Posts"
 # The main menu block on the Tags screen: the tags the theme shows as the blog's menu.
-menu_title = "Main menu"
-menu_hint = "The tags your theme shows as the blog's main menu. Pick a few; readers see them at the top of every page."
-menu_add = "Add a tag to the menu"
-menu_add_ph = "Type to find a tag"
-menu_empty = "No tags in the menu yet."
-menu_list = "Tags in the main menu"
-menu_remove = "Remove {name} from the menu"
-menu_full = "The menu is full ({n} tags). Remove one to add another."
 # A count of posts, with its plural form (the row's count on the Tags and Series screens).
 posts_count = { one = "{count} post", other = "{count} posts" }
 # A count of posts, already formatted.

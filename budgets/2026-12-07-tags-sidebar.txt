@@ -1,0 +1,2 @@
+# why: Tags and Series as sidebar items (tag filter field with icon, Tags/Series content column, 24 px chip key), net of the removed sidebar tag list rules; measured 21981 against base 21896.
+css 85

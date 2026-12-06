@@ -2113,14 +2113,6 @@ sort = "Sắp xếp theo"
 sort_name = "Tên"
 sort_posts = "Số bài"
 # The main menu block on the Tags screen: the tags the theme shows as the blog's menu.
-menu_title = "Menu chính"
-menu_hint = "Những thẻ giao diện của bạn hiện làm menu chính của blog. Chọn vài thẻ; người đọc thấy chúng ở đầu mọi trang."
-menu_add = "Thêm một thẻ vào menu"
-menu_add_ph = "Gõ để tìm thẻ"
-menu_empty = "Menu chưa có thẻ nào."
-menu_list = "Các thẻ trong menu chính"
-menu_remove = "Bỏ {name} khỏi menu"
-menu_full = "Menu đã đầy ({n} thẻ). Bỏ một thẻ rồi mới thêm được thẻ khác."
 # A count of posts, with its plural form (the row's count on the Tags and Series screens).
 posts_count = { other = "{count} bài" }
 # A count of posts, already formatted.

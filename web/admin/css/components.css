@@ -431,7 +431,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tagrow { align-items: center; }
 .tagfind { flex: 1 1 var(--thumb-min); max-width: var(--pop-w-lg); min-width: 0; }
 /* The tag icon sits inside the field's start edge; the text clears it. */
-.tagfind > .i { position: absolute; top: 50%; left: var(--sp-12); width: var(--icon-md); height: var(--icon-md); margin-top: calc(var(--icon-md) / -2); color: var(--muted); pointer-events: none; }
+.tagfind > .i { position: absolute; z-index: var(--z-sticky-in); top: 50%; left: var(--sp-12); width: var(--icon-md); height: var(--icon-md); margin-top: calc(var(--icon-md) / -2); color: var(--muted); pointer-events: none; }
 .input.with-icon { padding-left: calc(var(--sp-12) + var(--icon-md) + var(--sp-8)); }
 /* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
 .filters > .tag { flex: none; }

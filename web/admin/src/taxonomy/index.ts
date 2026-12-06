@@ -12,7 +12,6 @@ import { HREF } from "../router";
 import { type Item, picker } from "./pick";
 import { mountTagPicker } from "../tags/pick";
 import { seg } from "../seg";
-import { menuPanel } from "./menu";
 import { getOnce, taxaFirst } from "../early";
 import { closePop, empty, errorHint, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
 
@@ -64,13 +63,13 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   const tail = h("div", { class: "more" });
   /** Sort by name (the server's order) or by post count, most first. */
   let sort: "name" | "posts" = "name";
-  /** Above the list: the main menu block (tags) and the sort keys; the list below is redrawn alone. */
+  /** Above the list: the sort keys; the list below is redrawn alone. */
   const sortKeys = seg(t("admin.taxa.sort"), ["name", "posts"] as const, sort, (v) => (v === "name" ? t("admin.taxa.sort_name") : t("admin.taxa.sort_posts")), (v) => {
     sort = v;
     void load(false);
   });
   const bar = h("div", { class: "filters" }, sortKeys);
-  const top = h("div", { class: "taxa-top" }, ...(k === "tags" ? [menuPanel(api)] : []), bar);
+  const top = h("div", { class: "taxa-top" }, bar);
   const host = h("div");
   box.replaceChildren(top, host);
   let items: Taxon[] = [];

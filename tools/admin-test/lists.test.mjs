@@ -417,15 +417,15 @@ test("?tag= narrows the list, shows a chip at the end of the row, and its remove
   const el = mount(api, { url: "/admin/?status=draft&tag=7" });
   await wait();
   assert.deepEqual(api.queries[0], { kind: "post", limit: 20, status: "draft", tag: 7 });
-  const row = el.querySelector(".filters");
+  const row = el.querySelector(".tagrow");
   assert.ok(row.lastElementChild.classList.contains("tag"), "the chip comes last: its late name moves nothing");
-  assert.ok(!row.classList.contains("rail-only"), "a tag filter shows the row on wide screens too");
+  assert.ok(row.querySelector(".tagfind"), "the tag field is in the same row");
   row.querySelector(".tag button").click();
   await wait();
   assert.equal(location.search, "?status=draft");
   assert.deepEqual(api.queries.at(-1), { kind: "post", limit: 20, status: "draft" });
-  assert.equal(el.querySelector(".filters .tag"), null);
-  assert.ok(el.querySelector(".filters").classList.contains("rail-only"));
+  assert.equal(el.querySelector(".tagrow .tag"), null);
+  assert.ok(el.querySelector(".tagrow .tagfind"), "the field stays");
 });
 
 
