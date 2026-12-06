@@ -170,7 +170,10 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
         return Some("video/webm");
     }
     // Not at offset 0, so after the magics that are: a ZIP whose first entry is a PDF is a ZIP.
-    if refused(b).is_none() && b.get(..1024).unwrap_or(b).windows(5).any(|w| w == b"%PDF-") {
+    if refused(b).is_none()
+        && !starts_with_markup(b)
+        && b.get(..1024).unwrap_or(b).windows(5).any(|w| w == b"%PDF-")
+    {
         return Some("application/pdf");
     }
     if is_svg(b) {
@@ -212,6 +215,10 @@ pub fn refused(b: &[u8]) -> Option<&'static str> {
     if t.starts_with("<?php") || t.starts_with("#!") {
         return Some("script");
     }
+    // Any other markup (a comment, an unknown tag) is a web page in the making, not a text file.
+    if t.starts_with('<') {
+        return Some("html");
+    }
     if b.starts_with(b"MZ")
         || b.starts_with(b"\x7fELF")
         || [
@@ -227,6 +234,11 @@ pub fn refused(b: &[u8]) -> Option<&'static str> {
         return Some("program");
     }
     None
+}
+
+/// A first non-space byte `<` is markup (a comment, a tag), never a PDF with a stray marker.
+fn starts_with_markup(b: &[u8]) -> bool {
+    b.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'<')
 }
 
 fn is_text(b: &[u8]) -> bool {

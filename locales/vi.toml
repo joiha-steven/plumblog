@@ -625,6 +625,7 @@ login_value = "LOGIN"
 
 [cli.media_clean]
 nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."
+files_kept = { other = "{n} tệp và video được giữ nguyên: không thể xoá tên tác giả hay vị trí khỏi chúng." }
 finish_earlier = "Hoàn tất lần chạy trước: còn {old} và {spare} cần xoá."
 old_files = { other = "{n} tệp cũ" }
 spare_copies = { other = "{n} bản sao thừa" }

@@ -856,16 +856,11 @@ pub(crate) async fn strip_mode(ctx: &Ctx) -> Result<Mode> {
 
 /// The file name an upload is stored under: as sent, or with anonymity mode on random, so
 /// neither the R2 key nor the public URL keeps the name the file had on the owner's device.
-fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String> {
+fn stored_name(ctx: &Ctx, mode: Mode, name: &str, mime: &str) -> Result<String> {
     if mode == Mode::Location {
-        // A file is a download named by the client: its extension must be the sniffed type's own,
-        // or `invoice.hta` with a text body would download from our domain as a runnable file.
-        if media_types::kind_of(mime) == Kind::Picture {
-            return Ok(name);
-        }
-        let stem = name
-            .rsplit_once('.')
-            .map_or(name.as_str(), |(stem, _)| stem);
+        // The extension is always the sniffed type's own: `invoice.hta` with a text body, or a
+        // JPEG named `evil.html`, would otherwise save from our domain as a runnable file.
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
         let stem = if stem.is_empty() { "file" } else { stem };
         return Ok(format!("{stem}.{}", ext_of(mime)));
     }
@@ -986,7 +981,11 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         )
         .at("mime"));
     }
-    if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
+    // A file in anonymity mode is never matched to an older row and keeps no hash: the old row
+    // may hold the real file name (stored while the mode was off), and answering it would put
+    // that name in an anonymous post. R2 still checks the client's hash on the put.
+    let dedupe = picture || mode != Mode::All;
+    if dedupe && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
     // Only pictures are scrubbed; the other types allowed in this mode carry no metadata of
@@ -996,7 +995,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     } else {
         (body, sha256, false)
     };
-    let name = stored_name(ctx, mode, name, mime)?;
+    let name = stored_name(ctx, mode, &name, mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
     if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
@@ -1035,7 +1034,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         variants_json: "[]".to_owned(),
         uploaded_by: Some(user.id),
         created_at: ctx.now,
-        sha256: sha256.map(|(hex, _)| hex),
+        sha256: sha256.filter(|_| dedupe).map(|(hex, _)| hex),
         // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the
         // stored body is proven free of all metadata; the mark rides the insert itself.
         // Only a picture is scrubbed: a file is never marked clean (its metadata stays).

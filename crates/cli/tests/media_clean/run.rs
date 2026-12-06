@@ -238,6 +238,28 @@ fn nothing_left_mints_no_token_and_takes_no_backup() {
 }
 
 #[test]
+fn a_file_is_never_cleaned_and_is_reported_as_kept() {
+    let (fake, dir, site) = site_with(2, 1);
+    fake.exec(DB, "UPDATE media SET stripped = 1 WHERE id = 1");
+    // An older PDF: stripped = 0 like any item stored before the mode, but not a picture.
+    fake.exec(
+        DB,
+        "UPDATE media SET kind = 'file', mime = 'application/pdf' WHERE id = 2",
+    );
+    let r = go(&fake, &dir, &site, true);
+    let s = ok(&r);
+    assert_eq!((s.cleaned, s.left), (0, 0));
+    assert!(
+        r.out.contains("1 file or video is left as it is"),
+        "{}",
+        r.out
+    );
+    assert!(r.out.contains("Nothing to clean"), "{}", r.out);
+    assert!(tokens(&fake).is_empty(), "no token minted");
+    assert!(site.requests().is_empty(), "the PDF was never staged");
+}
+
+#[test]
 fn the_estimate_gives_the_numbers_and_waits_for_yes() {
     // 2 items with 8 sizes and 1 more: 27 files, batches 2 + 1.
     let (fake, dir, site) = site_with(3, 8);

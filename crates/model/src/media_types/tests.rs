@@ -182,6 +182,8 @@ fn a_zip_holding_a_pdf_first_is_a_zip_and_text_has_a_bound() {
     assert_eq!(sniff(&vec![b'a'; TEXT_MAX + 1]), None);
     // HTML that mentions a PDF marker is HTML, not a PDF.
     assert_eq!(sniff(b"<html>%PDF-</html>"), None);
+    assert_eq!(sniff(b"<!-- a --><html>x</html> %PDF-"), None);
+    assert_eq!(sniff(b"  \n<div>hello %PDF-1.4</div>"), None);
 }
 
 #[test]

@@ -82,7 +82,8 @@ async function call(method, path, { as = "owner", body, raw } = {}) {
   } catch {}
   return { status: res.status, headers: res.headers, json, bytes: buf };
 }
-const up = (name, mime, bytes, as = "writer") => call("POST", `/api/v1/media?${new URLSearchParams({ name, mime })}`, { as, raw: bytes });
+const up = (name, mime, bytes, as = "writer", { hash = false } = {}) =>
+  call("POST", `/api/v1/media?${new URLSearchParams({ name, mime, ...(hash ? { sha256: sha(bytes) } : {}) })}`, { as, raw: bytes });
 const count = () => w.query("SELECT COUNT(*) AS n FROM media")[0].n;
 
 const made = {};
@@ -311,6 +312,48 @@ describe("the extension comes from the sniffed type", () => {
   });
 });
 
+describe("pictures take the sniffed extension too, and covers are checked everywhere", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const pic = (name) => call("POST", `/api/v1/media?${new URLSearchParams({ name, mime: "image/png", width: 1, height: 1 })}`, { raw: PNG });
+
+  test("a PNG named evil.hta or evil.html is stored as .png", async () => {
+    for (const [name, end] of [["evil.hta", "evil.png"], ["evil.html", "evil.png"], ["photo", "photo.png"]]) {
+      const r = await pic(name);
+      assert.equal(r.status, 201, r.bytes.toString());
+      assert.ok(r.json.src.endsWith(`/${end}`), `${name} -> ${r.json.src}`);
+    }
+  });
+
+  test("PATCH changing the cover to a file is 400 and keeps the old cover", async () => {
+    const p = await pic("cover.png");
+    const post = await call("POST", "/api/v1/posts", { body: { lang: "en", slug: "patch-cover", title: "P", markdown: "x", cover_media_id: p.json.id } });
+    assert.equal(post.status, 201, post.bytes.toString());
+    const r = await call("PATCH", `/api/v1/posts/${post.json.id}`, { body: { expected_version: post.json.version, cover_media_id: made.pdf.id } });
+    assert.equal(r.status, 400, r.bytes.toString());
+    assert.equal(r.json.field, "cover_media_id");
+    assert.equal(w.query(`SELECT cover_media_id AS c FROM posts WHERE id = ${post.json.id}`)[0].c, p.json.id);
+    const keep = await call("PATCH", `/api/v1/posts/${post.json.id}`, { body: { expected_version: post.json.version, title: "Same cover" } });
+    assert.equal(keep.status, 200, keep.bytes.toString());
+  });
+
+  test("the editor preview refuses a file as the cover and takes a picture", async () => {
+    const preview = (cover) =>
+      fetch(`${w.url}/api/preview`, {
+        method: "POST",
+        headers: { ...AS.owner, origin: w.url, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ title: "T", markdown: "x", cover_media_id: String(cover) }),
+      });
+    const p = await pic("prev.png");
+    const ok = await preview(p.json.id);
+    assert.equal(ok.status, 200, await ok.text());
+    for (const label of ["pdf", "mp4"]) {
+      const bad = await preview(made[label].id);
+      assert.equal(bad.status, 400, label);
+      assert.equal((await bad.json()).field, "cover_media_id");
+    }
+  });
+});
+
 describe("media clean leaves files alone", () => {
   test("status counts only pictures and says how many files are kept; stage and commit refuse a file", async () => {
     const lone = await up("lone2.pdf", "application/pdf", PDF);
@@ -381,5 +424,28 @@ describe("anonymity mode", () => {
     const r = await fetch(w.url + made.pdf.src);
     assert.equal(r.status, 200);
     assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: false } })).status, 204);
+  });
+});
+
+describe("anonymity mode and the same bytes sent twice", () => {
+  test("a file stored under its real name is never answered to an anonymous upload of the same bytes", async () => {
+    const bytes = Buffer.from(`resume ${randomBytes(8).toString("hex")}\n`);
+    const before = await up("jane-doe-cv.txt", "text/plain", bytes, "owner", { hash: true });
+    assert.equal(before.status, 201, before.bytes.toString());
+    assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true } })).status, 204);
+    try {
+      const r = await up("x.txt", "text/plain", bytes, "owner", { hash: true });
+      assert.equal(r.status, 201, r.bytes.toString());
+      assert.notEqual(r.json.id, before.json.id, "a new row, not the old one");
+      assert.doesNotMatch(r.json.src, /jane|doe|cv/);
+      assert.match(r.json.src, /^\/media\/\d+\/[0-9a-f]{16}\.txt$/);
+      assert.equal(w.query(`SELECT stripped FROM media WHERE id = ${r.json.id}`)[0].stripped, 0);
+      // Sent again in the mode: still a fresh random name each time, never the first row's.
+      const again = await up("y.txt", "text/plain", bytes, "owner", { hash: true });
+      assert.equal(again.status, 201, again.bytes.toString());
+      assert.doesNotMatch(again.json.src, /jane|doe|cv/);
+    } finally {
+      assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: false } })).status, 204);
+    }
   });
 });

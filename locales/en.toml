@@ -645,6 +645,7 @@ login_value = "LOGIN"
 
 [cli.media_clean]
 nothing = "Nothing to clean: every image is already stripped."
+files_kept = { one = "{n} file or video is left as it is: its author or location cannot be removed.", other = "{n} files and videos are left as they are: their author or location cannot be removed." }
 finish_earlier = "Finishing an earlier run: {old} and {spare} to delete."
 old_files = { one = "{n} old file", other = "{n} old files" }
 spare_copies = { one = "{n} spare copy", other = "{n} spare copies" }

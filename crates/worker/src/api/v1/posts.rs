@@ -776,7 +776,10 @@ async fn cover_is_picture(ctx: &Ctx, post: &SavePost, before: Option<&Post>) -> 
                     .at("cover_media_id"),
             )
         }
-        _ => Ok(()),
+        Ok(_) => Ok(()),
+        // Gone: the save names it. Any other failure (D1 down) is the caller's to see.
+        Err(e) if e.code == ErrorCode::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
