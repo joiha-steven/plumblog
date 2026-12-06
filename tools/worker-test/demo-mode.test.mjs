@@ -276,6 +276,14 @@ describe("the demo bar", () => {
     assert.ok(shown.includes('class="demo-bar"'), "flag on: the bar is there");
     const hidden = await (await fetch(off.url + "/")).text();
     assert.ok(!hidden.includes("demo-bar"), "flag off: no bar and no stylesheet");
+    const zero = await startWorker({ vars: { DEMO_MODE: "0" } });
+    try {
+      await seedSample(zero);
+      zero.exec(`INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('demo-bar', 1, NULL, ${T}) ON CONFLICT (id) DO UPDATE SET enabled = 1;`);
+      assert.ok(!(await (await fetch(zero.url + "/")).text()).includes("demo-bar"), "DEMO_MODE=0: off, no bar");
+    } finally {
+      await zero.stop();
+    }
   });
 });
 
