@@ -16,28 +16,59 @@ use plumblog_syslog::EventKind;
 
 use super::{DAY_MS, Principal, caller_key, daily_rows_setting, day_exempt};
 use crate::api::Ctx;
-use crate::d1::{DayUsage, FrozenDiff, LangCounters, SAVE_ROWS};
+use crate::d1::{DayUsage, Fallbacks, FrozenDiff, LangCounters, SAVE_ROWS};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY, parse_settings};
 use crate::pages::routes::RESERVED;
 use plumblog_model::api::Multilang;
 
-/// D1 rows that building one language's listing writes, from the counters of a language
-/// already listed (the triggers' `INSERT ... SELECT`s, migration 0019). D1 bills an inserted
-/// row once plus once per index entry it adds:
-/// - a `listing` row per group: the row and its `listing_home` and `listing_author` entries
-///   (3), plus its `listing_series` entry when in a series (partial index);
-/// - a `tag_listing` row per tag of the group's post: the row and its `tag_listing_page`
-///   entry (2);
-/// - the recount's counter rows: home and author rows 1, series and tag rows 2 (each has its
-///   partial index entry).
+/// D1 rows that building one language's listing writes (the triggers' `INSERT ... SELECT`s,
+/// migration 0019), from the counters of a language already listed (`c`) and the new
+/// language's published posts (`native`). Since migration 0028 `by_lang` builds a row only for
+/// a group with a post in the language (`native` rows); while off (`off`: a new main language)
+/// every group of `c` gets one, the others as fallbacks. D1 bills an inserted row once plus
+/// once per index entry it adds:
+/// - a native `listing` row: the row, its `listing_home` and `listing_author` entries and
+///   their native partial entries (0025) (5), plus 2 when in a series; a fallback row 3, plus 1;
+/// - a native `tag_listing` row: the row, its `tag_listing_page` and `tag_listing_native`
+///   entries (3); a fallback tag row 2;
+/// - the recount's counter rows: home and author rows 1, series and tag rows 3 (their partial
+///   index entries).
 ///
-/// The new language's groups are exactly the reference's (`listed`); its tags and series are
-/// those of the post each group shows in it, which can differ from the reference's post, so
-/// those terms are estimates.
+/// The new language's tags and series are scaled from `c`'s per row, so those terms are
+/// estimates; with several languages added at once each is given every unbuilt post (an upper
+/// bound).
 #[must_use]
-pub fn add_rows(c: &LangCounters) -> i64 {
-    3 * c.listed + c.in_series + 2 * c.tag_rows + 1 + c.authors + 2 * c.series + 2 * c.tags
+pub fn add_rows(c: &LangCounters, native: i64, off: bool) -> i64 {
+    let (rows, nat) = add_shape(c, native, off);
+    let scale = |x: i64, n: i64| if c.listed > 0 { x * n / c.listed } else { 0 };
+    let tenths = W_ADD_ROW_NATIVE * nat
+        + W_ADD_ROW_FALLBACK * (rows - nat)
+        + W_ADD_SERIES_NATIVE * scale(c.in_series, nat)
+        + W_ADD_SERIES_FALLBACK * scale(c.in_series, rows - nat)
+        + W_ADD_TAG_NATIVE * scale(c.tag_rows, nat)
+        + W_ADD_TAG_FALLBACK * scale(c.tag_rows, rows - nat);
+    (tenths + 9) / 10 + 1 + c.authors + 3 * c.series + 3 * c.tags
 }
+
+/// The rows an added language gets and how many of them are native: `by_lang`, its own posts;
+/// off, every group `c` lists.
+fn add_shape(c: &LangCounters, native: i64, off: bool) -> (i64, i64) {
+    let native = native.max(0);
+    if off {
+        (c.listed.max(native), native.min(c.listed.max(native)))
+    } else {
+        (native, native)
+    }
+}
+
+// Per-row factors of [`add_rows`] in tenths: the index entries above, checked against D1's
+// `rows_written` (tools/worker-test/lang-budget.test.mjs).
+const W_ADD_ROW_NATIVE: i64 = 50;
+const W_ADD_ROW_FALLBACK: i64 = 30;
+const W_ADD_SERIES_NATIVE: i64 = 20;
+const W_ADD_SERIES_FALLBACK: i64 = 10;
+const W_ADD_TAG_NATIVE: i64 = 30;
+const W_ADD_TAG_FALLBACK: i64 = 20;
 
 /// D1 rows that building one language's listing reads, from a built language's counters (the
 /// settings trigger's plan, asserted in crates/cli/tests/listing/plan.rs; every term linear):
@@ -45,17 +76,21 @@ pub fn add_rows(c: &LangCounters) -> i64 {
 ///   the language and the group's smallest id (`posts_group_lang`, an index entry and its row
 ///   per post of the group): 3 per published post (`site_posts`) and 2 per group;
 /// - per new `listing` row its post's tags and the counter probes of its triggers, then the
-///   recount of the language (home twice, author, series): 4 per group, 1 per row in a series;
+///   recount of the language (home twice, author, series): 4 per row, 1 per row in a series;
 /// - per new `tag_listing` row the link read, its upsert probe and the recount: 3;
 /// - the counter rows the statement's first deletes scan.
 ///
-/// Measured against D1's `rows_read` in tools/worker-test/lang-budget.test.mjs.
+/// The rows and tag rows as [`add_rows`] has them. Measured against D1's `rows_read` in
+/// tools/worker-test/lang-budget.test.mjs.
 #[must_use]
-pub fn add_reads(c: &LangCounters) -> i64 {
+pub fn add_reads(c: &LangCounters, native: i64, off: bool) -> i64 {
+    let (rows, _) = add_shape(c, native, off);
+    let scale = |x: i64| if c.listed > 0 { x * rows / c.listed } else { 0 };
     3 * c.site_posts
-        + 6 * c.listed
-        + c.in_series
-        + 3 * c.tag_rows
+        + 2 * c.listed
+        + 4 * rows
+        + scale(c.in_series)
+        + 3 * scale(c.tag_rows)
         + 1
         + c.authors
         + c.series
@@ -113,6 +148,10 @@ pub struct Change {
     /// The write carries the slug guard of issue #304 ([`slug_check`]): turning off, or a new
     /// main language while off. It looks at every live post once, in the same statement.
     pub guarded: bool,
+    /// The main language after the save (`site_lang`).
+    pub main: String,
+    /// multilang before the save: from off, turning on deletes the fallback rows (0028).
+    pub was: Multilang,
 }
 
 /// The most one save's listing rebuild may read and write (`rows`; `None`: no per-save cap,
@@ -176,8 +215,10 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
     let before = langs(stored);
     let next = after_save(stored, key, value);
     let after = langs(&next);
-    let freezes = parse_settings(&next).multilang == Multilang::Off;
-    let flips = parse_settings(stored).multilang != parse_settings(&next).multilang;
+    let after_settings = parse_settings(&next);
+    let freezes = after_settings.multilang == Multilang::Off;
+    let was = parse_settings(stored).multilang;
+    let flips = was != after_settings.multilang;
     Change {
         added: after
             .iter()
@@ -192,6 +233,8 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
         freezes,
         flips,
         guarded: slug_check(stored, key, value),
+        main: after_settings.lang,
+        was,
     }
 }
 
@@ -234,7 +277,7 @@ pub fn estimate(
                 (c.listed, c.tag_rows),
                 (reference.listed, reference.tag_rows),
             ),
-            _ => add_rows(reference),
+            _ => add_rows(reference, reference.unbuilt_posts, change.freezes),
         })
         .sum();
     let removed: i64 = change
@@ -298,14 +341,14 @@ pub fn estimate_reads(
                     (reference.listed, reference.tag_rows),
                 ),
             },
-            _ => add_reads(reference),
+            _ => add_reads(reference, reference.unbuilt_posts, change.freezes),
         })
         .fold(frozen, i64::saturating_add)
 }
 
 /// The rebuild's floor: its reads with nothing changed in any frozen language (every statement
-/// reads its whole language, or its dirty groups when tracked), so no diff can make it read
-/// less.
+/// reads its whole language, or its dirty groups when tracked) and no fallback row to build
+/// (the build still walks the published posts), so no diff or count can make it read less.
 #[must_use]
 pub fn floor_reads(
     change: &Change,
@@ -316,7 +359,88 @@ pub fn floor_reads(
         .into_iter()
         .map(|l| (l, FrozenDiff::default()))
         .collect();
-    estimate_reads(change, reference, counters, &none)
+    let fallbacks = fallback_cost(change, reference, counters, None).1;
+    estimate_reads(change, reference, counters, &none).saturating_add(fallbacks)
+}
+
+/// The language whose fallback rows the save builds (migration 0028: while off, the main
+/// language once, unless marked built), with its counters and whether `listing_dirty`'s groups
+/// are left out of the count (a tracked frozen language: its thaw builds them). `None` when no
+/// fallback step runs, or when the language's build or full thaw already makes them (an added
+/// language not built yet, [`add_rows`]; an untracked frozen one, its diff).
+#[must_use]
+pub fn fallback_target(
+    change: &Change,
+    counters: &[(String, LangCounters)],
+) -> Option<(String, LangCounters, bool)> {
+    if !change.freezes {
+        return None;
+    }
+    let c = counters
+        .iter()
+        .find(|(l, _)| *l == change.main)
+        .map(|(_, c)| *c)?;
+    if !c.built || c.fallbacks.is_some() {
+        return None;
+    }
+    match (c.frozen, c.tracked) {
+        (false, _) => Some((change.main.clone(), c, false)),
+        (true, true) => Some((change.main.clone(), c, true)),
+        (true, false) => None,
+    }
+}
+
+/// The fallback rows turning multilang on deletes (0028: every `native = 0` row of each marked
+/// language), from the counters of the languages read (the main one, and those listed again);
+/// a frozen language rebuilt whole is left out, since its diff counts them gone.
+#[must_use]
+pub fn purged(change: &Change, counters: &[(String, LangCounters)]) -> Vec<(i64, Fallbacks)> {
+    if change.freezes || change.was != Multilang::Off {
+        return Vec::new();
+    }
+    counters
+        .iter()
+        .filter(|(_, c)| c.built && (!c.frozen || c.tracked))
+        .filter_map(|(_, c)| Some((c.listed, c.fallbacks?)))
+        .collect()
+}
+
+/// What the fallback count (`D1Store::fallback_count`) gives: the rows [`fallback_target`]'s build makes, and
+/// the published posts of every language (the walk; the counters know listed ones only).
+pub type Counted = (Fallbacks, i64);
+
+/// Rows written and read by the save's fallback steps (migration 0028): the build of
+/// [`fallback_target`] from its count (`counted`; `None`, nothing to build: the floor) and the
+/// purge of [`purged`]. No bound from the counters stands in for the count: posts of a language
+/// no longer listed have no counter, yet turning off builds a row for each of their groups. Those
+/// posts are walked by the build and by the slug guard of the same save, so they are added to
+/// its reads too.
+#[must_use]
+pub fn fallback_cost(
+    change: &Change,
+    reference: &LangCounters,
+    counters: &[(String, LangCounters)],
+    counted: Option<Counted>,
+) -> (i64, i64) {
+    let build = fallback_target(change, counters).map_or((0, 0), |_| {
+        let (f, published) = counted.unwrap_or_default();
+        let walk = published.max(reference.site_posts);
+        let unlisted = walk - reference.site_posts;
+        let guard = if change.guarded {
+            SLUG_GUARD_READS_PER_POST * unlisted
+        } else {
+            0
+        };
+        (f.build_rows(), f.build_reads(walk).saturating_add(guard))
+    });
+    purged(change, counters)
+        .iter()
+        .fold(build, |(w, r), (lang_rows, f)| {
+            (
+                w + f.purge_rows(),
+                r.saturating_add(f.purge_reads(*lang_rows)),
+            )
+        })
 }
 
 /// Whether the frozen languages' diffs must be read: only when their bounds (`rows`, `reads`,
@@ -466,17 +590,14 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     read += r;
     let plan = ctx.plan().await;
     let cap = (!day_exempt(p)).then(|| cap_of(&stored, plan));
-    let (rows, reads, diffs, r) = estimates(ctx, &ch, (&reference, &counters), &usage, cap).await?;
+    let (rows, reads, diffs, fallbacks, r) =
+        estimates(ctx, &ch, (&reference, &counters), &usage, cap).await?;
     read += r;
     let summary = format!(
-        "added={:?} removed={:?} counters={counters:?} frozen_diffs={:?} diff={} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
+        "added={:?} removed={:?} counters={counters:?} {} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
         ch.added,
         ch.removed,
-        diffs
-            .iter()
-            .map(|(l, d)| (l, d.columns()))
-            .collect::<Vec<_>>(),
-        diff_label(&ch, &counters, &diffs),
+        inputs(&ch, &counters, &diffs, fallbacks),
         usage.spent,
         usage.caller
     );
@@ -550,32 +671,77 @@ async fn read_counters(
     Ok((counters, reference, read))
 }
 
-/// The estimate of `ch`'s rows written and read: a tracked frozen language's diff of its
+/// The estimate of `ch`'s rows written and read: the fallback build is always counted (one read
+/// linear in the published posts, [`fallback_cost`]); a tracked frozen language's diff of its
 /// dirty groups is always read (linear in them; none read when the set is empty); an untracked
 /// one's bound is used, or, when that does not fit ([`needs_diff`]), its diff, read here. The
-/// diffs and rows read.
+/// diffs, the fallback count, and the rows read.
 async fn estimates(
     ctx: &Ctx,
     ch: &Change,
     (reference, counters): (&LangCounters, &[(String, LangCounters)]),
     usage: &DayUsage,
     cap: Option<i64>,
-) -> Result<(i64, i64, Vec<(String, FrozenDiff)>, u64)> {
+) -> Result<(i64, i64, Vec<(String, FrozenDiff)>, Option<Counted>, u64)> {
     let limits = SaveLimits::of(ch);
+    let total = |diffs: &[(String, FrozenDiff)], fb: Option<Counted>| {
+        let (w, r) = fallback_cost(ch, reference, counters, fb);
+        (
+            estimate(ch, reference, counters, diffs) + w,
+            estimate_reads(ch, reference, counters, diffs).saturating_add(r),
+        )
+    };
     let (mut diffs, mut read) = read_diffs(ctx, ch, counters, true).await?;
-    let rows = estimate(ch, reference, counters, &diffs);
-    let reads = estimate_reads(ch, reference, counters, &diffs);
+    let mut fallbacks = None;
+    if let Some((lang, _, skip_dirty)) = fallback_target(ch, counters) {
+        let (f, published, r) = ctx.store.fallback_count(&lang, skip_dirty).await?;
+        read += r;
+        fallbacks = Some((f, published));
+    }
+    let (rows, reads) = total(&diffs, fallbacks);
     if untracked_added(ch, counters).is_empty()
         || !needs_diff_on(ctx.plan().await, rows, reads, limits, usage, cap)
     {
-        return Ok((rows, reads, diffs, read));
+        return Ok((rows, reads, diffs, fallbacks, read));
     }
     let (full, r) = read_diffs(ctx, ch, counters, false).await?;
     diffs.extend(full);
     read += r;
-    let rows = estimate(ch, reference, counters, &diffs);
-    let reads = estimate_reads(ch, reference, counters, &diffs);
-    Ok((rows, reads, diffs, read))
+    let (rows, reads) = total(&diffs, fallbacks);
+    Ok((rows, reads, diffs, fallbacks, read))
+}
+
+/// For the log, before `diff=`: each frozen language's diff, the fallback build, the purge, and
+/// how the frozen languages were estimated ([`diff_label`]).
+fn inputs(
+    ch: &Change,
+    counters: &[(String, LangCounters)],
+    diffs: &[(String, FrozenDiff)],
+    fallbacks: Option<Counted>,
+) -> String {
+    format!(
+        "frozen_diffs={:?} fallback={} purge={:?} diff={}",
+        diffs
+            .iter()
+            .map(|(l, d)| (l, d.columns()))
+            .collect::<Vec<_>>(),
+        fallback_label(ch, counters, fallbacks),
+        purged(ch, counters),
+        diff_label(ch, counters, diffs)
+    )
+}
+
+/// For the log: the fallback build counted (`read:`, the language, the count and the published
+/// posts walked), or none.
+fn fallback_label(
+    ch: &Change,
+    counters: &[(String, LangCounters)],
+    fallbacks: Option<Counted>,
+) -> String {
+    match (fallback_target(ch, counters), fallbacks) {
+        (Some((l, _, _)), Some((f, published))) => format!("read:{l}:{f:?}:posts={published}"),
+        _ => "none".to_owned(),
+    }
 }
 
 /// The frozen languages `ch` lists again whose changes are not all in `listing_dirty`: rebuilt
@@ -630,7 +796,7 @@ async fn read_diffs(
             diffs.push((l, FrozenDiff::default()));
             continue;
         }
-        let (d, r) = ctx.store.frozen_diff(&l, dirty).await?;
+        let (d, r) = ctx.store.frozen_diff(&l, dirty, !ch.freezes).await?;
         read += r;
         diffs.push((l, d));
     }
@@ -908,7 +1074,10 @@ mod tests {
             estimate(&add, &FR, &counters, &[]),
             2 * bound + 1 + SAVE_ROWS
         );
-        assert!(bound > add_rows(&FR), "a diff can cost more than a build");
+        assert!(
+            bound > add_rows(&FR, FR.listed, false),
+            "a diff can cost more than a build"
+        );
         assert_eq!(
             estimate_reads(&add, &FR, &counters, &diffs),
             2 * same.reads(FR.site_posts, FR.listed, FR.tag_rows)
@@ -920,7 +1089,10 @@ mod tests {
         );
         assert!(estimate_reads(&add, &FR, &counters, &[]) > floor_reads(&add, &FR, &counters));
         assert_eq!(frozen_added(&add, &counters), langs(&["en", "fr"]));
-        assert_eq!(estimate(&add, &FR, &[], &[]), 2 * add_rows(&FR) + SAVE_ROWS);
+        assert_eq!(
+            estimate(&add, &FR, &[], &[]),
+            2 * add_rows(&FR, FR.listed, false) + SAVE_ROWS
+        );
         let edit = change(&off, "site_languages", Some(r#"["vi","de"]"#));
         assert_eq!(estimate(&edit, &FR, &[], &[]), SAVE_ROWS, "0 listing rows");
         assert_eq!(estimate_reads(&edit, &FR, &[], &[]), 0);
@@ -969,7 +1141,11 @@ mod tests {
             );
             last = now;
         }
-        assert!(at(10).0 * 50 < 2 * add_rows(&FR), "{:?}", at(10));
+        assert!(
+            at(10).0 * 50 < 2 * add_rows(&FR, FR.listed, false),
+            "{:?}",
+            at(10)
+        );
         // Reads barely move: the rebuild reads its whole language whatever changed.
         assert!(
             at(10).1 < at(0).1 + at(0).1 / 50,
@@ -990,10 +1166,22 @@ mod tests {
             ("multilang", r#""off""#),
         ]);
         let add = change(&off, "multilang", Some(r#""by_lang""#));
-        let frozen = LangCounters { frozen: true, ..FR };
+        // Half the fixture: since 0028 a native row's bound is dearer, and the whole
+        // fixture's bound (about 52,000 rows) passes one flip's write cap.
+        let half = LangCounters {
+            listed: FR.listed / 2,
+            in_series: FR.in_series / 2,
+            tag_rows: FR.tag_rows / 2,
+            site_posts: FR.site_posts / 2,
+            ..FR
+        };
+        let frozen = LangCounters {
+            frozen: true,
+            ..half
+        };
         let counters = vec![("fr".to_owned(), frozen)];
-        let rows = estimate(&add, &FR, &counters, &[]);
-        let reads = estimate_reads(&add, &FR, &counters, &[]);
+        let rows = estimate(&add, &half, &counters, &[]);
+        let reads = estimate_reads(&add, &half, &counters, &[]);
         let flip = SaveLimits::of(&add);
         assert_eq!(flip, SaveLimits::FLIP);
         assert!(!over_save(rows, reads, flip), "{rows} {reads}");
@@ -1136,11 +1324,16 @@ mod tests {
         frozen: false,
         tracked: false,
         dirty_groups: 0,
+        unbuilt_posts: 1001,
+        fallbacks: None,
     };
 
     #[test]
     fn the_estimate_follows_the_trigger_shape() {
-        assert_eq!(add_rows(&FR), 3 * 1001 + 334 + 2 * 3_900 + 1 + 1 + 4 + 104);
+        assert_eq!(
+            add_rows(&FR, FR.listed, false),
+            5 * 1001 + 2 * 334 + 3 * 3_900 + 1 + 1 + 3 * 2 + 3 * 52
+        );
         assert_eq!(remove_rows(&FR), 1001 + 3_900 + 1 + 1 + 2 + 52);
         let drop = Change {
             added: vec![],
@@ -1148,6 +1341,8 @@ mod tests {
             freezes: false,
             flips: false,
             guarded: false,
+            main: "en".to_owned(),
+            was: Multilang::ByLang,
         };
         let counters = vec![("fr".to_owned(), FR)];
         assert_eq!(
@@ -1160,8 +1355,13 @@ mod tests {
             freezes: false,
             flips: false,
             guarded: false,
+            main: "en".to_owned(),
+            was: Multilang::ByLang,
         };
-        assert_eq!(estimate(&add, &FR, &[], &[]), add_rows(&FR) + SAVE_ROWS);
+        assert_eq!(
+            estimate(&add, &FR, &[], &[]),
+            add_rows(&FR, FR.listed, false) + SAVE_ROWS
+        );
         // A language the triggers skip costs nothing: built already, or never built.
         assert_eq!(estimate(&add, &FR, &counters, &[]), SAVE_ROWS);
         assert_eq!(estimate(&drop, &FR, &[], &[]), SAVE_ROWS);
@@ -1176,6 +1376,8 @@ mod tests {
             freezes: true,
             flips: true,
             guarded: false,
+            main: "en".to_owned(),
+            was: Multilang::ByLang,
         };
         let counters = vec![("fr".to_owned(), FR)];
         let plain = estimate_reads(&off, &FR, &counters, &[]);
@@ -1192,7 +1394,7 @@ mod tests {
     #[test]
     fn the_read_estimate_is_linear_and_bounded() {
         assert_eq!(
-            add_reads(&FR),
+            add_reads(&FR, FR.listed, false),
             3 * 1_700 + 6 * 1001 + 334 + 3 * 3_900 + 1 + 1 + 2 + 52
         );
         let add = Change {
@@ -1201,10 +1403,18 @@ mod tests {
             freezes: false,
             flips: false,
             guarded: false,
+            main: "en".to_owned(),
+            was: Multilang::ByLang,
         };
-        assert_eq!(estimate_reads(&add, &FR, &[], &[]), 2 * add_reads(&FR));
+        assert_eq!(
+            estimate_reads(&add, &FR, &[], &[]),
+            2 * add_reads(&FR, FR.listed, false)
+        );
         let built = vec![("fr".to_owned(), FR)];
-        assert_eq!(estimate_reads(&add, &FR, &built, &[]), add_reads(&FR));
+        assert_eq!(
+            estimate_reads(&add, &FR, &built, &[]),
+            add_reads(&FR, FR.listed, false)
+        );
         let scaled = |k: i64| LangCounters {
             listed: FR.listed * k,
             in_series: FR.in_series * k,
@@ -1213,8 +1423,16 @@ mod tests {
             ..FR
         };
         let list = SaveLimits::LIST;
-        assert!(!over_save(1, add_reads(&scaled(40)), list));
-        assert!(over_save(1, add_reads(&scaled(50)), list));
+        assert!(!over_save(
+            1,
+            add_reads(&scaled(40), 40 * FR.listed, false),
+            list
+        ));
+        assert!(over_save(
+            1,
+            add_reads(&scaled(50), 50 * FR.listed, false),
+            list
+        ));
     }
 
     /// 10,000 posts in pairs (5,000 groups), 3 tags a post.
@@ -1230,6 +1448,8 @@ mod tests {
         frozen: false,
         tracked: false,
         dirty_groups: 0,
+        unbuilt_posts: 5_000,
+        fallbacks: None,
     };
 
     /// Adding a language keeps the limits it had before the flip caps (decision
@@ -1403,6 +1623,148 @@ mod tests {
         assert_eq!(
             cap_of(&rows(&[("write_daily_rows", " 500")]), Plan::Free),
             d
+        );
+    }
+
+    /// What the fallback steps of migration 0028 cost, per the measured factors: one row with
+    /// three tag rows whose counters have native entries is 21 rows to build (5, 3 x 5, the
+    /// mark) and 16 to delete (3, 3 x 4, the mark), as D1 billed them in
+    /// tools/worker-test/multilang-switch.test.mjs.
+    #[test]
+    fn fallback_rows_follow_the_measured_factors() {
+        let one = Fallbacks {
+            rows: 1,
+            in_series: 0,
+            tag_rows: 3,
+            tags_indexed: 3,
+        };
+        assert_eq!(one.build_rows(), 21);
+        assert_eq!(one.purge_rows(), 16);
+        let plain = Fallbacks {
+            tags_indexed: 0,
+            ..one
+        };
+        assert!(plain.build_rows() < one.build_rows() && plain.purge_rows() < one.purge_rows());
+        assert_eq!(Fallbacks::default().build_rows(), 1, "the mark");
+        assert_eq!(Fallbacks::default().purge_rows(), 1, "the mark");
+        // Reads: the published posts are walked whatever is missing.
+        assert_eq!(Fallbacks::default().build_reads(1_000), 2_000);
+        assert!(one.build_reads(1_000) > 2_000);
+    }
+
+    /// Turning off builds the main language's fallbacks, always from their count: posts of a
+    /// language no longer listed have no counter, yet get a row each, and their walk (the build's
+    /// and the slug guard's) is read too. Nothing when the language is marked built, or
+    /// when a full thaw makes them; a tracked frozen main language counts without its dirty
+    /// groups. Turning on deletes the marked languages', from their counters.
+    #[test]
+    fn the_fallback_steps_are_in_the_estimate() {
+        let on = rows(&[
+            ("site_languages", r#"["en","fr"]"#),
+            ("multilang", r#""by_lang""#),
+        ]);
+        let off = change(&on, "multilang", Some(r#""off""#));
+        let en = FR;
+        let counters = vec![("en".to_owned(), en), ("fr".to_owned(), FR)];
+        let (lang, _, skip_dirty) = fallback_target(&off, &counters).unwrap();
+        assert_eq!((lang.as_str(), skip_dirty), ("en", false));
+        let counted = Fallbacks {
+            rows: 300,
+            in_series: 100,
+            tag_rows: 900,
+            tags_indexed: 900,
+        };
+        let (w, r) = fallback_cost(&off, &en, &counters, Some((counted, en.site_posts)));
+        assert_eq!(
+            (w, r),
+            (counted.build_rows(), counted.build_reads(en.site_posts))
+        );
+        // Three languages listed minus one: 300 published posts left in a language no longer
+        // listed, each its own group. No counter has them; the count does, rows and walk.
+        let with_unlisted = Fallbacks {
+            rows: counted.rows + 300,
+            tag_rows: counted.tag_rows + 600,
+            tags_indexed: counted.tags_indexed + 600,
+            ..counted
+        };
+        let walk = en.site_posts + 300;
+        let (uw, ur) = fallback_cost(&off, &en, &counters, Some((with_unlisted, walk)));
+        assert_eq!(uw, with_unlisted.build_rows());
+        assert!(uw > w + 300 * 5, "{uw} vs {w}");
+        assert_eq!(
+            ur,
+            with_unlisted.build_reads(walk) + SLUG_GUARD_READS_PER_POST * 300,
+            "the build and the slug guard walk them too"
+        );
+        // Nothing counted yet: the floor, the walk of the listed posts.
+        assert_eq!(
+            fallback_cost(&off, &en, &counters, None),
+            (1, Fallbacks::default().build_reads(en.site_posts))
+        );
+        assert!(
+            purged(&off, &counters).is_empty(),
+            "turning off deletes none"
+        );
+
+        let marked = LangCounters {
+            fallbacks: Some(counted),
+            ..en
+        };
+        let built = vec![("en".to_owned(), marked)];
+        assert_eq!(fallback_target(&off, &built), None, "marked: built already");
+        let on_again = change(
+            &rows(&[
+                ("site_languages", r#"["en","fr"]"#),
+                ("multilang", r#""off""#),
+            ]),
+            "multilang",
+            Some(r#""by_lang""#),
+        );
+        assert_eq!(fallback_target(&on_again, &built), None);
+        assert_eq!(purged(&on_again, &built), vec![(marked.listed, counted)]);
+        assert_eq!(
+            fallback_cost(&on_again, &marked, &built, None),
+            (counted.purge_rows(), counted.purge_reads(marked.listed))
+        );
+        // A frozen language rebuilt whole counts its fallbacks gone in its diff.
+        let whole = vec![(
+            "fr".to_owned(),
+            LangCounters {
+                frozen: true,
+                ..marked
+            },
+        )];
+        assert!(purged(&on_again, &whole).is_empty());
+
+        // A new main language while off: a tracked frozen one counts without its dirty groups,
+        // an untracked one is rebuilt whole with its fallbacks (its diff), so nothing here.
+        let off_rows = rows(&[
+            ("site_languages", r#"["en","fr"]"#),
+            ("multilang", r#""off""#),
+        ]);
+        let to_fr = change(&off_rows, "site_lang", Some(r#""fr""#));
+        let tracked = LangCounters {
+            frozen: true,
+            tracked: true,
+            ..FR
+        };
+        let (lang, _, skip_dirty) = fallback_target(&to_fr, &[("fr".to_owned(), tracked)]).unwrap();
+        assert_eq!((lang.as_str(), skip_dirty), ("fr", true));
+        let untracked = LangCounters { frozen: true, ..FR };
+        assert_eq!(
+            fallback_target(&to_fr, &[("fr".to_owned(), untracked)]),
+            None
+        );
+        // While off a new main language not built yet gets every group, the missing ones as
+        // fallbacks: cheaper than as many native rows, dearer than none.
+        assert!(add_rows(&FR, 0, true) < add_rows(&FR, FR.listed, true));
+        assert_eq!(
+            add_rows(&FR, FR.listed, true),
+            add_rows(&FR, FR.listed, false)
+        );
+        assert_eq!(
+            add_rows(&FR, 0, false),
+            1 + FR.authors + 3 * FR.series + 3 * FR.tags
         );
     }
 }

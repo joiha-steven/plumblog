@@ -1,5 +1,7 @@
 //! Reader lists by translation group: in a language, each group once, by its post in that
-//! language, else by its original (smallest published id), which keeps its own language. The
+//! language, else by its original (smallest published id), which keeps its own language. Read
+//! as a site in one language does (multilang off, that language the main one; `one_language`):
+//! while `by_lang` D1 keeps no fallback row (migration 0028). The
 //! filters (tag, series, author, search words) and the order are the representative's; feeds
 //! (`ReaderFilter::Lang`) stay one language.
 
@@ -97,6 +99,7 @@ pub async fn reader_lists_each_translation_group_once<S: Store>(db: &S) -> Check
     };
     homes_and_feeds(db, &g).await?;
     taxa(db, &g).await?;
+    super::kit::back_to_by_lang(db).await?;
     searches(db, &g).await
 }
 
@@ -127,21 +130,25 @@ async fn homes_and_feeds<S: Store>(db: &S, g: &Groups) -> Check {
         ..
     } = *g;
     // Home: pinned of the representative only (e3 is pinned, v3 stands for G3 in vi).
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Home vi",
         ids(db, ReaderFilter::Home("vi"), 0, 10).await?,
         (4, vec![e4, v3, e2, v1])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "Home en: its pinned post first",
         ids(db, ReaderFilter::Home("en"), 0, 10).await?,
         (4, vec![e3, e4, e2, v1])
     )?;
+    super::kit::one_language(db, "fr").await?;
     eq!(
         "Home fr: G3's original is v3 (first written)",
         ids(db, ReaderFilter::Home("fr"), 0, 10).await?,
         (4, vec![f4, v3, e2, v1])
     )?;
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Home vi offset across fallback rows",
         ids(db, ReaderFilter::Home("vi"), 1, 2).await?,
@@ -183,21 +190,25 @@ async fn taxa<S: Store>(db: &S, g: &Groups) -> Check {
         ..
     } = *g;
     // Tag: the representative must carry it (v3 does not, so G3 is not on the vi page).
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Tag vi",
         ids(db, ReaderFilter::Tag(tag, "vi"), 0, 10).await?,
         (3, vec![e4, e2, v1])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "Tag en: by date, pinned not first",
         ids(db, ReaderFilter::Tag(tag, "en"), 0, 10).await?,
         (4, vec![e4, e3, e2, v1])
     )?;
+    super::kit::one_language(db, "fr").await?;
     eq!(
         "Tag fr",
         ids(db, ReaderFilter::Tag(tag, "fr"), 0, 10).await?,
         (3, vec![f4, e2, v1])
     )?;
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Tag vi offset 1",
         ids(db, ReaderFilter::Tag(tag, "vi"), 1, 1).await?,
@@ -210,11 +221,13 @@ async fn taxa<S: Store>(db: &S, g: &Groups) -> Check {
         ids(db, ReaderFilter::Series(series, "vi"), 0, 10).await?,
         (4, vec![v1, e2, v3, e4])
     )?;
+    super::kit::one_language(db, "fr").await?;
     eq!(
         "Series fr",
         ids(db, ReaderFilter::Series(series, "fr"), 0, 10).await?,
         (4, vec![v1, e2, v3, f4])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "Series en offset 2",
         ids(db, ReaderFilter::Series(series, "en"), 2, 10).await?,
@@ -222,16 +235,19 @@ async fn taxa<S: Store>(db: &S, g: &Groups) -> Check {
     )?;
 
     // Author: the representative's author.
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Author alice vi",
         ids(db, ReaderFilter::Author(alice, "vi"), 0, 10).await?,
         (3, vec![e4, v3, v1])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "Author alice en",
         ids(db, ReaderFilter::Author(alice, "en"), 1, 1).await?,
         (3, vec![e3])
     )?;
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Author bob vi",
         ids(db, ReaderFilter::Author(bob, "vi"), 0, 10).await?,
@@ -274,6 +290,7 @@ async fn searches<S: Store>(db: &S, g: &Groups) -> Check {
     )?;
 
     // Each row keeps its own language, so a fallback links to its own URL.
+    super::kit::one_language(db, "vi").await?;
     let page = ok(
         "reader_posts Home vi",
         db.reader_posts(ReaderFilter::Home("vi"), 0, 10).await,

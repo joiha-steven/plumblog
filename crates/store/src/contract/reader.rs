@@ -63,17 +63,20 @@ pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
     let gone = save(db, at(u, "vi", "gone", 600)).await?;
     ok("trash_post", db.trash_post(gone, 700).await)?;
 
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Home vi: pinned first, then newest, id DESC on a tie; the en-only post stands for \
          its group",
         ids(db, ReaderFilter::Home("vi"), 0, 10).await?,
         (5, vec![pd, pc, pb, px, pa])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "Home en: each group once, the vi-only ones by their vi post",
         ids(db, ReaderFilter::Home("en"), 0, 10).await?,
         (5, vec![pd, pc, pb, px, pa])
     )?;
+    super::kit::back_to_by_lang(db).await?;
     eq!(
         "Lang vi: by date only, pinned not first",
         ids(db, ReaderFilter::Lang("vi"), 0, 10).await?,
@@ -598,11 +601,13 @@ pub async fn reader_tag_filter_per_language<S: Store>(db: &S) -> Check {
     };
     let vi = save(db, tagged("vi", "v1", 100)).await?;
     let en = save(db, tagged("en", "e1", 250)).await?;
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "tag in vi: the en-only post stands for its group",
         ids(db, ReaderFilter::Tag(tag, "vi"), 0, 10).await?,
         (2, vec![en, vi])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "tag in en: the vi-only post stands for its group",
         ids(db, ReaderFilter::Tag(tag, "en"), 0, 10).await?,
@@ -610,6 +615,7 @@ pub async fn reader_tag_filter_per_language<S: Store>(db: &S) -> Check {
     )?;
     // The page itself is a 404 there (`reader_tag_langs`); the listing is still each group's
     // original.
+    super::kit::one_language(db, "fr").await?;
     eq!(
         "tag in a language without posts",
         ids(db, ReaderFilter::Tag(tag, "fr"), 0, 10).await?,
@@ -659,6 +665,7 @@ pub async fn reader_series_filter_and_pages<S: Store>(db: &S) -> Check {
     pg.kind = PostKind::Page;
     save(db, pg).await?;
 
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Series s1 in vi: position, then date, then id; no draft, no page; the en-only post \
          stands for its group",
@@ -670,16 +677,19 @@ pub async fn reader_series_filter_and_pages<S: Store>(db: &S) -> Check {
         ids(db, ReaderFilter::Series(s1, "vi"), 1, 2).await?,
         (5, vec![pb, pe])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "Series s1 in en: the vi-only posts stand for their groups",
         ids(db, ReaderFilter::Series(s1, "en"), 0, 10).await?,
         (5, vec![pd, pb, pe, pc, pa])
     )?;
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "Series s3 has no posts",
         ids(db, ReaderFilter::Series(s3, "vi"), 0, 10).await?,
         (0, vec![])
     )?;
+    super::kit::back_to_by_lang(db).await?;
 
     series_pages_and_langs(db, s1, s2, tag).await?;
     let post = ok("reader_post d", db.reader_post("vi", "d").await)?;
@@ -984,17 +994,20 @@ pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
     let gone = save(db, at(alice, "en", "gone", 500)).await?;
     ok("trash_post", db.trash_post(gone, 600).await)?;
 
+    super::kit::one_language(db, "en").await?;
     eq!(
         "alice in en: her published posts only, newest first; the vi-only one stands for \
          its group",
         ids(db, ReaderFilter::Author(alice, "en"), 0, 10).await?,
         (3, vec![a2, a3, a1])
     )?;
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "alice in vi",
         ids(db, ReaderFilter::Author(alice, "vi"), 0, 10).await?,
         (3, vec![a2, a3, a1])
     )?;
+    super::kit::one_language(db, "en").await?;
     eq!(
         "paging",
         ids(db, ReaderFilter::Author(alice, "en"), 1, 1).await?,
@@ -1006,11 +1019,13 @@ pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
         (3, vec![])
     )?;
     // The page itself is a 404 there (`reader_author_langs`).
+    super::kit::one_language(db, "vi").await?;
     eq!(
         "bob in vi: his en post stands for its group",
         ids(db, ReaderFilter::Author(bob, "vi"), 0, 10).await?,
         (1, vec![b1])
     )?;
+    super::kit::back_to_by_lang(db).await?;
 
     let found = ok("reader_author", db.reader_author("alice").await)?;
     eq!(

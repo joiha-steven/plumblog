@@ -108,6 +108,21 @@ pub(super) fn representatives<'p>(
 }
 
 impl State {
+    /// [`representatives`] as D1's listing tables hold them (migration 0028): while multilang
+    /// is `"by_lang"` they keep no fallback row, so only posts written in `lang` are there.
+    fn listing_reps(&self, lang: &str) -> Vec<&Post> {
+        let strict = self
+            .settings
+            .get("multilang")
+            .is_some_and(|(v, _)| v.trim() == "\"by_lang\"");
+        representatives(
+            self.posts
+                .values()
+                .filter(|p| listed(p) && (!strict || p.lang == lang)),
+            lang,
+        )
+    }
+
     fn slug_taken(&self, lang: &str, slug: &str) -> bool {
         self.posts
             .values()
@@ -214,7 +229,7 @@ impl State {
     /// The tags of `lang`'s `/tag` page with their entry counts; `any` lists every tag with an
     /// entry (a site in one language), else only those with a post written in `lang`.
     fn tag_counts(&self, lang: &str, limit: u32, any: bool) -> Vec<ReaderTaxonCount> {
-        let shown = representatives(self.posts.values().filter(|p| listed(p)), lang);
+        let shown = self.listing_reps(lang);
         let found = self
             .tags
             .values()
@@ -233,7 +248,7 @@ impl State {
 
     /// As [`State::tag_counts`] for series.
     fn series_counts(&self, lang: &str, limit: u32, any: bool) -> Vec<ReaderTaxonCount> {
-        let shown = representatives(self.posts.values().filter(|p| listed(p)), lang);
+        let shown = self.listing_reps(lang);
         let found = self
             .series
             .values()
@@ -301,9 +316,8 @@ impl ReaderStore for MemoryStore {
         Ok(self.read(|s| {
             let candidates = s.posts.values().filter(|p| listed(p));
             let mut rows: Vec<&Post> = match (filter, grouped(filter)) {
-                (ReaderFilter::Reps(lang), _) | (_, Some(lang)) => {
-                    representatives(candidates, lang)
-                }
+                (ReaderFilter::Reps(lang), _) => representatives(candidates, lang),
+                (_, Some(lang)) => s.listing_reps(lang),
                 (ReaderFilter::YearReps(_, main, _), _) => {
                     candidates.filter(|p| s.represents(p, main)).collect()
                 }
@@ -719,7 +733,7 @@ impl ReaderStore for MemoryStore {
     }
     async fn reader_tag_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
         Ok(self.read(|s| {
-            let shown = representatives(s.posts.values().filter(|p| listed(p)), main);
+            let shown = s.listing_reps(main);
             let mut tags: Vec<&Tag> = s.tags.values().collect();
             tags.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
             tags.into_iter()
@@ -735,7 +749,7 @@ impl ReaderStore for MemoryStore {
 
     async fn reader_series_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
         Ok(self.read(|s| {
-            let shown = representatives(s.posts.values().filter(|p| listed(p)), main);
+            let shown = s.listing_reps(main);
             let mut all: Vec<_> = s.series.values().collect();
             all.sort_by(|a, b| (&a.title, a.id).cmp(&(&b.title, b.id)));
             all.into_iter()
@@ -751,7 +765,7 @@ impl ReaderStore for MemoryStore {
 
     async fn reader_author_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
         Ok(self.read(|s| {
-            let shown = representatives(s.posts.values().filter(|p| listed(p)), main);
+            let shown = s.listing_reps(main);
             let mut users: Vec<_> = s.users.values().collect();
             users.sort_by(|a, b| (&a.slug, a.id).cmp(&(&b.slug, b.id)));
             users
