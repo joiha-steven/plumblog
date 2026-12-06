@@ -58,7 +58,7 @@ To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECT
 - One theme, `spring`, light and dark, that you can copy and change
 - Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats
 - Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload. `blog media clean` strips the images you uploaded before you turned it on, and `blog deploy` turns off Cloudflare's Workers Logs for you
-- Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
+- Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails. Settings has a "?" help on every option and a Free or Paid plan switch. Demo mode, for a public showcase: set the Worker secret `DEMO_MODE` to `1` and the writer named `demo` can read the whole admin but save nothing
 - **Not yet:** a second bundled theme and a one-click installer (you need a terminal)
 
 ## Install
