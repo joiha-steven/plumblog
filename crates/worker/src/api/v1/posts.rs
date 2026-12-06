@@ -1672,6 +1672,7 @@ mod tests {
             uploaded_by: None,
             created_at: 1,
             sha256: None,
+            stripped: false,
         }
     }
 

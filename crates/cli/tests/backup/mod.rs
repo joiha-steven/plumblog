@@ -505,7 +505,8 @@ fn many_rows_are_read_in_pages() {
     let selects = fake
         .requests()
         .iter()
-        .filter(|r| r.body.contains("FROM media"))
+        // The backup's own page reads, not a migration's text that happens to say FROM media.
+        .filter(|r| r.body.contains("FROM media WHERE id >"))
         .count();
     assert_eq!(selects, 2);
     assert_eq!(load(&dir).last_backup.unwrap().media.unwrap().objects, 120);

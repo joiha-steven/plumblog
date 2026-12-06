@@ -82,6 +82,7 @@ impl MediaStore for MemoryStore {
                     uploaded_by: media.uploaded_by,
                     created_at: media.created_at,
                     sha256: media.sha256,
+                    stripped: media.stripped,
                 },
             );
             Ok(id)
@@ -165,6 +166,7 @@ impl MediaStore for MemoryStore {
                 )));
             }
             new.clone_into(&mut m.variants_json);
+            m.stripped = false;
             if s.on_published(id) {
                 s.bump();
             }

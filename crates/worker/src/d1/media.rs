@@ -8,8 +8,8 @@ use super::{
     not_found, opt_int, opt_text, probe_limit, storage, text,
 };
 
-pub(super) const MEDIA_COLS: &str =
-    "id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, created_at, sha256";
+pub(super) const MEDIA_COLS: &str = "id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, created_at, \
+     sha256, stripped";
 
 pub(super) fn read_media(r: &mut Row) -> Result<Media> {
     Ok(Media {
@@ -24,6 +24,7 @@ pub(super) fn read_media(r: &mut Row) -> Result<Media> {
         uploaded_by: r.opt_int()?.map(UserId),
         created_at: r.int()?,
         sha256: r.opt_text()?,
+        stripped: r.int()? != 0,
     })
 }
 
@@ -76,7 +77,7 @@ impl MediaStore for D1Store {
         let s = self.stmt(
             "create_media",
             "INSERT INTO media (r2_key, mime, bytes, width, height, alt, variants_json, \
-             uploaded_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             uploaded_by, created_at, sha256, stripped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             &[
                 text(&media.r2_key),
                 text(&media.mime),
@@ -88,6 +89,7 @@ impl MediaStore for D1Store {
                 opt_int(media.uploaded_by.map(|u| u.0))?,
                 int(media.created_at)?,
                 opt_text(media.sha256.as_deref()),
+                flag(media.stripped),
             ],
         )?;
         let r = self.exec(s).await.map_err(sha256_conflict)?;
@@ -222,7 +224,7 @@ impl MediaStore for D1Store {
         )?;
         let s = self.stmt(
             "replace_media_variants",
-            "UPDATE media SET variants_json = ?3 WHERE id = ?1 AND variants_json = ?2",
+            "UPDATE media SET variants_json = ?3, stripped = 0 WHERE id = ?1 AND variants_json = ?2",
             &[bound(id.0), text(expected), text(new)],
         )?;
         let results = self.batch("replace_media_variants", vec![bump, s]).await?;
@@ -277,7 +279,7 @@ impl MediaStore for D1Store {
 }
 
 /// SQL true while a published post uses media `?1` in its body or as cover.
-const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
+pub(super) const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
      WHERE pm.media_id = ?1 AND p.status = 'published') \
      OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = ?1 AND status = 'published')";
 

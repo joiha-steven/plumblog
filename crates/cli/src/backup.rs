@@ -648,6 +648,23 @@ mod tests {
         for ok in ["media/abc_-/photo.jpg", "media/a/b c.png", "a/b"] {
             assert!(safe_key(ok), "{ok}");
         }
+        // A cleaned item (anonymity mode) lives under its own prefix, original and sizes.
+        let clean = "media-clean/AbCdEfGhIjKlMnOpQrSt_-/0123456789abcdef.jpg";
+        let size = format!("media-clean/x/0123456789abcdef-480-{}.avif", "a".repeat(64));
+        assert!(safe_key(clean) && safe_key(&size));
+        let variants = format!(r#"[{{"key":"{size}","bytes":3,"mime":"image/avif","width":480}}]"#);
+        let row = serde_json::json!({
+            "r2_key": clean,
+            "bytes": 5,
+            "mime": "image/jpeg",
+            "variants_json": variants,
+        });
+        let keys: Vec<String> = row_keys(row.as_object().unwrap())
+            .unwrap_or_else(|_| panic!("a media-clean row is readable"))
+            .into_iter()
+            .map(|k| k.key)
+            .collect();
+        assert_eq!(keys, vec![clean.to_owned(), size]);
         for bad in [
             "",
             "/etc/passwd",
