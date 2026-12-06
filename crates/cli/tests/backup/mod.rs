@@ -615,9 +615,17 @@ fn a_token_error_mid_run_starts_no_further_gets() {
     let gets = object_gets(&fake).len();
     // Six were already in flight when the error came back; a few more may have slipped in.
     assert!(gets <= 12, "{gets} GETs after a token error");
-    // What came before the failing file, in order, is kept; nothing after it.
-    assert!(media_file(&dir, "media/p00.png").exists());
+    // Everything before the failing file was fetched and written; nothing after it.
+    for i in 0..2 {
+        assert!(
+            media_file(&dir, &format!("media/p{i:02}.png")).exists(),
+            "p{i:02}"
+        );
+    }
+    assert!(!media_file(&dir, "media/p02.png").exists());
     assert!(!media_file(&dir, "media/p03.png").exists());
+    assert_eq!(manifest(&dir)["objects"].as_object().unwrap().len(), 2);
+    assert!(!r.out.contains("backup.object_missing"), "{}", r.out);
 }
 
 #[test]
@@ -655,4 +663,20 @@ fn tallies_stay_exact_with_ok_missing_and_failed_files() {
         .collect();
     assert_eq!(shown.len(), 20, "{}", r.out);
     assert!(shown.windows(2).all(|w| w[0] < w[1]), "{}", r.out);
+}
+
+#[test]
+fn an_object_far_bigger_than_d1_says_is_refused_without_a_file() {
+    let (fake, dir) = set_up();
+    row(&fake, 1, "media/big.png", 3, &[]);
+    put_object(&fake, "media/big.png", &"x".repeat(4096), None);
+    let r = backup(&fake, &dir);
+    assert_eq!(code(&r), Code::BackupIncomplete, "{}", r.out);
+    assert!(!media_file(&dir, "media/big.png").exists());
+    assert_eq!(
+        object_gets(&fake).len(),
+        1,
+        "an oversized body is not retried"
+    );
+    assert_eq!(load(&dir).last_backup.unwrap().media.unwrap().failed, 1);
 }

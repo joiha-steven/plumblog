@@ -434,7 +434,8 @@ impl Media<'_, '_> {
                 return Ok(());
             }
             Fetched::Got(Err(e)) => return self.read_failed(&e, shown),
-            // Only after a run-stopping error earlier in order, which `apply` returned first.
+            // Every taken index gets its GET, so this only follows a run-stopping error
+            // earlier in order, which `apply` returned first.
             Fetched::NotStarted => return Ok(()),
         };
         let got = object.bytes.len() as u64;
@@ -501,10 +502,15 @@ impl Media<'_, '_> {
     fn flush(&mut self) -> Result<(), Failure> {
         let items = std::mem::take(&mut self.pending);
         self.pending_bytes = 0;
-        let jobs: Vec<&str> = items
+        // One byte over D1's size is enough to see a mismatch, and bounds what a wrong row
+        // can make the batch hold.
+        let jobs: Vec<(&str, usize)> = items
             .iter()
             .filter_map(|p| match p {
-                Plan::Fetch { key, .. } => Some(key.as_str()),
+                Plan::Fetch { key, want, .. } => Some((
+                    key.as_str(),
+                    usize::try_from(*want).map_or(MAX_OBJECT, |w| (w + 1).min(MAX_OBJECT)),
+                )),
                 _ => None,
             })
             .collect();
@@ -517,15 +523,19 @@ impl Media<'_, '_> {
             for _ in 0..PARALLEL.min(jobs.len()) {
                 scope.spawn(|| {
                     loop {
-                        let n = next.fetch_add(1, Ordering::SeqCst);
-                        let Some(key) = jobs.get(n) else { return };
+                        // Checked before taking an index: an index taken is always fetched,
+                        // so nothing before a failing item is skipped.
                         if stop.load(Ordering::SeqCst) {
                             return;
                         }
+                        let n = next.fetch_add(1, Ordering::SeqCst);
+                        let Some((key, limit)) = jobs.get(n) else {
+                            return;
+                        };
                         let call = Call::new(Endpoint::R2ObjectGet)
                             .param("bucket_name", bucket.clone())
                             .param("object_key", *key);
-                        let got = client.get_object(&call, MAX_OBJECT);
+                        let got = client.get_object(&call, *limit);
                         if got.as_ref().is_err_and(stops_run) {
                             stop.store(true, Ordering::SeqCst);
                         }
