@@ -114,15 +114,36 @@ test("a slow load from the old language never lands in the new one", async () =>
   assert.equal(m.t("admin.users.title"), "admin.users.title");
 });
 
-test("Posts and Pages need only core text: no area request", async () => {
+// The first-run checklist (onboarding.ts) has its text in its own area, loaded with its chunk for an owner's Posts
+// while the card is not stored hidden. Everything else on these two screens stays on core text.
+const listApi = { call: async () => ({ ok: true, value: { settings: {} } }), posts: async () => ({ ok: true, value: { posts: [], next_cursor: null } }) };
+const areasFor = async (name, me) => {
   const l = loader();
   m.initI18n(boot("en"), CORE, l.fn);
-  const api = { call: async () => ({ ok: true, value: {} }), posts: async () => ({ ok: true, value: { posts: [], next_cursor: null } }) };
   await quiet(async () => {
-    for (const name of ["posts", "pages"]) m.screen(name, ME, api);
+    m.screen(name, me, listApi);
     await settle();
   });
-  assert.deepEqual(l.calls, []);
+  return l.calls;
+};
+const store = new Map();
+Object.defineProperty(globalThis, "localStorage", {
+  value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+  configurable: true,
+  writable: true,
+});
+
+test("Pages and a writer's Posts need only core text: no area request", async () => {
+  store.clear();
+  assert.deepEqual(await areasFor("pages", ME), []);
+  assert.deepEqual(await areasFor("posts", { ...ME, role: "writer" }), []);
+});
+
+test("an owner's Posts loads only the onboarding area, and only while the checklist is not stored hidden", async () => {
+  store.clear();
+  assert.deepEqual(await areasFor("posts", ME), ["en/onboarding"]);
+  store.set(`pb.onboarding.${ME.id}`, JSON.stringify({ skipped: [], hidden: true }));
+  assert.deepEqual(await areasFor("posts", ME), [], "hidden for good: no area request");
 });
 
 test("offline: the code chunk loads but its text does not, so the screen says it could not load, with Try again", async () => {
