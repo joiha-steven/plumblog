@@ -49,6 +49,11 @@ curl -s -D - -o /dev/null https://demo-plumblog.stevensdesk.com/healthz | grep -
 for u in / /en/ /sitemap.xml; do curl -s -o /dev/null -w "$u %{http_code}\n" https://demo-plumblog.stevensdesk.com$u; done
 ```
 
+The demo is read-only for its `demo` login through the Worker secrets `DEMO_MODE` (`1`) and
+`DEMO_PASSWORD` (the sign-in page shows it). A deploy keeps them. If the demo bar is gone or the
+sign-in page stops showing the login, they were lost: tell the owner, never set or print them
+yourself (docs/decisions/2026-12-06-demo-mode.md).
+
 Then send the version id to whoever asked and to the sessions you warned. A PR build stays live
 only for its window: put main back as soon as its measurer says done.
 

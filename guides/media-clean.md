@@ -10,17 +10,20 @@ site's folder (see `blog guide setup`). The mode must be on, or the command refu
 ```sh
 blog media clean
 blog media clean --yes
+blog media clean --login <owner> --yes
 ```
+
+`--login` names the owner the run's token belongs to; it is needed only when the site has several owners.
 
 Without `--yes` it prints an estimate and stops. Show the estimate to the owner first.
 
 ## What a run does
 
 1. Reads which images are not clean yet. If none are left, it says so and ends.
-2. Prints the estimate: images and files left, batches, database rows read, days on the Free plan.
+2. Prints the estimate: images and files left, batches (at most 6 images and 18 files each), database rows read, days on the Free plan and days the upload cap needs.
 3. With `--yes`, backs up the site to `backups/` and checks every file it will touch. A
    mismatch stops the run before any change.
-4. Cleans in batches. Each image gets a new file with a new name, and every post, revision,
+4. Cleans in batches, printing the rows D1 counted for each. Each image gets a new file with a new name, and every post, revision,
    comment and setting that names the old file is rewritten to the new one. A batch lands
    whole or not at all.
 5. Waits about 2 minutes, then deletes the old files. Old files are never deleted sooner.
