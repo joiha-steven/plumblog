@@ -78,15 +78,24 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       if (!r.ok && r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
       const themes = (panel: HTMLElement): void => void panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))));
       const settings = (panel: HTMLElement): void => {
+        // The theme's form and the main menu fail and retry apart; the form sits above the menu, its divider between them.
+        const menuBox = h("div");
         // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
-        if (!r.ok) return void panel.append(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined));
-        if (r.decls.options.length === 0) return void panel.append(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
+        const one = (node: Node): void => void panel.append(node, menuBox);
+        // The menu is the owner's choice of tags, whatever the theme declares: it shows even when the theme has no options.
+        void import("./menu").then(
+          (m) => m.mountMenu(menuBox, api, offline),
+          (e: unknown) => menuBox.replaceChildren(chunkFailed("main menu", e, load, offline)),
+        );
+        if (!r.ok) return one(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined));
+        if (r.decls.options.length === 0) return one(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
         const path = `/api/v1/themes/${enc(r.decls.name)}`;
-        panel.append(loadingRows(3));
+        const wait = loadingRows(3);
+        one(wait);
         // The form chunk, or one it loads (extra.ts), may be gone: the panel says so, the list stays.
         void form
-          .then(async ({ optionsForm }) => panel.replaceChildren(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
-          .catch((e: unknown) => panel.replaceChildren(chunkFailed("settings form", e, load, offline)));
+          .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
+          .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)));
       };
       below(
         ...tabs(top, t("admin.settings.appearance"), "th", [

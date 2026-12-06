@@ -138,7 +138,7 @@ export function screenName(route: Route): string {
     case "tags":
       return t("admin.nav.tags");
     case "series":
-      return t("admin.nav.manage_series");
+      return t("admin.nav.series");
     case "account":
       return t("admin.account.title");
     case "new":

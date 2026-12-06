@@ -338,10 +338,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav .sub .dot.published { background: var(--st-pub); }
 .nav .sub .dot.trashed { background: var(--faint); }
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
-/* The posts sub-items and the tag list are filled in place as their counts arrive; their wrappers add no box. */
-.nav-subs, .side-tags-box { display: contents; }
-/* A line of text in the sidebar (tags that could not load) starts where the item labels do. */
-.side .side-note { padding: var(--sp-4) var(--sp-12); }
+/* The posts sub-items are filled in place as their counts arrive; the wrapper adds no box. */
+.nav-subs { display: contents; }
 /* Settings section list: a column beside the page, kept in view while it scrolls. */
 .subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */
@@ -360,12 +358,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .me .who span { font: var(--type-meta); color: var(--faint); }
 .me-lbl { display: none; }
 .bar-more { display: none; }
-/* On the icon rail sub-items are hidden, so Posts shows that one of its screens (Tags, Series) is open. */
 @media (max-width: 1099px) {
-  .nav a.in-sub { --ov: transparent; background-color: var(--key); --raise: var(--sh-sel); color: var(--text); }
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-8); align-items: center; }
-  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
+  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .me .who { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }
   .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
@@ -431,6 +427,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (min-width: 1100px) { .filters.rail-only, .ib.rail-only { display: none; } }
 /* The row scrolls; its keys keep their width instead of squeezing into it. */
 .filters > .seg { flex: none; max-width: none; }
+/* The tag filter: its own row (the listbox opens under it, so no scrolling row), the field then the filter chips. */
+.tagrow { align-items: center; }
+.tagfind { flex: 1 1 var(--thumb-min); max-width: var(--pop-w-lg); min-width: 0; min-height: var(--ctl); }
+/* The tag icon sits inside the field's start edge; the text clears it. */
+.tagfind > .i { position: absolute; z-index: var(--z-sticky-in); top: 50%; left: var(--sp-12); width: var(--icon-md); height: var(--icon-md); margin-top: calc(var(--icon-md) / -2); color: var(--muted); pointer-events: none; }
+.input.with-icon { padding-left: calc(var(--sp-12) + var(--icon-md) + var(--sp-8)); }
 /* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
 .filters > .tag { flex: none; }
 .tag > span { overflow: hidden; text-overflow: ellipsis; }
@@ -459,6 +461,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (hover: hover) { .row.still:hover { --ov: transparent; --raise: var(--sh-none); transform: none; } }
 /* A row with only a main column and one meta cell (redirects): the text gets the width, the meta stays at the end. */
 .row.duo { grid-template-columns: minmax(0, 1fr) auto; }
+/* A duo row whose meta stays one line against the end at every width (tags, series: the count beside the "more" key). */
+.row.tx { grid-template-areas: "main meta"; }
+.row.tx .row-meta { display: flex; grid-area: meta; justify-content: flex-end; }
+.row-act .row.tx { padding-bottom: var(--sp-12); }
 /* Rows inside a settings section: the text lines up with the section heading, the row surface bleeds past it like on Posts. */
 .rows.inset { margin-inline: calc(-1 * var(--sp-12)); }
 .colhead { padding: var(--sp-12) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-6) max(var(--gutter), env(safe-area-inset-left, 0px)); }
@@ -487,14 +493,15 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .row-main { grid-area: main; }
   .row-meta { grid-area: meta; display: flex; align-items: center; gap: var(--sp-12); min-width: 0; }
   .row-grp .row-lc { align-self: end; margin-bottom: calc(var(--sp-12) - (var(--ctl) - var(--pill)) / 2); }
-  /* The chips float over the row's end, so the status and date keep clear of them: room for each pill, and a date that does not fit
+  /* The chips float over the row's end, so the status and date keep clear of them: room for each pill (a dotted five-letter code such as pt-br is wider than the key), and a date that does not fit
      drops under the status instead of running beneath the chips (#406). */
   .row-grp { --lc-n: 1; }
   .row-grp:has(.row-lc > :nth-child(2)) { --lc-n: 2; }
   .row-grp:has(.row-lc > :nth-child(3)) { --lc-n: 3; }
   .row-grp:has(.row-lc > :nth-child(4)) { --lc-n: 4; }
   .row-grp:has(.row-lc > :nth-child(5)) { --lc-n: 5; }
-  .row-grp .row-meta { flex-wrap: wrap; row-gap: var(--sp-4); padding-right: calc(var(--lc-n) * (var(--ctl) + var(--sp-6))); }
+  .row-grp .row-date { white-space: nowrap; }
+  .row-grp .row-meta { flex-wrap: wrap; row-gap: var(--sp-4); padding-right: calc(var(--lc-n) * (var(--ctl) + var(--sp-24))); }
   /* A trashed row has Restore beside it, so its chips get a line of their own under the status and date. */
   .row-act .row { padding-bottom: calc(var(--sp-12) + var(--ctl)); }
   .row-act .row-lc { justify-self: start; margin-left: var(--sp-12); }
@@ -539,6 +546,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Sections: plain blocks separated by hairlines, no cards ===== */
 .sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding-bottom: var(--sp-32); margin-bottom: var(--sp-32); border-bottom: 1px solid var(--line); max-width: var(--measure); }
 .sec:last-child { border-bottom: 0; margin-bottom: 0; }
+/* A section whose content is drawn in a box of its own (it loads or fails apart from its heading) keeps the section's rhythm. */
+.sec > .sec-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); }
 .sec h2, .sec h3.grp, .panel-head h2, .pubpop h3 { font: var(--type-section); }
 .sec :is(h2, h3, h4).grp { display: flex; align-items: center; gap: var(--sp-8); }
 .sec :is(h2, h3, h4).grp svg { color: var(--muted); }

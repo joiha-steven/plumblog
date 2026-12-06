@@ -69,6 +69,7 @@
   "media-gps.test.mjs": 21.9,
   "media-missing-sizes.test.mjs": 14.8,
   "media-picture.test.mjs": 13.4,
+  "menu-tags.test.mjs": 8,
   "media-serve.test.mjs": 23.9,
   "media-usage.test.mjs": 13,
   "media-variants.test.mjs": 18.7,
@@ -116,6 +117,7 @@
   "syslog.test.mjs": 35.7,
   "taxon-counts.test.mjs": 17.5,
   "taxonomy-moves.test.mjs": 17,
+  "taxonomy-sort.test.mjs": 12,
   "theme.test.mjs": 104.3,
   "token-cache.test.mjs": 27.1,
   "tokens.test.mjs": 23.1,
@@ -188,6 +190,7 @@
    "search.test.mjs",
    "stats.test.mjs",
    "taxon-counts.test.mjs",
+   "taxonomy-sort.test.mjs",
    "token-cache.test.mjs"
   ],
   "4": [
@@ -241,6 +244,7 @@
    "icon.test.mjs",
    "mcp.test.mjs",
    "media-missing-sizes.test.mjs",
+   "menu-tags.test.mjs",
    "merge-cost.test.mjs",
    "multilang-slug-race.test.mjs",
    "r2cron.test.mjs",
