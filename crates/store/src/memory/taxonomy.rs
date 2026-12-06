@@ -17,6 +17,25 @@ fn on_page(p: &crate::Post) -> bool {
     p.kind == PostKind::Post && p.status == PostStatus::Published
 }
 
+/// What the counter tables hold: published posts of kind `post`, summed over languages.
+fn tag_posts(s: &State, id: TagId) -> i64 {
+    let n = s
+        .posts
+        .values()
+        .filter(|p| on_page(p) && p.tag_ids.contains(&id))
+        .count();
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+fn series_posts(s: &State, id: SeriesId) -> i64 {
+    let n = s
+        .posts
+        .values()
+        .filter(|p| on_page(p) && p.series_id == Some(id))
+        .count();
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
 /// `into` named by a merge: it must be another existing row.
 fn bad_into(why: &str) -> plumblog_model::Error {
     invalid(format!("into: {why}")).at("into")
@@ -267,6 +286,47 @@ impl TaxonomyStore for MemoryStore {
         }))
     }
 
+    async fn tags_page_counted(
+        &self,
+        after: Option<&TagCursor>,
+        limit: u32,
+    ) -> Result<(Vec<(Tag, i64)>, Option<TagCursor>)> {
+        let (tags, next) = self.tags_page(after, limit).await?;
+        let counted = self.read(|s| {
+            tags.into_iter()
+                .map(|t| {
+                    let n = tag_posts(s, t.id);
+                    (t, n)
+                })
+                .collect()
+        });
+        Ok((counted, next))
+    }
+
+    async fn tags_by_posts(&self, offset: u32, limit: u32) -> Result<(Vec<(Tag, i64)>, bool)> {
+        Ok(self.read(|s| {
+            let mut all: Vec<(i64, String, Tag)> = s
+                .tags
+                .values()
+                .map(|t| {
+                    let key = s.tag_keys.get(&t.id).cloned().unwrap_or_default();
+                    (tag_posts(s, t.id), key, t.clone())
+                })
+                .collect();
+            all.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| a.1.cmp(&b.1))
+                    .then(a.2.id.cmp(&b.2.id))
+            });
+            let n = crate::page_len(limit);
+            let rest = all.into_iter().skip(offset as usize);
+            let mut rows: Vec<(Tag, i64)> = rest.take(n + 1).map(|(c, _, t)| (t, c)).collect();
+            let more = rows.len() > n;
+            rows.truncate(n);
+            (rows, more)
+        }))
+    }
+
     #[cfg(any(test, feature = "test-seed"))]
     async fn put_tag_sort_key_raw(&self, id: TagId, sort_key: &str) -> Result<()> {
         self.write(|s| {
@@ -445,6 +505,44 @@ impl TaxonomyStore for MemoryStore {
             let more = all.len() > n;
             all.truncate(n);
             (all, more)
+        }))
+    }
+
+    async fn series_page_counted(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<(Vec<(Series, i64)>, bool)> {
+        let (rows, more) = self.series_page(after, limit).await?;
+        let counted = self.read(|s| {
+            rows.into_iter()
+                .map(|x| {
+                    let n = series_posts(s, x.id);
+                    (x, n)
+                })
+                .collect()
+        });
+        Ok((counted, more))
+    }
+
+    async fn series_by_posts(&self, offset: u32, limit: u32) -> Result<(Vec<(Series, i64)>, bool)> {
+        Ok(self.read(|s| {
+            let mut all: Vec<(i64, Series)> = s
+                .series
+                .values()
+                .map(|x| (series_posts(s, x.id), x.clone()))
+                .collect();
+            all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.slug.cmp(&b.1.slug)));
+            let n = crate::page_len(limit);
+            let mut rows: Vec<(Series, i64)> = all
+                .into_iter()
+                .skip(offset as usize)
+                .take(n + 1)
+                .map(|(c, x)| (x, c))
+                .collect();
+            let more = rows.len() > n;
+            rows.truncate(n);
+            (rows, more)
         }))
     }
 

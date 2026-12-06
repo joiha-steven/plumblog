@@ -45,6 +45,9 @@ pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
 /// An IANA zone name; absent is UTC (`plumblog_model::zone`).
 pub const SITE_TIMEZONE_KEY: &str = plumblog_model::zone::SETTING;
 
+/// The main menu's tag ids, a JSON array (`api::SITE_MENU_TAGS_SETTING`).
+pub const MENU_TAGS_KEY: &str = plumblog_model::api::SITE_MENU_TAGS_SETTING;
+
 /// The owner's site icon: an uploaded image's URL (`/media/...`) or an absolute https URL.
 pub const SITE_ICON_KEY: &str = "site_icon";
 /// Default social card image (same URL forms), used by pages without a cover.
@@ -153,7 +156,43 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
         icon_png: plumblog_model::api::ICON_PNG_SETTINGS.map(text),
+        menu_tags: raw(MENU_TAGS_KEY).map_or_else(Vec::new, |v| {
+            parse_menu_tags(v).unwrap_or_else(|| {
+                warn(&format!(
+                    "settings.bad_value key={MENU_TAGS_KEY} value={v}: {MENU_TAGS_EXPECTED}"
+                ));
+                Vec::new()
+            })
+        }),
     }
+}
+
+/// What `site_menu_tags` must be; the API's 400 message and the reader's log line.
+pub const MENU_TAGS_EXPECTED: &str = "an array of up to 6 distinct positive tag ids";
+
+/// The tag ids of a `site_menu_tags` value, in order; `None` when it is not a JSON array of
+/// at most [`plumblog_model::api::MAX_MENU_TAGS`] distinct positive integers. The one rule the
+/// API checks a write with and the reader reads it by.
+#[must_use]
+pub fn parse_menu_tags(value_json: &str) -> Option<Vec<TagId>> {
+    use plumblog_auth::json::{Value, parse_document};
+    let doc = format!("{{\"v\":{value_json}}}");
+    let mut members = parse_document(doc.as_bytes(), doc.len()).ok()?;
+    let (Some((_, Value::Arr(items))), true) = (members.pop(), members.is_empty()) else {
+        return None;
+    };
+    if items.len() > plumblog_model::api::MAX_MENU_TAGS {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for item in items {
+        let Value::Int(n) = item else { return None };
+        if n < 1 || ids.contains(&TagId(n)) {
+            return None;
+        }
+        ids.push(TagId(n));
+    }
+    Some(ids)
 }
 
 /// An image setting: `/media/...` or an absolute https URL without markup-breaking
@@ -648,6 +687,21 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             slug: t.slug,
             name: t.name,
         }))
+    }
+
+    // 1 query (none for no ids): one counter row per id by primary key.
+    async fn menu_tags(&self, lang: &str, ids: &[TagId], reps: bool) -> Result<Vec<Tag>> {
+        let mut found = self.0.reader_menu_tags(lang, ids, reps).await?;
+        // The owner's order; the ids are distinct, so there are no ties.
+        found.sort_by_key(|(id, _)| ids.iter().position(|i| i == id));
+        Ok(found
+            .into_iter()
+            .map(|(id, t)| Tag {
+                id,
+                slug: t.slug,
+                name: t.name,
+            })
+            .collect())
     }
 
     // 1 query.

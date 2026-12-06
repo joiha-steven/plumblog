@@ -6,8 +6,8 @@ use super::source::{
     SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use super::{Outcome, render};
-use plumblog_model::Result;
 use plumblog_model::zone::Zone;
+use plumblog_model::{Result, TagId};
 use plumblog_store::RedirectHit;
 use plumblog_store::memory::MemoryStore;
 use std::pin::pin;
@@ -63,6 +63,8 @@ pub(super) struct Fixture {
     /// Store reads the page made, `settings` and its date excluded: those are counted by the
     /// prerender's per-page base, the rest by its per-route constant.
     pub(super) reads: std::cell::Cell<u32>,
+    /// Main menu reads (`menu_tags`), counted apart: only a page that prints the menu asks.
+    pub(super) menu_reads: std::cell::Cell<u32>,
 }
 
 impl Fixture {
@@ -82,11 +84,21 @@ impl Fixture {
             posts,
             settings,
             reads: std::cell::Cell::new(0),
+            menu_reads: std::cell::Cell::new(0),
         }
     }
 }
 
 impl ReaderSource for Fixture {
+    fn menu_tags(
+        &self,
+        _lang: &str,
+        _ids: &[TagId],
+        _reps: bool,
+    ) -> impl Future<Output = Result<Vec<Tag>>> {
+        self.menu_reads.set(self.menu_reads.get() + 1);
+        std::future::ready(Ok(Vec::new()))
+    }
     async fn settings_updated(&self) -> Result<Option<i64>> {
         self.posts.settings_updated().await
     }
@@ -654,6 +666,7 @@ fn every_page_renders_list_images() {
     use plumblog_render::{Image, ImageSource};
     use plumblog_store::{OptionOwner, SettingsStore};
     const K: f64 = 8.0;
+    const ROUNDS: u32 = 5;
     let srcset = |ext: &str| {
         [480, 960, 1440, 1920]
             .iter()
@@ -714,14 +727,25 @@ fn every_page_renders_list_images() {
             std::time::Duration::MAX,
             std::time::Duration::MAX,
         );
-        for _ in 0..100 {
-            let t = std::time::Instant::now();
-            html(&on, path);
-            with = with.min(t.elapsed());
-            let t = std::time::Instant::now();
-            html(&off, path);
-            without = without.min(t.elapsed());
-            calibration = calibration.min(reference());
+        // Best of up to ROUNDS x 100 interleaved runs, with the minimums kept across rounds: a
+        // busy machine inflates a whole burst of runs, but a real blowup (per-image or
+        // quadratic) stays over K in every round. Stop at the first round that passes.
+        for round in 0..ROUNDS {
+            for _ in 0..100 {
+                let t = std::time::Instant::now();
+                html(&on, path);
+                with = with.min(t.elapsed());
+                let t = std::time::Instant::now();
+                html(&off, path);
+                without = without.min(t.elapsed());
+                calibration = calibration.min(reference());
+            }
+            if with.as_secs_f64() < K * calibration.as_secs_f64() {
+                break;
+            }
+            if round + 1 < ROUNDS {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
         eprintln!(
             "perf page render {path} with list images: {with:?} (without {without:?}; budget 2ms natively); reference {calibration:?}, ratio {:.2} (limit {K})",

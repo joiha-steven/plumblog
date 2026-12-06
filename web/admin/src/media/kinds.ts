@@ -16,6 +16,9 @@ export function mimeOf(f: Pick<File, "type" | "name">): string | null {
   return MEDIA_TYPES.find((ty) => ty.ext === (ext === "jpeg" ? "jpg" : ext))?.mime ?? null;
 }
 
+/** Whether the library takes this file as a picture (by its type or extension): the only kind that is scrubbed in the browser or has pixels to read. */
+export const isPictureFile = (f: Pick<File, "type" | "name">): boolean => MEDIA_TYPES.find((ty) => ty.mime === mimeOf(f))?.kind === "picture";
+
 /** `image/avif` as `AVIF`, `application/pdf` as `PDF` (the extension the server stores it under). */
 export const kindOf = (mime: string): string => {
   const known = MEDIA_TYPES.find((ty) => ty.mime === mime);

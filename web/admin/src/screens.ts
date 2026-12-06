@@ -10,10 +10,10 @@ import { icon } from "./icons";
 import { loadArea, t } from "./i18n";
 import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
-import { HREF, type Screen, go } from "./router";
+import { HREF, type Screen } from "./router";
 import { statsScreen } from "./stats/load";
 import { syslogScreen } from "./syslog/load";
-import { chunkFailed, empty, head, loadingRows, rowMenu } from "./ui";
+import { chunkFailed, empty, head, loadingRows } from "./ui";
 
 /** In the header the label folds away on phones (`.new-label`); in an empty state it stays. */
 const newPost = (folding: boolean): HTMLElement =>
@@ -23,19 +23,6 @@ const newPost = (folding: boolean): HTMLElement =>
     icon("plus"),
     folding ? h("span", { class: "new-label" }, t("admin.posts.new")) : t("admin.posts.new"),
   );
-
-/**
- * Tags and Series where the sidebar's block is hidden (below 1100 px): a menu beside "New post",
- * so they are one tap away on every width and never mixed into the status filters.
- */
-function postsMenu(): HTMLElement {
-  const btn = rowMenu(t("admin.posts.more"), [
-    [t("admin.nav.all_tags"), () => go(HREF.tags)],
-    [t("admin.nav.manage_series"), () => go(HREF.series)],
-  ]);
-  btn.classList.add("rail-only");
-  return btn;
-}
 
 /** A screen that lives in its own chunk, which the shell never carries; `mount` loads it into the box. */
 function lazyBox(cls: string, what: string, mount: (box: HTMLElement) => Promise<void>): HTMLElement {
@@ -103,12 +90,12 @@ export function screen(name: Screen, me: Me, api: Api, section?: string, id?: nu
       // The search field is the header's rightmost control; the list fills it.
       const find = h("div", { class: "find q" });
       return name === "posts"
-        ? [head(t("admin.nav.posts"), postsMenu(), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner: me.role === "owner" })]
+        ? [head(t("admin.nav.posts"), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner: me.role === "owner" })]
         : [head(t("admin.nav.pages"), find), pagesList(api, find)];
     }
     case "tags":
     case "series":
-      return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.manage_series")), taxonomyBox(name, api)];
+      return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.series")), taxonomyBox(name, api)];
     case "media":
       // The chunk puts Upload in the header (the box's previous sibling), where every screen keeps its main create action.
       return [head(t("admin.nav.media")), mediaBox(me, api)];

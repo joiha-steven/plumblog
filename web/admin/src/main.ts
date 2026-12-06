@@ -3,6 +3,8 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { helpPair } from "./help";
+import { browserZone } from "./zone-clock";
 import { canModerate } from "./comments/logic";
 import { clearAppBadge, refreshPending } from "./comments/pending";
 import { h } from "./dom";
@@ -15,7 +17,7 @@ import { screen } from "./screens";
 import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
+import { afterPaint, chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -157,7 +159,7 @@ function render(): void {
   else if (!me.ok) main.append(failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
-    if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
+    if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void refreshPending(api));
   }
   // Focus moves once the page is on screen (a hidden title cannot take it), and only from where the
   // route change left it: never from a control the user went on to while the page was loading.
@@ -287,3 +289,9 @@ if ("serviceWorker" in navigator) {
     console.error("admin: service worker not registered", e);
   });
 }
+
+/**
+ * Kept in app.js on purpose (an entry's exports are never dropped): the Settings chunk imports these two modules, and a
+ * chunk found only after it has run costs Settings a round trip on its first paint (Lighthouse mobile, #229).
+ */
+export const sharedWithSettings = { helpPair, browserZone };

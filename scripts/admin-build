@@ -139,6 +139,21 @@ cp web/admin/src/encode/notices.txt "$enc/license-libavif-libaom.txt" || fail "c
   --outdir="$enc" --entry-names='worker-[hash]' --metafile="$encmeta" || fail "esbuild: image encoder worker"
 worker_name=$(cd "$enc" && ls worker-*.js)
 [ "$(echo "$worker_name" | wc -w | tr -d ' ')" = 1 ] || fail "expected one encoder worker file, got: $worker_name"
+# The browser's copy of the location scrub (crates/strip-wasm: the Worker's own `image_strip` as a tiny wasm
+# module) and its worker, in a folder of their own (`/admin/scrub/`, so the encoder's files and their
+# tests stay apart) and for the same reasons: hashed names, fetched on the first upload only, never
+# precached (decision 2026-12-07-upload-stream).
+scr="$out/scrub"
+mkdir -p "$scr"
+cargo build -q -p plumblog-strip-wasm --release --target wasm32-unknown-unknown || fail "cargo build plumblog-strip-wasm (above)"
+scrub_src=target/wasm32-unknown-unknown/release/plumblog_strip_wasm.wasm
+[ -s "$scrub_src" ] || fail "no $scrub_src"
+scrub_wasm="scrub-$(shasum -a 256 "$scrub_src" | cut -c1-12).wasm"
+cp "$scrub_src" "$scr/$scrub_wasm"
+"$bin/esbuild" web/admin/src/scrub/worker.ts "${common[@]}" --format=esm \
+  --outdir="$scr" --entry-names='scrub-worker-[hash]' || fail "esbuild: scrub worker"
+scrub_worker=$(cd "$scr" && ls scrub-worker-*.js)
+[ "$(echo "$scrub_worker" | wc -w | tr -d ' ')" = 1 ] || fail "expected one scrub worker file, got: $scrub_worker"
 # UI text, one module per language from locales/*.toml (crates/i18n `admin`): part of the
 # admin, not the Worker, so it never counts against the wasm budget. Built before the admin
 # script: each area file gets a content hash in its name, and the script embeds the map of
@@ -151,6 +166,7 @@ area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI te
 "$bin/esbuild" web/admin/src/main.ts "${common[@]}" --format=esm --splitting \
   --outdir="$out" --entry-names=app --chunk-names='chunks/[name]-[hash]' --define:MOCK="$mock" --define:APP_VERSION="\"v$app_version\"" \
   --define:AREA_HASHES="$area_hashes" --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
+  --define:SCRUB_WORKER_URL="\"/admin/scrub/$scrub_worker\"" --define:SCRUB_WASM_URL="\"/admin/scrub/$scrub_wasm\"" \
   --metafile="$meta" || fail "esbuild: admin script"
 "$bin/esbuild" web/admin/src/app.css "${common[@]}" --outfile="$out/app.css" \
   || fail "esbuild: admin stylesheet"
@@ -173,11 +189,16 @@ if $mock; then cp -R web/admin/fixtures/media "$out/mock"; fi
 
 # The service worker precaches exactly this build's scripts, styles and fonts, in a cache named after their hash:
 # a new deploy gets a new cache and the old one (with its old chunks) is deleted.
-files=$(cd "$out" && find . -type f -not -path './encode/*' \( -name '*.js' -o -name '*.css' -o -name '*.woff2' \) | sed 's#^\./#/admin/#' | sort)
-build=$(cd "$out" && find . -type f -print0 | sort -z | xargs -0 cat | shasum -a 256 | cut -c1-12)
-list=$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)
-"$bin/esbuild" web/admin/src/sw.ts "${common[@]}" --format=iife --outfile="$out/sw.js" \
-  --define:BUILD="\"$build\"" --define:ASSETS="[$list]" || fail "esbuild: service worker"
+# A function: the shell merge below changes the scripts, so it runs again after it.
+make_sw() {
+  local files build list
+  files=$(cd "$out" && find . -type f -not -path './encode/*' -not -path './scrub/*' \( -name '*.js' -o -name '*.css' -o -name '*.woff2' \) | sed 's#^\./#/admin/#' | sort)
+  build=$(cd "$out" && find . -type f -print0 | sort -z | xargs -0 cat | shasum -a 256 | cut -c1-12)
+  list=$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)
+  "$bin/esbuild" web/admin/src/sw.ts "${common[@]}" --format=iife --outfile="$out/sw.js" \
+    --define:BUILD="\"$build\"" --define:ASSETS="[$list]" || fail "esbuild: service worker"
+}
+make_sw
 
 # Hashed chunks and area text files never change: cache them for a year. Everything else
 # revalidates, so a deploy is seen on the next load.
@@ -190,6 +211,8 @@ cat > "$out/_headers" <<'HEADERS'
 /admin/chunks/*
   Cache-Control: public, max-age=31536000, immutable
 /admin/encode/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/scrub/*
   Cache-Control: public, max-age=31536000, immutable
 /admin/app.js
   Cache-Control: no-cache
@@ -386,8 +409,8 @@ load_size=$((shell_size + editor_size + css_size + editor_text))
 echo "admin-build: editor load (shell $shell_size + editor $editor_size in $(echo $editor_files | wc -w | tr -d ' ') files + css $css_size + text $editor_text) gzip = $load_size bytes (budget $EDITOR_LOAD_BUDGET_TXT)"
 [ "$load_size" -le "$EDITOR_LOAD_BUDGET" ] || over+="editor load $load_size > $EDITOR_LOAD_BUDGET; "
 check_size "$out/app.css" "$CSS_BUDGET" "css" "$CSS_BUDGET_TXT"
-encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name")))
-echo "admin-build: encoder ($worker_name + $wasm_name) gzip = $encoder_size bytes (budget $ENCODER_BUDGET_TXT)"
+encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name") + $(gz "$scr/$scrub_worker") + $(gz "$scr/$scrub_wasm")))
+echo "admin-build: encoder ($worker_name + $wasm_name + $scrub_worker + $scrub_wasm) gzip = $encoder_size bytes (budget $ENCODER_BUDGET_TXT)"
 [ "$encoder_size" -le "$ENCODER_BUDGET" ] || over+="encoder $encoder_size > $ENCODER_BUDGET; "
 # What the encoder worker bundles (its glue and the codec) must not be in the admin script
 # bundle: nothing in the shell or in any chunk may carry it, only the worker file does.
@@ -398,3 +421,11 @@ node -e '
   if (enc.length < 2 || leaked.length) { console.error("encoder inputs:", enc.length, "in the admin bundle:", leaked.join(", ")); process.exit(1); }
 ' "$PWD/$encmeta" "$PWD/$meta" || fail "the image encoder leaked into the admin script bundle (shell or chunks)"
 [ -z "$over" ] || fail "over budget: $over"
+# The shell's static chunks become part of app.js (tools/admin-merge.mjs): one script request on the
+# first load. The sizes above are the separate files', which the merge only joins. The mock build keeps
+# them apart (its top-level await import would wait on app.js).
+if ! $mock; then
+  node tools/admin-merge.mjs "$out" "$meta" "$preload" || fail "merging the shell chunks into app.js"
+  echo "admin-build: shell after the merge: app.js gzip = $(gz "$out/app.js") bytes"
+  make_sw
+fi

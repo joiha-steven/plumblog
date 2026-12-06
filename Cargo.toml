@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/model",
+  "crates/strip-wasm",
   "crates/markdown",
   "crates/i18n",
   "crates/auth",

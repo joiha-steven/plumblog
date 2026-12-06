@@ -609,6 +609,22 @@ pub(super) fn tag_counts_reps() -> String {
         .to_owned()
 }
 
+/// The tags among `n` ids (bound after the language) whose page in `lang` is no 404, with their
+/// ids: each tag by primary key, then the language's counter row of it by primary key (`kind`,
+/// `lang`, `key_id`). Driven from the ids: the planner would otherwise read every counter row
+/// of the language off the partial index. `reps`: a site in one language, any entry of the
+/// listing counts, as in [`tag_counts_reps`]; else a post written in the language, as in
+/// [`tag_counts`].
+pub(super) fn menu_tags(n: usize, reps: bool) -> String {
+    let col = if reps { "entries" } else { "native" };
+    let marks = vec!["?"; n].join(", ");
+    format!(
+        "SELECT t.id, t.slug, t.name FROM tags t CROSS JOIN listing_counts c \
+         ON c.kind = 'tag' AND c.lang = ? AND c.key_id = t.id \
+         WHERE t.id IN ({marks}) AND c.{col} > 0"
+    )
+}
+
 /// As [`tag_counts_reps`] for series.
 pub(super) fn series_counts_reps() -> String {
     "SELECT s.slug, s.title, s.description, c.entries FROM listing_counts c \
@@ -823,6 +839,43 @@ pub(super) fn tags_by_name(cols: &str) -> String {
         "SELECT {cols}, sort_key FROM tags WHERE sort_key = ? AND id > ? \
          UNION ALL SELECT {cols}, sort_key FROM tags WHERE sort_key > ? \
          ORDER BY sort_key, id LIMIT ?"
+    )
+}
+
+/// Published listed posts of a tag or series, summed over languages, read from the counter
+/// rows (migration 0016) by their primary key; no row means 0. Never touches posts or links.
+pub(super) fn counted(table: &str, key: &str, outer: &str) -> String {
+    format!("COALESCE((SELECT SUM(posts) FROM {table} c WHERE c.{key} = {outer}.id), 0)")
+}
+
+/// The tag columns of an admin list plus the post count (4th column).
+pub(super) fn tag_cols_counted(cols: &str) -> String {
+    format!("{cols}, {}", counted("tag_counts", "tag_id", "tags"))
+}
+
+/// The series columns of an admin list plus the post count (last column).
+pub(super) fn series_cols_counted(cols: &str) -> String {
+    format!(
+        "{cols}, {}",
+        counted("series_counts", "series_id", "series")
+    )
+}
+
+/// Tags most used first, then display-name order, `LIMIT ? OFFSET ?`. Reads every tag and its
+/// counter rows (tags x languages), sorts them, and returns the page: bounded by the number of
+/// tags, never by posts. `cols`: id, slug, name; the count is the 4th column.
+pub(super) fn tags_by_posts(cols: &str) -> String {
+    format!(
+        "SELECT {} AS n FROM tags ORDER BY n DESC, sort_key, id LIMIT ? OFFSET ?",
+        tag_cols_counted(cols)
+    )
+}
+
+/// As [`tags_by_posts`] for series; ties by slug.
+pub(super) fn series_by_posts(cols: &str) -> String {
+    format!(
+        "SELECT {} AS n FROM series ORDER BY n DESC, slug LIMIT ? OFFSET ?",
+        series_cols_counted(cols)
     )
 }
 
@@ -1451,6 +1504,20 @@ pub(in crate::d1) mod plans {
             ],
             false,
         );
+        // The menu's tags: one counter row per id by primary key, each tag by primary key; no
+        // scan of any table and no sort.
+        for reps in [false, true] {
+            check(
+                &c,
+                "menu tags",
+                &menu_tags(3, reps),
+                &[
+                    "SEARCH t USING INTEGER PRIMARY KEY",
+                    "SEARCH c USING PRIMARY KEY (kind=? AND lang=? AND key_id=?)",
+                ],
+                false,
+            );
+        }
         check(
             &c,
             "year counts",
@@ -1952,6 +2019,58 @@ pub(in crate::d1) mod plans {
         let (k0, _) = page("k0", 9100);
         assert!(k0.iter().take_while(|&&i| i % 7 == 0).all(|&i| i > 9100));
         assert_eq!(k0[0], 9107);
+    }
+
+    /// The admin lists with a post count: the count is a counter-row probe by primary key per
+    /// tag or series; `posts`, `post_tags` and `posts_series` are never read. The by-posts sort
+    /// reads every tag or series once (by design) and sorts it.
+    #[test]
+    fn counted_lists_read_only_counter_rows() {
+        let c = db();
+        let tag_cols = "id, slug, name";
+        let ser_cols = "id, slug, title, description";
+        let tag_probe = "SEARCH c USING PRIMARY KEY (tag_id=?)";
+        let ser_probe = "SEARCH c USING PRIMARY KEY (series_id=?)";
+        let tag_name = tags_by_name(&tag_cols_counted(tag_cols));
+        check(
+            &c,
+            "tags by name, counted",
+            &tag_name,
+            &[
+                "SEARCH tags USING INDEX tags_sort_key (sort_key=? AND id>?)",
+                "SEARCH tags USING INDEX tags_sort_key (sort_key>?)",
+                tag_probe,
+            ],
+            false,
+        );
+        check(
+            &c,
+            "series by slug, counted",
+            &taxonomy_page("series", &series_cols_counted(ser_cols)),
+            &[
+                "SEARCH series USING INDEX sqlite_autoindex_series_1 (slug>?)",
+                ser_probe,
+            ],
+            false,
+        );
+        for (name, sql, probe, table) in [
+            ("tags by posts", tags_by_posts(tag_cols), tag_probe, "tags"),
+            (
+                "series by posts",
+                series_by_posts(ser_cols),
+                ser_probe,
+                "series",
+            ),
+        ] {
+            check_scans(&c, name, &sql, &[probe], true, &[table]);
+            let all = plan(&c, &sql).join("\n");
+            for t in ["posts", "post_tags", "posts_series"] {
+                assert!(
+                    !all.contains(&format!(" {t} ")) && !all.ends_with(&format!(" {t}")),
+                    "{name}: reads {t}:\n{all}"
+                );
+            }
+        }
     }
 
     /// The export listings: a primary-key range read in key order, nothing else.

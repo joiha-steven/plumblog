@@ -171,6 +171,12 @@ pub const ANONYMITY_SETTING: &str = "anonymity";
 /// Days of system log kept while anonymity mode is on (90 otherwise).
 pub const ANONYMITY_LOG_DAYS: u32 = 7;
 
+/// Setting: the reader's main menu (docs/decisions/2026-12-07-menu-tags.md), a JSON array of
+/// distinct positive tag ids in menu order, at most [`MAX_MENU_TAGS`]; `[]` or no row is no menu.
+pub const SITE_MENU_TAGS_SETTING: &str = "site_menu_tags";
+/// Most tags the main menu holds.
+pub const MAX_MENU_TAGS: usize = 6;
+
 /// The two values of [`MULTILANG_SETTING`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Multilang {
@@ -689,6 +695,13 @@ const POST_FILTERS: &[Field] = &[
 
 const PAGE_FILTERS: &[Field] = &[query("cursor", Type::Str), query("limit", Type::Int)];
 
+/// Tag and series lists: `sort` is `name` (default) or `posts` (most used first, offset cursor).
+const TAXON_LIST_FILTERS: &[Field] = &[
+    query("sort", Type::Str),
+    query("cursor", Type::Str),
+    query("limit", Type::Int),
+];
+
 const POST_CREATE: &[Field] = &[
     opt("lang", Type::Str),
     req("slug", Type::Str),
@@ -753,6 +766,9 @@ const MEDIA_UPLOAD: &[Field] = &[
     query("height", Type::Int),
     query("alt", Type::Str),
     query("sha256", Type::Str),
+    // `true`: the body was scrubbed in the browser; the Worker streams it to R2 unread (`sha256`
+    // then required). Browser session only, never with anonymity mode on.
+    query("scrubbed", Type::Bool),
 ];
 /// One size the admin encoder made (issue #13). `sha256` is required: R2 verifies it, and a
 /// repeat of the same (mime, width) is told apart from a different encoding by it.
@@ -969,7 +985,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/tags",
         Access::Read,
-        PAGE_FILTERS,
+        TAXON_LIST_FILTERS,
         200,
         "tag_list",
     ),
@@ -1042,7 +1058,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/series",
         Access::Read,
-        PAGE_FILTERS,
+        TAXON_LIST_FILTERS,
         200,
         "series_list",
     ),

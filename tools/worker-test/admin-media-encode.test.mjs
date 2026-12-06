@@ -42,7 +42,7 @@ const seedFor = (url) => `
 
 let w, browser;
 const at = (path = "") => `${w.url.replace("127.0.0.1", "localhost")}${path}`;
-const ALLOW = /encode:|admin media:|api: POST|status of (400|404|500)|Failed to load resource/;
+const ALLOW = /encode:|scrub:|admin media:|api: POST|status of (400|404|500)|Failed to load resource/;
 
 before(async () => {
   w = await startWorker({ seedSql: seedFor });
@@ -167,6 +167,7 @@ test("without the AVIF wasm the WebP sizes are stored and the row says what is m
     assert.ok((await rowText(noWasm.page)).includes(tx("admin.media.up_sizes_no_avif", { name: "no-wasm.jpg" })));
     assert.deepEqual(kinds(variantsOf("no-wasm.jpg")), wanted([480, 960, 1200], ["webp"]));
     assert.ok(noWasm.logged.some((l) => /sizes skipped: .*encoder_unavailable/.test(l)), "the reason code is logged");
+    assert.deepEqual(noWasm.logged.filter((l) => /scrub:/.test(l)), [], "the scrub's own wasm is another file and still loads");
     assert.deepEqual(noWasm.problems, []);
   } finally {
     await noWasm.context.close();
@@ -188,6 +189,21 @@ test("without the AVIF wasm the WebP sizes are stored and the row says what is m
     assert.deepEqual(noWorker.problems, []);
   } finally {
     await noWorker.context.close();
+  }
+});
+
+test("without the scrub's wasm the picture still uploads, the old way (no scrubbed flag, so the server scrubs), and the failure is logged", async () => {
+  const noScrub = await open({ setup: (c) => c.route("**/admin/scrub/*.wasm", (r) => r.fulfill({ status: 404, body: "" })) });
+  try {
+    const pic = await jpeg(noScrub.page, 1100, 700, 21);
+    await noScrub.page.locator(".up-add input[type=file]").setInputFiles(file("no-scrub.jpg", pic));
+    await noScrub.page.locator(".media .tile", { hasText: "no-scrub.jpg" }).waitFor({ timeout: 90_000 });
+    await rowsGone(noScrub.page);
+    assert.equal(w.query("SELECT COUNT(*) AS n FROM media WHERE r2_key LIKE '%/no-scrub.jpg'")[0].n, 1, "stored");
+    assert.ok(noScrub.logged.some((l) => /scrub: no-scrub.jpg: .*WebAssembly/.test(l)), "logged for the next person");
+    assert.deepEqual(noScrub.problems, []);
+  } finally {
+    await noScrub.context.close();
   }
 });
 

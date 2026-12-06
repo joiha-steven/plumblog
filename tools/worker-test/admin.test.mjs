@@ -46,28 +46,18 @@ test("every admin path gets the same shell, with a strict CSP and no caching", a
   }
 });
 
-// The shell names the entry's static imports so the browser fetches them beside app.js. The
-// expected list is computed here from esbuild's metafile, not from the file the Worker was
-// built with, so a Worker built against an older admin (or none) fails.
-test("the shell preloads exactly the static chunks of app.js, from the build's metafile", () => {
-  const outputs = JSON.parse(readFileSync(new URL("../../target/admin.meta.json", import.meta.url), "utf8")).outputs;
-  const seen = new Set();
-  const todo = ["target/admin/app.js"];
-  while (todo.length) {
-    const f = todo.pop();
-    if (seen.has(f)) continue;
-    seen.add(f);
-    for (const i of outputs[f].imports) if (i.kind === "import-statement") todo.push(i.path);
-  }
-  seen.delete("target/admin/app.js");
-  const expected = [...seen].map((f) => "/admin/" + f.slice("target/admin/".length)).sort();
-  assert.ok(expected.length > 0 && expected.every((u) => u.startsWith("/admin/chunks/")), "the entry has static chunks");
-  return fetch(worker.url + "/admin/").then(async (res) => {
-    const html = await res.text();
-    const got = [...html.matchAll(/<link rel="modulepreload" href="(\/admin\/chunks\/[^"]+)">/g)].map((m) => m[1]).sort();
-    assert.deepEqual(got, expected);
-    for (const u of expected) assert.equal((await fetch(worker.url + u)).status, 200, u);
-  });
+// admin-build folds the shell's static chunks into app.js (tools/admin-merge.mjs): the first load is one script
+// request and the HTML preloads no chunk (#229). The check reads the served files, not the Worker's embedded list,
+// so a Worker built against an older admin fails too.
+test("app.js carries the shell's chunks: it imports no chunk statically and the HTML preloads none", async () => {
+  const app = await (await fetch(worker.url + "/admin/app.js")).text();
+  assert.ok(!/(?:^|[;}])(?:import|export)(?:[^"';]*from)?\s*"\.\/chunks\//.test(app), "app.js has a static import of a chunk");
+  const html = await (await fetch(worker.url + "/admin/")).text();
+  assert.deepEqual([...html.matchAll(/<link rel="modulepreload" href="(\/admin\/chunks\/[^"]+)">/g)].map((m) => m[1]), []);
+  // A lazy chunk reads the shared code from app.js, not from a second copy of it.
+  const chunk = /chunks\/editor-[\w-]+\.js/.exec(app)?.[0];
+  const lazy = await (await fetch(`${worker.url}/admin/${chunk}`)).text();
+  assert.ok(lazy.includes('from"../app.js"'), "the editor chunk imports the shared code from app.js");
 });
 
 // Faces nobody on the page uses only compete with what the first paint waits for: the posts
