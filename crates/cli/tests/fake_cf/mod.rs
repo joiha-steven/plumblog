@@ -157,6 +157,9 @@ pub struct State {
     pub r2: Vec<String>,
     /// Every object `GET` answers only after this long (a slow R2 REST API).
     pub object_delay: std::time::Duration,
+    /// Object `GET`s being answered right now, and the most that were ever at once.
+    pub gets_in_flight: usize,
+    pub max_gets_in_flight: usize,
     /// `<bucket>/<key>` -> object, read with `GET .../r2/buckets/<bucket>/objects/<key>`.
     pub objects: HashMap<String, Object>,
     /// R2 stores something other than what a `PUT` sent (a write damaged on the way).
@@ -550,6 +553,16 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
     }
 }
 
+/// Holds an object `GET` for `object_delay`, counting the ones in flight (releases the lock).
+fn answer_slowly(mut st: std::sync::MutexGuard<'_, State>, state: &Mutex<State>, slow_get: bool) {
+    let delay = st.object_delay.mul_f32(f32::from(u8::from(slow_get)));
+    st.gets_in_flight += usize::from(slow_get);
+    st.max_gets_in_flight = st.max_gets_in_flight.max(st.gets_in_flight);
+    drop(st);
+    thread::sleep(delay);
+    state.lock().unwrap().gets_in_flight -= usize::from(slow_get);
+}
+
 /// Answers one request; `false` ends the connection (an injected drop).
 fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
     let mut st = state.lock().unwrap();
@@ -645,9 +658,7 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
     };
     st.reply_bytes.push((n, body.len()));
     let slow_get = req.method == "GET" && req.path.contains("/objects/");
-    let delay = st.object_delay.mul_f32(f32::from(u8::from(slow_get)));
-    drop(st);
-    thread::sleep(delay);
+    answer_slowly(st, state, slow_get);
     write_reply_with(stream, status, &body, &extra);
     true
 }
