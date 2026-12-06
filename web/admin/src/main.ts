@@ -182,8 +182,6 @@ async function load(): Promise<void> {
   }
   if (me.ok) rememberRole(me.value.role);
   render();
-  // iOS only (the flag does not exist elsewhere): the note lives in its own chunk, so no other browser loads it.
-  if (me.ok && (navigator as { standalone?: unknown }).standalone === false) void import("./install-hint").then((m) => m.maybeShow());
 }
 
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */

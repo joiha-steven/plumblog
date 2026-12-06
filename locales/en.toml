@@ -64,9 +64,10 @@ noscript = "The admin needs JavaScript. Turn it on for this site, then reload."
 file_not_found = "Not found"
 
 [admin.install]
-# A note on iOS in a browser tab, shown once; "Share" and "Add to Home Screen" are Safari's own names.
-hint = "Add this admin to your Home Screen: drafts stay safe on this device and comment notifications work. Tap Share, then Add to Home Screen."
-got_it = "Got it"
+# The note on iOS Safari in a browser tab, shown once. {share} is drawn as Safari's Share icon.
+title = "Add plumblog to your Home Screen"
+steps = "Tap {share}, then Add to Home Screen."
+why = "Drafts stay safe on this device and comment alerts work."
 
 [admin.nav]
 main = "Main"

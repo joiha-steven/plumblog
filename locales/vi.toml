@@ -50,8 +50,9 @@ noscript = "Trang quản trị cần JavaScript. Hãy bật JavaScript cho trang
 file_not_found = "Không tìm thấy"
 
 [admin.install]
-hint = "Thêm trang quản trị vào Màn hình chính để bản nháp được giữ an toàn và nhận được thông báo bình luận. Chạm Chia sẻ, rồi Thêm vào Màn hình chính."
-got_it = "Đã hiểu"
+title = "Thêm plumblog vào Màn hình chính"
+steps = "Chạm {share}, rồi Thêm vào Màn hình chính."
+why = "Bản nháp được giữ an toàn trên máy này và nhận được thông báo bình luận."
 
 [admin.nav]
 main = "Chính"
