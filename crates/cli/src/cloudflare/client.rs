@@ -636,11 +636,11 @@ impl Client {
                 .header("Authorization", &auth)
                 .header("Accept", "application/json")
                 .call(),
-            Method::Post | Method::Put => {
-                let req = if spec.method == Method::Post {
-                    self.agent.post(url)
-                } else {
-                    self.agent.put(url)
+            Method::Post | Method::Put | Method::Patch => {
+                let req = match spec.method {
+                    Method::Post => self.agent.post(url),
+                    Method::Patch => self.agent.patch(url),
+                    _ => self.agent.put(url),
                 }
                 .header("Authorization", &auth)
                 .header("Accept", "application/json");
