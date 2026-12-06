@@ -23,6 +23,11 @@ use std::io::Write;
 
 const DAY_MS: i64 = 86_400_000;
 
+/// The name of the token `blog media clean` mints for its run (it names the client in the log).
+pub const MEDIA_CLEAN_NAME: &str = "blog media clean";
+/// How long that token works: one hour, so a run that could not revoke it leaves nothing lasting.
+pub const MEDIA_CLEAN_TTL_MS: i64 = 3_600_000;
+
 /// `blog token create`.
 #[derive(Clone, Debug)]
 pub struct Create {
@@ -307,23 +312,27 @@ fn check(c: &Create, cx: &Context) -> Result<Checked, Failure> {
             &[("detail", e.detail)],
         )
     })?;
-    let scope = TokenScope::parse(&c.scope).ok_or_else(|| {
-        fail(
-            Code::TokenScopeUnknown,
-            key!("cli.error.token_scope_unknown"),
-            &[
-                ("scope", printable(&c.scope)),
-                (
-                    "list",
-                    TokenScope::ALL
-                        .iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-            ],
-        )
-    })?;
+    // media_clean is minted only by `blog media clean`, for its own run.
+    let scope = TokenScope::parse(&c.scope)
+        .filter(|s| s.grantable())
+        .ok_or_else(|| {
+            fail(
+                Code::TokenScopeUnknown,
+                key!("cli.error.token_scope_unknown"),
+                &[
+                    ("scope", printable(&c.scope)),
+                    (
+                        "list",
+                        TokenScope::ALL
+                            .iter()
+                            .filter(|s| s.grantable())
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                ],
+            )
+        })?;
     // Parsed here, not by clap, so every bad value (negative, huge, not a number) gets the
     // translated message.
     let expires = match c.expires.as_deref() {
@@ -369,35 +378,7 @@ fn create(run: &mut Run, db: &Database, c: &Create, checked: &Checked) -> Result
         ));
     }
 
-    let (secret, hash) =
-        finish(api_token::new_token(&OsCrypto)).map_err(|e| internal(run, &e.detail))?;
-    let id = u.id.to_string();
-    let now = run.cx.now_ms.to_string();
-    let log = created_log(&id, &c.name, scope.as_str(), run.cx.now_ms);
-    let stmts = create_statements(&NewRow {
-        user: &id,
-        role: role.as_str(),
-        name: &c.name,
-        hash: &hash,
-        scope: scope.as_str(),
-        now: &now,
-        expires: &expires.map(|e| e.to_string()).unwrap_or_default(),
-        log: &log,
-    });
-    let results = batch(run, db, &stmts)?;
-    let Some(made) = results
-        .first()
-        .and_then(|r| r.results.first())
-        .and_then(|r| r.get("id"))
-        .and_then(Value::as_i64)
-    else {
-        return Err(fail(
-            run,
-            Code::TokenUserChanged,
-            key!("cli.error.token_user_changed"),
-            &[("login", login)],
-        ));
-    };
+    let Minted { id: made, secret } = mint(run, db, &u, role, &c.name, scope, expires)?;
     run.line(
         key!("cli.token.created"),
         &[
@@ -424,6 +405,132 @@ fn create(run: &mut Run, db: &Database, c: &Create, checked: &Checked) -> Result
     }
     run.line(key!("cli.token.keep"), &[]);
     Ok(())
+}
+
+/// A token row that landed, and its secret: in memory only, never printed by the caller that
+/// keeps it (`blog media clean`), never in a file. `Debug` hides the secret.
+#[derive(Debug)]
+pub(crate) struct Minted {
+    pub(crate) id: i64,
+    pub(crate) secret: api_token::ApiTokenSecret,
+}
+
+/// Makes the token and its log row in one D1 request ([`create_statements`]).
+fn mint(
+    run: &Run,
+    db: &Database,
+    u: &User,
+    role: Role,
+    name: &str,
+    scope: TokenScope,
+    expires: Option<i64>,
+) -> Result<Minted, Failure> {
+    let (secret, hash) =
+        finish(api_token::new_token(&OsCrypto)).map_err(|e| internal(run, &e.detail))?;
+    let id = u.id.to_string();
+    let now = run.cx.now_ms.to_string();
+    let log = created_log(&id, name, scope.as_str(), run.cx.now_ms);
+    let stmts = create_statements(&NewRow {
+        user: &id,
+        role: role.as_str(),
+        name,
+        hash: &hash,
+        scope: scope.as_str(),
+        now: &now,
+        expires: &expires.map(|e| e.to_string()).unwrap_or_default(),
+        log: &log,
+    });
+    let results = batch(run, db, &stmts)?;
+    results
+        .first()
+        .and_then(|r| r.results.first())
+        .and_then(|r| r.get("id"))
+        .and_then(Value::as_i64)
+        .map(|id| Minted { id, secret })
+        .ok_or_else(|| {
+            fail(
+                run,
+                Code::TokenUserChanged,
+                key!("cli.error.token_user_changed"),
+                &[("login", printable(&u.login))],
+            )
+        })
+}
+
+/// The token of one `blog media clean` run: scope `media_clean` (only the media-clean routes),
+/// for the site's only active owner (or `login`, who must be an owner), expiring in
+/// [`MEDIA_CLEAN_TTL_MS`]. Returns it and its user's id (for the revoke's log row).
+pub(crate) fn mint_media_clean(
+    run: &Run,
+    db: &Database,
+    login: Option<&str>,
+) -> Result<(Minted, i64), Failure> {
+    let u = user(run, db, login)?;
+    let role =
+        Role::parse(&u.role).ok_or_else(|| internal(run, &format!("users.role {:?}", u.role)))?;
+    if role != Role::Owner {
+        return Err(fail(
+            run,
+            Code::TokenScopeTooHigh,
+            key!("cli.error.token_scope_too_high"),
+            &[
+                ("login", printable(&u.login)),
+                ("role", role.as_str().to_string()),
+                ("scope", TokenScope::MediaClean.as_str().to_string()),
+            ],
+        ));
+    }
+    let expires = run.cx.now_ms + MEDIA_CLEAN_TTL_MS;
+    let m = mint(
+        run,
+        db,
+        &u,
+        role,
+        MEDIA_CLEAN_NAME,
+        TokenScope::MediaClean,
+        Some(expires),
+    )?;
+    Ok((m, u.id))
+}
+
+/// The revoke of a `blog media clean` token: [`revoke_statements`] with its log row. Public so
+/// tools/worker-test replays this exact SQL (crates/cli/tests writes it to a fixture).
+#[must_use]
+pub fn media_clean_revoke_statements(
+    id: i64,
+    user: i64,
+    now_ms: i64,
+) -> Vec<(&'static str, Vec<String>)> {
+    let log = log_row(
+        EventKind::TokenRevoked,
+        "token-revoke",
+        &user.to_string(),
+        MEDIA_CLEAN_NAME,
+        TokenScope::MediaClean.as_str(),
+        now_ms,
+    );
+    revoke_statements(&id.to_string(), &now_ms.to_string(), &log)
+}
+
+/// Sends [`media_clean_revoke_statements`]. A token already revoked (or deleted by anonymity
+/// mode's trigger) changes nothing and is not an error.
+///
+/// # Errors
+/// The D1 request failed: the token may still work until it expires.
+pub(crate) fn revoke_media_clean(
+    client: &Client,
+    db_id: &str,
+    id: i64,
+    user: i64,
+    now_ms: i64,
+) -> Result<(), crate::cloudflare::ApiError> {
+    let stmts = media_clean_revoke_statements(id, user, now_ms);
+    let stmts: Vec<(&str, Vec<&str>)> = stmts
+        .iter()
+        .map(|(sql, v)| (*sql, v.iter().map(String::as_str).collect()))
+        .collect();
+    let stmts: Vec<(&str, &[&str])> = stmts.iter().map(|(sql, v)| (*sql, &v[..])).collect();
+    Database::new(client, db_id).batch(&stmts).map(|_| ())
 }
 
 fn expiry(run: &Run, at: Option<i64>) -> String {

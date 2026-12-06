@@ -61,6 +61,11 @@ pub fn raw_body(m: &Method, path: &str) -> bool {
 }
 
 pub(super) fn access(p: &Principal, route: &Route) -> Result<()> {
+    // The media-clean token's routes, checked by name: no permission holds them for it.
+    if api::MEDIA_CLEAN_ROUTES.contains(&route.id) {
+        p.media_clean_user()?;
+        return Ok(());
+    }
     match route.access {
         Access::Read => p.require_read()?,
         Access::Require(perm) => p.require(perm)?,
@@ -297,7 +302,10 @@ async fn settle_writes(ctx: &Ctx) {
 /// the owner's own signed-in session, which counts its minute on a row of its own (never
 /// day-capped), so the owner's tokens at the limit (an agent, an import) never block the editor.
 fn caller_key(p: &Principal) -> Result<String> {
-    let key = limits::write_key(p.user()?.id.0);
+    let user = p
+        .caller()
+        .ok_or_else(|| Error::new(ErrorCode::Unauthenticated, "no valid session"))?;
+    let key = limits::write_key(user.id.0);
     Ok(if day_exempt(p) {
         format!("{key}:session")
     } else {

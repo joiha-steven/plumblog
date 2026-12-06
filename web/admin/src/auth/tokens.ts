@@ -21,12 +21,14 @@ const DAY = 86_400_000;
 
 type Scope = "read" | "writer" | "owner";
 const SCOPES: readonly Scope[] = ["read", "writer", "owner"];
+/** `media_clean` is never offered: only `blog media clean` mints it, for one hour, but it is listed. */
+type ListedScope = Scope | "media_clean";
 
 /** One row of `GET /api/auth/tokens` (crates/worker/src/api/tokens.rs `token_json`). */
 interface Token {
   id: number;
   name: string;
-  scope: Scope;
+  scope: ListedScope;
   created_at: number;
   expires_at: number | null;
   revoked_at: number | null;
@@ -37,7 +39,8 @@ const EXPIRIES: readonly Expiry[] = ["never", "30", "90", "365", "custom"];
 
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
 
-function scopeName(s: Scope): string {
+function scopeName(s: ListedScope): string {
+  if (s === "media_clean") return t("admin.tokens.scope_media_clean");
   return s === "read" ? t("admin.tokens.scope_read") : s === "writer" ? t("admin.tokens.scope_writer") : t("admin.tokens.scope_owner");
 }
 

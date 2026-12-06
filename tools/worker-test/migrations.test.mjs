@@ -230,8 +230,8 @@ for (const sample of samples) {
   });
 }
 
-// api_tokens was rebuilt by 0005 (scope CHECK): the rebuilt table must keep every constraint
-// of the original, not only its rows.
+// api_tokens was rebuilt by 0005 and 0030 (scope CHECK): the rebuilt table must keep every
+// constraint and trigger of the original, not only its rows.
 test("api_tokens after every migration: scopes, unique hash, user cascade, index", () => {
   const db = makeStateDir();
   try {
@@ -240,11 +240,24 @@ test("api_tokens after every migration: scopes, unique hash, user cascade, index
     run(`INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES
       (1, 'a', 'a', 'A', 'owner', 1, 1), (2, 'b', 'b', 'B', 'writer', 1, 1)`);
     run(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES
-      (1, 'r', 'h-read', 'read', 1), (1, 'w', 'h-writer', 'writer', 1), (2, 'o', 'h-owner', 'owner', 1)`);
+      (1, 'r', 'h-read', 'read', 1), (1, 'w', 'h-writer', 'writer', 1), (2, 'o', 'h-owner', 'owner', 1), (1, 'c', 'h-clean', 'media_clean', 1)`);
     const refused = (sql, why) => assert.throws(() => run(sql), /constraint|CHECK|UNIQUE|FOREIGN/i, why);
     refused(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (1, 'x', 'h-x', 'admin', 1)`, "unknown scope");
     refused(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (1, 'x', 'h-read', 'read', 1)`, "duplicate hash");
     refused(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (99, 'x', 'h-y', 'read', 1)`, "missing user");
+    // 0030 rebuilt the table again: the anonymity trigger of 0027 must still delete a token revoked
+    // while the mode is on, and running 0030 a second time must keep every row and the trigger.
+    const triggers = () => query(db.dir, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'api_tokens'");
+    assert.deepEqual(triggers(), [{ name: "api_tokens_anonymity" }]);
+    const rows = () => query(db.dir, "SELECT id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at FROM api_tokens ORDER BY id");
+    const before = rows();
+    executeFile(db.dir, join(ROOT, "migrations/0030_token_media_clean_scope.sql"));
+    assert.deepEqual(rows(), before, "a second run of 0030 changes no row");
+    assert.deepEqual(triggers(), [{ name: "api_tokens_anonymity" }], "a second run keeps the trigger");
+    run(`INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', 1)`);
+    run("UPDATE api_tokens SET revoked_at = 2 WHERE token_hash = 'h-clean'");
+    assert.equal(query(db.dir, "SELECT COUNT(*) AS n FROM api_tokens WHERE token_hash = 'h-clean'")[0].n, 0, "revoked while on: deleted");
+    run("DELETE FROM settings WHERE key = 'anonymity'");
     run("DELETE FROM users WHERE id = 1");
     assert.deepEqual(query(db.dir, "SELECT user_id, scope FROM api_tokens ORDER BY id"), [{ user_id: 2, scope: "owner" }]);
     assert.deepEqual(query(db.dir, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'api_tokens' AND name NOT LIKE 'sqlite_autoindex%'"), [{ name: "api_tokens_user" }]);
