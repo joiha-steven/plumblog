@@ -8,6 +8,7 @@
 import type { Api, ApiError, Json, Result } from "../api/client";
 import type { OptionDeclaration, OptionDeclarations } from "../api/model.gen";
 import { h } from "../dom";
+import { helpPair, labelRow } from "../help";
 import { t } from "../i18n";
 import { hasIcon, icon } from "../icons";
 import { seg } from "../seg";
@@ -288,7 +289,8 @@ const LAZY = new Set(["image", "list"]);
 function toggle(d: OptionDeclaration, id: string, changed: () => void): Control & { row: HTMLElement } {
   const sw = h("input", { class: "sw", type: "checkbox", id, role: "switch" });
   sw.addEventListener("change", changed);
-  const row = h("label", { class: "opt between", for: id }, h("span", {}, d.label), h("span", { class: "sw-hit" }, sw));
+  // The first child holds the label; the "?" is added beside it when the option has help.
+  const row = h("div", { class: "lab between" }, h("div", { class: "lab" }, h("label", { class: "opt", for: id }, d.label)), h("label", { class: "sw-hit", for: id }, sw));
   return { node: sw, row, targets: [sw], group: false, get: () => sw.checked, set: (v) => void (sw.checked = v === true) };
 }
 
@@ -376,7 +378,8 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     entry.ctl = ctl;
     ctl.set(o.stored[d.key] !== undefined ? normal(d, o.stored[d.key]) : def);
     base[d.key] = ctl.get();
-    const desc = [d.help ? hintId : "", ...(ctl.extras?.desc ?? []), `${id}-def`].filter(Boolean).join(" ");
+    const help = d.help ? helpPair(id, d.label, { text: d.help }) : null;
+    const desc = [help ? help.panel.id : "", ...(ctl.extras?.desc ?? []), `${id}-def`].filter(Boolean).join(" ");
     for (const el of ctl.targets) el.setAttribute("aria-describedby", desc);
     if (ctl.group) ctl.node.setAttribute("aria-labelledby", `${id}-label`);
 
@@ -384,10 +387,12 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     reset.addEventListener("click", () => void resetOne(entry));
     entry.reset = reset;
 
-    const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : ctl.group || ctl.fixed ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
+    const bare = ctl.group || ctl.fixed ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
+    const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : help ? labelRow(bare, help.btn) : bare;
+    if (d.type === "toggle" && help) label?.firstElementChild?.append(help.btn);
     if (ctl.fixed) ctl.node.setAttribute("aria-labelledby", `${id}-label`);
     const note = [
-      d.help ? h("span", { class: "hint", id: hintId }, d.help) : null,
+      help?.panel,
       ...(ctl.extras?.notes ?? []),
     ];
     const defHint = h("span", { class: "hint", id: `${id}-def` }, t("admin.options.default_label", { value: ctl.extras?.show(def) ?? defaultText(d, def) }));

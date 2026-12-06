@@ -96,6 +96,11 @@ const centred = async (loc) => {
 // The daily upload limit field and today's use under it.
 const toUploadLimit = (page) => page.evaluate(() => document.querySelector("#set-upload-usage").scrollIntoView({ block: "center" }));
 // The Cloudflare plan block: its field with the notes and the table under it.
+// The "?" of one option opened, and the option put in the middle of the screen.
+const openHelp = (btn) => async (page) => {
+  await page.click(btn);
+  await page.locator(btn).evaluate((el) => el.scrollIntoView({ block: "center" }));
+};
 const toPlan = (page) =>
   page.evaluate(() => {
     const el = document.querySelector("#set-cf");
@@ -442,12 +447,23 @@ const STATES = [
   ["settings-plan-unknown", "/admin/settings?plan=unknown", "#set-plan-note", toPlan],
   ["settings-plan-override", "/admin/settings?plan=override", "#set-plan-note", toPlan],
   ["settings-plan-anon-paid", "/admin/settings?plan=paid&settings=anon", "#set-plan-anon", toPlan],
-  ["settings-plan-deploy-line", "/admin/settings?plan=paid", "#set-plan-deploy", (page) => page.evaluate(() => document.querySelector("#set-plan-deploy").scrollIntoView({ block: "center" }))],
+  ["settings-help-general", "/admin/settings", "#set-site_title-help-btn", openHelp("#set-site_title-help-btn")],
+  ["settings-help-language", "/admin/settings", "#set-multilang-help-btn", openHelp("#set-multilang-help-btn")],
+  ["settings-help-cloudflare", "/admin/settings?plan=free", "#set-cloudflare_plan-help-btn", openHelp("#set-cloudflare_plan-help-btn")],
   ["settings-empty", "/admin/settings?mock=empty", "#set-site_title"],
   ["settings-loading", "/admin/settings?mock=loading"],
   ["settings-error", "/admin/settings?mock=error", "main [role=alert]"],
   // Settings > People: the list, its states, a confirm, the server's refusal, and the invitations.
   ["users", "/admin/settings/users", ".usr"],
+  [
+    "users-help",
+    "/admin/settings/users",
+    ".inv",
+    async (page) => {
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
+      await openHelp("#inv-role-help-btn")(page);
+    },
+  ],
   ["users-empty", "/admin/settings/users?mock=empty", ".settings-main .empty"],
   ["users-loading", "/admin/settings/users?mock=loading"],
   ["users-error", "/admin/settings/users?users=error", ".settings-main [role=alert] .empty"],
@@ -495,7 +511,7 @@ const STATES = [
     "/admin/settings/users",
     ".inv",
     async (page) => {
-      await page.locator(".usr-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.locator(".usr-add .seg button").nth(1).click();
       await page.locator("#inv-h").scrollIntoViewIfNeeded();
       await page.locator(".usr-add").scrollIntoViewIfNeeded();
@@ -506,7 +522,7 @@ const STATES = [
     "/admin/settings/users",
     ".inv",
     async (page) => {
-      await page.locator(".usr-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.locator(".usr-add button[type=submit]").click();
       await page.waitForSelector("input[readonly]");
       await page.locator("#inv-h").scrollIntoViewIfNeeded();
@@ -555,13 +571,22 @@ const STATES = [
   ],
   ["posts-menu", "/admin/", ROWS, async (page) => page.locator(".head .ib.rail-only").click(), (w) => w < 1100],
   ["redirects", "/admin/settings/redirects", ROWS],
+  [
+    "redirects-help",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.evaluate(() => document.querySelector(".rd-add button[aria-expanded], button.btn[aria-expanded]").click());
+      await openHelp("#rd-from-help-btn")(page);
+    },
+  ],
   ["redirects-empty", "/admin/settings/redirects?redirects=0", ".settings-main .empty"],
   [
     "redirects-loop",
     "/admin/settings/redirects",
     ROWS,
     async (page) => {
-      await page.locator(".rd-add > button").click();
+      await page.evaluate(() => document.querySelector(".rd-add button[aria-expanded], button.btn[aria-expanded]").click());
       await page.fill("#rd-from", "/tag/cooking");
       await page.fill("#rd-to", "/tag/food");
       await page.locator(".rd-add button[type=submit]").click();
@@ -580,6 +605,15 @@ const STATES = [
     },
   ],
   ["webhooks", "/admin/settings/webhooks", ".item"],
+  [
+    "webhooks-help",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
+      await openHelp("#wh-new-url-help-btn")(page);
+    },
+  ],
   ["webhooks-long-error", "/admin/settings/webhooks?webhooks=long", ".item"],
   // A webhook saved on a port the server no longer sends to: its note, centred above the phone nav.
   ["webhooks-port", "/admin/settings/webhooks", ".wh-port", (page) => page.locator(".wh-port").evaluate((el) => el.scrollIntoView({ block: "center" }))],
@@ -624,7 +658,7 @@ const STATES = [
     "/admin/settings/webhooks",
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.locator(".wh-add").scrollIntoViewIfNeeded();
     },
   ],
@@ -633,7 +667,7 @@ const STATES = [
     "/admin/settings/webhooks",
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.fill("#wh-new-url", "https://hooks.example.com/new");
       await (await centred(page.locator(".wh-add input.cb").first())).check();
       await (await centred(page.locator(".wh-add button[type=submit]"))).click();
@@ -645,7 +679,7 @@ const STATES = [
     "/admin/settings/webhooks",
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.fill("#wh-new-url", "http://insecure.example.com");
       await (await centred(page.locator(".wh-add button[type=submit]"))).click();
       await page.waitForSelector("#wh-ev-err:not([hidden])");
@@ -663,7 +697,7 @@ const STATES = [
     `/admin/settings/webhooks?webhooks=${flag}`,
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.fill("#wh-new-url", "https://hooks.example.com/new");
       await (await centred(page.locator(".wh-add input.cb").first())).check();
       await (await centred(page.locator(".wh-add button[type=submit]"))).click();
@@ -803,6 +837,7 @@ const STATES = [
   ["themes", "/admin/settings/appearance", "section[aria-label] .pk-list"],
   ["themes-list-error", "/admin/settings/appearance?options=list-error", "#th-p-installed [role=alert]"],
   ["appearance", "/admin/settings/appearance?tab=options", "#app-excerpt_words"],
+  ["appearance-help", "/admin/settings/appearance?tab=options", "#app-style-help-btn", openHelp("#app-style-help-btn")],
   ["appearance-bare", "/admin/settings/appearance?options=bare&tab=options", "#th-p-options .empty"],
   ["appearance-unavailable", "/admin/settings/appearance?options=unavailable&tab=options", "#th-p-options [role=alert]"],
   ["appearance-error", "/admin/settings/appearance?mock=error", "main [role=alert]"],
@@ -860,6 +895,7 @@ const STATES = [
   ],
   ["plugins", "/admin/settings/plugins", ".pk-list"],
   ["plugins-options", "/admin/settings/plugins?tab=options", "#pk-p-options form"],
+  ["plugins-help", "/admin/settings/plugins?tab=options", "#pk-p-options .help-btn", async (page) => openHelp("#pk-p-options .help-btn")(page)],
   ["plugins-options-empty", "/admin/settings/plugins?options=removed&tab=options", "#pk-p-options .empty"],
   ["plugins-empty", "/admin/settings/plugins?mock=empty", "main .empty"],
   ["plugins-error", "/admin/settings/plugins?mock=error", "main [role=alert]"],
@@ -1517,7 +1553,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "settings-plan-deploy-line", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "demo-editor-refused", "demo-settings-refused", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
+        const english = ["settings-help-general", "settings-help-language", "settings-help-cloudflare", "users-help", "webhooks-help", "redirects-help", "appearance-help", "plugins-help", "comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "demo-editor-refused", "demo-settings-refused", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
