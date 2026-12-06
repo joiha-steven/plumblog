@@ -114,15 +114,28 @@ test("a slow load from the old language never lands in the new one", async () =>
   assert.equal(m.t("admin.users.title"), "admin.users.title");
 });
 
-test("Posts and Pages need only core text: no area request", async () => {
+test("Pages needs only core text: no area request", async () => {
   const l = loader();
   m.initI18n(boot("en"), CORE, l.fn);
   const api = { call: async () => ({ ok: true, value: {} }), posts: async () => ({ ok: true, value: { posts: [], next_cursor: null } }) };
   await quiet(async () => {
-    for (const name of ["posts", "pages"]) m.screen(name, ME, api);
+    m.screen("pages", ME, api);
     await settle();
   });
   assert.deepEqual(l.calls, []);
+});
+
+// Posts draws the tag filter field (lists.ts `mountTagFind`), whose text is in the `tags` area: it
+// is the one area Posts may ask for, and only that one (the rest of the list is core text).
+test("Posts needs core text and the tags area only, for its tag filter field", async () => {
+  const l = loader();
+  m.initI18n(boot("en"), CORE, l.fn);
+  const api = { call: async () => ({ ok: true, value: {} }), posts: async () => ({ ok: true, value: { posts: [], next_cursor: null } }) };
+  await quiet(async () => {
+    m.screen("posts", ME, api);
+    await settle();
+  });
+  assert.deepEqual(l.calls, ["en/tags"]);
 });
 
 test("offline: the code chunk loads but its text does not, so the screen says it could not load, with Try again", async () => {
