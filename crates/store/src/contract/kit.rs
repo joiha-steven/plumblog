@@ -105,6 +105,31 @@ pub async fn site_languages<S: Store>(db: &S) -> Check {
     )
 }
 
+/// Grouped listings with fallbacks (`ReaderFilter::{Home, Tag, Series, Author}`) are what a
+/// site in one language reads: multilang off, `lang` its main language. While `by_lang` D1 keeps
+/// no fallback row (migration 0028), so the contract reads them this way, then calls
+/// [`back_to_by_lang`].
+pub async fn one_language<S: Store>(db: &S, lang: &str) -> Check {
+    ok(
+        "multilang off",
+        db.put_setting("multilang", r#""off""#, T0).await,
+    )?;
+    ok(
+        "site_lang",
+        db.put_setting("site_lang", &format!("\"{lang}\""), T0)
+            .await,
+    )
+}
+
+/// Undoes [`one_language`]: en main again, then [`site_languages`].
+pub async fn back_to_by_lang<S: Store>(db: &S) -> Check {
+    ok(
+        "site_lang",
+        db.put_setting("site_lang", r#""en""#, T0).await,
+    )?;
+    site_languages(db).await
+}
+
 pub async fn user<S: Store>(db: &S, login: &str) -> Got<UserId> {
     ok(
         &format!("create_user {login}"),
