@@ -69,10 +69,10 @@ All you need is a Cloudflare account (the free plan is enough) and a terminal. R
 2. Unpack it into a new, empty folder and run every `blog` command from there. The folder keeps your site records and backups, and your posts never live in it.
 3. On a Mac, a file saved from a browser is blocked until you run `xattr -d com.apple.quarantine blog`. macOS does that to any program Apple hasn't checked, and plumblog's releases aren't sent to Apple. On Windows, type `.\blog.exe` wherever this page says `./blog`.
 4. If you want to check the download, save `SHA256SUMS`, its signature `SHA256SUMS.minisig` and [release/minisign.pub](release/minisign.pub) in that folder, [install minisign](https://jedisct1.github.io/minisign/), and run:
-```sh
-shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
-minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
-```
+   ```sh
+   shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+   minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
+   ```
 5. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
 6. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain.
 7. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account.
