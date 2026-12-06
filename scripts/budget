@@ -26,13 +26,15 @@ fi
 
 sum=0
 for f in "$dir"/* "$dir"/.[!.]*; do
-  [ -f "$f" ] || continue
+  [ -e "$f" ] || continue # an unmatched glob
   name=$(basename "$f")
-  [ "$name" = .gitkeep ] && continue
+  case "$name" in .gitkeep | .DS_Store) continue ;; esac # Finder writes .DS_Store; git ignores it
+  [ -f "$f" ] || bad "budgets/$name: not a file (budget files sit directly in budgets/)"
   [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\.txt$ ]] || bad "budgets/$name: the name must be <YYYY-MM-DD>-<slug>.txt"
   why=false n=0
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
+    line=${line%$'\r'} # a CRLF file would otherwise read as "'5' is not an integer"
     case "$line" in
       "# why: "?*) why=true; continue ;;
       "# why:"*) bad "budgets/$name:$n: the '# why:' line is empty" ;;
@@ -43,6 +45,7 @@ for f in "$dir"/* "$dir"/.[!.]*; do
     [ -z "$extra" ] || bad "budgets/$name:$n: expected '<key> <bytes>', got '$line'"
     case "$keys" in *" $k "*) ;; *) bad "budgets/$name:$n: unknown key '$k' (known:$keys)" ;; esac
     [[ "$v" =~ ^-?[0-9]+$ ]] || bad "budgets/$name:$n: '$v' is not an integer"
+    [[ "$v" =~ ^-?[0-9]{1,7}$ ]] || bad "budgets/$name:$n: '$v' is too large (at most 7 digits; bash arithmetic would overflow)"
     if [ "$k" = "$key" ]; then
       if [ "${v:0:1}" = "-" ]; then sum=$((sum - 10#${v#-})); else sum=$((sum + 10#$v)); fi
     fi

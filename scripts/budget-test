@@ -52,11 +52,15 @@ put 2026-12-01-x.txt '# why: x\nshell 5.5\n'; expect_fail "2026-12-01-x.txt:2: '
 put 2026-12-01-x.txt '# why: x\nshell\n';     expect_fail "2026-12-01-x.txt:2: '' is not an integer" shell 1
 put 2026-12-01-x.txt '# why: x\nshell 5 6\n'; expect_fail "2026-12-01-x.txt:2: expected" shell 1
 put 2026-12-01-x.txt '# why: x\nshell +5\n';  expect_fail "is not an integer" shell 1
+put 2026-12-01-x.txt '# why: x\nshell 99999999999999999999\n'; expect_fail "2026-12-01-x.txt:2: '99999999999999999999' is too large" shell 1
+put 2026-12-01-x.txt '# why: x\r\nshell 5\r\n'; expect_ok shell 1 6
 rm -f "$tmp"/*.txt
 put bad-name.txt '# why: x\nshell 5\n';       expect_fail "budgets/bad-name.txt: the name must be" shell 1
 rm -f "$tmp/bad-name.txt"
 put 2026-12-01-x.md '# why: x\n';             expect_fail "the name must be" shell 1
 rm -f "$tmp"/*.md
+: > "$tmp/.DS_Store"; expect_ok shell 1 1; rm -f "$tmp/.DS_Store"
+mkdir "$tmp/2026"; expect_fail "budgets/2026: not a file" shell 1; rmdir "$tmp/2026"
 expect_fail "unknown key 'nope'" nope 1
 expect_fail "not a non-negative integer" shell abc
 expect_fail "usage" shell
