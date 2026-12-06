@@ -641,8 +641,10 @@ impl D1Store {
         )?;
         let s = self.stmt(
             "replace_media_variants",
-            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5 WHERE id = ?1 \
-             AND variants_json = ?2 AND r2_key = ?3",
+            // A row losing its mark drops its hash, as in `replace_media_variants` (d1/media.rs).
+            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5, \
+             sha256 = CASE WHEN stripped = 1 AND ?5 = 0 THEN NULL ELSE sha256 END \
+             WHERE id = ?1 AND variants_json = ?2 AND r2_key = ?3",
             &[
                 bound(id.0),
                 text(expected),
