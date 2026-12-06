@@ -8,7 +8,7 @@
 .cmt-body { max-width: var(--measure); font: var(--type-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 /* A quiet link key tight under the text; every gap in a row is --sp-8 (the .cmt-main gap and the row gap before the actions). */
 .cmt-toggle { padding: 0; border: 0; background: transparent; color: var(--muted); font: var(--type-meta); text-decoration: underline; }
-.cmt-toggle:hover { color: var(--text); }
+@media (hover: hover) { .cmt-toggle:hover { color: var(--text); } }
 .cmt-body.open { display: block; overflow: visible; }
 .cmt-body > * { margin: 0; }
 .cmt-body > * + * { margin-top: var(--sp-6); }

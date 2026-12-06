@@ -41,7 +41,7 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, D1Result};
 
-pub(crate) use frozen_diff::{FrozenDiff, SAVE_ROWS};
+pub(crate) use frozen_diff::{Fallbacks, FrozenDiff, SAVE_ROWS};
 pub(crate) use lang_budget::{DayUsage, LangCounters, SlugProbe, slug_clash_error};
 pub(crate) use posts::DuePost;
 pub(crate) use row::Row;

@@ -1,6 +1,7 @@
 // The `multilang` setting through the real Worker and local D1 (migration 0021): only "off" or
 // "by_lang" is stored; by_lang -> off keeps every listing row and freezes the other languages
-// (nothing maintains or reads them; the main language lists each group once), off -> by_lang
+// (nothing maintains or reads them; the main language lists each group once: migration 0028
+// builds its fallback rows, here the one vi-only group, and turning on deletes them), off -> by_lang
 // makes them right as a diff of the groups changed while off (0022; whole when that set was
 // lost), equal to a fresh build, and the stored `site_languages` never
 // changes. Turning off is refused while two posts listed in
@@ -99,6 +100,8 @@ function budgetLine(log) {
 function assertEstimate(log, what) {
   const est = budgetLine(log);
   const got = saveCost(log);
+  // The guard's inputs (the counters left out), for refitting.
+  console.log((log.match(/lang_budget allowed[^\n]*/)?.[0] ?? "").replace(/counters=\[.*?\] frozen_diffs/, "frozen_diffs"));
   const off = (e, g) => Math.abs(e - g) / Math.max(g, 1);
   console.log(`${what}: estimated ${est.rows} rows written, D1 ${got.written} (${(off(est.rows, got.written) * 100).toFixed(1)}% off); estimated ${est.reads} read, D1 ${got.read} (${(off(est.reads, got.read) * 100).toFixed(1)}% off)`);
   assert.ok(off(est.rows, got.written) <= 0.1, `${what}: rows ${est.rows} vs ${got.written}`);
@@ -115,7 +118,9 @@ const leave = (left) =>
 let built;
 test("the setting reads back and only the two words are stored", async () => {
   built = tables();
-  assert.deepEqual(perLang(), [{ lang: "en", n: 301 }, { lang: "fr", n: 301 }, { lang: "vi", n: 301 }]);
+  // by_lang keeps native rows only (migration 0028): en's 300 groups, vi's 300 and post 9001;
+  // fr has a page, no post, so no row.
+  assert.deepEqual(perLang(), [{ lang: "en", n: 300 }, { lang: "vi", n: 301 }]);
   const all = await call("GET", "");
   assert.equal(all.status, 200, all.raw);
   assert.equal(all.json.settings.multilang, "by_lang");
@@ -198,16 +203,23 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   built = tables();
   const enRows = rows("SELECT * FROM listing WHERE lang = 'en' ORDER BY grp");
   const enTags = rows("SELECT * FROM tag_listing WHERE lang = 'en' ORDER BY grp, tag_id");
+  const others = () => rows("SELECT * FROM listing WHERE lang <> 'en' ORDER BY grp, lang") + rows("SELECT * FROM tag_listing WHERE lang <> 'en' ORDER BY grp, lang, tag_id");
+  const othersBuilt = others();
 
+  // Less left than the bound of en's fallbacks from the counters (about 6,000 here): the guard counts them.
+  leave(3_000);
   const off = await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/);
   assert.equal(off.out.status, 204, off.out.raw);
   const offCost = assertEstimate(off.log, "multilang off, 600 posts");
-  assert.deepEqual(tables(), built, "nothing dropped: vi and fr frozen");
-  assert.ok(offCost.written <= 7, `the setting, the version, two frozen marks, their runs and the run's start: ${off.log}`);
+  assert.match(off.log, /lang_budget allowed[^\n]* fallback=read:en:Fallbacks \{ rows: 1,/);
+  assert.equal(others(), othersBuilt, "nothing dropped: vi and fr frozen");
+  // The one group with no en post (vi-only post 9001) gets its fallback row in en, and its tag rows.
+  assert.deepEqual(w.query("SELECT grp, post_id, native FROM listing WHERE lang = 'en' AND native = 0"), [{ grp: 9001, post_id: 9001, native: 0 }]);
+  assert.ok(offCost.written <= 30, `the setting, the version, two frozen marks, their runs, the run's start, en's one fallback row with its tag rows and counters, its mark: ${off.log}`);
   assert.deepEqual(w.query("SELECT grp FROM listing_dirty"), [{ grp: 0 }], "the dirty set starts empty, with its run");
   assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang"), [{ lang: "fr" }, { lang: "vi" }]);
-  assert.equal(rows("SELECT * FROM listing WHERE lang = 'en' ORDER BY grp"), enRows);
-  assert.equal(rows("SELECT * FROM tag_listing WHERE lang = 'en' ORDER BY grp, tag_id"), enTags);
+  assert.equal(rows("SELECT * FROM listing WHERE lang = 'en' AND native = 1 ORDER BY grp"), enRows);
+  assert.equal(rows("SELECT * FROM tag_listing WHERE lang = 'en' AND native = 1 ORDER BY grp, tag_id"), enTags);
   assert.equal(stored("site_languages"), LANGS);
   assert.equal((await call("GET", "")).json.settings.multilang, "off");
 
@@ -284,14 +296,15 @@ test("turning on again costs what changed while off: the estimate holds D1's row
   assert.equal((await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/)).out.status, 204);
   built = tables();
   const flip = async (value, what) => {
-    if (value === "by_lang") leave(3_000);
+    // Under the bounds of turning on and of en's fallbacks: the guard reads the diff and counts them.
+    leave(3_000);
     const r = await logged(() => call("PUT", "multilang", value), /d1\.batch put_setting/);
     assert.equal(r.out.status, 204, r.out.raw);
     return assertEstimate(r.log, what);
   };
   await flip("off", "multilang off again");
   const none = await flip("by_lang", "multilang on after 0 edits");
-  assert.ok(none.written <= 7, `the setting, the version, two marks, their runs and the run's start: ${none.written}`);
+  assert.ok(none.written <= 40, `the setting, the version, two marks, their runs, the run's start, the fallback rows of en (post 9001's group, and group 11's since post 21 went) deleted with their tag rows and counters, the mark: ${none.written}`);
   // No edit, nothing read but the settings and the set: a full rebuild reads about 20,000.
   assert.ok(none.read < 1_000, `turning on after no edit reads ${none.read} rows`);
   assert.deepEqual(tables(), built, "nothing to change");
