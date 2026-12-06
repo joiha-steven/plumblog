@@ -1,0 +1,3 @@
+# why: Posts runs its language chips, site time zone and comment count after the first paint (#229, ui.ts afterPaint): measured on main 24051 / 183720, with it 24235 / 183907 (gzip, Python zlib, the shell chunks counted as separate files; they are served folded into app.js, which is smaller). After merging main with the first-run checklist (#425), CI measured shell 24679 and editor load 184559, 1 byte over each: +1 each here.
+shell 191
+editor-load 191

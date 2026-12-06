@@ -4,7 +4,7 @@
 // the page load never fetches the encoder.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -348,7 +348,8 @@ test("opening the admin never fetches the encoder, and no bundle of the admin sc
   assert.equal(own.length, 1, "one chunk holds the encode module");
   assert.ok(!Object.keys(own[0][1].inputs).some((f) => /\/media\//.test(f)), "the encode chunk holds no media code");
   for (const out of Object.keys(main.outputs)) {
-    if (!out.endsWith(".js") || out === own[0][0]) continue;
+    // A shell chunk the build folded into app.js (tools/admin-merge.mjs) no longer exists; app.js is read in its place.
+    if (!out.endsWith(".js") || out === own[0][0] || !existsSync(new URL(out, root))) continue;
     assert.ok(!readFileSync(new URL(out, root), "utf8").includes(wasmFile), `${out} names the wasm`);
   }
 });
