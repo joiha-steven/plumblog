@@ -214,8 +214,8 @@ impl SiteApi {
         self.send("POST", path, body)
     }
 
-    /// What is left to clean; `cost` also counts `rows_per_batch` (reads about one commit's
-    /// rows: once per run).
+    /// What is left to clean; `cost` also gives `rows_per_batch`, the D1 rows one commit reads
+    /// (the call itself reads the content tables once: ask once per run).
     ///
     /// # Errors
     /// As [`Self::get`]; [`SiteError::BadReply`] when the answer lacks a count (or, with
