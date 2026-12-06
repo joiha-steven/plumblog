@@ -108,6 +108,12 @@ function ensure(): void {
       redraw();
       // A change landed while this was out: its answer may predate it, so ask again.
       if (stale.counts) ensure();
+    }).catch((e: unknown) => {
+      // Not left "loading" for good: the next change asks again, and the strip shows the failure.
+      console.error("admin sidebar: post counts failed", e);
+      loading.counts = false;
+      state = { ...state, countsErr: { code: "network", status: 0 } };
+      redraw();
     });
   }
   if (wide() && (stale.tags || (!state.tags && !state.tagsErr)) && !loading.tags) {
@@ -122,6 +128,11 @@ function ensure(): void {
       }
       redraw();
       if (stale.tags) ensure();
+    }).catch((e: unknown) => {
+      console.error("admin sidebar: top tags failed", e);
+      loading.tags = false;
+      state = { ...state, tagsErr: { code: "network", status: 0 } };
+      redraw();
     });
   }
 }
@@ -294,6 +305,10 @@ export function tagChip(id: number, clear: () => void, shown: () => void = () =>
       }
       name.textContent = t("admin.nav.tag_name", { name: r.value.name });
       show();
+    }).catch((e: unknown) => {
+      // Still hidden and pending otherwise: no chip, the list says what it found.
+      console.error(`admin list: tag ${id} failed`, e);
+      chip.remove();
     });
   }
   return chip;

@@ -59,7 +59,8 @@ cd "$(dirname "$0")/.."
 # `session.demo` hook for `demo.read_only`, main.ts sets it to a throttled toast, `limitText` answers the same sentence to
 # every screen that falls back on it, the new code in the generated ERROR_CODES list, and the sentence in core text), +3 for
 # CI. A local build reads about 8 bytes less than CI.
-SHELL_JS_BUDGET=23848
+# 23848 -> 24006 by the stalled-skeleton catches: a local build reads +158 over main (shell 24003 against 23845), added to the CI-set value (+3 included); CI to confirm.
+SHELL_JS_BUDGET=24006
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -316,7 +317,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182988 -> 183099 by the Safari time zone fix (zone-clock.ts cannot throw, settings.ts catches a failed General load):
 # a local build reads 183360 against 183249 on main (+111). This machine's baseline is already over the budget, so the
 # delta is added to the CI-set value (which already has its +3); CI to confirm. Shell: -1, unchanged.
-EDITOR_LOAD_BUDGET=183099
+# 183099 -> 183257 by the stalled-skeleton catches: a local build reads +158 over main (shell 24003 against 23845), added to the CI-set value (+3 included); CI to confirm.
+EDITOR_LOAD_BUDGET=183257
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

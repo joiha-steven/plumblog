@@ -102,7 +102,7 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let held = true;
-  void painted.then(() => {
+  void painted.catch(() => undefined).then(() => {
     held = false;
     for (const img of box.querySelectorAll<HTMLImageElement>("img[data-src]")) {
       img.src = img.dataset.src ?? "";

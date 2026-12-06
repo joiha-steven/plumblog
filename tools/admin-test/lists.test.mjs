@@ -294,6 +294,26 @@ test("Trashed rows have Restore; one click sends one request, removes the row an
   assert.ok(el.textContent.includes("admin.list.empty_status"), "the last restore leaves the empty state");
 });
 
+test("a Restore whose call throws gives the button back instead of leaving it busy", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const api = trashApi([post(1, "trashed")], async () => {
+      throw new Error("boom");
+    });
+    const el = mount(api, { url: "/admin/?status=trashed" });
+    await wait();
+    const [first] = restoreButtons(el);
+    first.click();
+    await wait();
+    assert.equal(first.disabled, false, "usable again");
+    assert.equal(first.getAttribute("aria-busy"), null);
+    assert.ok(document.querySelector(".toast"), "and it says it failed");
+  } finally {
+    console.error = quiet;
+  }
+});
+
 test("a Restore refused over the address says why, with a link to the post that has it; a reserved address says so", async () => {
   const quiet = console.error;
   console.error = () => {};
