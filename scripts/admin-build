@@ -54,9 +54,10 @@ cd "$(dirname "$0")/.."
 # 23700 -> 23685 by the reauth switch and font face fix (#376): measured 23682 against 23682 on main (0), +3 for CI.
 # 23685 -> 23691 by the anonymity switch (#378): measured 23688 against 23682 on main (+6: four shared chunks
 # 1 to 2 bytes each, their names re-hashed by the Settings change), +3 for CI.
-# 23691 -> 23706 by cleaning existing media: measured 23703 against 23688 on main (+15: two codes in the generated
-# ERROR_CODES list, which the syslog screen reads; their texts are in the syslog area), +3 for CI.
-SHELL_JS_BUDGET=23706
+# 23691 -> 23715 by the "?" help icon (#391): shell 23712 against 23688 on main (+24: one icon path in the shared icon table), +3 for CI.
+# 23715 -> 23734 by cleaning existing media (#388), merged over #391: measured 23731 (+19: its error codes in
+# the generated ERROR_CODES list the syslog screen reads), +3 for CI.
+SHELL_JS_BUDGET=23734
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -68,7 +69,8 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # and its concentric key radius are added), +3 for CI.
 # 21338 -> 21445 by the Cloudflare plan block (#389): css 21442 against 21335 on main (+107: the table of what each plan changes, one rule each for
 # its cells, first and last column, caption and the chosen column, the hint link style and the no-wrap code), +3 for CI.
-CSS_BUDGET=21445
+# 21445 -> 21550 by the shared "?" help (#391): css 21547 against 21442 on #389 (+105: the label row, the help panel and its link, the toggle label, the button's touch area and icon size).
+CSS_BUDGET=21550
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -306,11 +308,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182890 -> 182873 by the reauth switch and font face fix (#376): measured 182870 against 182888 on main (-18), +3 for CI.
 # 182873 -> 182882 by the anonymity switch (#378): measured 182879 against 182870 on main (+9: the
 # re-hashed shell chunks and the editor's chunk shared with Settings), +3 for CI.
-# 182882 -> 182900 by cleaning existing media: measured 182897 against 182879 on main (+18: the shell's
-# ERROR_CODES above), +3 for CI.
-# 182900 -> 182995 after merging main into cleaning existing media: measured 182992 on the merged
-# tree (main's per-plan media limits plus this PR's two error codes), +3 for CI.
-EDITOR_LOAD_BUDGET=182995
+# 182882 -> 183123 by the "?" help (#391): measured 183120 against 182879 on main (+241: the icon, the help module and css above), +3 for CI.
+# 183123 -> 183131 by cleaning existing media (#388), merged over #391: measured 183128 (the shell's codes), +3 for CI.
+EDITOR_LOAD_BUDGET=183131
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

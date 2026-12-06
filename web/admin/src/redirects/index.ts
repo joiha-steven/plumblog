@@ -7,6 +7,7 @@
 
 import type { Api, ApiError } from "../api/client";
 import { h } from "../dom";
+import { helpPair, labelRow } from "../help";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { REDIRECTS_FIRST, getOnce } from "../early";
@@ -96,9 +97,10 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
 
   /** Add (`r` null) or edit, inline under the list. A changed "from" is a new row, then the old one goes. */
   function edit(r: Redirect | null, anchor: HTMLElement): void {
-    const field = (id: string, label: string, value: string, hint: string) => {
+    const field = (id: string, label: string, value: string, hint: string, helpText: string) => {
+      const help = helpPair(id, label, { text: helpText });
       // A textarea that grows with its text: a long imported path shows in full, also on touch (no hover there).
-      const input = h("textarea", { class: "textarea line mono", id, rows: 1, autocomplete: "off", spellcheck: false, placeholder: "/", "aria-describedby": `${id}-hint` });
+      const input = h("textarea", { class: "textarea line mono", id, rows: 1, autocomplete: "off", spellcheck: false, placeholder: "/", "aria-describedby": `${id}-hint ${id}-help` });
       input.value = value;
       // One line of text: Enter saves instead of starting a new line.
       input.addEventListener("keydown", (e) => {
@@ -108,10 +110,10 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         }
       });
       const err = h("span", { class: "err", id: `${id}-err`, hidden: true });
-      return { input, err, el: h("div", { class: "field" }, h("label", { for: id }, label), input, h("span", { class: "hint", id: `${id}-hint` }, hint), err) };
+      return { input, err, el: h("div", { class: "field" }, labelRow(h("label", { for: id }, label), help.btn), input, h("span", { class: "hint", id: `${id}-hint` }, hint), help.panel, err) };
     };
-    const from = field("rd-from", t("admin.redirects.from"), r?.from ?? "", t("admin.redirects.from_hint"));
-    const to = field("rd-to", t("admin.redirects.to_label"), r?.to ?? "", t("admin.redirects.to_hint"));
+    const from = field("rd-from", t("admin.redirects.from"), r?.from ?? "", t("admin.redirects.from_hint"), t("admin.redirects.help_from"));
+    const to = field("rd-to", t("admin.redirects.to_label"), r?.to ?? "", t("admin.redirects.to_hint"), t("admin.redirects.help_to"));
     const msg = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
     const save = h("button", { class: "btn primary", type: "submit" }, r ? t("admin.redirects.save") : t("admin.redirects.add"));
     const close = (): void => {
