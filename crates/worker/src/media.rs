@@ -247,6 +247,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
         request_origin: String::new(),
         device: None,
         write_day: std::cell::RefCell::default(),
+        plan: std::cell::Cell::default(),
     };
     match answer(&ctx, req, id, name).await {
         Ok(res) => Ok(res),

@@ -51,9 +51,37 @@ pub struct Ctx {
     /// it was allowed (`v1::write_limit`); `v1::settle_writes` trades the reservation for the
     /// request's rows.
     pub write_day: std::cell::RefCell<Option<(String, i64, i64)>>,
+    /// The site's plan (`plumblog_model::plan`), read from D1 the first time a handler asks.
+    pub plan: std::cell::Cell<Option<plumblog_model::plan::Plan>>,
 }
 
 impl Ctx {
+    /// The plan the site's limits come from (`cloudflare_plan`; free while unset). One D1 read
+    /// per request at most. A failed read is logged and means free, the lower limits.
+    pub async fn plan(&self) -> plumblog_model::plan::Plan {
+        if let Some(p) = self.plan.get() {
+            return p;
+        }
+        let stored = match plumblog_store::SettingsStore::get_setting(
+            &self.store,
+            plumblog_model::plan::PLAN_SETTING,
+        )
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                worker::console_error!(
+                    "[{}] reading the plan failed, using free: {e}",
+                    self.request_id.as_str()
+                );
+                None
+            }
+        };
+        let p = plumblog_model::plan::Plan::from_value_json(stored.as_deref());
+        self.plan.set(Some(p));
+        p
+    }
+
     /// An event of this request, by `actor`. Built through [`Scope`] so the request id is
     /// always set; subject and fields are redacted by the event builder.
     pub fn event(&self, kind: EventKind, actor: Option<UserId>) -> Event {
@@ -218,6 +246,30 @@ fn status(code: ErrorCode) -> u16 {
     }
 }
 
+/// The body cap of this request: the preview's, or its route's narrowed to the plan.
+async fn body_cap(ctx: &Ctx, method: &Method, path: &str) -> usize {
+    if path == preview::PATH {
+        preview::MAX_BODY
+    } else {
+        narrow_by_plan(ctx, v1::max_body(method, path)).await
+    }
+}
+
+/// The body cap of a media route narrowed to the site's plan: the route table holds the largest
+/// any plan takes (`api::MAX_MEDIA_BODY`, `api::MAX_VARIANT_BODY`), the limits table what this
+/// plan takes. Any other route keeps its cap, and reads nothing from D1.
+async fn narrow_by_plan(ctx: &Ctx, max: usize) -> usize {
+    if max != plumblog_model::api::MAX_MEDIA_BODY && max != plumblog_model::api::MAX_VARIANT_BODY {
+        return max;
+    }
+    let l = ctx.plan().await.limits();
+    if max == plumblog_model::api::MAX_MEDIA_BODY {
+        l.media_body_max
+    } else {
+        l.variant_body_max
+    }
+}
+
 /// A raw `/api/v1` body, read only after [`v1::check_before_body`] passes, so a refused
 /// upload is never read.
 async fn raw_v1_body(
@@ -245,7 +297,7 @@ fn query_of(req: &Request) -> Result<Vec<(String, String)>> {
 /// the minute's period, or the seconds to the day's reset (`resets_at`, rounded up).
 fn retry_after(e: &Error) -> Option<i64> {
     match e.code {
-        ErrorCode::RateLimited => Some(i64::from(plumblog_model::api::WRITE_LIMIT.period)),
+        ErrorCode::RateLimited => Some(i64::from(plumblog_model::plan::FREE.write_rate.period)),
         // Until the next 00:00 UTC, when the Free plan's daily D1 limits start over.
         ErrorCode::DailyLimit => {
             let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
@@ -477,6 +529,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             request_origin,
             device: device_cookie(&req),
             write_day: std::cell::RefCell::default(),
+            plan: std::cell::Cell::default(),
         };
         // A write's rows go to its caller's day after the answer, error or not.
         if is_mcp {
@@ -490,11 +543,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
                 .map_or_else(|| ctx.request_origin.clone(), |s| s.origin);
             check_origin(&req, &method, &want)?;
         }
-        let max = if path == preview::PATH {
-            preview::MAX_BODY
-        } else {
-            v1::max_body(&method, &path)
-        };
+        let max = body_cap(&ctx, &method, &path).await;
         let raw = v1::raw_body(&method, &path);
         let body = if matches!(method, Method::Get | Method::Head) {
             Vec::new()

@@ -148,6 +148,8 @@ pub struct Settings {
     /// Anonymity mode (`api::ANONYMITY_SETTING`): the zone is UTC whatever is stored, and
     /// feeds, the sitemap and JSON-LD state the UTC day only.
     pub anonymous: bool,
+    /// The Cloudflare plan the site is tuned for (`plumblog_model::plan`); free while unset.
+    pub plan: plumblog_model::plan::Plan,
     /// Languages the site offers, the default first: `/<lang>/` is a home only for these.
     /// Only `lang` while `multilang` is off.
     pub languages: Vec<String>,

@@ -21,6 +21,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The Workers runtime date every upload uses; tools/wrangler.dev.toml has the same (a test
@@ -351,8 +352,17 @@ pub(crate) enum Purpose {
     Backup,
 }
 
-/// No token, ever: these go to the site and to presigned URLs.
+/// No token, ever: these go to the site and to presigned URLs. One agent per setting for the
+/// whole run, so keep-alive connections are reused: a new socket per call exhausts the
+/// ephemeral ports on Windows (`TIME_WAIT`) on a big site.
 pub(crate) fn plain_agent(local: bool, timeout: Duration, redirects: u32) -> ureq::Agent {
+    type Key = (bool, Duration, u32);
+    static AGENTS: Mutex<Vec<(Key, ureq::Agent)>> = Mutex::new(Vec::new());
+    let key: Key = (local, timeout, redirects);
+    let mut agents = AGENTS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, a)) = agents.iter().find(|(k, _)| *k == key) {
+        return a.clone();
+    }
     let mut config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(redirects)
@@ -362,7 +372,9 @@ pub(crate) fn plain_agent(local: bool, timeout: Duration, redirects: u32) -> ure
     if local {
         config = config.proxy(None);
     }
-    config.build().into()
+    let agent: ureq::Agent = config.build().into();
+    agents.push((key, agent.clone()));
+    agent
 }
 
 /// Assets upload session, then only the buckets Cloudflare asks for, each as multipart of
@@ -483,6 +495,7 @@ fn upload_version(
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
     stats: bool,
+    plan: plumblog_model::plan::Plan,
 ) -> Result<(String, Option<String>), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
@@ -548,7 +561,7 @@ fn upload_version(
         }
         // As wrangler 4.160.0 sends `[[ratelimits]]`. Counters are per namespace on the
         // account, so each site gets its own ids (from its marker) and never shares them.
-        for l in plumblog_model::api::RATE_LIMITS {
+        for l in plumblog_model::api::RateLimit::all(plan) {
             list.push(json!({
                 "type": "ratelimit",
                 "name": l.binding,
@@ -657,9 +670,12 @@ fn ratelimit_refused(e: &ApiError) -> bool {
             ["ratelimit", "rate limit", "rate_limit"]
                 .iter()
                 .any(|w| lower.contains(w))
-                || plumblog_model::api::RATE_LIMITS
-                    .iter()
-                    .any(|l| m.message.contains(l.binding))
+                || [
+                    plumblog_model::api::SEARCH_LIMIT_BINDING,
+                    plumblog_model::api::WRITE_LIMIT_BINDING,
+                ]
+                .iter()
+                .any(|b| m.message.contains(b))
         })
 }
 
@@ -1093,10 +1109,12 @@ fn ship(
     b: &Bundle,
     rec: &mut DeployRecord,
     stats: bool,
+    plan: plumblog_model::plan::Plan,
 ) -> Result<(String, String), Failure> {
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let (version, refusal) = upload_version(run, site, b, &assets_jwt, theme.as_ref(), stats)?;
+    let (version, refusal) =
+        upload_version(run, site, b, &assets_jwt, theme.as_ref(), stats, plan)?;
     rec.version = Some(version.clone());
     rec.rate_limits_off = refusal.is_some();
     rec.rate_limits_refusal = refusal;
@@ -1323,6 +1341,7 @@ fn steps(
         return Err(f);
     }
     put_record(run, rec)?;
+    crate::plan::save(run, db, flow.seen);
     crate::markers::reconcile_with(run, site, &flow.plugins_on);
     release(run, site, b, rec, flow)
 }
@@ -1340,7 +1359,7 @@ pub(crate) fn release(
         .plugins_on
         .iter()
         .any(|p| p == plumblog_model::STATS_PLUGIN);
-    let (version, previous) = ship(run, site, b, rec, stats)?;
+    let (version, previous) = ship(run, site, b, rec, stats, flow.seen.plan)?;
     switch(run, site, rec, &version)?;
     // The theme on record is the one this version must serve: a push's, the one a deploy
     // carries, or none (the default).
@@ -1367,6 +1386,8 @@ pub(crate) struct Flow<'a> {
     pub(crate) export: bool,
     /// Plugins enabled in D1, read once before anything changed ([`Ready::plugins_on`]).
     pub(crate) plugins_on: Vec<String>,
+    /// The Cloudflare plan this run uses (rate limit bindings) and what it saw of the account.
+    pub(crate) seen: crate::plan::Seen,
 }
 
 /// What a new version is made from, read once the folder is locked.
@@ -1514,6 +1535,11 @@ pub fn run(
         rec.bookmark = Some(mark.clone());
         run.update(|s| push_capped(&mut s.deploys, rec.clone()))?;
         run.line(key!("cli.deploy.bookmark"), &[("bookmark", mark)]);
+        let seen = crate::plan::see(run, &db);
+        run.line(
+            key!("cli.plan.limiter"),
+            &[("plan", seen.plan.as_str().to_owned())],
+        );
         let flow = Flow {
             rt,
             targets,
@@ -1522,6 +1548,7 @@ pub fn run(
             pending,
             export: opts.export,
             plugins_on,
+            seen,
         };
         // Every version uploads all its static files: the pushed theme must come along,
         // found before the database or anything on Cloudflare changes.
@@ -2041,6 +2068,52 @@ fn restore_db(run: &mut Run, site: &Site, bookmark: &str, clear: bool) -> Result
 mod tests {
     use super::*;
 
+    /// Separate calls (smoke, theme fetch, each restore upload) share one pool, so many
+    /// calls make few sockets (#383: a socket per call ran Windows out of ports).
+    #[test]
+    fn plain_agent_calls_reuse_one_connection() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&accepted);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(&stream);
+                    loop {
+                        let mut line = String::new();
+                        // Skip the request head, then answer; ends when the client closes.
+                        loop {
+                            line.clear();
+                            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                        let _ = (&stream).write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok",
+                        );
+                    }
+                });
+            }
+        });
+        for _ in 0..30 {
+            let mut resp = plain_agent(true, Duration::from_secs(10), 3)
+                .get(&url)
+                .call()
+                .unwrap();
+            assert_eq!(resp.body_mut().read_to_string().unwrap(), "ok");
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    }
+
     fn refusal(kind: ApiErrorKind, status: u16, message: &str) -> ApiError {
         ApiError {
             kind,
@@ -2059,7 +2132,7 @@ mod tests {
     #[test]
     fn only_a_ratelimit_refusal_is_retried() {
         let http = ApiErrorKind::Http;
-        let name = plumblog_model::api::RATE_LIMITS[0].binding;
+        let name = plumblog_model::api::SEARCH_LIMIT_BINDING;
         for yes in [
             "Unknown binding type 'ratelimit'",
             "Rate Limit bindings are not available on your plan",

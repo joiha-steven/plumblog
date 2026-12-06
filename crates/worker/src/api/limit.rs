@@ -300,22 +300,24 @@ impl Gate {
     }
 }
 
-/// The site-wide cap. Test builds read `PLUMBLOG_TEST_GLOBAL_CAP`, behind the same two locks
-/// as `/__contract` (the cargo feature and the variable only tools/wrangler.dev.toml sets).
+/// The site-wide cap: the plan's row of the limits table. Test builds read
+/// `PLUMBLOG_TEST_GLOBAL_CAP`, behind the same two locks as `/__contract` (the cargo feature
+/// and the variable only tools/wrangler.dev.toml sets).
 #[cfg(feature = "contract-tests")]
-fn global_cap(ctx: &Ctx) -> i64 {
+async fn global_cap(ctx: &Ctx) -> i64 {
+    let table = ctx.plan().await.limits().global_cap;
     let var = |k: &str| ctx.env.var(k).map(|v| v.to_string()).ok();
     if var("PLUMBLOG_CONTRACT_TESTS").as_deref() != Some("wipe-db") {
-        return ratelimit::GLOBAL_CAP;
+        return table;
     }
     var("PLUMBLOG_TEST_GLOBAL_CAP")
         .and_then(|v| v.parse().ok())
-        .unwrap_or(ratelimit::GLOBAL_CAP)
+        .unwrap_or(table)
 }
 
 #[cfg(not(feature = "contract-tests"))]
-fn global_cap(_ctx: &Ctx) -> i64 {
-    ratelimit::GLOBAL_CAP
+async fn global_cap(ctx: &Ctx) -> i64 {
+    ctx.plan().await.limits().global_cap
 }
 
 /// Counts the attempt on the site-wide key before anything else is written. Below the cap it
@@ -339,7 +341,7 @@ async fn global(
     if known_device(ctx).await {
         return Ok(false);
     }
-    let cap = global_cap(ctx);
+    let cap = global_cap(ctx).await;
     if let Some(n) = ctx
         .store
         .count_capped(ratelimit::GLOBAL_KEY, ctx.now, WINDOW_MS, cap)
@@ -682,7 +684,7 @@ async fn address_key(ctx: &Ctx, scope: &str, what: &str) -> Result<Option<String
 
 /// Most anonymous passkey sign-in options per address in a window: each writes a challenge
 /// row, so the count bounds the table; far above what a person needs (one per sign-in). Kept
-/// below `GLOBAL_CAP` so one address alone cannot fill the site-wide window.
+/// below the plan's `global_cap` so one address alone cannot fill the site-wide window.
 pub const OPTIONS_PER_WINDOW: i64 = 20;
 
 /// Counts one anonymous options request. An address at [`OPTIONS_PER_WINDOW`] is refused from

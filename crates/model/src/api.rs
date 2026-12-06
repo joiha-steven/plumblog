@@ -9,11 +9,12 @@ pub const MAX_BODY: usize = 8 * 1024;
 /// Request body cap for post routes: room for a ~20k-word post with code, math and images
 /// (docs/ARCHITECTURE.md, Budgets).
 pub const MAX_POST_BODY: usize = 160 * 1024;
-/// Request body cap for a media upload (the original image bytes). Under the Workers
-/// request-body limit of every plan (100 MB on Free) and well inside the 128 MB isolate
-/// memory, since the Worker holds the whole body to check its header (docs/ARCHITECTURE.md,
-/// Budgets).
-pub const MAX_MEDIA_BODY: usize = 20 * 1024 * 1024;
+/// Request body cap for a media upload (the original image bytes), the largest any plan takes
+/// (`plan::PAID`); the Worker narrows it to the site's plan (`Limits::media_body_max`) before it
+/// reads the body. Under the Workers request-body limit of every plan (100 MB on Free) and
+/// well inside the 128 MB isolate memory, since the Worker holds the whole body to check its
+/// header (docs/ARCHITECTURE.md, Budgets).
+pub const MAX_MEDIA_BODY: usize = crate::plan::PAID.media_body_max;
 
 /// Staged files (originals and sizes, over all items) one media clean commit may name. The
 /// Worker HEADs each before its D1 batch and again after it, and the Free plan allows a request
@@ -22,8 +23,9 @@ pub const MAX_MEDIA_BODY: usize = 20 * 1024 * 1024;
 /// items with an original and all 8 sizes, that is 2 items a commit; originals alone, 18.
 pub const MAX_CLEAN_COMMIT_OBJECTS: usize = 18;
 /// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
-/// WebP of at most 2400 px wide, or the original's width, stays far under it.
-pub const MAX_VARIANT_BODY: usize = 8 * 1024 * 1024;
+/// WebP of at most 2400 px wide, or the original's width, stays far under it. The largest any
+/// plan takes; narrowed to the site's plan like [`MAX_MEDIA_BODY`].
+pub const MAX_VARIANT_BODY: usize = crate::plan::PAID.variant_body_max;
 /// `PUT /api/v1/plugins/{name}/options/{key}`: a code option holds up to 65,536 characters
 /// (`plumblog_render::options::CODE_MAX`), and JSON may spend up to six bytes on one (`\u001f`),
 /// so any value its field accepts fits. Every other option is held to [`MAX_BODY`] by the
@@ -66,6 +68,7 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
+    crate::plan::PLAN_SETTING,
 ];
 
 /// Sizes of the PNG renderings of the site icon the admin uploads (`PUT /api/v1/site/icons/{size}`):
@@ -86,42 +89,29 @@ pub const MAX_ICON_PNG_BODY: usize = 512 * 1024;
 
 /// Setting: most bytes the API stores in a UTC day, originals and sizes together.
 pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
-/// R2's free tier holds 10 GB, so at 2 GiB a day a leaked token needs at least five days to
-/// fill it, time for the owner to see the log and revoke it. Sizes count too: a tiny
-/// original can carry eight 8 MB sizes.
-pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
 /// Setting: most D1 rows the writes of one user (all its API tokens and, but for the owner,
-/// its sessions) may write in a UTC day (the owner's own session is not capped). The Free plan allows 100,000 rows written a
-/// day for the whole site: 25,000 lets one leaked token spend a quarter, leaving the owner and
-/// readers' comments room, while thousands of agent saves still fit.
+/// its sessions) may write in a UTC day (the owner's own session is not capped). The default is
+/// a quarter of the plan's day (`plan::Limits::write_daily_rows`): one leaked token cannot spend
+/// more, leaving the owner and readers' comments room, while thousands of agent saves still fit.
 pub const WRITE_DAILY_ROWS_SETTING: &str = "write_daily_rows";
-pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
-/// D1 rows the Free plan lets an account write in a UTC day (Cloudflare D1 pricing, checked
-/// 2026-11-30). The Worker cannot read the account's real usage, so a site-language change is
-/// held to this minus what the write counters saw today (`crates/worker/src/api/v1/lang_budget.rs`).
-pub const D1_FREE_DAILY_ROWS: i64 = 100_000;
-/// D1 rows the Free plan lets an account read in a UTC day (Cloudflare D1 pricing).
-pub const D1_FREE_DAILY_READS: i64 = 5_000_000;
 /// D1 rows a `site_lang`/`site_languages` change (not a `multilang` flip) may read in its one
-/// settings statement (the listing rebuild, `crates/worker/src/api/v1/lang_budget.rs`): a fifth
-/// of the Free plan's 5 million reads a day, and about 0.6 s of SQLite at the rate measured in
-/// decision 2026-12-01-language-change-budget, far below D1's 30 s per statement. Its writes
-/// have no per-save cap, only the day's (`D1_FREE_DAILY_ROWS`) and the caller's: adding a
-/// language must keep working up to about 18,000 posts in pairs.
+/// settings statement (the listing rebuild, `crates/worker/src/api/v1/lang_budget.rs`): about
+/// 0.6 s of SQLite at the rate measured in decision 2026-12-01-language-change-budget, far
+/// below D1's 30 s per statement. A bound on one statement's time, so the same on every plan
+/// (the plan's day is not what limits it). Its writes have no per-save cap, only the plan's day
+/// (`plan::Limits::d1_daily_rows`) and the caller's: adding a language must keep working up to
+/// about 18,000 posts in pairs.
 pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
-/// The share of the Free plan's day, in percent, that one `multilang` flip may use in its one
-/// settings statement (`crates/worker/src/api/v1/lang_budget.rs`): turning multilang on lists
-/// every frozen language again in one statement, so a site with several frozen languages could
-/// spend most of the day in one save; it must leave most of the day to the site's other writes
-/// and readers. Per save, not per language. A save that flips `multilang` is held to these
-/// caps whatever else it changes.
-pub const MULTILANG_FLIP_DAY_SHARE_PCT: i64 = 40;
-/// D1 rows one `multilang` flip may read: 40% of the Free day, 2,000,000; about 1.2 s of
-/// SQLite at the rate measured in decision 2026-12-01-language-change-budget.
-pub const MULTILANG_FLIP_MAX_READS: i64 = D1_FREE_DAILY_READS * MULTILANG_FLIP_DAY_SHARE_PCT / 100;
-/// D1 rows one `multilang` flip may write: 40% of the Free day, 40,000.
-pub const MULTILANG_FLIP_MAX_ROWS: i64 = D1_FREE_DAILY_ROWS * MULTILANG_FLIP_DAY_SHARE_PCT / 100;
+/// D1 rows one `multilang` flip may read in its one settings statement
+/// (`crates/worker/src/api/v1/lang_budget.rs`): turning multilang on lists every frozen language
+/// again in one statement, so a site with several frozen languages could spend most of the Free
+/// day in one save. 2,000,000 reads are about 1.2 s of SQLite at the rate measured in decision
+/// 2026-12-01-language-change-budget; a bound on one statement's time, the same on every plan.
+pub const MULTILANG_FLIP_MAX_READS: i64 = 2_000_000;
+/// D1 rows one `multilang` flip may write: 40,000, two fifths of the Free day, on every plan
+/// (the statement's time bounds it, as for reads).
+pub const MULTILANG_FLIP_MAX_ROWS: i64 = 40_000;
 /// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
 /// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
 /// flight together cannot all pass just under the cap, and a typical one passes it by a row or
@@ -170,6 +160,8 @@ impl Multilang {
 }
 
 /// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
+/// The declaration holds the Free plan's default and the largest plan's range; the Worker
+/// swaps in the site's plan with [`IntSetting::for_plan`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntSetting {
     pub key: &'static str,
@@ -178,28 +170,66 @@ pub struct IntSetting {
     pub default: i64,
 }
 
+impl IntSetting {
+    /// The same setting with the default of `plan`'s limits table (the range is the table's
+    /// too): what a site on that plan reads while the setting is unset.
+    #[must_use]
+    pub fn for_plan(self, plan: crate::plan::Plan) -> Self {
+        let l = plan.limits();
+        match self.key {
+            UPLOAD_DAILY_BYTES_SETTING => Self {
+                default: l.upload_daily_bytes,
+                ..self
+            },
+            WRITE_DAILY_ROWS_SETTING => Self {
+                default: l.write_daily_rows,
+                max: l.write_daily_rows_max,
+                ..self
+            },
+            _ => self,
+        }
+    }
+}
+
 /// Every setting with a checked value; any other key takes any JSON value.
 pub const INT_SETTINGS: &[IntSetting] = &[
     IntSetting {
         key: UPLOAD_DAILY_BYTES_SETTING,
-        // 0 stops uploads; 1 TiB is far past any blog's day and well inside D1's exact integers.
+        // 0 stops uploads.
         min: 0,
-        max: 1 << 40,
-        default: DEFAULT_UPLOAD_DAILY_BYTES,
+        max: crate::plan::UPLOAD_DAILY_BYTES_MAX,
+        default: crate::plan::FREE.upload_daily_bytes,
     },
     IntSetting {
         key: WRITE_DAILY_ROWS_SETTING,
-        // 0 stops writes by tokens and non-owner sessions; 1,000,000 is ten times the Free
-        // plan's whole day, room for a Paid site (50 million rows a month).
+        // 0 stops writes by tokens and non-owner sessions; the range is the largest plan's:
+        // ten times its day.
         min: 0,
-        max: 1_000_000,
-        default: DEFAULT_WRITE_DAILY_ROWS,
+        max: crate::plan::PAID.write_daily_rows_max,
+        default: crate::plan::FREE.write_daily_rows,
     },
 ];
 
+impl Route {
+    /// The body cap the reference states: what every site takes. The media routes accept more
+    /// on a paid plan (`plan::Limits`), so their route cap is the largest plan's and the
+    /// reference says the free plan's.
+    #[must_use]
+    pub fn documented_max_body(&self) -> usize {
+        let free = &crate::plan::FREE;
+        if self.max_body == MAX_MEDIA_BODY {
+            free.media_body_max
+        } else if self.max_body == MAX_VARIANT_BODY {
+            free.variant_body_max
+        } else {
+            self.max_body
+        }
+    }
+}
+
 /// A Cloudflare Workers rate limiting binding: at most `limit` calls per key in `period`
 /// seconds, counted per data centre and approximately (docs/ARCHITECTURE.md, Rate limits).
-/// `blog deploy` and tools/wrangler.dev.toml declare each of [`RATE_LIMITS`].
+/// `blog deploy` and tools/wrangler.dev.toml declare each of [`RateLimit::all`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateLimit {
     pub binding: &'static str,
@@ -208,18 +238,39 @@ pub struct RateLimit {
 }
 
 /// Anonymous searches the cache did not answer, per client address.
-pub const SEARCH_LIMIT: RateLimit = RateLimit {
-    binding: "SEARCH_LIMIT",
-    limit: 30,
-    period: 60,
-};
+pub const SEARCH_LIMIT_BINDING: &str = "SEARCH_LIMIT";
 /// API and MCP writes, uploads included, per user (all its tokens and sessions).
-pub const WRITE_LIMIT: RateLimit = RateLimit {
-    binding: "WRITE_LIMIT",
-    limit: 300,
-    period: 60,
-};
-pub const RATE_LIMITS: &[RateLimit] = &[SEARCH_LIMIT, WRITE_LIMIT];
+pub const WRITE_LIMIT_BINDING: &str = "WRITE_LIMIT";
+
+impl RateLimit {
+    /// The search binding with the numbers of `plan`'s limits table.
+    #[must_use]
+    pub fn search(plan: crate::plan::Plan) -> Self {
+        let r = plan.limits().search_rate;
+        Self {
+            binding: SEARCH_LIMIT_BINDING,
+            limit: r.limit,
+            period: r.period,
+        }
+    }
+
+    /// The write binding with the numbers of `plan`'s limits table.
+    #[must_use]
+    pub fn write(plan: crate::plan::Plan) -> Self {
+        let r = plan.limits().write_rate;
+        Self {
+            binding: WRITE_LIMIT_BINDING,
+            limit: r.limit,
+            period: r.period,
+        }
+    }
+
+    /// Both bindings, as `blog deploy` declares them.
+    #[must_use]
+    pub fn all(plan: crate::plan::Plan) -> [Self; 2] {
+        [Self::search(plan), Self::write(plan)]
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {

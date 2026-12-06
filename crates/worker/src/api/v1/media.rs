@@ -9,8 +9,8 @@
 
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
-    ANONYMITY_SETTING, DEFAULT_LIMIT, DEFAULT_UPLOAD_DAILY_BYTES, INT_SETTINGS, MAX_LIMIT,
-    MAX_MEDIA_BODY, MEDIA_MIMES, UPLOAD_DAILY_BYTES_SETTING,
+    ANONYMITY_SETTING, DEFAULT_LIMIT, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY, MEDIA_MIMES,
+    UPLOAD_DAILY_BYTES_SETTING,
 };
 use plumblog_model::image_strip::Mode;
 use plumblog_model::sizes::{self, Stored};
@@ -34,11 +34,12 @@ const MAX_SIDE: i64 = 1 << 16;
 /// One UTC day, the period of the upload cap.
 const DAY_MS: i64 = 86_400_000;
 
-/// The daily upload cap: the `upload_daily_bytes` setting, else the default. A stored value
-/// out of range (written before the check, or by hand) is logged and the default used.
+/// The daily upload cap: the `upload_daily_bytes` setting, else the plan's default. A stored
+/// value out of range (written before the check, or by hand) is logged and the default used.
 async fn daily_cap(ctx: &Ctx) -> Result<i64> {
+    let default = ctx.plan().await.limits().upload_daily_bytes;
     let Some(text) = ctx.store.get_setting(UPLOAD_DAILY_BYTES_SETTING).await? else {
-        return Ok(DEFAULT_UPLOAD_DAILY_BYTES);
+        return Ok(default);
     };
     let range = INT_SETTINGS
         .iter()
@@ -49,10 +50,10 @@ async fn daily_cap(ctx: &Ctx) -> Result<i64> {
         _ => {
             worker::console_error!(
                 "[{}] setting {UPLOAD_DAILY_BYTES_SETTING} is not an integer in range; \
-                 using the default {DEFAULT_UPLOAD_DAILY_BYTES}",
+                 using the default {default}",
                 ctx.request_id.as_str()
             );
-            Ok(DEFAULT_UPLOAD_DAILY_BYTES)
+            Ok(default)
         }
     }
 }

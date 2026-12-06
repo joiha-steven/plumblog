@@ -1,4 +1,4 @@
-// The site-wide sign-in cap (crates/auth ratelimit::GLOBAL_CAP), lowered for tests through
+// The site-wide sign-in cap (plumblog_model::plan Limits::global_cap), lowered for tests through
 // PLUMBLOG_TEST_GLOBAL_CAP. Two Workers: Turnstile off (refuse with no write) and Turnstile on
 // (a valid token lets the attempt through). Every attempt comes from its own address, like a
 // flood from a /48, so only the site-wide key can stop it.

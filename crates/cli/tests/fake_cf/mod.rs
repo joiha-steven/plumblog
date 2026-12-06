@@ -155,6 +155,8 @@ pub struct State {
     /// Analytics Engine datasets (made by a Worker's first write), for `SHOW TABLES`.
     pub datasets: Vec<String>,
     pub requests: Vec<Recorded>,
+    /// TCP connections accepted so far.
+    pub connections: usize,
     /// `(n, failure)`: the n-th request (1-based, counting every request) fails.
     pub failures: Vec<(usize, Failure)>,
     /// `(pattern, failure)`: the first request whose `METHOD /path` contains `pattern`
@@ -166,6 +168,9 @@ pub struct State {
     pub bookmarks: Vec<String>,
     /// The account's workers.dev subdomain.
     pub subdomain: Option<String>,
+    /// The account's subscriptions (`GET .../subscriptions`): `{state, rate_plan: {id,
+    /// public_name}}`. Empty is a free account; add a paid Workers entry for a paid one.
+    pub subscriptions: Vec<Value>,
     pub scripts: HashMap<String, Script>,
     /// Zones: `{id, name, account: {id}}`.
     pub zones: Vec<Value>,
@@ -315,8 +320,7 @@ impl Fake {
     }
 }
 
-fn read_request(stream: &TcpStream) -> Option<Recorded> {
-    let mut reader = BufReader::new(stream);
+fn read_request(reader: &mut BufReader<&TcpStream>) -> Option<Recorded> {
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
     let mut parts = line.split_whitespace();
@@ -354,7 +358,7 @@ fn read_request(stream: &TcpStream) -> Option<Recorded> {
 fn write_reply_with(mut stream: &TcpStream, status: u16, body: &str, extra: &str) {
     let reply = format!(
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         {extra}Connection: close\r\n\r\n{body}",
+         {extra}Connection: keep-alive\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(reply.as_bytes());
@@ -362,7 +366,7 @@ fn write_reply_with(mut stream: &TcpStream, status: u16, body: &str, extra: &str
 
 fn write_bytes(mut stream: &TcpStream, status: u16, body: &[u8]) {
     let head = format!(
-        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(head.as_bytes());
@@ -517,19 +521,29 @@ fn serve_public(st: &mut State, req: &Recorded) -> Option<(u16, String, String)>
     }
 }
 
+/// HTTP/1.1 keep-alive: one reader for the whole connection, so bytes buffered past one
+/// request are not lost. Counts each accepted connection.
 fn serve(stream: &TcpStream, state: &Mutex<State>) {
-    let Some(req) = read_request(stream) else {
-        return;
-    };
+    state.lock().unwrap().connections += 1;
+    let mut reader = BufReader::new(stream);
+    while let Some(req) = read_request(&mut reader) {
+        if !serve_one(stream, state, &req) {
+            return;
+        }
+    }
+}
+
+/// Answers one request; `false` ends the connection (an injected drop).
+fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
     let mut st = state.lock().unwrap();
     st.requests.push(req.clone());
     let n = st.requests.len();
-    if let Some((status, body)) = serve_theme(&st, &req) {
+    if let Some((status, body)) = serve_theme(&st, req) {
         drop(st);
         write_bytes(stream, status, &body);
-        return;
+        return true;
     }
-    if let Some((status, body, extra)) = serve_public(&mut st, &req) {
+    if let Some((status, body, extra)) = serve_public(&mut st, req) {
         let delay = if req.path.ends_with("/healthz") {
             st.site.delay
         } else {
@@ -538,7 +552,7 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
         drop(st);
         thread::sleep(delay);
         write_reply_with(stream, status, &body, &extra);
-        return;
+        return true;
     }
     let mut failure = st.failures.iter().find(|(i, _)| *i == n).map(|(_, f)| *f);
     let from = st.blind_after_switch.unwrap_or(n - 1).min(n - 1);
@@ -575,10 +589,10 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
     }
     let mut extra = String::new();
     let (status, body) = match failure {
-        Some(Failure::Drop) => return,
+        Some(Failure::Drop) => return false,
         Some(Failure::DropAfter) => {
-            let _ = route(&mut st, &req);
-            return;
+            let _ = route(&mut st, req);
+            return false;
         }
         Some(Failure::Malformed) => (200, "<html>not json".to_string()),
         Some(Failure::Status(s)) => (s, err(s, 10013, "injected failure").1.to_string()),
@@ -603,11 +617,11 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
             (502, format!("{}{bearer}</pre></html>", "x".repeat(n)))
         }
         None => {
-            if let Some((s, b, e)) = r2_object(&mut st, &req) {
+            if let Some((s, b, e)) = r2_object(&mut st, req) {
                 extra = e;
                 (s, b)
             } else {
-                let (s, v) = route(&mut st, &req);
+                let (s, v) = route(&mut st, req);
                 (s, v.to_string())
             }
         }
@@ -615,6 +629,7 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
     st.reply_bytes.push((n, body.len()));
     drop(st);
     write_reply_with(stream, status, &body, &extra);
+    true
 }
 
 fn ok(result: &Value) -> (u16, Value) {
@@ -694,6 +709,10 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
         (_, ["accounts", a, ..]) if !can_see(a) => {
             err(403, 9109, "Unauthorized to access requested resource")
         }
+        (_, ["accounts", _, "subscriptions"]) if !need("Account | Billing | Read") => {
+            err(403, 10000, "Authentication error")
+        }
+        ("GET", ["accounts", _, "subscriptions"]) => ok(&json!(st.subscriptions)),
         (_, ["accounts", _, "d1", ..]) => route_d1(st, req, &segs, &need),
         (_, ["accounts", _, "r2", ..]) => route_r2(st, req, &segs, &need),
         (_, ["accounts", _, "analytics_engine", "sql"]) => analytics_sql(st, req, &need),
