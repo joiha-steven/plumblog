@@ -3,6 +3,13 @@ name: fresh
 # (scripts/fresh-check). `check` only ever sees the main its run started with, so two PRs green
 # alone could break main together (#498 and #501, a capped guide). Posts the commit status `fresh`
 # on each PR head; builds and size budgets stay in `check` (skill land-pr: merge main, never rerun).
+#
+# Security (public repo): the check runs code from the PR (its merged tree's scripts/check), in a
+# job whose token can post statuses. So only PRs from this repository are checked: their authors
+# can already push here, so running their code grants nothing new. Fork PRs are skipped on both
+# triggers. And no token reaches PR code: the checkout keeps no credentials, the check step
+# runs under `env -i` with no token, and only the list and post steps hold GH_TOKEN, running
+# nothing from a PR.
 on:
   push:
     branches: [main]
@@ -21,6 +28,8 @@ permissions:
 
 jobs:
   fresh:
+    # Fork PRs: never run their code here (see the top).
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -28,46 +37,65 @@ jobs:
         with:
           # Full history: merge-tree needs the merge base of each PR with main.
           fetch-depth: 0
+          # No token in .git/config, where PR code in a worktree could read it.
+          persist-credentials: false
       # scripts/check-code-length and other text checks run on node.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Check each PR merged with main's tip
+      - name: List this repository's open PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$PR_NUMBER" ]; then
+            echo "$PR_NUMBER $PR_HEAD" > "$RUNNER_TEMP/prs.txt"
+          else
+            gh pr list --repo "$REPO" --state open --limit 200 --json number,headRefOid,isCrossRepository \
+              -q '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefOid)"' > "$RUNNER_TEMP/prs.txt"
+          fi
+          cat "$RUNNER_TEMP/prs.txt"
+      - name: Check each PR merged with main's tip (no token)
+        run: |
+          git fetch -q origin main:refs/remotes/origin/main
+          git rev-parse --short=8 origin/main > "$RUNNER_TEMP/main.txt"
+          : > "$RUNNER_TEMP/results.txt"
+          mkdir -p "$RUNNER_TEMP/pr-tmp"
+          while read -r n sha; do
+            [ -n "$n" ] || continue
+            echo "::group::#$n ${sha:0:8}"
+            git fetch -q origin "+refs/pull/$n/head:refs/remotes/pr/$n"
+            rc=0
+            env -i PATH="$PATH" HOME="$HOME" TMPDIR="$RUNNER_TEMP/pr-tmp" CI=true \
+              scripts/fresh-check "$sha" origin/main > "$RUNNER_TEMP/fresh-$n.log" 2>&1 || rc=$?
+            cat "$RUNNER_TEMP/fresh-$n.log"
+            echo "::endgroup::"
+            why=$(grep -m1 '^check: FAIL: ' "$RUNNER_TEMP/fresh-$n.log" | sed 's/^check: FAIL: //' | tr -d '\t' || true)
+            printf '%s\t%s\t%s\t%s\n' "$n" "$sha" "$rc" "$why" >> "$RUNNER_TEMP/results.txt"
+          done < "$RUNNER_TEMP/prs.txt"
+      - name: Post the fresh status on each PR head
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch -q origin main:refs/remotes/origin/main
-          if [ -n "$PR_NUMBER" ]; then
-            prs="$PR_NUMBER $PR_HEAD"
-          else
-            prs=$(gh pr list --repo "$REPO" --state open --limit 200 --json number,headRefOid -q '.[] | "\(.number) \(.headRefOid)"')
-          fi
-          main=$(git rev-parse --short=8 origin/main)
+          main=$(cat "$RUNNER_TEMP/main.txt" 2> /dev/null || echo unknown)
           status() {
             gh api -X POST "repos/$REPO/statuses/$1" -f context=fresh -f state="$2" \
               -f description="${3:0:140}" -f target_url="$RUN_URL" > /dev/null
           }
           errors=0
-          while read -r n sha; do
-            [ -n "$n" ] || continue
-            echo "::group::#$n ${sha:0:8} on main $main"
-            git fetch -q origin "+refs/pull/$n/head:refs/remotes/pr/$n"
-            status "$sha" pending "checking against main $main"
-            rc=0
-            scripts/fresh-check "$sha" origin/main > "$RUNNER_TEMP/fresh-$n.log" 2>&1 || rc=$?
-            cat "$RUNNER_TEMP/fresh-$n.log"
-            echo "::endgroup::"
+          while IFS=$'\t' read -r n sha rc why; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad result line for #$n"; errors=$((errors + 1)); continue; }
             case "$rc" in
               0) status "$sha" success "text rules pass merged with main $main" ;;
-              1) why=$(grep -m1 '^check: FAIL: ' "$RUNNER_TEMP/fresh-$n.log" | sed 's/^check: FAIL: //')
-                 status "$sha" failure "with main $main: ${why:-a rule failed (see the run)}"
+              1) status "$sha" failure "with main $main: ${why:-a rule failed (see the run)}"
                  echo "::error::#$n fails merged with main $main: $why" ;;
               2) status "$sha" failure "conflicts with main $main: merge main in" ;;
               *) status "$sha" error "fresh-check could not run (exit $rc)"; errors=$((errors + 1)) ;;
             esac
-          done <<< "$prs"
+          done < "$RUNNER_TEMP/results.txt"
           [ "$errors" -eq 0 ]
