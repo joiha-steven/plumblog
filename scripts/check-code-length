@@ -7,11 +7,14 @@
 // (Rust functions have clippy's too_many_lines). What was over a limit when it came in is listed
 // with its size in the list file: an entry may shrink (then lower its number), none may grow, and
 // nothing new may pass a limit.
-// Usage: check-code-length [--root <repo>] [--list <file>] [--write]
+// Usage: check-code-length [--root <repo>] [--list <file>] [--base <file>] [--write]
 // --write only lowers or drops entries (never adds or raises): passing a limit is a decision,
-// made by hand in the list with a `# why` comment above the line.
+// made by hand in the list with a `# why:` line directly above the entry. Any entry above its
+// number in main's list (`--base`, default `git show origin/main:tools/code-length.txt`) without
+// that line fails.
 const { readdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
 const { join, relative } = require("node:path");
+const { execFileSync } = require("node:child_process");
 
 const MAX_FILE = 800;
 const MAX_FN = 150;
@@ -56,16 +59,87 @@ function sourceKind(path) {
   return inScope ? "script" : null;
 }
 
-/** Lines of a file that count: a Rust file's top-level `#[cfg(test)] mod` and what follows do not. */
+/** Rust source with comments, strings and char literals blanked to spaces (newlines kept). */
+function blankRust(src) {
+  const out = src.split("");
+  const wipe = (from, to) => {
+    for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const d = src[i + 1];
+    const identBefore = i > 0 && /[\w$]/.test(src[i - 1]);
+    if (c === "/" && d === "/") {
+      const e = src.indexOf("\n", i);
+      const end = e < 0 ? src.length : e;
+      wipe(i, end);
+      i = end;
+    } else if (c === "/" && d === "*") {
+      let depth = 1;
+      let j = i + 2;
+      while (j < src.length && depth > 0) {
+        if (src[j] === "/" && src[j + 1] === "*") { depth++; j += 2; }
+        else if (src[j] === "*" && src[j + 1] === "/") { depth--; j += 2; }
+        else j++;
+      }
+      wipe(i, j);
+      i = j;
+    } else if (!identBefore && /^b?r#*"/.test(src.slice(i, i + 260))) {
+      // Raw string: r"..", r#".."#, br#".."#.
+      const m = /^b?r(#*)"/.exec(src.slice(i, i + 260));
+      const close = `"${m[1]}`;
+      const e = src.indexOf(close, i + m[0].length);
+      const end = e < 0 ? src.length : e + close.length;
+      wipe(i, end);
+      i = end;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      wipe(i, j + 1);
+      i = j + 1;
+    } else if (c === "'") {
+      // A char literal ('{', '\n', '\u{7d}'); otherwise a lifetime ('a), left alone.
+      const m = /^'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/.exec(src.slice(i, i + 16));
+      if (m) {
+        wipe(i, i + m[0].length);
+        i += m[0].length;
+      } else i++;
+    } else {
+      i++;
+    }
+  }
+  return out.join("");
+}
+
+/**
+ * Lines of a file that count. In Rust, an inline test module (`#[cfg(test)]` then `mod x {`,
+ * through its closing brace) does not; `#[cfg(test)] mod x;` is one line and counts.
+ */
 function fileLines(text, kind) {
   const lines = text.split("\n");
   if (text.endsWith("\n")) lines.pop();
-  if (kind === "rust") {
-    for (let k = 0; k + 1 < lines.length; k++) {
-      if (/^#\[cfg\(test\)\]/.test(lines[k]) && /^(pub(\([\w:]+\))? )?mod \w+/.test(lines[k + 1])) return k;
+  if (kind !== "rust") return lines.length;
+  const code = blankRust(text).split("\n");
+  let skipped = 0;
+  for (let k = 0; k < code.length; k++) {
+    if (!/^\s*#\[cfg\(test\)\]\s*$/.test(code[k])) continue;
+    let m = k + 1;
+    while (m < code.length && /^\s*(#\[.*\])?\s*$/.test(code[m])) m++; // more attributes, blank lines
+    if (m >= code.length || !/^\s*(pub(\([\w:]+\))?\s+)?mod\s+\w+\s*\{/.test(code[m])) continue;
+    let depth = 0;
+    let end = m;
+    for (; end < code.length; end++) {
+      for (const ch of code[end]) {
+        if (ch === "{") depth++;
+        else if (ch === "}") depth--;
+      }
+      if (depth === 0) break;
     }
+    skipped += Math.min(end, code.length - 1) - k + 1;
+    k = end;
   }
-  return lines.length;
+  return lines.length - skipped;
 }
 
 /**
@@ -167,6 +241,7 @@ function functions(src) {
     if (text[k] === "\n") line++;
   }
   const found = [];
+  const top = new Map(); // names used outside any function
   const open = []; // {fn: entry or null, seen: Map of names used in this function}
   let boundary = 0; // start of the current statement header
   for (let k = 0; k < text.length; k++) {
@@ -179,6 +254,30 @@ function functions(src) {
       return (unclosed(h) > 0 && !/(=>|\))\s*$/.test(h)) || /\)\s*:\s*$/.test(h);
     };
     if (c === ";" && !inType()) boundary = k + 1;
+    if (c === "=" && text[k + 1] === ">") {
+      // An arrow with an expression body (`() => ({ ... })`, `() => html\`...\``): it ends at the
+      // first `,` or `;` outside brackets, or at the bracket that closes around it.
+      const start = k + 2 + text.slice(k + 2).search(/\S|$/);
+      if (text[start] !== "{") {
+        let depth = 0;
+        let end = start;
+        for (; end < text.length; end++) {
+          const e = text[end];
+          if (e === "(" || e === "[" || e === "{") depth++;
+          else if (e === ")" || e === "]" || e === "}") {
+            if (depth === 0) break;
+            depth--;
+          } else if ((e === "," || e === ";") && depth === 0) break;
+        }
+        const last = text.slice(start, end).trimEnd().length + start - 1;
+        const header = text.slice(boundary, k + 2);
+        const fn = kind(header);
+        if (fn && last >= start && lineAt[last] > lineAt[k]) {
+          const entry = add(fn, header, k + 2);
+          entry.lines = lineAt[last] - entry.line + 1;
+        }
+      }
+    }
     if (c === "}") {
       const top = open.pop();
       if (top && top.fn) top.fn.lines = lineAt[k] - top.fn.line + 1;
@@ -197,21 +296,28 @@ function functions(src) {
       open.push({ fn: null });
       continue;
     }
+    open.push({ fn: add(fn, header, k), seen: new Map() });
+  }
+  return found;
+
+  /** Records function `fn` whose header ends at `at`; named within the innermost open function. */
+  function add(fn, header, at) {
     const owner = [...open].reverse().find((o) => o.fn);
-    const seen = owner ? owner.seen : (functions.top ??= new Map());
+    const seen = owner ? owner.seen : top;
     const n = (seen.get(fn) ?? 0) + 1;
     seen.set(fn, n);
     const local = n > 1 ? `${fn}#${n}` : fn;
     const name = owner ? `${owner.fn.name}>${local}` : local;
-    // The function starts at its header's first line (decorators and modifiers included).
-    const lead = header.search(/\S/);
-    const line = lineAt[boundary - 1 - header.length + (lead < 0 ? header.length : lead)];
+    // The function starts at its header's first line (decorators and modifiers included); a
+    // method inside an object argument (`mount(el, {\n onSave() {`) at its own line.
+    const isMethod = !/\bfunction\b|=>\s*$/.test(header) && methodName(header.replace(/\s+/g, " ").trim()) === fn;
+    const from = isMethod ? lastTopComma(header) + 1 : 0;
+    const lead = header.slice(from).search(/\S/);
+    const line = lineAt[at - header.length + from + (lead < 0 ? header.length - from : lead)];
     const entry = { name, line, lines: 0 };
     found.push(entry);
-    open.push({ fn: entry, seen: new Map() });
+    return entry;
   }
-  functions.top = undefined;
-  return found;
 }
 
 /** The function name a block's header gives, or null when the block is not a function body. */
@@ -225,11 +331,14 @@ function kind(header) {
     if (m && unclosed(h.slice(0, m.index)) === 0) return m[1];
     return callee(h) || "arrow";
   }
-  // A method: `name(params) {` or `name(params): Type {`, with modifiers, in a class or object.
+  return methodName(h);
+}
+
+/** A method's name: `name(params) {` or `name(params): Type {`, with modifiers, in a class or object. */
+function methodName(h) {
   const tail = h.slice(lastTopComma(h) + 1).trim();
-  m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly)\s+)*\*?\s*([\w$]+)\s*(?:<[^>]*>)?\s*\([^]*\)\s*(?::[^{]*)?$/.exec(tail);
-  if (m && !CONTROL.has(m[1])) return m[1];
-  return null;
+  const m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly)\s+)*\*?\s*([\w$]+)\s*(?:<[^>]*>)?\s*\([^]*\)\s*(?::.*)?$/.exec(tail);
+  return m && !CONTROL.has(m[1]) ? m[1] : null;
 }
 
 /** How many `(` in `h` are not closed. */
@@ -242,14 +351,17 @@ function unclosed(h) {
   return n;
 }
 
-/** Index of the last comma outside parentheses and brackets, or -1. */
+/**
+ * Where the last member of `h` starts: after the last comma outside brackets, or after an
+ * unclosed `{` (`mount(el, { onSave()` -> `onSave()`); -1 for the whole header.
+ */
 function lastTopComma(h) {
   let depth = 0;
   for (let k = h.length - 1; k >= 0; k--) {
     const c = h[k];
-    if (c === ")" || c === "]" || c === ">") depth++;
-    else if ((c === "(" || c === "[" || c === "<") && depth > 0) depth--;
-    else if (c === "," && depth === 0) return k;
+    if (c === ")" || c === "]" || c === ">" || c === "}") depth++;
+    else if ((c === "(" || c === "[" || c === "<" || c === "{") && depth > 0) depth--;
+    else if ((c === "," || c === "{") && depth === 0) return k;
   }
   return -1;
 }
@@ -274,8 +386,12 @@ const ENTRY = /^(\d+)\s+(\S+)(?:\s+(\S+))?$/;
 
 /** List entries by key (`path` or `path function`) with their size; `#` and blank lines are comments. */
 function readList(path) {
+  return parseList(readFileSync(path, "utf8"), path);
+}
+
+function parseList(text, path) {
   const list = new Map();
-  for (const raw of readFileSync(path, "utf8").split("\n")) {
+  for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     const m = ENTRY.exec(line);
@@ -308,9 +424,11 @@ function main(argv) {
   let root = join(__dirname, "..");
   let listPath;
   let write = false;
+  let basePath;
   for (let k = 0; k < argv.length; k++) {
     if (argv[k] === "--root") root = argv[++k];
     else if (argv[k] === "--list") listPath = argv[++k];
+    else if (argv[k] === "--base") basePath = argv[++k];
     else if (argv[k] === "--write") write = true;
     else {
       console.error("usage: check-code-length [--root <repo>] [--list <file>] [--write]");
@@ -318,6 +436,14 @@ function main(argv) {
     }
   }
   listPath ??= join(root, "tools/code-length.txt");
+  let baseText = null;
+  try {
+    baseText = basePath
+      ? readFileSync(basePath, "utf8")
+      : execFileSync("git", ["-C", root, "show", "origin/main:tools/code-length.txt"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    console.log("check-code-length: no list on origin/main to compare with; raises not checked");
+  }
   const now = measure(root);
   const list = readList(listPath);
   const problems = [];
@@ -340,6 +466,20 @@ function main(argv) {
     });
     writeFileSync(listPath, text.join("\n"));
     return 0;
+  }
+  if (baseText !== null) {
+    // A raise (or a new entry) is a decision: it needs its reason right above it.
+    const base = parseList(baseText, "origin/main list");
+    const raw = readFileSync(listPath, "utf8").split("\n");
+    raw.forEach((line, k) => {
+      const m = ENTRY.exec(line.trim());
+      if (!m) return;
+      const key = m[3] ? `${m[2]} ${m[3]}` : m[2];
+      const was = base.get(key);
+      if ((was === undefined || Number(m[1]) > was) && !/^#\s*why:/.test((raw[k - 1] ?? "").trim())) {
+        problems.push(`${key}: listed ${m[1]}, above main's ${was ?? "(none)"}: put a "# why:" line directly above it`);
+      }
+    });
   }
   for (const [key, was] of list) {
     const cur = now.get(key);

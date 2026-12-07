@@ -53,7 +53,10 @@ test("functions: declarations, arrows, methods and callbacks, with their lines",
   ]);
 });
 
-/** Runs the check on a planted repo (`files` by path) and list; returns exit code, output and the list after. */
+/**
+ * Runs the check on a planted repo (`files` by path) and list; `{dir}` in a flag is the repo.
+ * Returns exit code, output and the list after.
+ */
 function run(files, list, ...flags) {
   const dir = mkdtempSync(join(tmpdir(), "code-length-"));
   try {
@@ -62,7 +65,8 @@ function run(files, list, ...flags) {
       writeFileSync(join(dir, path), text);
     }
     writeFileSync(join(dir, "list.txt"), list);
-    const r = spawnSync(script, ["--root", dir, "--list", join(dir, "list.txt"), ...flags], { encoding: "utf8" });
+    const args = flags.map((f) => f.replace("{dir}", dir));
+    const r = spawnSync(script, ["--root", dir, "--list", join(dir, "list.txt"), ...args], { encoding: "utf8" });
     return { code: r.status, out: r.stdout + r.stderr, list: readFileSync(join(dir, "list.txt"), "utf8") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -138,4 +142,38 @@ test("files: the ratchet holds file entries too", () => {
   assert.match(run({ "crates/x/src/big.rs": rs(901) }, list).out, /file grew to 901 lines \(listed 900\)/);
   const w = run({ "crates/x/src/big.rs": rs(850) }, list, "--write");
   assert.equal(w.list, "850 crates/x/src/big.rs\n");
+});
+
+test("files: only a `mod x {` test module is left out; `mod x;` and code after it count", () => {
+  const lineMod = `#[cfg(test)]\nmod upkeep_tests;\n${rs(799)}`;
+  assert.match(run({ "crates/x/src/a.rs": lineMod }, "").out, /a\.rs: file is 801 lines/);
+  // Braces in strings, raw strings, chars and comments do not end the module early.
+  const tricky = `#[cfg(test)]\nmod tests {\n    const A: &str = "}";\n    const B: &str = r#"}}"#;\n    const C: char = '}';\n    // }\n    fn f<'a>(x: &'a str) -> &'a str { x }\n${body(900)}\n}\n`;
+  assert.equal(run({ "crates/x/src/b.rs": rs(700, tricky) }, "").code, 0);
+  // A test module in the middle: the code after it counts.
+  const middle = `${rs(400)}#[cfg(test)]\nmod t {\n${body(300)}\n}\n${rs(401)}`;
+  assert.match(run({ "crates/x/src/c.rs": middle }, "").out, /c\.rs: file is 801 lines/);
+});
+
+test("functions: object methods in any argument, object return types, expression-body arrows", () => {
+  const b = body(10);
+  assert.deepEqual(found(`mount(el, {\n  onSave() {\n${b}\n  },\n});`), ["onSave:12"]);
+  assert.deepEqual(found(`mount({\n  onSave() {\n${b}\n  },\n});`), ["onSave:12"]);
+  assert.deepEqual(found(`class A {\n  foo(): { a: number } {\n${b}\n    return { a: 1 };\n  }\n}`), ["foo:13"]);
+  assert.deepEqual(found(`const f = () => ({\n${b.replace(/\(\);/g, ": 1,")}\n});`), ["f:12"]);
+  assert.deepEqual(found("const v = (x: number) => html`\n<p>${x}</p>\n<b>${ {a: 1}.a }</b>\n`;\nconst w = () => 1;"), ["v:4"]);
+});
+
+test("a raise above main's list needs a `# why:` line right above it", () => {
+  const files = { [A]: fn("big", 208), "base.txt": `200 ${A} big\n` };
+  const base = ["--base", "{dir}/base.txt"];
+  const raised = run(files, `210 ${A} big\n`, ...base);
+  assert.equal(raised.code, 1);
+  assert.match(raised.out, /listed 210, above main's 200: put a "# why:" line directly above it/);
+  assert.equal(run(files, `# why: the new form needs it\n210 ${A} big\n`, ...base).code, 0);
+  // A new entry is a raise from nothing.
+  const fresh = { [A]: fn("big", 208), "base.txt": "" };
+  assert.match(run(fresh, `210 ${A} big\n`, ...base).out, /above main's \(none\)/);
+  // Equal to main, or lowered: no reason needed.
+  assert.equal(run({ [A]: fn("big", 208), "base.txt": `210 ${A} big\n` }, `210 ${A} big\n`, ...base).code, 0);
 });
