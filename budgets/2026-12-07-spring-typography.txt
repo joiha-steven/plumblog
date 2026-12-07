@@ -1,0 +1,2 @@
+# why: reading typography and contrast pass (decision 2026-12-07-spring-typography): line-based post spacing, heading rhythm, CJK rules, phone list indent; spring then inlines ~39.9 KB raw plus ~1 KB for the demo-bar plugin (extensions.rs holds the pair), ~8.5 KB gzip of the 15 KB reader budget.
+theme-css 1000

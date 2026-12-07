@@ -178,9 +178,12 @@ h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
 .prose h3 { font-size: var(--t-md); letter-spacing: -.012em; margin: calc(var(--line) * 1.5) 0 calc(var(--line) * .25); }
 .prose h4 { font-size: var(--fs); margin: var(--line) 0 0; }
 .prose h2 + h3 { margin-top: calc(var(--line) * .5); }
-/* CJK: a little more leading for dense glyphs, no Latin tracking, strict line-break rules,
-   a thin space beside Latin words and digits; Japanese headings break between phrases. */
+/* CJK: a little more leading for dense glyphs, no Latin tracking (titles and standfirst too),
+   strict line-break rules, a thin space beside Latin words and digits but never in code (it
+   would shift monospace columns); Japanese headings break between phrases. */
 .prose:is(:lang(ja), :lang(zh)) { line-height: 1.8; letter-spacing: 0; line-break: strict; text-autospace: normal; }
+:is(h1, h2, h3, .standfirst):is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+.prose :is(pre, code) { text-autospace: no-autospace; }
 :is(h1, h2, h3):lang(ja) { word-break: auto-phrase; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
 p, li, dd, blockquote, figcaption, .excerpt { text-wrap: pretty; }

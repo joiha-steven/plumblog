@@ -2,6 +2,7 @@
 //! breaks a page fails here before it reaches the Worker.
 
 mod common;
+mod css_cap;
 
 use common::runtime;
 use plumblog_markdown::Rendered;
@@ -485,9 +486,9 @@ fn inlined_css_fits_the_budget() {
     println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review. 41000 since the reading typography pass
-    // (decision 2026-12-07-spring-typography): ~8.5 KB gzip then, well inside the 15 KB budget.
-    assert!(len < 41_000, "inlined css grew to {len} bytes");
+    // The raw cap (base plus budgets/ files, see css_cap) keeps growth visible in review.
+    let cap = css_cap::css_raw_cap();
+    assert!(len < cap, "inlined css grew to {len} bytes (cap {cap})");
 }
 
 #[test]
@@ -1708,6 +1709,14 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
         "text-autospace:normal",
     ] {
         assert!(cjk.contains(decl), "{decl} in {cjk}");
+    }
+    // Titles and the standfirst sit outside .prose and carry their own tracking; code keeps its
+    // monospace columns (no autospace after a kanji run).
+    for rule in [
+        ":is(h1,h2,h3,.standfirst):is(:lang(ja),:lang(zh)){letter-spacing:0}",
+        ".prose :is(pre,code){text-autospace:no-autospace}",
+    ] {
+        assert!(css.contains(rule), "{rule} in {css}");
     }
     // Phones: list markers stay inside the column.
     assert!(
