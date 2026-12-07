@@ -56,18 +56,16 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
   const addBox = h("div", { class: "rd-add" });
   const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => edit(null, addBtn) }, icon("plus"), t("admin.redirects.add"));
   let items: Redirect[] = [];
-  let folders: Redirect[] = [];
   let cursor: string | null = null;
   let busy = false;
 
   const draw = (): void => {
-    const all = [...folders, ...items];
-    list.replaceChildren(all.length ? h("div", { class: "rows flush inset" }, ...all.map(row)) : empty({ icon: "link", title: t("admin.redirects.empty"), hint: t("admin.redirects.empty_hint") }));
+    list.replaceChildren(items.length ? h("div", { class: "rows flush inset" }, ...items.map(row)) : empty({ icon: "link", title: t("admin.redirects.empty"), hint: t("admin.redirects.empty_hint") }));
   };
 
   const load = async (append: boolean): Promise<void> => {
     if (!append) list.replaceChildren(loadingRows(3));
-    type Page = { redirects: Redirect[]; next_cursor: string | null; folders?: Redirect[] };
+    type Page = { redirects: Redirect[]; next_cursor: string | null; folders?: Redirect[] }; // folders: first page only
     // The first page may already be on its way (started at boot, early.ts).
     const r = append && cursor ? await api.call<Page>("GET", `/api/v1/redirects?${new URLSearchParams({ limit: String(PAGE), cursor })}`) : await getOnce<Page>(api, REDIRECTS_FIRST);
     if (!r.ok) {
@@ -75,8 +73,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
       (append ? tail : list).replaceChildren(failed(r.error, () => void load(append)));
       return;
     }
-    items = [...(append ? items : []), ...r.value.redirects];
-    if (!append) folders = r.value.folders ?? [];
+    items = [...(append ? items : (r.value.folders ?? [])), ...r.value.redirects];
     cursor = r.value.next_cursor;
     draw();
     tail.replaceChildren(...(cursor ? [h("button", { class: "btn", type: "button", onclick: () => void load(true) }, t("admin.list.more"))] : []));
@@ -209,7 +206,6 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         }
         closePop(false);
         items = items.filter((i) => i.from !== r.from);
-        folders = folders.filter((i) => i.from !== r.from);
         draw();
         toast(t("admin.redirects.deleted"));
         addBtn.focus();

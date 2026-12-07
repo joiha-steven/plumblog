@@ -1,10 +1,23 @@
-//! The reader's folder redirects (#450): a missing page under a folder rule's folder.
+//! The reader's 404s: an exact redirect row, then a folder rule (#450) for a missing page under
+//! its folder, else the theme's 404 page.
 
 use plumblog_store::{folder_target, folders_of};
 
-use super::{Pages, ReaderSource, err, warn};
+use super::{Outcome, Pages, ReaderSource, err, warn};
 
 impl<S: ReaderSource> Pages<'_, S> {
+    /// The one place a reader 404 is decided (the feed's included): a stored redirect
+    /// answers first, then a folder rule ([`Self::folder_redirect`]), else the theme's 404 page.
+    pub(super) async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
+        if let Some(to) = self.redirect(path).await? {
+            return Ok(Outcome::Stored(to));
+        }
+        match self.folder_redirect(path).await? {
+            Some(to) => Ok(Outcome::Stored(to)),
+            None => self.not_found_page(self.path_lang(path)).await,
+        }
+    }
+
     /// Where a folder rule sends `path`, for a path with no page and no exact row: the
     /// deepest ruled folder it lies under. No query for a path with no folder (`/old-post`).
     /// A target that is no site path, is the request itself or lies under a ruled folder is

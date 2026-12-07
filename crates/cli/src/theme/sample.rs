@@ -482,6 +482,7 @@ impl Route<'_> {
             .map(|p| RelatedPost {
                 title: p.title.clone(),
                 url: p.url.clone(),
+                lang: p.lang.clone(),
                 published_at: p.published_at,
             })
             .collect();
