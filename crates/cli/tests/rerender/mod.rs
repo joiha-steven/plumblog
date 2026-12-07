@@ -334,7 +334,7 @@ fn serving_release_reads_the_last_switch() {
     assert_eq!(rerender::serving_release(&st), None);
 }
 
-fn command(fake: &Fake, dir: &TempDir, dry_run: bool) -> (Result<Counts, Code>, String) {
+fn command(fake: &Fake, dir: &TempDir, dry_run: bool) -> (Result<Counts, (Code, String)>, String) {
     let mut cl = client(fake, GOOD);
     let migs = migrations::bundled();
     let text = Text::new("en");
@@ -345,7 +345,8 @@ fn command(fake: &Fake, dir: &TempDir, dry_run: bool) -> (Result<Counts, Code>, 
         text: &text,
     };
     let mut out = Vec::new();
-    let r = rerender::command(&mut cl, None, &cx, &mut out, dry_run).map_err(|f| f.code);
+    let r =
+        rerender::command(&mut cl, None, &cx, &mut out, dry_run).map_err(|f| (f.code, f.message));
     (r, String::from_utf8(out).unwrap())
 }
 
@@ -356,14 +357,27 @@ fn the_command_needs_the_site_on_this_release() {
     let before = (row(&fake, 1), content_version(&fake));
     // Set up but never deployed by this release.
     let (r, _) = command(&fake, &dir, false);
-    assert_eq!(r.unwrap_err(), Code::RerenderReleaseMismatch);
+    let (code, msg) = r.unwrap_err();
+    assert_eq!(code, Code::RerenderReleaseMismatch);
+    assert!(
+        msg.contains(VERSION) && msg.contains("a release it did not record"),
+        "{msg}"
+    );
     state::update(&dir.0, &[], |st| {
         st.deploys
             .push(deploy(Some("0.0.1"), "2026-12-01T00:00:00Z"));
     })
     .unwrap();
     let (r, _) = command(&fake, &dir, false);
-    assert_eq!(r.unwrap_err(), Code::RerenderReleaseMismatch);
+    let (code, msg) = r.unwrap_err();
+    assert_eq!(code, Code::RerenderReleaseMismatch);
+    // Names both releases and what to run.
+    assert!(
+        msg.contains("serving 0.0.1")
+            && msg.contains("`blog update`")
+            && msg.contains("`blog deploy`"),
+        "{msg}"
+    );
     assert_eq!((row(&fake, 1), content_version(&fake)), before);
 
     state::update(&dir.0, &[], |st| {

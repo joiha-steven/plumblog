@@ -925,7 +925,7 @@ turnstile_list = "list Turnstile widgets"
 turnstile_get = "read the Turnstile widget"
 
 [cli.error]
-rerender_release_mismatch = "Nothing was changed. This blog is {release}, but this folder records the site as serving {serving}, so posts rendered here could look different from the ones the site renders on save. Run `blog deploy` with this blog first (it updates the site to {release}), then run this again."
+rerender_release_mismatch = "Nothing was changed. This blog is {release}, but this folder records the site as serving {serving}, so posts rendered here could differ from what the site renders on save. If the site is on a newer release, run `blog update` first. Then run `blog deploy` (it puts the site on the same release as blog) and run this again."
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
 token_missing = "No Cloudflare API token. Set {token_var} in the environment or in .env in this folder. Run `blog guide token` to see how to create one."
 token_has_label = "The value in {token_var} looks like it includes a label (such as name= or {token_var}=). Paste only the token itself after {token_var}=, nothing in front of it. Copy it again from {page}."
