@@ -56,7 +56,7 @@ fn get_q(db: &MemoryStore, path: &str, query: &str) -> Got {
     match run(render(&Db(db), &Db(db), &Db(db), path, query)).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
         Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
-        Outcome::TempRedirect(to) => (302, to),
+        Outcome::TempRedirect(to) | Outcome::ExternalRedirect(to) => (302, to),
     }
 }
 

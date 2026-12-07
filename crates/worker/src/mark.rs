@@ -24,7 +24,10 @@ pub const SITE_PLATE: &str = "#fbf9f8";
 /// `scripts/icon-render.mjs` reads them here too.
 const PLACE_ANY: &str = "translate(53 28) scale(4.5)";
 const PLACE_MASKABLE: &str = "translate(93 74) scale(3.6)";
-#[cfg(test)]
+#[expect(
+    dead_code,
+    reason = "the source of the 180 px placement for scripts/icon-render.mjs"
+)]
 const PLACE_TOUCH: &str = "translate(80 59) scale(3.9)";
 const CORNER: &str = "96";
 
@@ -108,8 +111,7 @@ pub fn take_clusters(s: &str, n: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::{
-        BRAND_LEAF, BRAND_PLATE, BRAND_PLUM, FRUIT, LEAF, PLACE_TOUCH, SITE_PLATE, plum_icon,
-        take_clusters,
+        BRAND_LEAF, BRAND_PLATE, BRAND_PLUM, FRUIT, LEAF, SITE_PLATE, plum_icon, take_clusters,
     };
 
     #[test]
@@ -164,7 +166,6 @@ mod tests {
             assert_eq!((&png[16..20], &png[20..24]), (&wide[..], &wide[..]));
             assert!(png.len() < 12 * 1024, "{size}: {} bytes", png.len());
         }
-        assert!(PLACE_TOUCH.starts_with("translate("));
     }
 
     #[test]

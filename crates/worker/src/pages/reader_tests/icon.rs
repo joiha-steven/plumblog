@@ -118,6 +118,38 @@ fn favicon_redirects_to_the_icon_never_a_404() {
 }
 
 #[test]
+fn an_https_site_icon_that_is_no_url_leaves_the_favicon_to_the_mark() {
+    let db = seeded();
+    for bad in ["https://", "https://["] {
+        set(&db, "site_icon", &format!("\"{bad}\""));
+        assert_eq!(
+            get(&db, "/favicon.ico"),
+            (302, "/icon.svg".to_owned()),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn only_the_external_redirect_may_leave_the_site() {
+    use super::super::{Outcome, redirect_allowed};
+    let away = || "https://cdn.example/i.png".to_owned();
+    for stays in [
+        Outcome::Redirect(away()),
+        Outcome::Stored(away()),
+        Outcome::TempRedirect(away()),
+        Outcome::TempRedirect("//cdn.example/i.png".to_owned()),
+        Outcome::ExternalRedirect("http://cdn.example/i.png".to_owned()),
+    ] {
+        assert!(!redirect_allowed(&stays), "{stays:?}");
+    }
+    assert!(redirect_allowed(&Outcome::ExternalRedirect(away())));
+    assert!(redirect_allowed(&Outcome::TempRedirect(
+        "/icon.svg".to_owned()
+    )));
+}
+
+#[test]
 fn a_site_icon_replaces_the_mark_in_the_page_and_the_manifest() {
     let db = seeded();
     set(&db, "site_icon", "\"/media/7/icon.png\"");

@@ -65,6 +65,9 @@ pub enum Outcome {
     /// `/favicon.ico` only: a 302 browsers may keep for an hour, since the target follows the
     /// `site_icon` setting and a permanent redirect would pin the old icon.
     TempRedirect(String),
+    /// The favicon's 302 to the owner's off-site `site_icon`, the only redirect that leaves the
+    /// site. Built by [`favicon`] alone: never from anything in the request.
+    ExternalRedirect(String),
 }
 
 /// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
@@ -88,10 +91,22 @@ fn redirect_target(to: &str, query: Option<&str>) -> String {
     }
 }
 
-/// The answer to a redirect outcome and whether the edge may keep it. The target is a
-/// `/`-rooted path without `//`, from `routes::` builders, a stored row or a validated
-/// `site_icon`; it is appended to our own origin, never resolved against the request, so it
-/// cannot leave the site. The request's query string goes along (a utm tag must survive a
+/// Whether a redirect outcome may name its target. All stay on this site (a `/`-rooted path
+/// without `//`), except [`Outcome::ExternalRedirect`], which must be https.
+fn redirect_allowed(outcome: &Outcome) -> bool {
+    match outcome {
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            to.starts_with('/') && !to.starts_with("//")
+        }
+        Outcome::ExternalRedirect(to) => to.starts_with("https://"),
+        Outcome::Page { .. } => false,
+    }
+}
+
+/// The answer to a redirect outcome and whether the edge may keep it. A same-site target (from
+/// `routes::` builders, a stored row or a validated `site_icon`) is appended to our own origin,
+/// never resolved against the request; the one off-site target is the favicon's
+/// ([`redirect_allowed`]). The request's query string goes along (a utm tag must survive a
 /// rename), except on the favicon, whose target is the icon file. A stored row is never kept,
 /// and a request with a query string neither reads nor fills the cache (the key has no
 /// query, and the Location carries it).
@@ -101,19 +116,22 @@ fn redirect_answer(
     outcome: &Outcome,
     lookup: &cache::Lookup,
 ) -> Result<(Response, bool)> {
-    let (Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to)) = outcome else {
+    let (Outcome::Redirect(to)
+    | Outcome::Stored(to)
+    | Outcome::TempRedirect(to)
+    | Outcome::ExternalRedirect(to)) = outcome
+    else {
         return Err("not a redirect".into());
     };
-    let temporary = matches!(outcome, Outcome::TempRedirect(_));
-    // The one redirect that may leave the site: the favicon's, to the owner's https `site_icon`.
-    let off_site = temporary && to.starts_with("https://");
-    if !off_site && (!to.starts_with('/') || to.starts_with("//")) {
+    if !redirect_allowed(outcome) {
         return Err(format!("refused redirect target {to:?}").into());
     }
+    let external = matches!(outcome, Outcome::ExternalRedirect(_));
+    let temporary = external || matches!(outcome, Outcome::TempRedirect(_));
     let stored = matches!(outcome, Outcome::Stored(_));
     let target = redirect_target(to, url.query().filter(|_| !temporary));
     let mut resp = moved(
-        if off_site { "" } else { origin },
+        if external { "" } else { origin },
         &target,
         if temporary { 302 } else { 301 },
         stored || temporary,
@@ -343,18 +361,6 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     let render_ms = worker::Date::now().as_millis().saturating_sub(started);
 
     match outcome {
-        Outcome::Redirect(_) | Outcome::Stored(_) | Outcome::TempRedirect(_) => {
-            let (mut resp, keep) = match redirect_answer(&url, &origin, &outcome, &lookup) {
-                Ok(r) => r,
-                Err(e) => return Ok(failure(&e.to_string())),
-            };
-            // The one edge-cache path of redirects, the favicon's too: kept under the
-            // versioned page key, so entry.mjs answers repeats without wasm.
-            if keep && target_kept(src, &db, &outcome).await {
-                cache::put_later(ctx, env, key, resp.cloned()?, None);
-            }
-            Ok(resp)
-        }
         Outcome::Page {
             status,
             content_type,
@@ -400,6 +406,19 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             let keep = store && keep && matches!(lookup, cache::Lookup::Miss);
             if keep && resp.status_code() == status {
                 cache::put_later(ctx, env, key, resp.cloned()?, stored);
+            }
+            Ok(resp)
+        }
+        // Every other outcome is a redirect.
+        redirect => {
+            let (mut resp, keep) = match redirect_answer(&url, &origin, &redirect, &lookup) {
+                Ok(r) => r,
+                Err(e) => return Ok(failure(&e.to_string())),
+            };
+            // The one edge-cache path of redirects, the favicon's too: kept under the
+            // versioned page key, so entry.mjs answers repeats without wasm.
+            if keep && target_kept(src, &db, &redirect).await {
+                cache::put_later(ctx, env, key, resp.cloned()?, None);
             }
             Ok(resp)
         }
@@ -691,7 +710,10 @@ async fn live<S: ExtSource + SearchSource>(
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+        Outcome::Redirect(to)
+        | Outcome::Stored(to)
+        | Outcome::TempRedirect(to)
+        | Outcome::ExternalRedirect(to) => {
             return Ok(failure(&format!("live page redirected to {to:?}")));
         }
     };
@@ -1173,10 +1195,21 @@ fn lang_choice(s: &Settings, lang: Option<&str>) -> Choice {
 const HTML: &str = "text/html; charset=utf-8";
 
 /// `/favicon.ico`: the owner's icon wherever it is (services that fetch only this file must see
-/// it), else the mark.
+/// it), else the mark. An https value that is no URL (`https://[`) passes the setting's rule but
+/// cannot be a `Location`: the mark answers, and it is logged.
 fn favicon(settings: &Settings) -> Outcome {
-    let to = settings.icon.as_deref().unwrap_or(routes::ICON);
-    Outcome::TempRedirect(to.to_owned())
+    let mark = || Outcome::TempRedirect(routes::ICON.to_owned());
+    match settings.icon.as_deref() {
+        Some(path) if path.starts_with('/') => Outcome::TempRedirect(path.to_owned()),
+        Some(url) => match worker::Url::parse(url) {
+            Ok(url) => Outcome::ExternalRedirect(url.into()),
+            Err(e) => {
+                warn(&format!("settings.bad_value key=site_icon detail={e}"));
+                mark()
+            }
+        },
+        None => mark(),
+    }
 }
 
 /// `/search` with the query kept, for the default language's `/<lang>/search`.
