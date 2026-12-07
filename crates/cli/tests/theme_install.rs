@@ -53,21 +53,35 @@ type Answer = Box<dyn FnMut(usize, &Call) -> (u16, String) + Send>;
 struct Fake {
     base: String,
     calls: Arc<Mutex<Vec<Call>>>,
+    /// The most file uploads the fake held open at once.
+    peak: Arc<AtomicUsize>,
 }
+
+/// Each file upload is held this long (zero: answered at once), to see uploads overlap.
+#[derive(Clone, Copy)]
+struct Hold(std::time::Duration);
 
 impl Fake {
     fn start(answer: Answer) -> Self {
+        Self::start_holding(answer, Hold(std::time::Duration::ZERO))
+    }
+
+    fn start_holding(answer: Answer, hold: Hold) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let calls = Arc::new(Mutex::new(Vec::new()));
         let (shared, answer) = (Arc::clone(&calls), Arc::new(Mutex::new(answer)));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let open = Arc::new(AtomicUsize::new(0));
+        let (p, o) = (Arc::clone(&peak), open);
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (shared, answer) = (Arc::clone(&shared), Arc::clone(&answer));
-                thread::spawn(move || serve(&stream, &shared, &answer));
+                let upload_state = (Arc::clone(&o), Arc::clone(&p), hold);
+                thread::spawn(move || serve(&stream, &shared, &answer, &upload_state));
             }
         });
-        Self { base, calls }
+        Self { base, calls, peak }
     }
 
     fn calls(&self) -> Vec<Call> {
@@ -86,7 +100,12 @@ impl Fake {
     }
 }
 
-fn serve(stream: &TcpStream, calls: &Mutex<Vec<Call>>, answer: &Mutex<Answer>) {
+fn serve(
+    stream: &TcpStream,
+    calls: &Mutex<Vec<Call>>,
+    answer: &Mutex<Answer>,
+    (open, peak, hold): &(Arc<AtomicUsize>, Arc<AtomicUsize>, Hold),
+) {
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = String::new();
@@ -124,6 +143,12 @@ fn serve(stream: &TcpStream, calls: &Mutex<Vec<Call>>, answer: &Mutex<Answer>) {
             all.push(call.clone());
             all.len() - 1
         };
+        if call.path.contains("/blobs/") {
+            let now = open.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            thread::sleep(hold.0);
+            open.fetch_sub(1, Ordering::SeqCst);
+        }
         let (status, text) = (answer.lock().unwrap())(n, &call);
         let text = if status == 204 { String::new() } else { text };
         let out = format!(
@@ -301,7 +326,24 @@ fn a_token_without_the_permission_gets_a_plain_message() {
     let (r, _) = install(&t.0, &env(&f.base), &dir, false);
     let e = r.unwrap_err();
     assert!(e.message.contains("theme.manage"), "{}", e.message);
-    assert_eq!(f.shape(), vec!["PUT blobs"], "stops at the first refusal");
+    // Up to six uploads are in flight when the first refusal comes back; none starts after.
+    let shape = f.shape();
+    assert!(
+        (1..=6).contains(&shape.len()) && shape.iter().all(|s| s == "PUT blobs"),
+        "stops at the first refusal: {shape:?}"
+    );
+}
+
+#[test]
+fn files_go_up_six_at_a_time() {
+    let f = Fake::start_holding(happy(), Hold(std::time::Duration::from_millis(150)));
+    let (t, dir) = setup(&f.base);
+    let (r, _) = install(&t.0, &env(&f.base), &dir, false);
+    r.unwrap_or_else(|e| panic!("{}", e.message));
+    let n = f.shape().iter().filter(|s| *s == "PUT blobs").count();
+    let peak = f.peak.load(Ordering::SeqCst);
+    assert!(n > 6, "the default theme has more than six files: {n}");
+    assert_eq!(peak, 6, "{n} files, at most {peak} at once");
 }
 
 #[test]

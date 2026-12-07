@@ -60,11 +60,6 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
             admin::serve(&req, &env).await
         }
         ("GET" | "HEAD", p) if p.starts_with(media::PREFIX) => media::serve(&req, &env).await,
-        ("GET" | "HEAD", p)
-            if p.starts_with(plumblog_model::package_store::THEME_ASSETS_PREFIX) =>
-        {
-            theme_package::serve_asset(&req, &env).await
-        }
         ("GET" | "HEAD", _) => {
             if let Some(resp) = pages::respelled(&req)? {
                 return Ok(resp);

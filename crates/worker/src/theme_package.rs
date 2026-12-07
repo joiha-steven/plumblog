@@ -9,25 +9,25 @@
 //! The selection is per isolate, and requests interleave at awaits: a request that overlaps an
 //! activation may render with the theme the other one selected. Its page goes under the key of
 //! the content version it read, which the activation bumped, so no later request reads it.
+//!
+//! Its files (`/_pkg/theme/...`) are served by crates/worker/js/packages.mjs `serveAsset`,
+//! without wasm, from the edge cache once seen.
 
 use crate::d1::D1Store;
 use crate::theme_runtime::{self, LogKind, log, log_once};
-use plumblog_model::package_store::{ThemeRef, blob_key};
+use plumblog_model::package_store::ThemeRef;
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{PushedTheme, Theme};
 use plumblog_store::SiteStore;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
-use worker::{Env, Headers, Request, Response, Result};
+use worker::Env;
 
 /// An installed theme that loaded.
 pub struct Loaded {
     pub theme: Theme,
     /// `-p<hash16>`: lives for the isolate (see [`intern`]).
     pub tag: &'static str,
-    /// Path below `assets/` to SHA-256: the only files its asset URL serves.
-    pub assets: BTreeMap<String, String>,
 }
 
 /// Documents kept per isolate: the active theme and the one before it.
@@ -174,7 +174,6 @@ pub(crate) fn load(r: &ThemeRef, json: &str) -> std::result::Result<Loaded, Stri
     Ok(Loaded {
         theme,
         tag: intern(r.tag()),
-        assets: doc.assets,
     })
 }
 
@@ -202,58 +201,12 @@ async fn fetch(env: &Env, r: &ThemeRef) -> std::result::Result<Option<String>, S
         .map_err(|e| format!("read: {e}"))
 }
 
-fn not_found() -> Result<Response> {
-    Ok(Response::empty()?.with_status(404))
-}
-
-/// `GET /_pkg/theme/<author>/<name>/<version>-<hash16>/<path>`: a file the installed theme's
-/// document lists under `assets`, from its blob. Nothing else under the prefix is served, so no
-/// URL reads an arbitrary R2 key. The bytes behind a URL never change: cached for a year.
-pub async fn serve_asset(req: &Request, env: &Env) -> Result<Response> {
-    theme_runtime::keep_env(env);
-    let Some((r, file)) = ThemeRef::parse_asset_path(&req.path()) else {
-        return not_found();
-    };
-    let Some(loaded) = get(&r.value()).await else {
-        return not_found();
-    };
-    let Some(sha) = loaded.assets.get(&file) else {
-        return not_found();
-    };
-    let etag = format!("\"{sha}\"");
-    let h = Headers::new();
-    let ct = plumblog_model::package_store::content_type(&file);
-    h.set("content-type", ct.unwrap_or("application/octet-stream"))?;
-    h.set("x-content-type-options", "nosniff")?;
-    h.set("cache-control", "public, max-age=31536000, immutable")?;
-    // An SVG or HTML file opened directly runs nothing and frames nothing.
-    h.set(
-        "content-security-policy",
-        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    )?;
-    h.set("etag", &etag)?;
-    if req.headers().get("if-none-match")?.as_deref() == Some(etag.as_str()) {
-        return Ok(Response::empty()?.with_status(304).with_headers(h));
-    }
-    crate::subrequests::count();
-    let Some(obj) = env.bucket(BUCKET)?.get(blob_key(sha)).execute().await? else {
-        log(&format!(
-            "theme.package_file_missing package={} path={file} sha={sha}",
-            r.value()
-        ));
-        return not_found();
-    };
-    let Some(body) = obj.body() else {
-        return not_found();
-    };
-    Ok(Response::from_body(body.response_body()?)?.with_headers(h))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::pages::source;
     use plumblog_render::THEME_API;
+    use std::collections::BTreeMap;
 
     const HASH: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
@@ -279,7 +232,6 @@ mod tests {
         let r = ThemeRef::parse("steven/paper@1.0.0#a1b2c3d4e5f60718").unwrap();
         let l = load(&r, &doc()).unwrap();
         assert_eq!(l.tag, "-pa1b2c3d4e5f60718");
-        assert_eq!(l.assets.len(), 1);
         assert!(
             l.theme
                 .css()

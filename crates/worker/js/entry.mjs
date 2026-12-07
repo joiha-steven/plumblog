@@ -212,7 +212,7 @@ async function due(t, env, c) {
 // /_pb/hit and feed fetches. If that import fails, nothing is counted and the answer is the same
 // (a hit 204, a feed its page): logged once per isolate. Test builds can make it fail on purpose.
 // Runs the module's `f` (hit or feed); a failure inside `f` is the caller's to log.
-let statsMod, statsFailed;
+let statsMod, statsFailed, pkgMod;
 const lib = { norm, isLangSearch, inLang };
 const stats = (req, url, env, f) =>
   (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
@@ -251,6 +251,14 @@ export default class extends WorkerEntrypoint {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
       return withLoadedMark(secure(res, url), env);
     };
+    // An installed theme's files: no wasm, and the edge cache once seen (packages.mjs).
+    if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/_pkg/theme/")) {
+      const res = await (pkgMod ??= import("./packages.mjs"))
+        .then((m) => m.serveAsset(req, url, env, ctx))
+        .catch((e) => (console.error(`packages.asset_failed ${url.pathname}: ${e?.stack ?? e}`), new Response(null, { status: 500 })));
+      res.headers.set(MARK, "js");
+      return out(res);
+    }
     let q, miss;
     if ((req.method === "GET" || req.method === "HEAD") && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
       try {

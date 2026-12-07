@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// The API token `install`, `use` and `installed` send.
 pub const TOKEN_ENV: &str = "PLUMBLOG_TOKEN";
@@ -221,18 +223,52 @@ fn blobs(b: &store::Built) -> BTreeMap<&str, &[u8]> {
         .collect()
 }
 
+/// Files sent at once: each is one request of about a second to a real Worker, so 24 files
+/// took 29 s one by one. The same bound as `blog backup` (backup.rs `PARALLEL`).
+const PARALLEL: usize = 6;
+
+/// Sends the files named by `shas`, up to [`PARALLEL`] at a time. The first failure stops new
+/// uploads; of the files that failed, the first in order names the error.
 fn upload(api: &SiteApi, text: &Text, have: &BTreeMap<&str, &[u8]>, shas: &[&str]) -> Result<()> {
-    for sha in shas {
-        let bytes = have.get(sha).ok_or_else(|| {
-            internal(
-                text,
-                &format!("the site asked for a file {sha} the theme lacks"),
-            )
-        })?;
-        api.put_raw(&format!("{BLOBS}{sha}"), bytes)
-            .map_err(|e| failure(text, &e))?;
+    let jobs = shas
+        .iter()
+        .map(|sha| {
+            have.get(sha).map(|b| (*sha, *b)).ok_or_else(|| {
+                internal(
+                    text,
+                    &format!("the site asked for a file {sha} the theme lacks"),
+                )
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let slots: Vec<Mutex<Option<SiteError>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..PARALLEL.min(jobs.len()) {
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    let n = next.fetch_add(1, Ordering::SeqCst);
+                    let Some((sha, bytes)) = jobs.get(n) else {
+                        return;
+                    };
+                    if let Err(e) = api.put_raw(&format!("{BLOBS}{sha}"), bytes) {
+                        stop.store(true, Ordering::SeqCst);
+                        if let Ok(mut slot) = slots[n].lock() {
+                            *slot = Some(e);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    match slots
+        .into_iter()
+        .find_map(|m| m.into_inner().ok().flatten())
+    {
+        Some(e) => Err(failure(text, &e)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Checks and builds the theme (no call yet), then sends files, document and switch. `site`

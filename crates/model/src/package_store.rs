@@ -272,6 +272,28 @@ mod tests {
         }
     }
 
+    /// The cases crates/worker/js/packages.mjs runs too (tools/worker-test/packages-js.test.mjs).
+    #[test]
+    fn shared_cases() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/package-cases.json")).unwrap();
+        let s = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+        for c in all["asset_paths"]["valid"].as_array().unwrap() {
+            let (r, file) = ThemeRef::parse_asset_path(&s(&c["path"])).unwrap();
+            assert_eq!(
+                (r.doc_key(), file),
+                (s(&c["doc_key"]), s(&c["file"])),
+                "{c}"
+            );
+        }
+        for p in all["asset_paths"]["invalid"].as_array().unwrap() {
+            assert!(ThemeRef::parse_asset_path(&s(p)).is_none(), "{p}");
+        }
+        for c in all["content_types"]["cases"].as_array().unwrap() {
+            assert_eq!(content_type(c[0].as_str().unwrap()), c[1].as_str(), "{c}");
+        }
+    }
+
     #[test]
     fn keys_and_hashes() {
         assert_eq!(u64::try_from(MAX_FILE_BYTES).ok(), Some(MAX_FILE));
