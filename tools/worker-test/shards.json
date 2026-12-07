@@ -1,5 +1,5 @@
 {
- "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally",
+ "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally; folder-redirects.test.mjs measured locally (8.9 s)",
  "times_s": {
   "admin-comments.test.mjs": 25.7,
   "admin-encode.test.mjs": 25.5,
@@ -53,6 +53,7 @@
   "editor-sync.test.mjs": 171.6,
   "entry.test.mjs": 107.8,
   "feeds.test.mjs": 13.7,
+  "folder-redirects.test.mjs": 9,
   "globalcap.test.mjs": 29.4,
   "harness.test.mjs": 195.5,
   "health.test.mjs": 20.3,
@@ -268,7 +269,8 @@
    "taxonomy-sort.test.mjs",
    "tokens.test.mjs",
    "webhooks-api.test.mjs",
-   "media-chunked.test.mjs"
+   "media-chunked.test.mjs",
+   "folder-redirects.test.mjs"
   ]
  }
 }
