@@ -316,6 +316,68 @@ fn a_database_error_on_a_later_page_stops_the_run() {
     );
 }
 
+#[test]
+fn the_items_are_read_again_once_a_batch_not_once_a_file() {
+    let (fake, dir) = set_up();
+    media_row(&fake, 1, KEPT[0], "o", &[]);
+    for i in 0..250 {
+        put_object(&fake, &format!("media/z{i:04}/stray.pdf"), "x", None);
+    }
+    let (r, out) = go(&fake, &dir, true);
+    assert_eq!(r.unwrap().deleted, 250, "{out}");
+    let reads = fake
+        .requests()
+        .iter()
+        .filter(|r| r.body.contains("FROM media WHERE id > 0 "))
+        .count();
+    assert_eq!(reads, 4, "the listing, then three batches of up to 100");
+    // And no query looks one key up inside the sizes: that scans the whole table each time.
+    let scans = fake
+        .requests()
+        .iter()
+        .filter(|r| r.body.contains("json_each(media"))
+        .count();
+    assert_eq!(scans, 0);
+}
+
+#[test]
+fn a_row_that_breaks_after_the_listing_stops_before_the_batch_is_deleted() {
+    let (fake, dir) = site_with_stray();
+    fake.state().after_query.push((
+        "FROM media_uploads".to_string(),
+        "UPDATE media SET variants_json = 'not json' WHERE id = 1".to_string(),
+    ));
+    let (r, out) = go(&fake, &dir, true);
+    assert_eq!(r.unwrap_err().code, Code::MediaCleanRowInvalid, "{out}");
+    assert!(has(&fake, STRAY));
+}
+
+#[test]
+fn a_file_gone_meanwhile_is_not_counted_as_deleted() {
+    let (fake, dir) = site_with_stray();
+    fake.state()
+        .deleted_on_get
+        .push(format!("{BUCKET}/{STRAY}"));
+    let (r, out) = go(&fake, &dir, true);
+    assert_eq!(r.unwrap().deleted, 0, "{out}");
+    assert!(out.contains("already gone"), "{out}");
+}
+
+#[test]
+fn a_file_that_lost_its_date_is_kept_and_said_so() {
+    let (fake, dir) = site_with_stray();
+    fake.state()
+        .rewritten_on_get
+        .insert(format!("{BUCKET}/{STRAY}"), String::new());
+    let (r, out) = go(&fake, &dir, true);
+    assert_eq!(r.unwrap().deleted, 0, "{out}");
+    assert!(has(&fake, STRAY));
+    assert!(
+        out.contains("no date") && !out.contains("written again"),
+        "{out}"
+    );
+}
+
 /// `cargo test --release -p plumblog-cli --test cloudflare ten_thousand -- --ignored --nocapture`:
 /// the API calls of a dry run and of a run that deletes, on 10,000 objects (2,500 images of
 /// four files each) and ten strays.

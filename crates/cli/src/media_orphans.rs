@@ -28,12 +28,9 @@ const PREFIX: &str = "media/";
 /// An object is stored a moment before its row is written; a day is far past that.
 const MIN_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 const PAGE: usize = 100;
-/// Whether anything names one key now: [`named`] for a single file.
-const NAMED: &str = "SELECT 1 AS n WHERE \
-    EXISTS (SELECT 1 FROM media WHERE r2_key = ?1 OR EXISTS (SELECT 1 FROM \
-        json_each(media.variants_json) WHERE json_extract(value, '$.key') = ?1)) \
-    OR EXISTS (SELECT 1 FROM media_uploads WHERE r2_key = ?1) \
-    OR EXISTS (SELECT 1 FROM media_trash WHERE key = ?1)";
+/// Strays deleted per fresh read of every name. A read costs a row for each item, upload and
+/// queued file, so one per file would spend a large library's D1 reads for the day.
+const BATCH: usize = 100;
 
 struct Stray {
     key: String,
@@ -45,8 +42,9 @@ struct Stray {
 /// What became of one stray.
 enum Outcome {
     Deleted,
-    InUse,
+    Gone,
     Rewritten,
+    NoDate,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -240,24 +238,43 @@ fn sweep(run: &mut Run, site: &Site, db: &Database, strays: &[Stray]) -> Result<
     run.line(key!("cli.media_orphans.copying"), &[("dir", shown.clone())]);
     let mut deleted = 0;
     let mut kept = 0;
-    for s in strays {
-        let (line, why) = match remove(run, site, db, &dir, s) {
-            Ok(Outcome::Deleted) => {
-                deleted += 1;
-                continue;
-            }
-            Ok(Outcome::InUse) => (key!("cli.media_orphans.in_use"), String::new()),
-            Ok(Outcome::Rewritten) => (key!("cli.media_orphans.rewritten"), String::new()),
-            Err(why) => {
-                kept += 1;
-                (key!("cli.media_orphans.kept"), why)
+    let mut stopped = None;
+    for batch in strays.chunks(BATCH) {
+        // The list is old by now: an upload or a restore may have named some of these.
+        let names = match named(run, db) {
+            Ok(names) => names,
+            Err(f) => {
+                stopped = Some(f);
+                break;
             }
         };
-        run.line(line, &[("key", printable(&s.key)), ("error", why)]);
+        for s in batch {
+            let (line, why) = if names.contains(&s.key) {
+                (key!("cli.media_orphans.in_use"), String::new())
+            } else {
+                match remove(run, site, &dir, s) {
+                    Ok(Outcome::Deleted) => {
+                        deleted += 1;
+                        continue;
+                    }
+                    Ok(Outcome::Gone) => (key!("cli.media_orphans.gone"), String::new()),
+                    Ok(Outcome::Rewritten) => (key!("cli.media_orphans.rewritten"), String::new()),
+                    Ok(Outcome::NoDate) => (key!("cli.media_orphans.no_date"), String::new()),
+                    Err(why) => {
+                        kept += 1;
+                        (key!("cli.media_orphans.kept"), why)
+                    }
+                }
+            };
+            run.line(line, &[("key", printable(&s.key)), ("error", why)]);
+        }
     }
     let mut args = counted(run, deleted).to_vec();
     args.push(("dir", shown));
     run.line(key!("cli.media_orphans.done"), &args);
+    if let Some(f) = stopped {
+        return Err(f);
+    }
     if kept > 0 {
         return Err(Failure::new(
             Code::MediaCleanStopped,
@@ -272,7 +289,7 @@ fn sweep(run: &mut Run, site: &Site, db: &Database, strays: &[Stray]) -> Result<
     })
 }
 
-fn remove(run: &Run, site: &Site, db: &Database, dir: &Path, s: &Stray) -> Result<Outcome, String> {
+fn remove(run: &Run, site: &Site, dir: &Path, s: &Stray) -> Result<Outcome, String> {
     let text = run.cx.text;
     if !backup::safe_key(&s.key) {
         return Err(text.t(key!("cli.media_orphans.bad_name"), &[]));
@@ -297,24 +314,26 @@ fn remove(run: &Run, site: &Site, db: &Database, dir: &Path, s: &Stray) -> Resul
             ObjectError::Sink(e) => e.to_string(),
         })?;
     let Some((file, _)) = got else {
-        // Gone since the listing: nothing to delete.
-        return Ok(Outcome::Deleted);
+        return Ok(Outcome::Gone);
     };
     file.sync_all().map_err(disk)?;
     if fs::metadata(&path).map_err(disk)?.len() != s.bytes {
         return Err(text.t(key!("cli.media_orphans.short_copy"), &[]));
     }
-    // The list is old by now, and a size's key is the hash of its bytes: a retried upload
-    // writes this very object again and names it. So ask about this one key once more, the
-    // database first and R2's date last, which leaves one request between look and delete.
-    let rows = db.rows(NAMED, &[s.key.as_str()]);
-    if !rows.map_err(|e| e.message(text))?.is_empty() {
-        return Ok(Outcome::InUse);
-    }
+    // A size's key is the hash of its bytes: a retried upload writes this very object again,
+    // before its row. So R2's date is asked last, one request before the delete.
     let now = objects(run, site, &s.key).map_err(|f| f.message)?;
     let this = |o: &&Value| o.get("key").and_then(Value::as_str) == Some(s.key.as_str());
     match now.iter().find(this) {
-        None => return Ok(Outcome::Deleted),
+        None => return Ok(Outcome::Gone),
+        Some(o)
+            if o.get("last_modified")
+                .and_then(Value::as_str)
+                .and_then(|m| m.get(..19))
+                .is_none() =>
+        {
+            return Ok(Outcome::NoDate);
+        }
         Some(o) if aged(run, o).is_none() => return Ok(Outcome::Rewritten),
         Some(_) => {}
     }

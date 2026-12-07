@@ -715,6 +715,8 @@ bad_name = "tên tệp này không đặt được trên máy"
 short_copy = "bản chép không đúng cỡ mà R2 ghi"
 in_use = "{key} vẫn còn trong R2: giờ nó đang được dùng."
 rewritten = "{key} vẫn còn trong R2: nó vừa được ghi lại trong lúc lệnh đang chạy."
+gone = "{key} đã không còn trong R2."
+no_date = "{key} vẫn còn trong R2: R2 không ghi ngày của nó."
 
 [cli.media_clean]
 nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."

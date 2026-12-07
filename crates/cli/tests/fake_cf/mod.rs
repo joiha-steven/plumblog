@@ -157,6 +157,8 @@ pub struct State {
     /// `<bucket>/<key>` -> the `last_modified` it gets once read: written again by someone
     /// else right after our `GET`.
     pub rewritten_on_get: HashMap<String, String>,
+    /// `<bucket>/<key>`s deleted by someone else right after our `GET` answers.
+    pub deleted_on_get: Vec<String>,
     /// `(id, name)`; user tokens see them all.
     pub accounts: Vec<(String, String)>,
     pub tokens: HashMap<String, Token>,
@@ -1129,11 +1131,8 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
         );
         return json(ok(&json!({"key": key, "etag": etag})));
     }
-    let whole = format!("{bucket}/{key}");
-    if let Some(at) = st.rewritten_on_get.remove(&whole) {
-        st.modified.insert(whole.clone(), at);
-    }
-    match st.objects.get(&whole) {
+    let object = r2_read(st, &format!("{bucket}/{key}"));
+    match object {
         Some(o) => {
             let etag = o
                 .etag
@@ -1143,6 +1142,20 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             Some((200, o.body.clone(), etag))
         }
         None => json(err(404, 10007, "The specified object does not exist")),
+    }
+}
+
+/// The object a `GET` answers, with what someone else does to it just then.
+fn r2_read(st: &mut State, whole: &str) -> Option<Object> {
+    if let Some(at) = st.rewritten_on_get.remove(whole) {
+        st.modified.insert(whole.to_string(), at);
+    }
+    match st.deleted_on_get.iter().position(|k| k == whole) {
+        Some(i) => {
+            st.deleted_on_get.remove(i);
+            st.objects.remove(whole)
+        }
+        None => st.objects.get(whole).cloned(),
     }
 }
 

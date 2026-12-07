@@ -735,6 +735,8 @@ bad_name = "its name cannot be a file name here"
 short_copy = "the copy is not the size R2 lists"
 in_use = "{key} stays in R2: it is in use now."
 rewritten = "{key} stays in R2: it was written again while this ran."
+gone = "{key} is already gone."
+no_date = "{key} stays in R2: R2 gives no date for it."
 
 [cli.media_clean]
 nothing = "Nothing to clean: every image is already stripped."
