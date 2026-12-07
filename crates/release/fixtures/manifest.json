@@ -1,0 +1,6009 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "ok": "plumblog test vector"
+      },
+      "input": {
+        "data": "real/sums",
+        "pub": "keys/real.pub",
+        "sig": "real/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign real legacy vector"
+    },
+    {
+      "expect": {
+        "error": "prehashed"
+      },
+      "input": {
+        "data": "real/sums",
+        "pub": "keys/real.pub",
+        "sig": "real/prehashed.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign real prehashed refused"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS\tversion:0.2.0"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign signed test release"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS\tversion:0.1.5"
+      },
+      "input": {
+        "data": "old/sums",
+        "pub": "keys/test.pub",
+        "sig": "old/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign old release"
+    },
+    {
+      "expect": {
+        "error": "key_mismatch",
+        "got": "796B20726568746F",
+        "want": "747365746D756C70"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/other-key.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign another key"
+    },
+    {
+      "expect": {
+        "error": "key_mismatch",
+        "got": "747365746D756C71",
+        "want": "747365746D756C70"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/keyid-flip.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign wrong key id"
+    },
+    {
+      "expect": {
+        "error": "invalid"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/swapped-comment.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign swapped trusted comment"
+    },
+    {
+      "expect": {
+        "error": "invalid"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/sig-bitflip.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign file signature bit flipped"
+    },
+    {
+      "expect": {
+        "error": "invalid"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/global-bitflip.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign global signature bit flipped"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "unknown_algorithm"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/unknown-alg.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign unknown algorithm"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "global_wrong_length"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/global-short.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign short global signature"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "no_trusted_comment"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/no-trusted.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign no trusted comment line"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS\tversion:0.2.0"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/crlf.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign CRLF line ends"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/no-version.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign comment without version"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS\tversion:0.1.5"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/other-version.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign comment with another version"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS\tversion:0.2.0\tversion:0.2.0"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig": "sig/dup-version.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign version twice"
+    },
+    {
+      "expect": {
+        "error": "invalid"
+      },
+      "input": {
+        "data": "sig/sums-bitflip",
+        "pub": "keys/test.pub",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign one bit in SUMS"
+    },
+    {
+      "expect": {
+        "error": "key_mismatch",
+        "got": "747365746D756C70",
+        "want": "796B20726568746F"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/other.pub",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign wrong public key file"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "empty"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig_text": ""
+      },
+      "kind": "minisign",
+      "name": "minisign malformed empty"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "no_comment_line"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig_text": "x\n"
+      },
+      "kind": "minisign",
+      "name": "minisign malformed no comment line"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "no_comment_line"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig_text": "\n"
+      },
+      "kind": "minisign",
+      "name": "minisign malformed newline only"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "not_base64"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig_text": "untrusted comment: a\n!!\n"
+      },
+      "kind": "minisign",
+      "name": "minisign malformed not base64"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "wrong_length"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig_text": "untrusted comment: a\nRWRB\n"
+      },
+      "kind": "minisign",
+      "name": "minisign malformed wrong length"
+    },
+    {
+      "expect": {
+        "error": "malformed",
+        "malformed": "not_base64"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub": "keys/test.pub",
+        "sig_text": "untrusted comment: a\nRW=B\n"
+      },
+      "kind": "minisign",
+      "name": "minisign malformed padding inside"
+    },
+    {
+      "expect": {
+        "error": "key_placeholder"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "PLACEHOLDER\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key placeholder"
+    },
+    {
+      "expect": {
+        "error": "key_placeholder"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "untrusted comment: x\n\nPLACEHOLDER\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key placeholder after comment"
+    },
+    {
+      "expect": {
+        "error": "key_malformed",
+        "reason": "empty"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "untrusted comment: x\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key empty"
+    },
+    {
+      "expect": {
+        "error": "key_malformed",
+        "reason": "not base64"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "!!!!\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key not base64"
+    },
+    {
+      "expect": {
+        "error": "key_malformed",
+        "reason": "wrong length"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "RWRB\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key wrong length"
+    },
+    {
+      "expect": {
+        "error": "key_malformed",
+        "reason": "not an Ed25519 key"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "RUQAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYn\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key prehashed key"
+    },
+    {
+      "expect": {
+        "ok": "timestamp:1765000000\tfile:SHA256SUMS\tversion:0.2.0"
+      },
+      "input": {
+        "data": "release/sums",
+        "pub_text": "untrusted comment: x\n   RWRwbHVtdGVzdC9mFaMvc3Y8Y4AsSipRhGQR+HUKzx3pSG2Nmf2r+nzn \u3000\n",
+        "sig": "release/sums.minisig"
+      },
+      "kind": "minisign",
+      "name": "minisign key surrounding spaces"
+    },
+    {
+      "expect": "0.2.0",
+      "input": {
+        "comment": "timestamp:1\tfile:S\tversion:0.2.0",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field version"
+    },
+    {
+      "expect": null,
+      "input": {
+        "comment": "timestamp:1\tfile:S",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field missing"
+    },
+    {
+      "expect": null,
+      "input": {
+        "comment": "version:1.0.0\tversion:1.0.0",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field twice"
+    },
+    {
+      "expect": "a:b",
+      "input": {
+        "comment": "file:a:b",
+        "name": "file"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field colon in value"
+    },
+    {
+      "expect": "",
+      "input": {
+        "comment": "version:",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field empty value"
+    },
+    {
+      "expect": "1.2.3",
+      "input": {
+        "comment": "version\tversion:1.2.3",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field no colon field"
+    },
+    {
+      "expect": null,
+      "input": {
+        "comment": "Version:1.2.3",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field case"
+    },
+    {
+      "expect": null,
+      "input": {
+        "comment": "version :1.2.3\t version:2.0.0",
+        "name": "version"
+      },
+      "kind": "trusted_field",
+      "name": "trusted_field spaces"
+    },
+    {
+      "expect": "1.2.3",
+      "input": {
+        "text": "1.2.3"
+      },
+      "kind": "version",
+      "name": "version \"1.2.3\""
+    },
+    {
+      "expect": "1.2.3",
+      "input": {
+        "text": "v1.2.3"
+      },
+      "kind": "version",
+      "name": "version \"v1.2.3\""
+    },
+    {
+      "expect": "0.10.0",
+      "input": {
+        "text": "0.10.0"
+      },
+      "kind": "version",
+      "name": "version \"0.10.0\""
+    },
+    {
+      "expect": "7.0.1",
+      "input": {
+        "text": "007.0.1"
+      },
+      "kind": "version",
+      "name": "version \"007.0.1\""
+    },
+    {
+      "expect": "999999999.0.0",
+      "input": {
+        "text": "999999999.0.0"
+      },
+      "kind": "version",
+      "name": "version \"999999999.0.0\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1000000000.0.0"
+      },
+      "kind": "version",
+      "name": "version \"1000000000.0.0\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": ""
+      },
+      "kind": "version",
+      "name": "version \"\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "v"
+      },
+      "kind": "version",
+      "name": "version \"v\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "vv1.2.3"
+      },
+      "kind": "version",
+      "name": "version \"vv1.2.3\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1.2"
+      },
+      "kind": "version",
+      "name": "version \"1.2\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1.2.3.4"
+      },
+      "kind": "version",
+      "name": "version \"1.2.3.4\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1.2.x"
+      },
+      "kind": "version",
+      "name": "version \"1.2.x\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1..3"
+      },
+      "kind": "version",
+      "name": "version \"1..3\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1.2.3-rc1"
+      },
+      "kind": "version",
+      "name": "version \"1.2.3-rc1\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "../1.2.3"
+      },
+      "kind": "version",
+      "name": "version \"../1.2.3\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "+1.2.3"
+      },
+      "kind": "version",
+      "name": "version \"+1.2.3\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": " 1.2.3"
+      },
+      "kind": "version",
+      "name": "version \" 1.2.3\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "1.2.3\n"
+      },
+      "kind": "version",
+      "name": "version \"1.2.3\\n\""
+    },
+    {
+      "expect": null,
+      "input": {
+        "text": "\u0661.2.3"
+      },
+      "kind": "version",
+      "name": "version \"\\u0661.2.3\""
+    },
+    {
+      "expect": {
+        "ok": [
+          [
+            "plumblog-bundle-v0.2.0.tar.gz",
+            "1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc"
+          ],
+          [
+            "plumblog-update-v0.2.0.json",
+            "8d399af293c36c50f1840192ea4b237f8edd57060c610f1318c20d8abc98f5ca"
+          ],
+          [
+            "plumblog-update-v0.2.0.blob",
+            "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df"
+          ]
+        ]
+      },
+      "input": {
+        "sums": "release/sums"
+      },
+      "kind": "sums",
+      "name": "sums release"
+    },
+    {
+      "expect": {
+        "error": "too_large"
+      },
+      "input": {
+        "sums": "sums/too-large.txt"
+      },
+      "kind": "sums",
+      "name": "sums too large"
+    },
+    {
+      "expect": {
+        "error": "empty"
+      },
+      "input": {
+        "sums_text": ""
+      },
+      "kind": "sums",
+      "name": "sums empty"
+    },
+    {
+      "expect": {
+        "error": "bad_line",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "\n"
+      },
+      "kind": "sums",
+      "name": "sums only newline"
+    },
+    {
+      "expect": {
+        "ok": [
+          [
+            "x.tar.gz",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ]
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  x.tar.gz"
+      },
+      "kind": "sums",
+      "name": "sums no final newline"
+    },
+    {
+      "expect": {
+        "error": "bad_line",
+        "line": 2
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  x\n\n"
+      },
+      "kind": "sums",
+      "name": "sums blank line"
+    },
+    {
+      "expect": {
+        "error": "bad_hash",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA  x\n"
+      },
+      "kind": "sums",
+      "name": "sums uppercase hex"
+    },
+    {
+      "expect": {
+        "error": "bad_hash",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  x\n"
+      },
+      "kind": "sums",
+      "name": "sums short hash"
+    },
+    {
+      "expect": {
+        "error": "bad_line",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa x\n"
+      },
+      "kind": "sums",
+      "name": "sums one space"
+    },
+    {
+      "expect": {
+        "error": "bad_line",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa *x\n"
+      },
+      "kind": "sums",
+      "name": "sums star binary mode"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa   x\n"
+      },
+      "kind": "sums",
+      "name": "sums three spaces"
+    },
+    {
+      "expect": {
+        "error": "bad_line",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tx\n"
+      },
+      "kind": "sums",
+      "name": "sums tab"
+    },
+    {
+      "expect": {
+        "error": "duplicate",
+        "name": "x"
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  x\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  x\n"
+      },
+      "kind": "sums",
+      "name": "sums dup"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  ../x\n"
+      },
+      "kind": "sums",
+      "name": "sums traversal"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  a/x\n"
+      },
+      "kind": "sums",
+      "name": "sums slash"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  .x\n"
+      },
+      "kind": "sums",
+      "name": "sums leading dot"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  a x\n"
+      },
+      "kind": "sums",
+      "name": "sums space in name"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  x\r\n"
+      },
+      "kind": "sums",
+      "name": "sums crlf"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  \u00e9\n"
+      },
+      "kind": "sums",
+      "name": "sums non ascii name"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\n"
+      },
+      "kind": "sums",
+      "name": "sums overlong name"
+    },
+    {
+      "expect": {
+        "ok": [
+          [
+            "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ]
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\n"
+      },
+      "kind": "sums",
+      "name": "sums max name"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  %2e%2e\n"
+      },
+      "kind": "sums",
+      "name": "sums percent"
+    },
+    {
+      "expect": {
+        "ok": [
+          [
+            "a",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "b-1_2.tar.gz",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ]
+        ]
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  a\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  b-1_2.tar.gz\n"
+      },
+      "kind": "sums",
+      "name": "sums hash then names"
+    },
+    {
+      "expect": {
+        "error": "unsafe_name",
+        "line": 1
+      },
+      "input": {
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  \n"
+      },
+      "kind": "sums",
+      "name": "sums empty name"
+    },
+    {
+      "expect": {
+        "blob": "ok",
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "blob": "release/plumblog-update-v0.2.0.blob",
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "pack",
+      "name": "pack release with blob"
+    },
+    {
+      "expect": {
+        "blob": "ok",
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.1.5.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.1.5",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "blob": "old/plumblog-update-v0.1.5.blob",
+        "index": "old/plumblog-update-v0.1.5.json"
+      },
+      "kind": "pack",
+      "name": "pack old release"
+    },
+    {
+      "expect": {
+        "blob": {
+          "at": "blob",
+          "problem": "blob_differs"
+        },
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "blob": "pack/blob-bitflip.blob",
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "pack",
+      "name": "pack blob one bit off"
+    },
+    {
+      "expect": {
+        "blob": {
+          "at": "asset /b.css",
+          "problem": "hash_differs"
+        },
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "b9de746f12dbd155ce708c0e1f2dec40cda8139e7c92fd1ef6473954d00b5239",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "blob": "pack/asset-tampered.blob",
+        "index": "pack/asset-tampered.json"
+      },
+      "kind": "pack",
+      "name": "pack asset text tampered"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/array-top.json"
+      },
+      "kind": "pack",
+      "name": "pack array-top"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "hash"
+        }
+      },
+      "input": {
+        "index": "pack/asset-bad-hash.json"
+      },
+      "kind": "pack",
+      "name": "pack asset-bad-hash"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "content_type"
+        }
+      },
+      "input": {
+        "index": "pack/asset-ct.json"
+      },
+      "kind": "pack",
+      "name": "pack asset-ct"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "duplicate"
+        }
+      },
+      "input": {
+        "index": "pack/asset-dup.json"
+      },
+      "kind": "pack",
+      "name": "pack asset-dup"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "length"
+        }
+      },
+      "input": {
+        "index": "pack/asset-length.json"
+      },
+      "kind": "pack",
+      "name": "pack asset-length"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "order"
+        }
+      },
+      "input": {
+        "index": "pack/asset-order.json"
+      },
+      "kind": "pack",
+      "name": "pack asset-order"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "too_large"
+        }
+      },
+      "input": {
+        "index": "pack/asset-too-large.json"
+      },
+      "kind": "pack",
+      "name": "pack asset-too-large"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "blob",
+          "problem": "hash"
+        }
+      },
+      "input": {
+        "index": "pack/bad-hash.json"
+      },
+      "kind": "pack",
+      "name": "pack bad-hash"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "blob",
+          "problem": "blob_name"
+        }
+      },
+      "input": {
+        "index": "pack/blob-name.json"
+      },
+      "kind": "pack",
+      "name": "pack blob-name"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "blob",
+          "problem": "too_large"
+        }
+      },
+      "input": {
+        "index": "pack/blob-too-large.json"
+      },
+      "kind": "pack",
+      "name": "pack blob-too-large"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/bom.json"
+      },
+      "kind": "pack",
+      "name": "pack bom"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "commit",
+          "problem": "commit"
+        }
+      },
+      "input": {
+        "index": "pack/commit-bad.json"
+      },
+      "kind": "pack",
+      "name": "pack commit-bad"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/control-char.json"
+      },
+      "kind": "pack",
+      "name": "pack control-char"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "worker",
+          "problem": "date"
+        }
+      },
+      "input": {
+        "index": "pack/date-bad.json"
+      },
+      "kind": "pack",
+      "name": "pack date-bad"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "worker",
+          "problem": "date"
+        }
+      },
+      "input": {
+        "index": "pack/date-shape.json"
+      },
+      "kind": "pack",
+      "name": "pack date-shape"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/deep-ignored-100.json"
+      },
+      "kind": "pack",
+      "name": "pack deep-ignored-100"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/deep-ignored-127.json"
+      },
+      "kind": "pack",
+      "name": "pack deep-ignored-127"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/deep-ignored-128.json"
+      },
+      "kind": "pack",
+      "name": "pack deep-ignored-128"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/deep-ignored-5000.json"
+      },
+      "kind": "pack",
+      "name": "pack deep-ignored-5000"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/deep-unknown.json"
+      },
+      "kind": "pack",
+      "name": "pack deep-unknown"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/dup-key.json"
+      },
+      "kind": "pack",
+      "name": "pack dup-key"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/empty.json"
+      },
+      "kind": "pack",
+      "name": "pack empty"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "blob",
+          "problem": "end"
+        }
+      },
+      "input": {
+        "index": "pack/end-long.json"
+      },
+      "kind": "pack",
+      "name": "pack end-long"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /same.js",
+          "problem": "end"
+        }
+      },
+      "input": {
+        "index": "pack/end-short.json"
+      },
+      "kind": "pack",
+      "name": "pack end-short"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "index": "pack/escaped-ok.json"
+      },
+      "kind": "pack",
+      "name": "pack escaped-ok"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/exponent.json"
+      },
+      "kind": "pack",
+      "name": "pack exponent"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/float.json"
+      },
+      "kind": "pack",
+      "name": "pack float"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/format-2-unknown.json"
+      },
+      "kind": "pack",
+      "name": "pack format-2-unknown"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/format-2.json"
+      },
+      "kind": "pack",
+      "name": "pack format-2"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/format-dup.json"
+      },
+      "kind": "pack",
+      "name": "pack format-dup"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/format-float.json"
+      },
+      "kind": "pack",
+      "name": "pack format-float"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/format-missing.json"
+      },
+      "kind": "pack",
+      "name": "pack format-missing"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/format-string.json"
+      },
+      "kind": "pack",
+      "name": "pack format-string"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "migration 0001_init.sql",
+          "problem": "gap"
+        }
+      },
+      "input": {
+        "index": "pack/gap.json"
+      },
+      "kind": "pack",
+      "name": "pack gap"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": null
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "index": "pack/headers-missing.json"
+      },
+      "kind": "pack",
+      "name": "pack headers-missing"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": null
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "index": "pack/headers-null.json"
+      },
+      "kind": "pack",
+      "name": "pack headers-null"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/huge-number.json"
+      },
+      "kind": "pack",
+      "name": "pack huge-number"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/ignored-bad-escape.json"
+      },
+      "kind": "pack",
+      "name": "pack ignored-bad-escape"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/ignored-bad-hex.json"
+      },
+      "kind": "pack",
+      "name": "pack ignored-bad-hex"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/ignored-control.json"
+      },
+      "kind": "pack",
+      "name": "pack ignored-control"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/ignored-escapes-ok.json"
+      },
+      "kind": "pack",
+      "name": "pack ignored-escapes-ok"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/ignored-invalid-utf8.json"
+      },
+      "kind": "pack",
+      "name": "pack ignored-invalid-utf8"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/invalid-utf8.json"
+      },
+      "kind": "pack",
+      "name": "pack invalid-utf8"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "index": "pack/key-escaped.json"
+      },
+      "kind": "pack",
+      "name": "pack key-escaped"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/key-invalid-utf8.json"
+      },
+      "kind": "pack",
+      "name": "pack key-invalid-utf8"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/key-lone-surrogate.json"
+      },
+      "kind": "pack",
+      "name": "pack key-lone-surrogate"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/leading-zero.json"
+      },
+      "kind": "pack",
+      "name": "pack leading-zero"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "format",
+          "format": 2,
+          "problem": "format"
+        }
+      },
+      "input": {
+        "index": "pack/lone-surrogate-ignored.json"
+      },
+      "kind": "pack",
+      "name": "pack lone-surrogate-ignored"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/lone-surrogate.json"
+      },
+      "kind": "pack",
+      "name": "pack lone-surrogate"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module nope.js",
+          "problem": "main_module"
+        }
+      },
+      "input": {
+        "index": "pack/main-missing.json"
+      },
+      "kind": "pack",
+      "name": "pack main-missing"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module index_bg.wasm",
+          "problem": "main_module"
+        }
+      },
+      "input": {
+        "index": "pack/main-wasm.json"
+      },
+      "kind": "pack",
+      "name": "pack main-wasm"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "migration 0001_init.sql",
+          "problem": "duplicate"
+        }
+      },
+      "input": {
+        "index": "pack/migration-dup.json"
+      },
+      "kind": "pack",
+      "name": "pack migration-dup"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "migration 1_init.sql",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/migration-name.json"
+      },
+      "kind": "pack",
+      "name": "pack migration-name"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "migrations",
+          "problem": "empty"
+        }
+      },
+      "input": {
+        "index": "pack/migrations-empty.json"
+      },
+      "kind": "pack",
+      "name": "pack migrations-empty"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "min_from",
+          "problem": "min_from"
+        }
+      },
+      "input": {
+        "index": "pack/min-from-gt.json"
+      },
+      "kind": "pack",
+      "name": "pack min-from-gt"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "min_from",
+          "problem": "version"
+        }
+      },
+      "input": {
+        "index": "pack/min-from-v.json"
+      },
+      "kind": "pack",
+      "name": "pack min-from-v"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/minus-zero.json"
+      },
+      "kind": "pack",
+      "name": "pack minus-zero"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/missing-field.json"
+      },
+      "kind": "pack",
+      "name": "pack missing-field"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module index.js",
+          "problem": "content_type"
+        }
+      },
+      "input": {
+        "index": "pack/module-ct.json"
+      },
+      "kind": "pack",
+      "name": "pack module-ct"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module index.txt",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/module-ext.json"
+      },
+      "kind": "pack",
+      "name": "pack module-ext"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module entry.mjs",
+          "problem": "order"
+        }
+      },
+      "input": {
+        "index": "pack/module-order.json"
+      },
+      "kind": "pack",
+      "name": "pack module-order"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module index.js",
+          "problem": "too_large"
+        }
+      },
+      "input": {
+        "index": "pack/module-too-large.json"
+      },
+      "kind": "pack",
+      "name": "pack module-too-large"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "module ../index.js",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/module-unsafe.json"
+      },
+      "kind": "pack",
+      "name": "pack module-unsafe"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "worker",
+          "problem": "empty"
+        }
+      },
+      "input": {
+        "index": "pack/modules-empty.json"
+      },
+      "kind": "pack",
+      "name": "pack modules-empty"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/negative.json"
+      },
+      "kind": "pack",
+      "name": "pack negative"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "worker",
+          "problem": "no_wasm"
+        }
+      },
+      "input": {
+        "index": "pack/no-wasm.json"
+      },
+      "kind": "pack",
+      "name": "pack no-wasm"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/null.json"
+      },
+      "kind": "pack",
+      "name": "pack null"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "migration 0001_init.sql",
+          "problem": "overlap"
+        }
+      },
+      "input": {
+        "index": "pack/overlap.json"
+      },
+      "kind": "pack",
+      "name": "pack overlap"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a\\b.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-backslash.json"
+      },
+      "kind": "pack",
+      "name": "pack path-backslash"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /./a.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-dot-segment.json"
+      },
+      "kind": "pack",
+      "name": "pack path-dot-segment"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset //a.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-empty-segment.json"
+      },
+      "kind": "pack",
+      "name": "pack path-empty-segment"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /\u00e9.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-non-ascii.json"
+      },
+      "kind": "pack",
+      "name": "pack path-non-ascii"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /%2e%2e/a.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-pct.json"
+      },
+      "kind": "pack",
+      "name": "pack path-pct"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset a.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-relative.json"
+      },
+      "kind": "pack",
+      "name": "pack path-relative"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /../a.css",
+          "problem": "name"
+        }
+      },
+      "input": {
+        "index": "pack/path-traversal.json"
+      },
+      "kind": "pack",
+      "name": "pack path-traversal"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/seq-blob-long.json"
+      },
+      "kind": "pack",
+      "name": "pack seq-blob-long"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/seq-blob-short.json"
+      },
+      "kind": "pack",
+      "name": "pack seq-blob-short"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "index": "pack/seq-blob.json"
+      },
+      "kind": "pack",
+      "name": "pack seq-blob"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "files": [
+              {
+                "content_type": "text/css",
+                "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+                "length": 4,
+                "offset": 146,
+                "path": "/a.css",
+                "size": 3
+              },
+              {
+                "content_type": "text/css",
+                "hash": "18a59788455dd64c44cee74b393364ac",
+                "length": 16,
+                "offset": 150,
+                "path": "/b.css",
+                "size": 12
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 166,
+                "path": "/c.js",
+                "size": 1
+              },
+              {
+                "content_type": "font/woff2",
+                "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+                "length": 8,
+                "offset": 170,
+                "path": "/fonts/x.woff2",
+                "size": 6
+              },
+              {
+                "content_type": "image/png",
+                "hash": "4193c913339ebea4d197b7f36d50ec1b",
+                "length": 8,
+                "offset": 178,
+                "path": "/img/@2x+y.png",
+                "size": 4
+              },
+              {
+                "content_type": "application/octet-stream",
+                "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+                "length": 4,
+                "offset": 186,
+                "path": "/noext",
+                "size": 2
+              },
+              {
+                "content_type": "text/javascript",
+                "hash": "c762752218e3d519244b86e678231ee8",
+                "length": 4,
+                "offset": 190,
+                "path": "/same.js",
+                "size": 1
+              }
+            ],
+            "headers": "/*\n  X-Frame-Options: DENY\n"
+          },
+          "blob": {
+            "name": "plumblog-update-v0.2.0.blob",
+            "sha256": "13037ec2f08e7ea1ea657200e927a2d8b4655df1867f0b561a8d9dd6c70d92df",
+            "size": 194
+          },
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "format": 1,
+          "migrations": [
+            {
+              "length": 19,
+              "name": "0001_init.sql",
+              "offset": 73
+            },
+            {
+              "length": 54,
+              "name": "0035_update.sql",
+              "offset": 92
+            }
+          ],
+          "min_from": "0.1.2",
+          "version": "0.2.0",
+          "worker": {
+            "compatibility_date": "2026-11-01",
+            "main_module": "entry.mjs",
+            "modules": [
+              {
+                "content_type": "application/javascript+module",
+                "length": 46,
+                "name": "entry.mjs",
+                "offset": 0
+              },
+              {
+                "content_type": "application/javascript+module",
+                "length": 19,
+                "name": "index.js",
+                "offset": 46
+              },
+              {
+                "content_type": "application/wasm",
+                "length": 8,
+                "name": "index_bg.wasm",
+                "offset": 65
+              }
+            ]
+          }
+        }
+      },
+      "input": {
+        "index": "pack/trailing-whitespace.json"
+      },
+      "kind": "pack",
+      "name": "pack trailing-whitespace"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/trailing.json"
+      },
+      "kind": "pack",
+      "name": "pack trailing"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "asset /a.css",
+          "problem": "gap"
+        }
+      },
+      "input": {
+        "index": "pack/u64-max-offset.json"
+      },
+      "kind": "pack",
+      "name": "pack u64-max-offset"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/unknown-field.json"
+      },
+      "kind": "pack",
+      "name": "pack unknown-field"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "index",
+          "problem": "json"
+        }
+      },
+      "input": {
+        "index": "pack/unknown-nested.json"
+      },
+      "kind": "pack",
+      "name": "pack unknown-nested"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "version",
+          "problem": "version"
+        }
+      },
+      "input": {
+        "index": "pack/version-bad.json"
+      },
+      "kind": "pack",
+      "name": "pack version-bad"
+    },
+    {
+      "expect": {
+        "error": {
+          "at": "version",
+          "problem": "version"
+        }
+      },
+      "input": {
+        "index": "pack/version-v.json"
+      },
+      "kind": "pack",
+      "name": "pack version-v"
+    },
+    {
+      "expect": "520c6b97a31ddc623ace4a6db26b99b6",
+      "input": {
+        "base64": "YXt9",
+        "path": "/a.css"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /a.css"
+    },
+    {
+      "expect": "e5e84561e3d4cba54e1e5e014b5ea935",
+      "input": {
+        "base64": "YXt9",
+        "path": "/a.CSS"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /a.CSS"
+    },
+    {
+      "expect": "d5a1cc768cf2a57cb6e388974c7f9937",
+      "input": {
+        "base64": "eHk=",
+        "path": "/noext"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /noext"
+    },
+    {
+      "expect": "d5a1cc768cf2a57cb6e388974c7f9937",
+      "input": {
+        "base64": "eHk=",
+        "path": "/dir.d/noext"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /dir.d/noext"
+    },
+    {
+      "expect": "d5a1cc768cf2a57cb6e388974c7f9937",
+      "input": {
+        "base64": "eHk=",
+        "path": "/.hidden"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /.hidden"
+    },
+    {
+      "expect": "2ff45aa782e43347b4167ecdc19c1584",
+      "input": {
+        "base64": "eHk=",
+        "path": "/x.tar.gz"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /x.tar.gz"
+    },
+    {
+      "expect": "486b9a6fc855abf48847e9639f3c0908",
+      "input": {
+        "base64": "",
+        "path": "/empty.txt"
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /empty.txt"
+    },
+    {
+      "expect": "d5a1cc768cf2a57cb6e388974c7f9937",
+      "input": {
+        "base64": "eHk=",
+        "path": "/end."
+      },
+      "kind": "asset_hash",
+      "name": "asset_hash /end."
+    },
+    {
+      "expect": {
+        "ok": null
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate newer without index"
+    },
+    {
+      "expect": {
+        "ok": "0.2.0"
+      },
+      "input": {
+        "index": "release/plumblog-update-v0.2.0.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate newer with index"
+    },
+    {
+      "expect": {
+        "ok": "0.2.0"
+      },
+      "input": {
+        "index": "release/plumblog-update-v0.2.0.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.2",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate from min_from exactly"
+    },
+    {
+      "expect": {
+        "blocked": "min_from",
+        "code": "min_from",
+        "detail": "min_from 0.1.2",
+        "refusal": "min_from"
+      },
+      "input": {
+        "index": "release/plumblog-update-v0.2.0.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.1",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate min_from above running"
+    },
+    {
+      "expect": {
+        "ok": null
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.1",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate min_from not checked before index"
+    },
+    {
+      "expect": {
+        "blocked": "older",
+        "code": "older_release",
+        "detail": "Older",
+        "refusal": "older"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.1.5",
+        "running": "0.2.0",
+        "sig": "old/sums.minisig",
+        "sums": "old/sums"
+      },
+      "kind": "gate",
+      "name": "gate older"
+    },
+    {
+      "expect": {
+        "blocked": "same",
+        "code": "older_release",
+        "detail": "Same",
+        "refusal": "same"
+      },
+      "input": {
+        "index": "release/plumblog-update-v0.2.0.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.2.0",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate same"
+    },
+    {
+      "expect": {
+        "blocked": "older",
+        "code": "older_release",
+        "detail": "Older",
+        "refusal": "older"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.3.0",
+        "sig": "sig/no-version.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate older beats bad signature"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "signature_invalid",
+        "detail": "Signature",
+        "refusal": "signature"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "old/sums.minisig",
+        "sums": "old/sums"
+      },
+      "kind": "gate",
+      "name": "gate replayed older signed release under a newer tag"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "hash_mismatch",
+        "detail": "IndexHash",
+        "refusal": "index_hash"
+      },
+      "input": {
+        "index": "old/plumblog-update-v0.1.5.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate replayed older index"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "signature_invalid",
+        "detail": "Signature",
+        "refusal": "signature"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "sig/no-version.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate comment no-version"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "signature_invalid",
+        "detail": "Signature",
+        "refusal": "signature"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "sig/other-version.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate comment other-version"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "signature_invalid",
+        "detail": "Signature",
+        "refusal": "signature"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "sig/dup-version.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate comment dup-version"
+    },
+    {
+      "expect": {
+        "blocked": "no_pack",
+        "code": "pack_invalid",
+        "detail": "NoPack",
+        "refusal": "no_pack"
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/no-pack/sums.minisig",
+        "sums": "gate/no-pack/sums"
+      },
+      "kind": "gate",
+      "name": "gate no pack"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "hash_mismatch",
+        "detail": "BlobHash",
+        "refusal": "blob_hash"
+      },
+      "input": {
+        "index": "release/plumblog-update-v0.2.0.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/blob-hash/sums.minisig",
+        "sums": "gate/blob-hash/sums"
+      },
+      "kind": "gate",
+      "name": "gate blob hash"
+    },
+    {
+      "expect": {
+        "ok": null
+      },
+      "input": {
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/blob-hash/sums.minisig",
+        "sums": "gate/blob-hash/sums"
+      },
+      "kind": "gate",
+      "name": "gate blob hash unseen without index"
+    },
+    {
+      "expect": {
+        "blocked": "format",
+        "code": "pack_invalid",
+        "detail": "format 2",
+        "refusal": "format"
+      },
+      "input": {
+        "index": "pack/format-2.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/format2/sums.minisig",
+        "sums": "gate/format2/sums"
+      },
+      "kind": "gate",
+      "name": "gate format 2"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "pack_invalid",
+        "detail": "migration 0001_init.sql: Gap",
+        "refusal": "pack"
+      },
+      "input": {
+        "index": "pack/gap.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/bad-index/sums.minisig",
+        "sums": "gate/bad-index/sums"
+      },
+      "kind": "gate",
+      "name": "gate invalid index"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "pack_invalid",
+        "detail": "index: Json(..)",
+        "refusal": "pack"
+      },
+      "input": {
+        "index": "pack/unknown-field.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/json-index/sums.minisig",
+        "sums": "gate/json-index/sums"
+      },
+      "kind": "gate",
+      "name": "gate json index"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "pack_invalid",
+        "detail": "index version 0.1.5",
+        "refusal": "pack"
+      },
+      "input": {
+        "index": "old/plumblog-update-v0.1.5.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "gate/wrong-version/sums.minisig",
+        "sums": "gate/wrong-version/sums"
+      },
+      "kind": "gate",
+      "name": "gate index of another version"
+    },
+    {
+      "expect": {
+        "blocked": null,
+        "code": "hash_mismatch",
+        "detail": "IndexHash",
+        "refusal": "index_hash"
+      },
+      "input": {
+        "index": "pack/headers-null.json",
+        "pub": "keys/test.pub",
+        "release": "0.2.0",
+        "running": "0.1.9",
+        "sig": "release/sums.minisig",
+        "sums": "release/sums"
+      },
+      "kind": "gate",
+      "name": "gate index not the signed one"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1",
+          "SELECT 2"
+        ]
+      },
+      "input": {
+        "text": "SELECT 1; SELECT 2"
+      },
+      "kind": "sql",
+      "name": "sql two"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1",
+          "SELECT 2"
+        ]
+      },
+      "input": {
+        "text": "-- a;\nSELECT 1; /* ; */ SELECT 2;\n-- tail"
+      },
+      "kind": "sql",
+      "name": "sql comments"
+    },
+    {
+      "expect": {
+        "statements": [
+          "INSERT INTO t VALUES('a;b')",
+          "SELECT \"x;\""
+        ]
+      },
+      "input": {
+        "text": "INSERT INTO t VALUES('a;b'); SELECT \"x;\";"
+      },
+      "kind": "sql",
+      "name": "sql strings"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 'it''s; ok'"
+        ]
+      },
+      "input": {
+        "text": "SELECT 'it''s; ok';"
+      },
+      "kind": "sql",
+      "name": "sql doubled quote"
+    },
+    {
+      "expect": {
+        "statements": [
+          "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET x=1; UPDATE c SET y=2; END",
+          "SELECT 3"
+        ]
+      },
+      "input": {
+        "text": "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET x=1; UPDATE c SET y=2; END; SELECT 3;"
+      },
+      "kind": "sql",
+      "name": "sql trigger"
+    },
+    {
+      "expect": {
+        "statements": [
+          "create temp trigger t after delete on a begin delete from b; end",
+          "select 1"
+        ]
+      },
+      "input": {
+        "text": "create temp trigger t after delete on a begin delete from b; end;select 1"
+      },
+      "kind": "sql",
+      "name": "sql temp trigger"
+    },
+    {
+      "expect": {
+        "statements": [
+          "CREATE TEMPORARY TRIGGER t BEFORE UPDATE ON a BEGIN SELECT 1; END"
+        ]
+      },
+      "input": {
+        "text": "CREATE TEMPORARY TRIGGER t BEFORE UPDATE ON a BEGIN SELECT 1; END ;"
+      },
+      "kind": "sql",
+      "name": "sql temporary trigger"
+    },
+    {
+      "expect": {
+        "statements": [
+          "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; END",
+          "SELECT 4"
+        ]
+      },
+      "input": {
+        "text": "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; END; SELECT 4;"
+      },
+      "kind": "sql",
+      "name": "sql case end in trigger"
+    },
+    {
+      "expect": {
+        "statements": [
+          "CREATE TABLE end_t(x)",
+          "SELECT end_t.x FROM end_t"
+        ]
+      },
+      "input": {
+        "text": "CREATE TABLE end_t(x); SELECT end_t.x FROM end_t;"
+      },
+      "kind": "sql",
+      "name": "sql end word"
+    },
+    {
+      "expect": {
+        "unterminated": 1
+      },
+      "input": {
+        "text": "SELECT 'abc\n;\n"
+      },
+      "kind": "sql",
+      "name": "sql unterminated"
+    },
+    {
+      "expect": {
+        "unterminated": 3
+      },
+      "input": {
+        "text": "SELECT 1;\n\nSELECT \"x;\n"
+      },
+      "kind": "sql",
+      "name": "sql unterminated line 3"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1"
+        ]
+      },
+      "input": {
+        "text": "SELECT 1; /* x"
+      },
+      "kind": "sql",
+      "name": "sql unclosed block comment"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT [a;b] FROM t"
+        ]
+      },
+      "input": {
+        "text": "SELECT [a;b] FROM t;"
+      },
+      "kind": "sql",
+      "name": "sql brackets"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT `a;b`"
+        ]
+      },
+      "input": {
+        "text": "SELECT `a;b`;"
+      },
+      "kind": "sql",
+      "name": "sql backticks"
+    },
+    {
+      "expect": {
+        "unterminated": 1
+      },
+      "input": {
+        "text": "SELECT [a;"
+      },
+      "kind": "sql",
+      "name": "sql unterminated bracket"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT '\u00e9;'",
+          "SELECT \u00fcn\u00ef"
+        ]
+      },
+      "input": {
+        "text": "SELECT '\u00e9;'; SELECT \u00fcn\u00ef;"
+      },
+      "kind": "sql",
+      "name": "sql non ascii"
+    },
+    {
+      "expect": {
+        "statements": []
+      },
+      "input": {
+        "text": ""
+      },
+      "kind": "sql",
+      "name": "sql empty"
+    },
+    {
+      "expect": {
+        "statements": []
+      },
+      "input": {
+        "text": "-- x\n/* y */\n"
+      },
+      "kind": "sql",
+      "name": "sql only comments"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1"
+        ]
+      },
+      "input": {
+        "text": "SELECT 1"
+      },
+      "kind": "sql",
+      "name": "sql no final semicolon"
+    },
+    {
+      "expect": {
+        "statements": []
+      },
+      "input": {
+        "text": ";;;"
+      },
+      "kind": "sql",
+      "name": "sql semicolons only"
+    },
+    {
+      "expect": {
+        "statements": [
+          "CREATE TABLE a(x)",
+          "CREATE INDEX i ON a(x)"
+        ]
+      },
+      "input": {
+        "text": "CREATE TABLE a(x); CREATE INDEX i ON a(x);"
+      },
+      "kind": "sql",
+      "name": "sql create table not trigger"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT\u000b1"
+        ]
+      },
+      "input": {
+        "text": "SELECT\u000b1;"
+      },
+      "kind": "sql",
+      "name": "sql vertical tab"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1 -"
+        ]
+      },
+      "input": {
+        "text": "SELECT 1 -"
+      },
+      "kind": "sql",
+      "name": "sql dash at end"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1 /"
+        ]
+      },
+      "input": {
+        "text": "SELECT 1 /"
+      },
+      "kind": "sql",
+      "name": "sql slash at end"
+    },
+    {
+      "expect": {
+        "statements": [
+          "SELECT 1"
+        ]
+      },
+      "input": {
+        "text": "SELECT 1; -- end"
+      },
+      "kind": "sql",
+      "name": "sql comment without newline"
+    },
+    {
+      "expect": {
+        "count": 49,
+        "sha256": "ff85404e69e0d20b26998a0de04f7ebff1f8458eab2b12d38f0556f9cde93a08"
+      },
+      "input": {
+        "migration": "0001_init.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0001_init.sql"
+    },
+    {
+      "expect": {
+        "count": 4,
+        "sha256": "e92a6d05fccc3a05c2f210731af81863e1f647dbc01c26713b1d6806f9e7cfab"
+      },
+      "input": {
+        "migration": "0002_auth.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0002_auth.sql"
+    },
+    {
+      "expect": {
+        "count": 4,
+        "sha256": "cc6436a3bcae55e5814254a20f8f0554dd622b3410fde13c2c1abe6834dd673b"
+      },
+      "input": {
+        "migration": "0003_webhook_deliveries.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0003_webhook_deliveries.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "f1b5efc4ceb9d170477f11a8c777ca58f6a79d1e9c3b63e95aa2fdc48482aba4"
+      },
+      "input": {
+        "migration": "0004_comment_html.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0004_comment_html.sql"
+    },
+    {
+      "expect": {
+        "count": 6,
+        "sha256": "fa1d9cd6ceeac79694077347412d71d2c223f6155af5934e0a92b60e1aeddaed"
+      },
+      "input": {
+        "migration": "0005_token_read_scope.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0005_token_read_scope.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "34b3a63e795e8ac6099919713d3e6f4cd1e9818071dc8c63881cd9324b714124"
+      },
+      "input": {
+        "migration": "0006_reader_indexes.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0006_reader_indexes.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "efa569b7bfe657e4d136638ec078feca8b0bd46d06e7189b82befbe49781bd5c"
+      },
+      "input": {
+        "migration": "0007_media_sha256.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0007_media_sha256.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "0a971ec870c8f0440b5f89ac392a7cd28bfe54f13d644af53fad029bc8005b16"
+      },
+      "input": {
+        "migration": "0008_post_client_id.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0008_post_client_id.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "59a6978529dc80a5863f82655150dbb9dcefd5d714c5d84196a4e13b3950ba97"
+      },
+      "input": {
+        "migration": "0009_theme_spring.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0009_theme_spring.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "8a70f1500f330997d7d5ef08629b772172639a3d011e26be87228d0847292be5"
+      },
+      "input": {
+        "migration": "0012_posts_author_listing.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0012_posts_author_listing.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "4e39d2dd7b35f81619be8ad55728ba473c3c1e6da3b6c96aea7c7b79db4fa14b"
+      },
+      "input": {
+        "migration": "0013_stats.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0013_stats.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "af01ff05a7ab48ada42219ac18422dbdbe0e8e4f16f4ba05752adeb377005784"
+      },
+      "input": {
+        "migration": "0014_rate_limits.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0014_rate_limits.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "0d4fa22246a1f453bf1d611ef7a64288326eda342b8c39324b257bcaec76cd51"
+      },
+      "input": {
+        "migration": "0015_tag_sort_key.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0015_tag_sort_key.sql"
+    },
+    {
+      "expect": {
+        "count": 12,
+        "sha256": "18ed23508f5a2ec41537076d6f137126641dbabe65e6e94d1fb0d545a371a0f1"
+      },
+      "input": {
+        "migration": "0016_taxon_counts.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0016_taxon_counts.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "729eacc230d30b72a1d4f73c58fe537f980b339627bccdeb174cc3f9bbb692b8"
+      },
+      "input": {
+        "migration": "0017_post_excerpt_auto.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0017_post_excerpt_auto.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "4a73d2c036f02d456f2e30c8a1b716775bcb70324eeb66dbe6445a3023d2aac3"
+      },
+      "input": {
+        "migration": "0018_rate_counts.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0018_rate_counts.sql"
+    },
+    {
+      "expect": {
+        "count": 34,
+        "sha256": "1e45a3c2af8601e5fb0f7bf726c125fba02544846ef2c1388d5b3b2f7b4bc75d"
+      },
+      "input": {
+        "migration": "0019_listing.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0019_listing.sql"
+    },
+    {
+      "expect": {
+        "count": 3,
+        "sha256": "9371266047cd6ae192403f31e0195e7db8daa1abbdc35e29e54618855347209b"
+      },
+      "input": {
+        "migration": "0020_spring_width_px.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0020_spring_width_px.sql"
+    },
+    {
+      "expect": {
+        "count": 22,
+        "sha256": "b4b0ab54e35bf4f7fb719fa93318b1b8436cd25b683a68b34fd3e828f714fa95"
+      },
+      "input": {
+        "migration": "0021_multilang.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0021_multilang.sql"
+    },
+    {
+      "expect": {
+        "count": 17,
+        "sha256": "6f927be491da4df22d25ed474e0d536fd73b5d1580a4a588872d63cd84a4b7c5"
+      },
+      "input": {
+        "migration": "0022_multilang_dirty.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0022_multilang_dirty.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "eb9bb670ec73f058762e37f0de0bc0b6aa0779659595ca3fe13901dd01d5354b"
+      },
+      "input": {
+        "migration": "0023_post_word_goal.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0023_post_word_goal.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "b50651f89c66900d89619d062d182b60325a123153beeb19c68e3a7e75536c06"
+      },
+      "input": {
+        "migration": "0024_posts_scheduled.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0024_posts_scheduled.sql"
+    },
+    {
+      "expect": {
+        "count": 6,
+        "sha256": "e7079f08ae8b4183b6b72e8b16d7152561c40ad672418d488d2122ca165e0d42"
+      },
+      "input": {
+        "migration": "0025_listing_native.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0025_listing_native.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "dabe1ca72e948a696cca76e8eb2553c290fa5b51fbaf3d099fca2d7e0801a31a"
+      },
+      "input": {
+        "migration": "0026_login_failures_unkeyed.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0026_login_failures_unkeyed.sql"
+    },
+    {
+      "expect": {
+        "count": 6,
+        "sha256": "37ca4a1e7f9cd82612aca5675ef8244b50de8dd7ea0e1d3a3bf09584027b4ef7"
+      },
+      "input": {
+        "migration": "0027_anonymity.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0027_anonymity.sql"
+    },
+    {
+      "expect": {
+        "count": 16,
+        "sha256": "6b723f688bfb45b6ff0e09a11de89e48d232e7a8451a8bb935ee300c1b4a012b"
+      },
+      "input": {
+        "migration": "0028_listing_no_fallback.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0028_listing_no_fallback.sql"
+    },
+    {
+      "expect": {
+        "count": 5,
+        "sha256": "ec60ba6b9f763e11f6f0dc7dd85e779e8ce01d176a6c29f03cf53d5500da6cf6"
+      },
+      "input": {
+        "migration": "0029_media_trash.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0029_media_trash.sql"
+    },
+    {
+      "expect": {
+        "count": 7,
+        "sha256": "431ade6d1d0c3886958ced48eba6b54abf1195cb178d28b03b88dd0c3cafb86e"
+      },
+      "input": {
+        "migration": "0030_token_media_clean_scope.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0030_token_media_clean_scope.sql"
+    },
+    {
+      "expect": {
+        "count": 2,
+        "sha256": "3ef4cec6b41887c50adac031e8cbe582cd4dcaf352e1264e114942b01bacddce"
+      },
+      "input": {
+        "migration": "0031_media_kind.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0031_media_kind.sql"
+    },
+    {
+      "expect": {
+        "count": 5,
+        "sha256": "c8112340d4b488ee71b71183842571091043e2d8499360b0aaab283a2bf72717"
+      },
+      "input": {
+        "migration": "0032_media_uploads.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0032_media_uploads.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "913fa59aa356da836d779e09dd1dfeffb1a7bffc69dd5552880f9b1d794e16ad"
+      },
+      "input": {
+        "migration": "0034_redirect_prefixes.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0034_redirect_prefixes.sql"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": [
+            "/a.css",
+            "/b.css"
+          ],
+          "finishes": false,
+          "rest": [
+            [
+              "c762752218e3d519244b86e678231ee8"
+            ]
+          ]
+        }
+      },
+      "input": {
+        "buckets": [
+          [
+            "520c6b97a31ddc623ace4a6db26b99b6",
+            "18a59788455dd64c44cee74b393364ac"
+          ],
+          [
+            "c762752218e3d519244b86e678231ee8"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": null
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch whole bucket"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": [
+            "/a.css"
+          ],
+          "finishes": false,
+          "rest": [
+            [
+              "18a59788455dd64c44cee74b393364ac"
+            ],
+            [
+              "c762752218e3d519244b86e678231ee8"
+            ]
+          ]
+        }
+      },
+      "input": {
+        "buckets": [
+          [
+            "520c6b97a31ddc623ace4a6db26b99b6",
+            "18a59788455dd64c44cee74b393364ac"
+          ],
+          [
+            "c762752218e3d519244b86e678231ee8"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": 1
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch one file"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": [
+            "/a.css"
+          ],
+          "finishes": false,
+          "rest": [
+            [
+              "18a59788455dd64c44cee74b393364ac"
+            ]
+          ]
+        }
+      },
+      "input": {
+        "buckets": [
+          [
+            "520c6b97a31ddc623ace4a6db26b99b6",
+            "18a59788455dd64c44cee74b393364ac"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": 0
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch zero counts as one"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": [
+            "/a.css",
+            "/b.css",
+            "/c.js",
+            "/fonts/x.woff2",
+            "/img/@2x+y.png"
+          ],
+          "finishes": false,
+          "rest": [
+            [
+              "d5a1cc768cf2a57cb6e388974c7f9937"
+            ]
+          ]
+        }
+      },
+      "input": {
+        "buckets": [
+          [
+            "520c6b97a31ddc623ace4a6db26b99b6",
+            "18a59788455dd64c44cee74b393364ac",
+            "c762752218e3d519244b86e678231ee8",
+            "a9630c342aa57b0e3044ece7d1756fb2",
+            "4193c913339ebea4d197b7f36d50ec1b",
+            "d5a1cc768cf2a57cb6e388974c7f9937"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": 5
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch free plan"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": [
+            "/c.js"
+          ],
+          "finishes": true,
+          "rest": []
+        }
+      },
+      "input": {
+        "buckets": [
+          [],
+          [
+            "c762752218e3d519244b86e678231ee8"
+          ],
+          []
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": 5
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch empty buckets skipped"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": [],
+          "finishes": true,
+          "rest": []
+        }
+      },
+      "input": {
+        "buckets": [],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": 5
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch nothing"
+    },
+    {
+      "expect": {
+        "error": "unknown_hash",
+        "hash": "ffffffffffffffffffffffffffffffff"
+      },
+      "input": {
+        "buckets": [
+          [
+            "ffffffffffffffffffffffffffffffff"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "max_files": null
+      },
+      "kind": "plan_batch",
+      "name": "plan_batch unknown hash"
+    },
+    {
+      "expect": {
+        "ok": 6
+      },
+      "input": {
+        "buckets": [
+          [
+            "520c6b97a31ddc623ace4a6db26b99b6",
+            "18a59788455dd64c44cee74b393364ac"
+          ],
+          [
+            "c762752218e3d519244b86e678231ee8",
+            "a9630c342aa57b0e3044ece7d1756fb2",
+            "4193c913339ebea4d197b7f36d50ec1b",
+            "d5a1cc768cf2a57cb6e388974c7f9937"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "check_buckets",
+      "name": "check_buckets all"
+    },
+    {
+      "expect": {
+        "ok": 0
+      },
+      "input": {
+        "buckets": [],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "check_buckets",
+      "name": "check_buckets none"
+    },
+    {
+      "expect": {
+        "error": "unknown_hash",
+        "hash": "00000000000000000000000000000000"
+      },
+      "input": {
+        "buckets": [
+          [
+            "520c6b97a31ddc623ace4a6db26b99b6"
+          ],
+          [
+            "00000000000000000000000000000000"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "check_buckets",
+      "name": "check_buckets unknown"
+    },
+    {
+      "expect": {
+        "next": "0001_init.sql",
+        "pending": [
+          "0001_init.sql",
+          "0035_update.sql"
+        ]
+      },
+      "input": {
+        "applied": [],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "pending",
+      "name": "pending none applied"
+    },
+    {
+      "expect": {
+        "next": "0035_update.sql",
+        "pending": [
+          "0035_update.sql"
+        ]
+      },
+      "input": {
+        "applied": [
+          "0001_init.sql",
+          "9999_gone.sql"
+        ],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "pending",
+      "name": "pending some applied"
+    },
+    {
+      "expect": {
+        "next": null,
+        "pending": []
+      },
+      "input": {
+        "applied": [
+          "0035_update.sql",
+          "0001_init.sql"
+        ],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "pending",
+      "name": "pending all applied"
+    },
+    {
+      "expect": {
+        "manifest": {
+          "/a.css": {
+            "hash": "520c6b97a31ddc623ace4a6db26b99b6",
+            "size": 3
+          },
+          "/b.css": {
+            "hash": "18a59788455dd64c44cee74b393364ac",
+            "size": 12
+          },
+          "/c.js": {
+            "hash": "c762752218e3d519244b86e678231ee8",
+            "size": 1
+          },
+          "/fonts/x.woff2": {
+            "hash": "a9630c342aa57b0e3044ece7d1756fb2",
+            "size": 6
+          },
+          "/img/@2x+y.png": {
+            "hash": "4193c913339ebea4d197b7f36d50ec1b",
+            "size": 4
+          },
+          "/noext": {
+            "hash": "d5a1cc768cf2a57cb6e388974c7f9937",
+            "size": 2
+          },
+          "/same.js": {
+            "hash": "c762752218e3d519244b86e678231ee8",
+            "size": 1
+          }
+        }
+      },
+      "input": {
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "manifest",
+      "name": "manifest"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "config": {
+              "_headers": "/*\n  X-Frame-Options: DENY\n"
+            },
+            "jwt": "jwt.x.y"
+          },
+          "bindings": [
+            {
+              "id": "x",
+              "name": "DB",
+              "type": "d1"
+            },
+            {
+              "bucket_name": "m",
+              "name": "MEDIA",
+              "type": "r2_bucket"
+            },
+            {
+              "name": "ASSETS",
+              "type": "assets"
+            },
+            {
+              "name": "CF_VERSION_METADATA",
+              "type": "version_metadata"
+            },
+            {
+              "name": "WEBHOOK_KEY",
+              "type": "inherit"
+            },
+            {
+              "name": "K",
+              "type": "inherit"
+            },
+            {
+              "name": "RL",
+              "namespace_id": "1",
+              "simple": {
+                "limit": 100,
+                "period": 60
+              },
+              "type": "ratelimit"
+            },
+            {
+              "name": "\u00e9t\u00e9",
+              "text": "\"q\"\n\u0001",
+              "type": "plain_text",
+              "z": 1
+            },
+            {
+              "name": "CF_ACCOUNT_ID",
+              "text": "acc",
+              "type": "plain_text"
+            },
+            {
+              "name": "CF_SCRIPT_NAME",
+              "text": "blog",
+              "type": "plain_text"
+            }
+          ],
+          "compatibility_date": "2026-11-01",
+          "keep_bindings": [
+            "secret_text",
+            "secret_key"
+          ],
+          "main_module": "entry.mjs"
+        }
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          },
+          {
+            "name": "WEBHOOK_KEY",
+            "type": "secret_text"
+          },
+          {
+            "algorithm": {
+              "name": "HMAC"
+            },
+            "name": "K",
+            "type": "secret_key"
+          },
+          {
+            "name": "CF_ACCOUNT_ID",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "CF_SCRIPT_NAME",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "RL",
+            "namespace_id": "1",
+            "simple": {
+              "limit": 100,
+              "period": 60
+            },
+            "type": "ratelimit"
+          },
+          {
+            "name": "\u00e9t\u00e9",
+            "text": "\"q\"\n\u0001",
+            "type": "plain_text",
+            "z": 1
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata full"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "config": {
+              "_headers": "/*\n  X-Frame-Options: DENY\n"
+            },
+            "jwt": "jwt.x.y"
+          },
+          "bindings": [
+            {
+              "id": "x",
+              "name": "DB",
+              "type": "d1"
+            },
+            {
+              "bucket_name": "m",
+              "name": "MEDIA",
+              "type": "r2_bucket"
+            },
+            {
+              "name": "ASSETS",
+              "type": "assets"
+            },
+            {
+              "name": "CF_VERSION_METADATA",
+              "type": "version_metadata"
+            },
+            {
+              "name": "CF_ACCOUNT_ID",
+              "text": "acc",
+              "type": "plain_text"
+            },
+            {
+              "name": "CF_SCRIPT_NAME",
+              "text": "blog",
+              "type": "plain_text"
+            }
+          ],
+          "compatibility_date": "2026-11-01",
+          "keep_bindings": [
+            "secret_text",
+            "secret_key"
+          ],
+          "main_module": "entry.mjs"
+        }
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata no bindings yet"
+    },
+    {
+      "expect": {
+        "error": "missing",
+        "name": "DB",
+        "type": "d1"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          },
+          {
+            "name": "WEBHOOK_KEY",
+            "type": "secret_text"
+          },
+          {
+            "algorithm": {
+              "name": "HMAC"
+            },
+            "name": "K",
+            "type": "secret_key"
+          },
+          {
+            "name": "CF_ACCOUNT_ID",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "CF_SCRIPT_NAME",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "RL",
+            "namespace_id": "1",
+            "simple": {
+              "limit": 100,
+              "period": 60
+            },
+            "type": "ratelimit"
+          },
+          {
+            "name": "\u00e9t\u00e9",
+            "text": "\"q\"\n\u0001",
+            "type": "plain_text",
+            "z": 1
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata missing DB"
+    },
+    {
+      "expect": {
+        "error": "missing",
+        "name": "ASSETS",
+        "type": "assets"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata missing assets wrong type"
+    },
+    {
+      "expect": {
+        "error": "malformed"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          },
+          {
+            "name": "WEBHOOK_KEY",
+            "type": "secret_text"
+          },
+          {
+            "algorithm": {
+              "name": "HMAC"
+            },
+            "name": "K",
+            "type": "secret_key"
+          },
+          {
+            "name": "CF_ACCOUNT_ID",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "CF_SCRIPT_NAME",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "RL",
+            "namespace_id": "1",
+            "simple": {
+              "limit": 100,
+              "period": 60
+            },
+            "type": "ratelimit"
+          },
+          {
+            "name": "\u00e9t\u00e9",
+            "text": "\"q\"\n\u0001",
+            "type": "plain_text",
+            "z": 1
+          },
+          {
+            "type": "d1"
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata binding without name"
+    },
+    {
+      "expect": {
+        "error": "malformed"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "name": 1,
+            "type": "d1"
+          },
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          },
+          {
+            "name": "WEBHOOK_KEY",
+            "type": "secret_text"
+          },
+          {
+            "algorithm": {
+              "name": "HMAC"
+            },
+            "name": "K",
+            "type": "secret_key"
+          },
+          {
+            "name": "CF_ACCOUNT_ID",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "CF_SCRIPT_NAME",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "RL",
+            "namespace_id": "1",
+            "simple": {
+              "limit": 100,
+              "period": 60
+            },
+            "type": "ratelimit"
+          },
+          {
+            "name": "\u00e9t\u00e9",
+            "text": "\"q\"\n\u0001",
+            "type": "plain_text",
+            "z": 1
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata binding name not string"
+    },
+    {
+      "expect": {
+        "error": "malformed"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          },
+          {
+            "name": "WEBHOOK_KEY",
+            "type": "secret_text"
+          },
+          {
+            "algorithm": {
+              "name": "HMAC"
+            },
+            "name": "K",
+            "type": "secret_key"
+          },
+          {
+            "name": "CF_ACCOUNT_ID",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "CF_SCRIPT_NAME",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "RL",
+            "namespace_id": "1",
+            "simple": {
+              "limit": 100,
+              "period": 60
+            },
+            "type": "ratelimit"
+          },
+          {
+            "name": "\u00e9t\u00e9",
+            "text": "\"q\"\n\u0001",
+            "type": "plain_text",
+            "z": 1
+          },
+          [
+            "type",
+            "d1"
+          ]
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata binding is an array"
+    },
+    {
+      "expect": {
+        "error": "malformed"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          },
+          {
+            "name": "WEBHOOK_KEY",
+            "type": "secret_text"
+          },
+          {
+            "algorithm": {
+              "name": "HMAC"
+            },
+            "name": "K",
+            "type": "secret_key"
+          },
+          {
+            "name": "CF_ACCOUNT_ID",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "CF_SCRIPT_NAME",
+            "text": "old",
+            "type": "plain_text"
+          },
+          {
+            "name": "RL",
+            "namespace_id": "1",
+            "simple": {
+              "limit": 100,
+              "period": 60
+            },
+            "type": "ratelimit"
+          },
+          {
+            "name": "\u00e9t\u00e9",
+            "text": "\"q\"\n\u0001",
+            "type": "plain_text",
+            "z": 1
+          },
+          "d1"
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata binding is a string"
+    },
+    {
+      "expect": {
+        "error": "malformed"
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "name": "x"
+          }
+        ],
+        "index": "release/plumblog-update-v0.2.0.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata malformed before missing"
+    },
+    {
+      "expect": {
+        "ok": {
+          "assets": {
+            "jwt": "jwt.x.y"
+          },
+          "bindings": [
+            {
+              "id": "x",
+              "name": "DB",
+              "type": "d1"
+            },
+            {
+              "bucket_name": "m",
+              "name": "MEDIA",
+              "type": "r2_bucket"
+            },
+            {
+              "name": "ASSETS",
+              "type": "assets"
+            },
+            {
+              "name": "CF_VERSION_METADATA",
+              "type": "version_metadata"
+            },
+            {
+              "name": "CF_ACCOUNT_ID",
+              "text": "acc",
+              "type": "plain_text"
+            },
+            {
+              "name": "CF_SCRIPT_NAME",
+              "text": "blog",
+              "type": "plain_text"
+            }
+          ],
+          "compatibility_date": "2026-11-01",
+          "keep_bindings": [
+            "secret_text",
+            "secret_key"
+          ],
+          "main_module": "entry.mjs"
+        }
+      },
+      "input": {
+        "account": "acc",
+        "bindings": [
+          {
+            "id": "x",
+            "name": "DB",
+            "type": "d1"
+          },
+          {
+            "bucket_name": "m",
+            "name": "MEDIA",
+            "type": "r2_bucket"
+          },
+          {
+            "name": "ASSETS",
+            "type": "assets"
+          },
+          {
+            "name": "CF_VERSION_METADATA",
+            "type": "version_metadata"
+          }
+        ],
+        "index": "pack/headers-null.json",
+        "jwt": "jwt.x.y",
+        "script": "blog"
+      },
+      "kind": "metadata",
+      "name": "metadata no headers"
+    },
+    {
+      "expect": {
+        "content_type": "multipart/form-data; boundary=b0und4ry",
+        "heads": [
+          "--b0und4ry\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n",
+          "--b0und4ry\r\nContent-Disposition: form-data; name=\"entry.mjs\"; filename=\"entry.mjs\"\r\nContent-Type: application/javascript+module\r\n\r\n",
+          "--b0und4ry\r\nContent-Disposition: form-data; name=\"index.js\"; filename=\"index.js\"\r\nContent-Type: application/javascript+module\r\n\r\n",
+          "--b0und4ry\r\nContent-Disposition: form-data; name=\"index_bg.wasm\"; filename=\"index_bg.wasm\"\r\nContent-Type: application/wasm\r\n\r\n"
+        ],
+        "len": 641,
+        "sha256": "8a70f39b112e3e0d4ca78cabb7da0a460cc35d233d5c239998e936f1c8966d35",
+        "sources": [
+          {
+            "inline": "{\"a\":{\"b\":null,\"y\":[1,\"\u00e9\\n\\\"\"]},\"main_module\":\"entry.mjs\",\"z\":1}"
+          },
+          {
+            "length": 46,
+            "offset": 0
+          },
+          {
+            "length": 19,
+            "offset": 46
+          },
+          {
+            "length": 8,
+            "offset": 65
+          }
+        ],
+        "tail": "--b0und4ry--\r\n"
+      },
+      "input": {
+        "blob": "release/plumblog-update-v0.2.0.blob",
+        "boundary": "b0und4ry",
+        "index": "release/plumblog-update-v0.2.0.json",
+        "metadata": {
+          "a": {
+            "b": null,
+            "y": [
+              1,
+              "\u00e9\n\""
+            ]
+          },
+          "main_module": "entry.mjs",
+          "z": 1
+        }
+      },
+      "kind": "version_body",
+      "name": "version_body"
+    },
+    {
+      "expect": {
+        "content_type": "multipart/form-data; boundary=B",
+        "heads": [
+          "--B\r\nContent-Disposition: form-data; name=\"18a59788455dd64c44cee74b393364ac\"; filename=\"18a59788455dd64c44cee74b393364ac\"\r\nContent-Type: text/css\r\n\r\n",
+          "--B\r\nContent-Disposition: form-data; name=\"a9630c342aa57b0e3044ece7d1756fb2\"; filename=\"a9630c342aa57b0e3044ece7d1756fb2\"\r\nContent-Type: font/woff2\r\n\r\n",
+          "--B\r\nContent-Disposition: form-data; name=\"d5a1cc768cf2a57cb6e388974c7f9937\"; filename=\"d5a1cc768cf2a57cb6e388974c7f9937\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        ],
+        "len": 506,
+        "sha256": "239362b07c29c31b8f88ec19efe5f66cf9d07b3ce28b7524d6a19266eab69a09",
+        "sources": [
+          {
+            "length": 16,
+            "offset": 150
+          },
+          {
+            "length": 8,
+            "offset": 170
+          },
+          {
+            "length": 4,
+            "offset": 186
+          }
+        ],
+        "tail": "--B--\r\n"
+      },
+      "input": {
+        "blob": "release/plumblog-update-v0.2.0.blob",
+        "boundary": "B",
+        "files": [
+          "/b.css",
+          "/fonts/x.woff2",
+          "/noext"
+        ],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "assets_body",
+      "name": "assets_body"
+    },
+    {
+      "expect": {
+        "content_type": "multipart/form-data; boundary=xyz",
+        "heads": [],
+        "len": 9,
+        "sha256": "a00c6772ac517d558effbb6667ab196c9840846a6660c274f9caf636457ac0d1",
+        "sources": [],
+        "tail": "--xyz--\r\n"
+      },
+      "input": {
+        "blob": "release/plumblog-update-v0.2.0.blob",
+        "boundary": "xyz",
+        "files": [],
+        "index": "release/plumblog-update-v0.2.0.json"
+      },
+      "kind": "assets_body",
+      "name": "assets_body empty"
+    },
+    {
+      "expect": {
+        "strategy": "percentage",
+        "versions": [
+          {
+            "percentage": 100,
+            "version_id": "old-id"
+          },
+          {
+            "percentage": 0,
+            "version_id": "new-id"
+          }
+        ]
+      },
+      "input": {
+        "fn": "canary",
+        "new": "new-id",
+        "old": "old-id"
+      },
+      "kind": "deployment",
+      "name": "deployment canary"
+    },
+    {
+      "expect": {
+        "strategy": "percentage",
+        "versions": [
+          {
+            "percentage": 100,
+            "version_id": "new-id"
+          }
+        ]
+      },
+      "input": {
+        "fn": "promote",
+        "new": "new-id"
+      },
+      "kind": "deployment",
+      "name": "deployment promote"
+    },
+    {
+      "expect": {
+        "strategy": "percentage",
+        "versions": [
+          {
+            "percentage": 100,
+            "version_id": "old-id"
+          }
+        ]
+      },
+      "input": {
+        "fn": "rollback",
+        "old": "old-id"
+      },
+      "kind": "deployment",
+      "name": "deployment rollback"
+    },
+    {
+      "expect": "blog=\"new-id\"",
+      "input": {
+        "script": "blog",
+        "version": "new-id"
+      },
+      "kind": "override_value",
+      "name": "override_value"
+    },
+    {
+      "expect": "pass",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health first proof"
+    },
+    {
+      "expect": "healthy",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 5
+      },
+      "kind": "health",
+      "name": "health third proof in a row promotes"
+    },
+    {
+      "expect": "healthy",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 204,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health third proof 204"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 2
+      },
+      "kind": "health",
+      "name": "health two proofs then old version keeps waiting"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 179999,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 10
+      },
+      "kind": "health",
+      "name": "health old version only within window"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": null,
+        "status": null,
+        "tries": 3
+      },
+      "kind": "health",
+      "name": "health no answer within window"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 1,
+        "proof": false,
+        "seen": "n",
+        "status": 409,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health refused by new version is not a fail"
+    },
+    {
+      "expect": "unhealthy",
+      "input": {
+        "elapsed_ms": 0,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "n",
+        "status": 500,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health new version 500 fails at once"
+    },
+    {
+      "expect": "unhealthy",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 503,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health new version 503 with proof still fails"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 500,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health old version 500 is not the new one"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": null,
+        "status": 500,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health 500 without version header"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 180000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 59
+      },
+      "kind": "health",
+      "name": "health window over with no proof times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 185000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": null,
+        "status": null,
+        "tries": 3
+      },
+      "kind": "health",
+      "name": "health window over no answer times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 180000,
+        "new": "n",
+        "passes": 0,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health first proof after window does not promote"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 181000,
+        "new": "n",
+        "passes": 1,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health streak short of three when the window ends times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 182000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health third proof after the window does not promote"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health third proof at the try cap does not promote"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 181000,
+        "new": "n",
+        "passes": 2,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health streak broken after window times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 1000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health try cap times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health proof at try cap without streak times out"
+    },
+    {
+      "expect": true,
+      "input": {
+        "text": "abc123"
+      },
+      "kind": "boundary",
+      "name": "boundary \"abc123\""
+    },
+    {
+      "expect": false,
+      "input": {
+        "text": ""
+      },
+      "kind": "boundary",
+      "name": "boundary \"\""
+    },
+    {
+      "expect": true,
+      "input": {
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "kind": "boundary",
+      "name": "boundary \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""
+    },
+    {
+      "expect": false,
+      "input": {
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "kind": "boundary",
+      "name": "boundary \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""
+    },
+    {
+      "expect": false,
+      "input": {
+        "text": "a-b"
+      },
+      "kind": "boundary",
+      "name": "boundary \"a-b\""
+    },
+    {
+      "expect": false,
+      "input": {
+        "text": "a b"
+      },
+      "kind": "boundary",
+      "name": "boundary \"a b\""
+    },
+    {
+      "expect": false,
+      "input": {
+        "text": "\u00e9"
+      },
+      "kind": "boundary",
+      "name": "boundary \"\\u00e9\""
+    },
+    {
+      "expect": true,
+      "input": {
+        "text": "Z9"
+      },
+      "kind": "boundary",
+      "name": "boundary \"Z9\""
+    },
+    {
+      "expect": {
+        "account_binding": "CF_ACCOUNT_ID",
+        "assets_query": [
+          "base64",
+          "true"
+        ],
+        "blocked": [
+          "older",
+          "same",
+          "min_from",
+          "no_pack",
+          "format",
+          "github_unreachable"
+        ],
+        "codes": [
+          "token_missing",
+          "token_rejected",
+          "account_mismatch",
+          "signature_invalid",
+          "hash_mismatch",
+          "older_release",
+          "min_from",
+          "pack_invalid",
+          "cloudflare_error",
+          "migration_failed",
+          "health_failed",
+          "health_timeout",
+          "run_busy",
+          "run_missing",
+          "stalled"
+        ],
+        "format": 1,
+        "free_batch_files": 5,
+        "health_passes": 3,
+        "health_path": "/healthz",
+        "health_window_ms": 180000,
+        "js_module": "application/javascript+module",
+        "keep_bindings": [
+          "secret_text",
+          "secret_key"
+        ],
+        "max_asset_bytes": 26214400,
+        "max_assets": 100000,
+        "max_blob_bytes": 1073741824,
+        "max_headers_bytes": 262144,
+        "max_health_tries": 120,
+        "max_index_bytes": 4194304,
+        "max_migration_bytes": 4194304,
+        "max_module_bytes": 67108864,
+        "min_from": "0.1.2",
+        "override_header": "Cloudflare-Workers-Version-Overrides",
+        "part_end": "\r\n",
+        "record_sql": "INSERT INTO \"d1_migrations\" (name) values (?)",
+        "required": [
+          [
+            "d1",
+            "DB"
+          ],
+          [
+            "r2_bucket",
+            "MEDIA"
+          ],
+          [
+            "assets",
+            "ASSETS"
+          ],
+          [
+            "version_metadata",
+            "CF_VERSION_METADATA"
+          ]
+        ],
+        "script_binding": "CF_SCRIPT_NAME",
+        "stall_ms": 600000,
+        "state_prefix": "_plumblog/update/",
+        "statuses": [
+          "running",
+          "done",
+          "failed",
+          "rolled_back",
+          "cancelled"
+        ],
+        "steps": [
+          "verify_sums",
+          "fetch_index",
+          "fetch_blob",
+          "assets_session",
+          "upload_assets",
+          "bookmark",
+          "migrate",
+          "upload_version",
+          "deploy_canary",
+          "health",
+          "promote",
+          "cleanup"
+        ],
+        "sums_max_bytes": 65536,
+        "upload_query": [
+          "bindings_inherit",
+          "strict"
+        ],
+        "version_header": "x-plumblog-version",
+        "wasm_module": "application/wasm"
+      },
+      "input": {},
+      "kind": "constants",
+      "name": "constants"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon stalled at upload_version"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "migrate"
+      },
+      "kind": "can_abandon",
+      "name": "abandon stalled at migrate"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_assets"
+      },
+      "kind": "can_abandon",
+      "name": "abandon stalled after falling back to upload_assets"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601000,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused while fresh"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "lease_until": 601002,
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused while a lease is live"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "lease_until": 601001,
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon allowed once the lease ended"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "deploy_canary"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused at deploy_canary"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "health"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused at health"
+    },
+    {
+      "expect": false,
+      "input": {
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "assets_session"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused before the bookmark"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "failed",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused when failed"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "now": 601001,
+        "started_at": 2000,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon counts from started_at without moved_at"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 500,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused with a clock behind moved_at"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 1,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health two in a row at the try cap times out"
+    }
+  ],
+  "kinds": [
+    "minisign",
+    "trusted_field",
+    "version",
+    "sums",
+    "pack",
+    "asset_hash",
+    "gate",
+    "sql",
+    "plan_batch",
+    "check_buckets",
+    "pending",
+    "manifest",
+    "metadata",
+    "version_body",
+    "assets_body",
+    "deployment",
+    "override_value",
+    "health",
+    "boundary",
+    "constants",
+    "can_abandon"
+  ]
+}

@@ -57,6 +57,10 @@ pub const SITE_ID_KEY: &str = "site_id";
 /// was last copied off Cloudflare. Internal: never handed to the API or themes, and not
 /// writable through it; only `blog` says what it backed up.
 pub const LAST_BACKUP_KEY: &str = "last_backup";
+/// Settings key the admin updater's health probe writes (JSON `{version_id, nonce, at}`): the
+/// proof that the new version answered for this run (crates/worker/js/update-steps-deploy.mjs
+/// `PROBE_KEY`). Internal: a client that could write it could promote a broken version.
+pub const UPDATE_PROBE_KEY: &str = "update_probe";
 /// Settings key holding the per-site key of the known-device cookie (a JSON string, base64url
 /// of 32 random bytes; `plumblog_auth::device`), created at the first sign-in. Internal: whoever
 /// reads it can mint cookies that skip the site-wide sign-in cap.
@@ -90,6 +94,7 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
     OWNER_RESET_KEEP_TOKENS_KEY,
     DEVICE_KEY_KEY,
     LIMIT_KEY_EPOCH_KEY,
+    UPDATE_PROBE_KEY,
 ];
 
 /// Whether `key` is in [`INTERNAL_SETTING_KEYS`].
@@ -293,6 +298,7 @@ mod tests {
         let shown: Vec<String> = public_settings(all).into_iter().map(|(k, _)| k).collect();
         assert_eq!(shown, [SITE_ID_KEY, "title"]);
         assert!(is_internal_setting(LAST_BACKUP_KEY));
+        assert!(is_internal_setting(UPDATE_PROBE_KEY));
         for &k in OWNER_RESET_KEYS {
             assert!(is_internal_setting(k), "{k}");
             let shown = public_settings(vec![(k.to_string(), "1".to_string())]);

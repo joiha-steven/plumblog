@@ -1,0 +1,320 @@
+// A local stand-in for GitHub and the Cloudflare API, for the admin updater's tests: the Worker
+// (a contract-tests build) gets PLUMBLOG_TEST_UPDATE_BASE = this server's origin and keeps the
+// production paths. Releases are signed here with a throwaway minisign key, in the real
+// format (legacy Ed25519, trusted comment with `version:`), and carry a real update pack.
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createServer } from "node:http";
+
+const REPO = "joiha-steven/plumblog";
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+
+/** A minisign key: `pub` is the base64 line the Worker takes as PLUMBLOG_TEST_RELEASE_KEY. */
+export function makeKey() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const id = randomBytes(8);
+  const raw = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url");
+  return { id, privateKey, pub: Buffer.concat([Buffer.from("Ed"), id, raw]).toString("base64") };
+}
+
+/** A legacy `.minisig` of `data`: the file signature, then the global one over sig || comment. */
+export function minisig(key, data, comment) {
+  const sig = sign(null, data, key.privateKey);
+  const global = sign(null, Buffer.concat([sig, Buffer.from(comment)]), key.privateKey);
+  return [
+    "untrusted comment: signature from minisign secret key",
+    Buffer.concat([Buffer.from("Ed"), key.id, sig]).toString("base64"),
+    `trusted comment: ${comment}`,
+    global.toString("base64"),
+    "",
+  ].join("\n");
+}
+
+/** `X.Y.Z` moved by one: `+1` the next minor, `-1` the one before (patch, else minor). */
+export function bump(v, dir) {
+  const [a, b, c] = v.split(".").map(Number);
+  if (dir > 0) return `${a}.${b + 1}.0`;
+  if (c > 0) return `${a}.${b}.${c - 1}`;
+  if (b > 0) return `${a}.${b - 1}.0`;
+  throw new Error(`no version before ${v}`);
+}
+
+/**
+ * An update pack as `blog-release pack` lays it out: modules, migrations, then assets
+ * (base64), back to back in the blob, each list sorted by name. `migrations` maps a file
+ * name to its SQL.
+ */
+export function makePack(version, { minFrom = "0.1.0", migrations = { "0035_update_test.sql": "CREATE TABLE update_test (id INTEGER);\n" }, assets = { "/upd/a.css": "body{}\n" } } = {}) {
+  const parts = [];
+  let offset = 0;
+  const put = (buf) => {
+    const at = { offset, length: buf.length };
+    parts.push(buf);
+    offset += buf.length;
+    return at;
+  };
+  const modules = [
+    { name: "entry.mjs", content_type: "application/javascript+module", ...put(Buffer.from("export default {};\n")) },
+    { name: "index.wasm", content_type: "application/wasm", ...put(Buffer.from([0, 97, 115, 109, 1, 0, 0, 0])) },
+  ];
+  const migs = Object.keys(migrations).sort().map((name) => ({ name, ...put(Buffer.from(migrations[name])) }));
+  const files = Object.keys(assets).sort().map((path) => {
+    const bytes = Buffer.from(assets[path]);
+    const b64 = Buffer.from(bytes.toString("base64"));
+    const ext = path.includes(".") ? path.slice(path.lastIndexOf(".") + 1) : "";
+    const hash = sha(Buffer.concat([b64, Buffer.from(ext)])).slice(0, 32);
+    return { path, hash, size: bytes.length, content_type: "text/css", ...put(b64) };
+  });
+  const blob = Buffer.concat(parts);
+  const index = {
+    format: 1,
+    version,
+    commit: "ab".repeat(20),
+    min_from: minFrom,
+    blob: { name: `plumblog-update-v${version}.blob`, sha256: sha(blob), size: blob.length },
+    worker: { main_module: "entry.mjs", compatibility_date: "2026-11-01", modules },
+    migrations: migs,
+    assets: { headers: null, files },
+  };
+  return { index: Buffer.from(JSON.stringify(index) + "\n"), blob };
+}
+
+/**
+ * The files of release `version`, signed with `key`. `pack` (default on) adds the update pack;
+ * `migrations` and `assets` go to makePack; `comment` replaces the trusted comment; `signWith` signs with another key; `tamper` changes
+ * SHA256SUMS after signing.
+ */
+export function makeRelease(key, version, { pack = true, minFrom, assets, migrations, comment, signWith, tamper = false, blobTamper = false, body = "## New\n\n- Faster **pages**.\n\n<script>alert(1)</script>\n" } = {}) {
+  const files = {};
+  const lines = [`${"0".repeat(64)}  blog-x86_64-unknown-linux-musl.tar.gz`];
+  if (pack) {
+    const p = makePack(version, { minFrom, ...(assets ? { assets } : {}), ...(migrations ? { migrations } : {}) });
+    files[`plumblog-update-v${version}.json`] = p.index;
+    // `blobTamper`: GitHub serves other bytes of the same length than SHA256SUMS signed.
+    files[`plumblog-update-v${version}.blob`] = blobTamper ? Buffer.from(p.blob.map((b, i) => (i === 0 ? b ^ 1 : b))) : p.blob;
+    lines.push(`${sha(p.index)}  plumblog-update-v${version}.json`, `${sha(p.blob)}  plumblog-update-v${version}.blob`);
+  }
+  const sums = Buffer.from(lines.join("\n") + "\n");
+  const trusted = comment ?? `timestamp:1765000000\tfile:SHA256SUMS\tversion:${version}`;
+  files["SHA256SUMS.minisig"] = Buffer.from(minisig(signWith ?? key, sums, trusted));
+  files.SHA256SUMS = tamper ? Buffer.from(sums.toString().replace("0000", "1111")) : sums;
+  return { tag: `v${version}`, body, published_at: "2026-12-07T10:00:00Z", files };
+}
+
+/**
+ * Starts the fake. `state.release` is what /releases/latest answers (null: 404; "down": 503);
+ * `state.cf` is the Cloudflare side: the token it accepts, the account and script that exist,
+ * the secrets stored and the assets upload side. Every request is in `calls` (path, query,
+ * method, headers, body).
+ */
+export async function startFake() {
+  const state = {
+    release: null,
+    delay: 0,
+    cf: {
+      token: null,
+      account: "00000000000000000000000000000000",
+      script: "plumblog-dev",
+      secrets: {},
+      // The running version's bindings (`GET .../versions/<id>`), as Cloudflare lists them.
+      bindings: [
+        { type: "d1", name: "DB", id: "0d1d1d1d-0000-4000-8000-000000000001" },
+        { type: "r2_bucket", name: "MEDIA", bucket_name: "plumblog-dev" },
+        { type: "assets", name: "ASSETS" },
+        { type: "version_metadata", name: "CF_VERSION_METADATA" },
+        { type: "secret_text", name: "WEBHOOK_KEY" },
+      ],
+      // Assets upload: hashes Cloudflare already has, how it groups the rest, and what came.
+      known: [],
+      bucketSize: 7,
+      session: null,
+      uploads: [],
+      // Completion JWTs: issued, and spent (single-use, as on Cloudflare).
+      completions: new Set(),
+      spent: new Set(),
+      // Version uploads: `{ query, metadata, parts }`; `newVersionId` is the id the next one gets
+      // (null: a random one). `failUpload`: the next upload spends its JWT, then answers 500 (true) or that status.
+      versions: [],
+      newVersionId: null,
+      failUpload: false,
+      // Deployment bodies, in order, and Time Travel bookmarks handed out. Before any, the
+      // version `baseVersionId` (uploaded first) is live at 100%.
+      deployments: [],
+      baseVersionId: "0ba5e000-0000-4000-8000-000000000001",
+      bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adb71b934ebbf891683",
+    },
+  };
+  const calls = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks).toString();
+    const url = new URL(req.url, "http://x");
+    calls.push({ method: req.method, path: url.pathname, query: url.search, headers: req.headers, body });
+    // `state.delay` ms before answering: long enough for two requests to overlap in a test.
+    if (state.delay) await new Promise((ok) => setTimeout(ok, state.delay));
+    const json = (status, v) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(v));
+    };
+    const p = url.pathname;
+    if (p === `/repos/${REPO}/releases/latest`) {
+      if (state.release === "down") return json(503, { message: "unavailable" });
+      if (!state.release) return json(404, { message: "Not Found" });
+      const r = state.release;
+      return json(200, { tag_name: r.tag, published_at: r.published_at, body: r.body, html_url: "https://evil.example/x" });
+    }
+    let m = p.match(new RegExp(`^/${REPO}/releases/download/([^/]+)/([^/]+)$`));
+    if (m) {
+      res.writeHead(302, { location: `http://${req.headers.host}/assets/${m[1]}/${m[2]}` });
+      return res.end();
+    }
+    m = p.match(/^\/assets\/([^/]+)\/([^/]+)$/);
+    if (m) {
+      const file = state.release && state.release !== "down" && state.release.tag === m[1] ? state.release.files[m[2]] : undefined;
+      if (!file) return json(404, { message: "Not Found" });
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": file.length });
+      return res.end(file);
+    }
+    if (assetsRoutes(state.cf, req, url, body, json)) return;
+    if (deployRoutes(state.cf, req, url, body, json)) return;
+    m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/secrets(?:\/([^/]+))?$/);
+    if (m) {
+      const cf = state.cf;
+      if (refused(cf, req, m[1], m[2], json)) return;
+      if (req.method === "GET" && !m[3]) return json(200, { success: true, result: Object.keys(cf.secrets).map((name) => ({ name, type: "secret_text" })) });
+      // As Cloudflare (drill 2026-12-07): no secret change while the newest upload is not deployed alone.
+      const live = [cf.baseVersionId, ...cf.deployments.map((d) => (d.versions.length === 1 ? d.versions[0].version_id : null))].at(-1);
+      const newest = [cf.baseVersionId, ...cf.versions.filter((v) => v.id).map((v) => v.id)].at(-1);
+      if (req.method !== "GET" && newest !== live) return json(400, { success: false, errors: [{ code: 10215, message: "Secret edit failed: the latest version isn't deployed" }] });
+      if (req.method === "PUT" && !m[3]) {
+        const s = JSON.parse(body);
+        cf.secrets[s.name] = s.text;
+        return json(200, { success: true, result: { name: s.name, type: "secret_text" } });
+      }
+      if (req.method === "DELETE" && m[3]) {
+        if (!(m[3] in cf.secrets)) return json(404, { success: false, errors: [{ code: 10056, message: "secret not found" }] });
+        delete cf.secrets[m[3]];
+        return json(200, { success: true, result: null });
+      }
+    }
+    json(404, { success: false, errors: [{ code: 7003, message: `no route ${req.method} ${p}` }] });
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return { url, state, calls, close: () => new Promise((ok) => server.close(ok)) };
+}
+
+// The owner's token, account and script as Cloudflare checks them; true when it answered a refusal.
+function refused(cf, req, account, script, json) {
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(400, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (account !== cf.account) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
+  if (script !== cf.script) return json(404, { success: false, errors: [{ code: 10007, message: "workers.api.error.script_not_found" }] }), true;
+  return false;
+}
+
+/** The parts of a multipart body: `[{ name, type, data }]` (text). */
+export function parts(contentType, body) {
+  const boundary = /boundary=([A-Za-z0-9]+)/.exec(contentType ?? "")?.[1];
+  if (!boundary) return null;
+  return body.split(`--${boundary}`).slice(1, -1).map((chunk) => {
+    const [head, ...rest] = chunk.slice(2).split("\r\n\r\n");
+    const data = rest.join("\r\n\r\n").replace(/\r\n$/, "");
+    return { name: /name="([^"]+)"/.exec(head)?.[1], type: /Content-Type: (.+)/.exec(head)?.[1], data };
+  });
+}
+
+/** `GET .../versions/<id>`, the assets upload session and `POST .../workers/assets/upload`; true when it answered. */
+function assetsRoutes(cf, req, url, body, json) {
+  const p = url.pathname;
+  let m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/versions\/([^/]+)$/);
+  if (m && req.method === "GET") {
+    if (!refused(cf, req, m[1], m[2], json)) json(200, { success: true, result: { id: m[3], resources: { bindings: cf.bindings } } });
+    return true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/assets-upload-session$/);
+  if (m && req.method === "POST") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const manifest = JSON.parse(body).manifest;
+    const missing = [...new Set(Object.values(manifest).map((f) => f.hash))].filter((h) => !cf.known.includes(h));
+    const buckets = [];
+    for (let i = 0; i < missing.length; i += cf.bucketSize) buckets.push(missing.slice(i, i + cf.bucketSize));
+    cf.session = { jwt: `session-${randomBytes(8).toString("hex")}`, missing, got: new Set() };
+    // No file to send: the session's JWT is the completion token.
+    if (!missing.length) cf.completions.add(cf.session.jwt);
+    json(200, { success: true, result: { jwt: cf.session.jwt, buckets } });
+    return true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/assets\/upload$/);
+  if (m && req.method === "POST") {
+    const s = cf.session;
+    if (!s || req.headers.authorization !== `Bearer ${s.jwt}` || m[1] !== cf.account) {
+      json(401, { success: false, errors: [{ code: 10001, message: "Unauthorized" }] });
+      return true;
+    }
+    if (url.searchParams.get("base64") !== "true") {
+      json(400, { success: false, errors: [{ code: 10002, message: "must include ?base64=true" }] });
+      return true;
+    }
+    const got = parts(req.headers["content-type"], body) ?? [];
+    cf.uploads.push({ hashes: got.map((g) => g.name), length: Number(req.headers["content-length"]), parts: got });
+    for (const g of got) s.got.add(g.name);
+    cf.known.push(...got.map((g) => g.name));
+    const done = s.missing.every((h) => s.got.has(h));
+    const jwt = `completion-${randomBytes(8).toString("hex")}`;
+    if (done) cf.completions.add(jwt);
+    json(done ? 201 : 202, { success: true, result: done ? { jwt } : {} });
+    return true;
+  }
+  return false;
+}
+
+/** `POST .../versions`, `POST .../deployments` and D1's Time Travel bookmark; true when it answered. */
+function deployRoutes(cf, req, url, body, json) {
+  const p = url.pathname;
+  let m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/versions$/);
+  if (m && req.method === "POST") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const got = parts(req.headers["content-type"], body) ?? [];
+    const metadata = got[0]?.name === "metadata" ? JSON.parse(got[0].data) : null;
+    cf.versions.push({ query: url.search, length: Number(req.headers["content-length"]), metadata, parts: got });
+    const jwt = metadata?.assets?.jwt;
+    if (cf.spent.has(jwt)) return json(400, { success: false, errors: [{ code: 10200, message: "Completion token has already been consumed" }] }), true;
+    if (!cf.completions.has(jwt)) return json(400, { success: false, errors: [{ code: 10201, message: "Invalid completion token" }] }), true;
+    cf.spent.add(jwt);
+    if (cf.failUpload) {
+      const status = cf.failUpload === true ? 500 : cf.failUpload;
+      cf.failUpload = false;
+      if (status === 500) return json(500, { success: false, errors: [{ code: 10013, message: "internal error" }] }), true;
+      return json(status, { success: false, errors: [{ code: 10027, message: "Your Worker exceeded the size limit" }] }), true;
+    }
+    const id = cf.newVersionId ?? crypto.randomUUID();
+    cf.versions.at(-1).id = id;
+    return json(200, { success: true, result: { id, number: cf.versions.length } }), true;
+  }
+  // As Cloudflare lists them: versions newest first with a rising `number`, deployments newest first.
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const ids = [cf.baseVersionId, ...cf.versions.filter((v) => v.id).map((v) => v.id)];
+    return json(200, { success: true, result: { items: ids.map((id, i) => ({ id, number: i + 1 })).reverse() } }), true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/deployments$/);
+  if (m && req.method === "POST") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    cf.deployments.push(JSON.parse(body));
+    return json(200, { success: true, result: { id: crypto.randomUUID() } }), true;
+  }
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const all = [{ strategy: "percentage", versions: [{ percentage: 100, version_id: cf.baseVersionId }] }, ...cf.deployments];
+    const listed = all.map((d, i) => ({ id: `dep-${i}`, created_on: new Date(Date.UTC(2026, 11, 7, 0, 0, i)).toISOString(), ...d })).reverse();
+    return json(200, { success: true, result: { deployments: listed } }), true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/d1\/database\/([^/]+)\/time_travel\/bookmark$/);
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], cf.script, json)) return true;
+    const db = cf.bindings.find((b) => b.type === "d1");
+    if (m[2] !== db?.id) return json(404, { success: false, errors: [{ code: 7404, message: "database not found" }] }), true;
+    return json(200, { success: true, result: { bookmark: cf.bookmark } }), true;
+  }
+  return false;
+}

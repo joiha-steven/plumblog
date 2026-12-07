@@ -1,0 +1,56 @@
+/** The Settings sections that are chunks of their own: the General form never carries them. */
+
+import type { Api } from "./api/client";
+import { loadArea, t } from "./i18n";
+import type { SettingsOptions } from "./settings";
+import { chunkFailed, loadingRows, secHeader } from "./ui";
+
+/** People is its own chunk: the General form never carries it. */
+export function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    Promise.all([import("./users"), loadArea("users")]).then(
+      ([m]) => m.mountUsers(content, api, { me: o.userId, offline: o.offline, head: o.head }),
+      // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
+      (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Webhooks is its own chunk too. */
+export function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
+      ([m]) => m.mountWebhooks(content, api, { offline: o.offline, head: o.head }),
+      (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Update: a chunk of its own too (the one-click self-update). */
+export function updateSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    Promise.all([import("./update/index"), loadArea("update")]).then(
+      ([m]) => m.mountUpdate(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("update", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Redirects: a chunk of its own as well. */
+export function redirectsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    content.replaceChildren(secHeader(t("admin.redirects.title"), t("admin.redirects.intro")), loadingRows(3));
+    Promise.all([import("./redirects/index"), loadArea("redirects")]).then(
+      ([m]) => m.mountRedirects(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),
+    );
+  };
+  load();
+}
