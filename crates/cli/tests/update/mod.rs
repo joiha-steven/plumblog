@@ -1,6 +1,8 @@
 //! `blog update` against a fake GitHub on loopback: a copy of a binary in a temp dir is
 //! replaced, never the test runner.
 
+mod pack;
+
 use crate::TempDir;
 use crate::fake_release::{FakeRelease, gzip, tar, tar_entry};
 use plumblog_cli::release::Version;

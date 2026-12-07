@@ -942,6 +942,7 @@ impl Theme {
                     RelatedData {
                         title: &r.title,
                         url: &r.url,
+                        lang: &r.lang,
                         date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
                         date_display: self.date_display(chrome, date),
                     }
@@ -1328,6 +1329,7 @@ fn link(p: Option<&Post>) -> Option<LinkData<'_>> {
     p.map(|p| LinkData {
         title: &p.title,
         url: &p.url,
+        lang: &p.lang,
     })
 }
 

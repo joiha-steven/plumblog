@@ -21,11 +21,16 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### Improved
 
+- On a site in several languages, post titles in the previous and next links and in related posts now say which language they are in. Screen readers read a Japanese title in a Japanese voice, and Chinese and Japanese titles get their own line breaking (#461).
 - A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins (#459).
 
 ### Before you update
 
 - If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
+
+### For contributors
+
+- Every release now ships a signed update pack (`plumblog-update-vX.Y.Z.blob` and `.json`). It is what the coming one-click update in the admin installs. `blog update --verify <folder>` checks a downloaded release offline: the signature, every file and the pack.
 
 ## 0.1.1 Alpha
 
