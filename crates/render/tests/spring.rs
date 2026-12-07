@@ -485,8 +485,9 @@ fn inlined_css_fits_the_budget() {
     println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review.
-    assert!(len < 40_000, "inlined css grew to {len} bytes");
+    // The raw cap keeps growth visible in review. 41000 since the reading typography pass
+    // (decision 2026-12-07-spring-typography): ~8.5 KB gzip then, well inside the 15 KB budget.
+    assert!(len < 41_000, "inlined css grew to {len} bytes");
 }
 
 #[test]
@@ -1678,4 +1679,30 @@ fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
     let off = render_with(&[("show_author", serde_json::json!(false))], "en", &body);
     assert!(!off.contains("class=\"byline\""));
     assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
+}
+
+#[test]
+fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
+    let css = load(&theme_files(), &BTreeMap::new()).css().to_owned();
+    // One unit for post spacing: the body line.
+    assert!(css.contains("--line:calc(var(--fs) * var(--lh))"), "{css}");
+    assert!(css.contains(".prose{--space:calc(var(--line) * .75)}"));
+    // CJK: no Latin tracking, kinsoku line breaks, a space beside Latin words.
+    let cjk = css
+        .split(".prose:is(:lang(ja),:lang(zh)){")
+        .nth(1)
+        .and_then(|r| r.split('}').next())
+        .expect("a CJK rule");
+    for decl in [
+        "letter-spacing:0",
+        "line-break:strict",
+        "text-autospace:normal",
+    ] {
+        assert!(cjk.contains(decl), "{decl} in {cjk}");
+    }
+    // Phones: list markers stay inside the column.
+    assert!(
+        css.contains(".prose :is(ul,ol){padding-left:1.5em}"),
+        "{css}"
+    );
 }

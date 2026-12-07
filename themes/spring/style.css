@@ -19,7 +19,8 @@
   --track: -.011em;    /* Inter's text cut reads slightly loose at 17-19px */
   --w-strong: 600;
   --w-head: 650;       /* matches the static Inter Display cut */
-  --space: 1.1em;      /* paragraph gap */
+  --space: 1.1em;      /* block gap outside posts */
+  --line: calc(var(--fs) * var(--lh)); /* one body line: post spacing is counted in it, so text keeps one rhythm */
   --gutter: clamp(1rem, 4vw, 2rem);
   /* Shapes, sizes and depth: the admin design language (docs/ARCHITECTURE.md, Design language). */
   --r-sm: 4px;   /* inline code, kbd */
@@ -169,10 +170,18 @@ main { padding-block: clamp(2.5rem, 7vw, 5rem) 4rem; }
 h1, h2, h3, h4 { font-weight: var(--w-head); line-height: 1.25; text-wrap: balance; margin: 0; }
 h1, .prose h2, .feature-title, .entry-title { font-family: var(--display); }
 h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
-.prose h2 { font-size: var(--t-lg); line-height: 1.3; letter-spacing: -.02em; margin: 2.1em 0 .6em; }
-.prose h3 { font-size: var(--t-md); line-height: 1.4; letter-spacing: -.012em; margin: 1.9em 0 .45em; }
-.prose h4 { font-size: var(--fs); margin: 1.6em 0 .3em; }
-.prose h2 + h3 { margin-top: .9em; }
+/* Post headings sit on body lines: one line high per line of heading, four times the space above
+   as below, so a heading reads as the start of its text, not the end of the last. */
+.prose { --space: calc(var(--line) * .75); }
+.prose :is(h2, h3, h4) { line-height: var(--line); }
+.prose h2 { font-size: var(--t-lg); letter-spacing: -.02em; margin: calc(var(--line) * 2) 0 calc(var(--line) * .5); }
+.prose h3 { font-size: var(--t-md); letter-spacing: -.012em; margin: calc(var(--line) * 1.5) 0 calc(var(--line) * .25); }
+.prose h4 { font-size: var(--fs); margin: var(--line) 0 0; }
+.prose h2 + h3 { margin-top: calc(var(--line) * .5); }
+/* CJK: a little more leading for dense glyphs, no Latin tracking, strict line-break rules,
+   a thin space beside Latin words and digits; Japanese headings break between phrases. */
+.prose:is(:lang(ja), :lang(zh)) { line-height: 1.8; letter-spacing: 0; line-break: strict; text-autospace: normal; }
+:is(h1, h2, h3):lang(ja) { word-break: auto-phrase; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
 p, li, dd, blockquote, figcaption, .excerpt { text-wrap: pretty; }
 strong, b { font-weight: var(--w-strong); }
@@ -430,6 +439,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 /* Phones: hyphenate English so a narrow ragged edge stays even (Vietnamese has no dictionary). */
 @media (max-width: 30rem) {
   .prose p:lang(en), .prose li:lang(en) { hyphens: auto; -webkit-hyphens: auto; }
+  .prose :is(ul, ol) { padding-left: 1.5em; } /* markers hang into a 1rem gutter on phones: keep them inside the column */
 }
 
 /* Instant navigation: a short cross-fade between pages. */
