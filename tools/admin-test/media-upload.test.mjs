@@ -20,6 +20,38 @@ test("only the five picture types the API takes are sent, up to 20 MiB", () => {
   assert.equal(m.refuseFile({ type: "text/plain", size: 99 * 1024 * 1024 }), "type");
 });
 
+test("the library takes the types the server takes: by the type, else by the extension, with each cap", () => {
+  const f = (name, type, size = 1) => ({ name, type, size });
+  // Browsers give no type for 7z, RAR or PSD: the extension says it.
+  for (const [name, type] of [["a.pdf", "application/pdf"], ["a.7z", ""], ["a.rar", ""], ["a.psd", ""], ["a.mp4", "video/mp4"], ["a.webm", ""], ["a.csv", "application/vnd.ms-excel"], ["a.zip", "application/x-zip-compressed"], ["PHOTO.JPEG", ""], ["a.docx", ""], ["a.svg", "image/svg+xml"]]) {
+    assert.equal(m.refuseMedia(f(name, type)), null, name);
+  }
+  for (const [name, type] of [["a.html", "text/html"], ["a.exe", "application/x-msdownload"], ["a.js", "text/javascript"], ["noext", ""], ["a.bat", ""], ["a.hta", ""], ["a.ps1", ""]]) {
+    assert.equal(m.refuseMedia(f(name, type)), "type", name);
+  }
+  assert.equal(m.mimeOf(f("a.7z", "")), "application/x-7z-compressed");
+  assert.equal(m.mimeOf(f("a.jpeg", "")), "image/jpeg");
+  assert.equal(m.mimeOf(f("a.docx", "application/octet-stream")), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  // Text is capped at 5 MiB, everything else at 20.
+  assert.equal(m.refuseMedia(f("a.txt", "text/plain", 5 * 1024 * 1024)), null);
+  assert.equal(m.refuseMedia(f("a.txt", "text/plain", 5 * 1024 * 1024 + 1)), "size");
+  assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024)), null);
+  assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024 + 1)), "size");
+  // The picker offers every extension, so a file the browser types oddly can still be chosen.
+  // The caps shown in the "too big" message come from the same table the check does.
+  assert.equal(m.capMb("text/csv"), "5");
+  assert.equal(m.capMb("application/pdf"), "20");
+  assert.equal(m.uploadMaxMb(), "20");
+  for (const ext of [".pdf", ".7z", ".rar", ".psd", ".docx", ".mp4", ".webm"]) assert.ok(m.mediaAccept().split(",").includes(ext), ext);
+  // The editor's cover and paste uploads stay pictures only.
+  assert.equal(m.refuseFile({ type: "application/pdf", size: 1 }), "type");
+});
+
+test("a refusal by the server is named: type, and anonymity mode", () => {
+  assert.equal(m.faultOf({ code: "media.type_refused", status: 415 }), "type_refused");
+  assert.equal(m.faultOf({ code: "media.anonymity_files", status: 409 }), "anonymity");
+});
+
 test("the digest is lowercase hex, two characters per byte, as the API's sha256 field wants", async () => {
   assert.equal(m.toHex(new Uint8Array([0, 1, 15, 16, 255]).buffer), "00010f10ff");
   const bytes = Buffer.from("plumblog picture");
@@ -144,8 +176,8 @@ test("a picture bigger than what is left says so; only nothing left says the lim
   const none = { ...over, left_bytes: 0 };
   const en = media("en");
   const vi = media("vi");
-  assert.equal(en(m.quotaMessage(over, "en-GB", 0, "Asia/Ho_Chi_Minh")), "This picture is bigger than what is left today (102\u00a0MB of 2\u00a0GB). Uploads open again at 07:00\u00a0(00:00\u00a0UTC).");
-  assert.equal(vi(m.quotaMessage(over, "vi", 0, "Asia/Ho_Chi_Minh")), "\u1ea2nh n\u00e0y l\u1edbn h\u01a1n ph\u1ea7n c\u00f2n l\u1ea1i h\u00f4m nay (c\u00f2n 102\u00a0MB trong 2\u00a0GB). C\u00f3 th\u1ec3 t\u1ea3i l\u00ean l\u1ea1i l\u00fac 07:00\u00a0(00:00\u00a0UTC).");
+  assert.equal(en(m.quotaMessage(over, "en-GB", 0, "Asia/Ho_Chi_Minh")), "This file is bigger than what is left today (102\u00a0MB of 2\u00a0GB). Uploads open again at 07:00\u00a0(00:00\u00a0UTC).");
+  assert.equal(vi(m.quotaMessage(over, "vi", 0, "Asia/Ho_Chi_Minh")), "T\u1ec7p n\u00e0y l\u1edbn h\u01a1n ph\u1ea7n c\u00f2n l\u1ea1i h\u00f4m nay (c\u00f2n 102\u00a0MB trong 2\u00a0GB). C\u00f3 th\u1ec3 t\u1ea3i l\u00ean l\u1ea1i l\u00fac 07:00\u00a0(00:00\u00a0UTC).");
   assert.equal(en(m.quotaMessage(none, "en-GB", 0, "Asia/Ho_Chi_Minh")), "Today's upload limit of 2\u00a0GB is reached. Uploads open again at 07:00\u00a0(00:00\u00a0UTC).");
   assert.equal(vi(m.quotaMessage(none, "vi", 0, "Asia/Ho_Chi_Minh")), "\u0110\u00e3 ch\u1ea1m gi\u1edbi h\u1ea1n t\u1ea3i l\u00ean h\u00f4m nay (2\u00a0GB). C\u00f3 th\u1ec3 t\u1ea3i l\u00ean l\u1ea1i l\u00fac 07:00\u00a0(00:00\u00a0UTC).");
   // A limit of 0 is uploads turned off: no reset time, in either language.

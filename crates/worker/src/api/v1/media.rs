@@ -296,6 +296,13 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
         before: input.str("cursor").map(decode_cursor).transpose()?,
         missing_alt_only: input.bool("missing_alt").unwrap_or(false),
         unused_only: input.bool("unused").unwrap_or(false),
+        kinds: input
+            .str("kind")
+            .map(|k| {
+                media_types::KindSet::parse(k)
+                    .ok_or_else(|| invalid("kind", "picture, file, video, comma-separated"))
+            })
+            .transpose()?,
         // One more row than asked says whether another page exists.
         limit: limit + 1,
     };
@@ -1519,6 +1526,7 @@ mod insert_tests {
             before: None,
             missing_alt_only: false,
             unused_only: false,
+            kinds: None,
             limit: 0,
         }
     }

@@ -66,6 +66,8 @@
 import me from "../../fixtures/me.json";
 import logEntries from "../../fixtures/log.json";
 import mediaFixtures from "../../fixtures/media.json";
+import { MEDIA_TYPES } from "./media-types.gen";
+import { mimeOf } from "../media/kinds";
 import posts from "../../fixtures/posts.json";
 import settingsFixture from "../../fixtures/settings.json";
 import seriesFixtures from "../../fixtures/series.json";
@@ -961,7 +963,7 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const limit = q.limit ?? PAGE;
       const all = (mode === "empty" ? [] : library)
-        .filter((m) => (!q.missing_alt || m.alt === "") && (!q.unused || !m.usage?.length))
+        .filter((m) => (!q.missing_alt || m.alt === "") && (!q.unused || !m.usage?.length) && (q.kind === undefined || q.kind.split(",").includes(m.kind)))
         .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
         .filter((m) => !before || m.created_at < before[0] || (m.created_at === before[0] && m.id < before[1]));
       const page = all.slice(0, limit);
@@ -1021,9 +1023,12 @@ export function mockApi(params: URLSearchParams): Api {
       // `?upload=dup`: the caller's own first picture answers, as the server does for a known hash.
       const known = up === "dup" ? library[0] : undefined;
       if (known) return { ok: true, value: { id: known.id, url: known.src, width: known.width, height: known.height, item: known, existing: true } };
-      const item: MediaItem = { id: ++mediaId, src: url, mime: file.type, bytes: file.size, width: size[0], height: size[1], alt: "", variants: [], uploaded_by: me.user.id, created_at: Date.now() };
+      const mime = mimeOf(file) ?? file.type;
+      const kind = MEDIA_TYPES.find((x) => x.mime === mime)?.kind ?? "picture";
+      const px = kind === "picture" ? size : null;
+      const item: MediaItem = { id: ++mediaId, src: url, mime, bytes: file.size, kind, width: px?.[0] ?? null, height: px?.[1] ?? null, alt: "", variants: [], uploaded_by: me.user.id, created_at: Date.now() };
       library.unshift(item);
-      return { ok: true, value: { id: item.id, url, width: size[0], height: size[1], item, existing: false } };
+      return { ok: true, value: { id: item.id, url, width: item.width, height: item.height, item, existing: false } };
     },
     async addVariant(id, v, signal) {
       await new Promise((r) => setTimeout(r, 150));

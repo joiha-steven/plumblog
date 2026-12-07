@@ -26,6 +26,53 @@ impl Kind {
     }
 }
 
+/// A set of kinds, for the library's filter (`kind=picture,video`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KindSet(u8);
+
+impl KindSet {
+    /// `picture`, `file` and `video` joined by commas, each at most once; anything else `None`.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut bits = 0u8;
+        for part in text.split(',') {
+            let bit = match part {
+                "picture" => 1,
+                "file" => 2,
+                "video" => 4,
+                _ => return None,
+            };
+            if bits & bit != 0 {
+                return None;
+            }
+            bits |= bit;
+        }
+        Some(Self(bits))
+    }
+
+    #[must_use]
+    pub fn contains(self, kind: Kind) -> bool {
+        self.0
+            & match kind {
+                Kind::Picture => 1,
+                Kind::File => 2,
+                Kind::Video => 4,
+            }
+            != 0
+    }
+
+    /// `kind IN ('picture', 'video')`: built from the fixed names only, never from input.
+    #[must_use]
+    pub fn sql(self) -> String {
+        let names: Vec<String> = [Kind::Picture, Kind::File, Kind::Video]
+            .into_iter()
+            .filter(|k| self.contains(*k))
+            .map(|k| format!("'{}'", k.as_str()))
+            .collect();
+        format!("kind IN ({})", names.join(", "))
+    }
+}
+
 /// One accepted type.
 #[derive(Debug)]
 pub struct MediaType {

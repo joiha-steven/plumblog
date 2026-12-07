@@ -128,7 +128,7 @@ test("at 1440px the grid keeps its width whether a picture is open or not, and t
   try {
     const gridW = () => page.locator(".media-main").evaluate((e) => Math.round(e.getBoundingClientRect().width));
     const closed = await gridW();
-    assert.match(await page.locator(".inspector").innerText(), /Pick a picture to see its details/);
+    assert.match(await page.locator(".inspector").innerText(), /Pick an item to see its details/);
     await page.locator(".media .tile").first().click();
     await page.locator(".insp-card").waitFor();
     assert.equal(await gridW(), closed, "opening the details leaves the grid as it was");
@@ -147,7 +147,7 @@ test("at 1440px the grid keeps its width whether a picture is open or not, and t
     await page.keyboard.press("Escape");
     await page.locator(".insp-card").waitFor({ state: "detached" });
     assert.equal(await gridW(), closed, "closing it too");
-    assert.match(await page.locator(".inspector").innerText(), /Pick a picture to see its details/);
+    assert.match(await page.locator(".inspector").innerText(), /Pick an item to see its details/);
   } finally {
     await context.close();
   }

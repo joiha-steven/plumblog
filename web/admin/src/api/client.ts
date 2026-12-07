@@ -84,8 +84,9 @@ export interface Me {
 export interface Media {
   id: number;
   url: string;
-  width: number;
-  height: number;
+  /** Null for a file or video (the server keeps no pixel size for them). */
+  width: number | null;
+  height: number | null;
   /** The server's whole answer, for the library to show the new item. */
   item: MediaItem;
   /** 200, not 201: the caller's own identical file (same `sha256`) was already stored. */
@@ -116,8 +117,10 @@ export interface MediaItem {
   src: string;
   mime: string;
   bytes: number;
-  width: number;
-  height: number;
+  /** `picture`, `file` or `video`; width and height are null for the last two (never read them before this). */
+  kind: "picture" | "file" | "video";
+  width: number | null;
+  height: number | null;
   alt: string;
   /** The stored AVIF and WebP sizes; empty for a picture added before sizes were made. */
   variants?: { mime: string; width: number; height?: number; key?: string }[];
@@ -134,6 +137,8 @@ export interface MediaPage {
 export interface MediaListQuery {
   missing_alt?: boolean;
   unused?: boolean;
+  /** Kinds to list, comma-separated: `picture`, `file`, `video`. */
+  kind?: string;
   cursor?: string;
   limit?: number;
 }

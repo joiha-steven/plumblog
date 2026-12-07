@@ -3,9 +3,10 @@
 import type { MediaItem } from "../api/client";
 import { h } from "../dom";
 import { lang, t } from "../i18n";
-import { dimensions, formatBytes } from "./logic";
+import { dimensions, formatBytes, kindOf } from "./logic";
 
-export const metaOf = (m: MediaItem): string => `${formatBytes(m.bytes, lang())} \u00b7 ${dimensions(m)}`;
+/** Size and, for a picture, its pixels; for a file the type instead (PDF, ZIP). */
+export const metaOf = (m: MediaItem): string => `${formatBytes(m.bytes, lang())} \u00b7 ${m.kind === "picture" ? dimensions(m) : kindOf(m.mime)}`;
 
 /** The no-description marker: a lit lamp and the words, so it never rests on colour alone. */
 export const lamp = (cls: string): HTMLElement => h("span", { class: cls }, h("span", { class: "lamp" }), t("admin.media.no_alt"));

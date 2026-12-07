@@ -48,6 +48,8 @@ const out = await build({
   write: false,
   format: "esm",
   logLevel: "silent",
+  // The build sets these for the scrub worker; a stand-in makes upload.ts reach for it, so a test can see who is scrubbed.
+  define: { SCRUB_WORKER_URL: '"test://scrub-worker"', SCRUB_WASM_URL: '"test://scrub.wasm"' },
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
@@ -61,7 +63,7 @@ const limit = (error = { resets_at: resets }) => ({ ok: false, error: { code: "s
 const limitLine = en["admin.state.daily_limit"].replace("{time}", time);
 const init = () => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
 const me = { id: 1, role: "owner" };
-const pic = (id) => ({ id, src: `/media/${id}/p${id}.png`, mime: "image/png", bytes: 1, width: 1000, height: 700, alt: "", uploaded_by: 1, created_at: id, variants: [] });
+const pic = (id) => ({ id, src: `/media/${id}/p${id}.png`, mime: "image/png", bytes: 1, kind: "picture", width: 1000, height: 700, alt: "", uploaded_by: 1, created_at: id, variants: [] });
 
 test("where it is used: D1's daily limit says when it resets, not that it could not load", async () => {
   init();
@@ -329,4 +331,39 @@ test("a file dropped before the upload part has loaded is uploaded once it has, 
   } finally {
     globalThis.PerformanceObserver = real;
   }
+});
+
+/** Uploads one file and answers how many scrub workers were started and what the API was sent. */
+async function uploadAndWatch(file) {
+  init();
+  document.body.replaceChildren();
+  const { tray } = fakeTray();
+  const box = document.createElement("div");
+  const main = document.createElement("div");
+  document.body.append(box, main);
+  const started = [];
+  const sent = [];
+  globalThis.Worker = class {
+    constructor(url) {
+      started.push(String(url));
+      throw new Error("no worker in this test");
+    }
+  };
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  const up = m.mountUpload({ api: { upload: async (body, _p, _s, _sha, scrubbed) => (sent.push({ body, scrubbed }), { ok: false, error: { code: "network", status: 0 } }) }, box, main, tray, added() {}, existing() {}, show() {} });
+  const input = up.button.querySelector("input[type=file]");
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  input.dispatchEvent(new win.Event("change"));
+  await settle();
+  return { started, sent };
+}
+
+test("a PDF or a video never goes to the scrub worker and is sent as it is; a picture does go", async () => {
+  for (const f of [new File(["%PDF-1.7"], "guide.pdf", { type: "application/pdf" }), new File(["x"], "clip.mp4", { type: "video/mp4" }), new File(["x"], "data.7z", { type: "" })]) {
+    const r = await uploadAndWatch(f);
+    assert.deepEqual(r.started, [], `${f.name}: no scrub worker`);
+    assert.ok(r.sent.length >= 1 && r.sent.every((s) => s.body === f && s.scrubbed === false), `${f.name}: sent as it is`);
+  }
+  const pic = await uploadAndWatch(new File(["x"], "heron.png", { type: "image/png" }));
+  assert.equal(pic.started.length >= 1, true, "a picture is handed to the scrub worker");
 });

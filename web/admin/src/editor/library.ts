@@ -36,7 +36,7 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
       "button",
       { type: "button", "aria-label": m.alt || name, title: m.alt || name, onclick: () => o.onPick(m) },
       // A stored size, not the original (which can be megabytes for a 72 px tile); `loading` before `src`, which starts the load.
-      h("img", { loading: "lazy", src: sizedSrc(m, THUMB_PX), width: m.width, height: m.height, alt: "" }),
+      h("img", { loading: "lazy", src: sizedSrc(m, THUMB_PX), width: m.width ?? 4, height: m.height ?? 3, alt: "" }),
     );
   };
   // Fixed-size tiles, so the popover does not jump when the pictures arrive.
@@ -61,7 +61,7 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
     } else {
       tail.replaceChildren(h("button", { type: "button", class: "btn quiet", disabled: true, "aria-busy": "true" }, t("admin.list.loading_more")));
     }
-    const r = await o.api.media(cursor === null ? { limit: PAGE } : { limit: PAGE, cursor });
+    const r = await o.api.media(cursor === null ? { limit: PAGE, kind: "picture" } : { limit: PAGE, kind: "picture", cursor });
     for (const p of holders) p.remove();
     if (!r.ok) {
       console.error(`editor: the picture library did not load (${r.error.code})`);

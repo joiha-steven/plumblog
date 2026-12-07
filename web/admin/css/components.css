@@ -593,6 +593,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tile[aria-pressed="true"] .tile-img, .theme[aria-pressed="true"] .pv { box-shadow: var(--sel-ring); }
 .tile:focus-visible, .theme:focus-visible { box-shadow: none; }
 .tile:focus-visible .tile-img, .tile.is-focus .tile-img, .theme:focus-visible .pv, .theme.is-focus .pv { box-shadow: var(--focus-ring); }
+/* A file or video in the grid: its type where a picture would be, in the picture's 4:3. */
+.tile-file { display: grid; place-items: center; align-content: center; gap: var(--sp-8); width: 100%; aspect-ratio: 4 / 3; background: var(--field); color: var(--muted); }
+.tile-file svg.i { width: calc(var(--icon-xl) * 1.6); height: calc(var(--icon-xl) * 1.6); stroke-width: 1.25; }
+.tile-file b { font: var(--type-label); color: var(--muted); }
+.stage-file { display: grid; gap: var(--sp-12); justify-items: start; }
+.stage-file .tile-img { width: 100%; max-width: 28rem; }
+.stage-file .tile-file svg.i { width: calc(var(--icon-xl) * 2.4); height: calc(var(--icon-xl) * 2.4); }
+.stage-video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--field); }
 .tile-txt { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
 .fname { font: var(--type-label); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fmeta { font: var(--type-meta); color: var(--faint); font-variant-numeric: tabular-nums; }

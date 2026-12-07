@@ -104,6 +104,7 @@ cases! {
     library::tags_by_ids,
     library::media_round_trip,
     library::media_paging,
+    library::media_kind_filter,
     library::media_sha256_per_uploader,
     library::media_sha256_stripped_twin,
     library::media_variants_swap,

@@ -253,6 +253,20 @@ describe("a file never reaches a reader as 1x1", () => {
     assert.deepEqual(missing.json.media.filter((m) => m.kind !== "picture"), []);
   });
 
+  test("the kind filter lists pictures, or files and videos, and refuses nonsense", async () => {
+    const kinds = async (q) => (await call("GET", `/api/v1/media?limit=100&kind=${q}`)).json.media.map((m) => m.kind);
+    const pics = await kinds("picture");
+    assert.ok(pics.length > 0 && pics.every((k) => k === "picture"));
+    const rest = await kinds("file,video");
+    assert.ok(rest.includes("file") && rest.includes("video") && rest.every((k) => k !== "picture"));
+    assert.deepEqual([...new Set(await kinds("video"))], ["video"]);
+    for (const bad of ["pdf", "file,file", "", "Picture"]) {
+      const r = await call("GET", `/api/v1/media?kind=${bad}`);
+      assert.equal(r.status, 400, bad);
+      assert.equal(r.json.field, "kind");
+    }
+  });
+
   test("MCP: media_get and media_list", async () => {
     const got = await mcp("media_get", { id: made.pdf.id });
     assert.deepEqual([got.kind, got.width, got.height], ["file", null, null]);

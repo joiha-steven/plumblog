@@ -10,7 +10,7 @@ export const unbroken = (parts: Intl.NumberFormatPart[] | Intl.DateTimeFormatPar
 
 /** `n` of `unit` ("megabyte", "gigabyte"...) in short form, number and unit on one line. */
 export const unitText = (n: number, unit: string, lang: string, o: Intl.NumberFormatOptions = {}): string =>
-  unbroken(new Intl.NumberFormat(lang, { ...o, style: "unit", unit, unitDisplay: "short" }).formatToParts(n));
+  unbroken(new Intl.NumberFormat(lang, { unitDisplay: "short", ...o, style: "unit", unit }).formatToParts(n));
 
 /** A clock time, "07:00" or "7:00 AM", in `timeZone` (the reader's own when absent). */
 export const clock = (at: number, lang: string, timeZone?: string): string =>

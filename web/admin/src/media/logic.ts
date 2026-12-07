@@ -2,11 +2,12 @@
 
 import type { MediaItem, MediaPage } from "../api/client";
 import type { Role } from "../api/model.gen";
-import { PERMISSION_ROLES } from "../api/model.gen";
+import { MEDIA_UPLOAD_MAX_BYTES, PERMISSION_ROLES } from "../api/model.gen";
 import { pickWidths } from "../encode/plan";
 import { clock, resetPhrase, unitText } from "../units";
 
 export { FILTERS, type Filter, PAGE, filterOf, queryFor } from "./query";
+export * from "./kinds";
 
 /** `items` plus a page's items, skipping any already shown (an item can slide across a page edge). */
 export function mergePage(items: readonly MediaItem[], page: MediaPage): MediaItem[] {
@@ -50,8 +51,8 @@ export function nameOf(src: string): string {
   }
 }
 
-/** `image/avif` as `AVIF`. */
-export const kindOf = (mime: string): string => mime.replace(/^image\//, "").replace(/\+.*$/, "").toUpperCase();
+/** A picture is the only kind with pixels (width and height are null for the others). */
+export const isPicture = (m: Pick<MediaItem, "kind">): boolean => m.kind === "picture";
 
 /** 1536 as "1.5 kB" in the page language (1024-based, as file managers show it); number and unit stay on one line. */
 export function formatBytes(bytes: number, locale: string): string {
@@ -62,24 +63,25 @@ export function formatBytes(bytes: number, locale: string): string {
     n /= 1024;
     i++;
   }
-  return unitText(n, units[i] ?? "byte", locale, { maximumFractionDigits: i === 0 ? 0 : 1 });
+  // Bytes spelled out ("1 byte", "509 bytes"): the short form has no plural in English.
+  return unitText(n, units[i] ?? "byte", locale, { maximumFractionDigits: i === 0 ? 0 : 1, ...(i === 0 ? { unitDisplay: "long" } : {}) });
 }
 
-/** `1200x800` with the multiplication sign (\u00d7). */
-export const dimensions = (m: Pick<MediaItem, "width" | "height">): string => `${m.width}\u00d7${m.height}`;
+/** `1200x800` with the multiplication sign (\u00d7); empty for a file or video, which has none. */
+export const dimensions = (m: Pick<MediaItem, "width" | "height">): string => (m.width === null || m.height === null ? "" : `${m.width}\u00d7${m.height}`);
 
 // ---- upload ---------------------------------------------------------------------------
 
-/** What the API takes (`MEDIA_MIMES`), and its size cap (20 MiB). */
+/** The picture types, for the editor's cover and paste uploads; the library takes every type of `MEDIA_TYPES`. */
 export const UPLOAD_TYPES = ["image/avif", "image/webp", "image/jpeg", "image/png", "image/gif"] as const;
-export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+export const UPLOAD_MAX_BYTES = MEDIA_UPLOAD_MAX_BYTES;
 /** Files in flight at once; the rest wait their turn. */
 export const UPLOAD_PARALLEL = 2;
 
 /** Whether the upload controls are offered: the API's `media.upload` permission. */
 export const canUpload = (me: { role: Role }): boolean => PERMISSION_ROLES["media.upload"].includes(me.role);
 
-/** Why a file is not sent at all, or null when it may go. */
+/** Why a picture is not sent at all, or null when it may go (the editor's cover and paste uploads). */
 export function refuseFile(f: Pick<File, "type" | "size">): "type" | "size" | null {
   if (!(UPLOAD_TYPES as readonly string[]).includes(f.type)) return "type";
   return f.size > UPLOAD_MAX_BYTES ? "size" : null;
@@ -95,9 +97,11 @@ export async function sha256Of(file: Blob): Promise<string | undefined> {
 }
 
 /** How a failed upload reads to the writer; the screen turns each into its own words. */
-export type UploadFault = "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
+export type UploadFault = "type_refused" | "anonymity" | "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
 export function faultOf(e: { code: string; status: number }): UploadFault {
   if (e.code === "network") return "offline";
+  if (e.code === "media.type_refused") return "type_refused";
+  if (e.code === "media.anonymity_files") return "anonymity";
   if (e.code === "outdated") return "outdated";
   if (e.code === "media.daily_quota") return "daily_quota";
   if (e.code === "store.daily_limit") return "db_limit";
@@ -222,20 +226,23 @@ const expectedSizes = (width: number): string[] => pickWidths(width).flatMap((w)
  * works in display order (EXIF turn); a stored size whose shape matches the turned picture says so,
  * and then the sizes are counted for the turned width.
  */
-export function lacksSizes(m: Pick<MediaItem, "variants" | "width" | "height">): boolean {
+export function lacksSizes(m: Pick<MediaItem, "kind" | "variants" | "width" | "height">): boolean {
+  // A file or video has no pixels (the server answers null) and never gets sizes.
+  const { width, height } = m;
+  if (m.kind !== "picture" || width === null || height === null) return false;
   const list = m.variants ?? [];
   if (list.length === 0) return true;
   const fits = (v: { width: number; height?: number }, w: number, h: number): boolean => v.height !== undefined && Math.abs(v.height * w - v.width * h) <= w;
-  const turned = list.some((v) => !fits(v, m.width, m.height) && fits(v, m.height, m.width));
+  const turned = list.some((v) => !fits(v, width, height) && fits(v, height, width));
   const have = new Set(list.map((v) => `${v.mime} ${v.width}`));
-  return !expectedSizes(turned ? m.height : m.width).every((k) => have.has(k));
+  return !expectedSizes(turned ? height : width).every((k) => have.has(k));
 }
 
 /**
  * Splits the pictures that lack sizes into those this person may add sizes to (the server's rule
  * is the delete rule: the uploader, or `media.delete_any`) and those that are someone else's.
  */
-export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants" | "width" | "height">>(items: readonly T[], me: { id: number; role: Role }): { todo: T[]; notYours: number } {
+export function planBackfill<T extends Pick<MediaItem, "kind" | "uploaded_by" | "variants" | "width" | "height">>(items: readonly T[], me: { id: number; role: Role }): { todo: T[]; notYours: number } {
   const todo: T[] = [];
   let notYours = 0;
   for (const m of items) {

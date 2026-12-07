@@ -10,14 +10,22 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { t } from "../i18n";
 import { chunkFailed, closePop, empty, failed, toast } from "../ui";
-import { canUpload, mergePage, nameOf, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
+import { canUpload, iconOf, kindOf, mergePage, nameOf, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
 import { FILTERS, type Filter, filterOf, queryFor } from "./query";
 import { guardFileDrops } from "./drops";
 import { lamp, metaOf } from "./shared";
 import type { Ctx } from "./details";
 
 const filterName = (f: Filter): string =>
-  f === "all" ? t("admin.media.all") : f === "missing_alt" ? t("admin.media.no_alt") : t("admin.media.unused");
+  f === "all"
+    ? t("admin.media.all")
+    : f === "pictures"
+      ? t("admin.media.pictures")
+      : f === "files"
+        ? t("admin.media.files")
+        : f === "missing_alt"
+          ? t("admin.media.no_alt")
+          : t("admin.media.unused");
 
 /** On phones and tablets the details replace the grid, so the grid's scroll place is kept by hand. */
 const narrow = (): boolean => matchMedia("(max-width: 1099px)").matches;
@@ -171,18 +179,24 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
   /** `first`: one of the tiles in view when the screen opens, so one of them is what the page is judged by (LCP); lazy loading would hold it back. */
   function tile(m: MediaItem, first = false): HTMLElement {
     const name = nameOf(m.src);
+    const picture = m.kind === "picture";
     const open = h(
       "button",
       { type: "button", class: "tile", "aria-pressed": String(selected?.id === m.id), onclick: () => select(m) },
       h(
         "span",
         { class: "tile-img" },
-        // `loading` before `src`: an image starts loading the moment it gets a source, detached or not.
-        h("img", { ...(first ? { fetchpriority: "high" } : { loading: "lazy" }), ...(first || firstShown ? { src: sizedSrc(m, TILE_PX) } : { "data-src": sizedSrc(m, TILE_PX) }), width: m.width, height: m.height, alt: "" }),
-        m.alt === "" ? lamp("badge-na") : null,
+        picture
+          ? // `loading` before `src`: an image starts loading the moment it gets a source, detached or not.
+            h("img", { ...(first ? { fetchpriority: "high" } : { loading: "lazy" }), ...(first || firstShown ? { src: sizedSrc(m, TILE_PX) } : { "data-src": sizedSrc(m, TILE_PX) }), width: m.width ?? 4, height: m.height ?? 3, alt: "" })
+          : // A file or video has no picture: its type, drawn the same size as a picture so the grid keeps its rows.
+            h("span", { class: "tile-file" }, icon(iconOf(m.mime)), h("b", {}, kindOf(m.mime))),
+        m.alt === "" && m.kind !== "file" ? lamp("badge-na") : null,
       ),
       h("span", { class: "tile-txt" }, h("span", { class: "fname" }, name), h("span", { class: "fmeta" }, metaOf(m))),
     );
+    // The full-screen viewer shows pictures; a file or video opens in its details.
+    if (!picture) return h("div", { class: "tile-w" }, open);
     const peek = h(
       "button",
       { type: "button", class: "ib glass peek", "aria-label": t("admin.media.view", { name }), onclick: () => viewer(m, peek) },
@@ -242,6 +256,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
   }
 
   function emptyState(): HTMLElement {
+    if (filter === "pictures") return empty({ icon: "media", title: t("admin.media.empty_pictures") });
+    if (filter === "files") return empty({ icon: "media", title: t("admin.media.empty_files") });
     if (filter === "missing_alt") return empty({ icon: "media", title: t("admin.media.empty_alt") });
     if (filter === "unused") return empty({ icon: "media", title: t("admin.media.empty_unused") });
     return empty({ icon: "media", title: t("admin.media.empty"), hint: t("admin.media.empty_hint") });

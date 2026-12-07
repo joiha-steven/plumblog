@@ -3,6 +3,8 @@
  * the first of them (`httpApi`), so the admin shell every page loads does not carry it.
  */
 import type { Variant } from "../encode/protocol";
+import { mimeOf } from "../media/kinds";
+import { MEDIA_TYPES } from "./media-types.gen";
 import { extraOf, fail, isCode, retrying, session, type Media, type MediaItem, type Progress, type Result } from "./client";
 
 /** The picture's pixel size, as the browser decodes it; the API checks it against the file header. */
@@ -28,11 +30,20 @@ export function upload(file: File, progress: Progress, signal?: AbortSignal, sha
 
 async function uploadOnce(file: File, progress: Progress, signal?: AbortSignal, sha256?: string, scrubbed?: boolean): Promise<Result<Media>> {
   if (signal?.aborted) return fail("cancelled", 0);
-  const size = await sizeOf(file);
+  // The type the library knows the file by: its own, or the one its extension names (browsers give
+  // none for 7z, RAR or PSD). The server still sniffs the bytes and refuses a file that is not it.
+  const mime = mimeOf(file) ?? file.type;
+  const isPicture = MEDIA_TYPES.find((ty) => ty.mime === mime)?.kind === "picture";
+  // Only a picture has a pixel size, read by the browser and checked by the API against the header.
+  const size = isPicture ? await sizeOf(file) : undefined;
   // Cancelled while the browser was reading the picture: nothing is sent.
   if (signal?.aborted) return fail("cancelled", 0);
-  if (!size) return fail("input.invalid", 0);
-  const q = new URLSearchParams({ name: file.name, mime: file.type, width: String(size[0]), height: String(size[1]) });
+  if (isPicture && !size) return fail("input.invalid", 0);
+  const q = new URLSearchParams({ name: file.name, mime });
+  if (size) {
+    q.set("width", String(size[0]));
+    q.set("height", String(size[1]));
+  }
   if (sha256) q.set("sha256", sha256);
   // The bytes already lost their location here: the Worker stores them without reading them.
   if (scrubbed) q.set("scrubbed", "true");
