@@ -5,8 +5,9 @@
 //! The module receives a plain object its caller built (never the request's headers, so never
 //! the session cookie or an `Authorization` header), those bindings, and optionally the
 //! request body stream, untouched. It answers a plain object, which [`answer`] turns into the
-//! API's reply: `{ body }` (JSON), or `{ error, detail }` (an `ErrorCode` string; `detail` is
-//! only logged), each with optional `logs` written to the system log in its one format.
+//! API's reply: `{ body }` (JSON), or `{ error, detail, field?, extra? }` (an `ErrorCode`
+//! string; `detail` is only logged; `field` and `extra`'s members are answered next to
+//! `error`), each with optional `logs` written to the system log in its one format.
 
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_syslog::EventKind;
@@ -115,16 +116,76 @@ pub async fn answer(
     write_logs(ctx, p, &field(out, "logs"), secrets).await;
     if let Some(code) = field(out, "error").as_string() {
         let detail = field(out, "detail").as_string().unwrap_or_default();
-        return Err(Error::new(
+        let mut e = Error::new(
             ErrorCode::parse(&code).unwrap_or(ErrorCode::Internal),
             format!("{code}: {detail}"),
-        ));
+        );
+        if let Some(f) = field(out, "field")
+            .as_string()
+            .filter(|f| !leaks(f, secrets))
+        {
+            e = e.at(&f);
+        }
+        let (members, dropped) = extra_members(&field(out, "extra"), secrets);
+        if dropped > 0 {
+            worker::console_error!(
+                "[{}] lazy module: {dropped} error member(s) dropped (not JSON, or a secret)",
+                ctx.request_id.as_str()
+            );
+        }
+        for (k, raw) in members {
+            e = e.with_extra(&k, raw);
+        }
+        return Err(e);
     }
     let text = JSON::stringify(&field(out, "body"))
         .ok()
         .and_then(|s| s.as_string())
         .ok_or_else(|| Error::new(ErrorCode::Internal, "lazy module: no JSON body"))?;
     Ok(Reply::json(ok, text))
+}
+
+fn leaks(text: &str, secrets: &[String]) -> bool {
+    secrets.iter().any(|x| text.contains(x.as_str()))
+}
+
+/// `extra` (a plain object) as `(key, encoded JSON)` members, in key order, and how many were
+/// dropped: a value that does not encode, or a key or value holding a secret, never leaves.
+/// `error` and `field` are skipped (they are the answer's own).
+fn extra_members(extra: &JsValue, secrets: &[String]) -> (Vec<(String, String)>, usize) {
+    if !extra.is_object() || Array::is_array(extra) {
+        return (Vec::new(), 0);
+    }
+    let entries = Object::entries(extra.unchecked_ref());
+    let raw = entries.iter().map(|pair| {
+        let key = Reflect::get_u32(&pair, 0).ok().and_then(|k| k.as_string());
+        let value = Reflect::get_u32(&pair, 1).ok().and_then(|v| {
+            JSON::stringify(&v)
+                .ok()
+                .and_then(|s| s.as_string())
+                .filter(|s| s != "undefined")
+        });
+        (key.unwrap_or_default(), value)
+    });
+    keep_members(raw, secrets)
+}
+
+/// The pure half of [`extra_members`] (tested natively).
+fn keep_members(
+    raw: impl Iterator<Item = (String, Option<String>)>,
+    secrets: &[String],
+) -> (Vec<(String, String)>, usize) {
+    let (mut out, mut dropped) = (Vec::new(), 0);
+    for (k, v) in raw {
+        if k.is_empty() || k == "error" || k == "field" {
+            continue;
+        }
+        match v {
+            Some(v) if !leaks(&k, secrets) && !leaks(&v, secrets) => out.push((k, v)),
+            _ => dropped += 1,
+        }
+    }
+    (out, dropped)
 }
 
 /// The module's records (`{kind, subject?, fields: [[key, value]...]}`) as system log events
@@ -154,7 +215,7 @@ async fn write_logs(ctx: &Ctx, p: &Principal, logs: &JsValue, secrets: &[String]
             .iter()
             .flat_map(|(k, v)| [k, v])
             .chain([&subject])
-            .any(|t| secrets.iter().any(|x| t.contains(x.as_str())));
+            .any(|t| leaks(t, secrets));
         let Some(kind) = s("kind")
             .and_then(|k| EventKind::parse(&k))
             .filter(|_| !leaks)
@@ -177,7 +238,37 @@ async fn write_logs(ctx: &Ctx, p: &Principal, logs: &JsValue, secrets: &[String]
 
 #[cfg(test)]
 mod tests {
-    use super::MODULES;
+    use super::{MODULES, keep_members};
+    use plumblog_model::{Error, ErrorCode};
+
+    /// A module's `field` and `extra` reach the error answer right after `error`; `error` and
+    /// `field` inside `extra` are ignored, and a member holding a secret never leaves.
+    #[test]
+    fn error_answers_carry_field_and_extra() {
+        let secrets = ["tok-secret-123".to_owned()];
+        let raw = [
+            ("error", Some("\"x\"")),
+            ("field", Some("\"y\"")),
+            ("latest", Some("\"0.2.0\"")),
+            ("names", Some("[\"a\",\"b\"]")),
+            ("leak", Some("\"tok-secret-123\"")),
+            ("bad", None),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.map(str::to_owned)));
+        let (members, dropped) = keep_members(raw.into_iter(), &secrets);
+        assert_eq!(dropped, 2);
+        let mut e = Error::new(ErrorCode::Conflict, "d").at("slug");
+        for (k, v) in members {
+            e = e.with_extra(&k, v);
+        }
+        let e = e.with_extra("error", "\"no\"".to_owned());
+        let reply = crate::api::error_reply(&e);
+        assert_eq!(reply.status, 409);
+        assert_eq!(
+            reply.body.as_deref(),
+            Some(r#"{"error":"store.conflict","field":"slug","latest":"0.2.0","names":["a","b"]}"#)
+        );
+    }
 
     /// entry.mjs imports exactly the listed modules, each from `<name>-api.mjs`.
     #[test]

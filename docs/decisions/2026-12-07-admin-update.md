@@ -21,15 +21,36 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   with `bindings_inherit=strict`; a version without `DB`, `MEDIA`, `ASSETS` or the version
   metadata binding is refused before upload. `blog deploy` adds `CF_ACCOUNT_ID` and
   `CF_SCRIPT_NAME`, which the updater needs and carries on.
-- **Canary at 0%, then promote.** The new version is deployed next to the old one at 0% and
-  probed with `Cloudflare-Workers-Version-Overrides` until `/healthz` answers with its id
-  (the first probes may still reach the old version), up to `MAX_HEALTH_TRIES`. A broken
-  release is never public.
+- **Canary at 0%, then promote.** The new version is deployed next to the old one at 0%. A
+  broken release is never public.
+- **The browser probes, the server holds the proof.** A Worker cannot fetch itself on
+  workers.dev (drill: 5/5 answered 404), so the admin's browser makes the health call: at
+  `health` the run answers `probe` (path `/api/v1/update/probe`, the override header and its
+  value, a random nonce kept in run.json). The browser POSTs the nonce there with the header,
+  as the owner's session with CSRF like any write, so the request runs on the new version. Only
+  that version can write the proof: the route checks the run waits at `health`, its own
+  `CF_VERSION_METADATA` id is the run's new version and the nonce is the run's, then stores
+  `{version_id, nonce, at}` as the internal setting `update_probe` (no migration; never
+  answered or writable through the settings API). `next` promotes only on a proof matching
+  version and nonce, clears it, and otherwise counts a try (`health_failed` after
+  `MAX_HEALTH_TRIES`). A broken canary cannot write it, an old version still answering right
+  after the deployment is refused (probe again), and a client that only claims success
+  changes nothing. Rejected: trusting the browser's report of status and `x-plumblog-version`
+  (a taken-over admin, or a bug in the admin, could promote a broken version).
+- **Cancel stops at the bookmark.** Up to `bookmark` nothing in D1 changed, so `cancel` drops
+  the staged files and ends the run. From `migrate` on it is refused (`update.cannot_cancel`):
+  the owner continues, or after a failure rolls back the code (once a canary was deployed) and
+  restores D1 from the bookmark with the CLI.
 - **Rollback and bookmark.** A Time Travel bookmark is taken before the first migration. A
   failed run's `rollback` redeploys the previous version at 100% and offers the bookmark; the
   database is restored only when the owner asks, since a restore drops writes made since.
   Each migration runs as one `D1.batch` (one transaction) with its `d1_migrations` row, so a
   failed file leaves nothing behind.
+- **A completion JWT is spent once.** `upload_version` drops it from the run whenever its
+  request was sent, whatever came back; the retry opens a fresh assets session for the same
+  manifest, whose JWT completes since Cloudflare has every file (else the run goes back to
+  `upload_assets`). Rejected: `keep_assets`, which keeps the assets of whichever version was
+  uploaded last, possibly the old ones.
 
 Rejected: `env.DB.exec` for migrations (it refuses comments and multi-line statements); a
 server-side loop running every step in one request (over the CPU limit and not resumable);

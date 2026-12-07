@@ -2620,6 +2620,9 @@ update_signature_invalid = "An update was refused: the release's signature didn'
 update_hash_mismatch = "An update was refused: a release file doesn't match its signed checksum"
 update_pack_invalid = "An update was refused: the release's update files are missing or broken"
 update_github_unreachable = "GitHub couldn't be reached for a release file"
+update_cannot_cancel = "The update can't be canceled now: it has started changing the database. Continue it, or roll it back if it fails"
+update_cannot_rollback = "There's nothing to roll back: the new version was never deployed"
+update_probe_refused = "The health check didn't reach the new version of this update"
 
 [admin.langs]
 language = "Language"

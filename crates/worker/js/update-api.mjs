@@ -10,6 +10,7 @@
 import { scrub } from "./update-cloudflare.mjs";
 import { bases } from "./update-fetch.mjs";
 import { run } from "./update-run.mjs";
+import { probe } from "./update-steps-live.mjs";
 import { status } from "./update-status.mjs";
 import { token } from "./update-token.mjs";
 
@@ -52,6 +53,8 @@ export async function handle(input, env) {
         return await token(c);
       case "run":
         return await run(c);
+      case "probe":
+        return await probe(c);
       default:
         return { error: "internal", detail: `update: no route ${input.route}` };
     }

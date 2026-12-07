@@ -82,6 +82,9 @@ export const ERROR_CODES = [
   "update.hash_mismatch",
   "update.pack_invalid",
   "update.github_unreachable",
+  "update.cannot_cancel",
+  "update.cannot_rollback",
+  "update.probe_refused",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

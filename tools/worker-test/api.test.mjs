@@ -104,6 +104,7 @@ const ROUTES = [
   "GET /api/v1/update",
   "PUT /api/v1/update/token",
   "POST /api/v1/update/run",
+  "POST /api/v1/update/probe",
 ];
 
 /** One API call. `as` is {cookie} or {bearer}; `origin: null` omits the header. */

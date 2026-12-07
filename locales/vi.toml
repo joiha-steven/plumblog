@@ -2576,6 +2576,9 @@ update_signature_invalid = "Cập nhật bị từ chối: chữ ký của bản
 update_hash_mismatch = "Cập nhật bị từ chối: một tệp của bản phát hành không khớp mã kiểm đã ký"
 update_pack_invalid = "Cập nhật bị từ chối: tệp cập nhật của bản phát hành bị thiếu hoặc hỏng"
 update_github_unreachable = "Không kết nối được GitHub để tải tệp của bản phát hành"
+update_cannot_cancel = "Không huỷ được bản cập nhật lúc này: nó đã bắt đầu sửa cơ sở dữ liệu. Hãy cho chạy tiếp, hoặc quay lui nếu nó lỗi"
+update_cannot_rollback = "Không có gì để quay lui: bản mới chưa từng được triển khai"
+update_probe_refused = "Lần kiểm tra sức khoẻ không tới được bản mới của lần cập nhật này"
 
 [admin.langs]
 language = "Ngôn ngữ"

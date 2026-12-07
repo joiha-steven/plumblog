@@ -218,7 +218,11 @@ stable_codes! {
         // cannot run that step yet. `run_missing`: no update is running; `older_release`,
         // `min_from`, `signature_invalid`, `hash_mismatch`, `pack_invalid`: a start refused by
         // the release gate; `github_unreachable`: a release file could not be fetched (the run
-        // is kept, `next` tries again).
+        // is kept, `next` tries again). `cannot_cancel`: the run has reached `migrate`, so
+        // dropping it could leave the database changed under the old code: continue or roll
+        // back; `cannot_rollback`: no new version was deployed, so there is nothing to roll
+        // back; `probe_refused`: the health probe reached a version or run it was not issued
+        // for (an old version still answering, a wrong nonce, no run at `health`).
         UpdateTokenMissing => "update.token_missing",
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
@@ -235,6 +239,9 @@ stable_codes! {
         UpdateHashMismatch => "update.hash_mismatch",
         UpdatePackInvalid => "update.pack_invalid",
         UpdateGithubUnreachable => "update.github_unreachable",
+        UpdateCannotCancel => "update.cannot_cancel",
+        UpdateCannotRollback => "update.cannot_rollback",
+        UpdateProbeRefused => "update.probe_refused",
     }
 }
 
@@ -295,6 +302,9 @@ pub struct Error {
     pub pairs: Option<Box<IdPairs>>,
     /// The posts named in [`Error::pairs`], one entry each, sent as `clash_posts`.
     pub clash_posts: Option<Box<[ClashPost]>>,
+    /// Extra members a lazy JS module names (`extra` in its error answer): key and value as
+    /// encoded JSON, sent right after `error` and `field`. Boxed for the same reason as `pairs`.
+    pub extra: Option<Box<Vec<(String, String)>>>,
 }
 
 impl Error {
@@ -306,7 +316,20 @@ impl Error {
             numbers: Vec::new(),
             pairs: None,
             clash_posts: None,
+            extra: None,
         }
+    }
+
+    /// The same error with one more member for the client, `raw` already encoded JSON (see
+    /// [`Error::extra`]). `error` and `field` are never replaced this way.
+    #[must_use]
+    pub fn with_extra(mut self, name: &str, raw: String) -> Self {
+        if name != "error" && name != "field" {
+            self.extra
+                .get_or_insert_default()
+                .push((name.to_owned(), raw));
+        }
+        self
     }
 
     /// The same error with pairs of ids for the client (see [`Error::pairs`]).
@@ -657,6 +680,9 @@ mod tests {
             ErrorCode::UpdateGithubUnreachable,
             "update.github_unreachable",
         ),
+        (ErrorCode::UpdateCannotCancel, "update.cannot_cancel"),
+        (ErrorCode::UpdateCannotRollback, "update.cannot_rollback"),
+        (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
     ];
 
     #[test]

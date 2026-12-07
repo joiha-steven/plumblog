@@ -1,0 +1,238 @@
+// The admin updater's run from `bookmark` to `cleanup` (#457) on the real Worker (free plan)
+// against the fake GitHub and Cloudflare API: migrations one D1 batch per file, the version
+// upload with the running bindings, the canary at 0%, the health proof the probe route writes,
+// promote, cleanup, a failing migration, a broken canary rolled back, the cancel boundary, and
+// the token in no answer, log row, Worker output or stored file.
+//
+// The canary in a test: `wrangler dev` runs one version, so the override header reaches the
+// same Worker. The fake hands out the dev Worker's own CF_VERSION_METADATA id as the "new"
+// version (`newVersionId`) when a test wants the probe to reach it, and any other id for a
+// canary the probe never reaches. The probe route then judges its real version id against the
+// run, exactly as on Cloudflare; no test-only code in the Worker.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { after, before, test } from "node:test";
+
+import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
+import { d1Sql, r2File, startWorker } from "./harness.mjs";
+
+const T = Date.now();
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const SESSION = randomBytes(32).toString("base64url");
+const seedSql = [
+  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
+  `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
+].join("\n");
+// A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
+const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
+const MAX_HEALTH_TRIES = 10;
+const OVERRIDE = "Cloudflare-Workers-Version-Overrides";
+
+const key = makeKey();
+let fake, w, running, next;
+const answers = [];
+let maxExternal = 0;
+
+before(async () => {
+  fake = await startFake();
+  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub } });
+  running = (await call("GET", "/update")).json.running;
+  assert.ok(running.version_id, "the dev Worker reports a version id");
+  next = bump(running.version, 1);
+  fake.state.cf.token = CF_TOKEN;
+});
+after(async () => {
+  await w?.stop();
+  await fake?.close();
+});
+
+/** One API call; records the answer and the external calls (fake GitHub + Cloudflare) it made. */
+async function call(method, path, body, extra = {}) {
+  const n = fake.calls.length;
+  const headers = { cookie: `__Host-plumblog_session=${SESSION}`, origin: w.url, ...extra };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  const r = { status: res.status, json: text ? JSON.parse(text) : null, text, external: fake.calls.length - n };
+  maxExternal = Math.max(maxExternal, r.external);
+  answers.push(r);
+  return r;
+}
+const run = (body) => call("POST", "/update/run", body);
+const step = () => run({ action: "next", token: CF_TOKEN });
+/** The admin's probe: the run's path and override header, with `nonce`. */
+const probe = (p, nonce = p.nonce) => call("POST", "/update/probe", { nonce }, { [p.header]: p.value });
+const refused = (r, status, code) => assert.deepEqual([r.status, r.json?.error], [status, code], r.text);
+const ok = (r) => (assert.equal(r.status, 200, r.text), r.json);
+
+function r2Keys() {
+  const db = new DatabaseSync(r2File(w.state), { readOnly: true });
+  const rows = db.prepare("SELECT key, blob_id FROM _mf_objects WHERE key LIKE '_plumblog/update/%'").all();
+  db.close();
+  return Object.fromEntries(rows.map((r) => [r.key, r.blob_id]));
+}
+function filesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)]));
+}
+function storedRun() {
+  const id = r2Keys()["_plumblog/update/run.json"];
+  return JSON.parse(readFileSync(filesUnder(w.state).find((p) => basename(p) === id)).toString());
+}
+const proofRow = () => d1Sql(w.state, "SELECT value_json FROM settings WHERE key = 'update_probe'");
+const applied = () => d1Sql(w.state, "SELECT name FROM d1_migrations WHERE name LIKE '%upd%' ORDER BY name").map((r) => r.name);
+const tableExists = (name) => d1Sql(w.state, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${name}'`).length === 1;
+
+/** Starts a run of `release` and steps it until `until`; the last answer. */
+async function runTo(release, until) {
+  fake.state.release = release;
+  let r = ok(await run({ action: "start", version: next, token: CF_TOKEN }));
+  for (let i = 0; i < 30 && r.step !== until; i++) r = ok(await step());
+  assert.equal(r.step, until);
+  return r;
+}
+
+test("free plan: bookmark, migrations, version upload, canary, health proof, promote, cleanup", async () => {
+  const migrations = {
+    "0035_upd_a.sql": "-- a comment first\nCREATE TABLE upd_a (id INTEGER, note TEXT DEFAULT 'a;b');\nINSERT INTO upd_a (id) VALUES (1);\n",
+    "0036_upd_b.sql": "CREATE TABLE upd_b (x TEXT);\n",
+  };
+  const release = makeRelease(key, next, { migrations });
+  const index = JSON.parse(release.files[`plumblog-update-v${next}.json`]);
+  fake.state.cf.newVersionId = running.version_id;
+  await runTo(release, "bookmark");
+  refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.cannot_rollback");
+
+  let r = ok(await step());
+  assert.deepEqual([r.step, r.bookmark], ["migrate", fake.state.cf.bookmark]);
+  refused(await run({ action: "cancel" }), 409, "update.cannot_cancel");
+  r = ok(await step());
+  assert.deepEqual([r.step, r.detail], ["migrate", { migration: "0035_upd_a.sql", files_done: 1, files_total: 2 }]);
+  assert.deepEqual(applied(), ["0035_upd_a.sql"]);
+  assert.deepEqual(d1Sql(w.state, "SELECT id, note FROM upd_a"), [{ id: 1, note: "a;b" }]);
+  r = ok(await step());
+  assert.equal(r.step, "upload_version");
+  assert.deepEqual(applied(), ["0035_upd_a.sql", "0036_upd_b.sql"], "each recorded once");
+  assert.ok(tableExists("upd_b"));
+
+  // The version: running bindings kept, secrets inherited, account and script set, strict.
+  r = ok(await step());
+  assert.equal(r.step, "deploy_canary");
+  const [v] = fake.state.cf.versions;
+  assert.equal(v.query, "?bindings_inherit=strict");
+  const byName = Object.fromEntries(v.metadata.bindings.map((b) => [b.name, b]));
+  for (const b of fake.state.cf.bindings.filter((b) => b.type !== "secret_text")) assert.deepEqual(byName[b.name], b);
+  assert.deepEqual(byName.WEBHOOK_KEY, { name: "WEBHOOK_KEY", type: "inherit" });
+  assert.deepEqual(byName.CF_ACCOUNT_ID, { name: "CF_ACCOUNT_ID", type: "plain_text", text: fake.state.cf.account });
+  assert.deepEqual(byName.CF_SCRIPT_NAME, { name: "CF_SCRIPT_NAME", type: "plain_text", text: fake.state.cf.script });
+  assert.deepEqual([v.metadata.main_module, v.metadata.keep_bindings], ["entry.mjs", ["secret_text", "secret_key"]]);
+  assert.match(v.metadata.assets.jwt, /^completion-/);
+  assert.deepEqual(v.parts.map((p) => p.name), ["metadata", ...index.worker.modules.map((m) => m.name)]);
+  assert.equal(v.parts[1].data, "export default {};\n");
+  assert.equal(v.length, Buffer.byteLength(fake.calls.findLast((c) => c.path.endsWith("/versions")).body), "exact length");
+
+  r = ok(await step());
+  assert.equal(r.step, "health");
+  assert.deepEqual(fake.state.cf.deployments, [{ strategy: "percentage", versions: [{ percentage: 100, version_id: running.version_id }, { percentage: 0, version_id: running.version_id }] }]);
+  assert.deepEqual(Object.keys(r.probe), ["path", "header", "value", "nonce"]);
+  assert.deepEqual([r.probe.path, r.probe.header, r.probe.value], ["/api/v1/update/probe", OVERRIDE, `${fake.state.cf.script}="${running.version_id}"`]);
+  assert.match(r.probe.nonce, /^[0-9a-f]{32}$/);
+  const p = r.probe;
+  refused(await run({ action: "cancel" }), 409, "update.cannot_cancel");
+
+  // The browser says nothing or lies: no proof, no promote.
+  r = ok(await step());
+  assert.deepEqual([r.step, r.detail.health_tries], ["health", 1]);
+  refused(await probe(p, "0".repeat(32)), 409, "update.probe_refused");
+  assert.deepEqual(proofRow(), []);
+  r = ok(await step());
+  assert.deepEqual([r.step, r.detail.health_tries], ["health", 2]);
+  assert.equal(fake.state.cf.deployments.length, 1, "no promote without a proof");
+  const anon = await fetch(`${w.url}/api/v1/update/probe`, { method: "POST", headers: { origin: w.url, "content-type": "application/json", [OVERRIDE]: p.value }, body: JSON.stringify({ nonce: p.nonce }) });
+  assert.equal(anon.status, 401, "no session: no probe");
+
+  // The probe reaches the new version (here: the dev Worker's own id): proof, then promote.
+  assert.deepEqual(ok(await probe(p)), { ok: true });
+  const proof = JSON.parse(proofRow()[0].value_json);
+  assert.deepEqual([proof.version_id, proof.nonce], [running.version_id, p.nonce]);
+  const settings = await call("GET", "/settings");
+  assert.ok(!settings.text.includes("update_probe"), "the proof is internal");
+  r = ok(await step());
+  assert.deepEqual([r.step, r.probe], ["promote", null]);
+  assert.deepEqual(proofRow(), [], "proof used once");
+  r = ok(await step());
+  assert.equal(r.step, "cleanup");
+  assert.deepEqual(fake.state.cf.deployments[1], { strategy: "percentage", versions: [{ percentage: 100, version_id: running.version_id }] });
+  r = ok(await step());
+  assert.deepEqual([r.status, r.step, r.error, r.bookmark], ["done", "cleanup", null, fake.state.cf.bookmark]);
+  assert.deepEqual(Object.keys(r2Keys()).filter((k) => k.includes("/staged/")), [], "staged files deleted");
+  const kept = storedRun();
+  for (const k of ["completion_jwt", "assets_jwt", "probe"]) assert.equal(kept[k], undefined, k);
+  const log = d1Sql(w.state, "SELECT detail FROM system_log WHERE kind = 'system.deploy'");
+  assert.ok(log.some((l) => l.detail.includes("update.done")), JSON.stringify(log));
+  refused(await probe(p), 409, "update.probe_refused");
+  refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.run_missing");
+});
+
+test("a failing migration applies nothing of its file: failed migration_failed, bookmark kept", async () => {
+  const migrations = {
+    "0037_upd_ok.sql": "CREATE TABLE upd_ok (id INTEGER);\n",
+    "0038_upd_bad.sql": "CREATE TABLE upd_half (id INTEGER);\nINSERT INTO upd_half VALUES (1);\nINSERT INTO upd_missing VALUES (1);\n",
+  };
+  await runTo(makeRelease(key, next, { migrations }), "migrate");
+  ok(await step());
+  assert.ok(tableExists("upd_ok"));
+  const r = ok(await step());
+  assert.deepEqual([r.status, r.step, r.error.code, r.error.step, r.bookmark], ["failed", "migrate", "migration_failed", "migrate", fake.state.cf.bookmark]);
+  assert.match(r.error.detail, /0038_upd_bad\.sql/);
+  assert.ok(!tableExists("upd_half"), "no partial table");
+  assert.ok(!applied().includes("0038_upd_bad.sql"));
+  refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.cannot_rollback");
+  assert.equal(fake.state.cf.deployments.length, 2, "nothing deployed");
+});
+
+test("a spent completion JWT, then a broken canary: health_failed after max tries, rollback to the previous version", async () => {
+  const deployed = fake.state.cf.deployments.length;
+  fake.state.cf.newVersionId = "0bad0bad-0000-4000-8000-00000000c0de";
+  await runTo(makeRelease(key, next, { migrations: { "0039_upd_c.sql": "CREATE TABLE upd_c (id INTEGER);\n" } }), "upload_version");
+  fake.state.cf.failUpload = true;
+  refused(await step(), 502, "update.cloudflare_error");
+  assert.equal(storedRun().completion_jwt, null, "a sent JWT is not used again");
+  let r = ok(await step());
+  assert.equal(r.step, "deploy_canary");
+  const jwts = fake.state.cf.versions.slice(-2).map((v) => v.metadata.assets.jwt);
+  assert.ok(jwts[0] !== jwts[1] && jwts[1].startsWith("session-"), `a fresh session's JWT: ${jwts}`);
+
+  const p = ok(await step()).probe;
+  assert.equal(p.value, `${fake.state.cf.script}="${fake.state.cf.newVersionId}"`);
+  // The probe reaches a version that is not the run's (an old one, or the canary never answers).
+  refused(await probe(p), 409, "update.probe_refused");
+  // A proof for another version id, even with the right nonce, promotes nothing.
+  d1Sql(w.state, `INSERT INTO settings (key, value_json, updated_at) VALUES ('update_probe', '${JSON.stringify({ version_id: running.version_id, nonce: p.nonce, at: T })}', ${T})`);
+  for (let i = 1; i < MAX_HEALTH_TRIES; i++) assert.deepEqual([(r = ok(await step())).step, r.detail.health_tries], ["health", i]);
+  r = ok(await step());
+  assert.deepEqual([r.status, r.step, r.error.code], ["failed", "health", "health_failed"]);
+  assert.equal(fake.state.cf.deployments.length, deployed + 1, "canary only, never promoted");
+  refused(await run({ action: "cancel" }), 409, "update.run_missing");
+
+  r = ok(await run({ action: "rollback", token: CF_TOKEN }));
+  assert.deepEqual([r.status, r.bookmark, r.previous_version_id], ["rolled_back", fake.state.cf.bookmark, running.version_id]);
+  assert.deepEqual(fake.state.cf.deployments.at(-1), { strategy: "percentage", versions: [{ percentage: 100, version_id: running.version_id }] });
+  assert.ok(tableExists("upd_c"), "D1 is never restored by the updater");
+  assert.deepEqual(proofRow(), [], "proof cleared");
+  assert.deepEqual(Object.keys(r2Keys()).filter((k) => k.includes("/staged/")), []);
+  const log = d1Sql(w.state, "SELECT detail FROM system_log WHERE kind = 'system.deploy'");
+  assert.ok(log.some((l) => l.detail.includes("update.rolled_back")), JSON.stringify(log));
+  refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.run_missing");
+});
+
+test("the token is in no answer, log row, Worker output or stored file; at most 10 external calls per request", async () => {
+  for (const a of answers) assert.ok(!a.text.includes(CF_TOKEN), `token in answer ${a.text}`);
+  assert.ok(!JSON.stringify(d1Sql(w.state, "SELECT * FROM system_log")).includes(CF_TOKEN), "token in log rows");
+  assert.ok(!w.log().includes(CF_TOKEN), "token in Worker output");
+  for (const f of filesUnder(w.state)) assert.ok(!readFileSync(f).toString("latin1").includes(CF_TOKEN), `token in stored file ${f}`);
+  console.log(`max external subrequests per request: ${maxExternal}`);
+  assert.ok(maxExternal <= 10, `${maxExternal} external calls in one request`);
+});

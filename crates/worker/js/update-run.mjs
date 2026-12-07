@@ -1,7 +1,8 @@
 // POST /api/v1/update/run (decision 2026-12-07-update-js): the browser drives an update one
 // step per request. `start` checks the token against this Worker and the release through the
 // whole gate, then stores a run at `verify_sums`; `next` runs the stored run's step; `cancel`
-// drops a run that has not reached the canary. One request at a time holds the lease, and
+// drops a run that has not touched D1 (up to `bookmark`); `rollback` puts the previous version
+// back once the new one was deployed. One request at a time holds the lease, and
 // run.json is written only over the copy read (R2 conditional put), so two tabs or a resent
 // request never both move the run. The token is never stored, answered or logged.
 
@@ -13,12 +14,14 @@ import { busy, dropLease, loadRun, publicRun, saveRun, takeLease } from "./updat
 import { check } from "./update-status.mjs";
 import { dropStaged, Fail, Halt } from "./update-step-kit.mjs";
 import { assetsSession, uploadAssets } from "./update-steps-assets.mjs";
+import { bookmark, deployCanary, migrate, uploadVersion } from "./update-steps-deploy.mjs";
 import { fetchBlob, fetchIndex, verifySums } from "./update-steps-fetch.mjs";
+import { cleanup, healthCheck, promote, redeployPrevious } from "./update-steps-live.mjs";
 
 /**
  * Step name to `(c, run) => run` (the run moved on, or with its progress). A step throws Fail
- * to end the run, Halt or CfError to refuse only this request. A step not listed answers
- * `update.not_ready`: the later steps (bookmark onwards) add themselves here.
+ * to end the run, Halt or CfError to refuse only this request; a Halt with `keep` stores that
+ * run first (a request that spent a single-use JWT). A step not listed answers `update.not_ready`.
  */
 export const STEP_RUNNERS = {
   verify_sums: verifySums,
@@ -26,20 +29,26 @@ export const STEP_RUNNERS = {
   fetch_blob: fetchBlob,
   assets_session: assetsSession,
   upload_assets: uploadAssets,
+  bookmark,
+  migrate,
+  upload_version: uploadVersion,
+  deploy_canary: deployCanary,
+  health: healthCheck,
+  promote,
+  cleanup,
 };
-/** Until the new version is deployed (even at 0%), dropping the run leaves the site as it was. */
-export const CANCEL_BEFORE = STEPS.indexOf("deploy_canary");
-// Working secrets a finished run no longer needs.
-const SECRET_FIELDS = ["assets_jwt", "completion_jwt"];
+/** The last step a run can be cancelled at: nothing in D1 has changed yet. From `migrate` on, continue or roll back. */
+export const CANCEL_UNTIL = STEPS.indexOf("bookmark");
+/** From here a new version may be deployed, so `rollback` has something to undo. */
+export const ROLLBACK_FROM = STEPS.indexOf("deploy_canary");
+// Working fields a finished run no longer needs.
+const SECRET_FIELDS = ["assets_jwt", "completion_jwt", "probe"];
 
 /** The run route: `{ body: Run, logs? }` or `{ error: "update.<code>", detail }`. */
 export async function run(c) {
   const action = c.fields.action;
-  const act = { start, next, cancel }[action];
-  if (!act) {
-    if (action === "rollback") return refuse(c, "not_ready", "rollback is not in this build");
-    return { error: "input.invalid", detail: `action ${String(action).slice(0, 20)}` };
-  }
+  const act = { start, next, cancel, rollback }[action];
+  if (!act) return { error: "input.invalid", field: "action", detail: `action ${String(action).slice(0, 20)}` };
   const bucket = c.env.MEDIA;
   let lease;
   try {
@@ -143,10 +152,15 @@ async function next(c) {
   try {
     moved = await step(c, r);
   } catch (e) {
+    if (e instanceof Halt && e.keep) await save(c, e.keep, stored.etag);
     if (!(e instanceof Fail)) throw e;
     moved = { ...withoutSecrets(r), status: "failed", error: { code: e.code, step: r.step, detail: clean(c, e.message) } };
     logs.push(record("update.failed", moved));
     console.error(`${c.log} update: run ${r.id} failed at ${r.step}: ${moved.error.code}: ${moved.error.detail}`);
+  }
+  if (moved.status === "done") {
+    moved = withoutSecrets(moved);
+    logs.push(record("update.done", moved));
   }
   await save(c, moved, stored.etag);
   return { body: publicRun(moved), logs };
@@ -156,7 +170,7 @@ async function cancel(c) {
   const stored = await load(c);
   if (!busy(stored?.run)) throw new Halt("run_missing", "no running update");
   const r = stored.run;
-  if (STEPS.indexOf(r.step) >= CANCEL_BEFORE) throw new Halt("run_busy", `at ${r.step}: roll back instead`);
+  if (STEPS.indexOf(r.step) > CANCEL_UNTIL) throw new Halt("cannot_cancel", `at ${r.step}: D1 may have changed; continue or roll back`);
   const dropped = await dropStaged(c.env.MEDIA);
   const out = { ...withoutSecrets(r), status: "cancelled" };
   await save(c, out, stored.etag);
@@ -165,3 +179,22 @@ async function cancel(c) {
 }
 
 const withoutSecrets = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET_FIELDS.includes(k)));
+
+/**
+ * Puts the previous version back at 100% for a run that reached `deploy_canary`, still running
+ * or failed (a broken canary, a failed promote). The bookmark stays on the run: D1 is restored
+ * only when the owner asks (`blog rollback --db`), never here.
+ */
+async function rollback(c) {
+  const stored = await load(c);
+  const r = stored?.run;
+  if (r?.status !== "running" && r?.status !== "failed") throw new Halt("run_missing", "no running or failed update");
+  if (STEPS.indexOf(r.step) < ROLLBACK_FROM) throw new Halt("cannot_rollback", `${r.status} at ${r.step}: nothing deployed`);
+  needToken(c);
+  if (!site(c.env)) throw new Halt("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
+  await redeployPrevious(c, r);
+  const out = { ...withoutSecrets(r), status: "rolled_back" };
+  await save(c, out, stored.etag);
+  console.log(`${c.log} update: run ${r.id} rolled back at ${r.step} to ${r.previous_version_id}`);
+  return { body: publicRun(out), logs: [record("update.rolled_back", out)] };
+}

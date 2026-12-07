@@ -80,14 +80,14 @@ export function makePack(version, { minFrom = "0.1.0", migrations = { "0035_upda
 
 /**
  * The files of release `version`, signed with `key`. `pack` (default on) adds the update pack;
- * `comment` replaces the trusted comment; `signWith` signs with another key; `tamper` changes
+ * `migrations` and `assets` go to makePack; `comment` replaces the trusted comment; `signWith` signs with another key; `tamper` changes
  * SHA256SUMS after signing.
  */
-export function makeRelease(key, version, { pack = true, minFrom, assets, comment, signWith, tamper = false, blobTamper = false, body = "## New\n\n- Faster **pages**.\n\n<script>alert(1)</script>\n" } = {}) {
+export function makeRelease(key, version, { pack = true, minFrom, assets, migrations, comment, signWith, tamper = false, blobTamper = false, body = "## New\n\n- Faster **pages**.\n\n<script>alert(1)</script>\n" } = {}) {
   const files = {};
   const lines = [`${"0".repeat(64)}  blog-x86_64-unknown-linux-musl.tar.gz`];
   if (pack) {
-    const p = makePack(version, { minFrom, ...(assets ? { assets } : {}) });
+    const p = makePack(version, { minFrom, ...(assets ? { assets } : {}), ...(migrations ? { migrations } : {}) });
     files[`plumblog-update-v${version}.json`] = p.index;
     // `blobTamper`: GitHub serves other bytes of the same length than SHA256SUMS signed.
     files[`plumblog-update-v${version}.blob`] = blobTamper ? Buffer.from(p.blob.map((b, i) => (i === 0 ? b ^ 1 : b))) : p.blob;
@@ -117,7 +117,7 @@ export async function startFake() {
       secrets: {},
       // The running version's bindings (`GET .../versions/<id>`), as Cloudflare lists them.
       bindings: [
-        { type: "d1", name: "DB", id: "d1-id" },
+        { type: "d1", name: "DB", id: "0d1d1d1d-0000-4000-8000-000000000001" },
         { type: "r2_bucket", name: "MEDIA", bucket_name: "plumblog-dev" },
         { type: "assets", name: "ASSETS" },
         { type: "version_metadata", name: "CF_VERSION_METADATA" },
@@ -128,6 +128,17 @@ export async function startFake() {
       bucketSize: 7,
       session: null,
       uploads: [],
+      // Completion JWTs: issued, and spent (single-use, as on Cloudflare).
+      completions: new Set(),
+      spent: new Set(),
+      // Version uploads: `{ query, metadata, parts }`; `newVersionId` is the id the next one gets
+      // (null: a random one). `failUpload`: the next upload spends its JWT, then answers 500.
+      versions: [],
+      newVersionId: null,
+      failUpload: false,
+      // Deployment bodies, in order, and Time Travel bookmarks handed out.
+      deployments: [],
+      bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adb71b934ebbf891683",
     },
   };
   const calls = [];
@@ -163,6 +174,7 @@ export async function startFake() {
       return res.end(file);
     }
     if (assetsRoutes(state.cf, req, url, body, json)) return;
+    if (deployRoutes(state.cf, req, url, body, json)) return;
     m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/secrets(?:\/([^/]+))?$/);
     if (m) {
       const cf = state.cf;
@@ -221,6 +233,8 @@ function assetsRoutes(cf, req, url, body, json) {
     const buckets = [];
     for (let i = 0; i < missing.length; i += cf.bucketSize) buckets.push(missing.slice(i, i + cf.bucketSize));
     cf.session = { jwt: `session-${randomBytes(8).toString("hex")}`, missing, got: new Set() };
+    // No file to send: the session's JWT is the completion token.
+    if (!missing.length) cf.completions.add(cf.session.jwt);
     json(200, { success: true, result: { jwt: cf.session.jwt, buckets } });
     return true;
   }
@@ -238,9 +252,48 @@ function assetsRoutes(cf, req, url, body, json) {
     const got = parts(req.headers["content-type"], body) ?? [];
     cf.uploads.push({ hashes: got.map((g) => g.name), length: Number(req.headers["content-length"]), parts: got });
     for (const g of got) s.got.add(g.name);
+    cf.known.push(...got.map((g) => g.name));
     const done = s.missing.every((h) => s.got.has(h));
-    json(done ? 201 : 202, { success: true, result: done ? { jwt: `completion-${randomBytes(8).toString("hex")}` } : {} });
+    const jwt = `completion-${randomBytes(8).toString("hex")}`;
+    if (done) cf.completions.add(jwt);
+    json(done ? 201 : 202, { success: true, result: done ? { jwt } : {} });
     return true;
+  }
+  return false;
+}
+
+/** `POST .../versions`, `POST .../deployments` and D1's Time Travel bookmark; true when it answered. */
+function deployRoutes(cf, req, url, body, json) {
+  const p = url.pathname;
+  let m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/versions$/);
+  if (m && req.method === "POST") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const got = parts(req.headers["content-type"], body) ?? [];
+    const metadata = got[0]?.name === "metadata" ? JSON.parse(got[0].data) : null;
+    cf.versions.push({ query: url.search, length: Number(req.headers["content-length"]), metadata, parts: got });
+    const jwt = metadata?.assets?.jwt;
+    if (cf.spent.has(jwt)) return json(400, { success: false, errors: [{ code: 10200, message: "Completion token has already been consumed" }] }), true;
+    if (!cf.completions.has(jwt)) return json(400, { success: false, errors: [{ code: 10201, message: "Invalid completion token" }] }), true;
+    cf.spent.add(jwt);
+    if (cf.failUpload) {
+      cf.failUpload = false;
+      return json(500, { success: false, errors: [{ code: 10013, message: "internal error" }] }), true;
+    }
+    const id = cf.newVersionId ?? crypto.randomUUID();
+    return json(200, { success: true, result: { id, number: cf.versions.length } }), true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/deployments$/);
+  if (m && req.method === "POST") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    cf.deployments.push(JSON.parse(body));
+    return json(200, { success: true, result: { id: crypto.randomUUID() } }), true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/d1\/database\/([^/]+)\/time_travel\/bookmark$/);
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], cf.script, json)) return true;
+    const db = cf.bindings.find((b) => b.type === "d1");
+    if (m[2] !== db?.id) return json(404, { success: false, errors: [{ code: 7404, message: "database not found" }] }), true;
+    return json(200, { success: true, result: { bookmark: cf.bookmark } }), true;
   }
   return false;
 }

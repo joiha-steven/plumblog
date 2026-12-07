@@ -45,6 +45,8 @@ export const publicRun = (r) => ({
   error: r.error ?? null,
   bookmark: r.bookmark ?? null,
   previous_version_id: r.previous_version_id,
+  // At `health`: the call the admin makes through the override header (update-steps-deploy.mjs).
+  probe: r.status === "running" && r.step === "health" ? (r.probe ?? null) : null,
 });
 
 /**

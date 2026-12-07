@@ -225,7 +225,10 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateRunBusy
         | ErrorCode::UpdateRunMissing
         | ErrorCode::UpdateOlderRelease
-        | ErrorCode::UpdateMinFrom => 409,
+        | ErrorCode::UpdateMinFrom
+        | ErrorCode::UpdateCannotCancel
+        | ErrorCode::UpdateCannotRollback
+        | ErrorCode::UpdateProbeRefused => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
@@ -521,10 +524,13 @@ fn respond(reply: Reply) -> worker::Result<Response> {
     Ok(res)
 }
 
-fn error_reply(e: &Error) -> Reply {
+pub(crate) fn error_reply(e: &Error) -> Reply {
     let mut out = vec![("error", body::Out::Str(e.code.as_str().to_owned()))];
     if let Some(f) = &e.field {
         out.push(("field", body::Out::Str(f.clone())));
+    }
+    for (name, raw) in e.extra.iter().flat_map(|x| x.iter()) {
+        out.push((name, body::Out::Raw(raw.clone())));
     }
     for (name, n) in &e.numbers {
         out.push((name, body::Out::Int(*n)));

@@ -581,6 +581,7 @@ pub enum RouteId {
     UpdateStatus,
     UpdateToken,
     UpdateRun,
+    UpdateProbe,
 }
 
 /// What a request body is.
@@ -1825,8 +1826,9 @@ pub const ROUTES: &[Route] = &[
     },
     // One step of an update per call: `action` is `start` (with `version`), `next`,
     // `rollback` or `cancel`; `token` unless one is remembered, never echoed or logged.
-    // Answer: the run. A step this build cannot run yet (bookmark onwards, rollback) answers
-    // `update.not_ready`.
+    // Answer: the run (at `health`, with `probe`: the path, header and value to call this
+    // route's sibling below with). `cancel` stops at `migrate` (`update.cannot_cancel`);
+    // `rollback` needs a deployed canary (`update.cannot_rollback`).
     Route {
         session_only: true,
         ..route(
@@ -1841,6 +1843,22 @@ pub const ROUTES: &[Route] = &[
             ],
             200,
             "update_run",
+        )
+    },
+    // The health probe: the admin calls it with the run's `probe` override header, so it runs
+    // on the new version at 0%. It records a proof (this version's id and the run's `nonce`)
+    // only when it is that version and the run waits at `health`; `next` promotes on the
+    // proof, never on the browser's word. Answer: `{"ok": true}`; else `update.probe_refused`.
+    Route {
+        session_only: true,
+        ..route(
+            RouteId::UpdateProbe,
+            Method::Post,
+            "/api/v1/update/probe",
+            SETTINGS,
+            &[req("nonce", Type::Str)],
+            200,
+            "update_probe",
         )
     },
 ];
@@ -1877,7 +1895,8 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::InviteRevoke
         | RouteId::UpdateStatus
         | RouteId::UpdateToken
-        | RouteId::UpdateRun => None,
+        | RouteId::UpdateRun
+        | RouteId::UpdateProbe => None,
         RouteId::Me => Some("me"),
         RouteId::MediaCleanStage => Some("media_clean_stage"),
         RouteId::MediaCleanCommit => Some("media_clean_commit"),

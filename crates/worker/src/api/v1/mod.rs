@@ -535,6 +535,7 @@ pub async fn dispatch(
         RouteId::UpdateStatus => update::handle(ctx, p, "status", &input).await,
         RouteId::UpdateToken => update::handle(ctx, p, "token", &input).await,
         RouteId::UpdateRun => update::handle(ctx, p, "run", &input).await,
+        RouteId::UpdateProbe => update::handle(ctx, p, "probe", &input).await,
     }
 }
 

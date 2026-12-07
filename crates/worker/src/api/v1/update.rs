@@ -57,7 +57,8 @@ fn set(o: &Object, key: &str, v: &JsValue) {
     let _ = Reflect::set(o, &key.into(), v);
 }
 
-/// `GET /api/v1/update`, `PUT /api/v1/update/token` and `POST /api/v1/update/run`.
+/// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/run` and
+/// `POST /api/v1/update/probe`.
 ///
 /// # Errors
 /// The module's refusal as its `update.*` code (detail logged, never answered), or
@@ -75,6 +76,9 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     let names: &[&str] = match route {
         "status" => &["refresh"],
         "token" => &["token", "remember"],
+        // The probe's version is `running.version_id`: this Worker's own CF_VERSION_METADATA,
+        // never a field the browser sends.
+        "probe" => &["nonce"],
         _ => &["action", "version", "token"],
     };
     let fields = Object::new();
@@ -140,6 +144,17 @@ mod tests {
         assert!(plan.contains(&format!("STATE_PREFIX = \"{STATE_PREFIX}\"")));
         let github = include_str!("../../../js/update-github.mjs");
         assert!(github.contains(&format!("CACHE_MS = {CACHE_MINUTES} * 60 * 1000")));
+        // The health proof is an internal setting: never answered, never writable by the API.
+        let live = include_str!("../../../js/update-steps-live.mjs");
+        let key = plumblog_store::UPDATE_PROBE_KEY;
+        assert!(live.contains(&format!("PROBE_KEY = \"{key}\"")));
+        assert!(plumblog_store::is_internal_setting(key));
+        let deploy = include_str!("../../../js/update-steps-deploy.mjs");
+        let probe = plumblog_model::api::ROUTES
+            .iter()
+            .find(|r| r.id == plumblog_model::api::RouteId::UpdateProbe)
+            .map(|r| r.path);
+        assert!(probe.is_some_and(|p| deploy.contains(&format!("PROBE_PATH = \"{p}\""))));
         for other in [
             plumblog_model::api::MEDIA_CLEAN_PREFIX,
             plumblog_model::PLUGIN_ON_PREFIX,

@@ -23,7 +23,7 @@ const seedSql = [
 ].join("\n");
 // A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
 const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
-const PUBLIC_KEYS = ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "previous_version_id"];
+const PUBLIC_KEYS = ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "previous_version_id", "probe"];
 // 12 assets: the fake asks for them in buckets of 7, so the free plan sends 5, 2, then 5.
 const ASSETS = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`/upd/f${String(i).padStart(2, "0")}.css`, `.f${i}{color:#${i}${i}${i}}\n`]));
 
@@ -83,7 +83,7 @@ const storedRun = () => JSON.parse(r2Bytes(r2Objects()["_plumblog/update/run.jso
 test("next and cancel without a run: run_missing", async () => {
   refused(await step(), 409, "update.run_missing");
   refused(await run({ action: "cancel" }), 409, "update.run_missing");
-  refused(await run({ action: "rollback", token: CF_TOKEN }), 501, "update.not_ready");
+  refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.run_missing");
   refused(await run({ action: "start", token: CF_TOKEN }), 400, "input.invalid");
 });
 
@@ -135,7 +135,6 @@ test("free plan: start, then one step per request up to the bookmark; assets in 
     if (r.json.step === "bookmark") break;
   }
   assert.deepEqual(steps, [["fetch_index", null], ["fetch_blob", null], ["assets_session", null], ["upload_assets", 0], ["upload_assets", 5], ["upload_assets", 7], ["bookmark", null]]);
-  refused(await step(), 501, "update.not_ready");
 
   // Batches: never two buckets in one request, at most 5 files, every file once, ?base64=true.
   const uploads = fake.state.cf.uploads;

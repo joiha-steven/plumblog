@@ -62,7 +62,8 @@ export async function uploadAssets(c, run) {
   const next = { ...run, buckets: rest, detail: { ...run.detail, files_done: done } };
   if (!finishes) return next;
   if (typeof jwt !== "string" || !jwt) throw new Fail("cloudflare_error", "last asset batch answered without a completion jwt");
-  return advance({ ...next, completion_jwt: jwt }, "bookmark");
+  // Back here from `upload_version` (a fresh session still lacked files): the bookmark is taken.
+  return advance({ ...next, completion_jwt: jwt }, run.bookmark ? "upload_version" : "bookmark");
 }
 
 /** One `POST .../workers/assets/upload?base64=true` under the session JWT; the answer's `jwt` (null when more are due). Throws CfError. */
@@ -94,7 +95,7 @@ async function sendBatch(c, run, files) {
 }
 
 /** Writes a body plan into `writable`, blob parts read from R2 by range (never the whole blob). */
-async function writeBody(bucket, key, plan, writable) {
+export async function writeBody(bucket, key, plan, writable) {
   const w = writable.getWriter();
   try {
     for (const p of plan.parts) {
