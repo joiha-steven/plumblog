@@ -1167,11 +1167,13 @@ fn related_posts_show_after_the_article_and_only_when_there_are_some() {
         plumblog_render::RelatedPost {
             title: "B <b>".into(),
             url: "/b".into(),
+            lang: "en".into(),
             published_at: 1_772_668_800,
         },
         plumblog_render::RelatedPost {
             title: long.into(),
             url: "/c".into(),
+            lang: "en".into(),
             published_at: 1_740_000_000,
         },
     ];
@@ -1184,6 +1186,47 @@ fn related_posts_show_after_the_article_and_only_when_there_are_some() {
     let art = html.find("</article>").unwrap();
     let rel = html.find("class=\"related\"").unwrap();
     assert!(art < rel, "after the article");
+}
+
+/// #461: a title in another language than the page carries its lang (CJK rules, screen
+/// readers' voice) in the pager and related posts; the label stays in the page's language.
+#[test]
+fn pager_and_related_titles_in_another_language_say_so() {
+    let mut a = post("a", "A", 0, false);
+    let mut ja = post("ja-post", "\u{65e5}\u{672c}", 0, false);
+    ja.lang = "ja".into();
+    let en = post("b", "B", 0, false);
+    let related = |lang: &str, url: &str| plumblog_render::RelatedPost {
+        title: "R".into(),
+        url: url.into(),
+        lang: lang.into(),
+        published_at: 0,
+    };
+    a.related = vec![related("ja", "/ja/r"), related("en", "/r")];
+    let html = load(&theme_files(), &BTreeMap::new())
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: &a,
+                prev: Some(&ja),
+                next: Some(&en),
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        html.contains(
+            "<a class=\"prev\" href=\"/ja-post\" rel=\"prev\" lang=\"ja\"><span lang=\"en\">Previous</span>"
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains("<a class=\"next\" href=\"/b\" rel=\"next\"><span>Next</span>B</a>"),
+        "same language: no lang"
+    );
+    assert!(html.contains("<a href=\"/ja/r\" lang=\"ja\">R</a>"));
+    assert!(html.contains("<a href=\"/r\">R</a>"));
 }
 
 #[test]
@@ -1374,6 +1417,7 @@ fn the_date_shown_is_the_site_zones_and_the_zone_itself_is_never_shown() {
         p.related = vec![plumblog_render::RelatedPost {
             title: "B".into(),
             url: "/b".into(),
+            lang: "en".into(),
             published_at: at,
         }];
         let mut s = site();

@@ -16,9 +16,9 @@ the user's role; `--login <user>` with several owners; `--expires <days>`. Keep 
 variable, never in a file in git. `blog token list` shows tokens; `blog token revoke <id> --yes` ends one.
 
 - Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only.
-- A post body (create or edit) is at most 160 KiB (163,840 bytes), else 413 `api.body_too_large`.
-  Send text as raw UTF-8: a JSON encoder that writes `\uXXXX` (6 bytes a letter) can push a long
-  non-English post over (Python: `json.dumps(..., ensure_ascii=False)`). Too big anyway: split it.
+- `markdown` is at most 163,840 bytes of UTF-8 (the request 3x), else 413 `api.body_too_large`
+  (`field`, `max_bytes`, `bytes`). Send raw UTF-8: `\uXXXX` escapes can push a long non-English
+  post over (`json.dumps(..., ensure_ascii=False)`). Still too big: split it into a series.
 - Times are UTC milliseconds. Lists: `limit` <= 100, then `cursor=<next_cursor>` until null. A 400 `input.invalid` on `cursor` means the cursor is stale (kept across an upgrade): start again without one.
 - `GET /api/v1/posts` also returns `counts` (posts per status) on the first page; `null` when
   `cursor` is set. Find posts by their words with `q=plum+jam` (title and body, every status, with

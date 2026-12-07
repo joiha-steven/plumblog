@@ -24,9 +24,9 @@ Images: from the export's uploads folder, or download the URLs the posts use.
 ## Steps
 
 1. Dry run first: parse everything, list counts (posts, pages, drafts, tags, images) and every
-   problem (missing image, slug clash, unsupported block), and show the owner before writing.
-2. Tags and series: create each once (`POST /api/v1/tags` with `slug`, `name`), keep a map
-   from the old name to the new id.
+   problem (missing image, slug clash, unsupported block, body over 163,840 bytes): show the owner.
+2. Tags and series: create each once (`POST /api/v1/tags` with `slug`, `name`), keep a map from
+   the old name to the new id.
 3. Images: upload each file with `sha256` (`blog guide media`) and keep a map from every old URL
    (full size and resized variants) to the answer's `src`. Then make and add each image's sizes:
    the Worker does not resize, so imported images are served at full weight until you do. An
