@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Checks a PR head merged with main's tip: the text and path rules only (`scripts/check --text`),
+# in a throwaway worktree. Run for every open PR by .github/workflows/fresh.yml, on each push to
+# main and each PR push: two PRs that are green alone can break main together (#498 and #501
+# each added a line to a capped guide; neither run saw the other), and a check run, or a rerun of
+# it, only ever sees the main it started with. Builds and size budgets stay in `check`.
+# Usage: scripts/fresh-check <pr-head> [<base>]   (base: origin/main)
+# Exit 0: clean. 1: a rule failed (output above). 2: the head does not merge cleanly with base.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ $# -ge 1 ] || { echo "usage: scripts/fresh-check <pr-head> [<base>]" >&2; exit 64; }
+head=$(git rev-parse --verify "$1^{commit}")
+base=$(git rev-parse --verify "${2:-origin/main}^{commit}")
+if ! tree=$(git merge-tree --write-tree --no-messages "$base" "$head"); then
+  echo "fresh-check: ${head:0:8} does not merge cleanly with ${base:0:8}"
+  exit 2
+fi
+merged=$(git commit-tree "$tree" -p "$base" -p "$head" -m "fresh-check: ${head:0:8} on ${base:0:8}")
+wt=$(mktemp -d "${TMPDIR:-/tmp}/fresh-check.XXXXXX")
+# Only this run's own throwaway worktree is removed.
+cleanup() { rm -rf "$wt"; git worktree prune; }
+trap cleanup EXIT
+git worktree add -q --detach "$wt" "$merged"
+echo "fresh-check: ${head:0:8} merged with ${base:0:8} (as ${merged:0:8})"
+# The merged tree's own rules, so a rule main added since the PR branched applies too.
+(cd "$wt" && scripts/check --text)
