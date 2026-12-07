@@ -2038,7 +2038,7 @@ fn frame_on_ships_its_sheet_after_the_style_with_the_width_and_color() {
     let (on, problems) = with_stored(&[("frame", "true")]);
     assert!(problems.is_empty(), "{problems:?}");
     let css = on.css();
-    let vars = ":root{--frame-width:15;--frame-color:light-dark(#000000,#000000)}";
+    let vars = ":root{--frame-width:15;--frame-color:light-dark(#000000,#b8b2b7)}";
     let at = css.find(vars).unwrap_or_else(|| {
         panic!(
             "the defaults go in front of the sheet: ...{}",
@@ -2090,4 +2090,45 @@ fn a_frame_width_or_color_that_does_not_fit_uses_the_default_and_is_reported() {
             "{key}={bad}: the default is used"
         );
     }
+}
+
+/// WCAG contrast of two `#rrggbb` colors.
+fn contrast(a: &str, b: &str) -> f64 {
+    let lum = |h: &str| {
+        let c = |i: usize| {
+            let v = f64::from(u8::from_str_radix(&h[i..i + 2], 16).unwrap()) / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * c(1) + 0.7152 * c(3) + 0.0722 * c(5)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+#[test]
+fn the_default_frame_is_black_in_light_and_the_text_a_touch_softer_in_dark() {
+    let (on, _) = with_stored(&[("frame", "true")]);
+    let css = on.css();
+    let pair = |key: &str| -> (String, String) {
+        let at = css.find(key).unwrap_or_else(|| panic!("{key} in the css")) + key.len();
+        let inner = &css[at..at + css[at..].find(')').unwrap()];
+        let (l, d) = inner.split_once(',').unwrap();
+        (l.to_owned(), d.to_owned())
+    };
+    let (light, dark) = pair("--frame-color:light-dark(");
+    let (_, bg) = pair("--c-bg:light-dark(");
+    let (_, text) = pair("--c-text:light-dark(");
+    assert_eq!(light, "#000000", "light mode stays black");
+    // The owner's call: in dark mode the frame follows the text, a touch softer. Black on the
+    // dark bg was 1.2:1.
+    let (frame_on_bg, text_on_bg) = (contrast(&dark, &bg), contrast(&text, &bg));
+    assert!(frame_on_bg >= 3.0, "{dark} on {bg}: {frame_on_bg:.2}:1");
+    assert!(
+        frame_on_bg < text_on_bg && frame_on_bg > 0.6 * text_on_bg,
+        "{dark} is near {text}, softer: {frame_on_bg:.2} vs {text_on_bg:.2}"
+    );
 }

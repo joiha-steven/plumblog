@@ -11,7 +11,8 @@
 // Usage: check-code-length [--root <repo>] [--list <file>] [--base <file>] [--write]
 // --write only lowers or drops entries (never adds or raises): passing a limit is a decision,
 // made by hand in the list with a `# why:` line directly above the entry. Any entry above its
-// number in main's list (`--base`, default `git show origin/main:tools/code-length.txt`) without
+// number in main's list where this branch left it (`--base`, default the list at
+// `git merge-base HEAD origin/main`: a line main lowered since is not this PR's raise) without
 // that line fails.
 const { readdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
 const { join, relative } = require("node:path");
@@ -543,9 +544,10 @@ function main(argv) {
     }
   }
   listPath ??= join(root, "tools/code-length.txt");
-  // Main's list, to judge raises. Fails closed: a `--base` that cannot be read, or no
-  // origin/main in CI, is an error; only a local run without origin/main, or a main that has no
-  // list yet (the PR that adds it), skips the comparison with a note.
+  // Main's list where this branch left it, to judge raises: main's tip would count a line main
+  // lowered after the branch point as this PR's raise (#494). Fails closed: a `--base` that cannot
+  // be read, or no origin/main or no common ancestor with it in CI, is an error; only a local run
+  // without them, or a main that has no list yet (the PR that adds it), skips with a note.
   let baseText = null;
   const git = (...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   if (basePath) {
@@ -568,10 +570,21 @@ function main(argv) {
     }
     if (!hasMain) console.log("check-code-length: note: no origin/main here; raises not checked");
     else {
+      let fork = null;
       try {
-        baseText = git("show", "origin/main:tools/code-length.txt");
-      } catch {
-        console.log("check-code-length: note: origin/main has no list yet; raises not checked");
+        fork = git("merge-base", "HEAD", "refs/remotes/origin/main").trim();
+      } catch {}
+      if (!fork && process.env.CI) {
+        console.error("check-code-length: no common ancestor of HEAD and origin/main (CI must fetch enough history; see scripts/check)");
+        return 1;
+      }
+      if (!fork) console.log("check-code-length: note: no common ancestor with origin/main here; raises not checked");
+      else {
+        try {
+          baseText = git("show", `${fork}:tools/code-length.txt`);
+        } catch {
+          console.log("check-code-length: note: main had no list at the branch point; raises not checked");
+        }
       }
     }
   }
@@ -600,7 +613,7 @@ function main(argv) {
   }
   if (baseText !== null) {
     // A raise (or a new entry) is a decision: it needs its reason right above it.
-    const base = parseList(baseText, "origin/main list");
+    const base = parseList(baseText, "main's list at the branch point");
     const raw = readFileSync(listPath, "utf8").split("\n");
     raw.forEach((line, k) => {
       const m = ENTRY.exec(line.trim());

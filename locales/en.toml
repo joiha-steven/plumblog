@@ -1309,6 +1309,10 @@ fix = "Trim the scripts, or load rare ones only on the pages that need them with
 what = "Fixed color {text} in a stylesheet; styles use colors from theme.toml only."
 fix = "Define the color in [colors.light] and [colors.dark], and use var(--c-<name>) here."
 
+[cli.finding.theme_motion]
+what = "Fixed motion value {text} in a stylesheet; durations and easings come from --dur* and --ease* tokens."
+fix = "Add core_css = [\"motion\"] to theme.toml and use var(--dur-1), var(--dur-2), var(--ease) or var(--state), or declare your own --dur* or --ease* token and use it here."
+
 [cli.finding.theme_id_name]
 what = "Template id \"{text}\" has no underscore and is not a core anchor (comments, c<number>), so a post heading named like it would take its place."
 fix = "Rename it with an underscore, e.g. \"{text}\" -> \"my_{text}\" (and every #link, label for= and script that uses it); heading ids never contain one."
