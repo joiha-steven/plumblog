@@ -1,0 +1,220 @@
+// Shared setup for the Settings > Update tests (update*.test.mjs): happy-dom, the built screen, a fake Api server in a box.
+// Settings > Update (web/admin/src/update) in happy-dom against a fake Api: versions and notes, each blocked
+// reason, the one-step-per-request loop, the token that never leaves memory, a dropped connection and
+// Continue, failure before and after the canary (Roll back only after), the remember switch and who sees the entry.
+import { readFileSync } from "node:fs";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://localhost/admin/settings/update" });
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
+  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
+  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+for (const k of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
+Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+const clip = { copied: undefined };
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true, clipboard: { writeText: async (s) => void (clip.copied = s) } }, configurable: true, writable: true });
+document.documentElement.lang = "en";
+
+const en = {};
+{
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+  }
+}
+const T = (k, vars = {}) => en[`admin.update.${k}`].replace(/\{(\w+)\}/g, (_, n) => vars[n]);
+
+const root = new URL("../../", import.meta.url);
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({
+  stdin: {
+    contents: `export { mountUpdate } from ${JSON.stringify(src("update/index.ts"))};
+      export * as logic from ${JSON.stringify(src("update/logic.ts"))};
+      export { settingsNav } from ${JSON.stringify(src("settings.ts"))};
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra();
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await tick();
+};
+const SECRET = "cf-secret-token-0123";
+const NOTES = '<h2>Fixes</h2><ul><li>Faster feeds</li></ul><p><a href="https://example.com/x">More</a></p>';
+const info = (over = {}) => ({
+  running: { version: "0.1.1", version_id: "v-old" },
+  latest: { version: "0.1.2", published_at: Date.UTC(2026, 11, 8), url: "https://example.com/r", notes_html: NOTES },
+  available: true,
+  blocked: null,
+  error: null,
+  min_from: null,
+  remember_token: false,
+  batch_files: 5,
+  run: null,
+  ...over,
+});
+const FLOW = [
+  ["verify_sums", {}],
+  ["fetch_blob", {}],
+  ["upload_assets", { files_done: 5, files_total: 20 }],
+  ["bookmark", {}],
+  ["migrate", { migration: "0035_x.sql" }],
+  ["upload_version", {}],
+  ["deploy_canary", {}],
+  ["health", {}],
+  ["promote", {}],
+  ["cleanup", {}],
+];
+const PROBE = { path: "/api/v1/update/probe", header: "Cloudflare-Workers-Version-Overrides", value: 'plumblog="v-new"', nonce: "a".repeat(32) };
+const runAt = (i, over = {}) => ({
+  id: "r1",
+  version: "0.1.2",
+  from_version: "0.1.1",
+  step: FLOW[i][0],
+  index: i,
+  total: FLOW.length,
+  status: "running",
+  detail: FLOW[i][1],
+  error: null,
+  bookmark: i >= 4 ? "bm-0123" : null,
+  previous_version_id: i >= 6 ? "v-old" : null,
+  // As the server computes them: cancel while D1 is untouched, roll back from the canary on.
+  can_cancel: i <= 3 && over.status === undefined,
+  can_roll_back: i >= 6 && (over.status === undefined || over.status === "failed"),
+  can_dismiss: over.status === "rolled_back" || over.status === "cancelled" || (over.status === "failed" && i < 6),
+  probe: FLOW[i][0] === "health" && over.status === undefined ? PROBE : null,
+  ...over,
+});
+
+/**
+ * The server in a box. `failAt` fails that step index (the answer is a failed run); `dropAt` makes the call
+ * for that step index fail with no answer, once; `hold` makes a call wait until released.
+ */
+function setup({ i = info(), dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false } = {}) {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  m.closePop(false);
+  document.body.replaceChildren();
+  localStorage.clear();
+  let off = offline;
+  let at = i.run ? FLOW.findIndex((f) => f[0] === i.run.step) : -1;
+  let dropped = false;
+  let cur = i;
+  let remembered = i.remember_token;
+  let proofed = false;
+  let tries = i.run?.detail?.health_tries ?? 0;
+  const calls = [];
+  const pauses = [];
+  let gate;
+  const api = {
+    call: async (method, path, body, once, headers) => {
+      calls.push({ method, path, body: body === undefined ? undefined : structuredClone(body), headers });
+      if (gate) await gate;
+      const key = `${method} ${path}`;
+      if (key === "GET /api/v1/update") return { ok: true, value: { ...cur, remember_token: remembered } };
+      if (key === "PUT /api/v1/update/token") {
+        remembered = body.remember;
+        return { ok: true, value: { remember_token: remembered } };
+      }
+      if (key === `POST ${PROBE.path}`) {
+        if (probeLost) return { ok: false, error: { code: "network", status: 0 } };
+        if (refuseProbes > 0) return refuseProbes--, { ok: false, error: { code: "update.probe_refused", status: 409 } };
+        proofed = true;
+        return { ok: true, value: { ok: true } };
+      }
+      if (key !== "POST /api/v1/update/run") throw new Error(`unexpected ${key}`);
+      if (body.action === "dismiss") {
+        cur = { ...cur, run: null };
+        return { ok: true, value: runAt(at, { status: "rolled_back" }) };
+      }
+      if (!remembered && !body.token) return { ok: false, error: { code: "update.token_missing", status: 400 } };
+      switch (body.action) {
+        case "start":
+          if (dropStart) return { ok: false, error: { code: "network", status: 0 } };
+          at = 0;
+          break;
+        case "next":
+          // The server promotes only on the new version's proof; without one it counts a try.
+          if (FLOW[at]?.[0] === "health" && !proofed) {
+            if (++tries >= 5) return { ok: true, value: runAt(at, { status: "failed", error: { code: "health_failed", step: "health", detail: "x" } }) };
+            return { ok: true, value: runAt(at, { detail: { health_tries: tries } }) };
+          }
+          if (dropAt === at + 1 && !dropped) {
+            dropped = true;
+            return { ok: false, error: { code: "network", status: 0 } };
+          }
+          at++;
+          break;
+        case "cancel":
+          return { ok: true, value: runAt(at, { status: "cancelled" }) };
+        case "rollback":
+          return { ok: true, value: runAt(at, { status: "rolled_back" }) };
+      }
+      if (at === failAt) return { ok: true, value: runAt(at, { status: "failed", error: { code: failCode, step: FLOW[at][0], detail: "x" } }) };
+      if (at >= FLOW.length) return { ok: true, value: runAt(FLOW.length - 1, { status: "done", index: FLOW.length }) };
+      return { ok: true, value: runAt(at) };
+    },
+  };
+  const page = document.createElement("div");
+  document.body.append(page);
+  let reloaded = 0;
+  m.mountUpdate(page, api, { offline: () => off, reload: () => reloaded++, pause: async (ms) => void pauses.push(ms) });
+  return {
+    box: page,
+    calls,
+    pauses,
+    runs: () => calls.filter((c) => c.path === "/api/v1/update/run"),
+    reloaded: () => reloaded,
+    hold: () => {
+      let release;
+      gate = new Promise((r) => (release = r));
+      return () => {
+        gate = undefined;
+        release();
+      };
+    },
+    go: (v) => {
+      off = v;
+      win.dispatchEvent(new win.Event(v ? "offline" : "online"));
+    },
+  };
+}
+const $ = (el, s) => el.querySelector(s);
+const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text);
+const ready = async (o) => {
+  const s = setup(o);
+  await settle();
+  return s;
+};
+const paste = (s, v = SECRET) => {
+  const f = $(s.box, "#upd-token");
+  f.value = v;
+  f.dispatchEvent(new win.Event("input", { bubbles: true }));
+};
+const updateBtn = (s) => btn(s.box, T("start", { version: "0.1.2" }));
+const leaks = () => {
+  const found = [];
+  for (const store of [localStorage, sessionStorage]) for (let k = 0; k < store.length; k++) if (`${store.key(k)}${store.getItem(store.key(k))}`.includes(SECRET)) found.push("storage");
+  for (const el of document.querySelectorAll("*")) for (const a of el.attributes) if (a.value.includes(SECRET)) found.push(`${el.tagName}[${a.name}]`);
+  if (location.href.includes(SECRET)) found.push("url");
+  return found;
+};
+
+
+const visible = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text && !b.hidden);
+export { $, btn, clip, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW };

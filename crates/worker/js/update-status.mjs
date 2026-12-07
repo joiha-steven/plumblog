@@ -33,7 +33,7 @@ export async function status(c) {
   }
   try {
     const stored = await loadRun(c.env.MEDIA);
-    out.run = stored && publicRun(stored.run);
+    out.run = stored && !stored.run.dismissed ? publicRun(stored.run) : null;
   } catch (e) {
     console.error(`${c.log} update: ${e}`);
   }

@@ -7,6 +7,8 @@ import type { Latest, Run } from "./types";
 
 /** Where the blog tool's update steps are written (the repo README, as the Worker serves no docs pages). */
 export const TOOL_DOCS = "https://github.com/joiha-steven/plumblog#readme";
+/** Where a release that failed its safety check is reported. */
+export const ISSUES = "https://github.com/joiha-steven/plumblog/issues";
 
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
 
@@ -32,7 +34,7 @@ export function stepText(step: string, d: Run["detail"]): string {
     case "deploy_canary":
       return t("admin.update.step_deploy_canary");
     case "health":
-      return t("admin.update.step_health");
+      return (d.health_tries ?? 0) > 0 ? t("admin.update.step_health_try", { n: (d.health_tries ?? 0) + 1 }) : t("admin.update.step_health");
     case "promote":
       return t("admin.update.step_promote");
     case "cleanup":
@@ -71,6 +73,10 @@ export function errorText(code: string): string {
       return t("admin.update.err_run_busy");
     case "run_missing":
       return t("admin.update.err_run_missing");
+    case "cannot_cancel":
+      return t("admin.update.err_cannot_cancel");
+    case "cannot_rollback":
+      return t("admin.update.err_cannot_rollback");
     default:
       return t("admin.update.err_other", { code });
   }
@@ -95,6 +101,12 @@ export function latestView(l: Latest): HTMLElement {
     h("p", { class: "hint" }, t("admin.update.released", { date: dateOf(l.published_at) })),
     l.notes_html.trim() !== "" ? h("div", { class: "field" }, h("strong", { class: "label" }, t("admin.update.notes_title")), notes) : null,
   );
+}
+
+/** The newest release failed its signature, checksum or pack check: one sentence and where to report it. */
+export function unsafeView(): HTMLElement[] {
+  const link = h("a", { class: "linkbtn flush-start", href: ISSUES, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.unsafe_report"));
+  return [h("p", { class: "err", role: "alert" }, t("admin.update.unsafe")), h("p", {}, link)];
 }
 
 /** The progress bar and the step under it. Built once, so the status line stays one live region. */

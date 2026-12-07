@@ -1,3 +1,4 @@
-# why: Settings > Update (one-click self-update) adds its page styles (progress bar, notes text) to the admin CSS and a nav entry to the settings shell; measured on the branch: css 22652 (cap 22476), editor load 187458 (cap 187247). The screen itself is its own lazy chunk (4.5 KB gzip) plus its text area.
+# why: Settings > Update (one-click self-update) adds its page styles (progress bar, notes text) to the admin CSS and a nav entry to the settings shell; measured on the branch: css 22652 (cap 22476), editor load 187458 (cap 187247). The shell's API client also gained an optional request-headers argument for the browser health probe (+13 B, editor load +12 B). The screen itself is its own lazy chunk (4.5 KB gzip) plus its text area.
 css 250
-editor-load 280
+editor-load 295
+shell 15

@@ -1,203 +1,19 @@
-// Settings > Update (web/admin/src/update) in happy-dom against a fake Api: versions and notes, each blocked
-// reason, the one-step-per-request loop, the token that never leaves memory, a dropped connection and
-// Continue, failure before and after the canary (Roll back only after), the remember switch and who sees the entry.
+// Settings > Update (web/admin/src/update): the screen against a fake Api. Shared setup: update-setup.mjs; the health probe, cancel/roll back boundaries and dismiss: update-guards.test.mjs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { build } from "esbuild";
-import { Window } from "happy-dom";
 import { helpProblems } from "./help-check.mjs";
-
-const win = new Window({ url: "http://localhost/admin/settings/update" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
-  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
-  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-}
-Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
-for (const k of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
-Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
-let copied;
-Object.defineProperty(globalThis, "navigator", { value: { onLine: true, clipboard: { writeText: async (s) => void (copied = s) } }, configurable: true, writable: true });
-document.documentElement.lang = "en";
-
-const en = {};
-{
-  let section = "";
-  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
-    const s = /^\[(.+)\]$/.exec(line);
-    if (s) section = s[1];
-    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
-    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
-  }
-}
-const T = (k, vars = {}) => en[`admin.update.${k}`].replace(/\{(\w+)\}/g, (_, n) => vars[n]);
-
-const root = new URL("../../", import.meta.url);
-const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
-const out = await build({
-  stdin: {
-    contents: `export { mountUpdate } from ${JSON.stringify(src("update/index.ts"))};
-      export * as logic from ${JSON.stringify(src("update/logic.ts"))};
-      export { settingsNav } from ${JSON.stringify(src("settings.ts"))};
-      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
-    resolveDir: new URL("tools/", root).pathname,
-    loader: "ts",
-  },
-  bundle: true,
-  write: false,
-  format: "esm",
-  logLevel: "silent",
-  nodePaths: [new URL("tools/node_modules", root).pathname],
-});
-const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
-await m.loadExtra();
-
-const tick = () => new Promise((r) => setTimeout(r, 0));
-const settle = async () => {
-  for (let i = 0; i < 8; i++) await tick();
-};
-const SECRET = "cf-secret-token-0123";
-const NOTES = '<h2>Fixes</h2><ul><li>Faster feeds</li></ul><p><a href="https://example.com/x">More</a></p>';
-const info = (over = {}) => ({
-  running: { version: "0.1.1", version_id: "v-old" },
-  latest: { version: "0.1.2", published_at: Date.UTC(2026, 11, 8), url: "https://example.com/r", notes_html: NOTES },
-  available: true,
-  blocked: null,
-  error: null,
-  min_from: null,
-  remember_token: false,
-  batch_files: 5,
-  run: null,
-  ...over,
-});
-const FLOW = [
-  ["verify_sums", {}],
-  ["fetch_blob", {}],
-  ["upload_assets", { files_done: 5, files_total: 20 }],
-  ["bookmark", {}],
-  ["migrate", { migration: "0035_x.sql" }],
-  ["upload_version", {}],
-  ["deploy_canary", {}],
-  ["health", {}],
-  ["promote", {}],
-  ["cleanup", {}],
-];
-const runAt = (i, over = {}) => ({
-  id: "r1",
-  version: "0.1.2",
-  from_version: "0.1.1",
-  step: FLOW[i][0],
-  index: i,
-  total: FLOW.length,
-  status: "running",
-  detail: FLOW[i][1],
-  error: null,
-  bookmark: i >= 3 ? "bm-0123" : null,
-  previous_version_id: i >= 6 ? "v-old" : null,
-  ...over,
-});
-
-/**
- * The server in a box. `failAt` fails that step index (the answer is a failed run); `dropAt` makes the call
- * for that step index fail with no answer, once; `hold` makes a call wait until released.
- */
-function setup({ i = info(), dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner" } = {}) {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
-  m.closePop(false);
-  document.body.replaceChildren();
-  localStorage.clear();
-  let off = offline;
-  let at = i.run ? FLOW.findIndex((f) => f[0] === i.run.step) : -1;
-  let dropped = false;
-  let remembered = i.remember_token;
-  const calls = [];
-  let gate;
-  const api = {
-    call: async (method, path, body) => {
-      calls.push({ method, path, body: body === undefined ? undefined : structuredClone(body) });
-      if (gate) await gate;
-      const key = `${method} ${path}`;
-      if (key === "GET /api/v1/update") return { ok: true, value: { ...i, remember_token: remembered } };
-      if (key === "PUT /api/v1/update/token") {
-        remembered = body.remember;
-        return { ok: true, value: { remember_token: remembered } };
-      }
-      if (key !== "POST /api/v1/update/run") throw new Error(`unexpected ${key}`);
-      if (!remembered && !body.token) return { ok: false, error: { code: "update.token_missing", status: 400 } };
-      switch (body.action) {
-        case "start":
-          if (dropStart) return { ok: false, error: { code: "network", status: 0 } };
-          at = 0;
-          break;
-        case "next":
-          if (dropAt === at + 1 && !dropped) {
-            dropped = true;
-            return { ok: false, error: { code: "network", status: 0 } };
-          }
-          at++;
-          break;
-        case "cancel":
-          return { ok: true, value: runAt(at, { status: "cancelled" }) };
-        case "rollback":
-          return { ok: true, value: runAt(at, { status: "rolled_back" }) };
-      }
-      if (at === failAt) return { ok: true, value: runAt(at, { status: "failed", error: { code: failCode, step: FLOW[at][0], detail: "x" } }) };
-      if (at >= FLOW.length) return { ok: true, value: runAt(FLOW.length - 1, { status: "done", index: FLOW.length }) };
-      return { ok: true, value: runAt(at) };
-    },
-  };
-  const page = document.createElement("div");
-  document.body.append(page);
-  let reloaded = 0;
-  m.mountUpdate(page, api, { offline: () => off, reload: () => reloaded++ });
-  return {
-    box: page,
-    calls,
-    runs: () => calls.filter((c) => c.path === "/api/v1/update/run"),
-    reloaded: () => reloaded,
-    hold: () => {
-      let release;
-      gate = new Promise((r) => (release = r));
-      return () => {
-        gate = undefined;
-        release();
-      };
-    },
-    go: (v) => {
-      off = v;
-      win.dispatchEvent(new win.Event(v ? "offline" : "online"));
-    },
-  };
-}
-const $ = (el, s) => el.querySelector(s);
-const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text);
-const ready = async (o) => {
-  const s = setup(o);
-  await settle();
-  return s;
-};
-const paste = (s, v = SECRET) => {
-  const f = $(s.box, "#upd-token");
-  f.value = v;
-  f.dispatchEvent(new win.Event("input", { bubbles: true }));
-};
-const updateBtn = (s) => btn(s.box, T("start", { version: "0.1.2" }));
-const leaks = () => {
-  const found = [];
-  for (const store of [localStorage, sessionStorage]) for (let k = 0; k < store.length; k++) if (`${store.key(k)}${store.getItem(store.key(k))}`.includes(SECRET)) found.push("storage");
-  for (const el of document.querySelectorAll("*")) for (const a of el.attributes) if (a.value.includes(SECRET)) found.push(`${el.tagName}[${a.name}]`);
-  if (location.href.includes(SECRET)) found.push("url");
-  return found;
-};
+import { $, btn, clip, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW } from "./update-setup.mjs";
 
 test("logic: what a run state allows", () => {
   const { canCancel, canRollback, percent } = m.logic;
-  assert.equal(canCancel(runAt(4)), true);
+  assert.equal(canCancel(runAt(3)), true, "up to the restore point nothing in the database changed");
+  assert.equal(canCancel(runAt(4)), false, "from the first migration on, cancel is refused by the server");
   assert.equal(canCancel(runAt(6)), false, "from the canary on, the new version may be live");
+  assert.equal(canRollback(runAt(5)), false, "nothing is deployed before the canary");
+  assert.equal(canRollback(runAt(6)), true, "a run at the canary can be rolled back");
   assert.equal(canRollback(runAt(7, { status: "failed", error: { code: "health_failed", step: "health" } })), true);
   assert.equal(canRollback(runAt(4, { status: "failed", previous_version_id: "v-old", error: { code: "migration_failed", step: "migrate" } })), false);
-  assert.equal(canRollback(runAt(7, { status: "failed", previous_version_id: null })), false);
+  assert.equal(canCancel(runAt(2, { can_cancel: false })), false, "the server's flag wins over the step: a migration ran, then the run fell back to an earlier step");
   assert.equal(percent(runAt(4)), 40);
   assert.equal(percent(runAt(9, { status: "done" })), 100);
   assert.equal(percent(runAt(2)), 23, "step 2 of 10 plus a quarter of it (5 of 20 files)");
@@ -367,7 +183,7 @@ test("a failure after the canary offers Roll back, the restore point and the com
   assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123");
   btn(s.box, T("copy")).click();
   await settle();
-  assert.equal(copied, "blog rollback --db bm-0123");
+  assert.equal(clip.copied, "blog rollback --db bm-0123");
   btn(s.box, T("rollback")).click();
   await settle();
   const last = s.runs().at(-1).body;
@@ -393,7 +209,7 @@ test("the roll back sentence depends on the failed step: canary and health reach
   assert.equal(p.box.textContent.includes("No visitor saw"), false);
 });
 
-test("a failure before the canary has no Roll back; it says what went wrong and offers Try again", async () => {
+test("a failure before the canary has no Roll back; it keeps the restore point until the owner clears it", async () => {
   const s = await ready({ failAt: 4, failCode: "migration_failed" });
   paste(s);
   updateBtn(s).click();
@@ -401,10 +217,22 @@ test("a failure before the canary has no Roll back; it says what went wrong and 
   await settle();
   assert.match(s.box.textContent, new RegExp(T("err_migration_failed")));
   assert.equal(btn(s.box, T("rollback")), undefined);
-  assert.ok(btn(s.box, T("start_again")));
+  assert.equal(btn(s.box, T("start_again")), undefined, "a new run would overwrite the restore point");
   assert.equal(btn(s.box, T("cancel")), undefined);
   assert.ok($(s.box, 'input[aria-label="Database restore point"]'), "the restore point is shown once there is one");
-  assert.equal($(s.box, "#upd-token") !== null, true, "the token was dropped with the run, so it is asked again");
+  assert.ok(btn(s.box, T("dismiss")));
+});
+
+test("a failure before the restore point offers Try again; the token was dropped with the run", async () => {
+  const s = await ready({ failAt: 2, failCode: "cloudflare_error" });
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  await settle();
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]'), null);
+  assert.ok(btn(s.box, T("start_again")));
+  assert.equal(btn(s.box, T("dismiss")), undefined);
+  assert.equal($(s.box, "#upd-token") !== null, true);
   assert.equal($(s.box, "#upd-token").value, "");
 });
 

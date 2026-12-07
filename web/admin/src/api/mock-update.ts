@@ -1,7 +1,7 @@
 /**
  * The mock's self-update (`/api/v1/update`, Settings > Update): in memory, one step per call as the server does.
  * Flags `?update=`: `uptodate`, `older`, `min_from`, `tool` (no pack), `deploy` (needs a deploy first), `github` (unreachable), `error` (the read fails),
- * `running` (a run found open, at step 5 of 12), `failed` (found failed after the canary, with a restore point),
+ * `running` (a run found open, at step 5 of 12), `health` (found at the health check, third try), `unsafe` (the newest release failed its safety check), `failed` (found failed after the canary, with a restore point),
  * `remember` (the server holds a token), `long` (very long notes), `drop` (the connection drops once, at step 5),
  * `failpre` (a migration fails during the run), `failpost` (the health check fails, after the canary).
  * `?role=writer`: 403. Mock only: no token is checked, none is stored.
@@ -38,34 +38,41 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
   status: "running",
   detail: FLOW[i]?.[1] ?? {},
   error: null,
-  bookmark: i >= 5 ? "00000a1b-0000c2d3-4e5f6a7b8c9d0e1f" : null,
+  bookmark: i >= 6 ? "00000a1b-0000c2d3-4e5f6a7b8c9d0e1f" : null,
   previous_version_id: i >= 8 ? "mock-version-old" : null,
+  can_cancel: i <= 5 && over.status === undefined,
+  can_roll_back: i >= 8 && (over.status === undefined || over.status === "failed"),
+  can_dismiss: over.status === "rolled_back" || over.status === "cancelled" || (over.status === "failed" && i < 8),
+  probe: i === 9 && over.status === undefined ? { path: "/api/v1/update/probe", header: "Cloudflare-Workers-Version-Overrides", value: 'mock="mock-version-new"', nonce: "0".repeat(32) } : null,
   ...over,
 });
 
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
   let remembered = flag === "remember";
-  let at = flag === "running" ? 4 : flag === "failed" ? 9 : -1;
+  let at = flag === "running" ? 4 : flag === "failed" || flag === "health" ? 9 : -1;
   let dropped = false;
+  let proofed = false;
+  let cleared = false;
+  let tries = flag === "health" ? 2 : 0;
   const info = (): UpdateInfo => {
     const same = flag === "uptodate" || flag === "older";
     const latest = flag === "uptodate" ? null : { version: "0.1.2", published_at: Date.now() - 86_400_000, url: "https://github.com/joiha-steven/plumblog/releases/tag/v0.1.2", notes_html: flag === "long" ? LONG : NOTES };
     return {
       running: { version: "0.1.1", version_id: "mock-version-old" },
       latest: flag === "github" ? null : latest,
-      available: !same && flag !== "github",
+      available: !same && flag !== "github" && flag !== "unsafe",
       blocked: flag === "older" ? "older" : flag === "min_from" ? "min_from" : flag === "deploy" ? "needs_deploy" : flag === "tool" ? "no_pack" : flag === "github" ? "github_unreachable" : null,
-      error: null,
+      error: flag === "unsafe" ? "signature_invalid" : null,
       min_from: flag === "min_from" ? "0.1.1" : null,
       remember_token: remembered,
       batch_files: 5,
-      run: flag === "running" ? runAt(4) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : null,
+      run: cleared ? null : flag === "running" ? runAt(4) : flag === "health" ? runAt(9, { detail: { health_tries: tries } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : null,
     };
   };
 
   return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
-    if (!/^\/api\/v1\/update(\/run|\/token)?$/.test(path)) return undefined;
+    if (!/^\/api\/v1\/update(\/run|\/token|\/probe)?$/.test(path)) return undefined;
     const mode = params.get("mock");
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 400));
@@ -76,7 +83,15 @@ export function updateMock(params: URLSearchParams) {
       remembered = body?.["remember"] === true;
       return { ok: true, value: { remember_token: remembered } as T };
     }
+    if (path === "/api/v1/update/probe") {
+      proofed = true;
+      return { ok: true, value: { ok: true } as T };
+    }
     const action = body?.["action"];
+    if (action === "dismiss") {
+      cleared = true;
+      return { ok: true, value: runAt(Math.max(at, 0), { status: "rolled_back" }) as T };
+    }
     if (!remembered && (typeof body?.["token"] !== "string" || body["token"] === "")) return fail("input.invalid", 400);
     if (action === "start") at = 0;
     else if (action === "next") {
@@ -84,6 +99,7 @@ export function updateMock(params: URLSearchParams) {
         dropped = true;
         return fail("network", 0);
       }
+      if (at === 9 && !proofed) return { ok: true, value: runAt(9, { detail: { health_tries: ++tries } }) as T };
       at++;
     } else if (action === "cancel") return { ok: true, value: runAt(Math.max(at, 0), { status: "cancelled" }) as T };
     else if (action === "rollback") return { ok: true, value: runAt(Math.max(at, 0), { status: "rolled_back" }) as T };

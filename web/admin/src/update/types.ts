@@ -22,6 +22,16 @@ export interface RunDetail {
   files_done?: number;
   files_total?: number;
   migration?: string;
+  /** Health probes tried so far. */
+  health_tries?: number;
+}
+
+/** The call the browser makes at `health`: the new version answers it through the override header. */
+export interface Probe {
+  path: string;
+  header: string;
+  value: string;
+  nonce: string;
 }
 
 export interface RunError {
@@ -45,6 +55,13 @@ export interface Run {
   /** The database restore point saved before the first migration. */
   bookmark: string | null;
   previous_version_id: string | null;
+  /** What the run allows now, computed by the server (never guessed from the step). */
+  can_cancel: boolean;
+  can_roll_back: boolean;
+  /** A failed (after its rollback), rolled back or cancelled run the owner may clear. */
+  can_dismiss: boolean;
+  /** Set only at `health`, while running. */
+  probe?: Probe | null;
 }
 
 export interface Latest {

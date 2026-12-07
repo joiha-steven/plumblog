@@ -89,7 +89,7 @@ test("only the owner's browser session may call the updater routes", async () =>
   }
   const ref = await call("GET", "/reference");
   const routes = ref.json.routes.filter((r) => r.path.startsWith("/api/v1/update"));
-  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/run", "PUT /api/v1/update/token"]);
+  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/probe", "POST /api/v1/update/run", "PUT /api/v1/update/token"]);
   assert.ok(routes.every((r) => r.access === "settings.manage"), JSON.stringify(routes));
 });
 
@@ -253,7 +253,7 @@ test("an update that is running blocks token changes (run_busy) and shows in the
   fake.state.release = null;
   const s = await status({ on: noDeploy });
   const { assets_jwt: _, ...shown } = run;
-  assert.deepEqual(s.json.run, { ...shown, index: 4, total: 12 }, "the public run, without its secrets");
+  assert.deepEqual(s.json.run, { ...shown, index: 4, total: 12, can_cancel: true, can_roll_back: false, can_dismiss: false, probe: null }, "the public run, without its secrets");
 });
 
 function filesUnder(dir) {

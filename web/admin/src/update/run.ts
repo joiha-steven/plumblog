@@ -6,7 +6,7 @@
 
 import type { Api, ApiError, JsonBody } from "../api/client";
 import { canCancel, isFinal } from "./logic";
-import type { Run } from "./types";
+import type { Probe, Run } from "./types";
 
 export const RUN_PATH = "/api/v1/update/run";
 
@@ -19,19 +19,41 @@ export interface Hooks {
   token: () => string;
   /** False once the screen is gone: the loop stops, since nobody can see it. */
   alive: () => boolean;
+  /** Waits between health probes that found nothing yet (tests pass an instant one). */
+  pause?: ((ms: number) => Promise<void>) | undefined;
 }
+
+/** Between two health probes: the new version needs a moment to answer. */
+const PROBE_PAUSE_MS = 2000;
 
 export type End = { kind: "final"; run: Run } | { kind: "error"; error: ApiError } | { kind: "gone" };
 
 const withToken = (body: JsonBody, token: string): JsonBody => (token === "" ? body : { ...body, token });
 
-/** Sends `first`, then `next` until the run is not running any more. */
-export async function drive(api: Api, first: JsonBody, hooks: Hooks): Promise<End> {
+/**
+ * At `health` the browser reaches the new version itself (the Worker cannot): the probe's path with its
+ * override header and nonce. The new version then records a proof that `next` checks. A refusal or a lost
+ * connection is not fatal: the server counts the tries and ends the run after the last.
+ */
+async function probeOnce(api: Api, p: Probe): Promise<void> {
+  const r = await api.call("POST", p.path, { nonce: p.nonce }, true, { [p.header]: p.value });
+  if (!r.ok) console.warn(`admin update: health probe not accepted: ${r.error.code} (${r.error.status})`);
+}
+
+/** Sends `first`, then `next` until the run is not running any more. `from` is the run on screen, if any (a `next` at `health` probes first). */
+export async function drive(api: Api, first: JsonBody, hooks: Hooks, from: Run | null = null): Promise<End> {
   let body = first;
+  let last = from;
   for (;;) {
+    if (body["action"] === "next" && last?.status === "running" && last.step === "health" && last.probe) {
+      if ((last.detail.health_tries ?? 0) > 0) await (hooks.pause ?? ((ms) => new Promise<void>((ok) => setTimeout(ok, ms))))(PROBE_PAUSE_MS);
+      if (!hooks.alive()) return { kind: "gone" };
+      await probeOnce(api, last.probe);
+    }
     const r = await api.call<Run>("POST", RUN_PATH, body);
     if (!hooks.alive()) return { kind: "gone" };
     if (!r.ok) return { kind: "error", error: r.error };
+    last = r.value;
     hooks.onRun(r.value);
     if (isFinal(r.value)) return { kind: "final", run: r.value };
     body = withToken({ action: hooks.wantCancel() && canCancel(r.value) ? "cancel" : "next" }, hooks.token());

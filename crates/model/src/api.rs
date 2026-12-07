@@ -1825,9 +1825,9 @@ pub const ROUTES: &[Route] = &[
         )
     },
     // One step of an update per call: `action` is `start` (with `version`), `next`,
-    // `rollback` or `cancel`; `token` unless one is remembered, never echoed or logged.
+    // `rollback`, `cancel` or `dismiss` (no token); `token` unless one is remembered, never echoed or logged.
     // Answer: the run (at `health`, with `probe`: the path, header and value to call this
-    // route's sibling below with). `cancel` stops at `migrate` (`update.cannot_cancel`);
+    // route's sibling below with). `cancel` only while D1 is untouched (`update.cannot_cancel`);
     // `rollback` needs a deployed canary (`update.cannot_rollback`).
     Route {
         session_only: true,

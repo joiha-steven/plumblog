@@ -17,6 +17,8 @@ export async function token(c) {
     return refuse("state_unreadable", String(e));
   }
   if (busy(stored?.run)) return refuse("run_busy", "a run is going");
+  // A failed run may leave the broken canary as the newest version: a secret change would deploy it.
+  if (stored?.run?.status === "failed" && !stored.run.dismissed) return refuse("run_busy", "a failed run is not rolled back or dismissed yet");
   const s = site(c.env);
   if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   const pasted = typeof c.fields.token === "string" ? c.fields.token.trim() : "";

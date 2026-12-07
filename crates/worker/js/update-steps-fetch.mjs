@@ -84,8 +84,8 @@ export async function fetchBlob(c, run) {
     await Promise.all([c.env.MEDIA.put(stagedKey(run, BLOB_FILE), readable, { sha256 }), pump]);
   } catch (e) {
     const text = String(e?.message ?? e);
-    // R2's own refusal names the checksum; a body cut short or too long is the wrong file too.
-    if (/sha-?256|checksum|digest|length/i.test(text)) throw new Fail("hash_mismatch", `${name}: ${text}`);
+    // R2's own refusal names the checksum; a FixedLengthStream error (body cut short or too long) is the wrong file too. Only a network failure retries.
+    if (/sha-?256|checksum|digest|length|bytes|FixedLength|written|ended/i.test(text)) throw new Fail("hash_mismatch", `${name}: ${text}`);
     throw new Halt("github_unreachable", `${name}: ${text}`);
   }
   return advance(run, "assets_session");

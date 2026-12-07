@@ -7,8 +7,12 @@ import { STATE_PREFIX, STEPS } from "./update-plan.mjs";
 
 export const RUN_KEY = `${STATE_PREFIX}run.json`;
 export const LEASE_KEY = `${STATE_PREFIX}lease.json`;
-/** A lease left by a request that died (timeout, lost isolate) frees itself after this. */
-export const LEASE_MS = 60_000;
+/**
+ * A lease left by a request that died (timeout, lost isolate) frees itself after this. Long
+ * enough for the slowest step (one blob download or version upload, streamed, plus Cloudflare's
+ * own latency): a lease that expired mid-step would let a second request run the same step.
+ */
+export const LEASE_MS = 180_000;
 // R2 conditions: replace exactly the object read, or create one only where none is.
 const ifEtag = (etag) => (etag === null ? new Headers({ "if-none-match": "*" }) : { etagMatches: etag });
 
@@ -32,6 +36,21 @@ export async function saveRun(bucket, run, etag) {
 /** An update is running: tokens are not changed and no second run starts. */
 export const busy = (run) => run?.status === "running";
 
+const CANARY = STEPS.indexOf("deploy_canary");
+const rank = (r) => STEPS.indexOf(r.step);
+
+/** Cancel only while D1 is untouched: no restore point and no migration applied (never by step position: `upload_version` can fall back to `upload_assets` after migrations). */
+export const canCancel = (r) => r.status === "running" && !r.bookmark && (r.migrations_applied ?? []).length === 0;
+/** A deployed canary exists to take back (running or failed). */
+export const canRollBack = (r) => (r.status === "running" || r.status === "failed") && rank(r) >= CANARY;
+/**
+ * A finished run whose restore point or rollback the owner has not acknowledged: a new start or a
+ * token change would overwrite it or redeploy the broken canary. `dismiss` ends it.
+ */
+export const holdsRestore = (r) => Boolean(r) && !r.dismissed && ((r.status === "failed" && (Boolean(r.bookmark) || rank(r) >= CANARY)) || (r.status === "rolled_back" && Boolean(r.bookmark)));
+/** The owner may acknowledge a failed, rolled back or cancelled run, a failed one only once it is not rollbackable. */
+export const canDismiss = (r) => !r.dismissed && (r.status === "rolled_back" || r.status === "cancelled" || (r.status === "failed" && !canRollBack(r)));
+
 /** The contract's Run as the API answers it: secrets and working fields left out. */
 export const publicRun = (r) => ({
   id: r.id,
@@ -45,6 +64,10 @@ export const publicRun = (r) => ({
   error: r.error ?? null,
   bookmark: r.bookmark ?? null,
   previous_version_id: r.previous_version_id,
+  // Computed here, so the admin never guesses from step positions.
+  can_cancel: canCancel(r),
+  can_roll_back: canRollBack(r),
+  can_dismiss: canDismiss(r),
   // At `health`: the call the admin makes through the override header (update-steps-deploy.mjs).
   probe: r.status === "running" && r.step === "health" ? (r.probe ?? null) : null,
 });

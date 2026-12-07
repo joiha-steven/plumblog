@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { handle } from "../../crates/worker/js/update-api.mjs";
 import { classify, scrub, site, tokenShaped } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
-import { CANCEL_UNTIL, record, ROLLBACK_FROM } from "../../crates/worker/js/update-run.mjs";
-import { busy, dropLease, LEASE_MS, loadRun, publicRun, saveRun, takeLease } from "../../crates/worker/js/update-state.mjs";
+import { record } from "../../crates/worker/js/update-run.mjs";
+import { busy, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, LEASE_MS, loadRun, publicRun, saveRun, takeLease } from "../../crates/worker/js/update-state.mjs";
 
 test("production bases unless the wasm handed over a test origin", () => {
   assert.equal(bases(undefined), PRODUCTION);
@@ -113,7 +113,7 @@ test("one lease at a time; a dead holder's lease frees itself; a stale run write
   const stored = await loadRun(b);
   assert.equal(stored.run.step, "fetch_index");
   assert.ok(busy(stored.run));
-  assert.deepEqual(Object.keys(publicRun(stored.run)), ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "previous_version_id", "probe"]);
+  assert.deepEqual(Object.keys(publicRun(stored.run)), ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "previous_version_id", "can_cancel", "can_roll_back", "can_dismiss", "probe"]);
   assert.equal(publicRun(stored.run).index, 1);
   assert.equal(publicRun(stored.run).probe, null, "no probe before health");
   const probe = { path: "/api/v1/update/probe", header: "h", value: "v", nonce: "n" };
@@ -131,6 +131,25 @@ test("the run route: run_missing without a run, the lease given back, the token 
   assert.ok(await takeLease(b, "req-2", Date.now()), "the lease was dropped after the refusal");
   const failed = { id: "r", version: "0.2.0", from_version: "0.1.1", step: "fetch_blob", status: "failed", error: { code: "hash_mismatch", step: "fetch_blob" } };
   assert.deepEqual(record("update.failed", failed).fields, [["action", "update.failed"], ["from", "0.1.1"], ["to", "0.2.0"], ["step", "fetch_blob"], ["error", "hash_mismatch"]]);
-  assert.equal(CANCEL_UNTIL, 5, "cancel only up to bookmark: D1 untouched");
-  assert.equal(ROLLBACK_FROM, 8, "rollback from deploy_canary");
+  assert.deepEqual(record("update.failed", { ...failed, bookmark: "bm-1" }).fields.at(-1), ["bookmark", "bm-1"], "the restore point goes to the log");
+});
+
+test("what a run allows is computed from its facts, never from the step's position", () => {
+  const r = (o) => ({ id: "r", version: "0.2.0", from_version: "0.1.1", step: "migrate", status: "running", bookmark: null, migrations_applied: [], previous_version_id: "v1", ...o });
+  assert.equal(canCancel(r({ step: "bookmark" })), true);
+  assert.equal(canCancel(r({ bookmark: "bm" })), false, "a restore point exists: D1 may change next");
+  // upload_version fell back to upload_assets after a migration: an early position, a changed D1.
+  assert.equal(canCancel(r({ step: "upload_assets", bookmark: "bm", migrations_applied: ["0035.sql"] })), false);
+  assert.equal(canCancel(r({ step: "upload_assets", migrations_applied: ["0035.sql"] })), false);
+  assert.equal(canRollBack(r({ step: "upload_version" })), false);
+  assert.equal(canRollBack(r({ step: "health" })), true);
+  assert.deepEqual([publicRun(r({ step: "health", bookmark: "bm" })).can_cancel, publicRun(r({ step: "health" })).can_roll_back], [false, true]);
+  const failedEarly = r({ status: "failed", bookmark: "bm", step: "migrate" });
+  assert.equal(holdsRestore(failedEarly), true, "a failed run with a restore point is kept until dismissed");
+  assert.equal(holdsRestore(r({ status: "failed" })), false, "failed with nothing to restore may be replaced");
+  assert.equal(holdsRestore({ ...failedEarly, dismissed: true }), false);
+  assert.equal(holdsRestore(r({ status: "failed", step: "health" })), true);
+  assert.equal(canDismiss(r({ status: "failed", step: "health" })), false, "after the canary: roll back first");
+  assert.equal(canDismiss(failedEarly), true);
+  assert.equal(canDismiss(r({ status: "rolled_back", step: "health" })), true);
 });

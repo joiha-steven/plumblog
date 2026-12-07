@@ -19,16 +19,21 @@ export const STEPS: readonly string[] = [
 ];
 
 const rank = (step: string): number => STEPS.indexOf(step);
-const CANARY = STEPS.indexOf("deploy_canary");
 const PROMOTE = STEPS.indexOf("promote");
 
 export const isFinal = (r: Run): boolean => r.status !== "running";
 
-/** Before the new version goes live to anyone, an update can still be dropped. */
-export const canCancel = (r: Run): boolean => r.status === "running" && rank(r.step) >= 0 && rank(r.step) < CANARY;
+/** The server's answer, never the step's position: cancel is refused once a restore point or a migration exists. */
+export const canCancel = (r: Run): boolean => r.status === "running" && r.can_cancel;
 
-/** A failure after the new version reached visitors can be undone by putting the old version back. */
-export const canRollback = (r: Run): boolean => r.status === "failed" && r.previous_version_id !== null && rank(r.error?.step ?? r.step) >= CANARY;
+/** From the canary on there is a deployed version to take back (`update.cannot_rollback` before). */
+export const canRollback = (r: Run): boolean => r.can_roll_back;
+
+/** A failed run that still holds the rollback: a new update cannot start until it is rolled back. */
+export const rollbackFirst = (r: Run | null): boolean => r !== null && r.status === "failed" && r.can_roll_back;
+
+/** A finished run whose database restore point must stay on screen until the owner clears it. */
+export const holdsRestorePoint = (r: Run): boolean => (r.status === "failed" || r.status === "rolled_back") && r.bookmark !== null;
 
 /** A failure while the new version sits at 0% (canary, health): no visitor has seen it yet. */
 export const canaryOnly = (r: Run): boolean => ["deploy_canary", "health"].includes(r.error?.step ?? r.step);
@@ -74,7 +79,10 @@ export function blockKind(blocked: Blocked | null): BlockKind {
 export const installable = (i: UpdateInfo): boolean => i.available && i.latest !== null && blockKind(i.blocked) === "none";
 
 /** A run that was running when the screen opened, or one that failed and can still be rolled back. */
-export const openRun = (r: Run | null): r is Run => r !== null && (r.status === "running" || canRollback(r));
+export const openRun = (r: Run | null): r is Run => r !== null && (r.status === "running" || rollbackFirst(r) || holdsRestorePoint(r));
+
+/** Why the newest release must never be installed (a failed signature or checksum, a broken pack): the status's `error`. */
+export const unsafe = (i: UpdateInfo): boolean => i.error !== null && i.error !== "";
 
 /** The server's code without a namespace ("update.token_rejected" and "token_rejected" are one code). */
 export const plainCode = (code: string): string => code.replace(/^update\./, "");

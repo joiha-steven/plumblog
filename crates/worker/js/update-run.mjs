@@ -10,7 +10,7 @@ import { api, CfError, scrub, site, tokenShaped } from "./update-cloudflare.mjs"
 import { releaseFiles, Unreachable } from "./update-github.mjs";
 import { compareVersions, parseVersion, versionString } from "./update-pack.mjs";
 import { STEPS } from "./update-plan.mjs";
-import { busy, dropLease, loadRun, publicRun, saveRun, takeLease } from "./update-state.mjs";
+import { busy, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, loadRun, publicRun, saveRun, takeLease } from "./update-state.mjs";
 import { check } from "./update-status.mjs";
 import { dropStaged, Fail, Halt } from "./update-step-kit.mjs";
 import { assetsSession, uploadAssets } from "./update-steps-assets.mjs";
@@ -37,17 +37,13 @@ export const STEP_RUNNERS = {
   promote,
   cleanup,
 };
-/** The last step a run can be cancelled at: nothing in D1 has changed yet. From `migrate` on, continue or roll back. */
-export const CANCEL_UNTIL = STEPS.indexOf("bookmark");
-/** From here a new version may be deployed, so `rollback` has something to undo. */
-export const ROLLBACK_FROM = STEPS.indexOf("deploy_canary");
 // Working fields a finished run no longer needs.
 const SECRET_FIELDS = ["assets_jwt", "completion_jwt", "probe"];
 
 /** The run route: `{ body: Run, logs? }` or `{ error: "update.<code>", detail }`. */
 export async function run(c) {
   const action = c.fields.action;
-  const act = { start, next, cancel, rollback }[action];
+  const act = { start, next, cancel, rollback, dismiss }[action];
   if (!act) return { error: "input.invalid", field: "action", detail: `action ${String(action).slice(0, 20)}` };
   const bucket = c.env.MEDIA;
   let lease;
@@ -100,7 +96,8 @@ async function save(c, r, etag) {
 export const record = (action, r) => ({
   kind: "system.deploy",
   subject: "update",
-  fields: [["action", action], ["from", r.from_version], ["to", r.version], ["step", r.step], ...(r.error ? [["error", r.error.code]] : [])],
+  // The bookmark goes to the log so a restore point survives a dismissed run.
+  fields: [["action", action], ["from", r.from_version], ["to", r.version], ["step", r.step], ...(r.error ? [["error", r.error.code]] : []), ...(r.bookmark ? [["bookmark", r.bookmark]] : [])],
 });
 
 async function start(c) {
@@ -108,6 +105,8 @@ async function start(c) {
   if (!version) return { error: "input.invalid", detail: "start without a version X.Y.Z" };
   const stored = await load(c);
   if (busy(stored?.run)) throw new Halt("run_busy", "a run is going");
+  // A failed run holds the rollback and the restore point: a new run would overwrite them until the owner rolls back or dismisses it.
+  if (holdsRestore(stored?.run)) throw new Halt("run_busy", `${stored.run.status} run at ${stored.run.step} holds a restore point: roll back or dismiss it first`);
   const s = site(c.env);
   if (!s || !c.running.version_id) throw new Halt("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME or running version id");
   // Not newer than what runs (a replayed older release, signed or not): refused before any call.
@@ -170,7 +169,7 @@ async function cancel(c) {
   const stored = await load(c);
   if (!busy(stored?.run)) throw new Halt("run_missing", "no running update");
   const r = stored.run;
-  if (STEPS.indexOf(r.step) > CANCEL_UNTIL) throw new Halt("cannot_cancel", `at ${r.step}: D1 may have changed; continue or roll back`);
+  if (!canCancel(r)) throw new Halt("cannot_cancel", `at ${r.step}: D1 may have changed (bookmark ${r.bookmark ? "taken" : "none"}, ${(r.migrations_applied ?? []).length} migrations); continue or roll back`);
   const dropped = await dropStaged(c.env.MEDIA);
   const out = { ...withoutSecrets(r), status: "cancelled" };
   await save(c, out, stored.etag);
@@ -189,7 +188,7 @@ async function rollback(c) {
   const stored = await load(c);
   const r = stored?.run;
   if (r?.status !== "running" && r?.status !== "failed") throw new Halt("run_missing", "no running or failed update");
-  if (STEPS.indexOf(r.step) < ROLLBACK_FROM) throw new Halt("cannot_rollback", `${r.status} at ${r.step}: nothing deployed`);
+  if (!canRollBack(r)) throw new Halt("cannot_rollback", `${r.status} at ${r.step}: nothing deployed`);
   needToken(c);
   if (!site(c.env)) throw new Halt("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   await redeployPrevious(c, r);
@@ -197,4 +196,19 @@ async function rollback(c) {
   await save(c, out, stored.etag);
   console.log(`${c.log} update: run ${r.id} rolled back at ${r.step} to ${r.previous_version_id}`);
   return { body: publicRun(out), logs: [record("update.rolled_back", out)] };
+}
+
+/**
+ * Acknowledges a failed, rolled back or cancelled run so a new `start` (or a token change) may
+ * go on. The owner has seen its restore point (it stays in the system log). A failed run with a
+ * canary is dismissed only after its rollback.
+ */
+async function dismiss(c) {
+  const stored = await load(c);
+  const r = stored?.run;
+  if (!r || r.status === "done") throw new Halt("run_missing", "no finished update to dismiss");
+  if (!canDismiss(r)) throw new Halt("run_busy", `${r.status} at ${r.step}: ${r.dismissed ? "already dismissed" : "continue, or roll back first"}`);
+  const out = { ...withoutSecrets(r), dismissed: true };
+  await save(c, out, stored.etag);
+  return { body: publicRun(out), logs: [record("update.dismissed", out)] };
 }

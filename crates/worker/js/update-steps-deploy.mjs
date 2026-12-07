@@ -56,12 +56,22 @@ export async function migrate(c, run) {
   try {
     await db.batch([...split.ok.map((q) => db.prepare(q)), db.prepare(RECORD_SQL).bind(m.name)]);
   } catch (e) {
-    throw new Fail("migration_failed", `${m.name}: ${e?.message ?? e}`);
+    // Another request (a lease that expired mid-step) may have applied this file whole: its row says so.
+    if (!(await isApplied(db, m.name))) throw new Fail("migration_failed", `${m.name}: ${e?.message ?? e}`);
+    console.log(`${c.log} update: ${m.name} was applied by another request`);
   }
   const moved = { ...run, migrations_applied: [...done, m.name] };
   const left = pending(index, [...applied, m.name]).length;
   if (!left) return advance(moved, "upload_version");
   return { ...moved, detail: { migration: m.name, files_done: done.length + 1, files_total: done.length + 1 + left } };
+}
+
+async function isApplied(db, name) {
+  try {
+    return (await db.prepare("SELECT 1 AS hit FROM d1_migrations WHERE name = ?1").bind(name).first()) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -113,6 +123,8 @@ async function streamJson(c, url, plan, blobKey) {
     [res] = await Promise.all([send("POST", url, headers, readable), writeBody(c.env.MEDIA, blobKey, plan, writable)]);
     raw = await bytes(res, MAX_ANSWER);
   } catch (e) {
+    // `send` failing early leaves the writer pending: end it so the R2 read stops.
+    writable.abort(e).catch(() => {});
     if (e instanceof Halt) throw e;
     throw new CfError("cloudflare_error", scrub(`version upload: ${e?.message ?? e}`, c.token));
   }

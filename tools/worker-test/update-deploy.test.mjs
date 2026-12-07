@@ -191,6 +191,19 @@ test("a failing migration applies nothing of its file: failed migration_failed, 
   assert.ok(!applied().includes("0038_upd_bad.sql"));
   refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.cannot_rollback");
   assert.equal(fake.state.cf.deployments.length, 2, "nothing deployed");
+
+  // The failed run holds the restore point: no new start, no token change, until the owner dismisses it.
+  const shown = ok(await call("GET", "/update")).run;
+  assert.deepEqual([shown.status, shown.bookmark, shown.can_cancel, shown.can_roll_back, shown.can_dismiss], ["failed", fake.state.cf.bookmark, false, false, true]);
+  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.run_busy");
+  refused(await call("PUT", "/update/token", { remember: false }), 409, "update.run_busy");
+  assert.equal(storedRun().bookmark, fake.state.cf.bookmark, "the restore point is still stored");
+  const dismissed = ok(await run({ action: "dismiss" }));
+  assert.equal(dismissed.can_dismiss, false);
+  const log = d1Sql(w.state, "SELECT detail FROM system_log WHERE kind = 'system.deploy'");
+  assert.ok(log.some((l) => l.detail.includes("update.dismissed") && l.detail.includes(fake.state.cf.bookmark)), "the bookmark stays in the log");
+  assert.equal(ok(await call("GET", "/update")).run, null, "a dismissed run is not shown again");
+  refused(await run({ action: "dismiss" }), 409, "update.run_busy");
 });
 
 test("a spent completion JWT, then a broken canary: health_failed after max tries, rollback to the previous version", async () => {
@@ -216,6 +229,11 @@ test("a spent completion JWT, then a broken canary: health_failed after max trie
   assert.deepEqual([r.status, r.step, r.error.code], ["failed", "health", "health_failed"]);
   assert.equal(fake.state.cf.deployments.length, deployed + 1, "canary only, never promoted");
   refused(await run({ action: "cancel" }), 409, "update.run_missing");
+  // The failed run holds the rollback: a new start must not overwrite it.
+  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.run_busy");
+  assert.equal(storedRun().status, "failed", "the failed run is untouched");
+  refused(await run({ action: "dismiss" }), 409, "update.run_busy"); // after the canary: roll back first
+  refused(await call("PUT", "/update/token", { remember: false }), 409, "update.run_busy");
 
   r = ok(await run({ action: "rollback", token: CF_TOKEN }));
   assert.deepEqual([r.status, r.bookmark, r.previous_version_id], ["rolled_back", fake.state.cf.bookmark, running.version_id]);
@@ -226,6 +244,9 @@ test("a spent completion JWT, then a broken canary: health_failed after max trie
   const log = d1Sql(w.state, "SELECT detail FROM system_log WHERE kind = 'system.deploy'");
   assert.ok(log.some((l) => l.detail.includes("update.rolled_back")), JSON.stringify(log));
   refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.run_missing");
+  // Rolled back, the restore point still holds the run until it is dismissed.
+  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.run_busy");
+  ok(await run({ action: "dismiss" }));
 });
 
 test("the token is in no answer, log row, Worker output or stored file; at most 10 external calls per request", async () => {

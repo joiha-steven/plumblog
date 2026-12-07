@@ -116,6 +116,12 @@ pub async fn answer(
     write_logs(ctx, p, &field(out, "logs"), secrets).await;
     if let Some(code) = field(out, "error").as_string() {
         let detail = field(out, "detail").as_string().unwrap_or_default();
+        // The module scrubs its own text; this is the second lock before the detail reaches the log.
+        let detail = if leaks(&detail, secrets) {
+            "detail dropped: it held a secret".to_string()
+        } else {
+            detail
+        };
         let mut e = Error::new(
             ErrorCode::parse(&code).unwrap_or(ErrorCode::Internal),
             format!("{code}: {detail}"),

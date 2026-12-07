@@ -79,6 +79,8 @@ async function sendBatch(c, run, files) {
     [res] = await Promise.all([send("POST", url, headers, readable), writeBody(c.env.MEDIA, stagedKey(run, BLOB_FILE), plan, writable)]);
     raw = await bytes(res, MAX_ANSWER);
   } catch (e) {
+    // `send` failing early leaves the writer pending: end it so the R2 read stops.
+    writable.abort(e).catch(() => {});
     if (e instanceof Halt) throw e;
     throw new CfError("cloudflare_error", scrub(`assets upload: ${e?.message ?? e}`, run.assets_jwt));
   }
