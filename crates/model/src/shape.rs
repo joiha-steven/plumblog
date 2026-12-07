@@ -366,6 +366,21 @@ const UPLOAD_USAGE: &[Prop] = &[
     p("limit_bytes", Ty::Int),
     p("left_bytes", Ty::Int),
     p("resets_at", Ty::Int),
+    // The upload in parts: the largest file (`media_file_max_bytes`) and the size of a part.
+    p("file_max_bytes", Ty::Int),
+    p("part_bytes", Ty::Int),
+];
+
+/// An upload in parts: `done` the part numbers stored, ascending; `media` the item once
+/// completed, else null; `expires_at` (ms) when the cron aborts it if still not completed.
+const MEDIA_UPLOAD: &[Prop] = &[
+    p("id", Ty::Int),
+    p("bytes", Ty::Int),
+    p("part_bytes", Ty::Int),
+    p("parts", Ty::Int),
+    list("done", Ty::Int),
+    nullable("media", Ty::Int),
+    p("expires_at", Ty::Int),
 ];
 
 /// A staged copy of one part of a media item; all null when the item is already `clean`.
@@ -800,6 +815,11 @@ pub const SHAPES: &[Shape] = &[
         name: "upload_usage",
         extends: None,
         props: UPLOAD_USAGE,
+    },
+    Shape {
+        name: "media_upload",
+        extends: None,
+        props: MEDIA_UPLOAD,
     },
     Shape {
         name: "media_clean_stage",

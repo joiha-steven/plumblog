@@ -34,6 +34,7 @@ expect_ok shell 1000 1149
 expect_ok editor-load 500 669
 expect_ok css 77 77
 expect_ok frame 5 5
+expect_ok theme-css 40000 40000
 [ "$(scripts/budget --show shell 1000)" = "1149 = 1000 + 149 (budgets/)" ] || fail "--show text"
 [ "$(scripts/budget --show frame 5)" = "5" ] || fail "--show with nothing added"
 scripts/budget --validate || fail "--validate on good files"
@@ -65,6 +66,14 @@ expect_fail "unknown key 'nope'" nope 1
 expect_fail "not a non-negative integer" shell abc
 expect_fail "usage" shell
 put 2026-12-01-x.txt 'shell 5\n';             expect_fail "no '# why:" --validate
+
+# The Worker wasm gzip cap: an increase file raises it; a misspelt or uncapped key fails --validate.
+rm -f "$tmp"/*.txt
+expect_ok wasm-gzip 1572864 1572864
+put 2026-12-01-x.txt '# why: x\nwasm-gzip 4096\n'
+expect_ok wasm-gzip 1572864 1576960
+scripts/budget --validate || fail "--validate with a wasm-gzip increase"
+put 2026-12-01-x.txt '# why: x\nwasm-raw 4096\n'; expect_fail "2026-12-01-x.txt:2: unknown key 'wasm-raw'" --validate
 
 # The real folder is valid.
 unset BUDGETS_DIR

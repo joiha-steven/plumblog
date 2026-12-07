@@ -90,7 +90,7 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
 
 /**
  * What `input` shows once its text settles: the icon at tab and app size on a light and a dark
- * tile (empty: the generated mark), or the social card at 1.91:1 (empty: a plain "no image" box).
+ * tile (empty: the plumblog logo), or the social card at 1.91:1 (empty: a plain "no image" box).
  * Says so in words when the picture does not load. The first pictures wait for `painted`: started
  * before the form's largest paint, the reader's `/icon.svg` (drawn by the Worker, slow) counted
  * toward the page's LCP in Lighthouse's estimate.

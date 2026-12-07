@@ -37,6 +37,8 @@ export async function scrub(file: File, signal?: AbortSignal): Promise<Scrubbed>
   try {
     a = await ask({ file, wasmUrl: SCRUB_WASM_URL, mime, width, height }, signal);
   } catch (e) {
+    // A cancel is the user's own doing, not a failure to report.
+    if (signal?.aborted) return { kind: "server" };
     console.error(`scrub: ${file.name} was not scrubbed here; the server will do it`, e);
     return { kind: "server" };
   }

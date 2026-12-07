@@ -8,16 +8,17 @@
 //! folder is only read.
 
 use crate::backup::{
-    MANIFEST, MAX_OBJECT, MISSING_SHOWN, Manifest, ObjectKey, RowsStop, each_media_row, folder,
-    problem, row_invalid, row_keys, safe_key, stops_run,
+    HashSink, MANIFEST, MAX_OBJECT, MISSING_SHOWN, Manifest, ObjectKey, RowsStop, each_media_row,
+    folder, hash_file, problem, row_invalid, row_keys, safe_key, stops_run,
 };
-use crate::cloudflare::{ApiError, Call, Endpoint};
+use crate::cloudflare::s3::{self, Keys, PartsError, Step};
+use crate::cloudflare::{ApiError, ApiErrorKind, Call, Endpoint, ObjectError, Permission};
 use crate::d1::Database;
 use crate::deploy::{Lock, Site, start};
 use crate::migrations;
 use crate::setup::{self, Context, Failure, Run};
 use crate::text::Code;
-use plumblog_auth::{base64url::hex, sha256::sha256};
+use plumblog_auth::base64url::hex;
 use plumblog_i18n::key;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -69,6 +70,8 @@ struct Media<'a, 'b> {
     /// `r2_key` of rows whose keys cannot be read: their files are not "unlisted".
     unreadable: HashSet<String>,
     unreadable_rows: u64,
+    /// S3 credentials, read once the first object too big for one REST PUT needs them.
+    s3_keys: Option<Keys>,
 }
 
 impl Media<'_, '_> {
@@ -87,7 +90,7 @@ impl Media<'_, '_> {
 
     /// The backup's copy of `key`, only if it matches the manifest and the size D1 records;
     /// otherwise counted (missing or failed) and `None`.
-    fn local(&mut self, key: &str, want: u64, shown: &str) -> Option<Vec<u8>> {
+    fn local(&mut self, key: &str, want: u64, shown: &str) -> Option<(PathBuf, String)> {
         let path = self.root.join(key);
         let meta = match fs::metadata(&path) {
             Ok(m) => m,
@@ -118,7 +121,7 @@ impl Media<'_, '_> {
             self.corrupt(shown.to_string(), reason);
             return None;
         };
-        if usize::try_from(want).map_or(true, |w| w > MAX_OBJECT) {
+        if want > MAX_OBJECT {
             self.failed(
                 Code::RestoreMediaTooBig,
                 key!("cli.error.restore_media_too_big"),
@@ -129,7 +132,7 @@ impl Media<'_, '_> {
             );
             return None;
         }
-        // Checked before reading, so a wrong file is never pulled into memory whole.
+        // Checked before reading, so a wrong file is never read through.
         if meta.len() != want {
             let reason = self.run.t(
                 key!("cli.restore.corrupt_database"),
@@ -138,8 +141,8 @@ impl Media<'_, '_> {
             self.corrupt(shown.to_string(), reason);
             return None;
         }
-        let bytes = match fs::read(&path) {
-            Ok(b) => b,
+        let (len, sha) = match hash_file(&path) {
+            Ok(h) => h,
             Err(e) => {
                 let reason = self.run.t(
                     key!("cli.restore.corrupt_unreadable"),
@@ -149,12 +152,11 @@ impl Media<'_, '_> {
                 return None;
             }
         };
-        let sha = hex(&sha256(&bytes));
-        if bytes.len() as u64 != entry.bytes || sha != entry.sha256 {
+        if len != entry.bytes || sha != entry.sha256 {
             let reason = self.run.t(
                 key!("cli.restore.corrupt_manifest"),
                 &[
-                    ("got", bytes.len().to_string()),
+                    ("got", len.to_string()),
                     ("sha", short(&sha)),
                     ("want", entry.bytes.to_string()),
                     ("want_sha", short(&entry.sha256)),
@@ -163,7 +165,7 @@ impl Media<'_, '_> {
             self.corrupt(shown.to_string(), reason);
             return None;
         }
-        Some(bytes)
+        Some((path, sha))
     }
 
     fn call(&self, endpoint: Endpoint, key: &str) -> Call {
@@ -177,8 +179,11 @@ impl Media<'_, '_> {
         let got = self
             .run
             .client
-            .get_object(&self.call(Endpoint::R2ObjectGet, key), MAX_OBJECT)?;
-        Ok(got.map(|o| (hex(&sha256(&o.bytes)), o.bytes.len() as u64)))
+            .get_object_into(&self.call(Endpoint::R2ObjectGet, key), MAX_OBJECT, &|| {
+                Ok(HashSink::default())
+            })
+            .map_err(ObjectError::api)?;
+        Ok(got.map(|(h, _)| (hex(&h.sha.finalize()), h.len)))
     }
 
     /// A token problem stops the run; anything else counts against this object.
@@ -253,16 +258,15 @@ impl Media<'_, '_> {
             );
             return Ok(());
         };
-        let Some(bytes) = self.local(&k.key, k.bytes, &shown) else {
+        let Some((path, sha)) = self.local(&k.key, k.bytes, &shown) else {
             return Ok(());
         };
-        let size = bytes.len() as u64;
+        let size = k.bytes;
         if !self.yes {
             self.tally.ready += 1;
             self.tally.ready_bytes += size;
             return Ok(());
         }
-        let sha = hex(&sha256(&bytes));
         match self.remote(&k.key) {
             Ok(None) => {}
             Ok(Some((theirs, _))) if theirs == sha => {
@@ -294,9 +298,8 @@ impl Media<'_, '_> {
         // Worker names an original `media/<128 random bits>/<name>` and a variant after the
         // original plus the variant's SHA-256 (`crates/worker/src/api/v1/media.rs`), so no
         // other writer picks the same key, and the deploy lock keeps a second run out.
-        let put = self.call(Endpoint::R2ObjectPut, &k.key).raw(mime, bytes);
-        if let Err(e) = self.run.client.put_object(&put) {
-            return self.api_failed(&e, shown);
+        if !self.put(&k.key, &shown, mime, path, size)? {
+            return Ok(());
         }
         let detail = match self.remote(&k.key) {
             Ok(Some((theirs, _))) if theirs == sha => {
@@ -318,6 +321,144 @@ impl Media<'_, '_> {
             &[("key", shown), ("detail", detail)],
         );
         Ok(())
+    }
+
+    /// One REST PUT, or in parts over the REST limit (300 MiB, measured). `Ok(false)` when it
+    /// failed (counted and reported).
+    fn put(
+        &mut self,
+        key: &str,
+        shown: &str,
+        mime: String,
+        path: PathBuf,
+        size: u64,
+    ) -> Result<bool, Failure> {
+        if size > self.run.client.r2_parts().0 {
+            return self.in_parts(key, shown, &mime, &path, size);
+        }
+        let put = self.call(Endpoint::R2ObjectPut, key).raw_file(mime, path);
+        match self.run.client.put_object(&put) {
+            Ok(()) => Ok(true),
+            Err(e) => self.api_failed(&e, shown.to_string()).map(|()| false),
+        }
+    }
+
+    /// An object over the REST PUT limit, sent in parts through R2's S3 API. `Ok(false)`
+    /// when it failed (counted and reported); `Err` only for what stops the run.
+    fn in_parts(
+        &mut self,
+        key: &str,
+        shown: &str,
+        mime: &str,
+        path: &Path,
+        size: u64,
+    ) -> Result<bool, Failure> {
+        let client = self.run.client;
+        if self.s3_keys.is_none() {
+            match s3::keys(client) {
+                Ok(k) => self.s3_keys = Some(k),
+                Err(e) if stops_run(&e) => return Err(self.run.api(&e)),
+                Err(e) => {
+                    let message = self.run.api(&e).message;
+                    let reason = self.run.t(
+                        key!("cli.restore.parts_no_token_id"),
+                        &[("detail", message)],
+                    );
+                    let err = PartsError {
+                        step: Step::Keys,
+                        status: e.status,
+                        detail: e.to_string(),
+                        // Only a verify reply with no usable token id is a refusal here (401/403
+                        // stop the run above); a 5xx, 429 or lost connection is a re-run's job.
+                        denied: e.kind == ApiErrorKind::Malformed
+                            && e.status.is_none()
+                            && e.errors.is_empty(),
+                        abort_failed: None,
+                    };
+                    self.parts_failed(&err, shown, size, reason);
+                    return Ok(false);
+                }
+            }
+        }
+        let Some(keys) = self.s3_keys.as_ref() else {
+            return Ok(false);
+        };
+        let run = &mut *self.run;
+        let shown_part = shown.to_string();
+        let mut on_part = |number: u64, count: u64| {
+            run.line(
+                key!("cli.restore.media_part_put"),
+                &[
+                    ("key", shown_part.clone()),
+                    ("number", number.to_string()),
+                    ("count", count.to_string()),
+                ],
+            );
+        };
+        let outcome = s3::put_in_parts(
+            client,
+            keys,
+            &self.site.bucket,
+            key,
+            mime,
+            path,
+            size,
+            &mut on_part,
+        );
+        match outcome {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                let reason = e.detail.clone();
+                self.parts_failed(&e, shown, size, reason);
+                Ok(false)
+            }
+        }
+    }
+
+    /// Reports a failed upload in parts: refused credentials say what token to use (a re-run
+    /// with the same token will not help); anything else is retried by a re-run.
+    fn parts_failed(&mut self, e: &PartsError, shown: &str, size: u64, reason: String) {
+        // The log line for the next agent: step, status, S3's code and message; no secrets.
+        let mut reason = reason;
+        if let Some(a) = &e.abort_failed {
+            reason.push(' ');
+            reason.push_str(&self.run.t(
+                key!("cli.restore.parts_abort_failed"),
+                &[("detail", a.clone())],
+            ));
+        }
+        if e.denied {
+            self.failed(
+                Code::RestoreMediaFailed,
+                key!("cli.error.restore_media_parts_denied"),
+                &[
+                    ("key", shown.to_string()),
+                    ("bytes", size.to_string()),
+                    ("reason", reason),
+                    ("permission", Permission::WorkersR2StorageEdit.label()),
+                ],
+            );
+            return;
+        }
+        let step = match e.step {
+            Step::Keys => self.run.t(key!("cli.restore.parts_step_keys"), &[]),
+            Step::Create => self.run.t(key!("cli.restore.parts_step_create"), &[]),
+            Step::Part { number, count } => self.run.t(
+                key!("cli.restore.parts_step_part"),
+                &[("number", number.to_string()), ("count", count.to_string())],
+            ),
+            Step::Complete => self.run.t(key!("cli.restore.parts_step_complete"), &[]),
+        };
+        self.tally.retry += 1;
+        self.failed(
+            Code::RestoreMediaFailed,
+            key!("cli.error.restore_media_parts_failed"),
+            &[
+                ("key", shown.to_string()),
+                ("step", step),
+                ("reason", reason),
+            ],
+        );
     }
 
     /// Says how many backup files no row names. A row whose variants cannot be read may own
@@ -435,6 +576,7 @@ pub fn run(
         seen: HashMap::new(),
         unreadable: HashSet::new(),
         unreadable_rows: 0,
+        s3_keys: None,
     };
     m.all(&db)?;
     m.unlisted();

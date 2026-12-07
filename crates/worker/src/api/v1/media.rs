@@ -9,8 +9,8 @@
 
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
-    ANONYMITY_SETTING, DEFAULT_LIMIT, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY,
-    UPLOAD_DAILY_BYTES_SETTING,
+    ANONYMITY_SETTING, DEFAULT_LIMIT, FILE_UPLOAD_MAX_SETTING, INT_SETTINGS, MAX_LIMIT,
+    MAX_STORED_OBJECT, UPLOAD_DAILY_BYTES_SETTING, UPLOAD_PART_BYTES,
 };
 use plumblog_model::image_strip::Mode;
 use plumblog_model::media_types::{self, Kind};
@@ -35,23 +35,34 @@ const MAX_SIDE: i64 = 1 << 16;
 /// One UTC day, the period of the upload cap.
 const DAY_MS: i64 = 86_400_000;
 
-/// The daily upload cap: the `upload_daily_bytes` setting, else the plan's default. A stored
-/// value out of range (written before the check, or by hand) is logged and the default used.
+/// The daily upload cap: the `upload_daily_bytes` setting, else the plan's default.
 async fn daily_cap(ctx: &Ctx) -> Result<i64> {
     let default = ctx.plan().await.limits().upload_daily_bytes;
-    let Some(text) = ctx.store.get_setting(UPLOAD_DAILY_BYTES_SETTING).await? else {
+    int_setting(ctx, UPLOAD_DAILY_BYTES_SETTING, default).await
+}
+
+/// The largest file uploaded in parts: the `media_file_max_bytes` setting, else the plan's
+/// default.
+pub(super) async fn file_max(ctx: &Ctx) -> Result<i64> {
+    let default = ctx.plan().await.limits().file_upload_max;
+    int_setting(ctx, FILE_UPLOAD_MAX_SETTING, default).await
+}
+
+/// An integer setting of [`INT_SETTINGS`], else `default`. A stored value out of range
+/// (written before the check, or by hand) is logged and the default used.
+async fn int_setting(ctx: &Ctx, key: &str, default: i64) -> Result<i64> {
+    let Some(text) = ctx.store.get_setting(key).await? else {
         return Ok(default);
     };
     let range = INT_SETTINGS
         .iter()
-        .find(|s| s.key == UPLOAD_DAILY_BYTES_SETTING)
+        .find(|s| s.key == key)
         .map_or(0..=i64::MAX, |s| s.min..=s.max);
     match text.trim().parse::<i64>() {
         Ok(n) if range.contains(&n) => Ok(n),
         _ => {
             worker::console_error!(
-                "[{}] setting {UPLOAD_DAILY_BYTES_SETTING} is not an integer in range; \
-                 using the default {default}",
+                "[{}] setting {key} is not an integer in range; using the default {default}",
                 ctx.request_id.as_str()
             );
             Ok(default)
@@ -84,10 +95,12 @@ pub(super) async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64>
 }
 
 /// `GET /api/v1/media/usage`: today's use of the cap, from the same `daily_cap` the upload path
-/// applies. Two D1 reads: the setting, then one `upload_usage` row by primary key.
+/// applies, and the largest file and part size of an upload in parts. Three D1 reads: the two
+/// settings, then one `upload_usage` row by primary key.
 pub async fn usage(ctx: &Ctx) -> Result<Reply> {
     let day = ctx.now.div_euclid(DAY_MS);
     let limit = daily_cap(ctx).await?;
+    let file_max_bytes = file_max(ctx).await?;
     let used = ctx.store.upload_bytes(day).await?;
     Ok(Reply::json(
         200,
@@ -96,6 +109,11 @@ pub async fn usage(ctx: &Ctx) -> Result<Reply> {
             ("limit_bytes", Out::Int(limit)),
             ("left_bytes", Out::Int(limit.saturating_sub(used).max(0))),
             ("resets_at", Out::Int((day + 1).saturating_mul(DAY_MS))),
+            ("file_max_bytes", Out::Int(file_max_bytes)),
+            (
+                "part_bytes",
+                Out::Int(i64::try_from(UPLOAD_PART_BYTES).unwrap_or(i64::MAX)),
+            ),
         ]),
     ))
 }
@@ -111,7 +129,7 @@ pub(super) async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes
     }
 }
 
-fn type_refused(field: &str, why: &str) -> Error {
+pub(super) fn type_refused(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::MediaTypeRefused, format!("{field}: {why}")).at(field)
 }
 
@@ -125,7 +143,7 @@ pub(super) fn bucket(ctx: &Ctx) -> Result<Bucket> {
         .map_err(|e| Error::new(ErrorCode::Internal, format!("R2 binding MEDIA: {e}")))
 }
 
-fn alt(v: &str) -> Result<()> {
+pub(super) fn alt(v: &str) -> Result<()> {
     if v.chars().count() > MAX_ALT {
         return Err(invalid("alt", "too long"));
     }
@@ -137,7 +155,7 @@ fn alt(v: &str) -> Result<()> {
 
 /// The file name as it goes in the R2 key: lowercase ASCII letters, digits, `.`, `_` and
 /// `-`, anything else one `-`; no leading or trailing `.`/`-` (no `..`, no hidden names).
-fn key_name(name: &str) -> Result<String> {
+pub(super) fn key_name(name: &str) -> Result<String> {
     let mut out = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         let c = if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') {
@@ -172,7 +190,7 @@ fn pixels(kind: Kind, side: i64) -> Out {
     }
 }
 
-fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
+pub(super) fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
     let name = m.r2_key.rsplit('/').next().unwrap_or_default();
     let kind = media_types::kind_of(&m.mime);
     let mut fields = vec![
@@ -354,7 +372,7 @@ pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
 }
 
 /// `GET /api/v1/media/<id>/original`: the stored bytes, streamed from R2 to the client by the
-/// runtime. An object whose size is not the row's, or over the upload cap, is refused: it was
+/// runtime. An object whose size is not the row's, or over the largest stored object, is refused: it was
 /// not written by this API, so it is not served as if it were.
 pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let m = ctx.store.get_media(MediaId(input.id())).await?;
@@ -389,7 +407,7 @@ pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
         ));
     };
     let size = obj.size();
-    let cap = u64::try_from(MAX_MEDIA_BODY).unwrap_or(u64::MAX);
+    let cap = u64::try_from(MAX_STORED_OBJECT).unwrap_or(u64::MAX);
     if u64::try_from(m.bytes).ok() != Some(size) || size > cap {
         return Err(Error::new(
             ErrorCode::Storage,
@@ -493,7 +511,7 @@ async fn insert_row<S: MediaStore, F: Future<Output = ()>>(
 }
 
 /// The item answered when the caller already uploaded these bytes: 200, nothing written.
-async fn existing(ctx: &Ctx, m: &Media) -> Result<Reply> {
+pub(super) async fn existing(ctx: &Ctx, m: &Media) -> Result<Reply> {
     let usage = ctx.store.media_usage(m.id).await?;
     Ok(Reply::json(200, media_json(ctx, m, Some(&usage))))
 }
@@ -863,7 +881,7 @@ pub(crate) async fn strip_mode(ctx: &Ctx) -> Result<Mode> {
 
 /// The file name an upload is stored under: as sent, or with anonymity mode on random, so
 /// neither the R2 key nor the public URL keeps the name the file had on the owner's device.
-fn stored_name(ctx: &Ctx, mode: Mode, name: &str, mime: &str) -> Result<String> {
+pub(super) fn stored_name(ctx: &Ctx, mode: Mode, name: &str, mime: &str) -> Result<String> {
     if mode == Mode::Location {
         // The extension is always the sniffed type's own: `invoice.hta` with a text body, or a
         // JPEG named `evil.html`, would otherwise save from our domain as a runnable file.
