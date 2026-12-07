@@ -1,2 +1,0 @@
-# why: #491 the stored-post helpers (media ids, plain text, word count, table of contents) moved from the Worker into plumblog-markdown so `blog posts rerender` and saves share one copy; the move costs a few bytes of gzip, and main sat at its cap. CI measured 1,605,269 against a cap of 1,605,204 with main at 7511c2b9. Two trims were tried and measured locally: sharing the JSON quote saved 0 B (the build already folds the twin), a hand-written table-of-contents writer added 219 B.
-wasm-gzip 65
