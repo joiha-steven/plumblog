@@ -79,6 +79,9 @@ scripts/drill-teardown-test || fail "drill teardown tests (above)"
 step "admin CSS check tests"
 scripts/check-admin-css-test || fail "admin CSS check tests (above)"
 
+step "release notes format"
+scripts/check-changelog || fail "CHANGELOG.md format (above; groups and rules at its top)"
+
 step "size budget files"
 scripts/budget-test || fail "budget helper tests (above)"
 scripts/budget --validate || fail "budgets/ files (above)"
