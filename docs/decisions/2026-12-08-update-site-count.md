@@ -10,6 +10,13 @@ Date: 2026-12-08. Follows the admin updater (#457, 2026-12-07-admin-update).
 - The answer is as untrusted as GitHub's. Only its tag, date and notes are read; every file URL is
   built from the tag as before (an address in the answer is never fetched, which is safer than
   validating it), so the signature, SUMS, hash, downgrade and `min_from` checks are unchanged.
+- A counter that is broken or taken over could keep answering an old valid tag, which the signature
+  cannot catch. So an owner's visit to Settings > Update (`via=admin`) asks the counter and GitHub
+  at once and shows the newer of the two by version; if GitHub fails, the counter's answer stands.
+  An update run's start (`via=update`) only counts: the version it installs is the one the owner
+  saw, so a stale counter changes nothing there. Remaining limit: the daily cron is counter-first
+  and can be held back by a stale counter, until an owner opens the page (or the 15-minute cache
+  is old and they refresh); nothing is installed by the cron, so the cost is a later notice.
 - Sent: version and `via`. The blog adds no hostname, site id or identifying header. Cloudflare adds `CF-Worker: <the blog's domain>` to every Worker subrequest and it can't be turned off, so the counter does see the domain; it stores nothing but day, version, via and count, and docs/privacy.md says so.
 - The Worker's daily run asks once a UTC day (`via=cron`), last in the run and best effort, so the
   admin also shows a new release without a visit. The day is marked in R2
@@ -17,7 +24,10 @@ Date: 2026-12-08. Follows the admin updater (#457, 2026-12-07-admin-update).
   a restart or two isolates never check twice; a failed check waits for tomorrow. R2 over a D1
   setting: the updater's state already lives there, and the cron must not need a migration.
 - The counter is a small Worker (`tools/update-counter/`): D1 `hits(day, version, via, n)`,
-  written after the answer; versions outside X.Y.Z or `dev` are stored as `other`; a bad `via` is
+  written after the answer; a version is kept only if it is `dev` or X.Y.Z (no leading zeros) from
+  0.1.0 up to the latest tag the counter knows (its cached GitHub answer), else it is stored as
+  `other` (also when GitHub is unreachable and nothing is cached), so a loop of made-up versions
+  adds one row, not billions; the rows are bounded by the releases that exist; a bad `via` is
   400 and uncounted. No address, user agent or hostname is stored; Workers logs are off.
 - `docs/privacy.md` lists every outbound call of a site. The README and the Update screen say
   nothing new.

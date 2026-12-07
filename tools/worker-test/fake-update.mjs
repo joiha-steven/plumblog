@@ -113,9 +113,11 @@ export async function startFake() {
     // The release counter (tools/update-counter) at /v1/latest: "off" (404, the default, so a
     // test sees GitHub only), "ok" (answers `release` trimmed as the counter does), "down",
     // "junk" (200, not JSON), "shape" (JSON of the wrong shape), "slow" (answers after
-    // `counter.slowMs`, past the Worker's 5 s). Its requests are kept in `counter.calls`, not in
+    // `counter.slowMs`, past the Worker's 5 s), "slowbody" (200 and headers at once, then the body
+    // stalls for `counter.slowMs`). `counter.tag`, when set, is the tag "ok" answers instead of
+    // the release's (a counter stuck on an old release). Its requests are kept in `counter.calls`, not in
     // `calls`, so the external-call counts of the other tests stay what GitHub and Cloudflare cost.
-    counter: { mode: "off", slowMs: 6500, calls: [] },
+    counter: { mode: "off", slowMs: 6500, tag: null, calls: [] },
     cf: {
       token: null,
       account: "00000000000000000000000000000000",
@@ -220,10 +222,15 @@ async function counterRoute(state, req, res) {
     res.end(text);
   };
   const r = state.release;
-  const trimmed = () => (r && r !== "down" ? JSON.stringify({ tag_name: r.tag, published_at: r.published_at, body: r.body }) : null);
+  const trimmed = () => (c.tag ? JSON.stringify({ tag_name: c.tag, published_at: "2026-01-01T00:00:00Z", body: "old" }) : r && r !== "down" ? JSON.stringify({ tag_name: r.tag, published_at: r.published_at, body: r.body }) : null);
   if (c.mode === "down") return send(503, "{}");
   if (c.mode === "junk") return send(200, "<html>not json");
   if (c.mode === "shape") return send(200, JSON.stringify({ tag_name: 7, published_at: null }));
+  if (c.mode === "slowbody") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write("{");
+    return void setTimeout(() => res.end("}"), c.slowMs);
+  }
   if (c.mode === "slow") await new Promise((ok) => setTimeout(ok, c.slowMs));
   if ((c.mode === "ok" || c.mode === "slow") && trimmed()) return send(200, trimmed());
   send(404, "{}");

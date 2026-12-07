@@ -60,11 +60,19 @@ test("a new day starts a new row", async () => {
   assert.deepEqual(rows().map((r) => `${r.day} ${r.n}`), ["2026-12-20 1", "2026-12-21 1"]);
 });
 
-test("a version that is not X.Y.Z or dev is counted as other", async () => {
-  for (const v of ["1.2.3", "dev", "1.2", "1.2.3-rc1", "<script>", "99999.0.0", ""]) await ask(`/v1/latest?v=${encodeURIComponent(v)}&via=cron`);
+test("a version that is not a real release (X.Y.Z from 0.1.0 up to the latest tag) or dev is counted as other", async () => {
+  // The latest is v0.1.2: older ones and the latest are kept; above it, malformed, padded and pre-0.1.0 are other.
+  for (const v of ["0.1.2", "0.1.1", "0.1.0", "dev", "0.1.3", "0.2.0", "1.0.0", "999.999.999", "0.0.9", "0.1.02", "1.2", "1.2.3-rc1", "<script>", "99999.0.0", ""]) await ask(`/v1/latest?v=${encodeURIComponent(v)}&via=cron`);
   await ask("/v1/latest?via=cron");
-  assert.deepEqual(rows().map((r) => `${r.version} ${r.n}`), ["1.2.3 1", "dev 1", "other 6"]);
-  assert.equal(normalizeVersion(null), "other");
+  assert.deepEqual(rows().map((r) => `${r.version} ${r.n}`), ["0.1.0 1", "0.1.1 1", "0.1.2 1", "dev 1", "other 12"]);
+  assert.equal(normalizeVersion(null, "v0.1.2"), "other");
+  assert.equal(normalizeVersion("0.1.1", "v0.1.2"), "0.1.1");
+});
+
+test("GitHub unreachable and nothing cached: every version but dev is other", async () => {
+  github.status = 503;
+  for (const v of ["0.1.1", "0.1.2", "dev"]) await ask(`/v1/latest?v=${v}&via=cron`);
+  assert.deepEqual(rows().map((r) => `${r.version} ${r.n}`), ["dev 1", "other 2"]);
 });
 
 test("a bad or missing via is a 400 and nothing is counted", async () => {

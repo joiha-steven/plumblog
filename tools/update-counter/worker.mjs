@@ -8,10 +8,22 @@ const RELEASE_API = "https://api.github.com/repos/joiha-steven/plumblog/releases
 const CACHE_KEY = "https://updates-plumblog.stevensdesk.com/_cache/latest";
 const CACHE_SECONDS = 600;
 const VIAS = ["cron", "admin", "update"];
-const VERSION = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/;
+// No leading zeros: "0.1.02" must not be a second row for 0.1.2.
+const VERSION = /^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$/;
+const parse = (v) => (VERSION.test(v ?? "") ? v.split(".").map(Number) : null);
+const atMost = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
-/** Only X.Y.Z and "dev" are kept as they are, so nobody can fill the table with their own keys. */
-export const normalizeVersion = (v) => (v === "dev" || VERSION.test(v ?? "") ? v : "other");
+/**
+ * "dev" and the releases that exist are kept as they are; anything else is "other", so nobody
+ * can fill the table with their own keys. A real release is between 0.1.0 (the first) and the
+ * latest tag we know, so the set of rows is that range, not 1e9. `latestTag` null (GitHub
+ * unreachable, nothing cached): nothing but "dev" can be checked.
+ */
+export function normalizeVersion(v, latestTag) {
+  if (v === "dev") return v;
+  const [x, top] = [parse(v), parse(latestTag?.replace(/^v/, ""))];
+  return x && top && atMost(x, [0, 1, 0]) >= 0 && atMost(x, top) <= 0 ? v : "other";
+}
 
 /** The one write: one more ask for this day, version and door. */
 export const count = (db, day, version, via) =>
@@ -39,12 +51,15 @@ export default {
     const via = url.searchParams.get("via");
     if (!VIAS.includes(via)) return json({ error: "via must be cron, admin or update" }, 400);
     // Counted whatever GitHub does; the write happens after the answer.
-    ctx.waitUntil(count(env.DB, new Date().toISOString().slice(0, 10), normalizeVersion(url.searchParams.get("v")), via));
+    let release = null;
+    let failed = false;
     try {
-      const release = await latest();
-      return release ? json(release) : json({ error: "no release" }, 404);
+      release = await latest();
     } catch {
-      return json({ error: "GitHub is not reachable" }, 502);
+      failed = true;
     }
+    ctx.waitUntil(count(env.DB, new Date().toISOString().slice(0, 10), normalizeVersion(url.searchParams.get("v"), release?.tag_name), via));
+    if (failed) return json({ error: "GitHub is not reachable" }, 502);
+    return release ? json(release) : json({ error: "no release" }, 404);
   },
 };

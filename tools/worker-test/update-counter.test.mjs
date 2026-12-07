@@ -48,20 +48,21 @@ async function call(method, path, body) {
 /** A fresh scene: the counter in `mode`, GitHub offering `next`, no counted requests yet. */
 function scene(mode) {
   fake.state.counter.mode = mode;
+  fake.state.counter.tag = null;
   fake.state.counter.calls.length = 0;
   fake.state.release = makeRelease(key, next);
 }
 const counted = () => fake.state.counter.calls;
 const githubReads = () => fake.calls.filter((c) => c.path.endsWith("/releases/latest")).length;
 
-test("an answering counter is used; the request carries only the version and via", async () => {
+test("an answering counter is counted; the request carries only the version and via", async () => {
   scene("ok");
   const before = githubReads();
   const r = await call("GET", "/update?refresh=true");
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.available, true);
   assert.equal(r.json.latest.version, next);
-  assert.equal(githubReads(), before, "GitHub's API was not asked");
+  assert.equal(githubReads(), before + 1, "an owner's visit asks GitHub too, for the newer of the two");
   assert.equal(counted().length, 1);
   const q = new URL(counted()[0].url, "http://x");
   assert.deepEqual([...q.searchParams.keys()].sort(), ["v", "via"]);
@@ -106,6 +107,36 @@ test("counter slower than 5 s: the check falls back to GitHub, and an update sti
   assert.ok(took >= 4_900 && took < fake.state.counter.slowMs, `gave up at the 5 s timeout, not before and not after the answer (${took} ms)`);
   assert.equal(githubReads(), before + 1);
   await startsAndCancels();
+});
+
+test("counter slow in the body only (200 and headers at once): the 5 s timeout still cuts the read and GitHub answers", async () => {
+  scene("slowbody");
+  const t = Date.now();
+  const before = githubReads();
+  const r = await call("GET", "/update?refresh=true");
+  const took = Date.now() - t;
+  assert.deepEqual([r.status, r.json.available, r.json.latest.version], [200, true, next], r.text);
+  assert.ok(took >= 4_900 && took < fake.state.counter.slowMs, `gave up at the 5 s timeout, not at the end of the body (${took} ms)`);
+  assert.equal(githubReads(), before + 1);
+});
+
+test("a counter stuck on an old release cannot hide a newer one from an owner's visit", async () => {
+  scene("ok");
+  fake.state.counter.tag = `v${running}`;
+  const before = githubReads();
+  const r = await call("GET", "/update?refresh=true");
+  assert.deepEqual([r.status, r.json.available, r.json.latest.version], [200, true, next], r.text);
+  assert.equal(counted().length, 1, "the counter was still asked (and counted)");
+  assert.equal(githubReads(), before + 1, "GitHub was asked too");
+});
+
+test("an owner's visit with GitHub down uses the counter's answer", async () => {
+  scene("ok");
+  fake.state.release = "down";
+  fake.state.counter.tag = `v${next}`;
+  const r = await call("GET", "/update?refresh=true");
+  assert.deepEqual([r.status, r.json.latest.version], [200, next], r.text);
+  fake.state.release = makeRelease(key, next);
 });
 
 /** An update run starts (the counter, whatever it does, is not in the way) and is cancelled again. */
