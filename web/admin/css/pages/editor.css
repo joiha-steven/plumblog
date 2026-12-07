@@ -5,7 +5,7 @@
 .crumb { display: flex; align-items: center; gap: var(--sp-8); flex: 1; min-width: 0; overflow: hidden; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); /* room for the word count key's focus ring */ white-space: nowrap; font: var(--type-small); color: var(--faint); }
 .ed-mid { display: flex; justify-content: center; }
 .ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); flex: 1; }
-.saved { font: var(--type-meta); color: var(--muted); white-space: nowrap; transition: color var(--dur-4) var(--ease); }
+.saved { font: var(--type-meta); color: var(--muted); white-space: nowrap; transition: color var(--dur-3) var(--ease); }
 /* Settles to the faint text color, never below 4.5:1 (an opacity fade fell to 2.5:1). */
 .saved.settled { color: var(--faint); }
 /* The word goal popover (index.ts openGoal). */
@@ -52,7 +52,7 @@
 .cm-upload { padding-block: var(--sp-12); }
 .up { display: grid; gap: var(--sp-12); padding: var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background: var(--field); color: var(--muted); font: var(--type-small); }
 .up .bar { height: var(--sp-4); border-radius: var(--r-4); background: var(--line); overflow: hidden; }
-.up .bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) linear; }
+.up .bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) var(--ease-linear); }
 .up.fail { color: var(--st-err); background: var(--st-err-bg); }
 .slash { width: var(--slash-w); max-height: min(var(--pop-w-lg), 50vh); overflow: auto; font-family: var(--ui); }
 .slash .ico { display: grid; place-items: center; width: var(--mark-size); height: var(--mark-size); color: var(--muted); flex: none; }
