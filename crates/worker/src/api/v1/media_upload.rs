@@ -562,8 +562,8 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
         }
         Err(e) => return Err(e),
     };
-    // Any failure after this call's item write undoes it: an item left without its mark lets a
-    // DELETE that looked the key up before the item existed delete the object under it.
+    // A failed mark after this call's item write undoes the item: left unmarked, a DELETE that
+    // looked the key up before the item existed would delete the object under it.
     let marked = match ctx.store.complete_media_upload(u.id, id).await {
         Ok(false) if fresh => match ctx.store.media_upload(u.id).await {
             Ok(None) => Err(Error::new(
@@ -574,12 +574,13 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
         },
         r => r.map(drop),
     };
-    if let Err(e) = marked {
-        return Err(if fresh {
-            undo_item(ctx, &r2, &u, id, e).await
-        } else {
-            e
-        });
+    match marked {
+        Err(e) if !fresh => return Err(e),
+        // The mark may have landed though its answer was lost: then the upload is completed.
+        Err(e) if !is_marked(ctx, u.id, id).await => {
+            return Err(undo_item(ctx, &r2, &u, id, e).await);
+        }
+        _ => {}
     }
     if !fresh {
         return existing(ctx, &ctx.store.get_media(id).await?).await;
@@ -603,10 +604,18 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     Ok(Reply::json(201, media_json(ctx, &m, Some(&[]))))
 }
 
-/// The upload was aborted (by its uploader or the cron) while this completion merged it, or its
-/// mark failed: the item just written goes with its object, so no row names bytes an abort meant
-/// to drop and nothing is left without a row. Returns `e`: 404 for an aborted upload, as for any
-/// upload that is gone, or the mark's own error.
+/// Whether upload `upload` is marked completed as `id`.
+async fn is_marked(ctx: &Ctx, upload: i64, id: plumblog_model::MediaId) -> bool {
+    matches!(ctx.store.media_upload(upload).await, Ok(Some(u)) if u.media_id == Some(id))
+}
+
+/// Takes back the item of a completion whose mark failed, or whose upload was aborted (by its
+/// uploader or the cron) while it merged. An aborted upload's object goes too. An upload still
+/// open keeps it: R2 cannot merge those parts a second time, so without the object the upload
+/// could never finish, and with it the next complete writes the item again. The upload's row is
+/// read after the item is gone, so an abort at the same moment either is seen here or finds no
+/// item and deletes the object itself. Returns `e`: 404 for an aborted upload, as for any upload
+/// that is gone, or the mark's own error.
 async fn undo_item(
     ctx: &Ctx,
     r2: &Bucket,
@@ -615,17 +624,27 @@ async fn undo_item(
     e: Error,
 ) -> Error {
     let rid = ctx.request_id.as_str();
-    let gone = format_args!(
-        "completion undone ({e}): media {} and {} removed",
-        id.0, u.r2_key
+    warn(
+        rid,
+        u.id,
+        format_args!("completion undone ({e}): media {} removed", id.0),
     );
-    warn(rid, u.id, gone);
-    match ctx.store.delete_media(id).await {
-        Ok(_) => {
-            delete_object(r2, rid, u).await;
-        }
-        // The row stays (and so must its bytes): it is logged for the next agent.
-        Err(d) => fail(rid, u.id, format_args!("media {} kept: {d}", id.0)),
+    if let Err(d) = ctx.store.delete_media(id).await {
+        // The row stays (and so must its bytes): the next complete finds it by its key.
+        fail(rid, u.id, format_args!("media {} kept: {d}", id.0));
+        return e;
+    }
+    let aborted = e.code == ErrorCode::NotFound
+        || match ctx.store.media_upload(u.id).await {
+            Ok(row) => row.is_none(),
+            // Unknown: kept. The upload's row, if there, still names it for a retry or the cron.
+            Err(d) => {
+                fail(rid, u.id, format_args!("{} kept: {d}", u.r2_key));
+                false
+            }
+        };
+    if aborted {
+        delete_object(r2, rid, u).await;
     }
     e
 }
@@ -639,7 +658,8 @@ async fn undo_item(
 /// safe against a completion running at the same moment, in every order:
 /// - it merges after the abort: R2 refuses the merge, nothing is stored;
 /// - it writes its item before the lookup: the object is kept, and its mark then finds the row
-///   gone and `undo_item` removes both (or the mark came first: completed, both stay);
+///   gone and `undo_item` removes both (or the mark came first: completed, both stay; or the
+///   mark itself fails: `undo_item` sees the row gone and removes both);
 /// - it writes its item after the lookup: the row is gone, so its mark fails and `undo_item`
 ///   removes the item (and the object, if this has not);
 /// - it reads the object after the delete: it fails before writing an item.

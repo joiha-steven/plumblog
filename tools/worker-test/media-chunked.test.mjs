@@ -424,20 +424,41 @@ describe("upload in parts", () => {
     }
   });
 
-  test("a completion whose mark fails in D1 undoes its item and object", async () => {
-    // The item is written, then the upload's mark fails (a trigger plays a D1 error). Left as is,
-    // a DELETE that looked the key up before the item existed would delete the object under it.
-    const m = await sendAll("application/pdf", "mark-fails.pdf", PDF(21 * MIB));
-    const keyM = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${m.id}`)[0].r2_key;
-    w.exec(`CREATE TRIGGER mark_fails BEFORE UPDATE ON media_uploads WHEN NEW.id = ${m.id} BEGIN SELECT RAISE(ABORT, 'mark failed'); END;`);
+  /** Sends every part, then completes while a trigger plays a D1 error at the upload's mark. */
+  async function markFails(name, bytes) {
+    const up = await sendAll("application/pdf", name, bytes);
+    const key = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${up.id}`)[0].r2_key;
+    w.exec(`CREATE TRIGGER mark_fails BEFORE UPDATE ON media_uploads WHEN NEW.id = ${up.id} BEGIN SELECT RAISE(ABORT, 'mark failed'); END;`);
     try {
-      const c = await complete(m.id);
-      assert.ok(c.status >= 400, c.text);
-      assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(keyM)}`)[0].n, 0, "no item left behind");
-      assert.equal(w.r2Size(keyM), null, "and no object without an item");
+      const c = await complete(up.id);
+      assert.equal(c.status, 500, c.text);
+      assert.equal(c.json.error, "store.failed", c.text);
     } finally {
       w.exec("DROP TRIGGER mark_fails");
     }
+    // The item is undone (left unmarked, a DELETE could delete the object under it), the upload
+    // stays open with every part, and its row still names the merged object.
+    assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(key)}`)[0].n, 0, "no item left behind");
+    assert.equal((await api("GET", `/api/v1/media/uploads/${up.id}`)).json.done.length, up.parts, "the upload is still open");
+    return { ...up, key };
+  }
+
+  test("a completion whose mark fails in D1 completes when asked again, with no part sent again", async () => {
+    const bytes = PDF(21 * MIB);
+    const up = await markFails("mark-fails.pdf", bytes);
+    const again = await complete(up.id);
+    assert.equal(again.status, 201, again.text);
+    const original = await api("GET", `/api/v1/media/${again.json.id}/original`);
+    assert.equal(original.status, 200);
+    assert.equal(w.r2Size(up.key), bytes.length);
+    assert.equal((await complete(up.id)).status, 200, "and again: the same item");
+  });
+
+  test("a DELETE after a failed mark removes the upload and its object", async () => {
+    const up = await markFails("mark-fails-dismissed.pdf", PDF(21 * MIB));
+    assert.equal((await api("DELETE", `/api/v1/media/uploads/${up.id}`)).status, 204);
+    assert.equal(w.r2Size(up.key), null, "no object without a row");
+    assert.equal((await complete(up.id)).status, 404);
   });
 
   test("anonymity mode on refuses an upload in parts", async () => {
