@@ -1,0 +1,165 @@
+// Settings > Update guards: the health probe, the cancel and roll back boundaries, an unsafe release, a failed run that holds its restore point.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { $, btn, clip, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW } from "./update-setup.mjs";
+
+test("at health the browser probes the new version with the override header and the nonce, then sends next", async () => {
+  const s = await ready();
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  await settle();
+  const i = s.calls.findIndex((c) => c.path === PROBE.path);
+  assert.ok(i > 0, "the probe was sent");
+  const p = s.calls[i];
+  assert.deepEqual([p.method, p.body, p.headers], ["POST", { nonce: PROBE.nonce }, { [PROBE.header]: PROBE.value }]);
+  assert.equal(JSON.stringify(p).includes(SECRET), false, "the token does not go to the probe");
+  assert.deepEqual([s.calls[i - 1].body.action, s.calls[i + 1].body.action], ["next", "next"]);
+  assert.deepEqual(s.calls[i + 1].body.seen, { status: 200, version: null }, "next carries what the probe got back");
+  assert.equal(s.calls.filter((c) => c.path === PROBE.path).length, 1);
+  assert.match(s.box.textContent, new RegExp(T("done", { version: "0.1.2" })));
+});
+
+test("a refused or lost probe keeps the loop going; the step shows the seconds; no proof in time rolls back", async () => {
+  const s = await ready({ refuseProbes: 2 });
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  await settle();
+  await settle();
+  assert.equal(s.calls.filter((c) => c.path === PROBE.path).length, 3, "two refusals, then the proof");
+  assert.deepEqual(s.pauses, [3000, 3000], "no tight loop: a pause before every probe after the first");
+  const sent = s.runs().map((c) => c.body.seen).filter(Boolean);
+  assert.deepEqual(sent.slice(0, 2), [{ status: 409, version: "v-old" }, { status: 409, version: "v-old" }], "the old version's refusals go to the server as seen");
+  assert.match(s.box.textContent, new RegExp(T("done", { version: "0.1.2" })));
+  const lost = await ready({ probeLost: true, i: info({ run: runAt(7, { detail: { health_tries: 2, health_ms: 25_400 } }) }) });
+  assert.equal($(lost.box, ".upd-step").textContent, T("step_health_wait", { s: 25 }));
+  paste(lost);
+  btn(lost.box, T("continue")).click();
+  await settle();
+  await settle();
+  assert.equal(lost.calls.filter((c) => c.path === PROBE.path).length, 3, "a run found open at health probes before every next, until the server gives up");
+  assert.equal(lost.runs()[0].body.action, "next");
+  assert.deepEqual(lost.runs()[1].body.seen, { status: null, version: null }, "no answer is sent as nulls");
+  assert.equal(lost.box.textContent.includes(T("lost_live")), false, "a lost probe is not a lost connection");
+  assert.ok(lost.box.textContent.includes(T("rolled_back_timeout", { version: "0.1.1" })), lost.box.textContent);
+  assert.ok(!btn(lost.box, T("rollback")), "already rolled back: nothing to roll back");
+  assert.ok(btn(lost.box, T("dismiss")), "the restore point is shown until the owner dismisses it");
+});
+
+test("the new version's own server error goes to the server, which rolls back at once", async () => {
+  const s = await ready({ probeBroken: true, i: info({ run: runAt(7) }) });
+  paste(s);
+  btn(s.box, T("continue")).click();
+  await settle();
+  await settle();
+  assert.equal(s.calls.filter((c) => c.path === PROBE.path).length, 1, "one probe was enough");
+  assert.deepEqual(s.runs()[0].body.seen, { status: 500, version: "v-new" });
+  assert.ok(s.box.textContent.includes(T("rolled_back_failed", { version: "0.1.1" })), s.box.textContent);
+  assert.ok(!btn(s.box, T("rollback")), "already rolled back");
+});
+
+test("Cancel is offered up to the restore point and hidden from the first migration on", async () => {
+  const early = await ready({ i: info({ run: runAt(3) }) });
+  assert.ok(visible(early.box, T("cancel")));
+  const late = await ready({ i: info({ run: runAt(4) }) });
+  assert.equal(visible(late.box, T("cancel")), undefined);
+  assert.ok(btn(late.box, T("continue")));
+});
+
+test("Roll back is not offered before the canary, and is from the canary on", async () => {
+  const before = await ready({ i: info({ run: runAt(5) }) });
+  assert.equal(btn(before.box, T("rollback")), undefined);
+  const at = await ready({ i: info({ run: runAt(6) }) });
+  assert.ok(visible(at.box, T("rollback")));
+  paste(at);
+  btn(at.box, T("rollback")).click();
+  await settle();
+  assert.deepEqual(at.runs().at(-1).body, { action: "rollback", token: SECRET });
+});
+
+test("a release that failed its safety check says so once, links to the issues page and has no Update button", async () => {
+  for (const error of ["signature_invalid", "hash_mismatch", "pack_invalid"]) {
+    const s = await ready({ i: info({ error, available: false }) });
+    assert.match(s.box.textContent, new RegExp(T("unsafe")));
+    assert.equal($(s.box, 'a[href="https://github.com/joiha-steven/plumblog/issues"]').getAttribute("rel"), "noopener noreferrer");
+    assert.equal(updateBtn(s), undefined);
+    assert.equal($(s.box, "#upd-token"), null);
+  }
+  const worse = await ready({ i: info({ error: "pack_invalid", available: true }) });
+  assert.equal(updateBtn(worse), undefined, "even if the status also says available");
+});
+
+test("a run that failed after the canary says to roll back first, with no Update button", async () => {
+  const failed = runAt(7, { status: "failed", error: { code: "health_failed", step: "health", detail: "x" } });
+  const s = await ready({ i: info({ run: failed }) });
+  assert.match(s.box.textContent, /Roll back to stay on 0\.1\.1/);
+  assert.equal(s.box.textContent.includes("Roll back first"), false);
+  assert.ok(btn(s.box, T("rollback")));
+  assert.equal(updateBtn(s), undefined);
+  assert.equal(btn(s.box, T("start_again")), undefined);
+  assert.equal(btn(s.box, T("dismiss")), undefined, "after the canary: roll back first, then clear");
+});
+
+test("Stop this update shows only on a stalled run; it needs no token and ends on the restore point", async () => {
+  const fresh = await ready({ i: info({ run: runAt(5) }) });
+  assert.equal(btn(fresh.box, T("abandon")), undefined, "a run that still moves is continued, not stopped");
+  assert.ok(!fresh.box.textContent.includes(T("abandon_hint")));
+  const s = await ready({ i: info({ run: runAt(5, { can_abandon: true }) }) });
+  assert.ok(s.box.textContent.includes(T("abandon_hint")), "says what stopping keeps before offering it");
+  assert.ok(btn(s.box, T("continue")), "Continue stays");
+  btn(s.box, T("abandon")).click();
+  await settle();
+  assert.deepEqual(s.runs().map((r) => r.body), [{ action: "abandon" }], "no token goes with it");
+  assert.match(s.box.textContent, new RegExp(T("err_stalled")));
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
+  assert.ok(btn(s.box, T("dismiss")), "Done, start over");
+  assert.equal(btn(s.box, T("abandon")), undefined);
+  const stuck = await ready({ i: info({ run: runAt(5) }), busyNext: true });
+  paste(stuck);
+  btn(stuck.box, T("continue")).click();
+  await settle();
+  await settle();
+  assert.ok(btn(stuck.box, T("abandon")), "a refused Continue reads the run again and offers Stop without a reload");
+  const off = await ready({ i: info({ run: runAt(5, { can_abandon: true }) }), offline: true });
+  assert.equal(btn(off.box, T("abandon")).disabled, true, "offline: nothing can be sent");
+});
+
+test("a failed run with a restore point is shown on load with its command; clearing it asks, then dismisses and starts over", async () => {
+  // An earlier migration of this run was applied, then a later one failed: the restore point is worth showing.
+  const early = runAt(4, { status: "failed", migrated: true, error: { code: "migration_failed", step: "migrate", detail: "x" } });
+  const s = await ready({ i: info({ run: early }) });
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
+  assert.equal(updateBtn(s), undefined, "no Update while the restore point is held");
+  btn(s.box, T("dismiss")).click();
+  await settle();
+  const ask = document.querySelector(".pop, .confirm.inline");
+  assert.match(ask.textContent, /restore point/);
+  assert.equal(s.runs().length, 0, "nothing is sent before the answer");
+  btn(ask, T("dismiss_confirm")).click();
+  await settle();
+  assert.deepEqual(s.runs().map((r) => r.body), [{ action: "dismiss" }]);
+  assert.ok(updateBtn(s), "after clearing, the Update button is back");
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]'), null);
+});
+
+test("a rolled back run keeps its restore point until cleared", async () => {
+  const s = await ready({ i: info({ run: runAt(7, { status: "rolled_back" }) }) });
+  assert.ok($(s.box, 'input[aria-label="Database restore point"]'));
+  assert.ok(btn(s.box, T("dismiss")));
+  assert.equal(updateBtn(s), undefined);
+});
+
+test("rollback_first: a refused start and a refused token change each say so in their own sentence", async () => {
+  const s = await ready({ refuse: "update.rollback_first" });
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  assert.match(s.box.textContent, new RegExp(T("err_rollback_first").replace(/[.?]/g, "\\$&")));
+  assert.doesNotMatch(s.box.textContent, /update\.rollback_first/, "the code is not the message");
+  const t = await ready({ refuse: "update.rollback_first", i: info({ remember_token: true }) });
+  btn(t.box, T("forget")).click();
+  await settle();
+  assert.match(t.box.textContent, new RegExp(T("token_rollback_first").replace(/[.?]/g, "\\$&")));
+  assert.match(t.box.textContent, new RegExp(T("remembered")), "the token is still remembered");
+});

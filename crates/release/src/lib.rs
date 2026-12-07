@@ -1,14 +1,20 @@
-//! What a plumblog release is made of, checked without I/O so `blog` and the Worker (wasm, no
-//! `ring`) share one parser (docs/ARCHITECTURE.md, Release):
+//! What a plumblog release is made of, checked without I/O (docs/ARCHITECTURE.md, Release).
+//! Used by `blog` and the release workflow. The Worker does not link it (+50 KB of wasm): it
+//! runs the JS twin, `crates/worker/js/update-*.mjs`, held to these rules by the shared
+//! fixtures in `fixtures/` (decision 2026-12-07-update-js).
 //!
 //! - [`minisign`] parses the release key and `.minisig` files; the caller's Ed25519 verifies.
 //! - [`sums`] parses `SHA256SUMS`.
 //! - [`pack`] builds and checks the update pack (`plumblog-update-vX.Y.Z.json` and `.blob`).
+//! - [`sql`] splits a migration file into statements for `D1.batch`.
+//! - [`update`] holds the admin updater's decisions.
 
 pub mod base64;
 pub mod minisign;
 pub mod pack;
+pub mod sql;
 pub mod sums;
+pub mod update;
 
 use std::fmt;
 
