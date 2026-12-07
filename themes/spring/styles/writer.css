@@ -29,7 +29,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
    characters of .6em at --t-xs), so no date wraps at any width. */
 .entry { --date-w: calc(var(--t-xs) * 9); display: grid; grid-template-columns: var(--date-w) 1fr; column-gap: 1.25rem; text-decoration: none; color: inherit; }
 /* pretty, not the heading default balance: the title runs as wide as the excerpt below it. */
-.entry > .entry-title { grid-column: 2; grid-row: 1; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--dur-state) ease-out; }
+.entry > .entry-title { grid-column: 2; grid-row: 1; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--state); }
 .entry > .excerpt { grid-column: 2; font-size: var(--t-sm); }
 .entry > .meta { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; margin-top: .3em; }
 .entry > .meta > * + *::before { content: none; }

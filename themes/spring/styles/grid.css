@@ -35,7 +35,7 @@
 .posts.cards .entry {
   display: flex; flex-direction: column; gap: var(--s-3); width: 100%; margin: 0;
   border-radius: var(--r-item); color: inherit; text-decoration: none;
-  transition: transform var(--dur-state) ease-out;
+  transition: transform var(--state);
 }
 .posts.cards .entry:focus-visible { outline-offset: 4px; }
 .posts.cards .entry:active { transform: translateY(var(--sink)); }
