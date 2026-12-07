@@ -9,6 +9,7 @@ use std::path::Path;
 
 const HTML_ELEMENTS: &[&str] = &[
     "p",
+    "span",
     "em",
     "strong",
     "del",
