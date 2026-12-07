@@ -4,13 +4,16 @@
 //! renders and the log says why, once per isolate.
 //!
 //! A binding value is fixed for a Worker version, and a new version starts new isolates, so
-//! the first request's choice holds for the isolate's life.
+//! the first request's choice holds for the isolate's life. A theme installed into R2 and
+//! activated (`crate::theme_package`) comes before both, chosen per request.
 
 use crate::pages::source;
 use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError};
 use std::cell::RefCell;
+use std::ops::Deref;
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU8;
 use worker::Env;
@@ -50,18 +53,44 @@ pub fn embedded() -> Result<&'static Theme, &'static ThemeError> {
         .as_ref()
 }
 
-/// The theme pages render with: the pushed one when [`prepare`] loaded it, else the default.
-pub fn current() -> Result<&'static Theme, &'static ThemeError> {
+/// The theme a page renders with: one that lives as long as the isolate, or an installed one,
+/// shared so that a later request choosing another never frees it mid-render.
+#[derive(Clone)]
+pub enum ActiveTheme {
+    Static(&'static Theme),
+    Package(Rc<crate::theme_package::Loaded>),
+}
+
+impl Deref for ActiveTheme {
+    type Target = Theme;
+    fn deref(&self) -> &Theme {
+        match self {
+            Self::Static(t) => t,
+            Self::Package(p) => &p.theme,
+        }
+    }
+}
+
+/// The theme pages render with: the installed one this request selected, else the pushed one
+/// when [`prepare`] loaded it, else the default.
+pub fn current() -> Result<ActiveTheme, &'static ThemeError> {
+    if let Some(p) = crate::theme_package::selected() {
+        return Ok(ActiveTheme::Package(p));
+    }
     match PUSHED.get() {
-        Some(Some(p)) => Ok(&p.theme),
-        _ => embedded(),
+        Some(Some(p)) => Ok(ActiveTheme::Static(&p.theme)),
+        _ => embedded().map(ActiveTheme::Static),
     }
 }
 
 /// Part of the page cache key and `ETag`: empty for the embedded default (so keys stay what
-/// they were), `-t<hash prefix>` for a pushed theme. A push or a rollback changes it, so a
-/// page rendered with the other theme is never served.
+/// they were), `-t<hash prefix>` for a pushed theme, `-p<hash prefix>` for an installed one
+/// (`plumblog_model::package_store::package_tag`). A push, an activation or a rollback changes
+/// it, so a page rendered with the other theme is never served.
 pub fn cache_tag() -> &'static str {
+    if let Some(p) = crate::theme_package::selected() {
+        return p.tag;
+    }
     match PUSHED.get() {
         Some(Some(p)) => &p.tag,
         _ => "",
@@ -89,9 +118,29 @@ pub fn unavailable(env: &Env, name: &str) -> bool {
     bound(env) == name && pushed().is_none_or(|t| t.name() != name)
 }
 
-/// `x-plumblog-theme` for a page the pushed theme rendered (`None` for the default).
+/// What names the theme that rendered a page: the pushed theme's hash prefix, `p` and the
+/// installed theme's, `None` for the default. [`served_header`] turns it into a header.
 pub fn served_tag() -> Option<&'static str> {
-    cache_tag().strip_prefix("-t")
+    let tag = cache_tag();
+    tag.strip_prefix("-t")
+        .or_else(|| tag.strip_prefix('-').filter(|t| t.starts_with('p')))
+}
+
+/// Sets the [`served_header`] of `served` on a page's headers; nothing for the default.
+pub fn set_served(h: &worker::Headers, served: Option<&str>) -> worker::Result<()> {
+    match served.map(served_header) {
+        Some((name, value)) => h.set(name, value),
+        None => Ok(()),
+    }
+}
+
+/// The header for a [`served_tag`]: `x-plumblog-theme` for a pushed theme (what `blog deploy`
+/// checks), `x-plumblog-package` for an installed one. Hash prefixes are hex, so never `p...`.
+pub fn served_header(served: &str) -> (&'static str, &str) {
+    match served.strip_prefix('p') {
+        Some(h) => (plumblog_model::package_store::PACKAGE_HEADER, h),
+        None => (plumblog_render::pushed::THEME_HEADER, served),
+    }
 }
 
 /// What a pushed-theme log line is about. Each kind is logged once per isolate, so a page
@@ -103,6 +152,7 @@ pub(crate) enum LogKind {
     TooLarge,
     FetchFailed,
     RenderFailed,
+    PackageFetchFailed,
 }
 
 /// Logs `line` unless a line of `kind` was logged in this isolate; true when it logged.
@@ -125,6 +175,9 @@ fn log_once_in(logged: &AtomicU8, kind: LogKind, line: &str) -> bool {
 /// pushed theme is active, so readers get a page instead of a 500. The caller must not cache
 /// the page. `None` when no pushed theme is active: nothing to fall back to.
 pub fn fallback(path: &str, detail: &str) -> Option<&'static Theme> {
+    if let Some(p) = crate::theme_package::selected() {
+        return fallback_from(p.theme.name(), path, detail);
+    }
     let Some(Some(p)) = PUSHED.get() else {
         return None;
     };
@@ -199,24 +252,29 @@ fn load(name: &str, json: &str) -> Result<Pushed, String> {
 
 /// Loads a parsed push; templates it lacks come from the default theme.
 fn load_parsed(name: &str, pushed: &PushedTheme) -> Result<Pushed, String> {
+    Ok(Pushed {
+        theme: load_theme(name, pushed, &format!("/_theme/{name}/assets"))?,
+        tag: format!("-t{}", &pushed.hash[..16]),
+    })
+}
+
+/// Loads a theme document (pushed or installed) whose `assets/` are served at `assets_url`;
+/// templates and locales it lacks come from the default theme. The contract `api` range is
+/// checked here (`Theme::load`), so a theme the core cannot run never loads.
+pub(crate) fn load_theme(
+    name: &str,
+    pushed: &PushedTheme,
+    assets_url: &str,
+) -> Result<Theme, String> {
     let default: &[(&str, &str)] = source::THEME_FILES;
-    let theme = Theme::load(
-        pushed,
-        Some(&default),
-        plugins(),
-        &format!("/_theme/{name}/assets"),
-    )
-    .map_err(|e| e.detail)?;
+    let theme = Theme::load(pushed, Some(&default), plugins(), assets_url).map_err(|e| e.detail)?;
     if theme.name() != name {
         return Err(format!(
             "theme name {:?} is not the active theme {name:?}",
             theme.name()
         ));
     }
-    Ok(Pushed {
-        theme,
-        tag: format!("-t{}", &pushed.hash[..16]),
-    })
+    Ok(theme)
 }
 
 /// Theme names are URL path segments: the same shape as option owner names.
@@ -231,7 +289,7 @@ fn plain_name(n: &str) -> bool {
 /// per-file fetches). Call before [`current`] or [`cache_tag`] on any request that renders
 /// or checks theme options; after the first success it costs nothing.
 pub async fn prepare(env: &Env) {
-    ENV.with(|e| *e.borrow_mut() = Some(env.clone()));
+    keep_env(env);
     if PUSHED.get().is_some() {
         return;
     }
@@ -289,6 +347,16 @@ thread_local! {
     static ENV: RefCell<Option<Env>> = const { RefCell::new(None) };
     #[cfg(test)]
     static ABSENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps `env` for [`missing`] and for reading installed themes from R2 without one.
+pub(crate) fn keep_env(env: &Env) {
+    ENV.with(|e| *e.borrow_mut() = Some(env.clone()));
+}
+
+/// The env [`keep_env`] kept; `None` outside a Worker.
+pub(crate) fn env() -> Option<Env> {
+    ENV.with(|e| e.borrow().clone())
 }
 
 /// Of `required` (a plugin's `requires`, plugin.toml), the Worker bindings this isolate lacks.
@@ -384,7 +452,7 @@ async fn read_capped(resp: &mut worker::Response) -> Fetched {
 
 /// A Worker log warning, as `plugin.broken` always was (`console_warn!` only exists in wasm;
 /// host tests print to stderr).
-fn log(line: &str) {
+pub(crate) fn log(line: &str) {
     #[cfg(target_arch = "wasm32")]
     worker::console_warn!("{line}");
     #[cfg(not(target_arch = "wasm32"))]
@@ -583,7 +651,12 @@ mod tests {
         // A later render failure still logs, once.
         assert!(once(LogKind::RenderFailed));
         assert!(!once(LogKind::RenderFailed));
-        for k in [LogKind::Missing, LogKind::Invalid, LogKind::TooLarge] {
+        for k in [
+            LogKind::Missing,
+            LogKind::Invalid,
+            LogKind::TooLarge,
+            LogKind::PackageFetchFailed,
+        ] {
             assert!(once(k));
         }
     }

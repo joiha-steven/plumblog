@@ -344,8 +344,26 @@ fn theme_fixtures() -> Vec<Fixture> {
             });
         }),
         (Kind::ThemeContrast, Target::Theme, |d| {
+            // Dark `text-2` set to the dark background: 1:1 whatever the palette is today.
             edit(d, "theme.toml", |s| {
-                s.replacen("text-2 = \"#a59aa2\"", "text-2 = \"#3a3338\"", 1)
+                let (head, dark) = s.split_once("[colors.dark]").unwrap();
+                let bg = dark
+                    .lines()
+                    .find_map(|l| l.strip_prefix("bg = \""))
+                    .and_then(|v| v.split('"').next())
+                    .unwrap()
+                    .to_owned();
+                let dark: Vec<String> = dark
+                    .lines()
+                    .map(|l| {
+                        if l.starts_with("text-2 =") {
+                            format!("text-2 = \"{bg}\"")
+                        } else {
+                            l.to_owned()
+                        }
+                    })
+                    .collect();
+                format!("{head}[colors.dark]{}", dark.join("\n"))
             });
         }),
         (Kind::ThemeCssSize, Target::Theme, |d| {

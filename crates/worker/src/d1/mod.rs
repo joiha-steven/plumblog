@@ -20,6 +20,7 @@ mod log_sql;
 mod media;
 pub(crate) mod media_clean;
 mod media_upload;
+pub(crate) mod packages;
 mod post_save;
 mod posts;
 mod reader;

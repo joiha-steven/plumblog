@@ -2,6 +2,7 @@
 //! site answering `/healthz` with the active version, and a virtual clock (no real waits).
 
 mod anonymity;
+mod package;
 mod release;
 mod theme;
 

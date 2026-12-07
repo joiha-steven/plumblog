@@ -34,7 +34,7 @@ pub const OPTION_TYPES: &[&str] = &[
 /// unescaped (docs/ARCHITECTURE.md, Plugins and options).
 pub const OPTION_FORMATS: &[&str] = &["css", "html"];
 /// Where an installed theme comes from: built into the Worker, or `blog theme push`.
-pub const THEME_SOURCES: &[&str] = &["embedded", "pushed"];
+pub const THEME_SOURCES: &[&str] = &["embedded", "pushed", "installed"];
 /// `plumblog_syslog::EventKind::ALL`, in order.
 pub const LOG_KINDS: &[&str] = &[
     "auth.sign_in",
@@ -453,6 +453,19 @@ const WEBHOOK_ITEM: &[Prop] = &[nullable("last_delivery", Ty::Shape("webhook_del
 
 const WEBHOOK_LIST: &[Prop] = &[list("webhooks", Ty::Shape("webhook_item"))];
 
+/// An installed package version. `status`: `active`, `previous` (what a rollback activates)
+/// or `installed`; `installed_at` in ms.
+const PACKAGE: &[Prop] = &[
+    p("kind", Ty::Str),
+    p("id", Ty::Str),
+    p("version", Ty::Str),
+    p("hash", Ty::Str),
+    p("status", Ty::Str),
+    p("installed_at", Ty::Int),
+];
+
+const PACKAGE_LIST: &[Prop] = &[list("packages", Ty::Shape("package"))];
+
 /// A user as `GET /api/v1/users` answers it: never the password hash, sessions, passkeys or
 /// tokens. `role` is a `Role` code (`ROLES` in the TS), which is emitted from the enum, not
 /// from a code list here.
@@ -870,6 +883,16 @@ pub const SHAPES: &[Shape] = &[
         name: "webhook_list",
         extends: None,
         props: WEBHOOK_LIST,
+    },
+    Shape {
+        name: "package",
+        extends: None,
+        props: PACKAGE,
+    },
+    Shape {
+        name: "package_list",
+        extends: None,
+        props: PACKAGE_LIST,
     },
     Shape {
         name: "user",

@@ -42,9 +42,9 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
 3. `blog theme check paper` must end with no errors (warnings are allowed). It lists each
    problem with file, line and a fix.
-4. `blog theme push paper` checks again, then deploys a new version with the theme and checks
-   that the site serves it; if not, the previous version comes back by itself (built from
-   source: add `--build`, as for `blog deploy`).
+4. `blog theme install paper` puts the theme on the site with no deploy and makes it active
+   (`--no-activate`: install only). `blog theme use <id>@<version>` switches or rolls back
+   (`--default`: default theme), `blog theme installed` lists them. Token: `PLUMBLOG_TOKEN`.
 5. `blog theme rollback` goes back to the version before the last push (`blog theme list` shows
    the versions; `--to <version-id>` picks one). `blog theme push --default` returns to the
    default theme.

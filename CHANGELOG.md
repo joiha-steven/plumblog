@@ -20,6 +20,10 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ## Unreleased
 
+### New
+
+- Put a theme on your site without a deploy. `blog theme install <folder>` checks the theme, uploads it and switches to it in seconds. `blog theme use` switches between installed themes or goes back to the previous one, and `blog theme installed` lists them. If an installed theme ever fails to load, readers see the default theme instead of an error, and the system log says why. `blog backup` and `blog restore` carry installed themes too (#456).
+
 ### Improved
 
 - A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins (#459).

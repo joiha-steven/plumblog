@@ -578,6 +578,10 @@ pub enum RouteId {
     PluginOptions,
     PluginOptionPut,
     PluginOptionsDelete,
+    PackageList,
+    PackageBlobPut,
+    PackageThemeInstall,
+    PackageThemeActivate,
 }
 
 /// What a request body is.
@@ -1790,6 +1794,62 @@ pub const ROUTES: &[Route] = &[
         204,
         "none",
     ),
+    // Installed packages (docs/ARCHITECTURE.md, Theme and plugin packages), every status.
+    route(
+        RouteId::PackageList,
+        Method::Get,
+        "/api/v1/packages",
+        THEMES,
+        &[],
+        200,
+        "package_list",
+    ),
+    // A package file's raw bytes, named by their SHA-256 (64 lowercase hex): any other bytes
+    // are refused (400 `package.invalid`); bytes already stored are not written again.
+    Route {
+        max_body: crate::package_store::MAX_FILE_BYTES,
+        body: Body::Original,
+        ..route(
+            RouteId::PackageBlobPut,
+            Method::Put,
+            "/api/v1/packages/blobs/{sha}",
+            THEMES,
+            &[path_name("sha")],
+            204,
+            "none",
+        )
+    },
+    // Raw body: the theme document (`theme.json` as `blog theme push` builds it) plus `id`.
+    // Checked like a push (hash, paths, load, contract `api`); 409 `package.incomplete` names
+    // the files (`missing`) not uploaded yet. Installs, never activates.
+    Route {
+        max_body: crate::package_store::MAX_THEME_UPLOAD,
+        body: Body::Original,
+        ..route(
+            RouteId::PackageThemeInstall,
+            Method::Post,
+            "/api/v1/packages/themes",
+            THEMES,
+            &[],
+            201,
+            "package",
+        )
+    },
+    // `{id, version}` of an installed theme, or `{"default": true}` for the bundled one. The
+    // active theme becomes `previous` (activate it again to roll back) and pages roll over.
+    route(
+        RouteId::PackageThemeActivate,
+        Method::Put,
+        "/api/v1/packages/themes/active",
+        THEMES,
+        &[
+            opt("id", Type::Str),
+            opt("version", Type::Str),
+            opt("default", Type::Bool),
+        ],
+        200,
+        "package_list",
+    ),
 ];
 
 /// The MCP tool name of a route, or `None` when the route is not a tool (docs/ARCHITECTURE.md,
@@ -1805,7 +1865,13 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         // The upload in parts: a part's body is raw bytes, and a JSON-RPC message cannot carry
         // them, so the routes around it are no use to MCP either.
         // User admin is session only, and MCP is token only: no tool could ever be allowed.
-        RouteId::Reference
+        // Packages: raw bodies, and installing code is the owner's call through the CLI or
+        // the admin, not an AI tool's.
+        RouteId::PackageList
+        | RouteId::PackageBlobPut
+        | RouteId::PackageThemeInstall
+        | RouteId::PackageThemeActivate
+        | RouteId::Reference
         | RouteId::MediaUpload
         | RouteId::MediaUploadStart
         | RouteId::MediaUploadGet
@@ -2157,6 +2223,10 @@ mod tests {
                                 | RouteId::MediaOriginal
                                 | RouteId::MediaVariant
                                 | RouteId::SiteIconPut
+                                | RouteId::PackageList
+                                | RouteId::PackageBlobPut
+                                | RouteId::PackageThemeInstall
+                                | RouteId::PackageThemeActivate
                         ),
                     "{:?} is not a tool",
                     r.id
@@ -2182,7 +2252,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 10 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 14 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();

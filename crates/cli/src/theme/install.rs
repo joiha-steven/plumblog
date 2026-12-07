@@ -1,0 +1,404 @@
+//! `blog theme install | use | installed`: a theme goes into the site's R2 bucket and becomes
+//! active with no deploy (docs/decisions/2026-12-07-packages-in-r2.md). Files go first, then
+//! the document (the Worker refuses one whose files are not all there), then the switch.
+//!
+//! The site's address is the state file's `origin`; the token is an owner API token
+//! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
+
+use super::store;
+use crate::help::leak;
+use crate::media_clean::{internal, site_failure as generic_failure};
+use crate::setup::{Failure, state_failure};
+use crate::site_api::{self, SiteApi, SiteError};
+use crate::state;
+use crate::text::{Code, Text};
+use plumblog_auth::api_token::ApiTokenSecret;
+use plumblog_i18n::{Key, key};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// The API token `install`, `use` and `installed` send.
+pub const TOKEN_ENV: &str = "PLUMBLOG_TOKEN";
+
+const BLOBS: &str = "/api/v1/packages/blobs/";
+const THEMES: &str = "/api/v1/packages/themes";
+const ACTIVE: &str = "/api/v1/packages/themes/active";
+
+// Plain comments: clap prints doc comments of a derive as help text.
+// `blog theme install <folder>`.
+#[derive(clap::Args, Clone, Debug)]
+pub struct InstallArgs {
+    pub dir: PathBuf,
+    #[arg(long)]
+    pub no_activate: bool,
+}
+
+// `blog theme use <id>@<version>` or `--default`.
+#[derive(clap::Args, Clone, Debug)]
+pub struct UseArgs {
+    #[arg(required_unless_present = "default", conflicts_with = "default")]
+    pub target: Option<String>,
+    #[arg(long)]
+    pub default: bool,
+}
+
+/// Where a call goes and with what: the process environment, or a test's own values.
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    pub token: Option<String>,
+    /// [`site_api::BASE_ENV`]: a loopback address in tests, else `None` (the site's origin).
+    pub base: Option<String>,
+}
+
+impl Env {
+    #[must_use]
+    pub fn from_process() -> Self {
+        let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        Self {
+            token: get(TOKEN_ENV),
+            base: get(site_api::BASE_ENV),
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Failure>;
+
+// `blog theme install | use | installed`, flattened into `blog theme`.
+#[derive(clap::Subcommand, Clone, Debug)]
+pub enum PackageAction {
+    Install(InstallArgs),
+    Use(UseArgs),
+    Installed,
+}
+
+impl PackageAction {
+    /// Runs the command, printing progress to stdout.
+    ///
+    /// # Errors
+    /// The failure's code and plain message.
+    pub fn run(&self, text: &Text) -> std::result::Result<String, (Code, String)> {
+        match self {
+            Self::Install(a) => install(text, a),
+            Self::Use(a) => use_theme(text, a),
+            Self::Installed => installed(text),
+        }
+    }
+}
+
+/// `blog theme install`'s help texts.
+#[must_use]
+pub fn help(c: clap::Command, text: &Text) -> clap::Command {
+    let t = |k: Key| text.t(k, &[]);
+    c.mut_subcommand("install", |c| {
+        c.about(t(key!("cli.theme.install.about")))
+            .mut_arg("dir", |a| {
+                a.help(t(key!("cli.theme.install.dir_help")))
+                    .value_name(leak(t(key!("cli.theme.dir_value"))))
+            })
+            .mut_arg("no_activate", |a| {
+                a.help(t(key!("cli.theme.install.no_activate_help")))
+            })
+    })
+    .mut_subcommand("use", |c| {
+        c.about(t(key!("cli.theme.use.about")))
+            .mut_arg("target", |a| {
+                a.help(t(key!("cli.theme.use.target_help")))
+                    .value_name(leak(t(key!("cli.theme.use.target_value"))))
+            })
+            .mut_arg("default", |a| a.help(t(key!("cli.theme.use.default_help"))))
+    })
+    .mut_subcommand("installed", |c| {
+        c.about(t(key!("cli.theme.installed.about")))
+    })
+}
+
+fn finish(
+    f: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> std::result::Result<String, (Code, String)> {
+    let mut out = std::io::stdout().lock();
+    f(&mut out)
+        .map(|()| String::new())
+        .map_err(|e| (e.code, e.message))
+}
+
+/// `blog theme install <folder>`.
+///
+/// # Errors
+/// The failure's code and plain message.
+pub fn install(text: &Text, a: &InstallArgs) -> std::result::Result<String, (Code, String)> {
+    finish(|out| install_to(text, Path::new("."), &Env::from_process(), a, out))
+}
+
+/// `blog theme use <id>@<version>` or `--default`.
+///
+/// # Errors
+/// As [`install`].
+pub fn use_theme(text: &Text, a: &UseArgs) -> std::result::Result<String, (Code, String)> {
+    finish(|out| use_to(text, Path::new("."), &Env::from_process(), a, out))
+}
+
+/// `blog theme installed`.
+///
+/// # Errors
+/// As [`install`].
+pub fn installed(text: &Text) -> std::result::Result<String, (Code, String)> {
+    finish(|out| installed_to(text, Path::new("."), &Env::from_process(), out))
+}
+
+fn say(out: &mut dyn Write, text: &Text, k: Key, args: &[(&str, String)]) {
+    let _ = writeln!(out, "{}", text.t(k, args));
+}
+
+/// The site client: address from the state file in `site`, token from `env`.
+fn open(text: &Text, site: &Path, env: &Env) -> Result<SiteApi> {
+    let saved = state::load(site).map_err(|e| state_failure(&e, text))?;
+    let origin = saved.and_then(|s| s.origin).ok_or_else(|| {
+        Failure::new(
+            Code::NotSetUp,
+            text,
+            key!("cli.error.not_set_up"),
+            &[("path", state::path(site).display().to_string())],
+        )
+    })?;
+    let secret = env
+        .token
+        .as_deref()
+        .and_then(ApiTokenSecret::parse)
+        .ok_or_else(|| {
+            Failure::new(
+                Code::SiteApi,
+                text,
+                key!("cli.theme.install.err_token"),
+                &[("var", TOKEN_ENV.to_string())],
+            )
+        })?;
+    SiteApi::new(&origin, env.base.as_deref(), secret, site_api::CALL_TIMEOUT)
+        .map_err(|e| failure(text, &e))
+}
+
+/// A call's refusal in words an owner can act on; what is not theirs to fix keeps the
+/// generic message with its code.
+fn failure(text: &Text, e: &SiteError) -> Failure {
+    let (k, args): (Key, Vec<(&str, String)>) = match e {
+        SiteError::Refused {
+            status: 401 | 403, ..
+        } => (key!("cli.theme.install.err_forbidden"), vec![]),
+        SiteError::PackageInvalid { field: Some(f) } => (
+            key!("cli.theme.install.err_invalid_field"),
+            vec![("field", crate::setup::printable(f))],
+        ),
+        SiteError::PackageInvalid { field: None } => {
+            (key!("cli.theme.install.err_invalid"), vec![])
+        }
+        SiteError::PackageIncomplete { missing } => (
+            key!("cli.theme.install.err_incomplete"),
+            vec![("count", missing.len().to_string())],
+        ),
+        SiteError::Refused { status: 409, .. } => (key!("cli.theme.install.err_conflict"), vec![]),
+        SiteError::Network(d) => (
+            key!("cli.theme.install.err_network"),
+            vec![("detail", d.clone())],
+        ),
+        _ => return generic_failure(text, e),
+    };
+    Failure::new(Code::SiteApi, text, k, &args)
+}
+
+/// `id` of `theme.toml`, which the install route needs and a push does without.
+fn manifest_id(b: &store::Built) -> Option<String> {
+    let v: Value = serde_json::from_str(b.doc.files.get("theme.toml.json")?).ok()?;
+    v.get("id")?.as_str().map(str::to_owned)
+}
+
+/// Each distinct file of the theme by its SHA-256.
+fn blobs(b: &store::Built) -> BTreeMap<&str, &[u8]> {
+    b.doc
+        .assets
+        .iter()
+        .filter_map(|(path, sha)| Some((sha.as_str(), b.assets.get(path)?.as_slice())))
+        .collect()
+}
+
+fn upload(api: &SiteApi, text: &Text, have: &BTreeMap<&str, &[u8]>, shas: &[&str]) -> Result<()> {
+    for sha in shas {
+        let bytes = have.get(sha).ok_or_else(|| {
+            internal(
+                text,
+                &format!("the site asked for a file {sha} the theme lacks"),
+            )
+        })?;
+        api.put_raw(&format!("{BLOBS}{sha}"), bytes)
+            .map_err(|e| failure(text, &e))?;
+    }
+    Ok(())
+}
+
+/// Checks and builds the theme (no call yet), then sends files, document and switch. `site`
+/// holds the state file.
+///
+/// # Errors
+/// The check's findings, or a [`Failure`] in plain words.
+pub fn install_to(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    a: &InstallArgs,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let report =
+        super::check_theme(text, &a.dir).map_err(|(code, message)| Failure { code, message })?;
+    let _ = write!(out, "{report}");
+    let built = store::build(&a.dir).map_err(|(path, reason)| {
+        Failure::new(
+            Code::ThemeInvalid,
+            text,
+            key!("cli.error.theme_invalid"),
+            &[("path", path), ("reason", reason.words(text))],
+        )
+    })?;
+    let id = manifest_id(&built).ok_or_else(|| {
+        Failure::new(
+            Code::ThemeInvalid,
+            text,
+            key!("cli.theme.install.no_id"),
+            &[],
+        )
+    })?;
+    let mut doc = serde_json::to_value(&built.doc).map_err(|e| internal(text, &e.to_string()))?;
+    doc["id"] = json!(id);
+    let body = serde_json::to_vec(&doc).map_err(|e| internal(text, &e.to_string()))?;
+    let api = open(text, site, env)?;
+
+    let have = blobs(&built);
+    if !have.is_empty() {
+        let bytes: usize = have.values().map(|b| b.len()).sum();
+        #[allow(clippy::cast_precision_loss)]
+        let mb = (bytes as f64 / 1_048_576.0).max(0.1);
+        say(
+            out,
+            text,
+            key!("cli.theme.install.uploading"),
+            &[
+                ("count", have.len().to_string()),
+                ("size", format!("{mb:.1}")),
+            ],
+        );
+        upload(&api, text, &have, &have.keys().copied().collect::<Vec<_>>())?;
+    }
+    let posted = match api.post_raw_json(THEMES, &body) {
+        // Another install's sweep or a lost file: send what the site names, once more.
+        Err(SiteError::PackageIncomplete { missing }) => {
+            let missing: Vec<&str> = missing.iter().map(String::as_str).collect();
+            upload(&api, text, &have, &missing)?;
+            api.post_raw_json(THEMES, &body)
+        }
+        other => other,
+    };
+    posted.map_err(|e| failure(text, &e))?;
+    let name = vec![("id", id.clone()), ("version", built.doc.version.clone())];
+    say(out, text, key!("cli.theme.install.installed"), &name);
+    if a.no_activate {
+        say(out, text, key!("cli.theme.install.not_active"), &name);
+        return Ok(());
+    }
+    activate(&api, text, &json!({"id": id, "version": built.doc.version}))?;
+    say(out, text, key!("cli.theme.install.active"), &[]);
+    Ok(())
+}
+
+fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
+    api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
+        SiteError::Refused { status: 404, .. } => Failure::new(
+            Code::SiteApi,
+            text,
+            key!("cli.theme.use.err_not_installed"),
+            &[],
+        ),
+        e => failure(text, &e),
+    })
+}
+
+/// `blog theme use`, with the state folder and environment given.
+///
+/// # Errors
+/// As [`install_to`].
+pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Write) -> Result<()> {
+    let body = match a.target.as_deref().map(|t| t.rsplit_once('@')) {
+        None => json!({"default": true}),
+        Some(Some((id, version))) if !id.is_empty() && !version.is_empty() => {
+            json!({"id": id, "version": version})
+        }
+        Some(_) => {
+            let t = a.target.clone().unwrap_or_default();
+            return Err(Failure::new(
+                Code::SiteApi,
+                text,
+                key!("cli.theme.use.err_target"),
+                &[("target", crate::setup::printable(&t))],
+            ));
+        }
+    };
+    activate(&open(text, site, env)?, text, &body)?;
+    let k = if a.default {
+        key!("cli.theme.use.default")
+    } else {
+        key!("cli.theme.install.active")
+    };
+    say(out, text, k, &[]);
+    Ok(())
+}
+
+fn status_words(text: &Text, status: &str) -> String {
+    match status {
+        "active" => text.t(key!("cli.theme.installed.status_active"), &[]),
+        "previous" => text.t(key!("cli.theme.installed.status_previous"), &[]),
+        "installed" => text.t(key!("cli.theme.installed.status_installed"), &[]),
+        other => other.to_string(),
+    }
+}
+
+/// `blog theme installed`, with the state folder and environment given.
+///
+/// # Errors
+/// As [`install_to`].
+pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) -> Result<()> {
+    let v = open(text, site, env)?
+        .get("/api/v1/packages")
+        .map_err(|e| failure(text, &e))?;
+    let field = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let mut rows: Vec<[String; 3]> = v
+        .get("packages")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|p| {
+                    [
+                        field(p, "id"),
+                        field(p, "version"),
+                        status_words(text, &field(p, "status")),
+                    ]
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if rows.is_empty() {
+        say(out, text, key!("cli.theme.installed.empty"), &[]);
+        return Ok(());
+    }
+    rows.insert(
+        0,
+        [
+            text.t(key!("cli.theme.installed.col_id"), &[]),
+            text.t(key!("cli.theme.installed.col_version"), &[]),
+            text.t(key!("cli.theme.installed.col_status"), &[]),
+        ],
+    );
+    let width = |i: usize| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0);
+    let (w0, w1) = (width(0), width(1));
+    for r in &rows {
+        let _ = writeln!(out, "{:<w0$}  {:<w1$}  {}", r[0], r[1], r[2]);
+    }
+    Ok(())
+}

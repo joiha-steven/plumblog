@@ -7,6 +7,7 @@ pub mod image;
 pub mod image_strip;
 pub mod media_types;
 pub mod package;
+pub mod package_store;
 pub mod plan;
 pub mod shape;
 pub mod site_image;
@@ -151,6 +152,13 @@ stable_codes! {
         // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
         // reads the marker may still act for it until the next toggle or `blog deploy`.
         PluginCleanupPending => "plugin.cleanup_pending",
+        // A package upload was refused as sent: a file whose bytes do not match its SHA-256,
+        // or a theme document that is malformed, misnamed, mis-hashed or does not load (its
+        // contract `api` range included). Nothing was stored.
+        PackageInvalid => "package.invalid",
+        // A theme document lists files not uploaded yet: the error names their SHA-256s
+        // (`missing`). Nothing was stored; upload them, then send the document again.
+        PackageIncomplete => "package.incomplete",
         // D1 refused because the Free plan's daily row read or write limit is used up: every
         // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
         DailyLimit => "store.daily_limit",
@@ -594,6 +602,8 @@ mod tests {
                 (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
                 (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
                 (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
+                (ErrorCode::PackageInvalid, "package.invalid"),
+                (ErrorCode::PackageIncomplete, "package.incomplete"),
                 (ErrorCode::DailyLimit, "store.daily_limit"),
                 (
                     ErrorCode::LanguagesOverBudget,

@@ -62,6 +62,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         ));
     }
     let draft = draft(ctx, me, f).await?;
+    crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     let db = crate::pages::db_source(&ctx.store);
     let started = worker::Date::now().as_millis();
     let html = crate::pages::preview(&db, &db, draft)

@@ -16,14 +16,14 @@ never backed up. Run commands in the site's folder; see `blog guide setup` for t
   one instant: its first lines name the bookmark taken just before, its last lines the rows
   per table. `blog deploy` writes one when migrations are pending, or always with `--export`.
 - **`blog backup`**: a dump without deploying, plus every media file (pictures with their resized
-  variants, and any PDF, Office file, ZIP, text file or video) from R2 to `backups/media/<r2 key>`. Long rows go in pieces under D1's limit of
+  variants, and any PDF, Office file, ZIP, text file or video) from R2 to `backups/media/<r2 key>`, and installed themes (R2 `packages/`) to `backups/packages/`. Long rows go in pieces under D1's limit of
   100,000 bytes per statement; a row added during the copy brings the rows it points to.
 
 ```sh
 blog backup
 ```
 
-`--no-media` copies only the database; `--out <dir>` picks another folder than `backups/`.
+`--no-media` copies only the database (no media, no installed themes); `--out <dir>` picks another folder than `backups/`.
 Media is fetched up to 6 files at a time and copying resumes: `backups/media/manifest.json` lists each file's size and SHA-256, and a
 re-run fetches only what is missing or changed. Each file is checked against the size the
 database records, and against R2's checksum when it is a plain MD5. A file that fails is not
@@ -55,6 +55,6 @@ reruns missing migrations and moves the cache version past every value used befo
 rows than the file in a table the site never prunes is `restore.count_mismatch`; if that or a
 migration fails, give the owner the undo command it prints (deploy names the same one). Last, it signs everyone out and revokes every token, invite and code; if that fails or a run dies, run `blog restore --reset-credentials --yes`. The owner signs in again, makes new tokens, redoes password, passkey and user changes since the backup, and checks webhooks. Passwords and passkeys are as they were then, passkey counters too: sign in once with each passkey, and remove any the owner does not recognise.
 `blog restore --media` (after the database) puts back each file the database lists and R2 lacks,
-from `backups/media` (`--from <dir>`) when `manifest.json` vouches for it, never overwriting; a file over 300 MiB (the API's limit for one upload) goes up in parts through R2's S3 API, same token.
+from `backups/media` (`--from <dir>`) when `manifest.json` vouches for it, never overwriting; a file over 300 MiB (the API's limit for one upload) goes up in parts through R2's S3 API, same token. Then installed themes from `backups/packages`, the same way; a theme file missing from both is a warning, and the site shows its bundled theme until that theme is installed again.
 Re-runs fix Cloudflare errors; other failures need the owner (see the error). The OS frees
 `.blog-deploy.lock` even for a killed run: never delete it (network drive: `blog guide setup`).

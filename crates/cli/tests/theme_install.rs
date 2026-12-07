@@ -1,0 +1,431 @@
+//! `blog theme install | use | installed` against a small fake of the site's package routes:
+//! the order of calls, the retry on `package.incomplete`, no call at all after a failed check,
+//! and the plain messages for a refused token and for no answer.
+
+use plumblog_auth::base64url;
+use plumblog_cli::setup::Failure;
+use plumblog_cli::state::{self, SiteState};
+use plumblog_cli::text::{Code, Text};
+use plumblog_cli::theme::install::{Env, InstallArgs, UseArgs, install_to, installed_to, use_to};
+use plumblog_cli::theme::{self, store};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn en() -> Text {
+    Text::new("en")
+}
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Self {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let p = std::env::temp_dir().join(format!(
+            "plumblog-install-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Call {
+    method: String,
+    path: String,
+    bearer: bool,
+    body: Vec<u8>,
+}
+
+type Answer = Box<dyn FnMut(usize, &Call) -> (u16, String) + Send>;
+
+struct Fake {
+    base: String,
+    calls: Arc<Mutex<Vec<Call>>>,
+}
+
+impl Fake {
+    fn start(answer: Answer) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (shared, answer) = (Arc::clone(&calls), Arc::new(Mutex::new(answer)));
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (shared, answer) = (Arc::clone(&shared), Arc::clone(&answer));
+                thread::spawn(move || serve(&stream, &shared, &answer));
+            }
+        });
+        Self { base, calls }
+    }
+
+    fn calls(&self) -> Vec<Call> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn shape(&self) -> Vec<String> {
+        self.calls()
+            .iter()
+            .map(|c| {
+                let p = c.path.strip_prefix("/api/v1/packages/").unwrap();
+                let p = if p.starts_with("blobs/") { "blobs" } else { p };
+                format!("{} {p}", c.method)
+            })
+            .collect()
+    }
+}
+
+fn serve(stream: &TcpStream, calls: &Mutex<Vec<Call>>, answer: &Mutex<Answer>) {
+    let mut reader = BufReader::new(stream);
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let mut parts = line.split_whitespace();
+        let (method, path) = (
+            parts.next().unwrap().to_string(),
+            parts.next().unwrap().to_string(),
+        );
+        let (mut len, mut bearer) = (0, false);
+        loop {
+            let mut h = String::new();
+            reader.read_line(&mut h).unwrap();
+            let h = h.trim_end().to_ascii_lowercase();
+            if h.is_empty() {
+                break;
+            }
+            if let Some(v) = h.strip_prefix("content-length:") {
+                len = v.trim().parse().unwrap();
+            }
+            bearer |= h.starts_with("authorization: bearer plb_");
+        }
+        let mut body = vec![0; len];
+        reader.read_exact(&mut body).unwrap();
+        let call = Call {
+            method,
+            path,
+            bearer,
+            body,
+        };
+        let n = {
+            let mut all = calls.lock().unwrap();
+            all.push(call.clone());
+            all.len() - 1
+        };
+        let (status, text) = (answer.lock().unwrap())(n, &call);
+        let text = if status == 204 { String::new() } else { text };
+        let out = format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{text}",
+            text.len()
+        );
+        if (&*stream).write_all(out.as_bytes()).is_err() {
+            return;
+        }
+    }
+}
+
+const ROW: &str = r#"{"kind":"theme","id":"x/y","version":"1.0.0","hash":"h","status":"installed","installed_at":1}"#;
+
+/// Blobs 204, install 201, switch 200, list: the happy answers.
+fn happy() -> Answer {
+    Box::new(|_, c| match (c.method.as_str(), c.path.as_str()) {
+        ("PUT", p) if p.contains("/blobs/") => (204, String::new()),
+        ("POST", _) => (201, ROW.to_string()),
+        ("PUT", _) => (200, r#"{"packages":[]}"#.to_string()),
+        _ => (
+            200,
+            format!(
+                r#"{{"packages":[{ROW},{}]}}"#,
+                ROW.replace("1.0.0", "1.1.0").replace("installed", "active")
+            ),
+        ),
+    })
+}
+
+fn token() -> String {
+    format!("plb_{}", base64url::encode(&[7u8; 32]))
+}
+
+/// A site folder whose state holds `base` as the origin, and a fresh theme folder in it.
+fn setup(base: &str) -> (Temp, PathBuf) {
+    let t = Temp::new();
+    let st = SiteState {
+        origin: Some(base.to_string()),
+        ..SiteState::default()
+    };
+    state::save(&t.0, &st, &[]).unwrap();
+    let dir = t.0.join("paper");
+    theme::new(&en(), &dir, None).unwrap();
+    (t, dir)
+}
+
+fn env(base: &str) -> Env {
+    Env {
+        token: Some(token()),
+        base: Some(base.to_string()),
+    }
+}
+
+fn install(site: &Path, e: &Env, dir: &Path, no_activate: bool) -> (Result<(), Failure>, String) {
+    let mut out = Vec::new();
+    let a = InstallArgs {
+        dir: dir.to_path_buf(),
+        no_activate,
+    };
+    let r = install_to(&en(), site, e, &a, &mut out);
+    (r, String::from_utf8(out).unwrap())
+}
+
+fn post_body(f: &Fake) -> serde_json::Value {
+    let c = f.calls().into_iter().find(|c| c.method == "POST").unwrap();
+    serde_json::from_slice(&c.body).unwrap()
+}
+
+#[test]
+fn installs_files_then_document_then_switches() {
+    let f = Fake::start(happy());
+    let (t, dir) = setup(&f.base);
+    let (r, out) = install(&t.0, &env(&f.base), &dir, false);
+    r.unwrap_or_else(|e| panic!("{}", e.message));
+    let shape = f.shape();
+    let n = shape.iter().filter(|s| *s == "PUT blobs").count();
+    assert!(n > 0, "the default theme has files: {shape:?}");
+    let mut want = vec!["PUT blobs"; n];
+    want.extend(["POST themes", "PUT themes/active"]);
+    assert_eq!(shape, want);
+    assert!(f.calls().iter().all(|c| c.bearer));
+    // Each file goes to the path named by its own SHA-256.
+    for c in f.calls().iter().filter(|c| c.path.contains("/blobs/")) {
+        let sha = c.path.rsplit('/').next().unwrap();
+        assert_eq!(store::sha256_hex(&c.body), sha);
+    }
+    let doc = post_body(&f);
+    assert!(doc["id"].as_str().unwrap().contains('/'), "{doc}");
+    assert!(doc["files"]["theme.toml.json"].is_string());
+    let active: serde_json::Value =
+        serde_json::from_slice(&f.calls().last().unwrap().body).unwrap();
+    assert_eq!(active["id"], doc["id"]);
+    assert_eq!(active["version"], doc["version"]);
+    assert!(out.contains("Uploading"), "{out}");
+    assert!(out.contains("Installed "), "{out}");
+    assert!(out.contains("Now active"), "{out}");
+}
+
+#[test]
+fn no_activate_stops_after_the_install() {
+    let f = Fake::start(happy());
+    let (t, dir) = setup(&f.base);
+    let (r, out) = install(&t.0, &env(&f.base), &dir, true);
+    r.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(f.shape().last().unwrap(), "POST themes");
+    assert!(out.contains("blog theme use"), "{out}");
+    assert!(!out.contains("Now active"), "{out}");
+}
+
+#[test]
+fn incomplete_answer_uploads_the_missing_file_and_posts_once_more() {
+    let mut first = String::new();
+    let mut posts = 0;
+    let mut ok = happy();
+    let f = Fake::start(Box::new(move |n, c| {
+        if c.method == "PUT" && first.is_empty() {
+            first = c.path.rsplit('/').next().unwrap().to_string();
+        }
+        if c.method == "POST" {
+            posts += 1;
+            if posts == 1 {
+                return (
+                    409,
+                    format!(r#"{{"error":"package.incomplete","missing":["{first}"]}}"#),
+                );
+            }
+        }
+        ok(n, c)
+    }));
+    let (t, dir) = setup(&f.base);
+    let (r, _) = install(&t.0, &env(&f.base), &dir, true);
+    r.unwrap_or_else(|e| panic!("{}", e.message));
+    let calls = f.calls();
+    let first = calls[0].path.clone();
+    let shape = f.shape();
+    let posts: Vec<usize> = (0..shape.len())
+        .filter(|i| shape[*i] == "POST themes")
+        .collect();
+    assert_eq!(posts.len(), 2, "{shape:?}");
+    assert_eq!(shape[posts[0] + 1], "PUT blobs", "{shape:?}");
+    assert_eq!(posts[1], posts[0] + 2, "{shape:?}");
+    assert_eq!(calls[posts[0] + 1].path, first, "the file the site named");
+}
+
+#[test]
+fn a_failed_check_sends_nothing() {
+    let f = Fake::start(happy());
+    let (t, dir) = setup(&f.base);
+    let toml = dir.join("theme.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let broken = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("version") {
+                "version = \"one\""
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&toml, broken).unwrap();
+    let (r, _) = install(&t.0, &env(&f.base), &dir, false);
+    assert_eq!(r.unwrap_err().code, Code::ThemeCheckFailed);
+    assert!(f.calls().is_empty());
+}
+
+#[test]
+fn a_token_without_the_permission_gets_a_plain_message() {
+    let f = Fake::start(Box::new(|_, _| {
+        (403, r#"{"error":"auth.forbidden"}"#.to_string())
+    }));
+    let (t, dir) = setup(&f.base);
+    let (r, _) = install(&t.0, &env(&f.base), &dir, false);
+    let e = r.unwrap_err();
+    assert!(e.message.contains("theme.manage"), "{}", e.message);
+    assert_eq!(f.shape(), vec!["PUT blobs"], "stops at the first refusal");
+}
+
+#[test]
+fn a_refused_theme_names_the_field() {
+    let f = Fake::start(Box::new(|_, c| {
+        if c.method == "POST" {
+            (
+                400,
+                r#"{"error":"package.invalid","field":"version"}"#.to_string(),
+            )
+        } else {
+            (204, String::new())
+        }
+    }));
+    let (t, dir) = setup(&f.base);
+    let (r, _) = install(&t.0, &env(&f.base), &dir, false);
+    assert!(r.unwrap_err().message.contains("version"));
+}
+
+#[test]
+fn no_token_and_no_answer_say_what_to_do() {
+    let f = Fake::start(happy());
+    let (t, dir) = setup(&f.base);
+    let none = Env {
+        token: None,
+        ..env(&f.base)
+    };
+    let (r, _) = install(&t.0, &none, &dir, false);
+    assert!(r.unwrap_err().message.contains("PLUMBLOG_TOKEN"));
+    assert!(f.calls().is_empty());
+    // A port nobody listens on.
+    let gone = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    let (r, _) = install(&t.0, &env(&gone), &dir, false);
+    assert!(
+        r.unwrap_err()
+            .message
+            .contains("run the same command again")
+    );
+}
+
+fn run_use(f: &Fake, t: &Temp, a: &UseArgs) -> (Result<(), Failure>, String) {
+    let mut out = Vec::new();
+    let r = use_to(&en(), &t.0, &env(&f.base), a, &mut out);
+    (r, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn use_switches_to_a_version_or_to_the_default() {
+    let f = Fake::start(happy());
+    let (t, _) = setup(&f.base);
+    let (r, out) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("x/y@1.0.0".into()),
+            default: false,
+        },
+    );
+    r.unwrap();
+    assert!(out.contains("Now active"));
+    let (r, out) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: None,
+            default: true,
+        },
+    );
+    r.unwrap();
+    assert!(out.contains("default"), "{out}");
+    let bodies: Vec<serde_json::Value> = f
+        .calls()
+        .iter()
+        .map(|c| serde_json::from_slice(&c.body).unwrap())
+        .collect();
+    assert_eq!(
+        bodies[0],
+        serde_json::json!({"id": "x/y", "version": "1.0.0"})
+    );
+    assert_eq!(bodies[1], serde_json::json!({"default": true}));
+    let (r, _) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("nonsense".into()),
+            default: false,
+        },
+    );
+    assert!(r.unwrap_err().message.contains("id@version"));
+    assert_eq!(f.calls().len(), 2, "a bad target sends nothing");
+}
+
+#[test]
+fn use_of_a_version_the_site_lacks_says_so() {
+    let f = Fake::start(Box::new(|_, _| {
+        (404, r#"{"error":"api.not_found"}"#.to_string())
+    }));
+    let (t, _) = setup(&f.base);
+    let (r, _) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("x/y@9.9.9".into()),
+            default: false,
+        },
+    );
+    assert!(r.unwrap_err().message.contains("not installed"));
+}
+
+#[test]
+fn installed_lists_id_version_and_status() {
+    let f = Fake::start(happy());
+    let (t, _) = setup(&f.base);
+    let mut out = Vec::new();
+    installed_to(&en(), &t.0, &env(&f.base), &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "{out}");
+    assert!(lines[0].starts_with("Theme"), "{out}");
+    assert!(
+        lines[1].contains("x/y") && lines[1].contains("1.0.0") && lines[1].contains("installed")
+    );
+    assert!(lines[2].contains("1.1.0") && lines[2].contains("active"));
+}

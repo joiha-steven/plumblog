@@ -12,11 +12,13 @@ mod log;
 mod media;
 mod media_clean;
 pub(crate) mod media_upload;
+mod packages;
 pub(crate) mod post_body;
 mod posts;
 mod settings;
 mod stats;
 mod taxonomy;
+mod theme_list;
 mod users;
 mod webhooks;
 
@@ -520,7 +522,7 @@ pub async fn dispatch(
         RouteId::SiteIcons => icons::status(ctx, p).await,
         RouteId::SiteIconPut => icons::put(ctx, p, &input, body).await,
         RouteId::TimezoneList => settings::timezones(&input),
-        RouteId::ThemeList => settings::themes(ctx, &input).await,
+        RouteId::ThemeList => theme_list::themes(ctx, &input).await,
         RouteId::ThemeDeclarations => settings::declarations(ctx, p, theme, &input).await,
         RouteId::ThemeOptions => settings::options(ctx, p, theme, &input).await,
         RouteId::ThemeOptionPut => settings::option_put(ctx, p, theme, &input).await,
@@ -531,6 +533,10 @@ pub async fn dispatch(
         RouteId::PluginOptions => settings::options(ctx, p, plugin, &input).await,
         RouteId::PluginOptionPut => settings::option_put(ctx, p, plugin, &input).await,
         RouteId::PluginOptionsDelete => settings::options_delete(ctx, p, plugin, &input).await,
+        RouteId::PackageList => packages::list(ctx).await,
+        RouteId::PackageBlobPut => packages::blob_put(ctx, &input, body).await,
+        RouteId::PackageThemeInstall => packages::theme_install(ctx, p, body).await,
+        RouteId::PackageThemeActivate => packages::theme_activate(ctx, p, &input).await,
     }
 }
 

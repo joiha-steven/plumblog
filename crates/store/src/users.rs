@@ -76,6 +76,11 @@ pub struct ProfileUpdate {
 pub trait SiteStore {
     /// Part of every page cache key; starts at 1.
     async fn content_version(&self) -> Result<i64>;
+    /// [`Self::content_version`] and the active installed theme (`site.theme_package`, `None`
+    /// for none), in one read: pages learn both without another query.
+    async fn site_head(&self) -> Result<(i64, Option<String>)> {
+        Ok((self.content_version().await?, None))
+    }
 }
 
 #[allow(async_fn_in_trait)]

@@ -189,7 +189,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentBody
         | ErrorCode::CommentLinks
         | ErrorCode::CommentForm
-        | ErrorCode::MultilangInvalid => 400,
+        | ErrorCode::MultilangInvalid
+        | ErrorCode::PackageInvalid => 400,
         ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials => 401,
         // A signed-in user must prove it again (adding or removing a passkey): not a dead
         // session, so not 401.
@@ -215,7 +216,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::MediaAnonymityFiles
         | ErrorCode::MediaCleanConflict
         | ErrorCode::MediaCleanMissing
-        | ErrorCode::PostMultilangOff => 409,
+        | ErrorCode::PostMultilangOff
+        | ErrorCode::PackageIncomplete => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
