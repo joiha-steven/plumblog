@@ -1,4 +1,4 @@
-// spring theme: light/dark toggle, search panel, comment form helpers, copy-code buttons and sidenotes. Every page works fully without this file.
+// spring theme: light/dark toggle, search panel, comment form helpers and sidenotes (code-block keys live in highlight.js, loaded only with code). Every page works fully without this file.
 (() => {
   const d = document, root = d.documentElement;
 
@@ -174,28 +174,6 @@
 
   const prose = d.querySelector(".prose");
   if (!prose) return;
-
-  // Copy button on code blocks. If the clipboard is refused, select the code so the reader can
-  // copy it by hand instead of nothing happening.
-  for (const box of prose.querySelectorAll(".code")) {
-    const pre = box.querySelector("pre");
-    if (!pre) continue;
-    const btn = d.createElement("button");
-    btn.type = "button";
-    btn.className = "copy";
-    if (prose.dataset.uiLang) btn.lang = prose.dataset.uiLang; // not-translated page: the button speaks the page language
-    btn.textContent = prose.dataset.copy || "";
-    btn.addEventListener("click", () => {
-      navigator.clipboard.writeText(pre.innerText).then(() => {
-        btn.textContent = prose.dataset.copied || "";
-        setTimeout(() => (btn.textContent = prose.dataset.copy || ""), 1500);
-      }, (err) => {
-        console.warn("copy failed, code selected instead:", err);
-        getSelection().selectAllChildren(pre);
-      });
-    });
-    box.append(btn);
-  }
 
   // A code block or table wider than the column scrolls inside its box. Chrome lets the keyboard
   // into such a box on its own; Safari does not, so a box that overflows takes focus itself and

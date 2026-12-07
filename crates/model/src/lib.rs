@@ -6,6 +6,7 @@ pub mod api;
 pub mod image;
 pub mod image_strip;
 pub mod media_types;
+pub mod package;
 pub mod plan;
 pub mod shape;
 pub mod site_image;
@@ -13,6 +14,7 @@ pub mod sizes;
 pub mod slug;
 pub mod sort_key;
 pub mod ts;
+mod url_host;
 pub mod zone;
 
 /// Whether `id` is an anchor the reader page itself owns and public links already use:
@@ -103,6 +105,8 @@ stable_codes! {
         RedirectFromLive => "redirect.from_live",
         // A redirect whose target already leads back to its `from`: visitors would go in a circle.
         RedirectLoop => "redirect.loop",
+        // The site already has `plumblog_store::MAX_FOLDER_RULES` folder redirects.
+        RedirectLimit => "redirect.limit_reached",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -573,6 +577,7 @@ mod tests {
                 (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
                 (ErrorCode::RedirectFromLive, "redirect.from_live"),
                 (ErrorCode::RedirectLoop, "redirect.loop"),
+                (ErrorCode::RedirectLimit, "redirect.limit_reached"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),

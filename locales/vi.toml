@@ -376,6 +376,7 @@ about = "Liệt kê các hướng dẫn, hoặc in một hướng dẫn theo ch�
 topic_help = "Chủ đề hướng dẫn (tên file, bỏ đuôi .md)"
 list_head = "Hướng dẫn (chạy `blog guide <chủ đề>`):"
 options_summary = "Các tuỳ chọn của theme và plugin (sinh từ code)"
+contract_summary = "Luật mọi theme và plugin phải theo (sinh từ code)"
 token_summary = "Cách tạo API token Cloudflare cho blog (sinh từ code)"
 topic_value = "CHỦ_ĐỀ"
 
@@ -991,6 +992,7 @@ site_api = "Trang không trả lời như blog cần: {detail}."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."
 restore_not_a_backup = "{path} không phải bản sao lưu cơ sở dữ liệu do blog tạo: {reason}. Chưa có gì thay đổi."
+restore_redirect_chain = "{path} có luật chuyển hướng thư mục {from} -> {to} đưa mọi người đọc vào thư mục của một luật khác, {into}. Trang không cho phép điều đó, nên bản sao lưu đã bị sửa tay: hãy sửa hoặc xoá một trong hai luật trong tệp rồi chạy khôi phục lại. Chưa có gì thay đổi."
 restore_other_site = "{path} là bản sao lưu của một trang khác (mã trang của nó là {theirs}, của trang này là {ours}). Chưa có gì thay đổi. Chỉ khi bạn muốn trang này thành bản sao của trang kia, chạy lại kèm --allow-other-site."
 restore_backup_newer = "{path} do mã mới hơn tạo: nó có migration mà blog này chưa biết ({list}). Chưa có gì thay đổi. Hãy cập nhật blog (blog update) trước rồi mới khôi phục."
 restore_upload_failed = "Tải tệp lên Cloudflare không được: {reason}. Cơ sở dữ liệu chưa bị thay đổi; hãy chạy lại lệnh khôi phục."
@@ -1352,6 +1354,51 @@ fix = "Sửa phần hoặc tuỳ chọn mà thông báo nêu. Plugin lỗi bị 
 [cli.finding.plugin_css_size]
 what = "Khi bật plugin này, CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Cắt bớt CSS của plugin."
+
+[cli.finding.package_id]
+what = "`id` không hợp lệ."
+fix = "Đặt id = \"<tác-giả>/<tên>\" trong manifest: mỗi phần dài 1 đến 40 ký tự gồm a-z, 0-9 và -, bắt đầu bằng chữ cái hoặc chữ số, và phần tên phải trùng với `name`."
+
+[cli.finding.package_version]
+what = "`version` không hợp lệ."
+fix = "Dùng đánh số phiên bản theo semver: MAJOR.MINOR.PATCH, ví dụ 1.2.0, không có số 0 đứng đầu, có thể thêm -prerelease hoặc +build. Mỗi lần đổi mà phát hành đều phải tăng số này."
+
+[cli.finding.package_api]
+what = "`api` không hợp lệ."
+fix = "Đặt api = { min = N, max = N } với số nguyên từ 1, min không lớn hơn max, và khoảng đó phải gồm API {api}; chỉ mở rộng khoảng sau khi đã thử trên API đó."
+
+[cli.finding.package_update_url]
+what = "`update_url` không hợp lệ."
+fix = "Dùng địa chỉ https:// thường (có tên miền công khai, không phải localhost hay địa chỉ nội bộ, không có tên đăng nhập hay mật khẩu, không có khoảng trắng, không có #phần-neo, tối đa 512 ký tự), hoặc xoá dòng này: không có nó thì gói không bao giờ được kiểm tra cập nhật."
+
+[cli.finding.package]
+id_missing = "Thiếu `id`."
+id_type = "`id` phải là chữ dạng \"jane/spring\", đang là {got}."
+id_slash = "`id` phải là tên bạn và tên gói nối bằng dấu gạch chéo, ví dụ `jane/spring`; đang là \"{got}\"."
+id_part = "`id` \"{got}\": mỗi bên dấu gạch chéo dài 1 đến 40 ký tự gồm a-z, 0-9 và -, bắt đầu bằng chữ cái hoặc chữ số."
+id_name = "`id` kết thúc bằng \"{idname}\" nhưng `name` là \"{name}\"; hai tên phải giống nhau."
+version_missing = "Thiếu `version`."
+version_type = "`version` phải là chữ dạng \"1.2.0\", đang là {got}."
+version_numbers = "`version` phải là ba số như 1.2.0 (không có số 0 đứng đầu), đang là \"{got}\"."
+version_identifier = "`version` có phần -prerelease hoặc +build sai (rỗng, có ký tự ngoài chữ, số và -, hoặc một số có số 0 đứng đầu): \"{got}\"."
+api_missing = "Thiếu `api`."
+api_shape = "`api` cần cả `min` và `max` là số nguyên, ví dụ { min = 2, max = 2 }; đang là {got}."
+api_bound = "Số của `api` bắt đầu từ 1; đang là {got}."
+api_order = "`api` có min {min} lớn hơn max {max}."
+api_range = "`api` bao từ {min} đến {max} nhưng blog này chạy API {api}."
+update_url_type = "`update_url` phải là chữ, đang là {got}."
+update_url_scheme = "`update_url` phải bắt đầu bằng https://, đang là \"{got}\"."
+update_url_host = "`update_url` không có tên miền: \"{got}\"."
+update_url_port = "`update_url` có cổng không phải số từ 1 đến 65535: \"{got}\"."
+update_url_local = "`update_url` trỏ tới localhost, chỉ máy này truy cập được: \"{got}\"."
+update_url_loopback = "`update_url` trỏ tới địa chỉ loopback (127.x.x.x hoặc ::1): \"{got}\"."
+update_url_private = "`update_url` trỏ tới địa chỉ mạng nội bộ (10.x, 172.16-31.x, 192.168.x, 100.64-127.x hoặc fc00::/7): \"{got}\"."
+update_url_link_local = "`update_url` trỏ tới địa chỉ link-local (169.254.x.x hoặc fe80::/10): \"{got}\"."
+update_url_unspecified = "`update_url` trỏ tới địa chỉ không xác định (0.x.x.x hoặc ::): \"{got}\"."
+update_url_userinfo = "`update_url` không được chứa tên đăng nhập hay mật khẩu: \"{got}\"."
+update_url_control = "`update_url` không được chứa khoảng trắng hay ký tự điều khiển: \"{got}\"."
+update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
+update_url_length = "`update_url` dài quá 512 ký tự."
 
 [cli.guide_token]
 title = "# API token Cloudflare"
@@ -2334,9 +2381,9 @@ delete_hint = "Người vào {from} sẽ thấy “không tìm thấy”."
 deleted = "Đã xoá chuyển hướng."
 saved = "Đã lưu chuyển hướng."
 from = "Địa chỉ cũ"
-from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #."
+from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #. Thêm /* ở cuối để chuyển cả một thư mục, như /category/*."
 to_label = "Địa chỉ mới"
-to_hint = "Nơi người đọc được đưa tới, như /bai-moi."
+to_hint = "Nơi người đọc được đưa tới, như /bai-moi. Với thư mục, /tag/* giữ nguyên phần còn lại của địa chỉ."
 help_from = "Thêm mọi địa chỉ cũ mà người ta có thể còn dùng, kể cả link đã lưu và đã chia sẻ."
 help_to = "Trỏ tới một trang có thật, để người đọc không rơi vào “không tìm thấy”."
 # The second line of a row.
@@ -2345,6 +2392,7 @@ err_live = "Một bài đang đăng ở địa chỉ này. Hãy chọn địa ch
 err_loop = "Người đọc sẽ bị đưa đi vòng tròn: địa chỉ mới đã dẫn về địa chỉ cũ."
 err_query = "Địa chỉ cũ không được có ? hay #."
 err_path = "Bắt đầu bằng một dấu / và không có khoảng trắng, như /bai-cu."
+err_limit = "Trang đã có 50 chuyển hướng thư mục, mức tối đa. Hãy xoá bớt một cái trước."
 
 [admin.stats]
 title = "Thống kê"
@@ -2557,6 +2605,7 @@ post_published_in_future = "Bài đã đăng không thể có ngày ở tương 
 redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
 redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
 redirect_loop = "Một chuyển hướng sẽ đưa người đọc đi vòng tròn"
+redirect_limit_reached = "Trang đã có số chuyển hướng thư mục tối đa; hãy xoá bớt một cái trước"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

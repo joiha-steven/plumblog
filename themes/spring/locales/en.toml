@@ -33,6 +33,10 @@ previous = "Previous"
 next = "Next"
 copy_code = "Copy"
 copied = "Copied"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "Selected"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "Wrap long lines"
 # Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "Code, scrolls sideways"
 scroll_table = "Table, scrolls sideways"
@@ -157,6 +161,12 @@ credit_text = "Credit line text"
 credit_text_help = "Your own words for that line, still linking to plumblog. Leave empty to show \"Powered by plumblog\" in the reader's language."
 show_author = "Show the author on posts"
 show_author_help = "The \"By\" line under a post's date. Off hides it; search engines still know who wrote the post."
+frame = "Frame pictures"
+frame_help = "Puts a solid frame around each picture in a post and around the post's cover. A picture that is also a link gets no frame. Captions stay outside the frame."
+frame_width = "Frame width"
+frame_width_help = "In pixels, from 1 to 60. On a phone the frame never gets thicker than about 4% of the screen width."
+frame_color = "Frame color"
+frame_color_help = "One color for light mode and one for dark mode. Used only when Frame pictures is on."
 
 # reader: index pages and related posts
 [browse]

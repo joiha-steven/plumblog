@@ -11,6 +11,7 @@ Each release uses these groups, in this order, and leaves out the empty ones:
 - `### Fixed`: bugs, each said as what you saw before and what happens now.
 - `### Before you update`: anything an update asks of you, such as a long migration or a renamed login.
 - `### Known issues`: what is missing or limited, and what to do meanwhile.
+- `### For theme and plugin authors`: every change to what a theme or plugin may use or must declare. Nothing in that contract changes without a line here.
 - `### For contributors`: changes to the repo, the tests or the tools.
 
 Write for the owner, in plain American English: short sentences, one change per bullet, the
@@ -21,6 +22,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### New
 
+- Redirect a whole old folder at once. In Settings > Redirects, an old address ending in `/*` covers every missing page under it. `/category/*` to `/tag/*` sends `/category/news` to `/tag/news`, and `/shop/*` to `/` sends the whole folder to your home page. Your pages and exact redirects still come first. A site can have 50 folder redirects (#450).
 - The main menu can hold pages and links, not just tags. Put About, a few tags and your GitHub in the order you want, up to 8 items, in Settings > Appearance. A page that you unpublish or delete drops out of the menu by itself (#449).
 - Show your tag, series and archive pages as a cloud: names are set larger the more posts they hold. Tags and series are mixed in an order that stays the same, and years stay newest first. It is off until you pick Cloud under Appearance, Options (#462).
 
@@ -31,6 +33,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### Fixed
 
+- Highlight and underline now work in Japanese, Chinese and Korean text. Before, the `==` and `++` marks showed on the page unless there was a space around them. A post you already published changes after your next edit to it (#490).
 - Long posts were refused once the whole request passed 160 KB. Import tools that escape every accented letter made a Vietnamese post hit that with far less text. Now the limit is 160 KB of the post's own text, however it is sent. A longer one gets a clear message in the editor with its size and the limit, and the editor stops sending it until you shorten it. Your text stays on your device (#447).
 
 ### Before you update
@@ -38,6 +41,12 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 - If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
 - The menu setting is now `site_menu`. Your current tag menu keeps working with nothing to do, and the first save in Settings > Appearance moves it over. Scripts that write `site_menu_tags` should write `site_menu` instead: once `site_menu` is saved, `site_menu_tags` is ignored (#449).
 - Theme authors: each `site.nav` item now also has `kind` (`tag`, `page` or `link`) and `rel` (`noopener` on a link to another site, else empty). Print `rel` when it is set. You never need `kind` to draw the menu (#449).
+- If you made your own theme, `blog theme push` refuses it until its `theme.toml` has `id`, `version` and `api`. The theme already on your site keeps working. Run `blog theme check` on its folder and add what it names (#456).
+
+### For theme and plugin authors
+
+- `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which versions of the theme and plugin rules it follows, like `api = { min = 1, max = 1 }`. Today's rules are version 1. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
+- A package can add `update_url`, an HTTPS address where it will announce new versions. Without one, your blog never checks that package for updates (#456).
 
 ### For contributors
 

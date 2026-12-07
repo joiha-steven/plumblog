@@ -181,7 +181,11 @@ fn atom_feed_follows_rfc_4287() {
         assert!(is_rfc3339(d), "{d}");
     }
     // Full content, escaped once, with absolute links.
-    assert!(xml.contains("&lt;div class=&quot;code&quot; data-lang=&quot;rust&quot;&gt;"));
+    assert!(
+        xml.contains(
+            "&lt;div class=&quot;code&quot; data-lang=&quot;rust&quot; data-digits=&quot;"
+        )
+    );
     assert!(!xml.contains("href=&quot;/"), "relative links in content");
 }
 

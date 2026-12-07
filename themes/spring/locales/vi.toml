@@ -32,6 +32,10 @@ previous = "Bài trước"
 next = "Bài sau"
 copy_code = "Chép"
 copied = "Đã chép"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "Đã bôi đen"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "Ngắt dòng dài"
 # Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "Đoạn code, cuộn ngang"
 scroll_table = "Bảng, cuộn ngang"
@@ -153,6 +157,12 @@ credit_text = "Chữ của dòng ghi công"
 credit_text_help = "Chữ bạn muốn thay cho dòng đó, vẫn dẫn về plumblog. Để trống thì hiện \"Vận hành bởi plumblog\" theo ngôn ngữ của người đọc."
 show_author = "Hiện tác giả trong bài"
 show_author_help = "Dòng tên tác giả dưới ngày đăng của bài. Tắt thì ẩn đi; công cụ tìm kiếm vẫn biết ai viết bài."
+frame = "Đóng khung ảnh"
+frame_help = "Viền một khung liền quanh mỗi ảnh trong bài và quanh ảnh bìa của bài. Ảnh có gắn liên kết thì không có khung. Chú thích ảnh nằm ngoài khung."
+frame_width = "Độ dày khung"
+frame_width_help = "Tính bằng pixel, từ 1 đến 60. Trên điện thoại, khung không dày quá khoảng 4% bề ngang màn hình."
+frame_color = "Màu khung"
+frame_color_help = "Một màu cho chế độ sáng và một màu cho chế độ tối. Chỉ dùng khi bật Đóng khung ảnh."
 
 # reader: index pages and related posts
 [browse]

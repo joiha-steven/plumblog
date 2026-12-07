@@ -1,6 +1,10 @@
 # spring: sans-serif, monochrome, one accent. Reading first.
 name = "spring"
 version = "0.2.0"
+# Package contract (`blog theme check`): `id` is <author>/<name>, `api` the core contract range this
+# theme runs on, and an optional `update_url` (https) says where a newer version is published.
+id = "plumblog/spring"
+api = { min = 1, max = 1 }
 font_license = "Inter: SIL Open Font License 1.1, see assets/fonts/license-inter.txt"
 
 # Plugin slots the templates fill with slot(); a plugin partial for any other slot is not shown.
@@ -154,6 +158,35 @@ group = "reading"
 label = "options.show_author"
 help = "options.show_author_help"
 default = true # the byline on a post; JSON-LD still names the author for search engines
+
+[options.frame]
+type = "toggle"
+group = "look"
+label = "options.frame"
+help = "options.frame_help"
+# Off ships nothing; on ships styles/frame.css, after --frame-width and --frame-color from the two
+# options below (render/src/option_sheet.rs), so neither costs a byte while the frame is off.
+default = false
+css = "styles/frame.css"
+reads = ["frame_width", "frame_color"]
+
+[options.frame_width]
+type = "number"
+group = "look"
+label = "options.frame_width"
+help = "options.frame_width_help"
+min = 1
+max = 60
+step = 1
+default = 15
+
+[options.frame_color]
+type = "color"
+group = "look"
+label = "options.frame_color"
+help = "options.frame_color_help"
+# Read only by the frame sheet: it replaces no palette token.
+default = { light = "#000000", dark = "#000000" }
 
 [options.sidenotes]
 type = "toggle"

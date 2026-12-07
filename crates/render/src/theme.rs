@@ -324,9 +324,7 @@ impl Theme {
         plugins: Vec<Plugin>,
         assets_url: &str,
     ) -> Result<Self, ThemeError> {
-        let manifest_src = theme
-            .read(MANIFEST)
-            .ok_or_else(|| ThemeError::new(format!("{MANIFEST} is missing")))?;
+        let manifest_src = crate::contract::read_manifest(theme)?;
         let manifest: Manifest = serde_json::from_str(manifest_src)
             .map_err(|e| ThemeError::new(format!("{MANIFEST}: {e}")))?;
         if manifest.colors.light.keys().ne(manifest.colors.dark.keys()) {
@@ -1420,7 +1418,7 @@ fn load_css(
         }
         if let Some(path) = &decl.css {
             let sheet = read(path)?;
-            if !sheet.contains(VALUE) {
+            if decl.kind == FieldType::Number && !sheet.contains(VALUE) {
                 return Err(ThemeError::new(format!("{path} has no {VALUE} to fill in")));
             }
             styles.insert(path.clone(), minify_with_value(sheet));
@@ -1718,13 +1716,13 @@ fn look(
     let owner = format!("theme:{}", shared.name);
     let (values, mut problems) = shared.schema.resolve(&owner, stored);
 
-    let mut colors = shared.colors.clone();
+    let (mut colors, s, st) = (shared.colors.clone(), &shared.schema, &shared.styles);
     let mut styles = Vec::new();
     let mut sheets = Vec::new();
     let mut sizes = None;
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
-            FieldType::Color => {
+            FieldType::Color if !crate::option_sheet::reads(&s.decls, key) => {
                 let token = decl.token.as_deref().unwrap_or(key);
                 for (mode, map) in [("light", &mut colors.light), ("dark", &mut colors.dark)] {
                     if let Some(c) = values[key].get(mode).and_then(Json::as_str) {
@@ -1739,6 +1737,7 @@ fn look(
                     styles.push(path);
                 }
             }
+            FieldType::Toggle => sheets.extend(crate::option_sheet::sheet(s, key, &values, st)),
             FieldType::Number if decl.css.is_some() || decl.sizes.is_some() => {
                 // Only a changed value adds anything, so the default page is the theme as
                 // written. The value passed `check_value` and the load check required whole
