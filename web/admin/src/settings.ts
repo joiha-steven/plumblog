@@ -9,6 +9,7 @@ import { type MediaCleanStatus, PERMISSION_ROLES, type Permission, type Role, ty
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
+import { redirectsSection, updateSection, usersSection, webhooksSection } from "./settings-sections";
 import { getOnce } from "./early";
 import { helpPair, labelRow, type Help } from "./help";
 import { resetPhrase, unitText } from "./units";
@@ -30,6 +31,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
   { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
+  { key: "update", href: "/admin/settings/update", label: () => t("admin.update.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -69,45 +71,8 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
   else if (active === "redirects") redirectsSection(content, api, o);
+  else if (active === "update") updateSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active, o.role);
-}
-
-/** People is its own chunk: the General form never carries it. */
-function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
-  const load = (): void => {
-    content.replaceChildren(loadingRows(3));
-    Promise.all([import("./users"), loadArea("users")]).then(
-      ([m]) => m.mountUsers(content, api, { me: o.userId, offline: o.offline, head: o.head }),
-      // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-      (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
-    );
-  };
-  load();
-}
-
-/** Webhooks is its own chunk too. */
-function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
-  const load = (): void => {
-    content.replaceChildren(loadingRows(3));
-    Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
-      ([m]) => m.mountWebhooks(content, api, { offline: o.offline, head: o.head }),
-      (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
-    );
-  };
-  load();
-}
-
-/** Redirects: a chunk of its own as well. */
-function redirectsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
-  const load = (): void => {
-    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
-    content.replaceChildren(secHeader(t("admin.redirects.title"), t("admin.redirects.intro")), loadingRows(3));
-    Promise.all([import("./redirects/index"), loadArea("redirects")]).then(
-      ([m]) => m.mountRedirects(content, api, { offline: o.offline }),
-      (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),
-    );
-  };
-  load();
 }
 
 /** Appearance and Plugins draw forms from declarations: a chunk of their own, loaded when asked for. */
