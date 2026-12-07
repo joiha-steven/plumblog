@@ -1190,7 +1190,7 @@ fn series_data<'a>(
     };
     let data = SeriesData {
         series,
-        description,
+        series_description: description,
         posts,
         prev_url,
         next_url,
@@ -1209,7 +1209,9 @@ struct AuthorData<'a> {
 #[derive(Serialize)]
 struct SeriesData<'a> {
     series: &'a crate::Link,
-    description: &'a str,
+    /// Not `description`: base.html sets that name to the meta text, which falls back to the
+    /// site tagline.
+    series_description: &'a str,
     posts: Vec<EntryData<'a>>,
     prev_url: Option<&'a str>,
     next_url: Option<&'a str>,

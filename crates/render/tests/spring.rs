@@ -1575,3 +1575,156 @@ fn a_missing_page_names_no_canonical_url() {
         .unwrap();
     assert!(home.contains("<link rel=\"canonical\" href=\"https://example.com/\">"));
 }
+
+#[test]
+fn a_series_prints_its_own_description_never_the_site_tagline() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let posts = [&a];
+    let series = Link {
+        name: "S".into(),
+        url: "/series/s".into(),
+    };
+    let render = |description: &str| {
+        theme
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Series {
+                    series: &series,
+                    description,
+                    posts: &posts,
+                    prev_url: None,
+                    next_url: None,
+                },
+            )
+            .unwrap()
+    };
+    let main = |html: &str| html[html.find("<main").expect("main")..].to_owned();
+    let none = render("");
+    assert!(!main(&none).contains("list-desc"), "{none}");
+    assert!(!main(&none).contains("A test blog."), "{none}");
+    // The meta description may still fall back to the tagline.
+    assert!(none.contains("<meta name=\"description\" content=\"A test blog.\">"));
+    let own = render("About <it>");
+    assert!(
+        main(&own).contains("<p class=\"list-desc\">About &lt;it&gt;</p>"),
+        "{own}"
+    );
+}
+
+fn render_with(chosen: &[(&str, serde_json::Value)], lang: &str, body: &Body) -> String {
+    let chosen: BTreeMap<String, serde_json::Value> = chosen
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), v.clone()))
+        .collect();
+    load(&theme_files(), &chosen)
+        .render(&site(), &page(lang), body)
+        .unwrap()
+}
+
+fn foot(html: &str) -> &str {
+    html.split("<footer class=\"wrap site-foot\"")
+        .nth(1)
+        .unwrap()
+        .split("</footer>")
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn the_credit_line_is_on_by_default_translated_editable_and_can_be_hidden() {
+    let a = post("a", "A", 0, false);
+    let home = Body::Home {
+        posts: &[&a],
+        older_url: None,
+        newer_url: None,
+    };
+    let link = "<p class=\"foot-credit\"><a href=\"https://plumblog.stevensdesk.com\">";
+    // Default: on, in the page's language, after the owner's footer note.
+    let en = render_with(&[], "en", &home);
+    let f = foot(&en);
+    assert!(
+        f.contains(&format!("{link}Powered by plumblog</a></p>")),
+        "{f}"
+    );
+    assert!(f.find("foot-note").unwrap() < f.find("foot-credit").unwrap());
+    let vi = render_with(&[], "vi", &home);
+    assert!(foot(&vi).contains(&format!(
+        "{link}V\u{1ead}n h\u{e0}nh b\u{1edf}i plumblog</a></p>"
+    )));
+    // The owner's words, escaped; the target stays the project.
+    let own = render_with(
+        &[("credit_text", serde_json::json!("Made with <plumblog>"))],
+        "vi",
+        &home,
+    );
+    assert!(foot(&own).contains(&format!("{link}Made with &lt;plumblog&gt;</a></p>")));
+    // An empty text is the theme's words, not a hidden line.
+    let empty = render_with(&[("credit_text", serde_json::json!(""))], "en", &home);
+    assert!(foot(&empty).contains("Powered by plumblog"));
+    // Only spaces counts as empty: never a blank link with no name; the owner's words are trimmed.
+    let blank = render_with(&[("credit_text", serde_json::json!("   "))], "en", &home);
+    assert!(foot(&blank).contains(&format!("{link}Powered by plumblog</a></p>")));
+    let padded = render_with(
+        &[("credit_text", serde_json::json!("  Mine  "))],
+        "en",
+        &home,
+    );
+    assert!(foot(&padded).contains(&format!("{link}Mine</a></p>")));
+    // Off: no line, whatever the text.
+    let off = render_with(
+        &[
+            ("credit", serde_json::json!(false)),
+            ("credit_text", serde_json::json!("Mine")),
+        ],
+        "en",
+        &home,
+    );
+    assert!(!foot(&off).contains("foot-credit") && !off.contains("plumblog.stevensdesk.com"));
+}
+
+#[test]
+fn the_home_description_line_can_be_hidden_and_meta_keeps_it() {
+    let a = post("a", "A", 0, false);
+    let home = Body::Home {
+        posts: &[&a],
+        older_url: None,
+        newer_url: None,
+    };
+    let on = render_with(&[], "en", &home);
+    assert!(
+        on.contains("<p class=\"intro\">A test blog.</p>"),
+        "default on"
+    );
+    let off = render_with(
+        &[("show_description", serde_json::json!(false))],
+        "en",
+        &home,
+    );
+    assert!(!off.contains("class=\"intro\""));
+    assert!(
+        off.contains("A test blog."),
+        "the meta description keeps it"
+    );
+}
+
+#[test]
+fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
+    let mut p = post("by", "By", 1_790_942_400, false);
+    p.author = Some(plumblog_render::AuthorRef {
+        name: "Mai".into(),
+        url: "/author/mai".into(),
+    });
+    let body = Body::Post {
+        post: &p,
+        prev: None,
+        next: None,
+        comments: None,
+    };
+    let on = render_with(&[], "en", &body);
+    assert!(on.contains("<span class=\"byline\">By <a href=\"/author/mai\""));
+    let off = render_with(&[("show_author", serde_json::json!(false))], "en", &body);
+    assert!(!off.contains("class=\"byline\""));
+    assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
+}
