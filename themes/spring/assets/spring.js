@@ -186,7 +186,14 @@
     if (prose.dataset.uiLang) btn.lang = prose.dataset.uiLang; // not-translated page: the button speaks the page language
     btn.textContent = prose.dataset.copy || "";
     btn.addEventListener("click", () => {
-      navigator.clipboard.writeText(pre.innerText).then(() => {
+      // A terminal block copies its commands only: no prompts, no output lines.
+      let text = pre.innerText;
+      if (pre.querySelector(".tok-prompt")) {
+        const code = pre.cloneNode(true);
+        code.querySelectorAll(".tok-prompt, .tok-output").forEach((t) => t.remove());
+        text = code.textContent.split("\n").filter((l) => l.trim()).join("\n");
+      }
+      navigator.clipboard.writeText(text).then(() => {
         btn.textContent = prose.dataset.copied || "";
         setTimeout(() => (btn.textContent = prose.dataset.copy || ""), 1500);
       }, (err) => {

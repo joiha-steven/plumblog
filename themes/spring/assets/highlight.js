@@ -63,12 +63,16 @@
     ["builtin", kw("print len range enumerate zip open dict list set tuple str int float bool type isinstance super self cls map filter sorted min max sum any all repr")],
     ["number", num], ["function", fn], ["type", caps], ["operator", op], ["punct", punct],
   ];
+  // A "$ " at a line start is a prompt, not part of the command (spring.js copies without it).
   const shell = [
-    ["comment", /(?<!\S)#.*/], ["string", /'[^']*(?:'|$)/], ["string", /"(?:\\[\s\S]|[^"\\])*(?:"|$)/], ["property", /\$(?:\{[^}\n]*\}?|\w+|[@#?$!*-])/],
+    ["prompt", /^\$ (?=\S)/m], ["comment", /(?<!\S)#.*/], ["string", /'[^']*(?:'|$)/], ["string", /"(?:\\[\s\S]|[^"\\])*(?:"|$)/], ["property", /\$(?:\{[^}\n]*\}?|\w+|[@#?$!*-])/],
     ["keyword", kw("if then else elif fi for while until do done case esac in function return local export select")],
     ["builtin", kw("echo printf cd pwd ls cat grep sed awk cp mv rm mkdir chmod chown sudo source exit set unset read test eval exec curl git npm npx cargo docker make")],
     ["attr", /(?<!\S)--?[\w-]+/], ["number", /\b\d+\b/], ["operator", /[|&;<>]+|=/], ["punct", /[{}()[\]]/],
   ];
+  // A terminal session: a line starting with a prompt ($, # as root, % for zsh) is a command,
+  // read as shell; any other line is the program's output, shown quieter.
+  const console_ = [["prompt", /^[$#%] (?=\S)/m], ["output", /^(?![$#%] \S).+/m], ...shell.slice(1)];
   const html = [
     ["comment", /<!--[\s\S]*?(?:-->|$)/], ["keyword", /<![a-z][^>\n]*>?/i], ["tag", /<\/?[\w:-]+|\/?>/], ["attr", /(?<![\w:@.-])[\w:@.-]+(?=\s*=)/],
     ["string", str], ["constant", /&#?\w+;/], ["operator", /=/],
@@ -110,7 +114,7 @@
   ];
   const langs = new Map(Object.entries({ js, javascript: js, jsx: js, ts: js, typescript: js, tsx: js, mjs: js, rust, rs: rust, go, golang: go,
     c: clike, h: clike, cpp: clike, "c++": clike, java: clike, cs: clike, csharp: clike, kotlin: clike, swift: clike, php: clike,
-    python, py: python, sh: shell, bash: shell, shell, zsh: shell, console: shell, html, xml: html, svg: html, vue: html,
+    python, py: python, sh: shell, bash: shell, shell, zsh: shell, console: console_, terminal: console_, "shell-session": console_, html, xml: html, svg: html, vue: html,
     css, scss: css, json, jsonc: json, yaml, yml: yaml, toml, sql, sqlite: sql, markdown, md: markdown, diff, patch: diff }));
 
   // Sticky regexes become matchers with the scanner's shape: (text, i) -> length matched.
