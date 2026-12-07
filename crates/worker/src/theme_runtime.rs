@@ -302,18 +302,28 @@ fn plain_name(n: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
+/// The reader asset's step, then the pushed theme's: the theme never depends on how the asset
+/// went. A failed or final asset only keeps the other languages' pages uncached
+/// (`Choice::ready`); the theme's own locale files cover them, and its fallback files include
+/// the asset's only when it is in by now (the asset step runs first). Futures, so a test can
+/// feed both outcomes.
+async fn steps(
+    name: &str,
+    asset: impl Future<Output = bool>,
+    theme: impl Future<Output = Fetched>,
+) -> Result<Option<Pushed>, String> {
+    let _ = asset.await;
+    decide(name, theme.await)
+}
+
 /// Chooses the theme for this isolate, fetching the reader locale asset and `theme.json` once (a single request, no
 /// per-file fetches). Call before [`current`] or [`cache_tag`] on any request that renders
 /// or checks theme options; after the first success it costs nothing.
 pub async fn prepare(env: &Env) {
     ENV.with(|e| *e.borrow_mut() = Some(env.clone()));
-    // Before the theme is chosen: a pushed theme falls back to the default's locale files,
-    // which must then include the other languages'. Failing, this request renders the
-    // embedded default and the choice waits for a request that loads it.
-    if !reader_locales::load(env).await {
-        return;
-    }
     if PUSHED.get().is_some() {
+        // Chosen already; the asset may still be wanted (a retried failure).
+        let _ = reader_locales::load(env).await;
         return;
     }
     let name = env
@@ -322,10 +332,12 @@ pub async fn prepare(env: &Env) {
         .unwrap_or_default();
     let name = name.trim();
     if name.is_empty() {
+        let _ = reader_locales::load(env).await;
         let _ = PUSHED.set(None);
         return;
     }
     if !plain_name(name) {
+        let _ = reader_locales::load(env).await;
         log_once(
             LogKind::Invalid,
             &format!(
@@ -336,12 +348,17 @@ pub async fn prepare(env: &Env) {
         let _ = PUSHED.set(None);
         return;
     }
-    let started = worker::Date::now().as_millis();
-    let fetched = fetch(env, name).await;
-    let fetched_at = worker::Date::now().as_millis();
-    match decide(name, fetched) {
+    let times = std::cell::Cell::new((0, 0));
+    let theme_fetch = async {
+        let started = worker::Date::now().as_millis();
+        let fetched = fetch(env, name).await;
+        times.set((started, worker::Date::now().as_millis()));
+        fetched
+    };
+    match steps(name, reader_locales::load(env), theme_fetch).await {
         Ok(choice) => {
             if let Some(p) = &choice {
+                let (started, fetched_at) = times.get();
                 log(&format!(
                     "theme.pushed_loaded name={name} tag={} fetch_ms={} load_ms={}",
                     p.tag,
@@ -683,5 +700,35 @@ mod tests {
         for bad in ["", "../x", "a/b", "Paper", "1a", &"a".repeat(65)] {
             assert!(!plain_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_pushed_theme_loads_whatever_happened_to_the_reader_asset() {
+        use std::task::{Context, Poll, Waker};
+        // Every future here is ready at once: one poll finishes it.
+        fn run<F: Future>(f: F) -> F::Output {
+            match std::pin::pin!(f).poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(v) => v,
+                Poll::Pending => panic!("pending"),
+            }
+        }
+        let body = pushed(|_| {}).to_json();
+        // The asset step failed (network, or final: missing, oversized, invalid): `false`.
+        let loaded = run(super::steps("paper", async { false }, async {
+            Fetched::Body(body.clone())
+        }));
+        assert_eq!(
+            loaded.unwrap().expect("the pushed theme").theme.name(),
+            "paper"
+        );
+        // Same with the asset in; and a missing theme is still the default.
+        let ok = run(super::steps("paper", async { true }, async {
+            Fetched::Body(body)
+        }));
+        assert!(ok.unwrap().is_some());
+        let none = run(super::steps("paper", async { false }, async {
+            Fetched::Missing
+        }));
+        assert!(none.unwrap().is_none());
     }
 }

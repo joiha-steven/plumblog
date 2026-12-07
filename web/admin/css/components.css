@@ -372,7 +372,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 }
 @media (max-width: 599px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
+  .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--sh-glass); }
   /* Five keys: Posts, Comments, Stats, Media and More. Pages, Settings, the account and View blog are in the More sheet (shell.ts). */
   .site, .side .spacer, .side .foot, .nav a.in-more, .me:not(.bar-more) { display: none; }
   .bar-more { display: flex; }
@@ -650,10 +650,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* The popover around it adds its own padding and border, so the width leaves room for them too. */
 /* On phones the popover (its padding and border added) spans the page gutters exactly, so its edges match the content's. */
 .confirm, .pubpop, .altpop, .libpop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-8); width: min(var(--pop-w-lg), calc(100vw - 2 * (var(--gutter) + var(--sp-6) + var(--sp-1)))); }
-.toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + var(--lift, 0px) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; width: max-content; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
+.toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + var(--toast-lift, 0px) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; width: max-content; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; white-space: nowrap; }
 @media (pointer: coarse) { .toast button { min-height: var(--ctl); padding-inline: var(--sp-8); } }
-.toast .toast-x { display: inline-grid; place-items: center; flex: none; width: var(--icon-xl); height: var(--icon-xl); text-decoration: none; border-radius: var(--r-round); }
+.toast .toast-x { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--icon-xl); height: var(--icon-xl); padding: 0; text-decoration: none; border-radius: var(--r-round); }
+.toast .toast-x::after { content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: var(--ctl); height: var(--ctl); }
 .toast .toast-x svg { width: var(--icon-md); height: var(--icon-md); }
 /* The one-time "Add to Home Screen" card on iOS Safari: a notice above the phone bar, closed by its one button. */
 .install-card { position: fixed; z-index: var(--z-toast); left: 50%; translate: -50% 0; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; width: min(calc(100% - var(--gutter) * 2), var(--install-w)); display: flex; gap: var(--sp-8); align-items: flex-start; padding: var(--sp-12) var(--sp-4) var(--sp-12) var(--sp-16); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }
@@ -677,7 +678,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .panel { display: none; position: absolute; z-index: var(--z-drawer); top: var(--sp-12); right: max(var(--gutter), calc(var(--bar, 0px) + var(--sp-8)), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--gutter) * 2)); max-height: calc(100% - var(--sp-12) * 2 - env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; animation: slide var(--dur-2) var(--ease); }
 .panel-open .panel { display: block; }
 /* In the empty margin right of the text, as wide as the margin allows up to --drawer-w (--beside-w): no scrim, part of the page. */
-.panel.beside { width: var(--beside-w, var(--drawer-w)); animation-name: fade; }
+.panel.beside { width: var(--beside-w, var(--drawer-w)); }
 /* Phones: a full-height sheet, the same content. */
 @media (max-width: 599px) {
   .panel:not(.beside) { position: fixed; inset: 0; width: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border: 0; border-radius: 0; box-shadow: none; animation-name: rise; }
@@ -690,7 +691,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tools-wrap { position: sticky; top: 0; z-index: var(--z-tools); display: flex; justify-content: center; padding: var(--sp-12) var(--gutter); pointer-events: none; background: linear-gradient(var(--paper) calc(100% - var(--sp-12)), transparent); }
 /* --float: a step above the writing paper, so the bars stand out in dark too. */
 .tools, .bubble { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-8); border-radius: var(--r-pill); background: var(--float); border: 1px solid var(--line-strong); box-shadow: var(--sh-float); font: var(--type-body); transition: opacity var(--dur-3) var(--ease); }
-.bubble { position: fixed; z-index: var(--z-bubble); padding: var(--sp-4); border-color: var(--line-ctl); box-shadow: var(--sh-pop); animation: rise var(--dur-1) var(--ease); }
+.bubble { position: fixed; z-index: var(--z-bubble); padding: var(--sp-4); border-color: var(--line-ctl); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .tools .ib { width: var(--ctl-tool); height: var(--ctl-tool); }
 .tools .ib svg { width: var(--icon-xl); height: var(--icon-xl); }
 .bubble .ib svg { width: var(--icon-lg); height: var(--icon-lg); }
@@ -738,7 +739,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 }
 
 /* ===== Motion off when asked ===== */
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: var(--dur-off) !important; transition-duration: var(--dur-off) !important; } }
+@media (prefers-reduced-motion: reduce) { :root { --lift: 0px; --sink: 0px; --squeeze: 1; } *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* ===== Upload tray: fixed, so progress never moves the page ===== */
 /* Above the phone bar (its height and gaps, as .main's padding counts them) with an 8px inset; from 600px bottom right.
@@ -760,7 +761,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Fixed slots: a status or a button changing never moves what is beside or under it. */
 .tray-state { flex: none; width: calc(var(--sp-56) * 2 + var(--sp-32)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
 .tray-bar { grid-column: 1; height: var(--sp-4); border-radius: var(--r-4); background: var(--line); overflow: hidden; }
-.tray-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) linear; }
+.tray-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) var(--ease-linear); }
 /* A line kept under the bar while a job runs (a picture that goes up as a file). */
 .tray-hint { grid-column: 1; margin: var(--sp-4) 0 0; }
 .tray-acts { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; justify-content: flex-end; }
@@ -776,7 +777,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tray-row.is-err { color: var(--st-err); }
 .tray-row:is(.is-dup, .is-note) { color: var(--text); }
 /* A toast rises above a showing tray instead of covering its last row. */
-:root:has(.tray:not([hidden])) .toast { bottom: calc(var(--toast-y) + var(--lift, 0px) + var(--tray-h, 0px) + var(--sp-8) + var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
+:root:has(.tray:not([hidden])) .toast { bottom: calc(var(--toast-y) + var(--toast-lift, 0px) + var(--tray-h, 0px) + var(--sp-8) + var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
 /* Room after the page's last line, so nothing under the tray stays out of reach. Only the end grows. */
 .tray-gap { display: none; height: calc(var(--tray-h, 0px) + var(--sp-8)); }
 .tray-gap.is-on { display: block; }

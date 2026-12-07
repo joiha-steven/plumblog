@@ -210,12 +210,6 @@ pub async fn cron(env: &Env, store: &D1Store, scope: &Scope, budget: u32) -> u32
         return budget + b.1 - b.0;
     }
     crate::theme_runtime::prepare(env).await;
-    // Pages built without every language's text are not cacheable: marking them handled (or the
-    // version done) would leave this version without a pre-render. The next run tries again.
-    if !crate::reader_locales::locales_ready() {
-        console_log!("{prefix} job.run {PRERENDER_JOB} skipped: reader locales not loaded");
-        return budget + b.1 - b.0;
-    }
     let mut pre = Report::default();
     let mut clean = Report::default();
     run(env, store, &prefix, &id, &mut b, &mut pre, &mut clean).await;
@@ -291,6 +285,13 @@ async fn prerender(
     let mut languages = 1;
     let mut plan = SitePlan::Free;
     let posts = match db.settings().await {
+        // Pages in a language whose text is the asset's are not cacheable until it loads, and
+        // pages left unstored are marked handled: wait (unfinished, nothing marked) rather than
+        // lose the version's pre-render. A site in embedded languages only never waits.
+        Ok(s) if crate::reader_locales::waits_for(&s.languages) => {
+            report.unfinished = true;
+            return 0;
+        }
         Ok(s) => match newest(&db, &s, b).await {
             Ok(posts) => {
                 plan = s.plan;

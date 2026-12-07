@@ -1,0 +1,1 @@
+- The admin now moves one way throughout. The post settings panel slides in from the right even when it sits beside your text, and the bar over selected text opens at the same speed as other menus. If your device asks for less motion, buttons and switches no longer shift when you point at them or press them (#527).

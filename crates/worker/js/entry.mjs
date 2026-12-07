@@ -22,18 +22,17 @@ let app;
 // a static import included, shows.
 const load = () => (app ??= import("./index.js"));
 const withLoadedMark = (res, env) => {
-  const g = globalThis;
-  if (!env.PLUMBLOG_CONTRACT_TESTS || !(g.__plumblogWasmLoaded || g.__plumblogStatsLoaded)) return res;
+  const seen = env.PLUMBLOG_CONTRACT_TESTS ? ["Wasm", "Stats", "Guides"].filter((m) => globalThis[`__plumblog${m}Loaded`] === true) : [];
+  if (!seen.length) return res;
   const out = new Response(res.body, res);
-  if (g.__plumblogWasmLoaded === true) out.headers.set("x-plumblog-wasm", "loaded");
-  if (g.__plumblogStatsLoaded === true) out.headers.set("x-plumblog-stats", "loaded");
+  for (const m of seen) out.headers.set(`x-plumblog-${m.toLowerCase()}`, "loaded");
   return out;
 };
 const wasm = async () => (await load()).default;
 // Lazy JS modules (docs/ARCHITECTURE.md; crates/worker/src/lazy_js.rs lists each name with the
 // only bindings it gets): the wasm calls this after routing and authorizing, with a plain object
 // it built (no headers), those bindings and maybe the request body. Each is imported only then.
-const LAZY = { update: () => import("./update-api.mjs") };
+const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs") };
 globalThis.__plumblogLazy = (name, input, bindings, body) => LAZY[name]().then((m) => m.handle(input, bindings, body));
 
 // Security headers on every answer, set here so cache and R2 hits carry them as wasm answers

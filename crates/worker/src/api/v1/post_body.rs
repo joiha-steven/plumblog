@@ -2,11 +2,12 @@
 //! it uses, its plain text for search, a word count, and the table of contents as JSON; and
 //! the size its Markdown may have.
 
-use plumblog_markdown::TocEntry;
 use plumblog_model::api::MAX_POST_BODY;
 use plumblog_model::{Error, ErrorCode, Result};
 
-use crate::api::body::{Out, object};
+pub use plumblog_markdown::stored::{
+    linked_only_ids, media_ids, plain_text, toc_json, words as word_count,
+};
 
 /// The codes of the renderer's warnings, for the save's answer.
 pub fn warning_codes(r: &plumblog_markdown::Rendered) -> Vec<&'static str> {
@@ -29,124 +30,42 @@ pub fn markdown_fits(m: &str) -> Result<()> {
     .with_number("bytes", n(m.len())))
 }
 
-/// Our media URL: `/media/<id>` then `/`, `.` or the end (`/media/12/heron.avif`,
-/// `/media/12.avif`), site-relative. Anything else (other hosts, names without an id) is not
-/// a library item, so it does not hold media against deletion.
-const MEDIA_PREFIX: &str = "/media/";
-
-fn media_id(src: &str) -> Option<i64> {
-    let rest = src.strip_prefix(MEDIA_PREFIX)?;
-    let end = rest.find(['/', '.']).unwrap_or(rest.len());
-    let digits = &rest[..end];
-    let ok = !digits.is_empty()
-        && digits.len() <= 18
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && !digits.starts_with('0');
-    if ok { digits.parse().ok() } else { None }
-}
-
-/// The value of `attr` (written as ` attr="..."`, the only way the renderer quotes) in one tag's
-/// attributes, without its quotes.
-fn attr<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
-    let key = format!(" {attr}=\"");
-    let at = tag
-        .find(&key)
-        .map(|i| i + key.len())
-        .or_else(|| tag.starts_with(&key[1..]).then_some(key.len() - 1))?;
-    let value = &tag[at..];
-    Some(&value[..value.find('"')?])
-}
-
-/// Ids of our media in the `attr` of every `open` tag of rendered HTML, ascending, deduplicated.
-fn ids_in(html: &str, open: &str, name: &str) -> Vec<i64> {
-    let mut ids: Vec<i64> = html
-        .split(open)
-        .skip(1)
-        .filter_map(|tag| {
-            let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
-            media_id(attr(tag, name)?)
-        })
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-/// Ids of our media a body uses, ascending, without duplicates: pictures and videos in
-/// `<img src>`, files (and anything else) linked in `<a href>`. A linked file is in use, so it
-/// is public while the post is published and cannot be deleted under it. The renderer writes
-/// attributes as `src="..."` / `href="..."`, so no other quoting needs handling.
-#[must_use]
-pub fn media_ids(html: &str) -> Vec<i64> {
-    let mut ids = ids_in(html, "<img ", "src");
-    ids.extend(ids_in(html, "<a ", "href"));
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-/// The ids `media_ids` finds only in links, never embedded as an image. A link to an item that
-/// is gone (deleted before links held media, or a typo) must not fail the save, so the caller
-/// drops those that do not exist; an embedded image keeps the strict rule.
-#[must_use]
-pub fn linked_only_ids(html: &str) -> Vec<i64> {
-    let embedded = ids_in(html, "<img ", "src");
-    ids_in(html, "<a ", "href")
-        .into_iter()
-        .filter(|id| !embedded.contains(id))
-        .collect()
-}
-
-/// Visible text of rendered HTML: tags dropped (each one a word break), the escapes the
-/// renderer writes undone. Same rule as the sample-post seeder (pages/seed.rs).
-#[must_use]
-pub fn plain_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut in_tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => {
-                in_tag = false;
-                out.push(' ');
-            }
-            c if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
-}
-
-/// Words as the renderer counts them for reading time: each CJK or Thai-like character is
-/// one, so unspaced scripts are not counted as a single word per sentence.
-#[must_use]
-pub fn word_count(text: &str) -> i64 {
-    i64::try_from(plumblog_markdown::word_count(text)).unwrap_or(i64::MAX)
-}
-
-/// `[{"level":2,"id":"...","text":"..."}, ...]`.
-#[must_use]
-pub fn toc_json(toc: &[TocEntry]) -> String {
-    let items: Vec<String> = toc
-        .iter()
-        .map(|t| {
-            object(&[
-                ("level", Out::Int(i64::from(t.level))),
-                ("id", Out::Str(t.id.clone())),
-                ("text", Out::Str(t.text.clone())),
-            ])
-        })
-        .collect();
-    format!("[{}]", items.join(","))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{linked_only_ids, media_ids, plain_text, toc_json, word_count};
+
+    /// #491: the table of contents moved to `plumblog_markdown::stored`, shared with `blog posts
+    /// rerender`; it must write what the API's JSON writer wrote, byte for byte, or every post
+    /// would read as changed.
+    #[test]
+    fn toc_json_matches_the_api_writer() {
+        use crate::api::body::{Out, object};
+        use plumblog_markdown::TocEntry;
+        let toc = [
+            TocEntry {
+                level: 2,
+                id: "a\"b\\c".into(),
+                text: "tab\tline\nret\r\u{1}\u{1f}\u{2028}\u{2029}\u{e9} <x> & '".into(),
+            },
+            TocEntry {
+                level: 3,
+                id: String::new(),
+                text: "\u{7f}\u{1f600}".into(),
+            },
+        ];
+        let old: Vec<String> = toc
+            .iter()
+            .map(|t| {
+                object(&[
+                    ("level", Out::Int(i64::from(t.level))),
+                    ("id", Out::Str(t.id.clone())),
+                    ("text", Out::Str(t.text.clone())),
+                ])
+            })
+            .collect();
+        assert_eq!(toc_json(&toc), format!("[{}]", old.join(",")));
+        assert_eq!(toc_json(&[]), "[]");
+    }
 
     /// #447: the text cap counts decoded UTF-8 bytes, and the refusal names the cap.
     #[test]

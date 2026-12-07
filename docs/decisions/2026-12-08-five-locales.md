@@ -13,9 +13,12 @@ language costs about 5 KB gzip and five would add about 25 KB.
   by the `reader_locales` example from `scripts/assemble-assets` with the same conversion the
   build script embeds with. `theme_runtime::prepare` fetches it once per isolate through the
   ASSETS binding before it picks the theme, and keeps it in a `OnceLock`.
-- Until it has loaded (first request, or a failed fetch, logged once and retried), pages
-  render from the `en`/`vi` theme and are not cacheable; the pre-render job skips its run
-  rather than mark pages handled. A build with only embedded languages never fetches.
+- Until it has loaded (first request, a failed fetch, or never: missing, oversized or invalid
+  is final for the isolate, a network failure retried), pages in `en` and `vi` cache as usual;
+  a page in another language renders from the `en`/`vi` theme and is not cacheable. The pushed
+  theme does not wait for the asset. The pre-render job waits (unfinished, nothing marked)
+  only when the site has a language that needs the asset. A build with only embedded
+  languages never fetches.
 - Language matching is `plumblog_i18n::best_match`, used by the admin, the search refusal,
   theme catalogs and the CLI.
 

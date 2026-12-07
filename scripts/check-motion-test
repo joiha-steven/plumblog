@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests scripts/check-motion on a tiny fake themes/plugins tree.
+# Tests scripts/check-motion on a tiny fake themes/plugins/admin tree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -116,6 +116,72 @@ expect PASS $js 'const calm = matchMedia("(prefers-reduced-motion: reduce)").mat
 expect PASS $js '// el.animate() and el.style.transition = 1 and "smooth"'
 expect PASS $js 'if (el.style.transition === "") el.classList.add("animate"); el.style.setProperty("--x", 1); animate();'
 expect PASS $js 'const url = "https://example.com"; const font = "-webkit-font-smoothing";'
+
+# The admin: literals only as token declarations in its tokens.css; TypeScript is read too.
+acss=web/admin/css/pages/a.css
+ats=web/admin/src/editor/a.ts
+expect PASS $acss '.a { transition: transform var(--dur-2) var(--ease-linear); }'
+expect FAIL $acss '.a { transition: transform var(--dur-2) linear; }' "literal easing 'linear'"
+expect FAIL $acss '.a { animation: rise .2s var(--ease); }' "literal time '.2s'"
+expect FAIL $acss ':root { --dur-4: .6s; }' "literal time '.6s'"
+expect FAIL $acss '.a { transition: color var(--dur-1, 120ms); }' "literal time '120ms'"
+expect FAIL web/admin/src/app.css '.a { transition: color 1s; }' 'literal time'
+expect FAIL $ats 'el.animate([{ opacity: 0 }], 200);' "'.animate(' call"
+expect FAIL $ats 'el.style.transition = "none";' 'inline transition/animation style'
+expect FAIL $ats 'h("div", { style: "color: red; transition: color 1s" });' 'in a style string'
+expect FAIL $ats "el.setAttribute('style', 'animation: x 1s');" 'in a style string'
+expect FAIL $ats 'el.style.cssText = `transition: ${d}`;' 'in a style string'
+expect PASS $ats 'h("div", { style: "width: 2px", class: "transition" }); const o = { style: "animation" };'
+expect FAIL $ats 'x.scrollTo({ behavior: "smooth" });' 'prefers-reduced-motion'
+
+expect FAIL $ats 'Object.assign(el.style, { transition: "color 1s" });' 'in a style object'
+expect FAIL $ats 'h("div", { style: { transition: "1s" } });' 'in a style object'
+expect FAIL $ats 'Object.assign(x.querySelector("i").style, { width: "1px", animationDuration: d });' 'in a style object'
+expect PASS $ats 'Object.assign(el.style, { width: "1px" }); const o = { style: { color: "transition" } };'
+
+# Motion tokens are declared in tokens.css only; the reduced-motion rule may still the movements.
+kept='belongs to web/admin/css/tokens.css'
+acomp=web/admin/css/components.css
+for d in '--dur-2: var(--dur-3)' '--ease: var(--ease-linear)' '--lift: -2px' '--sink: 0px' '--squeeze: 1'; do
+  expect FAIL $acss ".a { $d; }" "'${d%%:*}' $kept"
+done
+rule='@media (prefers-reduced-motion: reduce) { :root { --lift: 0px; --sink: 0px; --squeeze: 1; } * { transition: none !important; } }'
+expect PASS $acomp "$rule"
+expect FAIL $acss "$rule" "'--lift' $kept"
+expect FAIL $acomp "$(printf '%s\n.a { --lift: 0px; }' "$rule")" "  $acomp:2: '--lift' $kept"
+expect FAIL $acomp "${rule/--lift: 0px/--lift: -3px}" "'--lift' $kept"
+expect FAIL $ats 'el.style.setProperty("--lift", `${h}px`);' "'--lift' $kept"
+expect PASS $ats 'el.style.setProperty("--toast-lift", `${h}px`);'
+
+# The names the admin shares with the reader's core sheet keep its values.
+admin_tokens() { # CORE_CSS TOKENS_CSS
+  rm -rf "$tmp/root"
+  mkdir -p "$tmp/root/crates/render/core-css" "$tmp/root/web/admin/css"
+  [ -z "$1" ] || printf '%s\n' "$1" > "$tmp/root/crates/render/core-css/motion.css"
+  printf '%s\n' "$2" > "$tmp/root/web/admin/css/tokens.css"
+  out=$(scripts/check-motion "$tmp/root" 2>&1) && rc=0 || rc=$?
+}
+sheet=':root { --dur-1: 120ms; --dur-2: 180ms; --ease: ease-out; --lift: -1px; --sink: 1px; --zoom: 1.02; }
+@media (prefers-reduced-motion: reduce) { :root { --lift: 0px !important; } }'
+same=':root { --dur-1: .12s; --dur-2: 180ms; --dur-3: .3s; --ease: ease-out; --ease-linear: linear; --lift: -1px; --sink: 1px; }'
+admin_tokens "$sheet" "$same"
+[ "$rc" -eq 0 ] && [ -z "$out" ] || fail "equal admin tokens should pass silently: $out"
+for pair in '--dur-1: .12s|--dur-1: .15s' '--dur-2: 180ms|--dur-2: .2s' '--ease: ease-out|--ease: ease' '--lift: -1px|--lift: -2px' '--sink: 1px|--sink: 0px'; do
+  # An unquoted replacement: macOS bash 3.2 would keep the quotes.
+  from=${pair%|*} to=${pair#*|}
+  admin_tokens "$sheet" "${same/"$from"/$to}"
+  [ "$rc" -eq 1 ] && grep -qF "'${pair#*|}' differs" <<< "$out" || fail "parity '${pair#*|}': rc=$rc $out"
+done
+admin_tokens "$sheet" "${same/--sink: 1px;/}"
+[ "$rc" -eq 1 ] && grep -qF "'--sink: 1px' is missing" <<< "$out" || fail "a missing shared token: rc=$rc $out"
+admin_tokens "$sheet" "$same :root { --zoom: 1.05; }"
+[ "$rc" -eq 1 ] && grep -qF "'--zoom: 1.05' differs" <<< "$out" || fail "a declared --zoom must match: rc=$rc $out"
+admin_tokens "$sheet" "$same .a { transition: color 1s; }"
+[ "$rc" -eq 1 ] && grep -qF "literal time '1s'" <<< "$out" || fail "tokens.css may not move things itself: rc=$rc $out"
+admin_tokens "$sheet" "$same :root { --fast: .3s; }"
+[ "$rc" -eq 1 ] && grep -qF "literal time '.3s'" <<< "$out" || fail "tokens.css: a time outside --dur*: rc=$rc $out"
+admin_tokens "" "$same"
+[ "$rc" -eq 1 ] && grep -qF 'cannot compare' <<< "$out" || fail "a missing core sheet must not pass: rc=$rc $out"
 
 # Skipped files and a bad ROOT.
 expect PASS themes/t/assets/fonts/faces.css '.a { transition: 1s; }'

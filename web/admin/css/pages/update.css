@@ -16,5 +16,5 @@
 .upd-blocked { color: var(--st-sched); }
 /* Progress: a track and a bar that scales from the start. */
 .upd-bar { height: var(--st-track-h); border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
-.upd-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform var(--dur-2) linear; }
+.upd-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform var(--dur-2) var(--ease-linear); }
 .upd-step { font: var(--type-item); }

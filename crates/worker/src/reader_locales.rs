@@ -25,6 +25,9 @@ static LOADED: OnceLock<ReaderLocales> = OnceLock::new();
 
 #[cfg(test)]
 thread_local! {
+    /// Tests: the embedded languages [`embedded_lang`] reports on this thread.
+    static TEST_EMBEDDED: std::cell::RefCell<Option<Vec<&'static str>>> =
+        const { std::cell::RefCell::new(None) };
     /// Tests: the language list [`all_langs`] reports on this thread.
     static TEST_LANGS: std::cell::RefCell<Option<Vec<&'static str>>> =
         const { std::cell::RefCell::new(None) };
@@ -36,6 +39,32 @@ thread_local! {
 #[cfg(test)]
 pub fn set_test_langs(langs: Option<&[&'static str]>) {
     TEST_LANGS.with(|t| *t.borrow_mut() = langs.map(<[_]>::to_vec));
+}
+
+/// Tests: pretends these are the embedded languages (`None`: the real list) on this thread.
+#[cfg(test)]
+pub fn set_test_embedded(langs: Option<&[&'static str]>) {
+    TEST_EMBEDDED.with(|t| *t.borrow_mut() = langs.map(<[_]>::to_vec));
+}
+
+/// Whether the wasm embeds the text of `lang` (or the nearest language of ours): a page in it
+/// needs no asset.
+pub fn embedded_lang(lang: &str) -> bool {
+    #[cfg(test)]
+    if let Some(l) = TEST_EMBEDDED.with(|t| t.borrow().clone()) {
+        return plumblog_i18n::best_match(lang, &l).is_some();
+    }
+    plumblog_i18n::best_match(lang, EMBEDDED_LANGS).is_some()
+}
+
+/// Whether pages in any of `languages` cannot be cached yet: the asset is not in and one of
+/// them is not embedded.
+pub fn waits_for(languages: &[String]) -> bool {
+    waits_for_in(locales_ready(), languages)
+}
+
+fn waits_for_in(ready: bool, languages: &[String]) -> bool {
+    !ready && !languages.iter().all(|l| embedded_lang(l))
 }
 
 /// Every language the build has a locale file for: what the admin offers.
@@ -64,21 +93,22 @@ pub fn locales_ready() -> bool {
     LOADED.get().is_some() || !needs_asset()
 }
 
-/// Set when the asset is not in the deployment (404): final for the isolate, never fetched
-/// again. Pages in the other languages then stay English and uncached, and the log says so.
-static ABSENT: AtomicBool = AtomicBool::new(false);
+/// Set when the asset cannot be had in this isolate (missing, too large, invalid): final,
+/// never fetched again. Pages in the languages beyond the embedded ones then stay English and
+/// uncached, and the log says so.
+static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
 /// Whether a fetch of the asset is still worth making (a pre-render run budgets for it).
 pub fn fetch_pending() -> bool {
-    !locales_ready() && !ABSENT.load(Ordering::Relaxed)
+    !locales_ready() && !GAVE_UP.load(Ordering::Relaxed)
 }
 
 /// What a fetch of the asset settled.
 enum Settled {
     Loaded(ReaderLocales),
-    /// 404: the deployment lacks it; asking again cannot help.
-    Absent,
-    /// Anything else may pass: ask again on a later request.
+    /// Missing (404), too large or invalid: asking again gets the same answer.
+    Final(String),
+    /// A network or binding failure may pass: ask again on a later request.
     Retry(String),
 }
 
@@ -86,22 +116,23 @@ fn settle(fetched: Fetched) -> Settled {
     match fetched {
         Fetched::Body(body) => match ReaderLocales::parse(&body) {
             Ok(r) => Settled::Loaded(r),
-            Err(e) => Settled::Retry(e),
+            Err(e) => Settled::Final(e),
         },
-        Fetched::Missing => Settled::Absent,
+        Fetched::Missing => Settled::Final(format!("{ASSET_PATH} is not in the assets")),
         Fetched::TooLarge(n) => {
-            Settled::Retry(format!("{ASSET_PATH} is {n} bytes, over the limit"))
+            Settled::Final(format!("{ASSET_PATH} is {n} bytes, over the limit"))
         }
         Fetched::Failed(e) => Settled::Retry(e),
     }
 }
 
 /// Fetches the asset once per isolate. True when there is nothing more to wait for: the asset
-/// is in ([`locales_ready`]) or the deployment lacks it (404, final, logged once, never fetched
-/// again). Another failure is logged once per isolate and leaves nothing set: false, the
-/// request in hand renders English-only and the next one tries again.
+/// is in ([`locales_ready`]) or cannot be had (final, logged once, never fetched again). A
+/// network failure is logged once per isolate and leaves nothing set: false, and the next
+/// request tries again. Either way the request goes on: pages in the embedded languages need
+/// nothing from it.
 pub async fn load(env: &Env) -> bool {
-    if locales_ready() || ABSENT.load(Ordering::Relaxed) {
+    if locales_ready() || GAVE_UP.load(Ordering::Relaxed) {
         return true;
     }
     let (problem, done) = match settle(fetch_asset(env, ASSET_PATH).await) {
@@ -110,16 +141,16 @@ pub async fn load(env: &Env) -> bool {
             let _ = LOADED.set(r);
             return true;
         }
-        Settled::Absent => {
-            ABSENT.store(true, Ordering::Relaxed);
-            (format!("{ASSET_PATH} is not in the assets"), true)
+        Settled::Final(e) => {
+            GAVE_UP.store(true, Ordering::Relaxed);
+            (e, true)
         }
         Settled::Retry(e) => (e, false),
     };
     log_once(
         LogKind::ReaderLocales,
         &format!(
-            "i18n.reader_locales_failed detail={problem}; other languages' pages are English \
+            "i18n.reader_locales_failed detail={problem}; pages in other languages are English \
              and not cached in this isolate"
         ),
     );
@@ -219,20 +250,36 @@ mod tests {
     }
 
     #[test]
-    fn a_404_is_final_and_other_failures_are_retried() {
-        assert!(matches!(settle(Fetched::Missing), Settled::Absent));
+    fn missing_oversized_and_invalid_assets_are_final_but_network_failures_retry() {
+        let is_final = |f| matches!(settle(f), Settled::Final(_));
+        assert!(is_final(Fetched::Missing));
+        assert!(is_final(Fetched::TooLarge(9)));
+        assert!(is_final(Fetched::Body("nope".into())));
         assert!(matches!(
             settle(Fetched::Failed("HTTP 500".into())),
-            Settled::Retry(_)
-        ));
-        assert!(matches!(settle(Fetched::TooLarge(9)), Settled::Retry(_)));
-        assert!(matches!(
-            settle(Fetched::Body("nope".into())),
             Settled::Retry(_)
         ));
         assert!(matches!(
             settle(Fetched::Body("{}".into())),
             Settled::Loaded(_)
         ));
+    }
+
+    #[test]
+    fn the_pre_render_waits_only_for_a_site_with_a_language_that_needs_the_asset() {
+        let site = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // The build has `ja` in the asset; it is not loaded (absent, or not yet).
+        set_test_langs(Some(&["en", "vi", "ja"]));
+        assert!(!locales_ready());
+        assert!(
+            !super::waits_for(&site(&["en", "vi"])),
+            "an en/vi site runs"
+        );
+        assert!(!super::waits_for(&site(&["en"])));
+        assert!(super::waits_for(&site(&["en", "ja"])), "a ja site waits");
+        assert!(super::waits_for(&site(&["ja"])));
+        // Loaded: nothing waits.
+        assert!(!super::waits_for_in(true, &site(&["en", "ja"])));
+        set_test_langs(None);
     }
 }

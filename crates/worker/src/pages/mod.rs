@@ -9,6 +9,7 @@ mod folders;
 pub(crate) mod menu;
 mod prerender;
 pub(crate) mod reader_db;
+mod readiness;
 pub(crate) mod routes;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod sample;
@@ -770,19 +771,19 @@ pub async fn render_with_ready(
     query: &str,
 ) -> std::result::Result<Outcome, RenderError> {
     let (theme, complete) = configured(base, ext).await.map_err(RenderError::Other)?;
-    let failed = Cell::new(false);
-    let mut out = route(src, theme, ext, search, path, query, &failed)
+    let probe = readiness::Probe::default();
+    let mut out = route(src, theme, ext, search, path, query, &probe)
         .await
         .map_err(|d| {
-            if failed.get() {
+            if probe.failed.get() {
                 RenderError::Theme(d)
             } else {
                 RenderError::Other(d)
             }
         })?;
     if let Outcome::Page { cacheable, .. } = &mut out {
-        // A page built before the reader locale asset loaded may lack its language's text.
-        *cacheable &= complete && ready;
+        // A page in a language whose text is in the asset may lack it until the asset loaded.
+        *cacheable &= complete && readiness::cacheable_in(ready, &probe.lang.borrow());
     }
     Ok(out)
 }
@@ -934,14 +935,16 @@ async fn route(
     search: &impl SearchSource,
     path: &str,
     query: &str,
-    failed: &Cell<bool>,
+    probe: &readiness::Probe,
 ) -> std::result::Result<Outcome, String> {
+    let failed = &probe.failed;
     // The settings read also answers the footer links of the page's language.
     let parsed = routes::parse(path);
     let (settings, footer) = src
         .settings_and_presence(lang_hint(&parsed))
         .await
         .map_err(err)?;
+    readiness::page_lang(path, &settings).clone_into(&mut probe.lang.borrow_mut());
     let origin = public_origin(&settings);
     let mut p = Pages {
         src,

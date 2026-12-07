@@ -4,32 +4,52 @@
 use super::db::Db;
 use super::sample::SampleSource;
 use super::tests::run;
-use super::{Outcome, render, render_in};
-use crate::reader_locales::{ReaderLocales, locales_ready, set_test_langs};
+use super::{Outcome, render, render_in, render_with_ready};
+use crate::reader_locales::{ReaderLocales, locales_ready, set_test_embedded, set_test_langs};
 use plumblog_store::memory::MemoryStore;
 
-fn home_cacheable() -> bool {
+/// Whether `path` (a page of the sample site, languages `en` and `vi`) is cacheable when the
+/// asset is not loaded and only `en` is embedded: `vi` plays the asset's language.
+fn cacheable_without_asset(path: &str) -> bool {
+    set_test_embedded(Some(&["en"]));
     let store = Db(&MemoryStore::default());
-    match run(render(SampleSource::get(), &store, &store, "/", "")).unwrap() {
+    let out = run(render_with_ready(
+        &crate::theme_runtime::build(None).unwrap(),
+        false,
+        SampleSource::get(),
+        &store,
+        &store,
+        path,
+        "",
+    ));
+    set_test_embedded(None);
+    match out.unwrap() {
         Outcome::Page { cacheable, .. } => cacheable,
-        _ => panic!("home is a page"),
+        _ => panic!("{path} is a page"),
     }
 }
 
 #[test]
-fn a_page_is_not_cacheable_until_the_reader_asset_loaded() {
+fn without_the_asset_only_embedded_language_pages_are_cacheable() {
+    assert!(cacheable_without_asset("/"), "an en page needs no asset");
     assert!(
-        locales_ready() && home_cacheable(),
-        "only embedded languages: cacheable as before"
+        cacheable_without_asset("/feed.xml"),
+        "the default language's feed too"
     );
-    set_test_langs(Some(&["en", "vi", "ja"]));
-    assert!(!locales_ready());
     assert!(
-        !home_cacheable(),
-        "a language lives in the asset and it is not loaded"
+        !cacheable_without_asset("/vi/"),
+        "a page in the asset's language waits for it"
     );
-    set_test_langs(None);
-    assert!(home_cacheable());
+    assert!(
+        locales_ready(),
+        "a build whose languages are all embedded is always ready"
+    );
+    // The same pages with the real embedded list: all cacheable.
+    let store = Db(&MemoryStore::default());
+    match run(render(SampleSource::get(), &store, &store, "/vi/", "")).unwrap() {
+        Outcome::Page { cacheable, .. } => assert!(cacheable),
+        _ => panic!("a page"),
+    }
 }
 
 /// One theme file and one plugin file of `ja`, as the asset carries them.
@@ -70,17 +90,20 @@ fn a_page_rendered_with_the_early_choice_stays_uncached_after_the_asset_loads() 
     // ...request B loads it while A awaits storage (the global now says ready)...
     set_test_langs(None);
     assert!(locales_ready());
-    // ...A's page, built from the base theme, must not become cacheable.
+    // ...A's page in the asset's language (`vi` stands in), built from the base theme, must not
+    // become cacheable.
+    set_test_embedded(Some(&["en"]));
     let store = Db(&MemoryStore::default());
     let out = run(render_in(
         &choice,
         SampleSource::get(),
         &store,
         &store,
-        "/",
+        "/vi/",
         "",
     ))
     .unwrap();
+    set_test_embedded(None);
     match out {
         Outcome::Page { cacheable, .. } => assert!(!cacheable),
         _ => panic!("home is a page"),

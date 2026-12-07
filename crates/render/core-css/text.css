@@ -1,0 +1,106 @@
+/* How post and comment text is set. A theme sets the --ty-* values and the --c-* colour roles;
+   its own rules come later and win. */
+:root {
+  --ty-font: system-ui, sans-serif;
+  --ty-head-font: var(--ty-font);
+  --ty-mono: ui-monospace, Menlo, Consolas, monospace;
+  /* 17px on phones, 19px on desktop; rem so a larger default text size still scales. */
+  --ty-size: clamp(1.0625rem, .95rem + .45vw, 1.1875rem);
+  --ty-lh: 1.7; /* room for stacked Vietnamese diacritics */
+  --ty-line: calc(var(--ty-size) * var(--ty-lh)); /* post spacing is counted in it */
+  --ty-gap: calc(var(--ty-line) * .75);
+  --ty-sm: calc(var(--ty-size) * .875);
+  --ty-md: calc(var(--ty-size) * 1.125);
+  --ty-lg: calc(var(--ty-size) * 1.375);
+  --ty-measure: calc(32 * var(--ty-size)); /* about 66 characters */
+  --ty-track: 0em;
+  --ty-h2-track: 0em;
+  --ty-h3-track: 0em;
+  --ty-strong: 600;
+  --ty-head: 650;
+}
+:where(.prose, .comment-body) { font-family: var(--ty-font); font-size: var(--ty-size); line-height: var(--ty-lh); letter-spacing: var(--ty-track); overflow-wrap: break-word; }
+:where(.prose, .comment-body) :where(p, ul, ol, blockquote, dl, figure) { margin: 0 0 var(--ty-gap); }
+p, li, dd, blockquote, figcaption { text-wrap: pretty; }
+strong, b { font-weight: var(--ty-strong); }
+sub, sup { line-height: 0; }
+.nowrap { white-space: nowrap; } /* the renderer keeps punctuation with inline math */
+
+/* Headings sit on body lines, with four times the space above as below. */
+.prose :is(h2, h3, h4) { margin: 0; font-weight: var(--ty-head); line-height: var(--ty-line); text-wrap: balance; }
+.prose h2 { font-family: var(--ty-head-font); font-size: var(--ty-lg); letter-spacing: var(--ty-h2-track); margin: calc(var(--ty-line) * 2) 0 calc(var(--ty-line) * .5); }
+.prose h3 { font-size: var(--ty-md); letter-spacing: var(--ty-h3-track); margin: calc(var(--ty-line) * 1.5) 0 calc(var(--ty-line) * .25); }
+.prose h4 { font-size: var(--ty-size); margin: var(--ty-line) 0 0; }
+.prose h2 + h3 { margin-top: calc(var(--ty-line) * .5); }
+
+/* Underlines sit below Vietnamese dot-below marks and descenders, and skip ink. */
+a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; }
+a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
+/* The author's underline has the link's metrics in ink, so the two never read as one thing. */
+u { text-decoration: underline .075em color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; }
+del { color: var(--c-text-2); text-decoration-thickness: .07em; }
+
+/* Highlight: room above for stacked accents; the margin takes back the side padding. */
+mark { --mark: var(--c-mark-yellow, color-mix(in srgb, var(--c-accent) 20%, transparent)); color: var(--c-text); background: var(--mark); border-radius: .2em; padding: .1em .1em .06em; margin: 0 -.1em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+mark[data-color="green"] { --mark: var(--c-mark-green); }
+mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+mark a, mark a:hover, mark .fnref a { color: inherit; }
+
+/* Inline code follows the size of its line, in headings and notes too. */
+code, kbd { font-family: var(--ty-mono); letter-spacing: 0; font-feature-settings: normal; }
+:not(pre) > code, kbd { font-size: .875em; }
+:not(pre) > code { padding: .1em .32em; border-radius: .25em; background: var(--c-surface); -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere; }
+html mark code { background: color-mix(in srgb, var(--c-bg) 55%, transparent); }
+kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width: 2px; border-radius: .25em; }
+
+blockquote { margin-inline: 0; padding-left: 1.2em; border-left: 2px solid var(--c-text); }
+blockquote > :last-child { margin-bottom: 0; }
+
+:is(.prose, .comment-body) :is(ul, ol) { margin-block: 0 var(--ty-gap); padding-left: 1.4em; }
+.prose li { margin-block: .35em; padding-left: 0; }
+.prose li > :is(ul, ol) { margin-block: .35em 0; }
+.prose ::marker { color: var(--c-text-2); font-variant-numeric: tabular-nums; }
+
+/* The renderer writes a column's alignment as data-align. */
+:is(th, td)[data-align="right"] { text-align: right; }
+:is(th, td)[data-align="center"] { text-align: center; }
+
+.fnref { font-size: .72em; line-height: 0; vertical-align: baseline; position: relative; top: -.55em; font-variant-numeric: tabular-nums; }
+.fnref a { padding: 0 .1em; color: var(--c-accent); font-weight: var(--ty-strong); text-decoration: none; }
+.footnotes { font-size: var(--ty-sm); line-height: 1.6; color: var(--c-text-2); }
+
+/* Math. A long display formula scrolls in its own box (.math-scroll, added when the page is
+   built); a shade shows at a side only while more is hidden past it. */
+.math-scroll { --bg: var(--ty-scroll-bg, var(--c-bg)); --shade: color-mix(in srgb, var(--c-text) 24%, transparent); display: block; direction: ltr; overflow-x: auto; overflow-y: hidden; padding-block: .15em; scrollbar-width: thin; background: linear-gradient(to right, var(--bg) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--bg) 40%, transparent) right / 2rem 100% local, radial-gradient(farthest-side at left, var(--shade), transparent) left / .9rem 100% scroll, radial-gradient(farthest-side at right, var(--shade), transparent) right / .9rem 100% scroll; background-repeat: no-repeat; }
+/* In a list item the number sits on the formula's baseline, at the margin. A grid hands that
+   baseline up; a scrolling block would not, and WebKit would hang the number beside the formula. */
+.prose li > .math-scroll { display: inline-grid; width: 100%; vertical-align: baseline; }
+.callout .math-scroll { --ty-scroll-bg: var(--c-surface); }
+@media print { .math-scroll { overflow: visible; background: none; } }
+/* A formula in a sentence (the browser's compact style) may reach into the leading, so a
+   fraction does not push its line apart. One the author made tall keeps its room: it would
+   run into the next line. */
+math:not([display="block"], :has(mfrac mfrac, munderover, mtable, [displaystyle="true"])) { margin-block: -.15em; }
+math { font-size: 1.1em; }
+/* Words, and a formula that is only a number, read as the sentence around them. No other mn:
+   with a text font on every number WebKit drops root, integral and bracket glyphs. */
+math mtext, math > mn:first-child:nth-last-child(-n+2) { font-family: var(--ty-font); }
+math mtext, math > mn:only-child { font-size: .91em; }
+/* Column alignment for aligned, cases and matrices (pulldown-latex's menv-* classes). */
+.menv-alignlike mtd:nth-child(odd) { text-align: right; justify-items: end; justify-content: end; padding-right: 0; }
+.menv-alignlike mtd:nth-child(2n), .menv-cells-left mtd { text-align: left; justify-items: start; justify-content: start; padding-left: 0; }
+.menv-cases mtd:first-child { padding-right: 1em; }
+.menv-arraylike mtd { padding: .2em .4em; }
+
+/* Japanese and Chinese: more leading, no Latin tracking, strict line breaks, a thin space beside
+   Latin words (never in code, whose columns it would shift); Japanese headings break by phrase. */
+:is(:lang(ja), :lang(zh)) { --ty-track: 0em; --ty-h2-track: 0em; --ty-h3-track: 0em; }
+.prose:is(:lang(ja), :lang(zh)) { line-height: 1.8; letter-spacing: 0; line-break: strict; text-autospace: normal; }
+.prose :is(pre, code, kbd) { text-autospace: no-autospace; }
+:is(h1, h2, h3):lang(ja) { word-break: auto-phrase; }
+
+/* Phones: hyphenate English so a narrow ragged edge stays even; never an address or code. */
+@media (max-width: 30rem) {
+  .prose :is(p, li):lang(en) { -webkit-hyphens: auto; hyphens: auto; hyphenate-limit-chars: 6 3 3; }
+}
+.prose :is(a, code) { -webkit-hyphens: manual; hyphens: manual; }
