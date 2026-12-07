@@ -56,6 +56,8 @@ pub enum Failure {
     EchoBody,
     /// 502 with an HTML body holding the bearer value from character `n` on.
     HtmlWithToken(usize),
+    /// 429 with `Retry-After: <seconds>`.
+    Throttled(u64),
     /// Do the request, then close the connection without a reply (a lost reply).
     DropAfter,
 }
@@ -249,6 +251,18 @@ pub struct State {
     pub public_override: HashMap<String, Vec<u8>>,
     /// Refuse every version with a `ratelimit` binding (an account that does not take them).
     pub refuse_ratelimit: bool,
+    /// R2's S3 API (under `/r2-s3`): open multipart uploads by upload id.
+    pub s3_uploads: HashMap<String, S3Upload>,
+    pub s3_next: usize,
+    /// The id token verify answers (`t1` when unset; empty: no id, so no S3 credentials).
+    pub token_id: Option<&'static str>,
+}
+
+/// An open multipart upload: `<bucket>/<key>` and its parts by number.
+#[derive(Clone, Debug, Default)]
+pub struct S3Upload {
+    pub object: String,
+    pub parts: std::collections::BTreeMap<u64, String>,
 }
 
 /// An R2 object: bytes (text, for the tests) and the `ETag` header it answers with.
@@ -627,16 +641,12 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
             return false;
         }
         Some(Failure::Malformed) => (200, "<html>not json".to_string()),
-        Some(Failure::Status(s)) => (s, err(s, 10013, "injected failure").1.to_string()),
-        Some(Failure::EchoToken) => {
-            let auth = req.header("authorization").unwrap_or("").to_string();
-            (
-                400,
-                err(400, 6003, &format!("Invalid request headers: {auth}"))
-                    .1
-                    .to_string(),
-            )
+        Some(Failure::Throttled(secs)) => {
+            extra = format!("Retry-After: {secs}\r\n");
+            (429, err(429, 971, "throttled").1.to_string())
         }
+        Some(Failure::Status(s)) => (s, err(s, 10013, "injected failure").1.to_string()),
+        Some(Failure::EchoToken) => echo_token(req),
         Some(Failure::EchoBody) => (
             400,
             err(400, 1001, &format!("Bad body: {}", req.body))
@@ -649,7 +659,10 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
             (502, format!("{}{bearer}</pre></html>", "x".repeat(n)))
         }
         None => {
-            if let Some((s, b, e)) = r2_object(&mut st, req) {
+            if let Some((s, b, e)) = r2_s3(&mut st, req) {
+                extra = e;
+                (s, b)
+            } else if let Some((s, b, e)) = r2_object(&mut st, req) {
                 extra = e;
                 (s, b)
             } else {
@@ -710,6 +723,11 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
 
     // Verify answers for any known token; every other call needs an active one.
     match (req.method.as_str(), segs.as_slice()) {
+        ("GET", ["user", "tokens", "verify"] | ["accounts", _, "tokens", "verify"])
+            if st.token_id == Some("") =>
+        {
+            return ok(&json!({"status": token.status, "expires_on": token.expires_on}));
+        }
         ("GET", ["user", "tokens", "verify"]) => {
             return if token.owner == Owner::User {
                 ok(&json!({"id": "t1", "status": token.status, "expires_on": token.expires_on}))
@@ -1934,5 +1952,198 @@ fn paged(list: &[Value], q: &str) -> (u16, Value) {
         json!({"success": true, "errors": [], "messages": [], "result": items,
                "result_info": {"page": page, "per_page": per, "count": items.len(),
                                "total_count": list.len(), "total_pages": total_pages}}),
+    )
+}
+
+type Reply3 = (u16, String, String);
+
+fn s3_error(status: u16, code: &str) -> Reply3 {
+    (
+        status,
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>{code}</Code><Message>{code} (fake)</Message></Error>"
+        ),
+        String::new(),
+    )
+}
+
+/// Checks the Signature Version 4 header against every known token (access key: the id
+/// verify answers, secret: hex SHA-256 of the token), so a request whose wire form differs
+/// from what was signed, or a wrong secret, is refused as R2 refuses it.
+fn s3_authorized(st: &State, req: &Recorded) -> Result<(), Reply3> {
+    use plumblog_auth::base64url::hex;
+    use plumblog_auth::sha256::sha256;
+    use plumblog_cli::cloudflare::s3::{Canonical, signature};
+    let auth = req.header("authorization").unwrap_or("");
+    let field = |name: &str| {
+        auth.split([' ', ','])
+            .find_map(|p| p.strip_prefix(name))
+            .unwrap_or("")
+            .to_string()
+    };
+    let credential = field("Credential=");
+    let signed_names = field("SignedHeaders=");
+    let sig = field("Signature=");
+    let date = req.header("x-amz-date").unwrap_or("").to_string();
+    let payload = req.header("x-amz-content-sha256").unwrap_or("").to_string();
+    let id = st.token_id.unwrap_or("t1");
+    let scope_ok = !id.is_empty()
+        && credential == format!("{id}/{}/auto/s3/aws4_request", date.get(..8).unwrap_or(""));
+    let mut pairs: Vec<String> = req
+        .query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            if p.contains('=') {
+                p.to_string()
+            } else {
+                format!("{p}=")
+            }
+        })
+        .collect();
+    pairs.sort();
+    let canonical_query = pairs.join("&");
+    let headers: Vec<(&str, &str)> = signed_names
+        .split(';')
+        .map(|n| (n, req.header(n).unwrap_or("")))
+        .collect();
+    let canonical = Canonical {
+        method: &req.method,
+        uri: &req.path,
+        query: &canonical_query,
+        headers: &headers,
+        payload_hash: &payload,
+    };
+    let matched = st.tokens.iter().find(|(value, _)| {
+        let secret = hex(&sha256(value.as_bytes()));
+        signature(&secret, &date, "auto", "s3", &canonical) == sig
+    });
+    let Some((_, token)) = matched.filter(|_| scope_ok && signed_names.contains("host")) else {
+        return Err(s3_error(403, "SignatureDoesNotMatch"));
+    };
+    if !token
+        .permissions
+        .contains(&"Account | Workers R2 Storage | Edit")
+    {
+        return Err(s3_error(403, "AccessDenied"));
+    }
+    if payload != "UNSIGNED-PAYLOAD" && payload != hex(&sha256(req.body.as_bytes())) {
+        return Err(s3_error(400, "XAmzContentSHA256Mismatch"));
+    }
+    Ok(())
+}
+
+/// `CompleteMultipartUpload`: the listed parts, in order, each with the `ETag` its upload
+/// answered, become the object.
+fn s3_complete(st: &mut State, req: &Recorded, id: &str, object: String, key: &str) -> Reply3 {
+    let Some(up) = st
+        .s3_uploads
+        .get(id)
+        .filter(|u| u.object == object)
+        .cloned()
+    else {
+        return s3_error(404, "NoSuchUpload");
+    };
+    let mut body = String::new();
+    let mut listed = 0;
+    for part in req.body.split("<Part>").skip(1) {
+        listed += 1;
+        let text = |tag: &str| {
+            let a = part.find(&format!("<{tag}>"))? + tag.len() + 2;
+            let b = part.find(&format!("</{tag}>"))?;
+            Some(part[a..b].to_string())
+        };
+        let (Some(n), Some(etag)) = (text("PartNumber"), text("ETag")) else {
+            return s3_error(400, "MalformedXML");
+        };
+        let Some(bytes) = n.parse::<u64>().ok().and_then(|n| up.parts.get(&n)) else {
+            return s3_error(400, "InvalidPart");
+        };
+        if n != listed.to_string() || etag != format!("\"{}\"", md5_hex(bytes.as_bytes())) {
+            return s3_error(400, "InvalidPart");
+        }
+        body.push_str(bytes);
+    }
+    if listed == 0 || listed != up.parts.len() {
+        return s3_error(400, "InvalidPart");
+    }
+    st.s3_uploads.remove(id);
+    let etag = format!("{}-{listed}", md5_hex(body.as_bytes()));
+    st.objects.insert(
+        object,
+        Object {
+            body,
+            etag: Some(etag.clone()),
+        },
+    );
+    (
+        200,
+        format!(
+            "<CompleteMultipartUploadResult><Key>{key}</Key><ETag>\"{etag}\"</ETag></CompleteMultipartUploadResult>"
+        ),
+        String::new(),
+    )
+}
+
+/// R2's S3 API, path-style under `/r2-s3/<bucket>/<key>`: multipart create, part, complete and
+/// abort, each signed (see [`s3_authorized`]).
+fn r2_s3(st: &mut State, req: &Recorded) -> Option<Reply3> {
+    let rest = req.path.strip_prefix("/r2-s3/")?;
+    let (bucket, key) = rest.split_once('/')?;
+    let key: String = key.split('/').map(unescape).collect::<Vec<_>>().join("/");
+    if let Err(e) = s3_authorized(st, req) {
+        return Some(e);
+    }
+    let q = |name: &str| query(&req.query, name).map(unescape);
+    let object = format!("{bucket}/{key}");
+    Some(
+        match (req.method.as_str(), q("uploadId"), q("partNumber")) {
+            ("POST", None, None) if req.query == "uploads=" => {
+                st.s3_next += 1;
+                // `+` and `/` make the client encode the id it sends back.
+                let id = format!("up+{}/x", st.s3_next);
+                st.s3_uploads.insert(
+                    id.clone(),
+                    S3Upload {
+                        object,
+                        parts: std::collections::BTreeMap::new(),
+                    },
+                );
+                (
+                    200,
+                    format!(
+                        "<InitiateMultipartUploadResult><Bucket>{bucket}</Bucket><Key>{key}</Key><UploadId>{id}</UploadId></InitiateMultipartUploadResult>"
+                    ),
+                    String::new(),
+                )
+            }
+            ("PUT", Some(id), Some(n)) => {
+                let Some(up) = st.s3_uploads.get_mut(&id).filter(|u| u.object == object) else {
+                    return Some(s3_error(404, "NoSuchUpload"));
+                };
+                up.parts.insert(n.parse().ok()?, req.body.clone());
+                let etag = md5_hex(req.body.as_bytes());
+                (200, String::new(), format!("ETag: \"{etag}\"\r\n"))
+            }
+            ("POST", Some(id), None) => s3_complete(st, req, &id, object, &key),
+            ("DELETE", Some(id), None) => {
+                if st.s3_uploads.remove(&id).is_none() {
+                    return Some(s3_error(404, "NoSuchUpload"));
+                }
+                (204, String::new(), String::new())
+            }
+            _ => s3_error(400, "InvalidRequest"),
+        },
+    )
+}
+
+/// 400 whose error message repeats the request's Authorization header.
+fn echo_token(req: &Recorded) -> (u16, String) {
+    let auth = req.header("authorization").unwrap_or("");
+    (
+        400,
+        err(400, 6003, &format!("Invalid request headers: {auth}"))
+            .1
+            .to_string(),
     )
 }

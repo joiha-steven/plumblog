@@ -1,5 +1,5 @@
 /**
- * The reader site's PNG icons (apple-touch-icon 180, manifest 192 and 512), drawn here on a
+ * The PNG icons of an owner's `site_icon` (apple-touch-icon 180, manifest 192 and 512), drawn here on a
  * canvas because the Worker has no font or rasterizer (docs/ARCHITECTURE.md, Installable web
  * apps). The Worker says what to draw and which sizes are stale; each upload carries the inputs
  * hash it was drawn from, and the reader links a size only while that hash is current.
@@ -11,7 +11,7 @@ import type { Api, ApiError } from "./api/client";
 interface IconSize {
   size: number;
   fresh: boolean;
-  /** Same-origin path of the mark, or the owner's `site_icon` URL. */
+  /** The owner's `site_icon` URL (without one every size is fresh: nothing to draw). */
   src: string;
   /** The color under the icon (180 only: iOS fills transparency with black), else null. */
   plate: string | null;

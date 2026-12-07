@@ -18,25 +18,22 @@ fn manifest(db: &MemoryStore) -> serde_json::Value {
 }
 
 #[test]
-fn the_default_icon_is_the_first_letter_on_the_accent() {
+fn the_default_icon_is_the_plum_mark_whatever_the_title() {
+    use crate::mark::{BRAND_PLATE, FRUIT, LEAF, SITE_PLATE};
     let db = seeded();
     let svg = body(&db, "/icon.svg");
-    assert!(svg.starts_with("<svg "), "{svg}");
-    assert!(svg.contains(">P</text>"), "Plum Notes -> P: {svg}");
-    // The tab icon: the theme's accent disc filling the square, no plate behind it.
-    assert!(!svg.contains("<rect"), "no plate: {svg}");
-    assert!(svg.contains("<circle cx=\"256\" cy=\"256\" r=\"256\" fill=\"#8a2d6f\""));
-    assert!(!svg.contains("#e0804b"), "not the admin's colors");
-    // The maskable variant keeps the light plate and the padded disc.
     let mask = body(&db, "/icon-maskable.svg");
-    assert!(mask.contains("<rect width=\"512\" height=\"512\" fill=\"#fbf9f8\""));
-    assert!(mask.contains("r=\"150\" fill=\"#8a2d6f\""), "{mask}");
-    assert!(mask.contains(">P</text>"));
-    assert!(!mask.contains("#e0804b"));
-    set(&db, "site_title", "\"\u{110}\u{E0} L\u{1EA1}t\"");
-    assert!(body(&db, "/icon.svg").contains(">\u{110}</text>"));
+    for s in [&svg, &mask] {
+        assert!(s.starts_with("<svg "), "{s}");
+        assert!(s.contains(FRUIT) && s.contains(LEAF), "{s}");
+        assert!(s.contains(&format!("fill=\"{SITE_PLATE}\"")), "{s}");
+        assert!(!s.contains(BRAND_PLATE), "not the admin's plate");
+        assert!(!s.contains("<text"), "no letter: {s}");
+    }
+    // The tab icon has round corners; the maskable one fills the square for the platform to cut.
+    assert!(svg.contains("rx=\"96\"") && !mask.contains("rx="));
     set(&db, "site_title", "\"<b>&x\"");
-    assert!(body(&db, "/icon.svg").contains("&lt;</text>"));
+    assert_eq!(body(&db, "/icon.svg"), svg);
 }
 
 #[test]
@@ -58,7 +55,10 @@ fn the_manifest_names_the_site_and_points_at_the_icon() {
     assert_eq!(m["icons"][1]["src"], "/icon-maskable.svg");
     assert_eq!(m["icons"][1]["type"], "image/svg+xml");
     assert_eq!(m["icons"][1]["purpose"], "maskable");
-    assert_eq!(m["icons"].as_array().unwrap().len(), 2);
+    // The plum mark's PNGs ship with the Worker: listed on a new site, no admin visit needed.
+    assert_eq!(m["icons"][2]["src"], "/icon-192.png");
+    assert_eq!(m["icons"][3]["src"], "/icon-512.png");
+    assert_eq!(m["icons"].as_array().unwrap().len(), 4);
     let home = body(&db, "/");
     assert!(
         home.contains("<link rel=\"icon\" href=\"/icon.svg\">"),
@@ -109,9 +109,44 @@ fn favicon_redirects_to_the_icon_never_a_404() {
         get(&db, "/favicon.ico"),
         (302, "/media/7/icon.png".to_owned())
     );
-    // An off-site icon cannot be a redirect target here: the mark answers.
+    // An off-site icon wins too: some services fetch only this file.
     set(&db, "site_icon", "\"https://cdn.example/i.png\"");
-    assert_eq!(get(&db, "/favicon.ico"), (302, "/icon.svg".to_owned()));
+    assert_eq!(
+        get(&db, "/favicon.ico"),
+        (302, "https://cdn.example/i.png".to_owned())
+    );
+}
+
+#[test]
+fn an_https_site_icon_that_is_no_url_leaves_the_favicon_to_the_mark() {
+    let db = seeded();
+    for bad in ["https://", "https://["] {
+        set(&db, "site_icon", &format!("\"{bad}\""));
+        assert_eq!(
+            get(&db, "/favicon.ico"),
+            (302, "/icon.svg".to_owned()),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn only_the_external_redirect_may_leave_the_site() {
+    use super::super::{Outcome, redirect_allowed};
+    let away = || "https://cdn.example/i.png".to_owned();
+    for stays in [
+        Outcome::Redirect(away()),
+        Outcome::Stored(away()),
+        Outcome::TempRedirect(away()),
+        Outcome::TempRedirect("//cdn.example/i.png".to_owned()),
+        Outcome::ExternalRedirect("http://cdn.example/i.png".to_owned()),
+    ] {
+        assert!(!redirect_allowed(&stays), "{stays:?}");
+    }
+    assert!(redirect_allowed(&Outcome::ExternalRedirect(away())));
+    assert!(redirect_allowed(&Outcome::TempRedirect(
+        "/icon.svg".to_owned()
+    )));
 }
 
 #[test]
@@ -226,33 +261,48 @@ fn store_hashes(db: &MemoryStore, hash: &str) {
 const TOUCH: &str = "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">";
 const PNGS: [&str; 3] = ["/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"];
 
-/// Nothing PNG: no touch link, only the `svgs` SVG manifest entries, every PNG route a 404.
-fn svg_only(db: &MemoryStore, svgs: usize) {
+/// Nothing PNG: no touch link, only the owner icon's manifest entry, every PNG route a 404.
+fn no_pngs(db: &MemoryStore) {
     assert!(!body(db, "/").contains("apple-touch-icon"));
-    assert_eq!(manifest(db)["icons"].as_array().unwrap().len(), svgs);
+    assert_eq!(manifest(db)["icons"].as_array().unwrap().len(), 1);
     for p in PNGS {
         assert_eq!(get(db, p).0, 404, "{p}");
     }
 }
 
 #[test]
-fn png_icons_are_linked_and_served_only_while_drawn_from_the_current_inputs() {
+fn without_a_site_icon_the_plum_pngs_are_linked_and_served_at_once() {
     let db = seeded();
-    svg_only(&db, 2);
-    // A hash from other inputs (an old title, theme or icon) is stale.
+    for path in ["/", "/first-post", "/vi/bai-viet-dau-tien"] {
+        assert!(body(&db, path).contains(TOUCH), "{path}");
+    }
+    // An empty body tells `serve` to answer with the static asset, not from R2.
+    for p in PNGS {
+        assert_eq!(get(&db, p), (200, String::new()), "{p}");
+    }
+    // Hash rows of an older drawing (the first letter) change nothing.
     store_hashes(&db, &"0".repeat(64));
-    svg_only(&db, 2);
+    assert_eq!(get(&db, PNGS[0]), (200, String::new()));
+}
+
+#[test]
+fn an_owner_icon_wins_and_its_pngs_are_served_only_while_drawn_from_the_current_inputs() {
+    let db = seeded();
+    set(&db, "site_icon", "\"/media/7/icon.png\"");
+    // Never the plum mark in place of the owner's icon, not even before its PNGs are drawn.
+    no_pngs(&db);
+    assert!(!body(&db, "/").contains("/icon.svg"));
+    // A hash from other inputs (an old theme or icon) is stale.
+    store_hashes(&db, &"0".repeat(64));
+    no_pngs(&db);
     let hash = current_hash(&db);
     store_hashes(&db, &hash);
     assert!(body(&db, "/").contains(TOUCH));
-    assert!(body(&db, "/first-post").contains(TOUCH));
-    assert!(body(&db, "/vi/bai-viet-dau-tien").contains(TOUCH));
     let m = manifest(&db);
     let icons = m["icons"].as_array().unwrap();
-    assert_eq!(icons.len(), 4, "{m}");
-    assert_eq!(icons[0]["src"], "/icon.svg");
-    assert_eq!(icons[1]["src"], "/icon-maskable.svg");
-    for (entry, size) in icons[2..].iter().zip([192, 512]) {
+    assert_eq!(icons.len(), 3, "{m}");
+    assert_eq!(icons[0]["src"], "/media/7/icon.png");
+    for (entry, size) in icons[1..].iter().zip([192, 512]) {
         assert_eq!(entry["src"], format!("/icon-{size}.png"));
         assert_eq!(entry["sizes"], format!("{size}x{size}"));
         assert_eq!(entry["type"], "image/png");
@@ -262,19 +312,11 @@ fn png_icons_are_linked_and_served_only_while_drawn_from_the_current_inputs() {
     for p in PNGS {
         assert_eq!(get(&db, p), (200, hash.clone()), "{p}");
     }
-    // Same first letter, same colors: the same mark, so the PNGs stay current.
-    set(&db, "site_title", "\"Pebbles\"");
-    assert_eq!(current_hash(&db), hash);
-    assert!(body(&db, "/").contains(TOUCH));
-    // A new letter is another drawing: back to today's SVG-only output.
+    // The title is not an input: the same PNGs stay current.
     set(&db, "site_title", "\"Quiet\"");
+    assert_eq!(current_hash(&db), hash);
+    // Another icon is another drawing.
+    set(&db, "site_icon", "\"/media/8/icon.png\"");
     assert_ne!(current_hash(&db), hash);
-    svg_only(&db, 2);
-    store_hashes(&db, &current_hash(&db));
-    assert!(body(&db, "/").contains(TOUCH));
-    // So is an owner icon (whose manifest has one SVG entry).
-    let before = current_hash(&db);
-    set(&db, "site_icon", "\"/media/7/icon.png\"");
-    assert_ne!(current_hash(&db), before);
-    svg_only(&db, 1);
+    no_pngs(&db);
 }

@@ -126,8 +126,8 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
 }
 
 /**
- * Draws the reader's PNG home screen icons again when stale (they show the title's first letter
- * in the theme's colors), quietly: only a failure shows, in `status`, the form's status line.
+ * Draws the PNG home screen icons of the owner's `site_icon` again when stale (it sits on the
+ * theme's background), quietly: only a failure shows, in `status`, the form's status line.
  */
 function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined) => void): void {
   // Its own lazy chunk: it runs after the form is drawn, so it stays off the settings chunk that
@@ -151,7 +151,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes", "cloudflare_plan"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -163,6 +163,10 @@ const BY_LANG = "by_lang";
 const GIB = 2 ** 30;
 /** The API takes 0 to 2^40 bytes: 1024 GiB. */
 const MAX_GIB = 1024;
+const MIB = 2 ** 20;
+/** The largest file the API takes as a setting: 20 MB (the single upload) to 5 GB, in MB. */
+const FILE_MIN_MB = 20;
+const FILE_MAX_MB = 5120;
 
 /** The form's text for each key, from the stored JSON values; absent keys read as empty. */
 function toText(stored: Record<string, unknown>): Values {
@@ -186,6 +190,7 @@ function toText(stored: Record<string, unknown>): Values {
     // Off unless stored as `true`; only the owner's switch writes it.
     anonymity: stored["anonymity"] === true ? "true" : "false",
     upload_daily_bytes: capText(stored["upload_daily_bytes"]),
+    media_file_max_bytes: fileMaxText(stored["media_file_max_bytes"]),
     // No row is the free plan, as the Worker reads it.
     cloudflare_plan: stored["cloudflare_plan"] === "paid" ? "paid" : "free",
   };
@@ -209,6 +214,18 @@ function capText(b: unknown): string {
   const v = b / GIB;
   return String(v === 0 || v >= 0.1 ? Math.round(v * 10) / 10 : Number(v.toPrecision(2)));
 }
+
+/** The stored largest file as the field shows it, in MB; a value the Worker ignores for the default reads as empty. */
+function fileMaxText(b: unknown): string {
+  if (typeof b !== "number" || !Number.isInteger(b) || b < FILE_MIN_MB * MIB || b > FILE_MAX_MB * MIB) return "";
+  return String(Math.round(b / MIB));
+}
+
+/** Empty (the default applies), or a whole number of MB the Worker takes. */
+const fileMaxOk = (v: string): boolean => {
+  const s = v.trim();
+  return s === "" || (/^\d+$/.test(s) && Number(s) >= FILE_MIN_MB && Number(s) <= FILE_MAX_MB);
+};
 
 const same = (a: string, b: string): boolean => a.trim() === b.trim();
 
@@ -535,6 +552,12 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const unitRow = h("div", { class: "with-unit" });
   cap.replaceWith(unitRow);
   unitRow.append(cap, h("span", { class: "unit" }, new Intl.NumberFormat(lang(), { style: "unit", unit: "gigabyte" }).formatToParts(1).find((p) => p.type === "unit")?.value ?? ""));
+  // The largest file (uploaded in parts above 20 MB): empty is the plan's default.
+  const fileMax = h("input", { class: "input", type: "number", inputmode: "numeric", min: FILE_MIN_MB, max: FILE_MAX_MB, step: 1, value: initial.media_file_max_bytes });
+  const fileMaxField = field("media_file_max_bytes", t("admin.settings.file_max"), t("admin.settings.file_max_hint"), fileMax, { help: { text: t("admin.settings.help_file_max_bytes") } });
+  const fileRow = h("div", { class: "with-unit" });
+  fileMax.replaceWith(fileRow);
+  fileRow.append(fileMax, h("span", { class: "unit" }, new Intl.NumberFormat(lang(), { style: "unit", unit: "megabyte" }).formatToParts(1).find((p) => p.type === "unit")?.value ?? ""));
 
 
   // The Cloudflare plan: Free or Paid. Paid is not offered while Cloudflare says the account is free. The numbers below are the Worker's own table.
@@ -702,7 +725,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
   const saveRow = h("div", { class: "btn-row" }, save, status);
   // Unreadable text in the cap field reads as "" like an empty field; it still counts as an edit, so Save can say why it refuses.
-  const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && cap.validity.badInput));
+  const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && cap.validity.badInput) || (k === "media_file_max_bytes" && fileMax.validity.badInput));
   const refresh = (): void => {
     save.disabled = saving || offline() || !canEdit || dirty().length === 0;
     comments.disabled = saving || offline() || !canEdit;
@@ -731,6 +754,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: h("div", {}, tzAnon, tzNote) }),
       commentsField,
       capField,
+      fileMaxField,
     ),
     h(
       "section",
@@ -885,6 +909,11 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       fields.upload_daily_bytes.input.focus();
       return;
     }
+    if (todo.includes("media_file_max_bytes") && (fileMax.validity.badInput || !fileMaxOk(cur.media_file_max_bytes))) {
+      setError("media_file_max_bytes", t("admin.settings.err_file_max"));
+      fields.media_file_max_bytes.input.focus();
+      return;
+    }
     if (todo.includes("multilang") && cur.multilang === OFF && !confirmed) return confirmOff();
     saving = true;
     status.className = "hint";
@@ -902,7 +931,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
             ? await api.call<undefined>("PUT", path, { value: v.split(",") }, true)
             : key !== "site_lang" && v === ""
             ? await api.call<undefined>("DELETE", path, undefined, true)
-            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v }, true);
+            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : key === "media_file_max_bytes" ? Number(v) * MIB : v }, true);
       if (r.ok) {
         base[key] = cur[key];
         if (key === "site_timezone") {

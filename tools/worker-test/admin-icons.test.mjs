@@ -1,6 +1,6 @@
-// The admin draws the reader's PNG icons (web/admin/src/settings-icons.ts) in the system Chrome
-// against the real Worker: opening Settings uploads every stale size, the reader then links and
-// serves a real 180x180 PNG, and saving a title with another first letter draws them again.
+// The admin draws the PNG icons of an owner's `site_icon` (web/admin/src/settings-icons.ts) in the system Chrome
+// against the real Worker: saving an icon uploads every stale size, the reader then links and
+// serves them; without one the plum mark ships with the deploy and nothing is drawn.
 // The upload API's refusals are in icon-png.test.mjs.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -85,10 +85,11 @@ async function touchIcon() {
   return Buffer.from(await res.arrayBuffer());
 }
 
-test("opening Settings draws and uploads the PNG icons; a new title's letter draws them again", async () => {
-  const before = await status();
-  assert.ok(before.sizes.every((x) => !x.fresh));
-  assert.equal((await fetch(`${w.url}/apple-touch-icon.png`)).status, 404);
+const PLUM_180 = readFileSync(new URL("../../web/icons/site-180.png", import.meta.url));
+
+test("without a site icon Settings draws nothing: the plum mark is already there", async () => {
+  assert.ok((await status()).sizes.every((x) => x.fresh));
+  assert.deepEqual(await touchIcon(), PLUM_180);
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", timezoneId: "UTC" });
   await context.addCookies([{ name: COOKIE, value: S.owner, domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
@@ -97,35 +98,23 @@ test("opening Settings draws and uploads the PNG icons; a new title's letter dra
   });
   const page = await context.newPage();
   const problems = [];
+  const uploads = [];
   page.on("pageerror", (e) => problems.push(`page error: ${e}`));
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console: ${m.text()} ${m.location().url}`);
   });
+  page.on("request", (r) => r.method() === "PUT" && r.url().includes("/api/v1/site/icons") && uploads.push(r.url()));
+  const asked = page.waitForResponse((r) => r.url().endsWith("/api/v1/site/icons"));
   await page.goto(at("/admin/settings"));
   await page.locator("#set-site_title").waitFor();
-
-  const first = await fresh();
-  assert.equal(first.hash, before.hash, "drawn from the inputs the status named");
-  const icon = await touchIcon();
-  assert.deepEqual(pngSize(icon), [180, 180]);
-  const html = await (await fetch(`${w.url}/`)).text();
-  assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon.png">/);
-  const manifest = await (await fetch(`${w.url}/manifest.webmanifest`)).json();
-  assert.deepEqual(
-    manifest.icons.filter((i) => i.type === "image/png").map((i) => i.sizes),
-    ["192x192", "512x512"],
-  );
-  // Opening it quietly: no message when all went well.
-  assert.equal((await page.locator(".btn-row [role=status]").textContent()).trim(), "");
-
+  await asked;
   await page.locator("#set-site_title").fill("Zebra Notes");
+  const again = page.waitForResponse((r) => r.url().endsWith("/api/v1/site/icons"));
   await page.getByRole("button", { name: tx("admin.settings.save") }).click();
-  const second = await fresh(first.hash);
-  assert.notEqual(second.hash, first.hash);
-  const redrawn = await touchIcon();
-  assert.deepEqual(pngSize(redrawn), [180, 180]);
-  assert.ok(!redrawn.equals(icon), "the new letter is drawn");
   await page.getByText(tx("admin.settings.saved")).waitFor();
+  await again;
+  assert.equal((await page.locator(".btn-row [role=status]").textContent()).trim(), tx("admin.settings.saved"));
+  assert.deepEqual(uploads, []);
   assert.deepEqual(problems, []);
   await context.close();
 });
@@ -201,7 +190,11 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   const icon = await fresh(start.hash);
   assert.ok(icon.sizes.every((x) => x.src.includes(src)), JSON.stringify(icon.sizes));
   assert.match(await home(), new RegExp(`<link rel="icon" href="${re(src)}">`));
-  assert.deepEqual(pngSize(await touchIcon()), [180, 180]);
+  const owners = await touchIcon();
+  assert.deepEqual(pngSize(owners), [180, 180]);
+  assert.ok(!owners.equals(PLUM_180), "the owner's icon, not the plum mark");
+  const manifest = await (await fetch(`${w.url}/manifest.webmanifest`)).json();
+  assert.deepEqual(manifest.icons.filter((i) => i.type === "image/png").map((i) => i.sizes), ["192x192", "512x512"]);
   assert.equal((await stored()).site_icon, src);
 
   // The social image: typed, previewed at 1.91:1, saved.
@@ -223,12 +216,13 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   assert.equal((await stored()).site_icon, src, "the bad address was not sent");
   assert.match(await home(), new RegExp(`<link rel="icon" href="${re(src)}">`));
 
-  // Clearing both goes back to the generated mark and no social image.
+  // Clearing both goes back to the plum mark and no social image.
   await page.locator("#set-site_icon").fill("");
   await page.locator("#set-site_image").fill("");
   await save.click();
   await page.getByText(tx("admin.settings.saved")).waitFor();
   await fresh(icon.hash);
+  assert.deepEqual(await touchIcon(), PLUM_180);
   const after = await stored();
   assert.equal(after.site_icon, undefined);
   assert.equal(after.site_image, undefined);

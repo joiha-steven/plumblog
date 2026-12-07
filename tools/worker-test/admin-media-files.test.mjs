@@ -139,6 +139,26 @@ test("the picker uploads a PDF: a file tile at the top and a row of kind file; a
   }
 });
 
+test("a 21 MiB PDF goes up in parts through the admin and shows in the library", async () => {
+  const { context, page, problems } = await open(1440);
+  try {
+    await page.goto(at("/admin/media"));
+    await page.locator(".media .tile").first().waitFor();
+    const body = Buffer.concat([Buffer.from("%PDF-1.4\n"), randomBytes(21 * 1024 * 1024)]);
+    const parts = [];
+    page.on("request", (r) => r.method() === "PUT" && /\/media\/uploads\/\d+\/parts\/\d+$/.test(r.url()) && parts.push(r.url().split("/").pop()));
+    await page.locator(".up-add input[type=file]").setInputFiles({ name: "Big.pdf", mimeType: "application/pdf", buffer: body });
+    await page.locator(".media .tile", { hasText: "Big" }).waitFor({ timeout: 90_000 });
+    assert.equal(await page.locator(".tile", { hasText: "Big" }).locator(".tile-file b").innerText(), "PDF");
+    assert.deepEqual(parts, ["1", "2", "3"], "10 MiB, 10 MiB and the rest, one after the other");
+    const row = w.query("SELECT kind, mime, bytes FROM media WHERE r2_key LIKE '%Big%' OR r2_key LIKE '%big%' ORDER BY id DESC LIMIT 1")[0];
+    assert.deepEqual(row, { kind: "file", mime: "application/pdf", bytes: body.length });
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 if (SHOTS)
   test("screenshots", async () => {
     // Each shot is taken once "Used in" has loaded, never while it still says "Loading".

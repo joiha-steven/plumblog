@@ -1733,8 +1733,8 @@ fn squash(sel: &str) -> String {
     sel.split('>').map(str::trim).collect::<Vec<_>>().join(">")
 }
 
-/// Every selector in `css` whose rule sets a negative letter-spacing.
-fn tightened(css: &str) -> Vec<String> {
+/// Every rule in `css` as (selector list, declarations), comments dropped.
+fn rules(css: &str) -> Vec<(String, String)> {
     let mut text = String::new();
     let mut rest = css;
     while let Some((before, after)) = rest.split_once("/*") {
@@ -1744,19 +1744,41 @@ fn tightened(css: &str) -> Vec<String> {
     text.push_str(rest);
     let mut out = Vec::new();
     for chunk in text.split('}') {
-        let Some((head, body)) = chunk.rsplit_once('{') else {
-            continue;
-        };
-        let sel = head.rsplit(['{', ';']).next().unwrap_or_default();
-        let tight = body.split(';').any(|d| {
-            d.split_once(':')
-                .is_some_and(|(p, v)| p.trim() == "letter-spacing" && v.trim().starts_with('-'))
-        });
-        if tight {
-            out.extend(sel.split(',').map(squash));
+        if let Some((head, body)) = chunk.rsplit_once('{') {
+            let sel = head.rsplit(['{', ';']).next().unwrap_or_default();
+            out.push((sel.to_owned(), body.to_owned()));
         }
     }
     out
+}
+
+/// The letter-spacing a rule body sets, if any.
+fn tracking(body: &str) -> Option<&str> {
+    body.split(';').find_map(|d| {
+        d.split_once(':')
+            .filter(|(p, _)| p.trim() == "letter-spacing")
+            .map(|(_, v)| v.trim())
+    })
+}
+
+/// Selectors in `css` that tighten letter-spacing, less those the same file resets to 0 in CJK
+/// (`<sel>:is(:lang(ja), :lang(zh)) { letter-spacing: 0 }`).
+fn tightened(css: &str) -> Vec<String> {
+    let all = rules(css);
+    let reset: Vec<String> = all
+        .iter()
+        .filter(|(_, b)| tracking(b) == Some("0"))
+        .filter_map(|(s, _)| {
+            s.trim()
+                .strip_suffix(":is(:lang(ja), :lang(zh))")
+                .map(squash)
+        })
+        .collect();
+    all.iter()
+        .filter(|(_, b)| tracking(b).is_some_and(|v| v.starts_with('-')))
+        .flat_map(|(s, _)| s.split(',').map(squash).collect::<Vec<_>>())
+        .filter(|s| !reset.contains(s))
+        .collect()
 }
 
 #[test]
@@ -1782,7 +1804,9 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     assert!(css.contains(".prose :is(pre,code,kbd){text-autospace:no-autospace}"));
     // No Latin tracking anywhere in CJK: every selector that tightens letter-spacing, in style.css
     // and in every style option (writer, grid, book, magazine), is named in the reset, which
-    // outranks each of them; a list title (.entry > .entry-title, cards too) among them.
+    // outranks each of them; a list title (.entry > .entry-title) among them. A selector only a
+    // style option's markup has (grid cards) is reset in that option's file instead, so the
+    // default page names no option class (worker-test list-grid pins that).
     let reset = css
         .split(":is(:lang(ja),:lang(zh)),:is(")
         .nth(1)

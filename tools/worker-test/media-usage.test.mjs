@@ -86,7 +86,8 @@ describe("GET /api/v1/media/usage", () => {
   test("it starts at zero with the default cap and resets at the next 00:00 UTC", async () => {
     const day = today();
     const r = await usage({ cookie: WRITER });
-    assert.deepEqual(r.json, { used_bytes: 0, limit_bytes: 2 * GIB, left_bytes: 2 * GIB, resets_at: (day + 1) * DAY });
+    // The largest file in parts and its part size ride along (decision 2026-12-07-chunked-upload).
+    assert.deepEqual(r.json, { used_bytes: 0, limit_bytes: 2 * GIB, left_bytes: 2 * GIB, resets_at: (day + 1) * DAY, file_max_bytes: 500 * 2 ** 20, part_bytes: 10 * 2 ** 20 });
   });
 
   test("used_bytes grows with an upload", async () => {

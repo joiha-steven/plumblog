@@ -21,4 +21,5 @@ export const MEDIA_TYPES: readonly { mime: string; ext: string; kind: "picture" 
   { mime: "image/svg+xml", ext: "svg", kind: "file", icon: "design", cap: null, anonymous_ok: false },
   { mime: "text/plain", ext: "txt", kind: "file", icon: "text", cap: 5242880, anonymous_ok: true },
   { mime: "text/csv", ext: "csv", kind: "file", icon: "text", cap: 5242880, anonymous_ok: true },
+  { mime: "application/octet-stream", ext: "bin", kind: "file", icon: "picture", cap: null, anonymous_ok: false },
 ];

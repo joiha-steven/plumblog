@@ -53,7 +53,7 @@ export function card(ctx: Ctx, m: MediaItem): HTMLElement {
     h("dt", {}, t("admin.media.size")),
     h("dd", {}, formatBytes(m.bytes, lang())),
     h("dt", {}, t("admin.media.type")),
-    h("dd", {}, kindOf(m.mime)),
+    h("dd", {}, kindOf(m.mime, nameOf(m.src))),
     ...(isPicture(m) ? [h("dt", {}, t("admin.media.dimensions")), h("dd", {}, dimensions(m))] : []),
     h("dt", {}, t("admin.media.uploaded")),
     h("dd", {}, when(m.created_at)),
@@ -96,7 +96,7 @@ function fileStage(m: MediaItem, name: string): HTMLElement {
   const show =
     m.kind === "video"
       ? h("video", { class: "stage-video", controls: true, preload: "metadata", src: m.src, "aria-label": name })
-      : h("span", { class: "tile-file" }, icon(iconOf(m.mime)), h("b", {}, kindOf(m.mime)));
+      : h("span", { class: "tile-file" }, icon(iconOf(m.mime)), h("b", {}, kindOf(m.mime, nameOf(m.src))));
   return h("div", { class: "stage-file" }, h("div", { class: "tile-img" }, show), h("a", { class: "btn", href: m.src, download: name }, t("admin.media.download")));
 }
 

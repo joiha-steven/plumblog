@@ -677,3 +677,45 @@ fn an_object_far_bigger_than_d1_says_is_refused_without_a_file() {
     );
     assert_eq!(load(&dir).last_backup.unwrap().media.unwrap().failed, 1);
 }
+
+pub(crate) fn sha_hex(bytes: &[u8]) -> String {
+    plumblog_auth::base64url::hex(&plumblog_auth::sha256::sha256(bytes))
+}
+
+/// Text with no short period, so a swapped or truncated chunk changes the bytes.
+pub(crate) fn big_body(len: usize) -> String {
+    (0..len)
+        .map(|i| char::from(b'a' + u8::try_from((i * 7 + i / 251) % 26).unwrap()))
+        .collect()
+}
+
+#[test]
+fn a_file_far_past_the_old_memory_cap_is_copied_byte_for_byte() {
+    let (fake, dir) = set_up();
+    // 25 MiB: over the old 21 MiB cap, which refused it as too big.
+    let body = big_body(25 * 1024 * 1024);
+    row(&fake, 1, "media/v/big.mp4", body.len(), &[]);
+    put_object(&fake, "media/v/big.mp4", &body, None);
+    let r = backup(&fake, &dir);
+    ok(&r);
+    let file = media_file(&dir, "media/v/big.mp4");
+    // Hashes, not the bodies, so a failure does not print 25 MiB.
+    assert_eq!(
+        sha_hex(&std::fs::read(&file).unwrap()),
+        sha_hex(body.as_bytes())
+    );
+    let m = manifest(&dir);
+    let e = &m["objects"]["media/v/big.mp4"];
+    assert_eq!(e["bytes"], body.len());
+    assert_eq!(e["sha256"], sha_hex(body.as_bytes()));
+    // No temp file is left beside it.
+    let left: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    // A second run finds it verified and downloads nothing.
+    let gets = object_gets(&fake).len();
+    ok(&again(&fake, &dir, 60));
+    assert_eq!(object_gets(&fake).len(), gets);
+}
