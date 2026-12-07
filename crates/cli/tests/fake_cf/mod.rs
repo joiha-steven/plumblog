@@ -148,6 +148,16 @@ pub struct Widget {
     pub mode: String,
 }
 
+/// What the object list's last page carries.
+#[derive(Default, PartialEq, Eq)]
+pub enum LastPage {
+    /// No `result_info`, as the real API answers.
+    #[default]
+    Bare,
+    /// `result_info` with a cursor too, which Cloudflare's docs allow.
+    WithCursor,
+}
+
 #[derive(Default)]
 pub struct State {
     /// `(id, name)`; user tokens see them all.
@@ -155,6 +165,7 @@ pub struct State {
     pub tokens: HashMap<String, Token>,
     /// D1 databases: `{uuid, name}`.
     pub d1: Vec<Value>,
+    pub last_list_page: LastPage,
     /// R2 bucket names; listed with a cursor, as R2 does.
     pub r2: Vec<String>,
     /// Where each database id or bucket name was created; what has none is in `WNAM`.
@@ -1078,9 +1089,8 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .map(|k| json!({"key": &k[bucket.len() + 1..]}))
             .collect();
         keys.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
-        // Paged as the API documents it (at most 1000 a page; `is_truncated` says whether
-        // to go on). The cursor comes on every page, the last one included, which the
-        // docs allow: only `is_truncated` ends the listing.
+        // Paged as the real API does it (seen 2026-12-08): at most 1000 a page, `page` is
+        // ignored, and the last page, even a full one, carries no `result_info`.
         let per = query(&req.query, "per_page")
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(1000)
@@ -1090,12 +1100,13 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .unwrap_or(0);
         let page: Vec<Value> = keys.iter().skip(from).take(per).cloned().collect();
         let next = from + page.len();
-        return json((
-            200,
-            json!({"success": true, "errors": [], "messages": [], "result": page,
-                   "result_info": {"cursor": format!("c-{next}"), "delimited": [],
-                                   "is_truncated": next < keys.len(), "per_page": per}}),
-        ));
+        let truncated = next < keys.len();
+        let mut reply = json!({"success": true, "errors": [], "messages": [], "result": page});
+        if truncated || st.last_list_page == LastPage::WithCursor {
+            reply["result_info"] = json!({"cursor": format!("c-{next}"), "delimited": [],
+                                          "is_truncated": truncated, "per_page": per});
+        }
+        return json((200, reply));
     }
     if req.method == "DELETE" {
         st.objects.remove(&format!("{bucket}/{key}"));
