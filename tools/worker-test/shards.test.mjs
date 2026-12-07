@@ -1,20 +1,21 @@
 // The CI shards (shards.mjs) run every test file exactly once between them, shards.json names
-// every file with its measured time and only files that exist, and the test shards' summed times
-// stay within 10% of each other (#288). rebalance.mjs, which writes shards.json, is checked here too.
+// every file with its measured time and only files that exist, and every test shard's wall time
+// stays under 75% of the 600 s cap (#288). rebalance.mjs, which writes shards.json, is checked here too.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assign, KEEP_APART, parseTimes } from "./rebalance.mjs";
+import { assign, KEEP_APART, parseTimes, SLOTS, wallTime } from "./rebalance.mjs";
 import { listed, parseShard, SHARD_COUNT, shardOf } from "./shards.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(here).filter((f) => f.endsWith(".test.mjs"));
 const table = JSON.parse(readFileSync(join(here, "shards.json"), "utf8"));
 const REBALANCE = "run `node tools/worker-test/rebalance.mjs --run <green CI run id>` (or put a local time in times_s first)";
-/** How far apart the test shards' summed times may drift before CI nears the cap on one of them. */
-const SPREAD = 1.1;
+/** A test shard's wall time may use this much of run.mjs's 600 s cap: CI runners vary by ~10%. */
+const HEADROOM = 0.75;
+const CAP_S = 600;
 
 test("every test file is in exactly one shard", () => {
   const count = new Map(files.map((f) => [f, 0]));
@@ -36,15 +37,24 @@ test("every test file is listed in shards.json with a measured time", () => {
   assert.deepEqual(Object.keys(table.times_s).filter((f) => !files.includes(f)), [], "times_s names a file that is gone: remove it");
 });
 
-test("the test shards' measured times are within 10% of each other; shard 1 has none", () => {
+test("every test shard's wall time is at most 75% of the 600 s cap; shard 1 has none", () => {
   assert.deepEqual(table.shards["1"], [], "shard 1 runs the rest of scripts/check");
-  const sums = Object.entries(table.shards)
+  const walls = Object.entries(table.shards)
     .filter(([k]) => k !== "1")
-    .map(([k, list]) => [k, list.reduce((t, f) => t + (table.times_s[f] ?? 0), 0)]);
-  const max = Math.max(...sums.map((x) => x[1]));
-  const min = Math.min(...sums.map((x) => x[1]));
-  assert.ok(max <= min * SPREAD, `shard sums ${sums.map(([k, v]) => `${k}: ${v.toFixed(0)} s`).join(", ")} are more than 10% apart: ${REBALANCE}`);
+    .map(([k, list]) => [k, wallTime(list, (f) => table.times_s[f] ?? 0)]);
+  const over = walls.filter(([, s]) => s > HEADROOM * CAP_S);
+  assert.deepEqual(over, [], `shard wall times ${walls.map(([k, s]) => `${k}: ${s.toFixed(0)} s`).join(", ")}: ${REBALANCE}, or add a shard (check.yml's matrix and --shards)`);
 });
+
+test("wallTime runs files longest first, each into the freest slot, as run.mjs does", () => {
+  const t = { a: 300, b: 100, c: 100, d: 100, e: 100 };
+  // 3 slots: a | b, e | c, d -> 300, 200, 200.
+  assert.equal(wallTime(["a", "b", "c", "d", "e"], (f) => t[f], 3), 300);
+  assert.equal(wallTime(["b", "c", "d", "e"], (f) => t[f], 3), 200);
+  assert.equal(wallTime([], (f) => t[f], 3), 0);
+  assert.equal(SLOTS, 3);
+});
+
 
 test("KEEP_APART pairs never share a shard", () => {
   for (const [a, b] of KEEP_APART) assert.notEqual(shardOf(a), shardOf(b), `${a} and ${b}`);
