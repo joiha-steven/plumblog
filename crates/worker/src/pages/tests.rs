@@ -922,6 +922,47 @@ fn form_needs_the_switches_and_turnstile_and_approved_comments_stay() {
     assert!(!read_post(&db, &closed).open, "post switch off: no form");
 }
 
+/// #448: a post with comments switched off and nothing approved shows no comment section at
+/// all (an empty "Comments" heading reads as an open thread); either switch off keeps the
+/// approved comments readable.
+#[test]
+fn closed_post_without_comments_gets_no_section() {
+    use super::db::ExtSource;
+    use plumblog_store::{CommentStatus, CommentStore, NewComment, PostStore, SettingsStore};
+
+    let db = MemoryStore::default();
+    run(super::seed::sample_posts(&db)).unwrap();
+    let post = run(db.find_post("en", "first-post")).unwrap().unwrap();
+    let mut shown = run(SampleSource::get().post("en", "first-post"))
+        .unwrap()
+        .unwrap()
+        .post;
+    shown.id = post.id;
+    shown.comments_enabled = false;
+    let read = |db: &MemoryStore, p: &_| run(Db(db).comments(p, "en")).unwrap();
+    assert!(
+        read(&db, &shown).is_none(),
+        "post switch off, none approved"
+    );
+    let mut open = shown.clone();
+    open.comments_enabled = true;
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "false", 2)).unwrap();
+    assert!(read(&db, &open).is_none(), "site switch off, none approved");
+    run(db.add_comment(NewComment {
+        post_id: post.id,
+        parent_id: None,
+        author_name: "A".into(),
+        body: "kept".into(),
+        body_html: Some("<p>kept</p>\n".into()),
+        status: CommentStatus::Approved,
+        created_at: 1,
+    }))
+    .unwrap();
+    let kept = read(&db, &shown).expect("approved comments stay readable");
+    assert!(!kept.open);
+    assert_eq!(kept.items.len(), 1);
+}
+
 #[test]
 fn a_theme_that_fails_on_a_real_post_falls_back_to_the_default() {
     use super::render_with;
