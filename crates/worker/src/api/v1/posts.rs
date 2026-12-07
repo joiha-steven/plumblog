@@ -717,7 +717,8 @@ fn render(markdown: &str) -> plumblog_markdown::Rendered {
 /// an editor held its id), so the admin can say which field to fix.
 /// The post's webhook events go in the same batch: built first from `before` (the post as
 /// read, `None` for a create) and the save.
-async fn save(ctx: &Ctx, post: SavePost, before: Option<&Post>) -> Result<Saved> {
+async fn save(ctx: &Ctx, mut post: SavePost, before: Option<&Post>) -> Result<Saved> {
+    drop_dead_links(ctx, &mut post).await?;
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
     let group_v = post.translation_group;
     let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
@@ -781,6 +782,30 @@ async fn cover_is_picture(ctx: &Ctx, post: &SavePost, before: Option<&Post>) -> 
         Err(e) if e.code == ErrorCode::NotFound => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+/// A link to a media item that no longer exists (deleted back when a link held nothing, or a
+/// typo) stays in the body but is not recorded as media: the `post_media` foreign key would fail
+/// the whole save, on every autosave, with no field to name. An embedded image keeps the strict
+/// rule. One read, only when the body links media it does not embed.
+async fn drop_dead_links(ctx: &Ctx, post: &mut SavePost) -> Result<()> {
+    let linked: Vec<MediaId> = post_body::linked_only_ids(&post.html)
+        .into_iter()
+        .map(MediaId)
+        .collect();
+    if linked.is_empty() {
+        return Ok(());
+    }
+    let alive: Vec<MediaId> = ctx
+        .store
+        .media_by_ids(&linked)
+        .await?
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    post.media_ids
+        .retain(|m| !linked.contains(m) || alive.contains(m));
+    Ok(())
 }
 
 /// What a webhook payload says about the post as `p` saves it (the URL is added later). A

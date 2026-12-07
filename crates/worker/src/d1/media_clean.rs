@@ -167,8 +167,9 @@ fn guard_params(c: &Commit<'_>) -> Vec<Param> {
 /// The statements that rewrite every item's names (from -> to, or back for the undo) wherever
 /// an item is named, each guarded by [`GUARD`]: one statement, so one scan, per table for the
 /// whole batch. Rows are picked by their text holding `/media/<id>/` of any item, never by
-/// `post_media`: that lists only images, and a post that merely links the file (a Markdown
-/// link, an absolute URL, a raw `<a href>`) would keep a name that 404s. A post's version moves
+/// `post_media`: it lists what a post embeds or links by a site-relative `/media/<id>` address,
+/// and a post that names the file another way (an absolute URL, a link to a missing item) would
+/// keep a name that 404s. A post's version moves
 /// only when its text changed, so an open editor's next save gets the usual conflict instead of
 /// writing the old name back. Revisions and search text are matched on their own text (a post
 /// that dropped the item can still have revisions naming it); webhook payloads only while still

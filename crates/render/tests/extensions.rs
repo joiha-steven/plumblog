@@ -524,6 +524,7 @@ fn image_sizes_in(theme: &Theme) -> (String, String) {
                 mime: "image/avif".into(),
                 width: 480,
             }],
+            video: false,
         },
     );
     p.cover = Some(Image {

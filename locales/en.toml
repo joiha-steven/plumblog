@@ -1890,10 +1890,12 @@ alt_save = "Save description"
 alt_skip = "Later"
 
 [admin.editor.pic]
-title = "Add a picture"
+title = "Add from the library"
 upload = "Upload new"
 library = "From the library"
 empty = "No pictures in the library yet."
+empty_all = "The library is empty."
+item_label = "{name} ({type})"
 
 [admin.editor.conflict]
 server_title = "This post changed since your draft on this device."

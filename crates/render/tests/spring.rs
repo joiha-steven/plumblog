@@ -405,6 +405,7 @@ fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
                 mime: "image/avif".into(),
                 width: 480,
             }],
+            video: false,
         },
     );
     p.cover = Some(Image {
@@ -1006,6 +1007,7 @@ fn post_body_images_are_sized_and_responsive_with_the_themes_sizes() {
                 v("480-a.avif", "image/avif", 480),
                 v("480-a.webp", "image/webp", 480),
             ],
+            video: false,
         },
     );
     p.media.insert(
@@ -1015,6 +1017,7 @@ fn post_body_images_are_sized_and_responsive_with_the_themes_sizes() {
             width: 640,
             height: 480,
             variants: vec![],
+            video: false,
         },
     );
     let html = render_post(&p);
