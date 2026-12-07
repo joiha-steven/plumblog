@@ -41,12 +41,10 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
 3. `blog theme check paper` must end with no errors (warnings are allowed). It lists each
    problem with file, line and a fix.
-4. `blog theme push paper` checks again, then deploys a new version with the theme and checks
-   that the site serves it; if not, the previous version comes back by itself (built from
-   source: add `--build`, as for `blog deploy`).
-5. `blog theme rollback` goes back to the version before the last push (`blog theme list` shows
-   the versions; `--to <version-id>` picks one). `blog theme push --default` returns to the
-   default theme.
+4. `blog theme push paper` checks again, deploys a new version with the theme and checks that the
+   site serves it; if not, the previous version comes back by itself (built from source: add `--build`).
+5. `blog theme rollback` goes back to the version before the last push (`blog theme list` shows the
+   versions; `--to <version-id>` picks one). `blog theme push --default` returns to the default.
 
 Every file of a pushed theme is public on the site: never put tokens, keys or private notes in
 the folder (check refuses the obvious ones). Later `blog deploy` runs keep the pushed theme; if

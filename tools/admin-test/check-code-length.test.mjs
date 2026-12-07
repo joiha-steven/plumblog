@@ -217,6 +217,59 @@ test("fails closed: an unreadable --base, or no origin/main in CI", () => {
   assert.match(local.out, /note: no origin\/main here/);
 });
 
+// #494: a PR branched before main lowered a line, and never touched it, is not raising it.
+test("raises are judged against main's list at the branch point, not main's tip", () => {
+  const dir = mkdtempSync(join(tmpdir(), "code-length-git-"));
+  const sh = (...args) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const put = (path, text) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  const commit = (msg) => {
+    sh("add", "-A");
+    sh("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", msg);
+  };
+  const check = () => {
+    const r = spawnSync(script, ["--root", dir], { encoding: "utf8", env: { ...process.env, CI: "1" } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  try {
+    sh("init", "-q", "-b", "main");
+    put("crates/x/src/big.rs", rs(850));
+    put("tools/code-length.txt", "# why: planted\n900 crates/x/src/big.rs\n");
+    commit("base");
+    sh("branch", "pr");
+    // Main shrinks the file and lowers its line after the branch point.
+    put("crates/x/src/big.rs", rs(820));
+    put("tools/code-length.txt", "# why: planted\n820 crates/x/src/big.rs\n");
+    commit("main lowers");
+    sh("update-ref", "refs/remotes/origin/main", "main");
+    sh("checkout", "-q", "pr");
+    put("guides/x.md", "a guide\n");
+    commit("pr: a guide only");
+    const untouched = check();
+    assert.equal(untouched.code, 0, untouched.out);
+    // The PR raising the line itself still needs its reason.
+    put("crates/x/src/big.rs", rs(950));
+    put("tools/code-length.txt", "# planted\n950 crates/x/src/big.rs\n");
+    commit("pr: raise");
+    const raised = check();
+    assert.equal(raised.code, 1);
+    assert.match(raised.out, /listed 950, above main's 900: put a "# why: <reason>" line/);
+    // No common ancestor with main in CI: fail closed.
+    sh("checkout", "-q", "--orphan", "lone");
+    commit("unrelated");
+    const lone = check();
+    assert.equal(lone.code, 1);
+    assert.match(lone.out, /no common ancestor of HEAD and origin\/main/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Issue #478: forms the first scanner missed.
 test("functions: decorated, computed and string-named methods; regex after `)` and `}`", () => {
   const b = body(10);
