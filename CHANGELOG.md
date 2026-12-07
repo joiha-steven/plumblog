@@ -13,6 +13,7 @@ Each release uses these groups, in this order, and leaves out the empty ones (th
 - `### Fixed`: bugs, each said as what you saw before and what happens now.
 - `### Before you update`: anything an update asks of you, such as a long migration or a renamed login.
 - `### Known issues`: what is missing or limited, and what to do meanwhile.
+- `### For theme and plugin authors`: every change to what a theme or plugin may use or must declare. Nothing in that contract changes without a line here.
 - `### For contributors`: changes to the repo, the tests or the tools.
 
 Write for the owner, in plain American English: short sentences, one change per bullet, the

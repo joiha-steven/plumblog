@@ -1,13 +1,12 @@
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use plumblog_cli::cloudflare::{Client, Credentials, TokenError, TokenKind, endpoint, token};
-use plumblog_cli::help;
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
-use plumblog_cli::token as api_token_cmd;
 use plumblog_cli::{
     admin, backup, deploy, media_clean, media_clean_run, migrations, region, restore, setup, state,
     stats, theme,
 };
+use plumblog_cli::{help, theme::contract, token as api_token_cmd};
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
 
@@ -23,6 +22,7 @@ type Generated = (&'static str, Key, fn(&Text) -> String);
 /// accepts.
 const GENERATED: &[Generated] = &[
     ("api", key!("cli.guide.api_summary"), |_| api_reference()),
+    ("contract", contract::SUMMARY, contract::reference),
     ("options", key!("cli.guide.options_summary"), |_| {
         plumblog_render::options::reference()
     }),

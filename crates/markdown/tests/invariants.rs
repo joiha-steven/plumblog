@@ -43,6 +43,8 @@ const HTML_ELEMENTS: &[&str] = &[
     "td",
     "sup",
     "section",
+    // Only as a code line (`<span class="ln">`): raw HTML never reaches the output.
+    "span",
 ];
 
 const MATH_ELEMENTS: &[&str] = &[
@@ -84,6 +86,8 @@ const ATTRIBUTES: &[&str] = &[
     "role",
     "data-kind",
     "data-lang",
+    // A numbered code block's digit count, written by the renderer from a line count.
+    "data-digits",
     "data-align",
     // Table headers (`scope="col"`).
     "scope",

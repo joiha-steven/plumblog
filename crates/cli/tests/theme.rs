@@ -57,6 +57,12 @@ fn has(f: &[Finding], kind: Kind, file: &str, line: Option<usize>) -> bool {
         .any(|x| x.kind == kind && x.file == file && (line.is_none() || x.line == line))
 }
 
+/// The 1-based line of `rel` that starts with `start`.
+fn line_with(dir: &Path, rel: &str, start: &str) -> Option<usize> {
+    let s = std::fs::read_to_string(dir.join(rel)).unwrap();
+    s.lines().position(|l| l.starts_with(start)).map(|n| n + 1)
+}
+
 fn edit(dir: &Path, rel: &str, f: impl FnOnce(String) -> String) {
     let p = dir.join(rel);
     let old = std::fs::read_to_string(&p).unwrap();
@@ -930,7 +936,8 @@ fn check_names_the_toml_file_and_line_that_does_not_convert() {
         s.replacen("slots = [", "slots = 5\n#[", 1)
     });
     let f = findings(&dir);
-    assert!(has(&f, Kind::ThemeLoad, "theme.toml", Some(7)), "{f:#?}");
+    let at = line_with(&dir, "theme.toml", "slots = 5");
+    assert!(has(&f, Kind::ThemeLoad, "theme.toml", at), "{f:#?}");
     // Plugins too.
     let (_t, dir) = hello();
     edit(&dir, "plugin.toml", |s| format!("{s}\nbroken = =\n"));

@@ -324,9 +324,7 @@ impl Theme {
         plugins: Vec<Plugin>,
         assets_url: &str,
     ) -> Result<Self, ThemeError> {
-        let manifest_src = theme
-            .read(MANIFEST)
-            .ok_or_else(|| ThemeError::new(format!("{MANIFEST} is missing")))?;
+        let manifest_src = crate::contract::read_manifest(theme)?;
         let manifest: Manifest = serde_json::from_str(manifest_src)
             .map_err(|e| ThemeError::new(format!("{MANIFEST}: {e}")))?;
         if manifest.colors.light.keys().ne(manifest.colors.dark.keys()) {
