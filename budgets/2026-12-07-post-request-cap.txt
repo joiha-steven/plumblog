@@ -1,2 +1,4 @@
 # why: post saves hold the decoded markdown to 160 KiB and name the cap in the 413 (decision 2026-12-07-post-request-cap): a check and its error in post_body.rs. CI measured 1,573,901 B gzip at 0295405c against the 1,573,888 budget that main already filled; +256 covers the 13 B with room for rounding.
 wasm-gzip 256
+# why: the editor says why a too-large post was not saved (size and limit, two locale lines) and holds it until it shrinks (sync.ts): the editor load measured 187,318 B gzip against its 187,247 cap, +71; +128 leaves room for rounding.
+editor-load 128

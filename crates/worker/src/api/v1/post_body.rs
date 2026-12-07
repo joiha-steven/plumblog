@@ -156,6 +156,13 @@ mod tests {
         assert_eq!(e.field.as_deref(), Some("markdown"));
         let max = i64::try_from(MAX_POST_BODY).unwrap();
         assert_eq!(e.numbers, [("max_bytes", max), ("bytes", max + 1)]);
+        // The edge, in bytes not letters: exactly the cap passes; one letter fewer but a
+        // two-byte one at the end is a byte over.
+        assert!(super::markdown_fits(&"a".repeat(MAX_POST_BODY)).is_ok());
+        let wide = format!("{}\u{e9}", "a".repeat(MAX_POST_BODY - 1));
+        assert_eq!(wide.chars().count(), MAX_POST_BODY);
+        let e = super::markdown_fits(&wide).unwrap_err();
+        assert_eq!(e.numbers, [("max_bytes", max), ("bytes", max + 1)]);
     }
 
     #[test]

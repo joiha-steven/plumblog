@@ -1919,6 +1919,8 @@ failed = "Chưa lưu được lên trang. Bài vẫn được giữ trên máy n
 slug_taken = "Chưa lưu được lên trang: địa chỉ theo tiêu đề này đã có bài dùng. Hãy đổi tiêu đề một chút rồi viết tiếp."
 daily_limit = "Chưa lưu được lên trang: tài khoản của bạn đã chạm giới hạn ghi của hôm nay. Bài vẫn được giữ trên máy này và có thể gửi lại sau {time}."
 slow = "Vẫn đang lưu lên trang. Bài của bạn vẫn an toàn trên máy này."
+too_large = "Chưa lưu được lên trang: bài này có {size}\u00a0KB chữ, giới hạn là {max}\u00a0KB. Bài vẫn được giữ trên máy này; hãy rút ngắn rồi bài sẽ được gửi lại."
+too_large_request = "Chưa lưu được lên trang: bài này quá lớn để gửi. Bài vẫn được giữ trên máy này; hãy rút ngắn rồi bài sẽ được gửi lại."
 
 [admin.editor.pub]
 trashed_banner = "Bài này đang ở thùng rác. Những gì bạn sửa được giữ trên máy này cho tới khi bạn khôi phục bài."

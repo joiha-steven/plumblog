@@ -462,6 +462,20 @@ describe("api v1", () => {
     const patched = await api(w, "PATCH", `/api/v1/posts/${ok.json.id}`, { as: AS.writerToken, body: patchOver });
     assert.equal(patched.status, 413, patched.text);
     assert.equal(patched.json.field, "markdown");
+    // The text cap's edge counts bytes, not letters: exactly 160 KiB saves; one letter fewer but a
+    // two-byte one at the end is a byte over.
+    const atCap = (slug, text) => `{"lang":"en","slug":"${slug}","title":"Cap","markdown":"${text}"}`;
+    const exact = await api(w, "POST", "/api/v1/posts", { as: AS.writerToken, body: atCap("cap-at", "a".repeat(MAX_POST_BODY)) });
+    assert.equal(exact.status, 201, exact.text.slice(0, 200));
+    const wide = await api(w, "POST", "/api/v1/posts", { as: AS.writerToken, body: atCap("cap-wide", `${"a".repeat(MAX_POST_BODY - 1)}\u00e9`) });
+    assert.deepEqual([wide.status, wide.json], [413, { error: "api.body_too_large", field: "markdown", max_bytes: MAX_POST_BODY, bytes: MAX_POST_BODY + 1 }]);
+    // The request cap's edge: exactly 480 KiB on the wire (JSON spaces) is read and saves; one byte more is refused unread.
+    const spaced = (n) => `{"lang":"en","slug":"cap-wire","title":"Cap","markdown":"x"${" ".repeat(n)}}`;
+    const room = MAX_POST_REQUEST - Buffer.byteLength(spaced(0));
+    const wireAt = await api(w, "POST", "/api/v1/posts", { as: AS.writerToken, body: spaced(room) });
+    assert.equal(wireAt.status, 201, wireAt.text.slice(0, 200));
+    const wireOver = await api(w, "POST", "/api/v1/posts", { as: AS.writerToken, body: spaced(room + 1) });
+    assert.deepEqual([wireOver.status, wireOver.json.error, wireOver.json.field], [413, "api.body_too_large", undefined]);
     // Over the request cap: refused unread.
     const wire = shell("\\u1ea1".repeat(Math.ceil(MAX_POST_REQUEST / 6)));
     assert.ok(Buffer.byteLength(wire) > MAX_POST_REQUEST);

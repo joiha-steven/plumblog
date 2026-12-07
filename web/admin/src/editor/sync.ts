@@ -222,6 +222,8 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
   let lagging = false;
   /** The last attempt failed: the next failure in a row adds no toast. */
   let failing = false;
+  /** A text this many UTF-8 bytes or more was refused as too large (413): it is not sent again until it shrinks. */
+  let tooBig: number | undefined;
   /** The server copy turned out not to be a draft: this editor never sends again. */
   let stopped = false;
   /** Texts of updates that got no answer since the last one answered: any may have landed, so a 409 may be our own. */
@@ -335,6 +337,10 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
   /** Why a save failed, in words the writer can act on. */
   const failText = (e: ApiError): string => {
     if (e.field === "slug_all") return t("admin.editor.sync.slug_taken");
+    if (e.code === "api.body_too_large") {
+      const kb = (n: number) => new Intl.NumberFormat(lang(), { maximumFractionDigits: 0 }).format(Math.ceil(n / 1024));
+      return e.max_bytes !== undefined && e.bytes !== undefined ? t("admin.editor.sync.too_large", { size: kb(e.bytes), max: kb(e.max_bytes) }) : t("admin.editor.sync.too_large_request");
+    }
     if (e.code === "api.daily_write_limit" && e.resets_at !== undefined) {
       const time = new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(e.resets_at);
       return t("admin.editor.sync.daily_limit", { time });
@@ -435,6 +441,9 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     if (id === undefined && !text[0].trim() && !text[1].trim()) return;
     const rev = st.rev;
     const [title, markdown, fields] = text;
+    // Refused as too large: the same size again would only be refused again, on every edit.
+    const size = new TextEncoder().encode(markdown).length;
+    if (tooBig !== undefined && size >= tooBig) return o.say(t("admin.editor.not_saved"));
     let r: Result<Post>;
     if (id === undefined) {
       const key = st.key;
@@ -503,6 +512,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       Object.assign(st, { base: p.updated_at, version: p.version, server: textOf(p) });
       last = p;
       failing = false;
+      tooBig = undefined;
       o.saved(p);
       if (!learn(p)) return;
       if (o.alive()) {
@@ -514,7 +524,11 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
         await tidy(rev);
       }
     } else if (r.error.field === "expected_version" && id !== undefined) await stale(id);
-    else failed(r.error);
+    else {
+      // The text's own cap when the answer names it, else the request cap: this size is too much.
+      if (r.error.code === "api.body_too_large") tooBig = r.error.max_bytes !== undefined ? r.error.max_bytes + 1 : size;
+      failed(r.error);
+    }
   };
 
   // Mounted while an earlier mount's create is out: adopt it as soon as it settles.
