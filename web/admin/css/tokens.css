@@ -102,13 +102,13 @@
   /* Radius: pills and circles for controls; 10 fields, 12 rows, 16 cards and popovers. */
   --r-4: 4px; --r-6: 6px; --r-10: 10px; --r-12: 12px; --r-16: 16px; --r-22: 22px; --r-pill: 999px; --r-round: 50%;
 
-  /* Motion. */
+  /* Motion. The names shared with the reader's core sheet (crates/render/core-css/motion.css) keep
+     its values (scripts/check-motion). */
   --dur-1: .12s;                        /* state changes */
   --dur-2: .18s;                        /* popovers, panels, viewer */
-  --dur-3: .3s;                         /* fades while typing */
-  --dur-4: .6s;                         /* "saved" settling */
-  --dur-off: .01ms;                     /* prefers-reduced-motion */
+  --dur-3: .3s;                         /* fades while typing, "saved" settling */
   --ease: ease-out;
+  --ease-linear: linear;                /* progress bars */
   --lift: -1px; --sink: 1px; --squeeze: .92;
 
   /* Stacking, lowest to highest. */

@@ -65,10 +65,12 @@ test("a plain toast arriving during an action toast shows at once above it; the 
   toast("Something else", 1000);
   const texts = [...document.querySelectorAll(".toast")].map((x) => x.textContent);
   assert.deepEqual(texts, ["MovedUndo", "Something else"]);
-  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--lift") !== "", true, "stands above the Undo toast");
+  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--toast-lift") !== "", true, "stands above the Undo toast");
+  // --lift is the 1 px hover token: a toast that sets it moves its own buttons instead.
+  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--lift"), "", "and leaves the hover token alone");
   await wait(160);
   assert.deepEqual([...document.querySelectorAll(".toast")].map((x) => x.textContent), ["Something else"], "the Undo toast timed out, the other stays");
-  assert.equal(document.querySelector(".toast").style.getPropertyValue("--lift"), "", "and drops to the bottom");
+  assert.equal(document.querySelector(".toast").style.getPropertyValue("--toast-lift"), "", "and drops to the bottom");
   assert.equal(ran, 0);
 });
 

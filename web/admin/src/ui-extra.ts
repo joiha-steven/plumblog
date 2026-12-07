@@ -79,7 +79,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
     closers.delete(el);
     if (held && back?.isConnected) back.focus();
     // The Undo toast is gone: what stood above it drops to the bottom.
-    if (el.querySelector(".toast-act")) for (const x of closers.keys()) x.style.removeProperty("--lift");
+    if (el.querySelector(".toast-act")) for (const x of closers.keys()) x.style.removeProperty("--toast-lift");
   };
   closers.set(el, close);
   // The keyboard path to a toast's button without Tabbing through the page: Alt+Shift+T (the physical T key).
@@ -113,7 +113,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
   const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
   if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
-  if (under && !o.action) el.style.setProperty("--lift", `${under.offsetHeight + 8}px`);
+  if (under && !o.action) el.style.setProperty("--toast-lift", `${under.offsetHeight + 8}px`);
   document.body.append(el);
   if (o.focus) el.querySelector<HTMLElement>(".toast-act")?.focus();
   arm();
