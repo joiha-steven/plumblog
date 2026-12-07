@@ -35,9 +35,9 @@ impl<S: ReaderSource> Pages<'_, S> {
 
     /// Where a folder rule sends `path`, for a path with no page and no exact row: the
     /// deepest ruled folder it lies under. No query for a path with no folder (`/old-post`).
-    /// A target that is no site path, is the request itself or lies under a ruled folder is
-    /// refused (logged, the 404 stays): one folder hop per visit, so no set of rules can
-    /// send visitors round in a circle.
+    /// A target that is no site path or is the request itself is refused (logged, the 404
+    /// stays). A rule into another rule's folder is refused where rules are written (the API
+    /// and `blog restore`), so this makes one lookup and never checks the target again.
     pub(super) async fn folder_redirect(
         &self,
         path: &str,
@@ -53,18 +53,6 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         let to = folder_target(&rule.from_path, &rule.to_path, &path);
         if !followable(&to, &path) {
-            return Ok(None);
-        }
-        let next = folders_of(&to);
-        if !next.is_empty()
-            && self
-                .src
-                .folder_redirect(&next)
-                .await
-                .map_err(err)?
-                .is_some()
-        {
-            warn(&format!("redirect.folder_chain from={path:?} to={to:?}"));
             return Ok(None);
         }
         Ok(Some(to))

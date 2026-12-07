@@ -13,8 +13,9 @@ cannot list for links they never saw.
 - The reader asks only on a would-be 404, after the exact row missed: one primary-key probe per
   folder of the request (at most 8), the deepest wins. A page or an exact row always comes first.
 - At most 50 rules, counted in the write, so an edit checks the whole set for loops in memory.
-- Loops: a write refuses a rule whose every visitor lands in another rule's folder; the reader
-  refuses any folder hop into a ruled folder. One folder hop per visit, whatever the rules.
+- Loops: a write refuses a rule whose every visitor lands in another rule's folder, and so does
+  `blog restore` for a hand-edited backup, before writing. The reader does not check again (a
+  second lookup was ~1.3 KB of worker wasm, paid on every cold start): one rule per request.
 - Same routes, MCP tools and admin screen as exact rows: the list's first page carries
   `folders`. No new API surface for an AI or the owner to learn.
 - Old image URLs stay exact rows (media paths carry ids, so no folder maps them).

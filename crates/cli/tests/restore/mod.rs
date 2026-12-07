@@ -317,6 +317,45 @@ fn a_file_that_is_not_a_backup_is_refused_before_any_call() {
     assert_eq!(fake.requests().len(), before);
 }
 
+/// The reader follows one folder rule per request and never checks its target (#450): a
+/// hand-edited backup whose rules chain is refused here, naming both, before any call.
+#[test]
+fn a_backup_with_chained_folder_redirects_is_refused_before_any_call() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let text = save_backup(&fake, &dir);
+    let table = text
+        .find("CREATE TABLE redirect_prefixes")
+        .expect("the dump has the table");
+    let end = table + text[table..].find(";\n").unwrap() + 2;
+    let with = |rows: &str| {
+        format!(
+            "{}INSERT INTO redirect_prefixes (from_prefix, to_path, created_at) VALUES {rows};\n{}",
+            &text[..end],
+            &text[end..]
+        )
+    };
+    let before = fake.requests().len();
+    write_file(
+        &dir,
+        &with("('/category/', '/old/*', 1), ('/old/', '/', 2)"),
+    );
+    let r = restore_with(&fake, &dir, &opts(&bundle, true));
+    assert_eq!(code(&r), Code::RestoreNotABackup, "{}", r.out);
+    let said = message(&r);
+    assert!(
+        said.contains("/category/* -> /old/*") && said.contains("/old/*"),
+        "{said}"
+    );
+    assert_eq!(fake.requests().len(), before, "refused before any call");
+    // Rules that do not chain pass this check and go on to the plan.
+    write_file(
+        &dir,
+        &with("('/category/', '/tag/*', 1), ('/shop/', '/', 2)"),
+    );
+    let r = restore_with(&fake, &dir, &opts(&bundle, false));
+    assert_eq!(code(&r), Code::RestoreUnconfirmed, "{}", r.out);
+}
+
 #[test]
 fn another_sites_backup_needs_allow_other_site() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());

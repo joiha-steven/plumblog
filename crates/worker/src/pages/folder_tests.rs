@@ -39,15 +39,22 @@ fn a_page_and_an_exact_row_come_before_a_folder_rule() {
 }
 
 #[test]
-fn the_deepest_rule_wins_and_a_hop_into_another_rule_is_refused() {
+fn the_deepest_rule_wins_with_one_lookup_and_no_second_check() {
     let db = site();
     run(db.put_folder_redirect(None, "/a/", "/b/*", 1)).unwrap();
     run(db.put_folder_redirect(None, "/a/x/", "/about", 1)).unwrap();
     run(db.put_folder_redirect(None, "/b/y/", "/a/*", 1)).unwrap();
     assert_eq!(get(&db, "/a/x/1"), (301, "/about".to_owned()));
     assert_eq!(get(&db, "/a/z"), (301, "/b/z".to_owned()));
-    // `/a/y/1` -> `/b/y/1` -> `/a/1` -> `/b/1`: only one folder hop is ever taken.
-    assert_eq!(get(&db, "/a/y/1").0, 404);
+    // These rules chain (`/b/y/*` into `/a/`), which the API and `blog restore` refuse; written
+    // straight to the store, each request still takes one rule and two lookups, never more.
+    let before = lookups();
+    assert_eq!(get(&db, "/a/y/1"), (301, "/b/y/1".to_owned()));
+    assert_eq!(
+        lookups() - before,
+        2,
+        "the exact row, then the folders; no check of the target"
+    );
 }
 
 #[test]
