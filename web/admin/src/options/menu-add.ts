@@ -80,10 +80,12 @@ export function pageAdder(api: Api, has: (key: string) => boolean, add: (x: Item
     .call<{ posts: { id: number; title: string }[] }>("GET", "/api/v1/posts?kind=page&status=published&limit=100")
     .then(
       (r) => {
-        if (r.ok) pages = r.value.posts.map((p) => ({ id: p.id, title: p.title }));
+        // A reply without its list is a failed load too, said the same way, never a throw.
+        if (r.ok && Array.isArray(r.value?.posts)) pages = r.value.posts.map((p) => ({ id: p.id, title: p.title }));
         else {
-          console.error("admin: the page list failed to load", r.error);
-          err.textContent = t("admin.settings.err_other", { code: r.error.code });
+          const code = r.ok ? "bad_reply" : r.error.code;
+          console.error("admin: the page list failed to load", r.ok ? r.value : r.error);
+          err.textContent = t("admin.settings.err_other", { code });
           err.hidden = false;
         }
         draw();
