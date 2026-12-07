@@ -59,6 +59,8 @@ codes! {
     DomainTaken => "setup.domain_taken",
     AliasNeedsDomain => "setup.alias_needs_domain",
     AliasSameAsDomain => "setup.alias_same_as_domain",
+    AliasRemoveMain => "setup.alias_remove_main",
+    AliasAddAndRemove => "setup.alias_add_and_remove",
     WorkersDevMissing => "setup.workers_dev_missing",
     MigrationFailed => "setup.migration_failed",
     StateUnreadable => "setup.state_unreadable",

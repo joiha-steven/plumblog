@@ -2,7 +2,8 @@
 //! its aliases to the Worker, and checking what the owner gave.
 
 use crate::cloudflare::{ApiError, Call, Client, Endpoint};
-use crate::setup::{Failure, Options, Run, normalize_domain, printable};
+use crate::setup::{Failure, Options, Run, WorkersDev, normalize_domain, printable};
+use crate::state::SiteState;
 use crate::text::{Code, Text};
 use plumblog_i18n::key;
 use serde::Deserialize;
@@ -33,6 +34,7 @@ struct Zone {
 
 #[derive(Deserialize)]
 struct WorkerDomain {
+    id: String,
     hostname: String,
     service: String,
 }
@@ -108,19 +110,131 @@ pub(crate) fn alias_zones(run: &Run, aliases: &[String]) -> Result<Vec<(String, 
         .collect()
 }
 
-/// The domain first, then each alias; an attached one is reused.
+/// `--keep-workers-dev` also forgets that the domain passed, so the next deploy checks
+/// workers.dev again and a dead domain cannot lock the owner out.
+pub(crate) fn apply_workers_dev(s: &mut SiteState, wanted: WorkersDev) {
+    match wanted {
+        WorkersDev::AsStored => {}
+        WorkersDev::Keep => {
+            s.keep_workers_dev = true;
+            s.domain_smoke_passed = false;
+        }
+        WorkersDev::Redirect => s.keep_workers_dev = false,
+    }
+}
+
+/// `(removed, stored kept, all wanted)` aliases for this run.
+pub(crate) type AliasPlan = (Vec<String>, Vec<String>, Vec<String>);
+
+pub(crate) fn plan_aliases(
+    stored: &[String],
+    opts: &Options,
+    domain: Option<&str>,
+    text: &Text,
+) -> Result<AliasPlan, Failure> {
+    let removed = removals(opts, domain, text)?;
+    let kept: Vec<String> = (stored.iter())
+        .filter(|a| !removed.contains(a))
+        .cloned()
+        .collect();
+    let all = merged_aliases(&kept, &opts.aliases, domain, text)?;
+    Ok((removed, kept, all))
+}
+
+/// The normalized `--remove-alias` hosts; the main domain and a host also in `--alias` are refused.
+pub(crate) fn removals(
+    opts: &Options,
+    domain: Option<&str>,
+    text: &Text,
+) -> Result<Vec<String>, Failure> {
+    let mut out = Vec::new();
+    for a in &opts.remove_aliases {
+        let Some(n) = normalize_domain(a) else {
+            return Err(Failure::new(
+                Code::DomainInvalid,
+                text,
+                key!("cli.error.domain_invalid"),
+                &[("domain", printable(a))],
+            ));
+        };
+        let refuse = |code, k| Failure::new(code, text, k, &[("host", n.clone())]);
+        if domain == Some(n.as_str()) {
+            return Err(refuse(
+                Code::AliasRemoveMain,
+                key!("cli.error.alias_remove_main"),
+            ));
+        }
+        if opts
+            .aliases
+            .iter()
+            .any(|g| normalize_domain(g).as_deref() == Some(n.as_str()))
+        {
+            return Err(refuse(
+                Code::AliasAddAndRemove,
+                key!("cli.error.alias_add_and_remove"),
+            ));
+        }
+        out.push(n);
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// Detaches each removed alias that is attached to this Worker; one attached elsewhere is
+/// left alone.
+fn detach_removed(run: &mut Run, worker: &str, removed: &[String]) -> Result<(), Failure> {
+    if removed.is_empty() {
+        return Ok(());
+    }
+    let list: Vec<WorkerDomain> = run
+        .client
+        .call_all_as(&Call::new(Endpoint::DomainList), 100, None)
+        .map_err(|e| run.api(&e))?;
+    for host in removed {
+        let status = match list.iter().find(|d| d.hostname == *host) {
+            Some(d) if d.service == worker => {
+                run.client
+                    .call(&Call::new(Endpoint::DomainDetach).param("domain_id", d.id.clone()))
+                    .map_err(|e| run.api(&e))?;
+                run.t(key!("cli.setup.status_detached"), &[])
+            }
+            Some(d) => run.t(
+                key!("cli.setup.status_left_elsewhere"),
+                &[("service", printable(&d.service))],
+            ),
+            None => run.t(key!("cli.setup.status_not_attached"), &[]),
+        };
+        run.line(
+            key!("cli.setup.alias_removed"),
+            &[("host", host.clone()), ("status", status)],
+        );
+    }
+    Ok(())
+}
+
+/// Removed aliases are detached; then the domain, then each alias (an attached one is
+/// reused). An alias is stored only once it is attached.
 pub(crate) fn attach_all(
     run: &mut Run,
     worker: &str,
     main: Option<(&String, &String)>,
     aliases: &[(String, String)],
+    removed: &[String],
 ) -> Result<(), Failure> {
+    detach_removed(run, worker, removed)?;
     let Some((host, zone)) = main else {
         return Ok(());
     };
     attach_domain(run, worker, host, zone)?;
     for (host, zone) in aliases {
         attach_domain(run, worker, host, zone)?;
+        run.update(|s| {
+            if !s.aliases.contains(host) {
+                s.aliases.push(host.clone());
+                s.aliases.sort();
+            }
+        })?;
     }
     Ok(())
 }

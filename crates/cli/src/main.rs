@@ -148,7 +148,7 @@ enum Command {
         topic: Option<String>,
     },
     Setup {
-        #[arg(long, conflicts_with_all = ["name", "domain", "alias", "keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
+        #[arg(long, conflicts_with_all = ["name", "domain", "alias", "remove_alias", "keep_workers_dev", "no_keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
         name: Option<String>,
@@ -156,8 +156,12 @@ enum Command {
         domain: Option<String>,
         #[arg(long = "alias", action = clap::ArgAction::Append)]
         alias: Vec<String>,
+        #[arg(long = "remove-alias", action = clap::ArgAction::Append)]
+        remove_alias: Vec<String>,
         #[arg(long)]
         keep_workers_dev: bool,
+        #[arg(long, conflicts_with = "keep_workers_dev")]
+        no_keep_workers_dev: bool,
         #[arg(long)]
         region: Option<String>,
         #[arg(long)]
@@ -576,6 +580,13 @@ fn setup_help(c: clap::Command, text: &Text) -> clap::Command {
         .mut_arg("alias", |a| {
             a.help(t(key!("cli.setup.alias_help")))
                 .value_name(leak(t(key!("cli.setup.alias_value"))))
+        })
+        .mut_arg("remove_alias", |a| {
+            a.help(t(key!("cli.setup.remove_alias_help")))
+                .value_name(leak(t(key!("cli.setup.alias_value"))))
+        })
+        .mut_arg("no_keep_workers_dev", |a| {
+            a.help(t(key!("cli.setup.no_keep_workers_dev_help")))
         })
         .mut_arg("keep_workers_dev", |a| {
             a.help(t(key!("cli.setup.keep_workers_dev_help")))
@@ -1312,7 +1323,9 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             name,
             domain,
             alias,
+            remove_alias,
             keep_workers_dev,
+            no_keep_workers_dev,
             region,
             no_turnstile,
             yes_i_understand,
@@ -1326,10 +1339,11 @@ fn run(text: &Text, args: &[String]) -> Outcome {
                 name,
                 domain,
                 aliases: alias,
-                workers_dev: if keep_workers_dev {
-                    setup::WorkersDev::Keep
-                } else {
-                    setup::WorkersDev::AsStored
+                remove_aliases: remove_alias,
+                workers_dev: match (keep_workers_dev, no_keep_workers_dev) {
+                    (true, _) => setup::WorkersDev::Keep,
+                    (_, true) => setup::WorkersDev::Redirect,
+                    _ => setup::WorkersDev::AsStored,
                 },
                 turnstile: setup::Turnstile::from_flags(no_turnstile, yes_i_understand),
                 change_origin,

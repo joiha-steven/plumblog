@@ -1659,6 +1659,48 @@ fn a_custom_domain_binds_its_host_and_workers_dev_redirects_only_once_it_served(
 }
 
 #[test]
+fn a_dead_domain_is_recovered_with_keep_workers_dev() {
+    let (fake, dir, bundle) = set_up_domain(true);
+    ok(&deploy(&fake, &dir, &bundle));
+    ok(&deploy(&fake, &dir, &bundle));
+    assert!(load(&dir).domain_smoke_passed);
+    assert!(active_binding(&fake, deploy::DEV_NAME_BINDING).is_some());
+    // The domain dies: workers.dev redirects to it, and deploys smoke only the domain.
+    fake.state().site.down_hosts = vec!["blog.example.com".into()];
+    assert_eq!(code(&deploy(&fake, &dir, &bundle)), Code::SmokeFailed);
+    // `setup --keep-workers-dev` makes the next deploy check workers.dev again.
+    let opts = SetupOptions {
+        workers_dev: plumblog_cli::setup::WorkersDev::Keep,
+        ..SetupOptions::default()
+    };
+    setup_ok(&setup_with(
+        &fake,
+        &dir,
+        &opts,
+        &migrations::bundled(),
+        &en(),
+    ));
+    assert!(!load(&dir).domain_smoke_passed);
+    let n = fake.state().site.hosts.len();
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(smoke_hosts(&fake, n)[0], "plumblog.steven.workers.dev");
+    assert_eq!(active_binding(&fake, deploy::DEV_NAME_BINDING), None);
+    // `--no-keep-workers-dev` only flips the flag.
+    let opts = SetupOptions {
+        workers_dev: plumblog_cli::setup::WorkersDev::Redirect,
+        ..SetupOptions::default()
+    };
+    setup_ok(&setup_with(
+        &fake,
+        &dir,
+        &opts,
+        &migrations::bundled(),
+        &en(),
+    ));
+    assert!(!load(&dir).keep_workers_dev);
+}
+
+#[test]
 fn a_site_without_a_custom_domain_has_no_redirect_bindings() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     ok(&deploy(&fake, &dir, &bundle));

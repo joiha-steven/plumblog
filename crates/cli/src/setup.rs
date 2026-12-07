@@ -85,6 +85,8 @@ pub enum WorkersDev {
     AsStored,
     /// `--keep-workers-dev`.
     Keep,
+    /// `--no-keep-workers-dev`: workers.dev redirects to the domain again.
+    Redirect,
 }
 
 /// What the owner asked for on the command line.
@@ -94,7 +96,9 @@ pub struct Options {
     pub domain: Option<String>,
     /// `--alias`: more hosts next to the domain; merged with the stored ones.
     pub aliases: Vec<String>,
-    /// `--keep-workers-dev`: only ever turns the stored setting on.
+    /// `--remove-alias`: hosts to drop from the stored aliases and detach from this Worker.
+    pub remove_aliases: Vec<String>,
+    /// `--keep-workers-dev` / `--no-keep-workers-dev`.
     pub workers_dev: WorkersDev,
     pub turnstile: Turnstile,
     /// Allows replacing an origin already stored in the database with a computed one.
@@ -605,8 +609,8 @@ pub fn run(
         .or_else(|| st.worker.clone())
         .unwrap_or_else(|| DEFAULT_NAME.to_string());
     let domain = domain.or_else(|| st.domain.clone());
-    let aliases =
-        crate::domains::merged_aliases(&st.aliases, &opts.aliases, domain.as_deref(), text)?;
+    let (removed, stored, aliases) =
+        crate::domains::plan_aliases(&st.aliases, opts, domain.as_deref(), text)?;
     // Older setups made the script without a marker; a recorded placeholder or deploy of this
     // very name says it is ours.
     let recorded = st.worker.as_deref() == Some(name.as_str())
@@ -638,8 +642,9 @@ pub fn run(
         s.account_id = Some(account);
         s.worker = Some(name.clone());
         s.domain.clone_from(&domain);
-        s.aliases.clone_from(&aliases);
-        s.keep_workers_dev |= opts.workers_dev == WorkersDev::Keep;
+        // New aliases are stored once attached, so a failed one is never kept.
+        s.aliases.clone_from(&stored);
+        crate::domains::apply_workers_dev(s, opts.workers_dev);
     })?;
 
     // 2. D1; an existing one must be ours and keep its origin unless told otherwise.
@@ -697,7 +702,7 @@ pub fn run(
 
     // 8. Custom domain and aliases, their zones already found.
     let main = domain.as_ref().zip(zone_id.as_ref());
-    crate::domains::attach_all(&mut run, &name, main, &alias_zones)?;
+    crate::domains::attach_all(&mut run, &name, main, &alias_zones, &removed)?;
 
     // 9. Settings, then 10. the setup code.
     write_settings(&mut run, &database, &origin)?;

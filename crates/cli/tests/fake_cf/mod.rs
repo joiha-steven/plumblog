@@ -1331,10 +1331,17 @@ fn route_workers(
                 return err(400, 100_102, "unknown zone or service");
             }
             st.domains.retain(|d| d["hostname"] != h);
-            let d = json!({"id": format!("dom-{}", st.domains.len() + 1), "hostname": h,
+            let d = json!({"id": format!("dom-{}", h.replace('.', "-")), "hostname": h,
                        "service": svc, "zone_id": zone, "environment": body["environment"]});
             st.domains.push(d.clone());
             ok(&d)
+        }
+        ("DELETE", ["accounts", _, "workers", "domains", id]) => {
+            if !st.domains.iter().any(|d| d["id"] == *id) {
+                return err(404, 10_007, "domain not found");
+            }
+            st.domains.retain(|d| d["id"] != *id);
+            ok(&json!({"id": id}))
         }
         _ => err(404, 7003, "Could not route to this path"),
     }
