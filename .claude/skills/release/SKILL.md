@@ -77,8 +77,9 @@ file and creates the draft, titled `vX.Y.Z Alpha` while the version is 0.x.
 gh release view vX.Y.Z --json isDraft,isPrerelease,name,assets -q '.isDraft, .isPrerelease, .name, (.assets[].name)'
 ```
 
-Expect: draft true, pre-release false, 8 files (the bundle, five `blog-vX.Y.Z-<target>`
-archives, `SHA256SUMS`, `SHA256SUMS.minisig`). Never tick "pre-release": `blog update` reads
+Expect: draft true, pre-release false, 10 files (the bundle, the update pack
+`plumblog-update-vX.Y.Z.blob` and `.json`, five `blog-vX.Y.Z-<target>` archives, `SHA256SUMS`,
+`SHA256SUMS.minisig`). Never tick "pre-release": `blog update` reads
 `/releases/latest`, which skips pre-releases (decision `2026-12-05-alpha-label`).
 
 Replace the generated notes with the CHANGELOG section:
@@ -104,7 +105,8 @@ gh attestation verify <that file> -R joiha-steven/plumblog
 ```
 
 Unpack it and run `blog --version` (prints X.Y.Z) and `blog update --check` from a folder with an
-older `blog`. Tell the PM the release URL and these outputs.
+older `blog`. Then check the whole release as the admin's updater will see it:
+`gh release download vX.Y.Z -D <empty dir>` and `blog update --verify <that dir>`. Tell the PM the release URL and these outputs.
 
 ## Something went wrong
 
