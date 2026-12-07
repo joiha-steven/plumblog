@@ -1,0 +1,1 @@
+- Menus, search, side notes and page changes on the default theme now move the same way. Panels slide up into place in 180 milliseconds and color changes take 120 milliseconds. Menus and search no longer fade in (#515).

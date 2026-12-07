@@ -1,0 +1,1 @@
+- `blog theme check` now points out durations and easings typed straight into a stylesheet. It is an error for a theme that uses the motion sheet and a warning for any other. You can still set your own `--dur`, `--ease` and `--state` values (#515).
