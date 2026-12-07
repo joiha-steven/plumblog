@@ -63,9 +63,12 @@ a multipart object's whole hash, so a row never carries a hash its bytes were no
 An upload not completed within 24 hours (`api::UPLOAD_PARTS_TTL_MS`) is aborted by the daily
 cron run (03:10 UTC, `jobs`, at most 8 uploads a run so the run stays under the Free plan's 50
 subrequests): the R2 parts are removed, the bytes of parts never stored are given back, the rows
-deleted; finished uploads' rows go after the same 24 hours. So an abandoned upload is gone 24 to
-48 hours after it started. The daily run was chosen over the 10-minute one because the JS gate
+deleted; finished uploads' rows go after the same 24 hours. So an abandoned upload is gone 25 to
+49 hours after it started. The daily run was chosen over the 10-minute one because the JS gate
 in `entry.mjs` loads the Worker only when a job is due, and the daily run always passes it.
+The cron takes an upload 25 hours after it started (the TTL plus an hour, so no completion can
+still be running: `complete` refuses after the TTL) and deletes an object merged under its key
+that no item names, which a completion that failed after merging would otherwise leave forever.
 R2's own default bucket rule (abort incomplete multipart uploads after 7 days) is the backstop:
 it also covers the parts of an upload whose user was deleted (the rows go with the user, the
 reserved bytes stay counted). Tested in `tools/worker-test/media-chunked.test.mjs`.

@@ -75,6 +75,8 @@ export function mountUpload(host: UploadHost): Uploader {
         return t("admin.media.up_type_refused", { name });
       case "anonymity":
         return big ? t("admin.media.up_anonymity_big", { name }) : t("admin.media.up_anonymity", { name });
+      case "scrub":
+        return t("admin.media.up_scrub", { name });
       case "unreadable":
         return t("admin.media.up_unreadable", { name });
       case "too_big":
@@ -106,15 +108,34 @@ export function mountUpload(host: UploadHost): Uploader {
   /** A picture over 20 MB is stored as a file: the row says so while it goes up. */
   const asFile = (file: File): boolean => isLarge(file) && isPictureFile(file);
 
-  function send(file: File, row: TrayRow): void {
+  /** What a Retry keeps: the server's upload, and the bytes it holds (a picture's are the scrubbed ones). */
+  interface Session {
+    id?: number;
+    body?: File;
+  }
+
+  /** Gives back what an unfinished upload in parts reserved; the server's cleanup does it after a day if this fails. */
+  function drop(session: Session): void {
+    const id = session.id;
+    delete session.id;
+    if (id === undefined) return;
+    void host.api.call("DELETE", `/api/v1/media/uploads/${id}`, undefined, true).then((r) => {
+      if (!r.ok) console.warn(`admin media: cancelling upload ${id} failed: ${r.error.code} (${r.error.status}); the server's cleanup will remove it`);
+    });
+  }
+
+  /** `session` carries an upload in parts across Retry: the same upload goes on, the file is not reserved twice. */
+  function send(file: File, row: TrayRow, session: Session = {}): void {
     const ctl = new AbortController();
+    // Once the upload is being completed a cancel can no longer stop it: the row stays until the answer.
+    let completing = false;
     live++;
     let ended = false;
     const end = (): void => {
       if (!ended) live--;
       ended = true;
     };
-    row.run(file.name, () => (ctl.abort(), end(), row.remove()), undefined, asFile(file) ? t("admin.media.up_big_row") : undefined);
+    row.run(file.name, () => completing || (ctl.abort(), end(), row.remove(), drop(session)), undefined, asFile(file) ? t("admin.media.up_big_row") : undefined);
     row.progress({ share: 0, status: t("admin.media.up_waiting") });
     const progress = (sent: number): void => row.progress({ share: sent, status: sent >= 1 ? t("admin.media.up_saving") : t("admin.media.up_sending", { percent: pct(sent) }) });
     pool.add(async () => {
@@ -151,15 +172,22 @@ export function mountUpload(host: UploadHost): Uploader {
     async function parts(): Promise<Awaited<ReturnType<UploadHost["api"]["uploadParts"]>>> {
       let body = file;
       const picture = isPictureFile(file);
-      if (picture) {
+      if (picture && session.body) body = session.body;
+      else if (picture) {
         // Location comes off in the browser before the file is split (owner rule), never on the server: it cannot hold 20 MB+ of picture.
-        const s = await scrub(file, ctl.signal).catch(() => ({ kind: "server" as const }));
+        // The scrub reads the file's own type; a picture the browser gave none (it is named by its extension) is told it.
+        const mime = mimeOf(file) ?? file.type;
+        const typed = file.type === mime ? file : new File([file], file.name, { type: mime, lastModified: file.lastModified });
+        const s = await scrub(typed, ctl.signal).catch(() => ({ kind: "server" as const }));
         if (ctl.signal.aborted) return { ok: false, error: { code: "cancelled", status: 0 } };
         if (s.kind !== "ok") {
           console.error(`admin media: ${file.name} could not be scrubbed here, and a picture this big cannot be scrubbed on the server: nothing is sent`);
-          return { ok: false, error: { code: "input.invalid", status: 0 } };
+          return { ok: false, error: { code: "input.invalid", status: 0, field: "scrub" } };
         }
         body = s.file;
+        session.body = body;
+        // Under 20 MB now it goes as an ordinary picture, not as a file: the row's note about files no longer holds.
+        if (!isLarge(body)) row.progress({ hint: "" });
       }
       const total = mbText(body.size);
       let share = 0;
@@ -172,6 +200,8 @@ export function mountUpload(host: UploadHost): Uploader {
       }
       return host.api.uploadParts(body, {
         scrubbed: picture,
+        session,
+        completing: () => (completing = true),
         signal: ctl.signal,
         progress: (sent) => ((share = sent), row.progress({ share, status: sending() })),
         waiting: (on) => row.progress({ status: on ? t("admin.media.up_reconnecting") : sending() }),
@@ -202,14 +232,16 @@ export function mountUpload(host: UploadHost): Uploader {
         const fault = faultOf(r.error);
         const text = faultText(fault, file.name, r.error.field, r.error, isLarge(file));
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
-        if (!row.el.isConnected) return toast(text, 8000);
+        if (!row.el.isConnected) return (drop(session), toast(text, 8000));
         // Past the daily cap another try is refused until 00:00 UTC: no Retry button. The same for
         // D1's limit, but only when the text names its reset (no `resets_at`: the plain failure, with Retry).
         // After a deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
-        if (fault === "outdated") return row.fail(text, () => location.reload());
+        if (fault === "outdated") return row.fail(text, () => location.reload(), () => drop(session));
         // Over the largest file: the same file fails the same way, so no Retry.
-        const spent = fault === "daily_quota" || fault === "too_big" || (fault === "db_limit" && limitText(r.error) !== undefined);
-        return row.fail(text, spent ? undefined : () => send(file, row));
+        const spent = fault === "daily_quota" || fault === "too_big" || (fault === "db_limit" && limitText(r.error) !== undefined) || fault === "scrub";
+        // No Retry means the upload cannot go on: what it reserved is given back now. With Retry it is kept, and Dismiss gives it back.
+        if (spent) drop(session);
+        return row.fail(text, spent ? undefined : () => send(file, row, session), () => drop(session));
       }
       const item = r.value.item;
       if (r.value.existing) {

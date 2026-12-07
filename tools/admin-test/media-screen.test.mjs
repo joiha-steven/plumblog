@@ -386,8 +386,9 @@ function watchTray() {
         progress() {},
         done() {},
         remove() {},
-        fail(text, retry) {
+        fail(text, retry, onDismiss) {
           row.failed = { text, retry };
+          row.failedDismiss = onDismiss;
         },
         note(_kind, body, o = {}) {
           row.notes.push({ body, actions: o.actions ?? [], dismissLabel: o.dismissLabel });
@@ -452,7 +453,7 @@ test("a picture over 20 MiB that cannot be scrubbed here is refused, nothing sen
   rows[0].notes[0].actions[0].click();
   await settle();
   assert.equal(rows[0].runs.at(-1).hint, en["admin.media.up_big_row"], "the same words sit in the row while it uploads");
-  assert.equal(rows[0].failed.text, en["admin.media.up_unreadable"].replace("{name}", "painting.jpg"));
+  assert.equal(rows[0].failed.text, en["admin.media.up_scrub"].replace("{name}", "painting.jpg"));
   assert.deepEqual([log.single, log.parts.length], [0, 0]);
 });
 
@@ -487,4 +488,42 @@ test("the picture question counts as waiting, not done, in the tray's summary; C
   [...box.querySelectorAll(".tray-acts button")].find((b) => b.textContent === en["admin.media.cancel"]).click();
   await settle();
   assert.equal(box.querySelector(".tray").hidden, true, "Cancel removes the row, so nothing is counted");
+});
+
+test("a big picture the browser cannot scrub: its own message, no Retry, nothing sent; the type comes from the extension too", async () => {
+  // No type from the browser: the extension still says it is a JPEG, so the scrub is asked, not skipped.
+  const { log, rows } = await partsUpload(sized("scan.jpg", "", 30 * MIB));
+  rows[0].notes[0].actions[0].click();
+  await settle();
+  assert.equal(rows[0].failed.text, en["admin.media.up_scrub"].replace("{name}", "scan.jpg"));
+  assert.equal(rows[0].failed.retry, undefined);
+  assert.deepEqual([log.single, log.parts.length], [0, 0]);
+});
+
+test("a failed upload in parts keeps its upload for Retry, and Dismiss deletes it", async () => {
+  init();
+  document.body.replaceChildren();
+  const { tray, rows } = watchTray();
+  const box = document.createElement("div");
+  const main = document.createElement("div");
+  document.body.append(box, main);
+  const calls = [];
+  const sessions = [];
+  const api = {
+    upload: async () => ({ ok: false, error: { code: "internal", status: 500 } }),
+    uploadParts: async (_f, o) => (sessions.push(o.session), (o.session.id = 5), { ok: false, error: { code: "internal", status: 500 } }),
+    call: async (method, path) => (calls.push(`${method} ${path}`), { ok: true, value: { file_max_bytes: 500 * MIB } }),
+  };
+  const up = m.mountUpload({ api, box, main, tray, added() {}, existing() {}, show() {} });
+  up.add([sized("film.mp4", "video/mp4", 30 * MIB)]);
+  await settle();
+  assert.equal(typeof rows[0].failed.retry, "function");
+  rows[0].failed.retry();
+  await settle();
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions[0], sessions[1], "Retry hands over the same upload, not a fresh one");
+  assert.equal(calls.some((c) => c.startsWith("DELETE")), false, "kept while Retry is offered");
+  rows[0].failedDismiss?.();
+  await settle();
+  assert.deepEqual(calls.filter((c) => c.startsWith("DELETE")), ["DELETE /api/v1/media/uploads/5"]);
 });

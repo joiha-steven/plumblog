@@ -185,7 +185,7 @@ export interface Api {
    * Stores a file over 20 MiB in parts, one at a time, and resumes after a lost connection
    * (`/api/v1/media/uploads`, decision 2026-12-07-chunked-upload). `progress` is the share of the whole file sent; `waiting` is true while it waits for the connection.
    */
-  uploadParts(file: File, o: { progress: Progress; signal?: AbortSignal; scrubbed?: boolean; waiting?: (on: boolean) => void }): Promise<Result<Media>>;
+  uploadParts(file: File, o: { progress: Progress; signal?: AbortSignal; scrubbed?: boolean; session?: { id?: number }; completing?: () => void; waiting?: (on: boolean) => void }): Promise<Result<Media>>;
   /**
    * Stores one size of a picture (`POST /api/v1/media/{id}/variants`). 201 added, 200 the same bytes were there;
    * 409 `store.conflict` with `field` `width` (that slot holds other bytes) or `variants` (the list is full);

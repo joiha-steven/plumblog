@@ -240,6 +240,7 @@ up_unreadable = "Không đọc được {name} như một ảnh. Có thể tệp
 up_offline = "Không kết nối được với blog nên chưa thêm {name}."
 up_size_max = "{name} lớn hơn {max} MB, mức lớn nhất blog này nhận. Chủ blog có thể nâng mức này trong Cài đặt."
 up_anonymity_big = "Chưa thêm {name}: chế độ ẩn danh đang bật, mà tệp trên 20 MB thì không xoá được tên hay vị trí của bạn. Hãy tải lên bản dưới 20 MB, hoặc tắt chế độ này."
+up_scrub = "Chưa tải {name} lên vì không xoá được vị trí chụp trong ảnh. Hãy thử lưu ảnh dạng JPEG dưới 20 MB."
 up_big = "{name} lớn hơn 20 MB nên sẽ được đính kèm dạng tệp, không hiện trong bài. Muốn ảnh hiện trong bài, hãy tải lên bản dưới 20 MB."
 up_big_go = "Đính kèm dạng tệp"
 up_big_row = "Đính kèm dạng tệp, không hiện trong bài. Muốn ảnh hiện trong bài, hãy tải lên bản dưới 20 MB."

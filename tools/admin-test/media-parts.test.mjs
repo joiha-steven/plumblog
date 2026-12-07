@@ -41,6 +41,7 @@ function world(size, script = () => "ok") {
         w.inflight--;
         const what = script(n, w.puts.filter((p) => p.n === n).length);
         if (what === "lost") return this.onerror();
+        if (what === "fail") return ((this.status = 500), (this.response = { error: "internal" }), this.onload());
         if (what === "lost-stored") return w.stored.add(n), this.onerror();
         this.upload.onprogress?.({ lengthComputable: true, loaded: body.size, total: body.size });
         w.stored.add(n);
@@ -55,8 +56,8 @@ function world(size, script = () => "ok") {
   };
   const call = async (method, path, body) => {
     w.calls.push({ method, path, body });
-    if (method === "POST" && path === "/api/v1/media/uploads") return { ok: true, value: view() };
-    if (method === "GET") return { ok: true, value: view() };
+    if (method === "POST" && path === "/api/v1/media/uploads") return w.createFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: view() };
+    if (method === "GET") return w.gone ? { ok: false, error: { code: "store.not_found", status: 404 } } : { ok: true, value: view() };
     if (path.endsWith("/complete")) return { ok: true, value: { id: 9, src: "/media/9/big.pdf", width: null, height: null, kind: "file" } };
     return { ok: true, value: undefined };
   };
@@ -150,4 +151,42 @@ test("a refusal on create is returned as it is, with nothing sent", async () => 
   const r = await m.uploadParts(file(25), { progress() {} }, call);
   assert.equal(r.error.code, "media.anonymity_files");
   assert.equal(w.puts.length, 0);
+});
+
+test("a failed upload resumes the same upload on Retry: no second start, only the missing parts", async () => {
+  const { w, call } = world(35 * MIB, (n, tries) => (n === 3 && tries === 1 ? "fail" : "ok"));
+  const session = {};
+  const first = await m.uploadParts(file(35), { progress() {}, session }, call);
+  assert.equal(first.ok, false);
+  assert.equal(session.id, 7, "the upload is kept for Retry");
+  const again = await m.uploadParts(file(35), { progress() {}, session }, call);
+  assert.equal(again.ok, true);
+  assert.deepEqual(w.puts.map((p) => p.n), [1, 2, 3, 3, 4], "parts 1 and 2 are not sent again");
+  assert.equal(w.calls.filter((c) => c.method === "POST" && c.path === "/api/v1/media/uploads").length, 1, "the file is reserved once");
+  assert.equal(session.id, undefined, "done: nothing left to resume");
+});
+
+test("Retry after the server dropped the upload starts a new one", async () => {
+  const { w, call } = world(25 * MIB);
+  w.gone = true;
+  const session = { id: 99 };
+  const r = await m.uploadParts(file(25), { progress() {}, session }, call);
+  assert.equal(r.ok, true);
+  assert.deepEqual(w.calls.slice(0, 2).map((c) => c.method), ["GET", "POST"]);
+});
+
+test("the start is not repeated when its answer is lost: it fails as offline, and Retry starts once", async () => {
+  const { w, call } = world(25 * MIB);
+  w.createFails = true;
+  const r = await m.uploadParts(file(25), { progress() {} }, call);
+  assert.equal(r.error.code, "network");
+  assert.equal(w.calls.length, 1, "one start, no automatic second");
+});
+
+test("Cancel during complete is too late: the upload is not deleted and the item comes back", async () => {
+  const { w, call } = world(25 * MIB);
+  const ctl = new AbortController();
+  const r = await m.uploadParts(file(25), { progress() {}, signal: ctl.signal, completing: () => ctl.abort() }, call);
+  assert.equal(r.ok, true);
+  assert.equal(w.calls.some((c) => c.method === "DELETE"), false);
 });

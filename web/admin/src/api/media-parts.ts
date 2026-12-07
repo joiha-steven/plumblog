@@ -14,6 +14,14 @@ export interface PartsOptions {
   signal?: AbortSignal;
   /** The picture's location was removed in the browser (the server requires it for a picture type). */
   scrubbed?: boolean;
+  /**
+   * The caller's hold on the server's upload. Set once it exists, cleared when it is completed or deleted; a
+   * second call with the same session resumes that upload (GET, the missing parts, complete) instead of
+   * reserving the file against the daily cap again. If the server no longer has it, a new one starts.
+   */
+  session?: { id?: number };
+  /** Called just before the upload is completed: from then on a cancel can no longer stop it. */
+  completing?: () => void;
   /** True while the upload waits for the connection to come back, false when it goes on. */
   waiting?: (on: boolean) => void;
 }
@@ -92,25 +100,39 @@ export async function uploadParts(file: File, o: PartsOptions, call: Call): Prom
     return ok;
   };
   /** A call that waits out a lost connection and asks again. */
-  const sure = async <T>(send: () => Promise<Result<T>>): Promise<Result<T>> => {
+  const sure = async <T>(send: () => Promise<Result<T>>, late = false): Promise<Result<T>> => {
     for (;;) {
-      if (signal?.aborted) return fail("cancelled", 0);
+      // `late`: the last step, which a cancel can no longer stop.
+      if (signal?.aborted && !late) return fail("cancelled", 0);
       const r = await send();
       if (r.ok || r.error.code !== "network") return r;
       if (!(await reconnect())) return signal?.aborted ? fail("cancelled", 0) : r;
     }
   };
 
-  const made = await sure(() => call<MediaUpload>("POST", "/api/v1/media/uploads", { mime, name: file.name, bytes: file.size, ...(o.scrubbed ? { scrubbed: true } : {}) }));
+  const session = o.session ?? {};
+  let completing = false;
+  let made: Result<MediaUpload> | undefined;
+  if (session.id !== undefined) {
+    made = await sure(() => call<MediaUpload>("GET", `/api/v1/media/uploads/${session.id}`));
+    // Gone (done, expired or deleted): start over.
+    if (!made.ok && made.error.status === 404) (made = undefined), delete session.id;
+    // Another file under the same id cannot happen, but a changed size must not be spliced into old parts.
+    else if (made.ok && made.value.bytes !== file.size) (made = undefined), delete session.id;
+  }
+  // The start is not repeated on a lost connection: its answer may have been lost after the server reserved the bytes, and a second start would reserve them again. Retry starts it once more.
+  made ??= await call<MediaUpload>("POST", "/api/v1/media/uploads", { mime, name: file.name, bytes: file.size, ...(o.scrubbed ? { scrubbed: true } : {}) });
   if (!made.ok) return made;
   const up = made.value;
+  session.id = up.id;
   const base = `/api/v1/media/uploads/${up.id}`;
   let done = new Set(up.done);
   const end = async (r: Result<Media>): Promise<Result<Media>> => {
     // Cancelled: the server gives the reserved bytes back (the cron does it too after a day if this fails).
-    if (signal?.aborted) {
+    if (signal?.aborted && !completing) {
       const d = await call<undefined>("DELETE", base, undefined, true);
       if (!d.ok) console.warn(`api: DELETE ${base}: ${d.error.code} (${d.error.status}); the server's cleanup will remove it`);
+      delete session.id;
     }
     return r;
   };
@@ -151,8 +173,11 @@ export async function uploadParts(file: File, o: PartsOptions, call: Call): Prom
   }
   if (signal?.aborted) return end(fail("cancelled", 0));
   o.progress(1);
-  const fin = await sure(() => call<MediaItem>("POST", `${base}/complete`, {}));
+  completing = true;
+  o.completing?.();
+  const fin = await sure(() => call<MediaItem>("POST", `${base}/complete`, {}), true);
   if (!fin.ok) return end(fin);
+  delete session.id;
   const item = fin.value;
   return { ok: true, value: { id: item.id, url: item.src, width: item.width, height: item.height, item, existing: false } };
 }

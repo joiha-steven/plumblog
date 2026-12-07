@@ -416,4 +416,30 @@ describe("upload in parts", () => {
     assert.equal((await api("GET", `/api/v1/media/${made.json.id}`)).status, 200, "the finished item stays");
     await logged(/job\.run media\.uploads aborted=1 completed_removed=1/);
   });
+
+  test("the cron deletes an object merged with no item (a completion that failed after R2), never one an item names", async () => {
+    // Merged in R2, then failed before the item (state rebuilt by hand), and never retried.
+    const lost = await sendAll("application/pdf", "lost.pdf", PDF(21 * MIB));
+    const lostItem = await complete(lost.id);
+    assert.equal(lostItem.status, 201);
+    const lostKey = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${lost.id}`)[0].r2_key;
+    w.exec(`UPDATE media_uploads SET media_id = NULL WHERE id = ${lost.id}; DELETE FROM media WHERE id = ${lostItem.json.id};`);
+    // An item names the object, the upload row lost its mark: the object must stay.
+    const kept = await sendAll("application/pdf", "kept.pdf", PDF(21 * MIB));
+    const keptItem = await complete(kept.id);
+    const keptKey = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${kept.id}`)[0].r2_key;
+    w.exec(`UPDATE media_uploads SET media_id = NULL WHERE id = ${kept.id}`);
+    // Past the TTL but inside the hour after it: the cron leaves both alone.
+    w.exec(`UPDATE media_uploads SET created_at = ${Date.now() - DAY - 30 * 60_000} WHERE id IN (${lost.id}, ${kept.id})`);
+    await cron(w, DAILY);
+    await new Promise((ok) => setTimeout(ok, 500));
+    assert.equal(w.query(`SELECT COUNT(*) AS n FROM media_uploads WHERE id IN (${lost.id}, ${kept.id})`)[0].n, 2, "not yet");
+    w.exec(`UPDATE media_uploads SET created_at = ${Date.now() - DAY - 2 * 3_600_000} WHERE id IN (${lost.id}, ${kept.id})`);
+    await cron(w, DAILY);
+    await logged(new RegExp(`media upload ${lost.id}: merged object \\S+ had no item; deleted`));
+    assert.equal(w.r2Size(lostKey), null, "the orphan is gone");
+    assert.equal(w.r2Size(keptKey), 21 * MIB, "the item's object is kept");
+    assert.equal((await api("GET", `/api/v1/media/${keptItem.json.id}/original`)).status, 200);
+    assert.equal(w.query(`SELECT COUNT(*) AS n FROM media_uploads WHERE id IN (${lost.id}, ${kept.id})`)[0].n, 0, "both rows gone");
+  });
 });
