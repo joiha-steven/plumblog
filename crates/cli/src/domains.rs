@@ -7,7 +7,27 @@ use crate::state::SiteState;
 use crate::text::{Code, Text};
 use plumblog_i18n::key;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
+
+/// The custom domain's host: the Worker's JS entry sends every other host (an alias) there.
+pub const ORIGIN_HOST_BINDING: &str = "PLUMBLOG_ORIGIN_HOST";
+/// The Worker's name, once its custom domain has served a version: the JS entry then sends
+/// `<name>.<sub>.workers.dev` to the origin too (docs/decisions/2026-12-07-domain-aliases.md).
+pub const DEV_NAME_BINDING: &str = "PLUMBLOG_DEV_NAME";
+
+/// The deploy's redirect bindings. One address per site: aliases always go to the domain;
+/// workers.dev only once the domain served a version (until then it is the smoke target) and
+/// unless the owner kept it (`blog setup --keep-workers-dev`).
+pub(crate) fn redirect_bindings(site: &crate::deploy::Site, s: &SiteState) -> Vec<Value> {
+    let Some(host) = &site.domain else {
+        return Vec::new();
+    };
+    let mut list = vec![json!({"type": "plain_text", "name": ORIGIN_HOST_BINDING, "text": host})];
+    if s.domain_smoke_passed && !s.keep_workers_dev {
+        list.push(json!({"type": "plain_text", "name": DEV_NAME_BINDING, "text": site.worker}));
+    }
+    list
+}
 
 /// Refuses a bad `--alias` (not a host, or the main domain itself) before any call.
 pub(crate) fn check_aliases(opts: &Options, text: &Text) -> Result<(), Failure> {

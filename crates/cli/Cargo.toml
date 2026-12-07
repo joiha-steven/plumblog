@@ -27,6 +27,8 @@ serde.workspace = true
 # Only `blog` turns it on, so the Worker's wasm is unchanged.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 plumblog-auth.workspace = true
+# Release files (minisign, SHA256SUMS, update pack), parsed as the Worker's updater parses them.
+plumblog-release.workspace = true
 plumblog-store.workspace = true
 # `blog guide api` prints the route table; the deploy and migration entries in the site's system
 # log are built the way the Worker builds them.
