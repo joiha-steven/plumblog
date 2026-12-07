@@ -16,6 +16,7 @@ mod lock;
 mod markers;
 pub mod media_clean;
 pub mod media_clean_run;
+pub mod media_orphans;
 pub mod migrations;
 pub(crate) mod packages_backup;
 pub(crate) mod plan;

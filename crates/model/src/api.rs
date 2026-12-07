@@ -5,13 +5,18 @@
 use crate::Permission;
 
 mod caps;
-mod mcp;
 mod menu;
 mod packages;
+mod tool_name;
+mod update;
 pub use caps::*;
-pub use mcp::tool_name;
 pub use menu::*;
-pub use packages::ROUTES;
+use packages::{
+    PACKAGE_BLOB_PUT_ROUTE, PACKAGE_LIST_ROUTE, PACKAGE_THEME_ACTIVATE_ROUTE,
+    PACKAGE_THEME_INSTALL_ROUTE,
+};
+pub use tool_name::tool_name;
+use update::{UPDATE_PROBE_ROUTE, UPDATE_RUN_ROUTE, UPDATE_STATUS_ROUTE, UPDATE_TOKEN_ROUTE};
 
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
@@ -523,6 +528,10 @@ pub enum RouteId {
     PackageBlobPut,
     PackageThemeInstall,
     PackageThemeActivate,
+    UpdateStatus,
+    UpdateToken,
+    UpdateRun,
+    UpdateProbe,
 }
 
 /// What a request body is.
@@ -868,7 +877,8 @@ const fn route(
     }
 }
 
-const CORE_ROUTES: &[Route] = &[
+/// The whole `/api/v1` surface.
+pub const ROUTES: &[Route] = &[
     route(
         RouteId::Reference,
         Method::Get,
@@ -1734,6 +1744,14 @@ const CORE_ROUTES: &[Route] = &[
         204,
         "none",
     ),
+    UPDATE_STATUS_ROUTE,
+    UPDATE_TOKEN_ROUTE,
+    UPDATE_RUN_ROUTE,
+    UPDATE_PROBE_ROUTE,
+    PACKAGE_LIST_ROUTE,
+    PACKAGE_BLOB_PUT_ROUTE,
+    PACKAGE_THEME_INSTALL_ROUTE,
+    PACKAGE_THEME_ACTIVATE_ROUTE,
 ];
 
 /// Path field values of a matched route, in pattern order.

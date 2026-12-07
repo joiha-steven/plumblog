@@ -302,15 +302,16 @@ const ROUTES = {
 };
 
 /**
- * `input`: `{route, params, json}`; `bindings`: `{DB, MEDIA}`; `body`: the request body (a stream
- * or bytes) for blob_put and theme_post. Answers `{body, logs?}` (the wasm sends the route's
+ * `input`: `{route, params, json, body?}`; `bindings`: `{DB, MEDIA}`; `body`: the request body (a
+ * stream or bytes) for blob_put and theme_post, else `input.body` (the wasm hands the bytes it
+ * already read there). Answers `{body, logs?}` (the wasm sends the route's
  * success status) or `{error, detail, field?, extra?}`: the same codes and shapes as the API.
  */
 export async function handle(input, bindings, body) {
   const run = ROUTES[input?.route];
   try {
     if (!run) throw new Fail("internal", `packages: unknown route ${JSON.stringify(input?.route)}`);
-    return await run(input, bindings, body);
+    return await run(input, bindings, body ?? input.body);
   } catch (e) {
     const f = e instanceof Fail ? e : new Fail("internal", `packages: ${e?.stack ?? e}`);
     const out = { error: f.code, detail: f.message };

@@ -8,13 +8,13 @@ mod auth;
 pub(crate) mod body;
 pub(crate) mod demo;
 mod fields;
+mod http_status;
 pub(crate) mod limit;
 mod mcp;
 mod passkey;
 pub(crate) mod preview;
 mod principal;
 pub(crate) mod site;
-mod status;
 mod tokens;
 pub(crate) mod v1;
 
@@ -27,11 +27,12 @@ use plumblog_store::LogStore;
 use plumblog_syslog::{Event, EventKind, Scope};
 use worker::{Env, Method, Request, Response};
 
+use http_status::status;
+
 use crate::d1::D1Store;
 use crate::webcrypto::WebCrypto;
 pub use mcp::PATH as MCP_PATH;
 pub use principal::{Principal, resolve_read_only};
-use status::status;
 
 pub const PREFIX: &str = "/api/";
 
@@ -338,7 +339,8 @@ fn retry_after(e: &Error) -> Option<i64> {
         // Until the next 00:00 UTC, when the Free plan's daily D1 limits start over.
         ErrorCode::DailyLimit => {
             let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
-            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now_ms()))
+            let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(0);
+            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now))
         }
         // The language refusals carry `resets_at` only when waiting for the day helps.
         ErrorCode::DailyWriteLimit
@@ -350,10 +352,6 @@ fn retry_after(e: &Error) -> Option<i64> {
         }
         _ => None,
     }
-}
-
-fn now_ms() -> i64 {
-    i64::try_from(worker::Date::now().as_millis()).unwrap_or(0)
 }
 
 /// Whole seconds from `now` to `at` (both ms), rounded up, within 1 s and one day.
@@ -430,10 +428,13 @@ fn respond(reply: Reply) -> worker::Result<Response> {
     Ok(res)
 }
 
-fn error_reply(e: &Error) -> Reply {
+pub(crate) fn error_reply(e: &Error) -> Reply {
     let mut out = vec![("error", body::Out::Str(e.code.as_str().to_owned()))];
     if let Some(f) = &e.field {
         out.push(("field", body::Out::Str(f.clone())));
+    }
+    for (name, raw) in e.extra.iter().flat_map(|x| x.iter()) {
+        out.push((name, body::Out::Raw(raw.clone())));
     }
     for (name, n) in &e.numbers {
         out.push((name, body::Out::Int(*n)));
@@ -629,6 +630,13 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     }
     if let Some(secs) = retry_after {
         res.headers_mut().set("retry-after", &secs.to_string())?;
+    }
+    // The update probe names the version that answered, error or not: a 5xx from the new
+    // version fails the run (decision 2026-12-07-admin-update).
+    if path == v1::update::PROBE_PATH
+        && let Some(id) = crate::version_id(env)
+    {
+        res.headers_mut().set(crate::VERSION_HEADER, &id)?;
     }
     Ok(res)
 }

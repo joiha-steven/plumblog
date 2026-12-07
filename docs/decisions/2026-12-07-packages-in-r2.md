@@ -27,6 +27,11 @@ active by one D1 batch, with no Worker deploy:
 - Any failure (a missing object, a bad document, an API range that leaves this blog out)
   renders the bundled theme and logs `theme.package_invalid`, never a 500.
 - No R2 sweep touches `packages/`. Backup and restore carry it with the `packages` table.
+- The admin API (uploads, install, activation, the list) is the lazy JS module `packages`
+  (`crates/worker/js/packages-api.mjs`, loaded only on `/api/v1/packages*`). The wasm keeps
+  one step of an install: it loads the document as the site would (`Theme::load`: templates,
+  options, styles, the `api` range), which only the Rust theme engine can do, so a theme that
+  cannot run is never stored.
 
 The bundled theme and the deploy-based `blog theme push` keep working unchanged while no R2
 theme is active. Plugins from R2 follow as step 2b.
@@ -39,6 +44,8 @@ theme is active. Plugins from R2 follow as step 2b.
 - Reading the tag in the query the cache already runs keeps reader hits at today's cost.
 
 **Not chosen.**
+- The admin API in Rust: 14,118 B more wasm gzip (measured by stubbing the handlers out),
+  paid by every cold start of every page, for routes an owner calls a few times a month.
 - A KV namespace or a new binding for the active theme: it needs a deploy to add and a second
   read per request.
 - Assets at version paths instead of by hash: a re-upload of the same version could serve

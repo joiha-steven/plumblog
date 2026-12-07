@@ -1,0 +1,103 @@
+//! The HTTP status of every stable error code.
+
+use plumblog_model::ErrorCode;
+
+/// HTTP status for each stable code. Exhaustive, so a new code must pick one.
+pub(super) fn status(code: ErrorCode) -> u16 {
+    match code {
+        ErrorCode::InvalidInput
+        | ErrorCode::PostPublishedInFuture
+        | ErrorCode::RedirectFromInvalid
+        | ErrorCode::RedirectFromLive
+        | ErrorCode::RedirectLoop
+        | ErrorCode::PasskeyInvalid
+        | ErrorCode::WebhookUrlBlocked
+        | ErrorCode::CommentName
+        | ErrorCode::CommentBody
+        | ErrorCode::CommentLinks
+        | ErrorCode::CommentForm
+        | ErrorCode::MultilangInvalid
+        | ErrorCode::PackageInvalid
+        | ErrorCode::UpdateTokenMissing
+        | ErrorCode::UpdateTokenInvalid
+        // Cloudflare refused the pasted token: the owner must paste another one.
+        | ErrorCode::UpdateTokenRejected
+        | ErrorCode::UpdateAccountMismatch => 400,
+        ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials => 401,
+        // A signed-in user must prove it again (adding or removing a passkey): not a dead
+        // session, so not 401.
+        ErrorCode::Forbidden
+        | ErrorCode::SetupInvalid
+        | ErrorCode::ResetExpired
+        | ErrorCode::TurnstileRequired
+        | ErrorCode::ReauthRequired
+        | ErrorCode::CommentsClosed
+        | ErrorCode::DemoReadOnly
+        | ErrorCode::CommentCheckFailed => 403,
+        ErrorCode::PostNotFound
+        | ErrorCode::UserNotFound
+        | ErrorCode::NotFound
+        | ErrorCode::RouteNotFound => 404,
+        ErrorCode::Conflict
+        | ErrorCode::ThemeUnavailable
+        | ErrorCode::LastOwner
+        | ErrorCode::WebhookLimit
+        | ErrorCode::RedirectLimit
+        | ErrorCode::MultilangSlugClash
+        | ErrorCode::AnonymityOn
+        | ErrorCode::MediaAnonymityOff
+        | ErrorCode::MediaAnonymityFiles
+        | ErrorCode::MediaCleanConflict
+        | ErrorCode::MediaCleanMissing
+        | ErrorCode::PostMultilangOff
+        | ErrorCode::UpdateNeedsDeploy
+        | ErrorCode::UpdateRunBusy
+        | ErrorCode::UpdateRunMissing
+        | ErrorCode::UpdateOlderRelease
+        | ErrorCode::UpdateMinFrom
+        | ErrorCode::UpdateCannotCancel
+        | ErrorCode::UpdateCannotRollback
+        | ErrorCode::UpdateProbeRefused
+        | ErrorCode::UpdateRollbackFirst
+        | ErrorCode::PackageIncomplete => 409,
+        ErrorCode::InviteInvalid => 410,
+        ErrorCode::LengthRequired => 411,
+        ErrorCode::MediaTypeRefused => 415,
+        // A size cap like the byte cap: the client must send less, not fix a field.
+        ErrorCode::BodyTooLarge | ErrorCode::TooComplex | ErrorCode::MediaCleanTooMany => 413,
+        ErrorCode::Locked
+        | ErrorCode::CommentRateLimited
+        | ErrorCode::RateLimited
+        | ErrorCode::UploadQuota
+        | ErrorCode::DailyWriteLimit
+        | ErrorCode::LanguagesOverBudget
+        | ErrorCode::LanguagesOverD1
+        | ErrorCode::LanguagesOverSave => 429,
+        // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
+        ErrorCode::Storage
+        | ErrorCode::Internal
+        | ErrorCode::WebhookSecretUnreadable
+        | ErrorCode::PageStoreFailed
+        | ErrorCode::PagePrerenderFailed
+        | ErrorCode::PageCleanupFailed
+        | ErrorCode::UpdateStateUnreadable => 500,
+        ErrorCode::UpdateNotReady => 501,
+        // The receiver (or the Cloudflare API) failed, not this server.
+        // A release that fails its checks came from GitHub as it is: not the caller's input.
+        ErrorCode::WebhookDeliveryFailed
+        | ErrorCode::UpdateCloudflareError
+        | ErrorCode::UpdateGithubUnreachable
+        | ErrorCode::UpdateSignatureInvalid
+        | ErrorCode::UpdateHashMismatch
+        | ErrorCode::UpdatePackInvalid => 502,
+        // The site is not set up for this yet (no configured origin, no WEBHOOK_KEY): not the
+        // client's fault.
+        ErrorCode::OriginMissing
+        | ErrorCode::WebhookKeyInvalid
+        | ErrorCode::CommentsUnavailable
+        // R2 refused the plugin's marker write: a storage fault, worth a retry.
+        | ErrorCode::PluginMarkerFailed
+        | ErrorCode::PluginCleanupPending
+        | ErrorCode::DailyLimit => 503,
+    }
+}

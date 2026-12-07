@@ -13,6 +13,7 @@
 mod anonymity;
 mod auth;
 mod comments;
+mod folder_redirects;
 mod frozen_diff;
 mod lang_budget;
 mod log;
@@ -20,7 +21,6 @@ mod log_sql;
 mod media;
 pub(crate) mod media_clean;
 mod media_upload;
-pub(crate) mod packages;
 mod post_save;
 mod posts;
 mod reader;
@@ -664,6 +664,7 @@ impl D1Store {
             "posts_fts",
             "posts",
             "redirects",
+            "redirect_prefixes",
             "sessions",
             "passkeys",
             "api_tokens",

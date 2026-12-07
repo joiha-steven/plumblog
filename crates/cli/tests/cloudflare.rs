@@ -625,6 +625,31 @@ fn account_id_holding_the_token_is_never_echoed() {
     }
 }
 
+/// A full last page carries no `result_info` and `page` is ignored: asking for the next page
+/// would answer the same 1,000 objects again, up to the page limit.
+#[test]
+fn an_object_list_of_a_whole_number_of_pages_ends() {
+    for (objects, pages) in [(1000_usize, 1_usize), (1001, 2)] {
+        let mut state = one_account();
+        state.tokens.insert(
+            "tok_R2".into(),
+            Token::user(&["Account | Workers R2 Storage | Edit"]),
+        );
+        let fake = Fake::start(state);
+        for i in 0..objects {
+            backup::put_object(&fake, &format!("media/{i:04}"), "x", None);
+        }
+        let mut c = client(&fake, "tok_R2");
+        c.set_account("acc1").unwrap();
+        let call = Call::new(Endpoint::R2ObjectList).param("bucket_name", "plumblog-media");
+        let listed = c.call_all(&call, 1000, None);
+        let asked = fake.requests().len();
+        let listed = listed.unwrap_or_else(|e| panic!("{objects}: {asked} requests, {e:?}"));
+        assert_eq!(listed.len(), objects);
+        assert_eq!(asked, pages, "{objects} objects");
+    }
+}
+
 #[test]
 fn lists_follow_every_page_and_cursor() {
     let mut st = one_account();

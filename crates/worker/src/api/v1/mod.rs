@@ -5,6 +5,7 @@
 
 mod comments;
 mod export;
+mod folder_redirects;
 mod icons;
 mod input;
 mod lang_budget;
@@ -15,10 +16,12 @@ pub(crate) mod media_upload;
 mod packages;
 pub(crate) mod post_body;
 mod posts;
+mod redirects;
 mod settings;
 mod stats;
 mod taxonomy;
 mod theme_list;
+pub(crate) mod update;
 mod users;
 mod webhooks;
 
@@ -424,6 +427,28 @@ fn stored_json(ctx: &Ctx, what: &str, text: &str) -> Out {
     }
 }
 
+/// Finds the route, checks access then the write limit, and parses the input.
+async fn route_input(
+    ctx: &Ctx,
+    p: &Principal,
+    m: &Method,
+    path: &str,
+    query: &[(String, String)],
+    body: &[u8],
+) -> Result<(&'static api::Route, Input)> {
+    let not_found = || no_route(m, path);
+    let (route, path_values) = method(m)
+        .ok_or_else(not_found)
+        .and_then(|m| api::find(m, path).map_err(|_| not_found()))?;
+    // Access first: an anonymous or read-only caller learns nothing from input checks.
+    access(p, route)?;
+    // Before input checks and side effects; raw bodies were limited in `check_before_body`.
+    if is_write(route) && route.body == Body::Json {
+        write_limit(ctx, p).await?;
+    }
+    Ok((route, Input::parse(route, &path_values, query, body)?))
+}
+
 /// Finds the route, checks access then input, and runs the handler.
 ///
 /// # Errors
@@ -438,17 +463,7 @@ pub async fn dispatch(
     query: &[(String, String)],
     body: Vec<u8>,
 ) -> Result<Reply> {
-    let not_found = || no_route(m, path);
-    let (route, path_values) = method(m)
-        .ok_or_else(not_found)
-        .and_then(|m| api::find(m, path).map_err(|_| not_found()))?;
-    // Access first: an anonymous or read-only caller learns nothing from input checks.
-    access(p, route)?;
-    // Before input checks and side effects; raw bodies were limited in `check_before_body`.
-    if is_write(route) && route.body == Body::Json {
-        write_limit(ctx, p).await?;
-    }
-    let input = Input::parse(route, &path_values, query, &body)?;
+    let (route, input) = route_input(ctx, p, m, path, query, &body).await?;
     let (theme, plugin) = (OptionOwner::Theme, OptionOwner::Plugin);
     match route.id {
         RouteId::Reference => Ok(Reply::json(200, reference())),
@@ -513,9 +528,9 @@ pub async fn dispatch(
         RouteId::InviteList => users::invite_list(ctx).await,
         RouteId::InviteCreate => users::invite_create(ctx, p, &input).await,
         RouteId::InviteRevoke => users::invite_revoke(ctx, p, &input).await,
-        RouteId::RedirectList => settings::redirects(ctx, &input).await,
-        RouteId::RedirectPut => settings::redirect_put(ctx, p, &input).await,
-        RouteId::RedirectDelete => settings::redirect_delete(ctx, p, &input).await,
+        RouteId::RedirectList => redirects::redirects(ctx, &input).await,
+        RouteId::RedirectPut => redirects::redirect_put(ctx, p, &input).await,
+        RouteId::RedirectDelete => redirects::redirect_delete(ctx, p, &input).await,
         RouteId::SettingList => settings::list(ctx).await,
         RouteId::SettingPut => settings::put(ctx, p, &input).await,
         RouteId::SettingDelete => settings::delete(ctx, p, &input).await,
@@ -533,10 +548,14 @@ pub async fn dispatch(
         RouteId::PluginOptions => settings::options(ctx, p, plugin, &input).await,
         RouteId::PluginOptionPut => settings::option_put(ctx, p, plugin, &input).await,
         RouteId::PluginOptionsDelete => settings::options_delete(ctx, p, plugin, &input).await,
-        RouteId::PackageList => packages::list(ctx).await,
-        RouteId::PackageBlobPut => packages::blob_put(ctx, &input, body).await,
-        RouteId::PackageThemeInstall => packages::theme_install(ctx, p, body).await,
-        RouteId::PackageThemeActivate => packages::theme_activate(ctx, p, &input).await,
+        id @ (RouteId::PackageList
+        | RouteId::PackageBlobPut
+        | RouteId::PackageThemeInstall
+        | RouteId::PackageThemeActivate) => packages::handle(ctx, p, id, &input, body).await,
+        RouteId::UpdateStatus => update::handle(ctx, p, "status", &input).await,
+        RouteId::UpdateToken => update::handle(ctx, p, "token", &input).await,
+        RouteId::UpdateRun => update::handle(ctx, p, "run", &input).await,
+        RouteId::UpdateProbe => update::handle(ctx, p, "probe", &input).await,
     }
 }
 

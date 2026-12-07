@@ -30,6 +30,11 @@ const withLoadedMark = (res, env) => {
   return out;
 };
 const wasm = async () => (await load()).default;
+// Lazy JS modules (docs/ARCHITECTURE.md; crates/worker/src/lazy_js.rs lists each name with the
+// only bindings it gets): the wasm calls this after routing and authorizing, with a plain object
+// it built (no headers), those bindings and maybe the request body. Each is imported only then.
+const LAZY = { update: () => import("./update-api.mjs"), packages: () => import("./packages-api.mjs") };
+globalThis.__plumblogLazy = (name, input, bindings, body) => LAZY[name]().then((m) => m.handle(input, bindings, body));
 
 // Security headers on every answer, set here so cache and R2 hits carry them as wasm answers
 // do. Only where the answer has none: the admin keeps its own CSP and Referrer-Policy. The CSP

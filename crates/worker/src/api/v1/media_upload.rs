@@ -4,6 +4,8 @@
 //! 404, as for an id that does not exist. The rows (`media_uploads`, `media_upload_parts`) are
 //! what lets a client resume after a lost connection and the cron clean up what was left.
 
+mod mark;
+
 use std::fmt::Arguments;
 
 use plumblog_auth::{Crypto, base64url};
@@ -562,25 +564,7 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
         }
         Err(e) => return Err(e),
     };
-    // Any failure after this call's item write undoes it: an item left without its mark lets a
-    // DELETE that looked the key up before the item existed delete the object under it.
-    let marked = match ctx.store.complete_media_upload(u.id, id).await {
-        Ok(false) if fresh => match ctx.store.media_upload(u.id).await {
-            Ok(None) => Err(Error::new(
-                ErrorCode::NotFound,
-                format!("media upload {} was aborted", u.id),
-            )),
-            r => r.map(drop),
-        },
-        r => r.map(drop),
-    };
-    if let Err(e) = marked {
-        return Err(if fresh {
-            undo_item(ctx, &r2, &u, id, e).await
-        } else {
-            e
-        });
-    }
+    mark::mark(ctx, &r2, &u, id, fresh).await?;
     if !fresh {
         return existing(ctx, &ctx.store.get_media(id).await?).await;
     }
@@ -603,33 +587,6 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     Ok(Reply::json(201, media_json(ctx, &m, Some(&[]))))
 }
 
-/// The upload was aborted (by its uploader or the cron) while this completion merged it, or its
-/// mark failed: the item just written goes with its object, so no row names bytes an abort meant
-/// to drop and nothing is left without a row. Returns `e`: 404 for an aborted upload, as for any
-/// upload that is gone, or the mark's own error.
-async fn undo_item(
-    ctx: &Ctx,
-    r2: &Bucket,
-    u: &MediaUpload,
-    id: plumblog_model::MediaId,
-    e: Error,
-) -> Error {
-    let rid = ctx.request_id.as_str();
-    let gone = format_args!(
-        "completion undone ({e}): media {} and {} removed",
-        id.0, u.r2_key
-    );
-    warn(rid, u.id, gone);
-    match ctx.store.delete_media(id).await {
-        Ok(_) => {
-            delete_object(r2, rid, u).await;
-        }
-        // The row stays (and so must its bytes): it is logged for the next agent.
-        Err(d) => fail(rid, u.id, format_args!("media {} kept: {d}", id.0)),
-    }
-    e
-}
-
 /// Aborts `u` in R2 and deletes its rows, giving back the reserved bytes of parts never stored;
 /// a completed upload loses only its row (the item stays). Then an object merged under its key
 /// that no item names is deleted: R2 refuses the abort of a merged upload (local R2 accepts it
@@ -639,9 +596,10 @@ async fn undo_item(
 /// safe against a completion running at the same moment, in every order:
 /// - it merges after the abort: R2 refuses the merge, nothing is stored;
 /// - it writes its item before the lookup: the object is kept, and its mark then finds the row
-///   gone and `undo_item` removes both (or the mark came first: completed, both stay);
-/// - it writes its item after the lookup: the row is gone, so its mark fails and `undo_item`
-///   removes the item (and the object, if this has not);
+///   gone and [`mark`] takes both back (or the mark came first: completed, both stay; or the
+///   mark itself fails: it sees the row gone and removes both);
+/// - it writes its item after the lookup: the row is gone, so its mark fails and the item is
+///   taken back (and the object, if this has not);
 /// - it reads the object after the delete: it fails before writing an item.
 ///
 /// A row delete that fails keeps the object too (the row is still there for a retry or the cron).

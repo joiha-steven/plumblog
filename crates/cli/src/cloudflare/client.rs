@@ -597,12 +597,12 @@ impl Client {
         &self.token
     }
 
-    /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
-    /// the loopback test base, so a test never sends anything to Cloudflare.
     pub(super) fn retry_delay(&self) -> Duration {
         self.retry_delay
     }
 
+    /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
+    /// the loopback test base, so a test never sends anything to Cloudflare.
     pub(super) fn s3_base(&self) -> Result<String, ApiError> {
         let account = self
             .account_id
@@ -1070,7 +1070,7 @@ impl Client {
             };
             let got = list.len();
             items.extend(list);
-            let info = info.unwrap_or_default();
+            let info = info.unwrap_or_else(|| super::paging::bare_page(call.endpoint));
             // R2's object list may send a cursor on its last page too; only `is_truncated`
             // says whether to go on: "If true, use the cursor to retrieve the next page"
             // (https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/list/).

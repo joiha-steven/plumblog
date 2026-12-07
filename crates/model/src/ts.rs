@@ -3,8 +3,7 @@
 //! [`admin_types`] (`BLESS=1` rewrites it).
 
 use crate::api::{In, ROUTES, RouteId, Type};
-use crate::shape::{CODE_LISTS, Prop, Ty, all_props, code_list};
-use crate::shape_table::SHAPES;
+use crate::shape::{CODE_LISTS, Prop, SHAPES, Ty, all_props, code_list};
 use crate::{ErrorCode, Permission, Role};
 use std::fmt::Write;
 

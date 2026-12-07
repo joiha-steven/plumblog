@@ -274,6 +274,8 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         json!({"type": "assets", "name": "ASSETS"}),
         json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
         json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker}),
+        json!({"type": "plain_text", "name": "CF_ACCOUNT_ID", "text": "acc1"}),
+        json!({"type": "plain_text", "name": "CF_SCRIPT_NAME", "text": "plumblog"}),
     ];
     for l in plumblog_model::api::RateLimit::all(plumblog_model::plan::Plan::Free) {
         want.push(json!({"type": "ratelimit", "name": l.binding,
@@ -2103,7 +2105,7 @@ fn a_failed_marker_put_still_deletes_a_stray_marker() {
 }
 
 /// More markers than one list page holds (R2 lists at most 1000 a page): every page is read,
-/// and the listing ends where the API says it does (`is_truncated`), not on the cursor.
+/// and a listing that sends a cursor on its last page too ends on `is_truncated`.
 #[test]
 fn deploy_reconciles_markers_over_more_than_one_list_page() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
@@ -2111,6 +2113,7 @@ fn deploy_reconciles_markers_over_more_than_one_list_page() {
         "db-1",
         "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1)",
     );
+    fake.state().last_list_page = crate::fake_cf::LastPage::WithCursor;
     for i in 0..1001 {
         crate::backup::put_object(&fake, &format!("plugins/on/gone-{i:04}"), "", None);
     }

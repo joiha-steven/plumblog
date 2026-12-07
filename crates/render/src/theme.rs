@@ -91,6 +91,9 @@ pub(crate) struct Manifest {
     /// The `sizes` attribute of body images: how wide the theme draws them.
     #[serde(default)]
     image_sizes: Option<String>,
+    /// Sheets of [`crate::core_css`] to inline; an older core ignores the key and still loads.
+    #[serde(default)]
+    core_css: Vec<String>,
     #[serde(default)]
     groups: BTreeMap<String, Group>,
     #[serde(default)]
@@ -121,7 +124,7 @@ struct Colors {
 
 /// Everything loaded once per Worker isolate: parsing and compiling cost far more than a
 /// render, so per-request work is [`Theme::with_options`] (cheap) and the template render.
-struct Shared {
+pub(crate) struct Shared {
     name: String,
     version: Option<String>,
     author: Option<String>,
@@ -129,9 +132,11 @@ struct Shared {
     env: Environment<'static>,
     schema: Schema,
     slots: Vec<String>,
+    pub(crate) core_css: Vec<String>,
     image_sizes: String,
     colors: Colors,
-    /// Minified `faces.css` (font URLs filled in) and `style.css`.
+    /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
+    /// theme's core sheets in front of it.
     faces_css: String,
     style_css: String,
     /// Minified stylesheet of each style choice, by path.
@@ -191,7 +196,7 @@ struct ActivePlugin {
 /// [`Theme::with_options`] gives a copy with a site's stored values.
 #[derive(Clone)]
 pub struct Theme {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     look: Look,
 }
 
@@ -361,8 +366,10 @@ impl Theme {
             path.strip_prefix("assets/")
                 .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
-        let (faces_css, style_css, styles) =
+        let (faces_css, mut style_css, styles) =
             load_css(theme, manifest.fonts.faces.as_deref(), &schema, &asset)?;
+        // In front, so the theme's own rules and tokens win.
+        style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
         let mut env = Environment::new();
         env.set_formatter(html_formatter);
@@ -389,6 +396,7 @@ impl Theme {
             descriptions,
             schema,
             slots: manifest.slots,
+            core_css: manifest.core_css,
             image_sizes: manifest
                 .image_sizes
                 .filter(|s| !s.trim().is_empty())
@@ -1377,13 +1385,6 @@ fn add_templates(
 /// What a number option's `css` and `sizes` use for the number.
 const VALUE: &str = crate::options::VALUE_PLACEHOLDER;
 
-/// `css::minify` that keeps `{value}` whole: its braces would lose the space before them
-/// (`0 {value}px` -> `0{value}px`).
-fn minify_with_value(src: &str) -> String {
-    const MARK: &str = "\u{1}";
-    css::minify(&src.replace(VALUE, MARK)).replace(MARK, VALUE)
-}
-
 /// Minified `faces.css` (font URLs filled in), `style.css` and each offered style's sheet.
 fn load_css(
     theme: &dyn ThemeFiles,
@@ -1414,14 +1415,14 @@ fn load_css(
             .filter(|c| !c.draft)
             .filter_map(|c| c.css.as_deref())
         {
-            styles.insert(path.to_owned(), minify_with_value(read(path)?));
+            styles.insert(path.to_owned(), css::minify_keeping(VALUE, read(path)?));
         }
         if let Some(path) = &decl.css {
             let sheet = read(path)?;
-            if !sheet.contains(VALUE) {
+            if decl.kind == FieldType::Number && !sheet.contains(VALUE) {
                 return Err(ThemeError::new(format!("{path} has no {VALUE} to fill in")));
             }
-            styles.insert(path.clone(), minify_with_value(sheet));
+            styles.insert(path.clone(), css::minify_keeping(VALUE, sheet));
         }
     }
 
@@ -1716,13 +1717,13 @@ fn look(
     let owner = format!("theme:{}", shared.name);
     let (values, mut problems) = shared.schema.resolve(&owner, stored);
 
-    let mut colors = shared.colors.clone();
+    let (mut colors, s, st) = (shared.colors.clone(), &shared.schema, &shared.styles);
     let mut styles = Vec::new();
     let mut sheets = Vec::new();
     let mut sizes = None;
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
-            FieldType::Color => {
+            FieldType::Color if !crate::option_sheet::reads(&s.decls, key) => {
                 let token = decl.token.as_deref().unwrap_or(key);
                 for (mode, map) in [("light", &mut colors.light), ("dark", &mut colors.dark)] {
                     if let Some(c) = values[key].get(mode).and_then(Json::as_str) {
@@ -1737,6 +1738,7 @@ fn look(
                     styles.push(path);
                 }
             }
+            FieldType::Toggle => sheets.extend(crate::option_sheet::sheet(s, key, &values, st)),
             FieldType::Number if decl.css.is_some() || decl.sizes.is_some() => {
                 // Only a changed value adds anything, so the default page is the theme as
                 // written. The value passed `check_value` and the load check required whole

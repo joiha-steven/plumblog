@@ -1,0 +1,196 @@
+//! The admin updater's routes. Owner, session only and CSRF-checked before this runs (the
+//! route table and `api::handle` see to it, as for every owner-only session write). The work
+//! is the lazy JS module `update` (`crates/worker/js/update-*.mjs`, decision
+//! 2026-12-07-update-js; [`crate::lazy_js`]): this builds its input from scratch (never the
+//! request's headers), then renders the release notes with the blog's own Markdown renderer.
+
+use plumblog_model::plan::Plan;
+use plumblog_model::{Error, ErrorCode, Result};
+use worker::js_sys::{JSON, Object, Reflect};
+use worker::wasm_bindgen::{JsCast, JsValue};
+
+use super::Input;
+use crate::api::{Ctx, Principal, Reply};
+use crate::lazy_js;
+
+/// Where the updater keeps its R2 objects (`STATE_PREFIX` in update-plan.mjs; a test pins
+/// the two). No media listing or cleanup walks the whole bucket, so these are never media.
+/// Only the writes table (a test) names it here: the JS owns the objects.
+#[cfg(test)]
+pub const STATE_PREFIX: &str = "_plumblog/update/";
+/// The health probe's path: its every answer carries the answering version
+/// ([`crate::VERSION_HEADER`], set in `api::handle`), errors included, so the admin can tell a
+/// new version that fails from an old one still answering. A test pins it to the route table.
+pub const PROBE_PATH: &str = "/api/v1/update/probe";
+/// How long the latest release is reused (`CACHE_MS` in update-github.mjs).
+#[cfg(test)]
+pub const CACHE_MINUTES: i64 = 15;
+/// The key `SHA256SUMS.minisig` must verify under, as `blog update` checks it. Passed in, so
+/// the JS has no second copy and only a `contract-tests` build can name another.
+const RELEASE_KEY: &str = include_str!("../../../../../release/minisign.pub");
+
+/// Test builds only: the fake GitHub and Cloudflare origin (`http://127.0.0.1:<port>`); every
+/// production URL keeps its path on it.
+#[cfg(feature = "contract-tests")]
+const TEST_BASE_VAR: &str = "PLUMBLOG_TEST_UPDATE_BASE";
+/// Test builds only: the test release key's base64 line.
+#[cfg(feature = "contract-tests")]
+const TEST_KEY_VAR: &str = "PLUMBLOG_TEST_RELEASE_KEY";
+/// Test builds only: a short health window (ms), so a broken canary's test does not wait the
+/// real three minutes.
+#[cfg(feature = "contract-tests")]
+const TEST_WINDOW_VAR: &str = "PLUMBLOG_TEST_HEALTH_WINDOW_MS";
+/// Test builds without [`TEST_BASE_VAR`]: a closed local port, so no test ever reaches the
+/// real GitHub or Cloudflare (`api.test.mjs` calls every route).
+#[cfg(feature = "contract-tests")]
+const TEST_NOWHERE: &str = "http://127.0.0.1:9";
+
+/// What only a test build hands over: the fake's origin and, if set, a health window (ms).
+type TestOverrides = (String, Option<u32>);
+
+/// The release key and, in test builds only, the overrides. A release build never reads a
+/// variable, so no variable can point it elsewhere or shorten its health window.
+fn trust(var: impl Fn(&str) -> Option<String>) -> (String, Option<TestOverrides>) {
+    #[cfg(feature = "contract-tests")]
+    {
+        let key = var(TEST_KEY_VAR).unwrap_or_else(|| RELEASE_KEY.to_owned());
+        let base = var(TEST_BASE_VAR).unwrap_or_else(|| TEST_NOWHERE.to_owned());
+        let window_ms = var(TEST_WINDOW_VAR).and_then(|v| v.parse().ok());
+        (key, Some((base, window_ms)))
+    }
+    #[cfg(not(feature = "contract-tests"))]
+    {
+        let _ = var;
+        (RELEASE_KEY.to_owned(), None)
+    }
+}
+
+fn set(o: &Object, key: &str, v: &JsValue) {
+    let _ = Reflect::set(o, &key.into(), v);
+}
+
+/// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/run` and
+/// `POST /api/v1/update/probe`.
+///
+/// # Errors
+/// The module's refusal as its `update.*` code (detail logged, never answered), or
+/// `internal` when the module cannot be reached.
+pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Result<Reply> {
+    let var = |n: &str| {
+        ctx.env
+            .var(n)
+            .ok()
+            .map(|v| v.to_string())
+            .filter(|s| !s.is_empty())
+    };
+    // What the module is told, built from scratch: the route, its checked fields, the plan,
+    // what runs and the release key (`test` only in test builds). Nothing from the headers.
+    let names: &[&str] = match route {
+        "status" => &["refresh"],
+        "token" => &["token", "remember"],
+        // The probe's version is `running.version_id`: this Worker's own CF_VERSION_METADATA,
+        // never a field the browser sends.
+        "probe" => &["nonce"],
+        // `seen`: what the admin's probe got back ({status, version}); trusted only to fail.
+        _ => &["action", "version", "token", "seen"],
+    };
+    let fields = Object::new();
+    for name in names {
+        if let Some(v) = input.json(name).and_then(|j| JSON::parse(&j).ok()) {
+            set(&fields, name, &v);
+        }
+    }
+    let running = Object::new();
+    set(&running, "version", &plumblog_model::VERSION.into());
+    let id = crate::version_id(&ctx.env).map_or(JsValue::NULL, JsValue::from);
+    set(&running, "version_id", &id);
+    let plan = if ctx.plan().await == Plan::Free {
+        "free"
+    } else {
+        "paid"
+    };
+    let (key, test) = trust(var);
+    let handed = Object::new();
+    set(&handed, "route", &route.into());
+    set(&handed, "request_id", &ctx.request_id.as_str().into());
+    set(&handed, "fields", &fields);
+    set(&handed, "plan", &plan.into());
+    set(&handed, "running", &running);
+    set(&handed, "release_key", &key.into());
+    if let Some((base, window_ms)) = test {
+        let t = Object::new();
+        set(&t, "base", &base.into());
+        if let Some(ms) = window_ms {
+            set(&t, "health_window_ms", &ms.into());
+        }
+        set(&handed, "test", &t);
+    }
+    let out = lazy_js::call(&ctx.env, "update", &handed, None)
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("update module: {e}")))?;
+    if let Some(md) = lazy_js::field(&out, "notes").as_string() {
+        let latest =
+            Reflect::get(&lazy_js::field(&out, "body"), &"latest".into()).unwrap_or(JsValue::NULL);
+        let html = plumblog_markdown::render(&md, plumblog_markdown::Options::default()).html;
+        if latest.is_object() {
+            set(latest.unchecked_ref(), "notes_html", &html.into());
+        }
+    }
+    let stored = ctx.env.secret("UPDATE_TOKEN").ok().map(|s| s.to_string());
+    let secrets: Vec<String> = [
+        input.str("token").map(str::to_owned),
+        stored.or_else(|| var("UPDATE_TOKEN")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|t| t.trim().to_owned())
+    .filter(|t| !t.is_empty())
+    .collect();
+    lazy_js::answer(ctx, p, &out, 200, &secrets).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The JS twin names the same prefix and cache time.
+    #[test]
+    fn constants_match_the_js() {
+        let plan = include_str!("../../../js/update-plan.mjs");
+        assert!(plan.contains(&format!("STATE_PREFIX = \"{STATE_PREFIX}\"")));
+        let github = include_str!("../../../js/update-github.mjs");
+        assert!(github.contains(&format!("CACHE_MS = {CACHE_MINUTES} * 60 * 1000")));
+        // The health proof is an internal setting: never answered, never writable by the API.
+        let live = include_str!("../../../js/update-steps-live.mjs");
+        let key = plumblog_store::UPDATE_PROBE_KEY;
+        assert!(live.contains(&format!("PROBE_KEY = \"{key}\"")));
+        assert!(plumblog_store::is_internal_setting(key));
+        let deploy = include_str!("../../../js/update-steps-deploy.mjs");
+        let probe = plumblog_model::api::ROUTES
+            .iter()
+            .find(|r| r.id == plumblog_model::api::RouteId::UpdateProbe)
+            .map(|r| r.path);
+        assert!(probe.is_some_and(|p| deploy.contains(&format!("PROBE_PATH = \"{p}\""))));
+        assert_eq!(probe, Some(PROBE_PATH));
+        for other in [
+            plumblog_model::api::MEDIA_CLEAN_PREFIX,
+            plumblog_model::PLUGIN_ON_PREFIX,
+        ] {
+            assert!(!STATE_PREFIX.starts_with(other) && !other.starts_with(STATE_PREFIX));
+        }
+    }
+
+    /// A release build reads no variable: the test origin and key cannot exist in it.
+    #[cfg(not(feature = "contract-tests"))]
+    #[test]
+    fn release_builds_ignore_override_variables() {
+        let var = |_: &str| -> Option<String> { panic!("a release build read a variable") };
+        assert_eq!(trust(var), (RELEASE_KEY.to_owned(), None));
+    }
+
+    #[test]
+    fn the_built_in_key_is_a_minisign_key() {
+        let line = RELEASE_KEY.lines().nth(1).unwrap_or(RELEASE_KEY).trim();
+        assert_eq!(line.len(), 56, "{RELEASE_KEY}");
+    }
+}

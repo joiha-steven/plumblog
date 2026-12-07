@@ -44,7 +44,7 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 | UI text | `locales/<lang>.toml` |
 | Schema change | new numbered file in `migrations/` |
 | A default plugin | `plugins/<name>/` |
-| A repeated workflow for agents | `.claude/skills/<name>/SKILL.md` |
+| A release-note bullet | one new file `changes/<group>/YYYY-MM-DD-<slug>.md` (never edit `CHANGELOG.md`) |
 | A size-cap increase | new file in `budgets/` (never edit the base number) |
 
 ## Sites, secrets, landing

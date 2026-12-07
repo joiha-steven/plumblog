@@ -543,7 +543,7 @@ fn upload_version(
                 "dataset": plumblog_model::stats_dataset(&marker),
             }));
         }
-        list.extend(crate::domains::redirect_bindings(site, &run.state));
+        list.extend(crate::domains::site_bindings(site, &run.state));
         // The Worker renders this pushed theme (its files are among this version's assets).
         if let Some(t) = theme {
             list.push(json!({"type": "plain_text", "name": THEME_BINDING, "text": t.name}));
@@ -2211,6 +2211,16 @@ mod tests {
         assert!(dev.contains(&format!("compatibility_date = \"{COMPATIBILITY_DATE}\"")));
         assert!(dev.contains(&format!("crons = [\"{CRON}\"]")));
         assert!(dev.contains(&format!("binding = \"{VERSION_BINDING}\"")));
+        // The admin updater refuses a version without it (plumblog_release::update::REQUIRED).
+        assert!(
+            plumblog_release::update::REQUIRED.contains(&("version_metadata", VERSION_BINDING))
+        );
+        for name in [
+            plumblog_release::update::ACCOUNT_BINDING,
+            plumblog_release::update::SCRIPT_BINDING,
+        ] {
+            assert!(dev.contains(&format!("\n{name} = \"")), "{name} in [vars]");
+        }
         let arch = fs::read_to_string(root.join("docs/ARCHITECTURE.md")).unwrap();
         assert!(
             arch.lines()

@@ -5,6 +5,7 @@ mod cache;
 mod cover;
 mod db;
 mod docs;
+mod folders;
 pub(crate) mod menu;
 mod prerender;
 pub(crate) mod reader_db;
@@ -21,6 +22,7 @@ use crate::keys;
 use crate::mark;
 use cache::redirect_cache_control;
 use db::{Db, ExtSource};
+use folders::followable;
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
 use plumblog_render::{
@@ -2464,15 +2466,6 @@ impl<S: ReaderSource> Pages<'_, S> {
         })
     }
 
-    /// The one place a reader 404 is decided (the feed's included): a stored redirect
-    /// answers first, else the theme's 404 page.
-    async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
-        match self.redirect(path).await? {
-            Some(to) => Ok(Outcome::Stored(to)),
-            None => self.not_found_page(self.path_lang(path)).await,
-        }
-    }
-
     /// The site language `path` is under (`/vi/khong-co`), else the default: the language of
     /// the 404 page and of its suggestions.
     fn path_lang(&self, path: &str) -> String {
@@ -2526,13 +2519,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             warn(&format!("redirect.loop from={path:?} last={to:?}"));
             return Ok(None);
         }
-        let site_path = to.starts_with('/')
-            && !to.starts_with("//")
-            && !to
-                .chars()
-                .any(|c| c == '\\' || c.is_whitespace() || c.is_control());
-        if !site_path || to == path {
-            warn(&format!("redirect.refused from={path:?} to={to:?}"));
+        if !followable(&to, path) {
             return Ok(None);
         }
         // One language: a target `/<lang>/<slug>` is that post's representative, at its root URL.
@@ -2770,6 +2757,8 @@ fn to_render(p: &StoredPost, settings: &Settings) -> Post {
 mod author_tests;
 #[cfg(test)]
 mod docs_tests;
+#[cfg(test)]
+mod folder_tests;
 #[cfg(test)]
 mod index_tests;
 #[cfg(test)]

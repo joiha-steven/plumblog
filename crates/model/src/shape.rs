@@ -4,70 +4,8 @@
 //! The code lists mirror enums of crates that model cannot depend on; `crates/store` has a
 //! test that they stay equal.
 
-/// `PostStatus` in `crates/store`.
-pub const POST_STATUSES: &[&str] = &["draft", "scheduled", "published", "trashed"];
-/// `PostKind` in `crates/store`.
-pub const POST_KINDS: &[&str] = &["post", "page"];
-/// `CommentStatus` in `crates/store`.
-pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
-/// `WebhookEvent` in `crates/webhook`.
-pub const WEBHOOK_EVENTS: &[&str] = &["post.published", "post.updated", "post.deleted"];
-/// `DeliveryState` in `crates/store`.
-pub const DELIVERY_STATES: &[&str] = &["waiting", "retrying", "delivered", "failed"];
-/// `plumblog_markdown::WARNING_CODES`.
-pub const RENDER_WARNINGS: &[&str] = &["markdown.math_invalid"];
-/// Codes of the `notices` a saved post carries: things that did not stop the save but need a
-/// follow-up (`crate::sizes`).
-pub const NOTICE_CODES: &[&str] = &[crate::sizes::NOTICE_MISSING_SIZES];
-/// `plumblog_render::options::FieldType` names, the admin's fixed field set.
-pub const OPTION_TYPES: &[&str] = &[
-    "short_text",
-    "long_text",
-    "number",
-    "toggle",
-    "choice",
-    "color",
-    "image",
-    "list",
-];
-/// `plumblog_render::options::Format` names: a plugin `long_text` whose value reaches the page
-/// unescaped (docs/ARCHITECTURE.md, Plugins and options).
-pub const OPTION_FORMATS: &[&str] = &["css", "html"];
-/// Where an installed theme comes from: built into the Worker, or `blog theme push`.
-pub const THEME_SOURCES: &[&str] = &["embedded", "pushed", "installed"];
-/// `plumblog_syslog::EventKind::ALL`, in order.
-pub const LOG_KINDS: &[&str] = &[
-    "auth.sign_in",
-    "auth.sign_in_failed",
-    "auth.sign_in_locked",
-    "auth.global_cap",
-    "auth.password_changed",
-    "auth.owner_reset",
-    "auth.owner_reset_redeemed",
-    "auth.sign_out",
-    "auth.passkey_added",
-    "auth.passkey_removed",
-    "auth.token_created",
-    "auth.token_revoked",
-    "user.created",
-    "user.changed",
-    "content.changed",
-    "settings.changed",
-    "theme.changed",
-    "plugin.changed",
-    "plugin.disabled",
-    "system.deploy",
-    "system.migration",
-    "job.run",
-    "webhook.delivery",
-    "error",
-    "comment.created",
-    "comment.moderated",
-    "media.missing_sizes",
-    "api.limit_refused",
-];
-/// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
-pub const LOG_LEVELS: &[&str] = &["info", "warning", "error"];
+mod lists;
+pub use lists::*;
 
 /// A named list of string codes and the TypeScript names it is emitted under.
 #[derive(Clone, Copy, Debug)]
@@ -192,7 +130,7 @@ pub struct Shape {
     pub props: &'static [Prop],
 }
 
-pub(crate) const fn p(name: &'static str, ty: Ty) -> Prop {
+const fn p(name: &'static str, ty: Ty) -> Prop {
     Prop {
         name,
         ty,
@@ -208,7 +146,7 @@ const fn nullable(name: &'static str, ty: Ty) -> Prop {
         null: true,
     }
 }
-pub(crate) const fn list(name: &'static str, ty: Ty) -> Prop {
+const fn list(name: &'static str, ty: Ty) -> Prop {
     Prop {
         name,
         ty,
@@ -720,7 +658,10 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
-pub(crate) const CORE_SHAPES: &[Shape] = &[
+mod packages;
+mod update;
+
+pub const SHAPES: &[Shape] = &[
     Shape {
         name: "post_summary",
         extends: None,
@@ -1016,11 +957,17 @@ pub(crate) const CORE_SHAPES: &[Shape] = &[
         extends: None,
         props: OPTION_CHOICE,
     },
+    update::STATUS,
+    update::RUNNING,
+    update::LATEST,
+    update::TOKEN,
+    packages::PACKAGE,
+    packages::LIST,
 ];
 
 #[must_use]
 pub fn shape(name: &str) -> Option<&'static Shape> {
-    crate::shape_table::SHAPES.iter().find(|s| s.name == name)
+    SHAPES.iter().find(|s| s.name == name)
 }
 
 /// Every prop of a shape, inherited ones first.
@@ -1060,7 +1007,6 @@ impl Prop {
 mod tests {
     use super::*;
     use crate::api::{ROUTES, RouteId};
-    use crate::shape_table::SHAPES;
 
     #[test]
     fn post_routes_answer_with_a_defined_shape() {

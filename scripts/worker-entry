@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the JS entry (crates/worker/js/entry.mjs, and stats.mjs it imports) next to worker-build's index.js and makes it
+# Puts the JS entry (crates/worker/js/entry.mjs, and the stats.mjs and update-*.mjs it imports) next to worker-build's index.js and makes it
 # the main module: `blog deploy` reads `main` from package.json, wrangler dev is pointed at
 # entry.mjs directly. Why the entry exists: docs/ARCHITECTURE.md, Page cache.
 #   scripts/worker-entry <worker-build-out-dir>
@@ -28,11 +28,17 @@ strip() { awk '
   END { if (blk) { print "unclosed /** block" > "/dev/stderr"; exit 1 } }
 ' "$1"; }
 # stats.mjs: the analytics module entry.mjs import()s only for hits and feeds; packages.mjs: an
-# installed theme's files (/_pkg/theme/); packages-api.mjs: the packages admin API, loaded only
-# on its routes. Every .mjs here is uploaded as a module by `blog deploy` (crates/cli bundle.rs)
-# and bundled by wrangler dev.
+# installed theme's files (/_pkg/theme/); packages-api.mjs: the packages admin API, a lazy module
+# (crates/worker/src/lazy_js.rs). Every .mjs here is uploaded as a module by `blog deploy`
+# (crates/cli bundle.rs) and bundled by wrangler dev.
+# update-*.mjs: the admin updater, import()ed only on /api/v1/update* (docs/decisions/2026-12-07-update-js.md).
 for f in entry stats packages packages-api; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
+done
+for src in crates/worker/js/update-*.mjs; do
+  [ -f "$src" ] || continue
+  f=$(basename "$src")
+  strip "$src" > "$dir/$f" || fail "stripping comments from $src"
 done
 # Plain text edit: the file is worker-build's fixed shape and there is no jq/node requirement here.
 if ! grep -q '"main": "entry.mjs"' "$dir/package.json"; then

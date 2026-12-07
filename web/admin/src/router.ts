@@ -25,7 +25,7 @@ const SETTINGS_SCREENS: readonly Screen[] = ["settings", "syslog"];
 export const inSettings = (s: Screen): boolean => SETTINGS_SCREENS.includes(s);
 
 /** Sections drawn by the settings screen itself, at /admin/settings/<id> ("general" is /admin/settings). */
-export const SETTINGS_SECTIONS: readonly string[] = ["users", "appearance", "plugins", "webhooks", "redirects"];
+export const SETTINGS_SECTIONS: readonly string[] = ["users", "appearance", "plugins", "webhooks", "redirects", "update"];
 
 /** One post's stats page, under the site's. */
 export const statsPostHref = (id: number): string => `${HREF.stats}/posts/${id}`;

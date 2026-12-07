@@ -118,7 +118,7 @@ impl FieldType {
             Self::Number => {
                 "a number within `min`..`max`, on the `step` grid from `min`; whole unless `min`, `max` or `step` has a fraction. In a theme, `css` (a stylesheet path) and `sizes` (an image `sizes` string) both use `{value}` for the number: when it is not the default, the sheet is shipped after the chosen styles and `sizes` replaces `image_sizes`. Either needs whole `min`, `max` and `step`".into()
             }
-            Self::Toggle => "`true` or `false`".into(),
+            Self::Toggle => "`true` or `false`. In a theme, `css` names a stylesheet shipped after the chosen styles only while the toggle is on, and `reads` lists the theme's bounded numbers and its colors that sheet uses: each goes in front of it as `--<key>` (`_` as `-`; a number unitless, a color as `light-dark()`), and a color it reads replaces no token".into(),
             Self::Choice => "the `value` of one choice that is not a draft".into(),
             Self::Color => "`{ light = \"#rrggbb\", dark = \"#rrggbb\" }` (3, 4, 6 or 8 hex digits); a theme color replaces its `token`".into(),
             Self::Image => "a media id (integer) or `\"\"` for none; templates read `.id` (`theme.options.<key>.id`), empty when none".into(),
@@ -135,7 +135,8 @@ impl FieldType {
             Self::ShortText => &["max_len"],
             Self::LongText => &["max_len", "format"],
             Self::Number => &["min", "max", "step", "css", "sizes"],
-            Self::Toggle | Self::Image => &[],
+            Self::Toggle => &["css", "reads"],
+            Self::Image => &[],
             Self::Choice => &["choices"],
             Self::Color => &["token"],
             Self::List => &["max_items", "max_len"],
@@ -183,9 +184,12 @@ pub(crate) struct OptionDecl {
     pub max: Option<f64>,
     pub step: Option<f64>,
     /// Theme `number`: a stylesheet whose `{value}` is the number, shipped when it is not
-    /// the default.
+    /// the default. Theme `toggle`: a stylesheet shipped while it is on (`option_sheet`).
     #[serde(skip_serializing)]
     pub css: Option<String>,
+    /// Theme `toggle`: the options its `css` reads (`option_sheet`).
+    #[serde(default, skip_serializing)]
+    pub reads: Vec<String>,
     /// Theme `number`: the images' `sizes` with `{value}` filled in, replacing `image_sizes`.
     #[serde(skip_serializing)]
     pub sizes: Option<String>,
@@ -316,6 +320,23 @@ fn check_number_text(d: &OptionDecl, plugin: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// A color's palette token: a theme color replaces one it has (the key when `token` is
+/// absent); a plugin color replaces none. Errors start with the separator after `at`.
+fn color_token(key: &str, d: &OptionDecl, owner: Owner<'_>) -> Result<(), String> {
+    match (owner, &d.token) {
+        (Owner::Plugin, Some(_)) => Err(": only theme colors replace a token".to_owned()),
+        (Owner::Theme(tokens), token) => {
+            let token = token.as_deref().unwrap_or(key);
+            if tokens.contains(token) {
+                Ok(())
+            } else {
+                Err(format!(" overrides unknown color token {token:?}"))
+            }
+        }
+        (Owner::Plugin, None) => Ok(()),
+    }
+}
+
 impl Schema {
     /// Checks every declaration: `file` names the manifest in errors, `strings` is the
     /// owner's English locale (labels and help must exist there).
@@ -371,6 +392,8 @@ impl Schema {
             if d.format.is_some() && !matches!(owner, Owner::Plugin) {
                 return Err(format!("{file}: {at}: only plugins can set format"));
             }
+            crate::option_sheet::check(key, d, &decls, matches!(owner, Owner::Plugin))
+                .map_err(|e| format!("{file}: {at}: {e}"))?;
             match d.kind {
                 FieldType::Choice => {
                     let mut seen = BTreeSet::new();
@@ -404,20 +427,9 @@ impl Schema {
                         return Err(format!("{file}: {at}: step must be above 0"));
                     }
                 }
-                FieldType::Color => match (owner, &d.token) {
-                    (Owner::Plugin, Some(_)) => {
-                        return Err(format!("{file}: {at}: only theme colors replace a token"));
-                    }
-                    (Owner::Theme(tokens), token) => {
-                        let token = token.as_deref().unwrap_or(key);
-                        if !tokens.contains(token) {
-                            return Err(format!(
-                                "{file}: {at} overrides unknown color token {token:?}"
-                            ));
-                        }
-                    }
-                    (Owner::Plugin, None) => {}
-                },
+                FieldType::Color if !crate::option_sheet::reads(&decls, key) => {
+                    color_token(key, d, owner).map_err(|e| format!("{file}: {at}{e}"))?;
+                }
                 _ => {}
             }
             let default =
@@ -584,6 +596,7 @@ fn check_keys(d: &OptionDecl) -> Result<(), String> {
         ("step", d.step.is_some()),
         ("css", d.css.is_some()),
         ("sizes", d.sizes.is_some()),
+        ("reads", !d.reads.is_empty()),
         ("max_len", d.max_len.is_some()),
         ("max_items", d.max_items.is_some()),
         ("format", d.format.is_some()),
