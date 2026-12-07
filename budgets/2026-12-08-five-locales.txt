@@ -1,3 +1,4 @@
-# why: five more languages (decision 2026-12-08-five-locales). The wasm keeps reader text for en and vi only and loads the rest from /_i18n/reader.json, so a language adds no wasm bytes; the loader, the language matching (best_match) and the asset's parser measured worker.wasm gzip 1,607,281 B against 1,605,532 on main (+1,749 B, with 1,606,610 B the cap before this file), so 768 covers it. The admin stylesheet gains the Korean word-break rule: app.css gzip 22,502 B against a 22,476 cap, so 32 covers it.
+# why: five more languages (decision 2026-12-08-five-locales). The wasm keeps reader text for en and vi only and loads the rest from /_i18n/reader.json, so a language adds no wasm bytes; the loader, the language matching (best_match) and the asset's parser measured worker.wasm gzip 1,607,281 B against 1,605,532 on main (+1,749 B, with 1,606,610 B the cap before this file), so 768 covers it. The admin stylesheet gains the Korean word-break rule: app.css gzip 22,502 B against a 22,476 cap, so 32 covers it, and the editor load (which counts app.css) grows by the same 26 B: editor-load 29.
 wasm-gzip 768
 css 32
+editor-load 29
