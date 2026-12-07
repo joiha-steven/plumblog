@@ -3,6 +3,42 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. The PM writes it once a day; feature PRs never touch it.
 
+## 2026-12-07
+
+Done:
+- **Release.** v0.1.1 Alpha is out: https://github.com/joiha-steven/plumblog/releases/tag/v0.1.1.
+  Signed and attested; a 0.1.0 `blog update --check` sees it. Release notes now use fixed groups
+  (New, Improved, Fixed, Before you update, Known issues, For contributors), enforced by
+  `scripts/check-changelog` (#444, decision `2026-12-07-release-notes-format`).
+- **Features.**
+  - Files beyond pictures, in four parts: Worker side (#431), admin (#438), posts with links and
+    a `<video>` player (#442), backup and restore (#440). Closes the work of #286.
+  - Photos cleaned in the browser, streamed to R2 by the Worker (#435).
+  - Demo mode: read-only demo writer (#393), demo-bar plugin and sign-in hint (#394).
+  - Anonymity: `blog deploy` turns logs and workers.dev off (#384); `blog media clean` with
+    Worker routes, status, the CLI and its guide (#388, #395, #398, #401, #402).
+  - Admin: Tags and Series in the sidebar with a tag filter (#429); tags in the reader menu
+    (#434); first-run checklist (#425).
+  - Phone admin: manifest shortcuts and an iOS Home Screen note (#414), comment badge (#415),
+    Share on the Published toast (#416).
+- **Speed.** Admin first load in one wave (#432); Settings paints without a round trip and
+  scores 100 on mobile (#436). `blog backup` downloads 6 files at once (#422). By_lang writes no
+  fallback listing rows (#386, migration 0028).
+- **Fixes.** Safari time zones (#403), no screen stuck on its skeleton (#408), hover only with a
+  pointer (#410), posts list dates (#411), demo-bar sentence (#413), "Still on" message (#390),
+  media clean row counts and estimate (#423, #424).
+- **Docs.** Install guide for people (#427); guides and ARCHITECTURE match main (#426); README
+  story, screenshots and features (#399, #419, #428, #433, #441).
+- **CI and checks.** WebKit job, required (#412, #421); one file per size-cap increase (#420);
+  timing tests no longer depend on machine load (#439, #437); worker-test flakes (#430).
+- **Demo.** Runs main cc397cf2 (v0.1.1 code) as version da818ed1.
+
+Open:
+- #405 Safari toolbar overlap on narrow screens (needs a real iPhone); #347 upload CPU on a real
+  free-plan account; #229 Editor at 99 on mobile (fonts). Files over 20 MB need multipart upload
+  (no issue yet).
+- #286 is done but still open; mocks #381 and #392 are superseded and still open.
+
 ## 2026-12-06
 
 Done:
