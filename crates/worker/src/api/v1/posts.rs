@@ -657,6 +657,9 @@ struct Common {
 }
 
 fn common(input: &Input) -> Result<Common> {
+    if let Some(m) = input.str("markdown") {
+        post_body::markdown_fits(m)?;
+    }
     if let Some(l) = input.str("lang") {
         lang(l)?;
     }
@@ -889,10 +892,6 @@ async fn missing_ref(
     None
 }
 
-fn warning_codes(r: &plumblog_markdown::Rendered) -> Vec<&'static str> {
-    r.warnings.iter().map(|w| w.code).collect()
-}
-
 async fn log(ctx: &Ctx, p: &Principal, action: &str, post: &Post) {
     ctx.syslog(
         p.event(ctx, EventKind::ContentChanged)
@@ -1069,7 +1068,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     let (post, names) = ctx.store.get_post_with_tag_names(saved.id).await?;
     log(ctx, p, "post.create", &post).await;
-    answer(ctx, p, 201, (&post, &names), &warning_codes(&r)).await
+    answer(ctx, p, 201, (&post, &names), &post_body::warning_codes(&r)).await
 }
 
 /// The answer to a repeated `client_id`: the post as the first create's 201 would show it
@@ -1094,7 +1093,7 @@ async fn replay(ctx: &Ctx, id: PostId, title: Option<&str>) -> Result<Reply> {
         );
     }
     let r = render(&post.markdown);
-    Ok(answer_again(ctx, 201, (&post, &names), &warning_codes(&r)).await)
+    Ok(answer_again(ctx, 201, (&post, &names), &post_body::warning_codes(&r)).await)
 }
 
 /// The derived body of an updated post.
@@ -1165,7 +1164,7 @@ fn body_for_update(old: &Post, markdown: Option<&str>, excerpt: Option<&str>) ->
         reading_minutes: i64::from(r.reading_minutes),
         excerpt,
         excerpt_auto: Some(excerpt_auto),
-        warnings: warning_codes(&r),
+        warnings: post_body::warning_codes(&r),
         html: r.html,
     }
 }

@@ -135,6 +135,8 @@ pub struct YearItem {
 pub struct RelatedPost {
     pub title: String,
     pub url: String,
+    /// The post's language: a theme marks a title in another language than the page.
+    pub lang: String,
     /// Unix seconds, UTC.
     pub published_at: i64,
 }
@@ -392,11 +394,12 @@ pub(crate) struct PostData<'a> {
     pub related: Vec<RelatedData<'a>>,
 }
 
-/// One related post (title, link, date).
+/// One related post (title, link, language, date).
 #[derive(Serialize)]
 pub(crate) struct RelatedData<'a> {
     pub title: &'a str,
     pub url: &'a str,
+    pub lang: &'a str,
     pub date_iso: String,
     pub date_display: String,
 }
@@ -437,6 +440,19 @@ pub(crate) fn toc_tree(toc: &[plumblog_markdown::TocEntry]) -> (Vec<TocNode<'_>>
 pub(crate) struct LinkData<'a> {
     pub title: &'a str,
     pub url: &'a str,
+    /// The linked post's language, for `lang` on a title in another language than the page.
+    pub lang: &'a str,
+}
+
+impl<'a> LinkData<'a> {
+    /// The pager's link to `p`, if there is one.
+    pub(crate) fn of(p: Option<&'a Post>) -> Option<Self> {
+        p.map(|p| LinkData {
+            title: &p.title,
+            url: &p.url,
+            lang: &p.lang,
+        })
+    }
 }
 
 /// Calendar date (UTC) of a unix timestamp. Hinnant's days-to-civil, so no date crate is needed.

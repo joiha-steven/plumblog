@@ -2022,6 +2022,8 @@ failed = "Could not save to the site. Your text is kept on this device; it is se
 slug_taken = "Could not save to the site: posts with this title's address already exist. Change the title a little and keep writing."
 daily_limit = "Could not save to the site: your account reached today's write limit. Your text is kept on this device and can be sent again after {time}."
 slow = "Still saving to the site. Your text is safe on this device."
+too_large = "Could not save to the site: this post is {size}\u00a0KB of text and the limit is {max}\u00a0KB. Your text is kept on this device; shorten it and it is sent again."
+too_large_request = "Could not save to the site: this post is too large to send. Your text is kept on this device; shorten it and it is sent again."
 
 [admin.editor.pub]
 trashed_banner = "This post is in the trash. Your edits stay on this device until you restore it."
