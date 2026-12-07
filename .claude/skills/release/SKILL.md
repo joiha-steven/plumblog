@@ -40,8 +40,15 @@ On a fresh branch off main (skill `land-pr`):
 - `Cargo.toml`, `[workspace.package] version = "X.Y.Z"`; then `cargo check -p plumblog-cli` so
   `Cargo.lock` follows. Skip if main already has that version (0.1.0 did).
 - `CHANGELOG.md`: rename `## Unreleased` to `## X.Y.Z` (`## X.Y.Z Alpha` while the version is
-  0.x) and put a new empty `## Unreleased` above it. Read the section as an owner would: what is
-  in, what is known missing, anything an update asks of them.
+  0.x) and put a new empty `## Unreleased` above it. Then edit the section into the release notes:
+  - Open with one or two sentences on the biggest change, written for the owner.
+  - Groups in this order, empty ones left out: New, Improved, Fixed, Before you update, Known
+    issues, For contributors. Move each bullet to the group it belongs in. A fix says what the
+    owner saw before and what happens now.
+  - Voice: native American English, plain words, short sentences, numbers instead of adjectives,
+    no dashes or semicolons, no AI tells (skill list in `CHANGELOG.md`'s header). Read it aloud.
+  - `scripts/check-changelog` must pass. It checks the groups and the punctuation, not the voice:
+    that is the PM's read before approving the release PR.
 - Land it. The tag must point at a commit on main that has this version, or `verify` fails.
 
 ## 3. Dry run again on the merged main (step 1)

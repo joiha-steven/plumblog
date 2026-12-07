@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Release notes follow one format (CHANGELOG.md, top; decision 2026-12-07-release-notes-format):
+# fixed groups in a fixed order, every bullet inside a group, and no dash or semicolon punctuation,
+# which read as machine-written. 0.1.0 predates the format and is skipped.
+# Usage: scripts/check-changelog [file]   (default CHANGELOG.md)
+set -euo pipefail
+f="${1:-CHANGELOG.md}"
+awk '
+BEGIN {
+  n = split("New|Improved|Fixed|Before you update|Known issues|For contributors", g, "|")
+  for (i = 1; i <= n; i++) rank[g[i]] = i
+}
+function bad(msg) { printf "%s:%d: %s\n", FILENAME, NR, msg; errs++ }
+index($0, "\342\200\224") || index($0, "\342\200\223") { bad("dash used as punctuation") }
+/^## / { sec = substr($0, 4); skip = (sec == "0.1.0 Alpha"); last = 0; group = ""; next }
+skip || sec == "" { next }
+index($0, ";") { bad("semicolon") }
+/^### / {
+  h = substr($0, 5)
+  if (!(h in rank)) { bad("unknown group \"" h "\" (New, Improved, Fixed, Before you update, Known issues, For contributors)"); next }
+  if (rank[h] <= last) bad("group \"" h "\" out of order or repeated")
+  last = rank[h]; group = h; next
+}
+/^- / && group == "" { bad("bullet outside a ### group in \"" sec "\"") }
+END { exit errs > 0 }
+' "$f"
