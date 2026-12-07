@@ -17,6 +17,7 @@ pub mod media_clean;
 pub mod media_clean_run;
 pub mod migrations;
 pub(crate) mod plan;
+pub mod region;
 pub mod release;
 pub mod restore;
 pub mod setup;

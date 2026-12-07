@@ -165,6 +165,11 @@ endpoints! {
     D1Create => Post "/accounts/{account_id}/d1/database", Some(D1Edit), ApiToken,
         key!("cli.call.d1_create"),
         "https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/create/";
+    // `result.running_in_region` says where it is; the reference does not list the field
+    // (wrangler 4.160.0 `d1 info` reads it).
+    D1Get => Get "/accounts/{account_id}/d1/database/{database_id}", Some(D1Edit), ApiToken,
+        key!("cli.call.d1_get"),
+        "https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/get/";
     D1Query => Post "/accounts/{account_id}/d1/database/{database_id}/query", Some(D1Edit),
         ApiToken, key!("cli.call.d1_query"),
         "https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/";
@@ -188,6 +193,10 @@ endpoints! {
     R2BucketCreate => Post "/accounts/{account_id}/r2/buckets", Some(WorkersR2StorageEdit),
         ApiToken, key!("cli.call.r2_create"),
         "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/create/";
+
+    R2BucketGet => Get "/accounts/{account_id}/r2/buckets/{bucket_name}",
+        Some(WorkersR2StorageEdit), ApiToken, key!("cli.call.r2_get"),
+        "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/get/";
 
     // Raw bytes, not the JSON envelope (a miss is a bare 404). The REST docs do not list this
     // call; the source is wrangler 4.160.0 `getR2Object`, which sends the key with its slashes.
