@@ -58,7 +58,11 @@ pub fn embedded_lang(lang: &str) -> bool {
 /// Whether pages in any of `languages` cannot be cached yet: the asset is not in and one of
 /// them is not embedded.
 pub fn waits_for(languages: &[String]) -> bool {
-    !locales_ready() && !languages.iter().all(|l| embedded_lang(l))
+    waits_for_in(locales_ready(), languages)
+}
+
+fn waits_for_in(ready: bool, languages: &[String]) -> bool {
+    !ready && !languages.iter().all(|l| embedded_lang(l))
 }
 
 /// Every language the build has a locale file for: what the admin offers.
@@ -248,5 +252,23 @@ mod tests {
             settle(Fetched::Body("{}".into())),
             Settled::Loaded(_)
         ));
+    }
+
+    #[test]
+    fn the_pre_render_waits_only_for_a_site_with_a_language_that_needs_the_asset() {
+        let site = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // The build has `ja` in the asset; it is not loaded (absent, or not yet).
+        set_test_langs(Some(&["en", "vi", "ja"]));
+        assert!(!locales_ready());
+        assert!(
+            !super::waits_for(&site(&["en", "vi"])),
+            "an en/vi site runs"
+        );
+        assert!(!super::waits_for(&site(&["en"])));
+        assert!(super::waits_for(&site(&["en", "ja"])), "a ja site waits");
+        assert!(super::waits_for(&site(&["ja"])));
+        // Loaded: nothing waits.
+        assert!(!super::waits_for_in(true, &site(&["en", "ja"])));
+        set_test_langs(None);
     }
 }
