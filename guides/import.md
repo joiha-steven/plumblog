@@ -35,7 +35,7 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    `POST /api/v1/posts` with the old `slug` (decoded from `%XX`; Latin folded to `a-z0-9-`, other scripts kept lowercase), `lang`, `title`,
    `excerpt` (only one the old site's author wrote; left out, it is cut from the body), `tags`,
    `kind`, and status: published posts as `published` with the original
-   `published_at` (UTC ms), drafts as `draft`. Keep a log: old id, new id, outcome.
+   `published_at` (UTC ms), drafts as `draft`. Keep a log: old id, new id, outcome. A body over 163,840 bytes of UTF-8 is refused (`blog guide write`): list it in the dry run.
 5. Old URLs: for each post whose old path differs from `/<slug>`, an owner token adds
    `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`.
 6. Check: counts match the dry run, `GET /api/v1/media?missing_alt=true` is empty or reported,

@@ -6,9 +6,14 @@ use crate::Permission;
 
 /// Request body cap for most routes; auth and taxonomy bodies are a few hundred bytes.
 pub const MAX_BODY: usize = 8 * 1024;
-/// Request body cap for post routes: room for a ~20k-word post with code, math and images
-/// (docs/ARCHITECTURE.md, Budgets).
+/// Text cap of a post save, in UTF-8 bytes of the decoded `markdown`: room for a ~20k-word post
+/// with code, math and images (docs/ARCHITECTURE.md, Budgets). The render cost follows it.
 pub const MAX_POST_BODY: usize = 160 * 1024;
+/// Request body cap for post saves. JSON may spend six bytes on a three-byte letter (`\u1ea1`)
+/// and twelve on a four-byte one (a surrogate pair), and most encoders escape by default, so a
+/// Vietnamese post that fits [`MAX_POST_BODY`] could not be sent (#447); three times it fits
+/// any text the handler then accepts. Parsing stays linear and cheap (`crates/auth/tests/perf.rs`).
+pub const MAX_POST_REQUEST: usize = 3 * MAX_POST_BODY;
 /// Request body cap for a media upload (the original image bytes), the largest any plan takes
 /// (`plan::PAID`); the Worker narrows it to the site's plan (`Limits::media_body_max`) before it
 /// reads the body. Under the Workers request-body limit of every plan (100 MB on Free) and
@@ -60,12 +65,16 @@ pub const MAX_VARIANT_BODY: usize = crate::plan::PAID.variant_body_max;
 /// so any value its field accepts fits. Every other option is held to [`MAX_BODY`] by the
 /// handler once it knows the field.
 pub const MAX_CODE_OPTION_BODY: usize = 6 * 65_536 + 1024;
-/// Request body cap for `POST /mcp`: the largest JSON route body (a code plugin option,
-/// [`MAX_CODE_OPTION_BODY`]) plus the JSON-RPC envelope around it (`jsonrpc`, `id`, `method`,
+/// Request body cap for `POST /mcp`: the largest JSON route body (a post save,
+/// [`MAX_POST_REQUEST`], or a code plugin option, [`MAX_CODE_OPTION_BODY`]) plus the JSON-RPC envelope around it (`jsonrpc`, `id`, `method`,
 /// `params.name`, `_meta`), about 150 bytes from real clients; 4 KiB leaves room for any sane id
 /// or progress token. The tool's own body is checked again against its route's cap once it is
 /// split out of the message, so every other tool keeps its own limit.
-pub const MCP_MAX_BODY: usize = MAX_CODE_OPTION_BODY + 4 * 1024;
+pub const MCP_MAX_BODY: usize = if MAX_CODE_OPTION_BODY > MAX_POST_REQUEST {
+    MAX_CODE_OPTION_BODY
+} else {
+    MAX_POST_REQUEST
+} + 4 * 1024;
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
     "image/avif",
@@ -694,9 +703,9 @@ const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of 
 
 /// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
 /// posts"): what an AI client must know before it picks `lang`.
-const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`";
+const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
-const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`";
+const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
@@ -966,7 +975,7 @@ pub const ROUTES: &[Route] = &[
     ),
     Route {
         also: PUBLISH_OR_ANY,
-        max_body: MAX_POST_BODY,
+        max_body: MAX_POST_REQUEST,
         note: POST_CREATE_NOTE,
         ..route(
             RouteId::PostCreate,
@@ -980,7 +989,7 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         also: PUBLISH_OR_ANY,
-        max_body: MAX_POST_BODY,
+        max_body: MAX_POST_REQUEST,
         note: POST_UPDATE_NOTE,
         ..route(
             RouteId::PostUpdate,
@@ -2030,13 +2039,16 @@ mod tests {
                 // A raw body carries no JSON fields; its metadata is in the query.
                 assert!(r.fields.iter().all(|f| f.at != In::Body), "{}", r.path);
             }
-            // Only media bytes (upload, variants) take more than the post cap, and only raw; and
-            // the plugin option write, whose code fields hold 65,536 characters of any kind (its
-            // handler keeps every other field at `MAX_BODY`).
+            // Only media bytes (upload, variants) take more than the post cap, and only raw; the
+            // post saves, whose handler holds the decoded text to `MAX_POST_BODY`; and the plugin
+            // option write, whose code fields hold 65,536 characters of any kind (its handler
+            // keeps every other field at `MAX_BODY`).
             assert!(
                 r.max_body <= MAX_POST_BODY
                     || r.body == Body::Original
                     || r.body == Body::Part
+                    || (matches!(r.id, RouteId::PostCreate | RouteId::PostUpdate)
+                        && r.max_body == super::MAX_POST_REQUEST)
                     || (r.id == RouteId::PluginOptionPut
                         && r.max_body == super::MAX_CODE_OPTION_BODY),
                 "{}",

@@ -15,7 +15,7 @@ blog guide api
 the user's role; `--login <user>` with several owners; `--expires <days>`. Keep it in an environment
 variable, never in a file in git. `blog token list` shows tokens; `blog token revoke <id> --yes` ends one.
 
-- Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only.
+- Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`) as raw UTF-8 (Python `json.dumps(x, ensure_ascii=False)`); integers only. Size: a post's `markdown` holds at most 163,840 bytes of UTF-8 (about 25,000 English words, half that in Vietnamese), the request three times that; over it is 413 `api.body_too_large` with `field` `markdown`, `max_bytes`, `bytes`: split the post into a series, never trim it.
 - Times are UTC milliseconds. Lists: `limit` <= 100, then `cursor=<next_cursor>` until null. A 400 `input.invalid` on `cursor` means the cursor is stale (kept across an upgrade): start again without one.
 - `GET /api/v1/posts` also returns `counts` (posts per status) on the first page; `null` when `cursor` is set. Find posts by their words with `q=plum+jam` (title and body, every status, with any other filter; each word must start a word of the post).
 - Errors are `{"error": "<code>", "field": "<name>"}`: fix the named field, never retry blindly.

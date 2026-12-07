@@ -1,9 +1,28 @@
 //! What a post save derives from the rendered HTML (the store never parses HTML): the media
-//! it uses, its plain text for search, a word count, and the table of contents as JSON.
+//! it uses, its plain text for search, a word count, and the table of contents as JSON; and
+//! the size its Markdown may have.
 
 use plumblog_markdown::TocEntry;
+use plumblog_model::api::MAX_POST_BODY;
+use plumblog_model::{Error, ErrorCode, Result};
 
 use crate::api::body::{Out, object};
+
+/// The request cap leaves room for escaped JSON, so the text itself is held to the post cap
+/// here, once decoded; the answer names the cap so a client can split or trim (#447).
+pub fn markdown_fits(m: &str) -> Result<()> {
+    if m.len() <= MAX_POST_BODY {
+        return Ok(());
+    }
+    let n = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
+    Err(Error::new(
+        ErrorCode::BodyTooLarge,
+        format!("markdown of {} bytes > {MAX_POST_BODY}", m.len()),
+    )
+    .at("markdown")
+    .with_number("max_bytes", n(MAX_POST_BODY))
+    .with_number("bytes", n(m.len())))
+}
 
 /// Our media URL: `/media/<id>` then `/`, `.` or the end (`/media/12/heron.avif`,
 /// `/media/12.avif`), site-relative. Anything else (other hosts, names without an id) is not
@@ -123,6 +142,21 @@ pub fn toc_json(toc: &[TocEntry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{linked_only_ids, media_ids, plain_text, toc_json, word_count};
+
+    /// #447: the text cap counts decoded UTF-8 bytes, and the refusal names the cap.
+    #[test]
+    fn markdown_is_held_to_the_post_cap_once_decoded() {
+        use plumblog_model::api::MAX_POST_BODY;
+        // A three-byte letter: 160 KiB of them escaped as JSON is twice the text.
+        let at = "\u{1ea1}".repeat(MAX_POST_BODY / 3);
+        assert!(super::markdown_fits(&at).is_ok());
+        let over = "a".repeat(MAX_POST_BODY + 1);
+        let e = super::markdown_fits(&over).unwrap_err();
+        assert_eq!(e.code, plumblog_model::ErrorCode::BodyTooLarge);
+        assert_eq!(e.field.as_deref(), Some("markdown"));
+        let max = i64::try_from(MAX_POST_BODY).unwrap();
+        assert_eq!(e.numbers, [("max_bytes", max), ("bytes", max + 1)]);
+    }
 
     #[test]
     fn media_ids_from_rendered_markdown() {

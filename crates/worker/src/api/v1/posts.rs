@@ -657,6 +657,9 @@ struct Common {
 }
 
 fn common(input: &Input) -> Result<Common> {
+    if let Some(m) = input.str("markdown") {
+        post_body::markdown_fits(m)?;
+    }
     if let Some(l) = input.str("lang") {
         lang(l)?;
     }
