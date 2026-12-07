@@ -10,6 +10,9 @@
 .cloud-2 { font-size: var(--t-md); }
 .cloud-3 { font-size: var(--t-lg); font-weight: var(--w-head); letter-spacing: -.015em; }
 .cloud-4 { font-size: var(--t-xl); font-weight: var(--w-head); letter-spacing: -.025em; font-family: var(--display); }
+/* No Latin tracking in CJK; reset here, so the default page names no cloud class. */
+.cloud-3:is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+.cloud-4:is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
 .cloud-n { margin-inline-start: .35em; font: 400 var(--t-xs)/0 var(--mono); letter-spacing: 0; vertical-align: super; color: var(--c-text-2); }
 .cloud-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .cloud a { transition: none; } }
