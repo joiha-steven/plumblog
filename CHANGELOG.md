@@ -11,6 +11,7 @@ Each release uses these groups, in this order, and leaves out the empty ones:
 - `### Fixed`: bugs, each said as what you saw before and what happens now.
 - `### Before you update`: anything an update asks of you, such as a long migration or a renamed login.
 - `### Known issues`: what is missing or limited, and what to do meanwhile.
+- `### For theme and plugin authors`: every change to what a theme or plugin may use or must declare. Nothing in that contract changes without a line here.
 - `### For contributors`: changes to the repo, the tests or the tools.
 
 Write for the owner, in plain American English: short sentences, one change per bullet, the
@@ -18,6 +19,11 @@ issue or PR number at the end, numbers instead of adjectives, no dashes as punct
 semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ## Unreleased
+
+### For theme and plugin authors
+
+- `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which core versions it runs on, like `api = { min = 2, max = 2 }`. Both are on API 1 today. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
+- A package can add `update_url`, an HTTPS address where it will announce new versions. Without one, your blog never checks that package for updates (#456).
 
 ## 0.1.1 Alpha
 

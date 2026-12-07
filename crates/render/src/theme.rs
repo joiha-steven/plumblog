@@ -77,6 +77,9 @@ pub(crate) struct Manifest {
     name: String,
     #[serde(default)]
     version: Option<String>,
+    /// Core API range the theme runs on; checked at load, a missing one passes.
+    #[serde(default)]
+    api: Option<serde_json::Value>,
     /// Who made the theme; shown in the installed list.
     #[serde(default)]
     author: Option<String>,
@@ -329,6 +332,8 @@ impl Theme {
             .ok_or_else(|| ThemeError::new(format!("{MANIFEST} is missing")))?;
         let manifest: Manifest = serde_json::from_str(manifest_src)
             .map_err(|e| ThemeError::new(format!("{MANIFEST}: {e}")))?;
+        crate::contract::check_api(manifest.api.as_ref())
+            .map_err(|e| ThemeError::new(format!("theme.toml: {e}")))?;
         if manifest.colors.light.keys().ne(manifest.colors.dark.keys()) {
             return Err(ThemeError::new(
                 "theme.toml: [colors.light] and [colors.dark] must define the same keys",

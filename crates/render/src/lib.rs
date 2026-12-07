@@ -3,6 +3,7 @@
 //! feed embedded files today and R2 bundles later, and tests feed plain maps.
 
 #[cfg(feature = "toml")]
+pub mod contract;
 pub mod convert;
 mod css;
 mod data;
@@ -16,6 +17,7 @@ pub mod pushed;
 mod seo;
 mod theme;
 
+pub use contract::API;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
     Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,

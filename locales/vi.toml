@@ -368,6 +368,7 @@ about = "Liệt kê các hướng dẫn, hoặc in một hướng dẫn theo ch�
 topic_help = "Chủ đề hướng dẫn (tên file, bỏ đuôi .md)"
 list_head = "Hướng dẫn (chạy `blog guide <chủ đề>`):"
 options_summary = "Các tuỳ chọn của theme và plugin (sinh từ code)"
+contract_summary = "Luật mọi theme và plugin phải theo (sinh từ code)"
 token_summary = "Cách tạo API token Cloudflare cho blog (sinh từ code)"
 topic_value = "CHỦ_ĐỀ"
 
@@ -1275,6 +1276,45 @@ fix = "Sửa phần hoặc tuỳ chọn mà thông báo nêu. Plugin lỗi bị 
 [cli.finding.plugin_css_size]
 what = "Khi bật plugin này, CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Cắt bớt CSS của plugin."
+
+[cli.finding.package_id]
+what = "`id` không hợp lệ."
+fix = "Đặt id = \"<tác-giả>/<tên>\" trong manifest: mỗi phần dài 1 đến 40 ký tự gồm a-z, 0-9 và -, bắt đầu bằng chữ cái hoặc chữ số, và phần tên phải trùng với `name`."
+
+[cli.finding.package_version]
+what = "`version` không hợp lệ."
+fix = "Dùng đánh số phiên bản theo semver: MAJOR.MINOR.PATCH, ví dụ 1.2.0, không có số 0 đứng đầu, có thể thêm -prerelease hoặc +build. Mỗi lần đổi mà phát hành đều phải tăng số này."
+
+[cli.finding.package_api]
+what = "`api` không hợp lệ."
+fix = "Đặt api = { min = N, max = N } với số nguyên từ 1, min không lớn hơn max, và khoảng đó phải gồm API {api}; chỉ mở rộng khoảng sau khi đã thử trên API đó."
+
+[cli.finding.package_update_url]
+what = "`update_url` không hợp lệ."
+fix = "Dùng địa chỉ https:// thường (có tên miền, không có tên đăng nhập hay mật khẩu, không có khoảng trắng, không có #phần-neo, tối đa 512 ký tự), hoặc xoá dòng này: không có nó thì gói không bao giờ được kiểm tra cập nhật."
+
+[cli.finding.package]
+id_missing = "Thiếu `id`."
+id_type = "`id` phải là chữ dạng \"jane/spring\", đang là {got}."
+id_slash = "`id` phải là tên bạn và tên gói nối bằng dấu gạch chéo, ví dụ `jane/spring`; đang là \"{got}\"."
+id_part = "`id` \"{got}\": mỗi bên dấu gạch chéo dài 1 đến 40 ký tự gồm a-z, 0-9 và -, bắt đầu bằng chữ cái hoặc chữ số."
+id_name = "`id` kết thúc bằng \"{idname}\" nhưng `name` là \"{name}\"; hai tên phải giống nhau."
+version_missing = "Thiếu `version`."
+version_type = "`version` phải là chữ dạng \"1.2.0\", đang là {got}."
+version_numbers = "`version` phải là ba số như 1.2.0 (không có số 0 đứng đầu), đang là \"{got}\"."
+version_identifier = "`version` có phần -prerelease hoặc +build sai (rỗng, có ký tự ngoài chữ, số và -, hoặc một số có số 0 đứng đầu): \"{got}\"."
+api_missing = "Thiếu `api`."
+api_shape = "`api` cần cả `min` và `max` là số nguyên, ví dụ { min = 2, max = 2 }; đang là {got}."
+api_bound = "Số của `api` bắt đầu từ 1; đang là {got}."
+api_order = "`api` có min {min} lớn hơn max {max}."
+api_range = "`api` bao từ {min} đến {max} nhưng blog này chạy API {api}."
+update_url_type = "`update_url` phải là chữ, đang là {got}."
+update_url_scheme = "`update_url` phải bắt đầu bằng https://, đang là \"{got}\"."
+update_url_host = "`update_url` không có tên miền: \"{got}\"."
+update_url_userinfo = "`update_url` không được chứa tên đăng nhập hay mật khẩu: \"{got}\"."
+update_url_control = "`update_url` không được chứa khoảng trắng hay ký tự điều khiển: \"{got}\"."
+update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
+update_url_length = "`update_url` dài quá 512 ký tự."
 
 [cli.guide_token]
 title = "# API token Cloudflare"

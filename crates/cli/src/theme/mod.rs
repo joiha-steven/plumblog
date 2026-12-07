@@ -2,12 +2,14 @@
 //! Validation is the render crate's own loader, so a folder that passes loads in the Worker.
 
 pub mod check;
+pub mod contract;
 pub mod contrast;
 pub mod dev;
 mod embed;
 pub mod files;
 pub mod finding;
 mod hardtext;
+pub mod package;
 pub mod push;
 pub mod sample;
 mod secrets;
@@ -135,7 +137,7 @@ pub fn new(text: &Text, dir: &Path, name: Option<&str>) -> Result<String, Failur
     ) + "\n")
 }
 
-/// `theme.toml` with its name (and the header comment naming it) replaced.
+/// `theme.toml` with its name, id (and the header comment naming it) replaced.
 fn rename(src: &str, name: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut done = false;
@@ -148,6 +150,9 @@ fn rename(src: &str, name: &str) -> String {
         } else if !done && line.starts_with("name = ") {
             let _ = writeln!(out, "name = {name:?}");
             done = true;
+        } else if line.starts_with("id = ") {
+            // The author part is the new owner's to fill in.
+            let _ = writeln!(out, "id = \"your-name/{name}\"");
         } else {
             out.push_str(line);
             out.push('\n');

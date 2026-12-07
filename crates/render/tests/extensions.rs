@@ -257,6 +257,24 @@ fn bad_requires_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
     ]
 }
 
+/// Plugins whose `api` range the loader refuses.
+fn bad_api_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
+    vec![
+        (
+            edit(&hello(), "plugin.toml", |t| {
+                t.replace("{ min = 1, max = 1 }", "{ min = 2, max = 2 }")
+            }),
+            "runs on API 2 to 2; this blog's API is 1",
+        ),
+        (
+            edit(&hello(), "plugin.toml", |t| {
+                t.replace("{ min = 1, max = 1 }", "\"1\"")
+            }),
+            "api: expected",
+        ),
+    ]
+}
+
 /// A broken copy of the fixture and the message its load must give.
 fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
     let mut cases = bad_requires_cases();
@@ -398,7 +416,8 @@ fn partials_cannot_switch_escaping_off() {
 
 #[test]
 fn bad_plugins_do_not_load_and_say_why() {
-    let cases = bad_plugin_cases();
+    let mut cases = bad_plugin_cases();
+    cases.extend(bad_api_cases());
     for (files, want) in cases {
         let err = plugin(&files).err().unwrap_or_default();
         assert!(err.contains(want), "want {want:?} in {err:?}");
@@ -471,6 +490,17 @@ fn bad_theme_option_declarations_fail_at_load() {
             "\"after_post\", \"footer\"]",
             "\"after_post\", \"sidebar\"]",
             "unknown slot \"sidebar\"",
+        ),
+        (
+            "api = { min = 1, max = 1 }",
+            "api = { min = 2, max = 3 }",
+            "runs on API 2 to 3; this blog's API is 1",
+        ),
+        ("api = { min = 1, max = 1 }", "api = 1", "api: expected"),
+        (
+            "api = { min = 1, max = 1 }",
+            "api = { min = 1 }",
+            "api: expected",
         ),
     ];
     for (from, to, want) in cases {
@@ -1399,4 +1429,16 @@ fn a_format_is_for_plugin_long_text_only_and_values_are_capped() {
         t.plugin_option_format("custom-css", "css"),
         Some(plumblog_render::options::Format::Css)
     );
+}
+
+#[test]
+fn a_missing_api_still_loads() {
+    let plugin_files = edit(&hello(), "plugin.toml", |t| {
+        t.replace("api = { min = 1, max = 1 }\n", "")
+    });
+    assert!(plugin(&plugin_files).is_ok());
+    let theme_files = edit(&spring(), "theme.toml", |t| {
+        t.replace("api = { min = 1, max = 1 }\n", "")
+    });
+    assert!(theme_with(&theme_files, Vec::new()).is_ok());
 }

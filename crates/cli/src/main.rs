@@ -20,6 +20,11 @@ type Generated = (&'static str, Key, fn(&Text) -> String);
 /// accepts.
 const GENERATED: &[Generated] = &[
     ("api", key!("cli.guide.api_summary"), |_| api_reference()),
+    (
+        "contract",
+        key!("cli.guide.contract_summary"),
+        plumblog_cli::theme::contract::reference,
+    ),
     ("options", key!("cli.guide.options_summary"), |_| {
         plumblog_render::options::reference()
     }),
@@ -1456,6 +1461,26 @@ mod tests {
             );
         }
         assert!(guide_list(&en()).contains("options"));
+    }
+
+    #[test]
+    fn contract_reference_is_generated_from_the_checks() {
+        use plumblog_cli::theme::finding::Kind;
+        let text = guide_output(&en(), Some("contract")).unwrap();
+        assert_eq!(text, plumblog_cli::theme::contract::reference(&en()));
+        for kind in Kind::ALL {
+            assert!(text.contains(&format!("`{}`", kind.id())), "{kind:?}");
+        }
+        for slot in plumblog_render::SLOTS {
+            assert!(text.contains(&format!("`{slot}`")), "{slot}");
+        }
+        assert!(text.contains(&format!("Contract API: {}.", plumblog_render::API)));
+        assert!(guide_list(&en()).contains("contract"));
+        // Rules carry no unfilled `{arg}` from the fix sentences.
+        for arg in ["{file}", "{name}", "{api}", "{text}", "{fg}"] {
+            assert!(!text.contains(arg), "{arg}");
+        }
+        assert!(text.contains("covering API <api>"));
     }
 
     #[test]

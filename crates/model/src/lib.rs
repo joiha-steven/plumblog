@@ -6,6 +6,7 @@ pub mod api;
 pub mod image;
 pub mod image_strip;
 pub mod media_types;
+pub mod package;
 pub mod plan;
 pub mod shape;
 pub mod site_image;

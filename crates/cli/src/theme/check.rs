@@ -6,16 +6,17 @@ use super::contrast;
 use super::files::{DirFiles, Embedded, MAX_FILE, MAX_TEXT};
 use super::finding::{Finding, Kind, Level};
 use super::hardtext;
+use super::package;
 use super::sample::Sample;
 use super::secrets;
 use plumblog_render::pushed::MAX_DOCUMENT;
-use plumblog_render::{Plugin, Theme, ThemeFiles};
+use plumblog_render::{API, Plugin, Theme, ThemeFiles};
 use std::collections::BTreeMap;
 
 /// Reader page CSS budget, compressed as it travels (docs/ARCHITECTURE.md, Budgets).
-const CSS_BUDGET: usize = 15 * 1024;
+pub const CSS_BUDGET: usize = 15 * 1024;
 /// Reader page JS budget with the theme toggle and TOC.
-const JS_BUDGET: usize = 5 * 1024;
+pub const JS_BUDGET: usize = 5 * 1024;
 const ASSETS_URL: &str = "/_theme";
 
 /// Top-level names a theme folder may hold. `styles/` holds the CSS of a `choice` option.
@@ -452,6 +453,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     } else {
         files.text("theme.toml")
     };
+    out.extend(package::check("theme.toml", src, API));
     let manifest: Option<toml::Table> = toml::from_str(src).ok();
     if let Some(m) = &manifest {
         let dark = dark_token_findings(src, m);
@@ -808,6 +810,13 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
         return out;
     }
     let view = View { files, skip };
+    if !view.hidden("plugin.toml") {
+        out.extend(package::check(
+            "plugin.toml",
+            files.text("plugin.toml"),
+            API,
+        ));
+    }
     let url = format!("/plugin/{name}");
     let plugin = match Plugin::load(name, &view, &url) {
         Ok(p) => p,
