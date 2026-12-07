@@ -35,7 +35,8 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 | Adding | Goes in |
 |---|---|
 | Types, ids, error codes, permissions | `crates/model` |
-| Markdown, i18n, auth, system log, theme runtime (no I/O) | `crates/{markdown,i18n,auth,syslog,render}` |
+| Markdown, i18n, auth, system log, outgoing webhooks, theme runtime (no I/O) | `crates/{markdown,i18n,auth,syslog,webhook,render}` |
+| The admin's browser copy of the photo scrub | `crates/strip-wasm` |
 | Storage trait or in-memory impl | `crates/store` |
 | Routes, D1/R2/fetch, MCP (only crate with I/O) | `crates/worker` |
 | A `blog` command | `crates/cli` |
@@ -50,11 +51,10 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 
 - This repo is public: never write where a secret is kept (or any personal path) into the repo, a PR or an issue.
 - The demo (https://demo-plumblog.stevensdesk.com) is production: deploy with `deploy-demo`, never restore over it; drills use `throwaway-site`.
-- `main` is protected: every change lands as a PR with a green `check` (skill `land-pr`).
 
 ## Done means
 
-- The PR's CI `check` green. Do not run the full `scripts/check` or the whole `scripts/worker-test` locally: push and read CI.
+- The PR's CI `check` green (`main` is protected: every change lands as a PR, skill `land-pr`). Do not run the full `scripts/check` or the whole `scripts/worker-test` locally: push and read CI.
 - Bug fix: a test that failed before and passes after.
 - UI change: screenshots at 375, 768, 1440 px in light and dark; Lighthouse 100.
 - Feature: "do this, see that" steps, including empty, offline and no-permission cases.
