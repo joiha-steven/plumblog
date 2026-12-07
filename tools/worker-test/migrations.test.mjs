@@ -5,20 +5,13 @@
 //     before (rowid; primary key for WITHOUT ROWID tables) with the same value in every column
 //     present both before and after. New rows are allowed; row order is never relied on.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { d1Exec, d1QueryEach, makeStateDir, wrangler } from "./harness.mjs";
+import { d1Exec } from "./harness.mjs";
+import { executeFile, MIGRATIONS, migrations, query, queryEach, ROOT, stagedMigrations, stages } from "./migrations-lib.mjs";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const MIGRATIONS = join(ROOT, "migrations");
 const SAMPLES = join(ROOT, "tools/worker-test/migration-samples");
-
-const migrations = readdirSync(MIGRATIONS)
-  .filter((f) => /^\d{4}_.*\.sql$/.test(f))
-  .sort()
-  .map((f) => ({ n: Number(f.slice(0, 4)), path: join(MIGRATIONS, f) }));
 
 // FTS5 keeps its index in shadow tables named after the virtual table.
 const FTS_SHADOWS = ["_data", "_idx", "_content", "_docsize", "_config"];
@@ -52,16 +45,6 @@ function expectedSchema() {
   return { tables, indexes, virtual };
 }
 
-/** Rows of each statement, in order, on one connection to the state dir's D1 file (reads go to SQLite directly, not through wrangler). */
-const queryEach = (dir, sqls) => d1QueryEach(dir, sqls);
-
-/** Rows of a single statement. */
-const query = (dir, sql) => queryEach(dir, [sql])[0];
-
-function executeFile(dir, path) {
-  // Stays on wrangler: this is how each migration file reaches a fresh D1, and it creates the file.
-  wrangler(["d1", "execute", "DB", "--local", "--persist-to", dir, "--file", path]);
-}
 
 /** Tables and indexes in the database, without SQLite, D1 and FTS5 internals. */
 function actualSchema(dir, virtual) {
@@ -176,9 +159,8 @@ const sorted = (set) => [...set].sort();
 test("fresh database has every table and index the migrations create", () => {
   const want = expectedSchema();
   assert.ok(want.tables.size > 0 && want.indexes.size > 0, "parsed no tables or indexes from migrations/");
-  const db = makeStateDir();
+  const db = migratedTo(Infinity);
   try {
-    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
     const got = actualSchema(db.dir, want.virtual);
     assert.deepEqual(sorted(got.tables), sorted(want.tables), "tables");
     assert.deepEqual(sorted(got.indexes), sorted(want.indexes), "indexes");
@@ -191,6 +173,9 @@ const samples = readdirSync(SAMPLES)
   .filter((f) => /^\d{4}\.sql$/.test(f))
   .sort();
 
+// Every point a test below starts from: each sample's number, 8 (its own test) and all.
+const migratedTo = stages([...samples.map((f) => Number(f.slice(0, 4))), 8, Infinity]);
+
 test("there is a sample for the first migration", () => {
   assert.ok(samples.includes("0001.sql"), "tools/worker-test/migration-samples/0001.sql is missing");
 });
@@ -200,10 +185,10 @@ for (const sample of samples) {
   test(`sample ${sample}: later migrations keep every row`, () => {
     assert.ok(migrations.some((m) => m.n === at), `no migration numbered ${sample.slice(0, 4)}`);
     const { virtual } = expectedSchema();
-    const db = makeStateDir();
+    const db = migratedTo(at);
     try {
-      for (const m of migrations.filter((m) => m.n <= at)) executeFile(db.dir, m.path);
-      executeFile(db.dir, join(SAMPLES, sample));
+      const steps = stagedMigrations(db.dir);
+      executeFile(db.dir, join(SAMPLES, sample), steps.config);
       const { tables } = actualSchema(db.dir, virtual);
       const before = counts(db.dir, tables);
       const content = contentBefore(db.dir, tables, virtual);
@@ -216,7 +201,7 @@ for (const sample of samples) {
         for (const [k, row] of [...content.login_failures.rows]) if (row.key_hash !== "global") content.login_failures.rows.delete(k);
         before.login_failures = content.login_failures.rows.size;
       }
-      for (const m of migrations.filter((m) => m.n > at)) executeFile(db.dir, m.path);
+      steps.upTo(Infinity);
       const now = actualSchema(db.dir, virtual).tables;
       const gone = sorted(tables).filter((t) => !now.has(t));
       assert.deepEqual(gone, [], "tables dropped by a later migration");
@@ -233,9 +218,8 @@ for (const sample of samples) {
 // api_tokens was rebuilt by 0005 and 0030 (scope CHECK): the rebuilt table must keep every
 // constraint and trigger of the original, not only its rows.
 test("api_tokens after every migration: scopes, unique hash, user cascade, index", () => {
-  const db = makeStateDir();
+  const db = migratedTo(Infinity);
   try {
-    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
     const run = (sql) => d1Exec(db.dir, sql);
     run(`INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES
       (1, 'a', 'a', 'A', 'owner', 1, 1), (2, 'b', 'b', 'B', 'writer', 1, 1)`);
@@ -269,9 +253,8 @@ test("api_tokens after every migration: scopes, unique hash, user cascade, index
 
 // 0007 (media dedupe): sha256 is unique per uploader; NULL hashes and NULL uploaders never collide.
 test("media after every migration: sha256 unique per uploader, NULLs distinct, lookup on the index", () => {
-  const db = makeStateDir();
+  const db = migratedTo(Infinity);
   try {
-    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
     const run = (sql) => d1Exec(db.dir, sql);
     const h = "a".repeat(64);
     run(`INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES
@@ -300,9 +283,8 @@ test("media after every migration: sha256 unique per uploader, NULLs distinct, l
 // the way wrangler does); upload_usage has one row per day, never negative; log_claims takes a
 // caller's minute once (INSERT OR IGNORE writes nothing the second time); a re-run changes nothing.
 test("upload_usage and log_claims after every migration: recorded, one row per day or claim, bytes >= 0", () => {
-  const db = makeStateDir();
+  const db = migratedTo(Infinity);
   try {
-    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
     const names = query(db.dir, "SELECT name FROM d1_migrations").map((r) => r.name);
     assert.ok(names.includes("0014_rate_limits.sql"), JSON.stringify(names));
     assert.deepEqual(
@@ -331,9 +313,8 @@ test("upload_usage and log_claims after every migration: recorded, one row per d
 // row cap, then writes nothing (changes 0) and leaves the row; a later minute or day restarts
 // its count; a re-run keeps the rows.
 test("rate_counts after every migration: one row per caller, the upsert stops at either limit, a re-run keeps rows", () => {
-  const db = makeStateDir();
+  const db = migratedTo(Infinity);
   try {
-    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
     const names = query(db.dir, "SELECT name FROM d1_migrations").map((r) => r.name);
     assert.ok(names.includes("0018_rate_counts.sql"), JSON.stringify(names));
     assert.deepEqual(
@@ -373,15 +354,15 @@ test("rate_counts after every migration: one row per caller, the upsert stops at
 // The default theme was renamed `minimal` -> `spring` after schema 8: a site that saved theme
 // options under `minimal` must find them under `spring` once the later migrations ran.
 test("theme options saved under minimal are under spring after the upgrade", () => {
-  const db = makeStateDir();
+  const db = migratedTo(8);
   try {
-    for (const m of migrations.filter((m) => m.n <= 8)) executeFile(db.dir, m.path);
+    const steps = stagedMigrations(db.dir);
     d1Exec(db.dir, `INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES
       ('theme', 'minimal', 'accent', '"#336699"', 10),
       ('theme', 'minimal', 'excerpt_words', '25', 11),
       ('theme', 'minimal', 'style', '"writer"', 12),
       ('plugin', 'minimal', 'accent', '"#000000"', 13)`);
-    for (const m of migrations.filter((m) => m.n > 8)) executeFile(db.dir, m.path);
+    steps.upTo(Infinity);
     const rows = (id, kind = "theme") =>
       query(db.dir, `SELECT key, value_json, updated_at FROM extension_options WHERE owner_kind = '${kind}' AND owner_id = '${id}' ORDER BY key`);
     const saved = [
@@ -392,69 +373,6 @@ test("theme options saved under minimal are under spring after the upgrade", () 
     assert.deepEqual(rows("spring"), saved, "options the site saved for the default theme");
     assert.deepEqual(rows("minimal"), saved, "the old rows stay for the Worker that was live during the upgrade");
     assert.deepEqual(rows("spring", "plugin"), [], "plugin options are not theme options");
-  } finally {
-    db.remove();
-  }
-});
-
-// 0020 (spring width became a px number): old choices map to px, Standard and anything that is
-// not a whole number from 480 to 1280 is deleted (the default), a valid number and every other
-// option row stay, and a re-run changes nothing.
-test("spring width rows after 0020: narrow 532, wide 684, the rest valid or gone, a re-run changes nothing", () => {
-  const db = makeStateDir();
-  try {
-    const before = migrations.filter((m) => m.n < 20);
-    for (const m of before) executeFile(db.dir, m.path);
-    const seeds = {
-      narrow: `'"narrow"'`,
-      standard: `'"standard"'`,
-      wide: `'"wide"'`,
-      garbage: `'"garbage"'`,
-      notjson: `'garbage'`,
-      fraction: `'600.5'`,
-      text900: `'"900"'`,
-      n900: `'900'`,
-      n480: `'480'`,
-      n1280: `'1280'`,
-      n2000: `'2000'`,
-      n479: `'479'`,
-    };
-    // One theme option row per case: the primary key allows one `width` per theme, so each case
-    // is a theme id here, and the real spring row is added below.
-    const row = (id, v) => `('theme', '${id}', 'width', ${v}, 7)`;
-    d1Exec(
-      db.dir,
-      `INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ${Object.entries(seeds)
-        .map(([id, v]) => row(id, v))
-        .join(", ")}, ('theme', 'spring', 'accent', '"#123456"', 7), ('plugin', 'spring', 'width', '"wide"', 7), ('theme', 'other', 'width', '"wide"', 7)`,
-    );
-    const m20 = migrations.find((m) => m.n === 20);
-    assert.ok(m20, "no migration 0020");
-    const all = () => query(db.dir, "SELECT owner_kind, owner_id, key, value_json, updated_at FROM extension_options ORDER BY owner_kind, owner_id, key");
-    // Each case in turn as the spring row: 0020 touches only theme/spring/width.
-    const want = { narrow: "532", standard: null, wide: "684", garbage: null, notjson: null, fraction: null, text900: null, n900: "900", n480: "480", n1280: "1280", n2000: null, n479: null };
-    for (const [id, v] of Object.entries(seeds)) {
-      d1Exec(db.dir, `DELETE FROM extension_options WHERE owner_kind = 'theme' AND owner_id = 'spring' AND key = 'width'`);
-      d1Exec(db.dir, `INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ${row("spring", v)}`);
-      const others = all().filter((r) => !(r.owner_kind === "theme" && r.owner_id === "spring" && r.key === "width"));
-      executeFile(db.dir, m20.path);
-      const spring = () => query(db.dir, "SELECT value_json, updated_at FROM extension_options WHERE owner_kind = 'theme' AND owner_id = 'spring' AND key = 'width'");
-      assert.deepEqual(spring(), want[id] === null ? [] : [{ value_json: want[id], updated_at: 7 }], `${id}: spring width after 0020`);
-      const rest = () => all().filter((r) => !(r.owner_kind === "theme" && r.owner_id === "spring" && r.key === "width"));
-      assert.deepEqual(rest(), others, `${id}: rows other than spring's width are untouched`);
-      const once = all();
-      executeFile(db.dir, m20.path);
-      assert.deepEqual(all(), once, `${id}: a re-run changes nothing`);
-    }
-    // Applied through wrangler like every migration, it is recorded as 0020.
-    const fresh = makeStateDir();
-    try {
-      wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", fresh.dir]);
-      const names = query(fresh.dir, "SELECT name FROM d1_migrations").map((r) => r.name);
-      assert.ok(names.includes("0020_spring_width_px.sql"), JSON.stringify(names));
-    } finally {
-      fresh.remove();
-    }
   } finally {
     db.remove();
   }

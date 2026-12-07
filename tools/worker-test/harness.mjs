@@ -352,8 +352,8 @@ export function r2SizeIn(state, key) {
 }
 
 /** Runs wrangler with the dev config; throws with its output on failure. */
-export function wrangler(args) {
-  return run(WRANGLER, [...args, "--config", CONFIG]);
+export function wrangler(args, config = CONFIG) {
+  return run(WRANGLER, [...args, "--config", config]);
 }
 
 /**
