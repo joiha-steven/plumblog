@@ -119,6 +119,11 @@ system = "Auto"
 # Each language in its own name.
 en = "English"
 vi = "Tiếng Việt"
+es = "Español"
+ja = "日本語"
+ko = "한국어"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
 
 [admin.posts]
 new = "New post"
@@ -387,7 +392,7 @@ not_found_hint = "This address is not part of the admin."
 # The `blog` command line. Every error line: the stable code, then the message.
 error_line = "error [{code}]: {message}"
 about = "plumblog command line"
-lang_help = "Language of messages (en, vi). Default: PLUMBLOG_LANG, then the system language"
+lang_help = "Language of messages (en, es, ja, ko, vi, zh-hans, zh-hant). Default: PLUMBLOG_LANG, then the system language"
 lang_value = "LANG"
 
 [cli.guide]

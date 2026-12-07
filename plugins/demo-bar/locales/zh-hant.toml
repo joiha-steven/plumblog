@@ -1,0 +1,11 @@
+[meta]
+name = "展示列"
+description = "公開展示網站頂端的細長列，附有管理後台、功能導覽與 GitHub 的連結。"
+
+[demo_bar]
+nav = "展示網站連結"
+tag = "展示"
+text = "你正在瀏覽 plumblog 的線上展示"
+admin = "管理後台"
+tour = "功能導覽"
+github = "GitHub"

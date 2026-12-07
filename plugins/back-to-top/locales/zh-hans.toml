@@ -1,0 +1,10 @@
+[meta]
+name = "回到顶部"
+description = "滚动一屏之后出现的按钮，点一下就回到页面顶部。"
+
+[back_to_top]
+label = "回到顶部"
+
+[options]
+posts_only = "仅文章页"
+posts_only_help = "只在文章页显示这个按钮，首页和列表页不显示。"

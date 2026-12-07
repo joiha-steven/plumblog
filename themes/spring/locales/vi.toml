@@ -187,6 +187,8 @@ it = "Italiano"
 ja = "日本語"
 ko = "한국어"
 zh = "中文"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
 ru = "Русский"
 
 # the languages a post is written in: label of the group of links
@@ -205,6 +207,8 @@ it = "IT"
 ja = "JA"
 ko = "KO"
 zh = "ZH"
+zh-hans = "简中"
+zh-hant = "繁中"
 ru = "RU"
 
 [switcher]

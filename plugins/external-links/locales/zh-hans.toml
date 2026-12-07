@@ -1,0 +1,10 @@
+[meta]
+name = "外部链接"
+description = "给文章中指向其他站点的链接加上一个小箭头，还可以让它们在新标签页中打开。"
+
+[external]
+label = "打开其他站点"
+
+[options]
+new_tab = "在新标签页中打开"
+new_tab_help = "指向其他站点的链接在新标签页中打开。"

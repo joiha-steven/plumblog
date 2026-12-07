@@ -30,7 +30,9 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Tests: pretends the build has these languages (`None`: the real list) on this thread.
+/// Tests: pretends the build has these languages on this thread. `None`, the default: the
+/// embedded languages only, so a test that never loads the asset renders as before whatever
+/// locale files the repository ships (the real list is `ALL_LANGS`).
 #[cfg(test)]
 pub fn set_test_langs(langs: Option<&[&'static str]>) {
     TEST_LANGS.with(|t| *t.borrow_mut() = langs.map(<[_]>::to_vec));
@@ -39,9 +41,10 @@ pub fn set_test_langs(langs: Option<&[&'static str]>) {
 /// Every language the build has a locale file for: what the admin offers.
 pub fn langs() -> Vec<&'static str> {
     #[cfg(test)]
-    if let Some(l) = TEST_LANGS.with(|t| t.borrow().clone()) {
-        return l;
-    }
+    return TEST_LANGS
+        .with(|t| t.borrow().clone())
+        .unwrap_or_else(|| EMBEDDED_LANGS.to_vec());
+    #[cfg(not(test))]
     ALL_LANGS.to_vec()
 }
 
@@ -170,6 +173,14 @@ mod tests {
 
     const SAMPLE: &str = r#"{"core/ja":"{\"post\":{\"next\":\"\u6b21\u3078\"}}",
         "theme/locales/ja.toml.json":"{}","plugin/stats/locales/ja.toml.json":"{}"}"#;
+
+    #[test]
+    fn the_build_lists_every_locale_file() {
+        let all = super::ALL_LANGS;
+        for l in ["en", "es", "ja", "ko", "vi", "zh-hans", "zh-hant"] {
+            assert!(all.contains(&l), "{l} in {all:?}");
+        }
+    }
 
     #[test]
     fn parses_the_assets_shape() {

@@ -1,0 +1,7 @@
+[meta]
+name = "통계"
+description = "쿠키 없이 조회수와 읽은 위치를 집계해요. 숫자는 통계 화면에서 볼 수 있어요."
+
+[options]
+respect_dnt = "추적 금지(DNT)와 GPC 존중"
+respect_dnt_help = "이 신호를 보내는 브라우저는 집계하지 않아요. 통계를 켜거나 끄면 적용되기까지 최대 1분 걸려요."

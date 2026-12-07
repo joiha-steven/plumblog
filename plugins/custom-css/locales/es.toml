@@ -1,0 +1,7 @@
+[meta]
+name = "CSS personalizado"
+description = "Tu propio CSS en todas las páginas de lectura, después del del tema."
+
+[options]
+css = "CSS"
+css_help = "Se añade a todas las páginas de lectura después de los estilos del tema, nunca al panel de administración. Un error puede cambiar el aspecto de todo el sitio; vacía el cuadro o desactiva el plugin para deshacerlo."

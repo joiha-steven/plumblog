@@ -1,0 +1,10 @@
+[meta]
+name = "回到頂端"
+description = "捲動超過一個螢幕後出現的按鈕，讓讀者一鍵回到頁面頂端。"
+
+[back_to_top]
+label = "回到頂端"
+
+[options]
+posts_only = "僅限文章頁"
+posts_only_help = "只在文章頁面顯示按鈕，首頁與列表頁不顯示。"
