@@ -72,13 +72,15 @@ blockquote > :last-child { margin-bottom: 0; }
 /* Math. A long display formula scrolls in its own box (.math-scroll, added when the page is
    built); a shade shows at a side only while more is hidden past it. */
 .math-scroll { --bg: var(--ty-scroll-bg, var(--c-bg)); --shade: color-mix(in srgb, var(--c-text) 24%, transparent); display: block; direction: ltr; overflow-x: auto; overflow-y: hidden; padding-block: .15em; scrollbar-width: thin; background: linear-gradient(to right, var(--bg) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--bg) 40%, transparent) right / 2rem 100% local, radial-gradient(farthest-side at left, var(--shade), transparent) left / .9rem 100% scroll, radial-gradient(farthest-side at right, var(--shade), transparent) right / .9rem 100% scroll; background-repeat: no-repeat; }
-/* In a list item: WebKit would hang the number beside the centred formula, not at the margin. */
-.prose li > .math-scroll { display: inline-block; width: 100%; vertical-align: middle; }
+/* In a list item the number sits on the formula's baseline, at the margin. A grid hands that
+   baseline up; a scrolling block would not, and WebKit would hang the number beside the formula. */
+.prose li > .math-scroll { display: inline-grid; width: 100%; vertical-align: baseline; }
 .callout .math-scroll { --ty-scroll-bg: var(--c-surface); }
 @media print { .math-scroll { overflow: visible; background: none; } }
 /* A formula in a sentence (the browser's compact style) may reach into the leading, so a
-   fraction does not push its line apart. */
-math:not([display="block"]) { margin-block: -.15em; }
+   fraction does not push its line apart. One the author made tall keeps its room: it would
+   run into the next line. */
+math:not([display="block"], :has(mfrac mfrac, munderover, mtable, [displaystyle="true"])) { margin-block: -.15em; }
 math { font-size: 1.1em; }
 /* Words, and a formula that is only a number, read as the sentence around them. No other mn:
    with a text font on every number WebKit drops root, integral and bracket glyphs. */
