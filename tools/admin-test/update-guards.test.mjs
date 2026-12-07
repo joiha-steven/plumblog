@@ -115,6 +115,12 @@ test("Stop this update shows only on a stalled run; it needs no token and ends o
   assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
   assert.ok(btn(s.box, T("dismiss")), "Done, start over");
   assert.equal(btn(s.box, T("abandon")), undefined);
+  const stuck = await ready({ i: info({ run: runAt(5) }), busyNext: true });
+  paste(stuck);
+  btn(stuck.box, T("continue")).click();
+  await settle();
+  await settle();
+  assert.ok(btn(stuck.box, T("abandon")), "a refused Continue reads the run again and offers Stop without a reload");
   const off = await ready({ i: info({ run: runAt(5, { can_abandon: true }) }), offline: true });
   assert.equal(btn(off.box, T("abandon")).disabled, true, "offline: nothing can be sent");
 });

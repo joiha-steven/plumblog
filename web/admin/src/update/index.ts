@@ -82,10 +82,11 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     cancelBtn.textContent = askCancel ? t("admin.update.cancelling") : t("admin.update.cancel");
   }
 
-  async function load(): Promise<void> {
-    body.replaceChildren(loadingRows(3));
+  /** `quiet`: read the run again behind the message on screen (no loading rows, a failure ignored). */
+  async function load(quiet = false): Promise<void> {
+    if (!quiet) body.replaceChildren(loadingRows(3));
     const r = await api.call<UpdateInfo>("GET", INFO_PATH);
-    if (!alive()) return;
+    if (!alive() || (quiet && (!r.ok || driving))) return;
     if (!r.ok) {
       console.error(`admin update: loading failed: ${r.error.code} (${r.error.status})`);
       loadError = r.error;
@@ -152,6 +153,8 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
       console.error(`admin update: a step failed: ${end.error.code} (${end.error.status})`);
       if (end.error.code === "network") lost = true;
       else refused = end.error;
+      // A refused step may mean the run stalled: read it again so "Stop this update" can appear without a reload.
+      if (end.error.code === "update.run_busy") void load(true);
     } else if (!(end.run.status === "failed" && canRollback(end.run))) heldToken = "";
     render();
   }

@@ -111,7 +111,7 @@ const runAt = (i, over = {}) => ({
  * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -159,6 +159,11 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
           at = 0;
           break;
         case "next":
+          // A stalled run: the step is held, and the server now offers to stop it.
+          if (busyNext) {
+            cur = { ...cur, run: { ...cur.run, can_abandon: true } };
+            return { ok: false, error: { code: "update.run_busy", status: 409 } };
+          }
           // The server promotes only on the new version's proof. The new version's own 5xx rolls back at once;
           // no proof by the end of the window (here the 5th check) rolls back too.
           if (FLOW[at]?.[0] === "health" && !proofed) {
