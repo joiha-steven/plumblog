@@ -20,6 +20,10 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ## Unreleased
 
+### New
+
+- Show your tag, series and archive pages as a cloud: names are set larger the more posts they hold. Tags and series are mixed in an order that stays the same, and years stay newest first. It is off until you pick Cloud under Appearance, Options (#462).
+
 ### Improved
 
 - On a site in several languages, post titles in the previous and next links and in related posts now say which language they are in. Screen readers read a Japanese title in a Japanese voice, and Chinese and Japanese titles get their own line breaking (#461).

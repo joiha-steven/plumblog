@@ -7,6 +7,10 @@ use std::path::Path;
 
 const BASE: i64 = 40_000;
 
+/// The theme options measured against the cap: the defaults, and each choice that ships its
+/// own stylesheet on every page.
+pub const CONFIGURATIONS: [&[(&str, &str)]; 2] = [&[], &[("index_layout", "cloud")]];
+
 /// Base plus every `theme-css` line under `budgets/`.
 pub fn css_raw_cap() -> usize {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../budgets");

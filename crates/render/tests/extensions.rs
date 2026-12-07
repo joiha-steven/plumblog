@@ -839,17 +839,28 @@ fn stored_theme_values_reach_templates_and_css() {
 fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
     let p = Plugin::load(name, &refs(files), &format!("/plugin/{name}")).map_err(|e| e.detail)?;
     let theme = theme_with(&spring(), vec![p])?;
-    let (on, problems) = theme.with_options(&[], &[(name.to_owned(), Vec::new())]);
-    if !problems.is_empty() {
-        return Err(format!("plugins/{name}: {problems:?}"));
+    let enabled = [(name.to_owned(), Vec::new())];
+    let cap = css_cap::css_raw_cap();
+    let mut largest = 0;
+    for options in css_cap::CONFIGURATIONS {
+        let stored: Vec<(String, String)> = options
+            .iter()
+            .map(|&(k, v)| (k.to_owned(), format!("\"{v}\"")))
+            .collect();
+        let (on, problems) = theme.with_options(&stored, &enabled);
+        if !problems.is_empty() {
+            return Err(format!("plugins/{name}: {problems:?}"));
+        }
+        let len = on.css().len();
+        println!("spring + {name} {options:?}: {len} bytes");
+        if len >= cap {
+            return Err(format!(
+                "plugins/{name}: spring + this plugin inline {len} bytes of CSS (cap {cap})"
+            ));
+        }
+        largest = largest.max(len);
     }
-    let (len, cap) = (on.css().len(), css_cap::css_raw_cap());
-    if len >= cap {
-        return Err(format!(
-            "plugins/{name}: spring + this plugin inline {len} bytes of CSS (cap {cap})"
-        ));
-    }
-    Ok(len)
+    Ok(largest)
 }
 
 #[test]
