@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 /// Version of the `theme.json` shape. Bumped only on an incompatible change; a Worker refuses
 /// any other value and keeps the embedded default theme. 2 is the first released shape: its
 /// TOML files (`theme.toml`, `locales/*.toml`) are carried as JSON under `<path>.json`.
+/// This versions the push document only; what templates and plugins may rely on is
+/// [`crate::API`].
 pub const THEME_API: u32 = 2;
 
 /// `theme.json`.

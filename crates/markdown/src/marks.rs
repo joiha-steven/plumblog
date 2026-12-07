@@ -4,12 +4,13 @@
 //!
 //! Pairing follows `CommonMark`'s `_` rules: a delimiter is a run of exactly two `=` or `+`
 //! characters, opens when followed by text and not preceded by a letter or digit, closes when
-//! preceded by text and not followed by one (so `a==b`, `C++` and `x++y++` stay text). Both ends
+//! preceded by text and not followed by one (so `a==b`, `C++` and `x++y++` stay text); Chinese,
+//! Japanese and Korean letters do not count as such a letter. Both ends
 //! must sit in the same element (no crossing into a link or emphasis), a closer takes the
 //! nearest open delimiter of its kind and drops any unclosed one in between, and nothing is
 //! paired inside code, math, alt text or metadata. Escaped characters (`\==`) never count.
 
-use crate::text::is_mark;
+use crate::text::{is_cjk, is_mark};
 use pulldown_cmark::{CowStr, Event, Tag, TagEnd};
 use std::ops::Range;
 
@@ -33,7 +34,9 @@ enum Class {
 fn class(c: char) -> Class {
     if c.is_whitespace() {
         Class::Space
-    } else if c.is_alphanumeric() || is_mark(c) {
+    } else if (c.is_alphanumeric() || is_mark(c)) && !is_cjk(c) {
+        // CJK letters count as punctuation: a mark may touch them on either side, while a
+        // Latin letter or digit still blocks (`a==b`, `C++` stay text).
         Class::Word
     } else {
         Class::Punct

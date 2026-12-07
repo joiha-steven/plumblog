@@ -7,18 +7,19 @@ settings and text to a deferred script). Using plugins: `blog guide plugin`.
 
 ```text
 plugins/<name>/
-  plugin.toml          name, version, author, slots, css, js, [options.*]
+  plugin.toml          name, id, version, api, author, slots, css, js, [options.*]
   partials/<slot>.html one per slot in plugin.toml
   assets/              CSS and JS, served at /plugin/<name>/
   locales/en.toml      plus other languages; en is required
   README.md            optional, for people; the only other file allowed
 ```
 
-**plugin.toml.** `name` equals the folder (lowercase letters, digits, `-`); `version` is text
-such as `"0.1.0"`; `slots` are ones the theme offers (`head`, `body_start`, `body_end`,
-`before_post`, `after_post`, `footer`; the default theme offers all six); `css` and `js` list
-files in `assets/`. Unknown keys are refused. Options follow `blog guide options` and are read
+**plugin.toml.** `name` equals the folder (lowercase letters, digits, `-`); `slots` are ones the theme
+offers (`head`, `body_start`, `body_end`, `before_post`, `after_post`, `footer`; the default theme
+offers all six); `css` and `js` list files in `assets/`. Unknown keys are refused. Options follow `blog guide options` and are read
 as `plugin.options.<key>`.
+
+`id`, `version` and `api` are required (optional `update_url`): `blog guide contract` lists every manifest field and rule.
 
 `requires` (optional) lists Worker binding names the plugin needs, such as `requires = ["STATS"]`.
 While the site lacks one, the plugin is inactive and renders nothing, even when switched on. Its

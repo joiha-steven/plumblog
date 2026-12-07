@@ -4,6 +4,7 @@
 
 mod asset;
 mod cloud;
+pub mod contract;
 #[cfg(feature = "toml")]
 pub mod convert;
 mod css;
@@ -18,6 +19,7 @@ pub mod pushed;
 mod seo;
 mod theme;
 
+pub use contract::API;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
     Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,
