@@ -7,7 +7,7 @@ use plumblog_model::api::{self, Field, In, Method, ROUTES, Route, Type};
 use plumblog_model::{Error, ErrorCode, Result};
 
 use crate::api::body::{Out, object, quote};
-use crate::api::v1::{access_text, write_json};
+use crate::api::v1::{access_text, invalid, write_json};
 
 /// The route a tool name calls.
 pub fn route(name: &str) -> Option<&'static Route> {
@@ -98,10 +98,6 @@ pub struct Request {
     pub path: String,
     pub query: Vec<(String, String)>,
     pub body: Vec<u8>,
-}
-
-fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
 
 /// A path value: one non-empty segment. Ids must be JSON integers, as in a body.
