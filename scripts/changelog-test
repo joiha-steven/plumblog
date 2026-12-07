@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Tests scripts/check-changelog and scripts/changelog-assemble on a tiny fake changelog. Run by scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "changelog-test: FAIL: $1" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+log="$tmp/CHANGELOG.md"
+ch="$tmp/changes"
+base=$'# Changelog\n\nIntro.\n\n## 0.1.1 Alpha\n\nOld.\n\n### New\n\n- Old thing (#1).\n'
+
+# expect PASS|FAIL PATH CONTENT [message]: one fragment, checked alone against the base changelog.
+expect() {
+  rm -rf "$ch"; mkdir -p "$(dirname "$ch/$2")"
+  printf '%s' "$3" > "$ch/$2"
+  printf '%s' "$base" > "$log"
+  out=$(scripts/check-changelog "$log" "$ch" 2>&1) && rc=0 || rc=$?
+  if [ "$1" = PASS ] && [ "$rc" -ne 0 ]; then fail "$2 should pass, got: $out"; fi
+  if [ "$1" = FAIL ] && [ "$rc" -eq 0 ]; then fail "$2 should fail"; fi
+  if [ -n "${4:-}" ] && ! grep -qF -- "$4" <<< "$out"; then fail "$2: expected '$4' in: $out"; fi
+  return 0
+}
+
+expect PASS new/2026-12-07-a-thing.md $'- A thing (#2).\n'
+expect PASS for-theme-and-plugin-authors/2026-12-07-x.md $'- X (#3).\n'
+expect FAIL news/2026-12-07-a.md $'- A.\n' 'not in a group folder'
+expect FAIL 2026-12-07-a.md $'- A.\n' 'not in a group folder'
+expect FAIL new/a-thing.md $'- A.\n' 'name must be YYYY-MM-DD-<lowercase-slug>.md'
+expect FAIL new/2026-12-07-A.md $'- A.\n' 'name must be'
+expect FAIL new/2026-12-07-a.md $'- A.\n- B.\n' 'exactly one line'
+expect FAIL new/2026-12-07-a.md $'A thing.\n' 'exactly one line'
+expect FAIL new/2026-12-07-a.md $'### New\n- A.\n' 'exactly one line'
+expect FAIL new/2026-12-07-a.md '- A.' 'must end with a newline'
+expect FAIL new/2026-12-07-a.md $'- A \xe2\x80\x94 b.\n' 'dash used as punctuation'
+expect FAIL new/2026-12-07-a.md $'- A; b.\n' 'semicolon'
+
+# An old branch that still writes an Unreleased section is told where bullets go now.
+rm -rf "$ch"
+printf '%s' "${base/'## 0.1.1'/$'## Unreleased\n\n### New\n\n- B.\n\n## 0.1.1'}" > "$log"
+out=$(scripts/check-changelog "$log" "$ch" 2>&1) && fail "an Unreleased section should fail"
+grep -qF 'changes/<group>/' <<< "$out" || fail "Unreleased: expected the fragment path in: $out"
+
+# Assemble: release order, file-name order inside a group, empty groups left out, files removed.
+mkdir -p "$ch/fixed" "$ch/new" "$ch/for-contributors"
+printf -- '- Fix (#5).\n' > "$ch/fixed/2026-12-07-fix.md"
+printf -- '- Second (#4).\n' > "$ch/new/2026-12-08-second.md"
+printf -- '- First (#3).\n' > "$ch/new/2026-12-07-first.md"
+printf -- '- Tools (#6).\n' > "$ch/for-contributors/2026-12-07-tools.md"
+printf '%s' "$base" > "$log"
+scripts/changelog-assemble "0.1.2 Alpha" "$log" "$ch" > /dev/null || fail "assemble failed"
+want=$'# Changelog\n\nIntro.\n\n## 0.1.2 Alpha\n\n### New\n\n- First (#3).\n- Second (#4).\n\n### Fixed\n\n- Fix (#5).\n\n### For contributors\n\n- Tools (#6).\n\n## 0.1.1 Alpha\n\nOld.\n\n### New\n\n- Old thing (#1).\n'
+[ "$(cat "$log"; echo .)" = "$want." ] || fail "assembled changelog differs: $(diff <(printf '%s' "$want") "$log")"
+[ -z "$(find "$ch" -type f)" ] || fail "assemble left fragments behind"
+scripts/check-changelog "$log" "$ch" || fail "assembled changelog does not pass the check"
+
+# Refusals: the same version twice, nothing to release, a bad fragment (nothing changes then).
+mkdir -p "$ch/new"; printf -- '- Again.\n' > "$ch/new/2026-12-09-again.md"
+cp "$log" "$tmp/before"
+scripts/changelog-assemble "0.1.2 Alpha" "$log" "$ch" 2> /dev/null && fail "assembled the same version twice"
+printf -- '- Bad; one.\n' > "$ch/new/2026-12-09-bad.md"
+scripts/changelog-assemble "0.1.3 Alpha" "$log" "$ch" > /dev/null 2>&1 && fail "assembled a bad fragment"
+cmp -s "$log" "$tmp/before" || fail "a refused assemble changed the changelog"
+[ -f "$ch/new/2026-12-09-again.md" ] || fail "a refused assemble removed fragments"
+rm -rf "$ch"
+scripts/changelog-assemble "0.1.3 Alpha" "$log" "$ch" 2> /dev/null && fail "assembled with no fragments"
+echo "changelog-test: ok"

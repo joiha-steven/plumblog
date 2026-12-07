@@ -39,8 +39,9 @@ On a fresh branch off main (skill `land-pr`):
 
 - `Cargo.toml`, `[workspace.package] version = "X.Y.Z"`; then `cargo check -p plumblog-cli` so
   `Cargo.lock` follows. Skip if main already has that version (0.1.0 did).
-- `CHANGELOG.md`: rename `## Unreleased` to `## X.Y.Z` (`## X.Y.Z Alpha` while the version is
-  0.x) and put a new empty `## Unreleased` above it. Then edit the section into the release notes:
+- `CHANGELOG.md`: `scripts/changelog-assemble "X.Y.Z"` (`"X.Y.Z Alpha"` while the version is
+  0.x) turns every `changes/<group>/*.md` into the new section and deletes them; commit both.
+  Then edit the section into the release notes:
   - Open with one or two sentences on the biggest change, written for the owner.
   - Groups in this order, empty ones left out: New, Improved, Fixed, Before you update, Known
     issues, For contributors. Move each bullet to the group it belongs in. A fix says what the
