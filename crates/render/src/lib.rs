@@ -2,8 +2,8 @@
 //! from template data. No I/O: theme files come in through [`ThemeFiles`], so the Worker can
 //! feed embedded files today and R2 bundles later, and tests feed plain maps.
 
-#[cfg(feature = "toml")]
 pub mod contract;
+#[cfg(feature = "toml")]
 pub mod convert;
 mod css;
 mod data;

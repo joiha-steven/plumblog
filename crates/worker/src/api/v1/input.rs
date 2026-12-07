@@ -3,7 +3,7 @@
 //! Handlers then read typed values that cannot fail.
 
 use plumblog_auth::json::{self, Value};
-use plumblog_model::api::{Body, Field, In, PathValues, Route, Type};
+use plumblog_model::api::{Body, DEFAULT_LIMIT, Field, In, MAX_LIMIT, PathValues, Route, Type};
 use plumblog_model::{Error, ErrorCode, Result};
 
 use crate::api::body::quote;
@@ -35,7 +35,8 @@ pub struct Input {
     values: Vec<(&'static str, Value)>,
 }
 
-fn invalid(field: &str, why: &str) -> Error {
+/// An `InvalidInput` error naming `field`, shared by every v1 handler.
+pub(crate) fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
 
@@ -138,6 +139,19 @@ impl Input {
             self.route.path
         );
         self.values.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
+    }
+
+    /// The `limit` query field of a listing: 1 to `MAX_LIMIT`, `DEFAULT_LIMIT` when not sent.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidInput` naming `limit` when out of range.
+    pub fn limit(&self) -> Result<u32> {
+        let limit = self.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
+        u32::try_from(limit)
+            .ok()
+            .filter(|l| (1..=MAX_LIMIT).contains(l))
+            .ok_or_else(|| invalid("limit", "1-100"))
     }
 
     /// A field as parsed, for a [`Type::Json`] value with a structure of its own.
@@ -374,6 +388,29 @@ mod tests {
         );
         // The size is for pictures only: a file sends none.
         assert!(parse(Method::Post, "/api/v1/media", &q[..2], "%PDF-").is_ok());
+    }
+
+    #[test]
+    fn limit_is_one_to_max_with_a_default() {
+        use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
+        let limit = |pairs: &[(&str, &str)]| {
+            parse(Method::Get, "/api/v1/posts", pairs, "")
+                .unwrap()
+                .limit()
+                .map_err(|e| (e.code, e.field))
+        };
+        assert_eq!(limit(&[]), Ok(DEFAULT_LIMIT));
+        assert_eq!(limit(&[("limit", "1")]), Ok(1));
+        let max = MAX_LIMIT.to_string();
+        assert_eq!(limit(&[("limit", &max)]), Ok(MAX_LIMIT));
+        let over = (MAX_LIMIT + 1).to_string();
+        for bad in ["0", "-1", over.as_str()] {
+            assert_eq!(
+                limit(&[("limit", bad)]),
+                Err((ErrorCode::InvalidInput, Some("limit".to_owned()))),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -602,7 +602,15 @@ const FTS_OF: &[(&str, &str)] = &[("posts_fts", "posts")];
 /// and `login_failures` (the sign-in, passkey and search limiters: counters that mean nothing
 /// after a restore, keyed by a hash of the caller's address). A backup file must not hold what
 /// could trace the people who used the site (docs/decisions/2026-12-05-backup-skips-sessions-and-limiters.md).
-const NO_ROWS: &[&str] = &["sessions", "login_failures"];
+/// `media_uploads` and `media_upload_parts` are uploads in progress: each row names an R2
+/// multipart upload that exists only in the source bucket, so on another bucket it could never
+/// finish (docs/decisions/2026-12-07-chunked-upload.md).
+const NO_ROWS: &[&str] = &[
+    "sessions",
+    "login_failures",
+    "media_uploads",
+    "media_upload_parts",
+];
 
 impl<'a> Dumper<'a> {
     fn new(db: &'a Database<'a>, tables: &'a [Table], out: &'a mut dyn Write) -> Self {

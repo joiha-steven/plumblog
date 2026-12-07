@@ -355,6 +355,17 @@ export interface UploadUsage {
   limit_bytes: number;
   left_bytes: number;
   resets_at: number;
+  file_max_bytes: number;
+  part_bytes: number;
+}
+export interface MediaUpload {
+  id: number;
+  bytes: number;
+  part_bytes: number;
+  parts: number;
+  done: number[];
+  media: number | null;
+  expires_at: number;
 }
 export interface MediaCleanStage {
   clean: boolean;
@@ -930,6 +941,17 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "limit_bytes": "integer",
     "left_bytes": "integer",
     "resets_at": "integer",
+    "file_max_bytes": "integer",
+    "part_bytes": "integer",
+  },
+  "media_upload": {
+    "id": "integer",
+    "bytes": "integer",
+    "part_bytes": "integer",
+    "parts": "integer",
+    "done": "integer[]",
+    "media": "integer|null",
+    "expires_at": "integer",
   },
   "media_clean_stage": {
     "clean": "boolean",

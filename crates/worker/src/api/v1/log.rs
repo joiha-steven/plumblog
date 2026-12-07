@@ -2,29 +2,16 @@
 //! `(at_ms, id)` (docs/ARCHITECTURE.md, System log).
 
 use plumblog_auth::base64url;
-use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
-use plumblog_model::{Error, ErrorCode, Result, UserId};
+use plumblog_model::{ErrorCode, Result, UserId};
 use plumblog_store::{LogEntry, LogQuery, LogStore};
 use plumblog_syslog::{EventKind, Severity};
 
-use super::Input;
+use super::{Input, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
 
 /// Longest `q`, in characters.
 const MAX_TEXT: usize = 100;
-
-fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
-}
-
-fn limit(input: &Input) -> Result<u32> {
-    let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
-    u32::try_from(limit)
-        .ok()
-        .filter(|l| (1..=MAX_LIMIT).contains(l))
-        .ok_or_else(|| invalid("limit", "1-100"))
-}
 
 /// A time bound: milliseconds since the epoch, never negative.
 fn time(input: &Input, field: &str) -> Result<Option<u64>> {
@@ -92,7 +79,7 @@ fn entry_json(e: &LogEntry) -> String {
 }
 
 pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let n = limit(input)?;
+    let n = input.limit()?;
     let kind = input
         .str("kind")
         .map(|k| EventKind::parse(k).ok_or_else(|| invalid("kind", "not an event kind")))

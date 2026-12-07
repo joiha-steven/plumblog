@@ -36,7 +36,9 @@ test("the library takes the types the server takes: by the type, else by the ext
   assert.equal(m.refuseMedia(f("a.txt", "text/plain", 5 * 1024 * 1024)), null);
   assert.equal(m.refuseMedia(f("a.txt", "text/plain", 5 * 1024 * 1024 + 1)), "size");
   assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024)), null);
-  assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024 + 1)), "size");
+  // Over 20 MiB a file is not refused here: it goes in parts (the server's largest-file setting decides).
+  assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024 + 1)), null);
+  assert.equal(m.refuseMedia(f("a.pdf", "application/pdf", 400 * 1024 * 1024)), null);
   // The picker offers every extension, so a file the browser types oddly can still be chosen.
   // The caps shown in the "too big" message come from the same table the check does.
   assert.equal(m.capMb("text/csv"), "5");
@@ -203,4 +205,29 @@ test("a number never ends a line apart from its unit, nor the reset time apart f
   // Before AM either no-break space ("\u202f" in some ICU builds); never a plain one.
   assert.match(m.resetTimes(at, "en-US", "UTC").time, /^12:00[\u00a0\u202f]AM\u00a0\(00:00\u00a0UTC\)$/);
   assert.equal(m.resetTimes(at, "vi", "Asia/Ho_Chi_Minh").time, "07:00\u00a0(00:00\u00a0UTC)");
+});
+
+test("routing by size: exactly 20 MiB is a single upload, one byte more goes in parts", () => {
+  assert.equal(m.isLarge({ size: 20 * 1024 * 1024 }), false);
+  assert.equal(m.isLarge({ size: 20 * 1024 * 1024 + 1 }), true);
+  assert.equal(m.mbText(500 * 1024 * 1024), "500");
+});
+
+test("application/octet-stream and .bin are never an upload type: not picked, not recognised, not offered", () => {
+  const f = (name, type) => ({ name, type, size: 1 });
+  assert.equal(m.mimeOf(f("a.bin", "")), null);
+  assert.equal(m.mimeOf(f("a.bin", "application/octet-stream")), null);
+  assert.equal(m.refuseMedia(f("a.bin", "application/octet-stream")), "type");
+  assert.ok(!m.mediaAccept().includes("octet-stream"));
+  assert.ok(!m.mediaAccept().split(",").includes(".bin"));
+  // A known extension still wins over the browser's generic type.
+  assert.equal(m.mimeOf(f("a.pdf", "application/octet-stream")), "application/pdf");
+});
+
+test("a big picture stored as a file gets a picture-like icon and a label from its name", () => {
+  assert.equal(m.iconOf("application/octet-stream"), "media");
+  assert.equal(m.kindOf("application/octet-stream", "painting.jpg"), "JPEG");
+  assert.equal(m.kindOf("application/octet-stream", "scan.TIFF"), "TIFF");
+  assert.equal(m.kindOf("application/octet-stream", "noext"), "FILE");
+  assert.equal(m.kindOf("application/pdf", "x.pdf"), "PDF");
 });

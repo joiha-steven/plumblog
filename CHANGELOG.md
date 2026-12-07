@@ -20,9 +20,17 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ## Unreleased
 
+### Improved
+
+- A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins (#459).
+
+### Before you update
+
+- If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
+
 ### For theme and plugin authors
 
-- `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which core versions it runs on, like `api = { min = 2, max = 2 }`. Both are on API 1 today. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
+- `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which versions of the theme and plugin rules it follows, like `api = { min = 1, max = 1 }`. Today's rules are version 1. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
 - A package can add `update_url`, an HTTPS address where it will announce new versions. Without one, your blog never checks that package for updates (#456).
 
 ## 0.1.1 Alpha

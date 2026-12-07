@@ -1,0 +1,2 @@
+# why: the upload in parts (decision 2026-12-07-chunked-upload) adds the media_upload shape and two upload_usage fields to the generated admin types (model.gen.ts SHAPES, in the editor load). Measured: editor load 186916 -> 186926.
+editor-load 10

@@ -6,6 +6,7 @@ mod auth;
 mod comments;
 mod log;
 mod media;
+mod media_upload;
 mod post_list;
 mod post_save;
 mod posts;
@@ -41,6 +42,7 @@ pub struct MemoryStore {
 struct Sequences {
     users: i64,
     media: i64,
+    media_uploads: i64,
     series: i64,
     tags: i64,
     posts: i64,
@@ -88,6 +90,10 @@ struct State {
     log: BTreeMap<i64, Event>,
     /// `upload_usage`: UTC day -> bytes.
     upload_usage: BTreeMap<i64, i64>,
+    /// `media_uploads`; removed with their user or item (ON DELETE CASCADE).
+    media_uploads: BTreeMap<i64, crate::MediaUpload>,
+    /// `media_upload_parts`: (upload id, n); removed with their upload.
+    upload_parts: BTreeMap<(i64, i64), crate::UploadPart>,
     /// `log_claims`: (key, minute).
     log_claims: std::collections::BTreeSet<(String, i64)>,
     /// `rate_counts`: key -> (`minute`, `n`, `day`, `day_rows`).
@@ -108,6 +114,8 @@ impl Default for State {
             login_failures: BTreeMap::new(),
             challenges: BTreeMap::new(),
             media: BTreeMap::new(),
+            media_uploads: BTreeMap::new(),
+            upload_parts: BTreeMap::new(),
             tags: BTreeMap::new(),
             tag_keys: BTreeMap::new(),
             series: BTreeMap::new(),

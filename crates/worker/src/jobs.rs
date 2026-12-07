@@ -2,7 +2,8 @@
 //! dispatched here by the scheduled time: every run publishes due posts and sends due
 //! webhook deliveries, then pre-renders reader pages into R2 and deletes retired ones
 //! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log, old
-//! deliveries and expired sessions and deletes old visitor salts, and the runs of 00:20-01:29
+//! deliveries and expired sessions, deletes old visitor salts and, last, aborts uploads in parts
+//! left unfinished for a day (`media_upload::cleanup`), and the runs of 00:20-01:29
 //! roll up finished stats days (`stats::rollup`). Each job stands alone: one failing never
 //! skips the others. The JS entry's cron gate (`js/entry.mjs`, `due`) runs this only when one
 //! of these has work: a change to when a job has work must change the gate too
@@ -14,6 +15,7 @@ use plumblog_syslog::{EventKind, Retention, Scope, request_id};
 use plumblog_webhook::{DELIVERY_JOB, PRUNE_JOB, prune_job, prune_passes};
 use worker::{Env, console_error, console_log, js_sys};
 
+use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
@@ -29,6 +31,16 @@ fn job_id() -> String {
     )]
     let n = (js_sys::Math::random() * 1e15) as u64;
     format!("job-{n:x}")
+}
+
+/// The clock, in ms (the cleanup compares row times with it, not with the scheduled time).
+fn now_ms() -> i64 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Date.now() is a whole number of ms well inside i64"
+    )]
+    let now = js_sys::Date::now() as i64;
+    now
 }
 
 const DAY_MS: f64 = 86_400_000.0;
@@ -91,7 +103,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     .await;
     crate::subrequests::lap(DELIVERY_JOB, delivered);
     used += delivered;
-    // Last: a CPU cut-off then loses only this work, which the next run redoes.
+    // Last but one: a CPU cut-off then loses only this work, which the next run redoes.
     let pages = crate::pages::store_cron(
         env,
         &store,
@@ -100,6 +112,22 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     )
     .await;
     crate::subrequests::lap(PRERENDER_JOB, pages);
+    used += pages;
+    // Uploads in parts left unfinished a day ago: on the daily run, which the JS gate always lets
+    // through, after the pre-render so it keeps its budget, in what is left (at most 8 uploads).
+    // A pre-render that takes it all delays this a day; R2's own 7-day rule is the backstop.
+    if daily {
+        let uploads = crate::api::v1::media_upload::cleanup(
+            env,
+            &store,
+            &scope,
+            now_ms(),
+            webhooks::SUBREQUESTS.saturating_sub(used),
+        )
+        .await;
+        crate::subrequests::lap(UPLOADS_JOB, uploads);
+        used += uploads;
+    }
     // Test builds: the calls this run made next to the jobs' own count (the gate's reserve
     // included), which tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to
     // webhooks::SUBREQUESTS after adding the gate's logged calls (at most `gate`).
@@ -107,10 +135,10 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     console_log!(
         "{prefix} job.run subrequests counted={} budgeted={} gate={gate}",
         crate::subrequests::take(),
-        used + pages
+        used
     );
     #[cfg(not(feature = "contract-tests"))]
-    let _ = pages;
+    let _ = used;
 }
 
 /// The daily upkeep: system log retention, delivery prune, expired sessions. Each repeats
