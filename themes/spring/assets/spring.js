@@ -1,4 +1,14 @@
 // spring theme: light/dark toggle, search panel, comment form helpers and sidenotes (code-block keys live in highlight.js, loaded only with code). Every page works fully without this file.
+
+// Chrome leaves space after a root with some math fonts (STIX Two Math, on Macs). It is measured
+// and taken back, so a browser or font without the gap is left alone. Before the scroll boxes
+// below are sized.
+for (const r of document.querySelectorAll(".prose :is(msqrt, mroot)")) {
+  const content = r.localName === "mroot" ? r.firstElementChild : r.lastElementChild;
+  const extra = content ? r.getBoundingClientRect().right - content.getBoundingClientRect().right : 0;
+  if (extra > parseFloat(getComputedStyle(r).fontSize) / 5) r.style.marginRight = -extra + "px";
+}
+
 (() => {
   const d = document, root = d.documentElement;
 
