@@ -1,5 +1,5 @@
 /* Index layout "cloud" (theme option index_layout): tags, series and years set by post count.
-   Shipped only when chosen. Four sizes from the type scale; the order comes from the template. */
+   Shipped only when chosen. Four sizes from the type scale; the order comes from the template (years in order). */
 .cloud { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-6); margin: 0 0 var(--space); padding: 0; list-style: none; }
 .cloud li { min-width: 0; max-width: 100%; }
 /* The line is at least a finger tall, so every word is its own 44px target and rows never touch. */

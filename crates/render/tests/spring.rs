@@ -1728,3 +1728,95 @@ fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
     assert!(!off.contains("class=\"byline\""));
     assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
 }
+
+/// `(step, url, name, count, accessible name's count)` of each word of a cloud, in page order.
+fn cloud_words(html: &str) -> Vec<(String, String, String, String, String)> {
+    let between = |s: &str, a: &str, b: &str| {
+        let rest = &s[s.find(a).expect(a) + a.len()..];
+        rest[..rest.find(b).expect(b)].to_owned()
+    };
+    html.split("<li class=\"cloud-")
+        .skip(1)
+        .map(|li| {
+            (
+                li[..1].to_owned(),
+                between(li, "<a href=\"", "\""),
+                between(li, "<span dir=\"auto\">", "</span>"),
+                between(li, "class=\"cloud-n\" aria-hidden=\"true\">", "</span>"),
+                between(li, "<span class=\"cloud-sr\"> ", "</span>"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn index_cloud_steps_orders_and_names_every_item() {
+    let files = theme_files();
+    let chosen = BTreeMap::from([("index_layout".to_owned(), serde_json::json!("cloud"))]);
+    let cloud = load(&files, &chosen);
+    let list = load(&files, &BTreeMap::new());
+    let render = |theme: &Theme, body: &Body| theme.render(&site(), &page("en"), body).unwrap();
+    let items = [
+        item("One", "/tag/one", "", 1),
+        item("Two", "/tag/two", "", 2),
+        item("Three", "/tag/three", "", 3),
+        item("Six <b>", "/tag/six", "", 6),
+    ];
+    let reversed: Vec<_> = items.iter().rev().cloned().collect();
+
+    // The default is the list, with neither cloud markup nor its sheet.
+    let plain = render(&list, &Body::TagIndex { items: &items });
+    assert!(plain.contains("<ul class=\"index-list\">"));
+    assert!(
+        !plain.contains("cloud"),
+        "the list ships nothing of the cloud"
+    );
+
+    let html = render(&cloud, &Body::TagIndex { items: &items });
+    assert!(html.contains("<ul class=\"cloud\">") && html.contains(".cloud-4"));
+    assert!(!html.contains("<ul class=\"index-list\">"));
+    let words = cloud_words(&html);
+    let mut by_url: Vec<_> = words.clone();
+    by_url.sort_by(|a, b| a.3.cmp(&b.3));
+    let steps: Vec<_> = by_url.iter().map(|w| w.0.as_str()).collect();
+    assert_eq!(steps, ["1", "2", "3", "4"]);
+    assert_eq!(by_url[0].4, "1 post");
+    assert_eq!(
+        by_url[3].4, "6 posts",
+        "the count is part of the link's name"
+    );
+    assert_eq!(by_url[3].2, "Six &lt;b&gt;", "names are escaped");
+    // The same words in the same places, whatever order the store gave them.
+    let again = render(&cloud, &Body::TagIndex { items: &reversed });
+    assert_eq!(cloud_words(&again), words);
+    assert_ne!(
+        words.iter().map(|w| w.1.as_str()).collect::<Vec<_>>(),
+        ["/tag/one", "/tag/two", "/tag/three", "/tag/six"],
+        "mixed, not the order given"
+    );
+
+    // Series use the same cloud and leave their descriptions to the series page.
+    let series = [item("Alone", "/series/alone", "About it.", 7)];
+    let html = render(&cloud, &Body::SeriesIndex { items: &series });
+    let words = cloud_words(&html);
+    assert_eq!(words.len(), 1);
+    assert_eq!((words[0].0.as_str(), words[0].4.as_str()), ("2", "7 posts"));
+    assert!(!html.contains("About it."));
+
+    // Years keep their order, newest first.
+    let years: Vec<_> = [(2026, 26), (2025, 5), (2024, 14), (2023, 1)]
+        .into_iter()
+        .map(|(year, count)| plumblog_render::YearItem {
+            year,
+            url: format!("/archive/{year}"),
+            count,
+        })
+        .collect();
+    let words = cloud_words(&render(&cloud, &Body::ArchiveIndex { years: &years }));
+    let names: Vec<_> = words.iter().map(|w| w.2.as_str()).collect();
+    assert_eq!(names, ["2026", "2025", "2024", "2023"]);
+
+    // Nothing to list: an empty list, no error.
+    let empty = render(&cloud, &Body::TagIndex { items: &[] });
+    assert!(empty.contains("<ul class=\"cloud\">") && cloud_words(&empty).is_empty());
+}

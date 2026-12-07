@@ -19,6 +19,10 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ## Unreleased
 
+### New
+
+- Show your tag, series and archive pages as a cloud: names are set larger the more posts they hold. Tags and series are mixed in an order that stays the same, and years stay newest first. It is off until you pick Cloud under Appearance, Options (#462).
+
 ## 0.1.1 Alpha
 
 Your media library now takes files, not just pictures. This release also adds demo mode, a

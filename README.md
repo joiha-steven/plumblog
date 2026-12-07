@@ -50,7 +50,7 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 
 - Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized and stripped of location in your browser). Attach PDFs, Office files, ZIPs and text, or a short MP4 or WebM that plays in the post. On a phone, add the admin to your Home Screen, see waiting comments as a number on its icon, and share a post the moment you publish it
 - Sign in with a password or a passkey, invite other writers. Posts can be in several languages, linked to each other for search engines
-- One theme, `spring`, light and dark, that you can copy and change. Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks and cookieless stats
+- One theme, `spring`, light and dark, that you can copy and change. Tag, series and archive pages as a list or a cloud. Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks and cookieless stats
 - Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload. `blog media clean` strips the images you uploaded before you turned it on, and `blog deploy` turns off Cloudflare's Workers Logs for you
 - Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
 - Settings has a "?" help on every option and a Free or Paid plan switch that sets plumblog's own limits

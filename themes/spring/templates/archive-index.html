@@ -4,7 +4,7 @@
 {% block main %}
 <h1 class="list-title">{{ t("browse.archive") }}</h1>
 {%- if theme.options.index_layout == "cloud" %}
-{{- cloud_list(years) }}
+{{- cloud_list(years, ordered=true) }}
 {%- else %}
 <ul class="index-list">
   {%- for y in years %}

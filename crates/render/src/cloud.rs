@@ -29,9 +29,10 @@ fn seed(name: &str) -> u64 {
     h ^ (h >> 31)
 }
 
-/// `items | cloud`: `[{item, step}]` in scattered, stable order. An item has `count` and a
-/// `name` (tags, series) or a `year` (the archive).
-pub(crate) fn cloud(items: &Value) -> Result<Vec<Value>, minijinja::Error> {
+/// `items | cloud`: `[{item, step}]` in scattered, stable order, or in the order given with
+/// `cloud(true)` (years read as a timeline). An item has `count` and a `name` (tags,
+/// series) or a `year` (the archive).
+pub(crate) fn cloud(items: &Value, ordered: Option<bool>) -> Result<Vec<Value>, minijinja::Error> {
     let mut rows = Vec::new();
     for item in items.try_iter()? {
         let count = u32::try_from(item.get_attr("count")?).unwrap_or(0);
@@ -41,7 +42,9 @@ pub(crate) fn cloud(items: &Value) -> Result<Vec<Value>, minijinja::Error> {
         }
         rows.push((seed(&name.to_string()), name.to_string(), count, item));
     }
-    rows.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    if ordered != Some(true) {
+        rows.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    }
     let min = rows.iter().map(|r| r.2).min().unwrap_or(0);
     let max = rows.iter().map(|r| r.2).max().unwrap_or(0);
     Ok(rows
