@@ -463,7 +463,7 @@ pub async fn reader_translations_published_only<S: Store>(db: &S) -> Check {
 
 /// The language labels' versions: each listed post gets its group's published versions
 /// (itself included, by lang); a lone post gets itself, a draft sibling is left out, no ids
-/// is no rows.
+/// is no rows, and a post not itself published gets none though its group lives (#449).
 pub async fn reader_versions_of_a_page_of_posts<S: Store>(db: &S) -> Check {
     let u = user(db, "alice").await?;
     let vi = save(db, at(u, "vi", "chao", 100)).await?;
@@ -473,7 +473,12 @@ pub async fn reader_versions_of_a_page_of_posts<S: Store>(db: &S) -> Check {
         p
     };
     let fr = save(db, in_group("fr", "salut", PostStatus::Published)).await?;
-    save(db, in_group("en", "hello", PostStatus::Draft)).await?;
+    let draft = save(db, in_group("en", "hello", PostStatus::Draft)).await?;
+    eq!(
+        "a draft's live group is not its own",
+        ok("reader_versions", db.reader_versions(&[draft]).await)?.len(),
+        0
+    )?;
     let lone = save(db, at(u, "en", "other", 100)).await?;
     eq!(
         "no ids",
