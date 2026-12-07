@@ -208,11 +208,14 @@ describe("mcp transport", () => {
 describe("mcp tools", () => {
   test("an owner sees every /api/v1 route but the reference and the raw-bytes routes", async () => {
     const ref = await fetch(`${w.url}/api/v1/reference`, { headers: { authorization: `Bearer ${TOK.owner}` } }).then((r) => r.json());
-    // Session-only routes (user admin) are never tools: MCP is token only.
+    // Session-only routes (user admin) are never tools: MCP is token only. The upload in parts
+    // (decision 2026-12-07-chunked-upload) is not either: its parts are raw bytes, which a
+    // JSON-RPC message cannot carry, so the routes around them are no use to MCP.
     const want = ref.routes
       .filter((r) => !r.session_only)
       .map((r) => `${r.method} ${r.path}`)
       .filter((k) => !["GET /api/v1/reference", "POST /api/v1/media", "GET /api/v1/media/{id}/original", "POST /api/v1/media/{id}/variants", "PUT /api/v1/site/icons/{size}"].includes(k))
+      .filter((k) => !k.includes(" /api/v1/media/uploads"))
       .sort();
     const r = await rpc("tools/list");
     const tools = r.json.result.tools;

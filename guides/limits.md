@@ -18,7 +18,8 @@ session has no daily cap (300 a minute still applies), and four or more users to
 it all. Lower them if a token might leak; raise `write_daily_rows` for a big import (`blog guide
 import`). Anonymous searches are not limited per minute on the Free plan (issue #197). The owner
 sets `upload_daily_bytes` in the admin (Settings > General, "Daily upload limit", in GB, counted in
-1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
+1024s like every size the admin shows) and `media_file_max_bytes` next to it ("Largest file", in
+MB); `GET /api/v1/media/usage` shows today's use and the largest file (`file_max_bytes`).
 
 ## Language changes
 

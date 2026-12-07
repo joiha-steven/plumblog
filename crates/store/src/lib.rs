@@ -18,6 +18,7 @@ mod comments;
 pub mod contract;
 mod log;
 mod media;
+mod media_upload;
 pub mod memory;
 mod posts;
 mod reader;
@@ -49,6 +50,7 @@ pub use log::{
     WriteSlot, day_cap_of, kinds_at_least, retention_job, sessions_job,
 };
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
+pub use media_upload::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
 pub use posts::{
     GroupLang, MAX_WORD_GOAL, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder,
     PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
@@ -99,6 +101,7 @@ pub trait Store:
     + ChallengeStore
     + SetupStore
     + MediaStore
+    + MediaUploadStore
     + TaxonomyStore
     + PostStore
     + ReaderStore
@@ -124,6 +127,7 @@ impl<T> Store for T where
         + ChallengeStore
         + SetupStore
         + MediaStore
+        + MediaUploadStore
         + TaxonomyStore
         + PostStore
         + ReaderStore

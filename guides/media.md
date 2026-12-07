@@ -13,7 +13,8 @@ blog guide media-files
 
 Upload the original bytes: `POST /api/v1/media?name=heron.jpg&mime=image/jpeg&width=1600&height=1067&sha256=...&alt=...`
 with `curl --data-binary @heron.jpg`. `width`, `height`: the file's own (read them, never guess);
-AVIF, WebP, JPEG, PNG or GIF, at most 20 MiB (other files: `blog guide media-files`). Use the answer's `src` in Markdown. Always send
+AVIF, WebP, JPEG, PNG or GIF, at most 20 MiB (other files, and anything over 20 MiB, which is sent in
+parts and kept as a file: `blog guide media-files`). Use the answer's `src` in Markdown. Always send
 `sha256`, the lowercase hex SHA-256 of the bytes you send: if it matches one of your items, that
 item is the answer (200, unchanged, these bytes not checked); else R2 checks it (wrong: 400).
 Always write `alt` (later: `PATCH /api/v1/media/{id}`). Delete own uploads only (owner: any); used: 409.
