@@ -4179,6 +4179,17 @@
     },
     {
       "expect": {
+        "count": 4,
+        "sha256": "84a55bbe8aacbd9cc560376fd535e42116f11d2467262d2f74da64a2c6023035"
+      },
+      "input": {
+        "migration": "0033_packages.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0033_packages.sql"
+    },
+    {
+      "expect": {
         "count": 1,
         "sha256": "913fa59aa356da836d779e09dd1dfeffb1a7bffc69dd5552880f9b1d794e16ad"
       },

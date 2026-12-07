@@ -8,6 +8,7 @@
 use crate::bundle::{self, Bundle, Part};
 use crate::cloudflare::{ApiError, ApiErrorKind, ApiToken, Call, Client, Endpoint, token};
 use crate::setup::{self, Context, Failure, Run, printable, same_or_mismatch, state_failure};
+use crate::smoke_theme::ThemeWant;
 use crate::state::{self, DeployRecord, RollbackRecord, SiteState, ThemeRecord, push_capped};
 use crate::text::{Code, Text};
 use crate::theme::store;
@@ -748,45 +749,13 @@ fn deploy_version(client: &Client, worker: &str, version: &str) -> Result<(), Ap
     client.call(&call).map(drop)
 }
 
-/// The theme `/` must render with, read from its `x-plumblog-theme` header: the Worker
-/// falls back to the default theme when it cannot use a pushed one, and `/` still answers 200.
-#[derive(Clone, Copy)]
-pub(crate) enum ThemeWant<'a> {
-    /// Not checked (a rollback to a version whose theme is not on record).
-    Any,
-    /// The embedded default: no header.
-    Default,
-    /// The pushed theme with this full hash.
-    Hash(&'a str),
-}
-
-impl<'a> ThemeWant<'a> {
-    pub(crate) fn of(theme: Option<&'a ThemeRecord>) -> Self {
-        theme.map_or(Self::Default, |t| Self::Hash(&t.hash))
-    }
-
-    /// `Err(wanted tag)` when `got` (the header, if any) is not what was asked for.
-    fn check(self, got: Option<&str>) -> Result<(), Option<String>> {
-        let want = match self {
-            Self::Any => return Ok(()),
-            Self::Default => None,
-            Self::Hash(h) => Some(plumblog_render::pushed::theme_tag(h)),
-        };
-        if got == want {
-            Ok(())
-        } else {
-            Err(want.map(str::to_owned))
-        }
-    }
-}
-
 /// What a failed smoke check saw: data for the record, words for the owner.
 enum Seen {
     NoReply(&'static str, String),
     Status(&'static str, u16),
     Version(String),
-    /// `/` rendered with another theme than wanted: `(got, want)`, `None` = the default.
-    Theme(Option<String>, Option<String>),
+    /// `/` rendered with another theme than wanted.
+    Theme(crate::smoke_theme::Mismatch),
 }
 
 impl Seen {
@@ -795,7 +764,7 @@ impl Seen {
             Self::NoReply(p, _) => format!("{p} no-reply"),
             Self::Status(p, s) => format!("{p} http-{s}"),
             Self::Version(v) => format!("/healthz version {v}"),
-            Self::Theme(got, _) => format!("/ theme {}", got.as_deref().unwrap_or("-")),
+            Self::Theme(m) => m.record(),
         }
     }
 
@@ -813,20 +782,7 @@ impl Seen {
                 key!("cli.deploy.seen_version"),
                 &[("got", v.clone()), ("want", want.to_string())],
             ),
-            Self::Theme(None, Some(w)) => text.t(
-                key!("cli.deploy.seen_theme_default"),
-                &[("want", w.clone())],
-            ),
-            Self::Theme(Some(g), None) => {
-                text.t(key!("cli.deploy.seen_theme_still"), &[("got", g.clone())])
-            }
-            Self::Theme(got, w) => text.t(
-                key!("cli.deploy.seen_theme_other"),
-                &[
-                    ("got", got.clone().unwrap_or_default()),
-                    ("want", w.clone().unwrap_or_default()),
-                ],
-            ),
+            Self::Theme(m) => m.words(text),
         }
     }
 }
@@ -875,14 +831,15 @@ fn smoke_once(
         }));
     }
     let home = get("/")?;
-    let got = home
-        .headers()
-        .get(plumblog_render::pushed::THEME_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(printable);
-    theme
-        .check(got.as_deref())
-        .map_err(|want| Seen::Theme(got, want))?;
+    let header = |n: &str| {
+        home.headers()
+            .get(n)
+            .and_then(|v| v.to_str().ok())
+            .map(printable)
+    };
+    let package = header(plumblog_model::package_store::PACKAGE_HEADER);
+    let got = header(plumblog_render::pushed::THEME_HEADER);
+    theme.check(got, package).map_err(Seen::Theme)?;
     // The Worker's JS entry serves cache hits from a key built from `PLUMBLOG_THEME_TAG`; the
     // cache put runs after the first response, so ask a few times. Only a JS hit proves the
     // binding matches the Rust key (a wrong one just misses into wasm, which still sends the
@@ -1364,9 +1321,11 @@ pub(crate) fn release(
     // The theme on record is the one this version must serve: a push's, the one a deploy
     // carries, or none (the default).
     let theme = rec.theme.clone();
-    let want = ThemeWant::of(theme.as_ref());
+    let active = crate::smoke_theme::active(run, site);
+    let want = ThemeWant::of(theme.as_ref(), &active);
     let smoked = smoke(run, &flow.targets, &version, want, flow.rt);
     settle(run, site, rec, smoked, &version, &previous)?;
+    crate::smoke_theme::warn_fallback(run, &active);
     check_domain(run, &flow.targets, &version, want, flow.rt)?;
     cron(run, site, rec)?;
     run.line(

@@ -10,10 +10,10 @@
 use crate::cloudflare::{ApiError, ApiErrorKind, Call, Client, Endpoint, ObjectError};
 use crate::d1::{self, Database};
 use crate::deploy::{BACKUP_DIR, Lock, Purpose, Site, start, utc};
-use crate::migrations;
 use crate::setup::{Context, Failure, Run};
 use crate::state::{BackupMedia, BackupRecord};
 use crate::text::Code;
+use crate::{migrations, packages_backup};
 use md5::Digest;
 use plumblog_auth::{base64url::hex, sha256::Sha256};
 use plumblog_i18n::key;
@@ -104,7 +104,7 @@ fn create_part(path: &Path) -> std::io::Result<(fs::File, PathBuf)> {
 
 /// Writes `bytes` to `path` through a temp file in the same folder and a rename, mode 0600
 /// (folders 0700): a reader never sees half a file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let (mut file, tmp) = create_part(path)?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     if let Err(e) = written.and_then(|()| fs::rename(&tmp, path)) {
@@ -717,8 +717,8 @@ pub(crate) fn stops_run(e: &ApiError) -> bool {
     )
 }
 
-/// Copies every media file into `<dir>/media/`. The tally is returned with the error that
-/// stopped the run, if any, so the record still says how far it got.
+/// Copies every media file into `<dir>/media/`, then `packages/`. The tally is returned with
+/// the error that stopped the run, if any, so the record still says how far it got.
 fn media(run: &mut Run, site: &Site, db: &Database, dir: &str) -> (Tally, Option<Failure>) {
     let root = run.cx.dir.join(dir).join("media");
     run.line(key!("cli.backup.media_start"), &[("dir", dir.to_string())]);
@@ -755,7 +755,7 @@ fn media(run: &mut Run, site: &Site, db: &Database, dir: &str) -> (Tally, Option
         pending: Vec::new(),
         pending_bytes: 0,
     };
-    let stopped = m.all(db).err();
+    let stopped = packages_backup::after(m.all(db).err(), m.run, site, db, dir);
     (m.tally, stopped)
 }
 

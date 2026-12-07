@@ -17,6 +17,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentLinks
         | ErrorCode::CommentForm
         | ErrorCode::MultilangInvalid
+        | ErrorCode::PackageInvalid
         | ErrorCode::UpdateTokenMissing
         | ErrorCode::UpdateTokenInvalid
         // Cloudflare refused the pasted token: the owner must paste another one.
@@ -57,7 +58,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateCannotCancel
         | ErrorCode::UpdateCannotRollback
         | ErrorCode::UpdateProbeRefused
-        | ErrorCode::UpdateRollbackFirst => 409,
+        | ErrorCode::UpdateRollbackFirst
+        | ErrorCode::PackageIncomplete => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,

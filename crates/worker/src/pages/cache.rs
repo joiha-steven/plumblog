@@ -263,11 +263,8 @@ pub(super) async fn put_r2(env: &Env, s: &Stored, body: Vec<u8>) -> worker::Resu
         ("etag".to_owned(), s.etag.clone()),
         ("cache-control".to_owned(), s.cache_control.to_owned()),
     ]);
-    if let Some(t) = s.theme {
-        meta.insert(
-            plumblog_render::pushed::THEME_HEADER.to_owned(),
-            t.to_owned(),
-        );
+    if let Some((name, t)) = s.theme.map(crate::theme_runtime::served_header) {
+        meta.insert(name.to_owned(), t.to_owned());
     }
     crate::subrequests::count();
     env.bucket(&bucket_name(env))?

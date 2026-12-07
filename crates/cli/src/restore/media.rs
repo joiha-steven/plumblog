@@ -5,7 +5,7 @@
 //! runs. With it, an object R2 lacks is uploaded and read back; one R2 has with the same bytes
 //! is kept, and one with other bytes is never overwritten (a conflict the owner decides). So a
 //! re-run resumes and a finished run writes nothing, with no state of its own. The backup
-//! folder is only read.
+//! folder is only read. Installed packages' objects follow (`crate::packages_backup`).
 
 use crate::backup::{
     HashSink, MANIFEST, MAX_OBJECT, MISSING_SHOWN, Manifest, ObjectKey, RowsStop, each_media_row,
@@ -562,7 +562,12 @@ pub fn run(
     super::remind_reset(&mut run);
     let dir = folder(opts.from.as_deref());
     let root = cx.dir.join(&dir).join("media");
-    let manifest = manifest(&run, &root)?;
+    let pkg_dir = dir.clone();
+    // A backup of a site with no media but installed packages has no media manifest.
+    let manifest = match manifest(&run, &root) {
+        Err(_) if crate::packages_backup::in_backup(&cx.dir.join(&dir)) => Manifest::default(),
+        m => m?,
+    };
     let db = Database::new(client, site.db_id.clone());
     migrations::check_ours(&db).map_err(|e| setup::migration_error(&run, e))?;
     run.line(key!("cli.restore.media_start"), &[("dir", dir)]);
@@ -580,7 +585,11 @@ pub fn run(
     };
     m.all(&db)?;
     m.unlisted();
-    let t = m.tally;
+    let mut t = m.tally;
+    // Installed packages' objects (`packages/`), counted in the same totals.
+    let pkg = crate::packages_backup::restore(&mut run, &site, &db, &pkg_dir, opts.yes)?;
+    t.failed += pkg.failed;
+    t.retry += pkg.retry;
     if !opts.yes {
         run.line(
             key!("cli.restore.media_plan"),

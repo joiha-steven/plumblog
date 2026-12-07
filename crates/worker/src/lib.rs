@@ -17,6 +17,7 @@ mod pages;
 mod stats;
 mod subrequests;
 mod test_hooks;
+mod theme_package;
 mod theme_runtime;
 mod webcrypto;
 pub mod webhooks;

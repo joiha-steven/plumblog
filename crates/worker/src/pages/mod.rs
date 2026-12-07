@@ -194,7 +194,7 @@ impl RenderError {
 }
 
 /// The theme pages render with (pushed or embedded default; see `crate::theme_runtime`).
-fn theme() -> std::result::Result<&'static Theme, &'static ThemeError> {
+fn theme() -> std::result::Result<crate::theme_runtime::ActiveTheme, &'static ThemeError> {
     crate::theme_runtime::current()
 }
 
@@ -320,6 +320,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         if let Some(refusal) = search_limit::refused(req, env, &path).await? {
             return Ok(refusal);
         }
+        crate::theme_package::prepare(env, &d1).await;
         return live(src, &db, &origin, &path, &query).await;
     }
     // From the store: option and plugin changes bump it too, so they reach cached pages.
@@ -377,9 +378,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
                 cache::Lookup::Bypass.label()
             };
             h.set("x-plumblog-cache", label)?;
-            if let Some(t) = tag {
-                h.set(plumblog_render::pushed::THEME_HEADER, t)?;
-            }
+            crate::theme_runtime::set_served(&h, tag)?;
             let stored = if store && matches!(lookup, cache::Lookup::Miss) {
                 stored_copy(
                     req,
@@ -559,7 +558,7 @@ pub async fn icon_status(
 ) -> std::result::Result<(docs::IconPngs, Settings), String> {
     let base = theme().map_err(|e| format!("theme: {e}"))?;
     let db = Db(store);
-    let (theme, complete) = configured(base, &db).await?;
+    let (theme, complete) = configured(&base, &db).await?;
     if !complete {
         return Err("theme options unreadable".to_owned());
     }
@@ -728,9 +727,7 @@ async fn live<S: ExtSource + SearchSource>(
         cache::Lookup::Bypass
     };
     h.set("x-plumblog-cache", label.label())?;
-    if let Some(t) = tag {
-        h.set(plumblog_render::pushed::THEME_HEADER, t)?;
-    }
+    crate::theme_runtime::set_served(&h, tag)?;
     Ok(Response::ok(body)?.with_status(status).with_headers(h))
 }
 
@@ -797,7 +794,7 @@ pub async fn render(
     query: &str,
 ) -> std::result::Result<Outcome, RenderError> {
     let base = theme().map_err(|e| RenderError::Other(format!("theme: {e}")))?;
-    render_with(base, src, ext, search, path, query).await
+    render_with(&base, src, ext, search, path, query).await
 }
 
 /// [`render`] with `base` instead of the active theme.
@@ -870,7 +867,7 @@ pub async fn preview(
     draft: Draft,
 ) -> std::result::Result<String, String> {
     let base = theme().map_err(|e| format!("theme: {e}"))?;
-    let (theme, _) = configured(base, ext).await?;
+    let (theme, _) = configured(&base, ext).await?;
     // The admin frames the preview: plugin `html` options (owner code) stay out of it.
     let theme = theme.for_preview();
     let settings = src.settings().await.map_err(err)?;

@@ -8,6 +8,13 @@ use clap::{Arg, Command};
 use plumblog_i18n::key;
 use std::fmt::Write;
 
+/// clap takes value names only as `&'static str` without its `string` feature; a few bytes,
+/// once per run.
+#[must_use]
+pub fn leak(s: String) -> &'static str {
+    s.leak()
+}
+
 /// The command a help request is about: the subcommand names in `args`, skipping options
 /// and the values they take. `args[0]` is the program.
 #[must_use]

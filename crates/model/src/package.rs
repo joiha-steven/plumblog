@@ -237,6 +237,39 @@ mod tests {
         Version::parse(s).unwrap()
     }
 
+    /// The cases crates/worker/js/packages.mjs runs too (tools/worker-test/packages-js.test.mjs).
+    #[test]
+    fn shared_cases() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/package-cases.json")).unwrap();
+        let list = |group: &str, kind: &str| -> Vec<String> {
+            all[group][kind]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().to_owned())
+                .collect()
+        };
+        for s in list("ids", "valid") {
+            assert!(PackageId::parse(&s).is_ok(), "{s:?}");
+        }
+        for s in list("ids", "invalid") {
+            assert!(PackageId::parse(&s).is_err(), "{s:?}");
+        }
+        for s in list("versions", "valid") {
+            assert!(Version::parse(&s).is_ok(), "{s:?}");
+        }
+        for s in list("versions", "invalid") {
+            assert!(Version::parse(&s).is_err(), "{s:?}");
+        }
+        for s in list("sha256", "valid") {
+            assert!(crate::package_store::is_sha256(&s), "{s:?}");
+        }
+        for s in list("sha256", "invalid") {
+            assert!(!crate::package_store::is_sha256(&s), "{s:?}");
+        }
+    }
+
     #[test]
     fn version_accepts_strict_semver() {
         for s in [

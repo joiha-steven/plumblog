@@ -24,7 +24,7 @@ pub const STORE_DIR: &str = ".blog/themes";
 /// Copies kept; older ones are removed after a push.
 pub const KEEP: usize = 5;
 /// Largest file Workers static assets accept (as `bundle`).
-const MAX_FILE: u64 = 25 * 1024 * 1024;
+const MAX_FILE: u64 = plumblog_model::package_store::MAX_FILE;
 
 /// Why a theme cannot be built, read back or verified: a locale key with its data, or data
 /// alone (I/O and parse errors), so the owner reads it in their language.

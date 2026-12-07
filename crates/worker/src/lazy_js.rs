@@ -39,6 +39,8 @@ pub const MODULES: &[(&str, &[&str])] = &[
             "CF_SCRIPT_NAME",
         ],
     ),
+    // Theme packages (packages-api.mjs): the packages table and site row, and the files.
+    ("packages", &["DB", "MEDIA"]),
 ];
 
 /// The listed bindings of `module` that this Worker has, in a new object.
