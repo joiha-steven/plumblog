@@ -226,12 +226,37 @@
     const max = pre.scrollWidth - pre.clientWidth, x = Math.abs(pre.scrollLeft);
     pre.classList.toggle("more-start", max > 1 && x > 1);
     pre.classList.toggle("more-end", max > 1 && x < max - 1);
-    pre.parentNode.querySelector(".wrap-key").hidden = max <= 1 && !pre.classList.contains("is-wrapped");
+    const k = pre.parentNode.querySelector(".wrap-key"), hide = max <= 1 && !pre.classList.contains("is-wrapped");
+    if (k.hidden !== hide) { k.hidden = hide; room(pre); }
+  };
+  // A block with no header row keeps its keys in the code's top corner. An empty float as wide as
+  // the keys holds that corner free: wrapped text flows around it, and a short first line stays
+  // beside it. Chrome lets an unwrapped line run on under a float instead of dropping below it, so
+  // when the first line reaches the corner the room becomes a block of its own (.is-full): that line
+  // moves down one line, and nothing is under the keys at any scroll position.
+  const room = (pre) => {
+    const r = pre.querySelector(":scope > .key-room");
+    if (!r) return;
+    r.classList.remove("is-full");
+    r.style.width = pre.parentNode.querySelector(".code-keys").offsetWidth + "px";
+    if (pre.classList.contains("is-wrapped")) return;
+    const f = r.getBoundingClientRect(), rg = d.createRange();
+    rg.selectNodeContents(pre.querySelector("code") || pre);
+    if ([...rg.getClientRects()].some((t) => t.width && t.top < f.bottom && t.right > f.left)) {
+      r.style.width = "";
+      r.classList.add("is-full");
+    }
   };
   const pres = [];
   for (const box of prose.querySelectorAll(".code")) {
     const pre = box.querySelector("pre");
     if (!pre) continue;
+    if (!box.dataset.lang) {
+      const r = d.createElement("span");
+      r.className = "key-room";
+      r.setAttribute("aria-hidden", "true");
+      pre.prepend(r);
+    }
     const keys = d.createElement("div");
     keys.className = "code-keys";
     const wrap = key("wrap-key");
@@ -243,12 +268,14 @@
     wrap.addEventListener("click", () => {
       wrap.setAttribute("aria-pressed", String(pre.classList.toggle("is-wrapped")));
       fit(pre);
+      room(pre);
     });
     const copy = key("copy", data.copy || "");
     copy.setAttribute("aria-live", "polite");
     const say = (text) => {
       copy.textContent = text;
-      setTimeout(() => (copy.textContent = data.copy || ""), 2000);
+      room(pre);
+      setTimeout(() => { copy.textContent = data.copy || ""; room(pre); }, 2000);
     };
     copy.addEventListener("click", () => {
       // A terminal block copies its commands only: no prompts, no output lines.
@@ -271,11 +298,13 @@
     pre.addEventListener("scroll", () => fit(pre), { passive: true });
     pres.push(pre);
   }
-  // Rechecked on resize (a phone in portrait may scroll what landscape fits) and once the fonts
+  // Sized before the first paint, so no line moves once the page shows. Rechecked on resize (a phone in portrait may scroll what landscape fits) and once the fonts
   // are in (a late face changes the code's width, not the box's).
   if (globalThis.ResizeObserver) {
-    const ro = new ResizeObserver((es) => es.forEach((e) => fit(e.target)));
+    const ro = new ResizeObserver((es) => es.forEach((e) => { fit(e.target); room(e.target); }));
     pres.forEach((p) => ro.observe(p));
-  } else pres.forEach(fit);
-  if (d.fonts) d.fonts.ready.then(() => pres.forEach(fit));
+  }
+  pres.forEach(fit);
+  pres.forEach(room);
+  if (d.fonts) d.fonts.ready.then(() => pres.forEach((p) => { fit(p); room(p); }));
 })();

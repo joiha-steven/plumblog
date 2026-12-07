@@ -55,6 +55,9 @@ before(async () => {
   await api("POST", "/posts", { lang: "en", slug: "short", status: "published", published_at: T - 2000, title: "Short", excerpt: "An excerpt that runs a few words.", markdown: "Words.", cover_media_id: await cover("c.jpg") });
   await api("POST", "/posts", { lang: "en", slug: "long", status: "published", published_at: T - 2500, title: "Long", excerpt: "An excerpt long enough to run past the thumbnail on a phone, so its last lines wrap under the picture at the full width of the column, the same width as a row without a picture has.", markdown: "Words.", cover_media_id: await cover("d.jpg") });
   await api("POST", "/posts", { lang: "en", slug: "talk", status: "published", published_at: T - 3000, title: "Talk", excerpt: "A row with no picture, whose excerpt is long enough to fill the whole width of the column on a phone.", markdown: "Words." });
+  // Code blocks with no language (no header row): a long first line, a short one and a one-liner.
+  const fence = (t) => "```\n" + t + "\n```";
+  await api("POST", "/posts", { lang: "en", slug: "codes", status: "published", published_at: T - 4000, title: "Codes", excerpt: "x", markdown: [fence("Unknown parameter: ----home\nInstall error: the installer stopped before it could finish writing its files\nexit 1"), fence("ok\nInstall error: the installer stopped before it could finish writing its files"), fence("ok")].join("\n\n") });
   worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0);
     INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Ann', 'One.', '<p>One.</p>', 'approved', ${T - 9000} FROM posts WHERE slug = 'talk';
     INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Bob', 'Two.', '<p>Two.</p>', 'approved', ${T - 8000} FROM posts WHERE slug = 'talk';
@@ -159,6 +162,36 @@ test("list with images on a phone: the text runs beside the thumb, then under it
       const plainEdge = dir === "rtl" ? Math.min(...plain.lines.map((l) => l.left)) : Math.max(...plain.lines.map((l) => l.right));
       assert.ok(Math.abs(full - plainEdge) < 24, `${at_}: under the thumb the text ends at ${full}, a row without one at ${plainEdge}`);
     }
+  }
+});
+
+test("code with no language: no header row, and no code text under the keys, wrapped or not, scrolled or not", async () => {
+  for (const width of [375, 1440]) {
+    const m = await at("/codes", width, async () => {
+      const blocks = [...document.querySelectorAll(".prose .code")];
+      const state = () => blocks.map((b) => {
+        const k = b.querySelector(".code-keys").getBoundingClientRect(), r = document.createRange();
+        r.selectNodeContents(b.querySelector("pre > code"));
+        const under = [...r.getClientRects()].filter((t) => t.width && t.left < k.right && t.right > k.left && t.top < k.bottom && t.bottom > k.top);
+        return { bar: getComputedStyle(b, "::before").content, under: under.length, inside: k.top >= b.getBoundingClientRect().top };
+      });
+      const out = { nowrap: state() };
+      blocks.forEach((b) => (b.querySelector("pre").scrollLeft = 1e4));
+      await new Promise(requestAnimationFrame);
+      out.scrolled = state();
+      blocks.forEach((b) => (b.querySelector("pre").scrollLeft = 0));
+      blocks.forEach((b) => b.querySelector(".wrap-key:not([hidden])")?.click());
+      await new Promise(requestAnimationFrame);
+      out.wrapped = state();
+      out.wrapShown = blocks.map((b) => !b.querySelector(".wrap-key").hidden);
+      return out;
+    });
+    for (const s of ["nowrap", "scrolled", "wrapped"]) {
+      assert.deepEqual(m[s].map((b) => b.bar), ["none", "none", "none"], `${width} ${s}: no header row`);
+      assert.deepEqual(m[s].map((b) => b.under), [0, 0, 0], `${width} ${s}: code text under the keys`);
+      assert.ok(m[s].every((b) => b.inside), `${width} ${s}: keys inside the block`);
+    }
+    if (width === 375) assert.deepEqual(m.wrapShown, [true, true, false], "375: the two long blocks overflow and offer the wrap key");
   }
 });
 
