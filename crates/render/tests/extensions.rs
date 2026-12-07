@@ -2,6 +2,7 @@
 //! fit, and the fixture plugin (tests/fixtures/plugins/hello) filling the spring theme.
 
 mod common;
+mod css_cap;
 
 use common::{Runtime, runtime};
 use plumblog_markdown::Rendered;
@@ -801,12 +802,10 @@ fn stored_theme_values_reach_templates_and_css() {
     );
 }
 
+/// Bytes of CSS the spring theme inlines with plugin `name` enabled, or why it does not fit.
 /// Same raw cap as `inlined_css_fits_the_budget` in spring.rs: a bundled plugin's share is
 /// what the default theme leaves under it. An owner may still enable several plugins and go
 /// over (pages are served; the admin will warn), but no single bundled one may.
-const CSS_RAW_CAP: usize = 40_000;
-
-/// Bytes of CSS the spring theme inlines with plugin `name` enabled, or why it does not fit.
 fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
     let p = Plugin::load(name, &refs(files), &format!("/plugin/{name}")).map_err(|e| e.detail)?;
     let theme = theme_with(&spring(), vec![p])?;
@@ -814,10 +813,10 @@ fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
     if !problems.is_empty() {
         return Err(format!("plugins/{name}: {problems:?}"));
     }
-    let len = on.css().len();
-    if len >= CSS_RAW_CAP {
+    let (len, cap) = (on.css().len(), css_cap::css_raw_cap());
+    if len >= cap {
         return Err(format!(
-            "plugins/{name}: spring + this plugin inline {len} bytes of CSS (cap {CSS_RAW_CAP})"
+            "plugins/{name}: spring + this plugin inline {len} bytes of CSS (cap {cap})"
         ));
     }
     Ok(len)
@@ -850,7 +849,7 @@ fn the_css_budget_check_counts_plugin_css_and_bites() {
     );
     let heavy = edit(&hello(), "assets/hello.css", |t| {
         let mut rules = t.to_owned();
-        for i in 0..CSS_RAW_CAP / 20 {
+        for i in 0..css_cap::css_raw_cap() / 20 {
             rules.push_str(".hello-");
             rules.push_str(&i.to_string());
             rules.push_str("{color:red}");
@@ -858,7 +857,10 @@ fn the_css_budget_check_counts_plugin_css_and_bites() {
         rules
     });
     let err = css_with("hello", &heavy).unwrap_err();
-    assert!(err.contains("bytes of CSS (cap 40000)"), "{err}");
+    assert!(
+        err.contains(&format!("bytes of CSS (cap {})", css_cap::css_raw_cap())),
+        "{err}"
+    );
 }
 
 /// The options API refuses what a render would replace by the default, so an owner learns
