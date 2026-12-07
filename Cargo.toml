@@ -9,6 +9,7 @@ members = [
   "crates/syslog",
   "crates/store",
   "crates/webhook",
+  "crates/release",
   "crates/render",
   "crates/worker",
   "crates/cli",
@@ -111,6 +112,7 @@ plumblog-syslog = { path = "crates/syslog" }
 plumblog-store = { path = "crates/store" }
 plumblog-webhook = { path = "crates/webhook" }
 plumblog-render = { path = "crates/render" }
+plumblog-release = { path = "crates/release" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

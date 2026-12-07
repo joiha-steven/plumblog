@@ -234,6 +234,8 @@ i18n     serde_json             # the runtime reads locale files as JSON
 store unicode-normalization  # in-memory search folds diacritics like FTS5 unicode61
 store unicode-properties     # tests only: checks the comment-name invisible table against Unicode
 webhook serde_json            # payload JSON
+release  serde                  # typed update pack index
+release  serde_json             # the update pack index is JSON
 '
 meta=$(cargo metadata -q --format-version 1 --no-deps) || fail "cargo metadata failed"
 graph_errors=$(jq -r --arg order "$order" --arg allow "$external_allowlist" '

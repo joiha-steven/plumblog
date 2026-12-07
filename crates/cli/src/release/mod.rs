@@ -5,19 +5,22 @@
 //! - [`archive`]: strict gzip, tar and zip readers.
 //! - [`minisign`]: release signatures.
 //! - [`update`]: `blog update`.
+//! - [`pack`]: `blog-release pack`, the update pack.
+//! - [`verify`]: `blog update --verify`, a downloaded release folder checked offline.
 
 pub mod archive;
 pub mod fetch;
 pub mod minisign;
+pub mod pack;
 pub mod reason;
 pub mod update;
+pub mod verify;
 
 use crate::setup::{Failure, Run};
 use crate::text::{Code, Text};
 use fetch::{FetchError, Source};
 use plumblog_i18n::key;
 use reason::Reason;
-use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -39,45 +42,8 @@ const MAX_UNPACKED_BYTES: usize = 512 * 1024 * 1024;
 const BUNDLE_JSON: &str = "bundle.json";
 const BUNDLE_TOP: &[&str] = &["worker", "assets", "migrations"];
 
-/// `X.Y.Z`, numbers only: it becomes part of URLs and paths.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version(pub u32, pub u32, pub u32);
-
-impl Version {
-    /// `X.Y.Z` or `vX.Y.Z`.
-    #[must_use]
-    pub fn parse(s: &str) -> Option<Self> {
-        let s = s.strip_prefix('v').unwrap_or(s);
-        let mut it = s.split('.').map(|p| {
-            (!p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| p.parse().ok())
-                .flatten()
-        });
-        let v = Self(it.next()??, it.next()??, it.next()??);
-        it.next().is_none().then_some(v)
-    }
-
-    /// The release tag, `vX.Y.Z`.
-    #[must_use]
-    pub fn tag(self) -> String {
-        format!("v{self}")
-    }
-
-    /// This binary's version.
-    ///
-    /// # Panics
-    /// Never for a workspace version of the form `X.Y.Z` (a test checks).
-    #[must_use]
-    pub fn current() -> Self {
-        Self::parse(VERSION).expect("workspace version is X.Y.Z")
-    }
-}
-
-impl fmt::Display for Version {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.0, self.1, self.2)
-    }
-}
+/// `X.Y.Z`; shared with the Worker's updater.
+pub use plumblog_release::Version;
 
 /// The release bundle `blog deploy` uses by default.
 #[derive(Clone, Debug)]
@@ -172,7 +138,7 @@ pub fn fetch_failure(e: &FetchError, text: &Text) -> Failure {
 
 #[must_use]
 pub fn sha256_hex(data: &[u8]) -> String {
-    plumblog_auth::base64url::hex(&plumblog_auth::sha256::sha256(data))
+    plumblog_release::sha256_hex(data)
 }
 
 pub(crate) fn archive_failure(e: &archive::Bad, text: &Text) -> Failure {
@@ -444,24 +410,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn versions_parse_strictly_and_order() {
-        assert_eq!(Version::parse("v1.2.3"), Some(Version(1, 2, 3)));
-        assert_eq!(Version::parse("0.10.0"), Some(Version(0, 10, 0)));
-        for bad in [
-            "",
-            "v",
-            "1.2",
-            "1.2.3.4",
-            "1.2.x",
-            "1..3",
-            "1.2.3-rc1",
-            "../1.2.3",
-            "+1.2.3",
-        ] {
-            assert_eq!(Version::parse(bad), None, "{bad}");
-        }
-        assert!(Version(0, 10, 0) > Version(0, 9, 9));
-        assert_eq!(Version(1, 2, 3).tag(), "v1.2.3");
+    fn the_shared_version_is_this_binarys() {
+        // Version parsing is tested in plumblog-release; both crates share the workspace version.
         assert_eq!(Version::current().to_string(), VERSION);
     }
 

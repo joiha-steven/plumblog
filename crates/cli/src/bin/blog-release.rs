@@ -4,7 +4,12 @@
 //!   the GitHub secret `PLUMBLOG_RELEASE_KEY`), or writes it to a new 0600 file with `--out`.
 //! - `sign <file>`: key from `PLUMBLOG_RELEASE_KEY`; writes `<file>.minisig`.
 //! - `verify <file> <pub>`: checks `<file>.minisig` against a public key file.
+//! - `pack <bundle-dir> <out-dir> [--commit <sha>]`: writes the update pack
+//!   (`plumblog-update-vX.Y.Z.{blob,json}`) and verifies it; the commit defaults to
+//!   `git rev-parse HEAD`. `--bundle <tar.gz>` (after `--commit`) also checks the pack against
+//!   the release bundle archive, as `blog update --verify` will after signing.
 
+use plumblog_cli::release::minisign;
 use plumblog_cli::release::minisign::{KeyError, PublicKey, SecretKey, key_id_hex};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_i18n::{Key, key};
@@ -168,9 +173,7 @@ fn verify(text: &Text, file: &Path, pub_file: &Path) -> Result<String, Fail> {
     let sig_path = PathBuf::from(sig_path);
     let sig = fs::read_to_string(&sig_path).map_err(|e| file_failed(text, &sig_path, &e))?;
     let data = fs::read(file).map_err(|e| file_failed(text, file, &e))?;
-    let comment = pk
-        .verify(&sig, &data)
-        .map_err(|e| invalid(format!("{e:?}")))?;
+    let comment = minisign::verify(&pk, &sig, &data).map_err(|e| invalid(format!("{e:?}")))?;
     Ok(format!(
         "{}\n",
         t(
@@ -187,6 +190,34 @@ fn verify(text: &Text, file: &Path, pub_file: &Path) -> Result<String, Fail> {
     ))
 }
 
+fn pack(
+    text: &Text,
+    dir: &Path,
+    out: &Path,
+    commit: Option<&str>,
+    bundle: Option<&Path>,
+) -> Result<String, Fail> {
+    use plumblog_cli::release::pack;
+    let p = pack::pack(dir, out, commit, text).map_err(|f| (f.code, f.message))?;
+    if let Some(gz) = bundle {
+        pack::check_bundle(&p, gz, text).map_err(|f| (f.code, f.message))?;
+    }
+    Ok(format!(
+        "{}\n",
+        t(
+            text,
+            key!("cli.release_tool.packed"),
+            &[
+                ("version", p.index.version.clone()),
+                ("index", p.index_path.display().to_string()),
+                ("blob", p.blob_path.display().to_string()),
+                ("assets", p.index.assets.files.len().to_string()),
+                ("migrations", p.index.migrations.len().to_string()),
+            ],
+        )
+    ))
+}
+
 fn run(text: &Text, args: &[String]) -> Result<String, Fail> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
@@ -194,6 +225,17 @@ fn run(text: &Text, args: &[String]) -> Result<String, Fail> {
         ["keygen", dir, "--out", file] => keygen(text, Path::new(dir), Some(Path::new(file))),
         ["sign", file] => sign(text, Path::new(file)),
         ["verify", file, pub_file] => verify(text, Path::new(file), Path::new(pub_file)),
+        ["pack", dir, out] => pack(text, Path::new(dir), Path::new(out), None, None),
+        ["pack", dir, out, "--commit", commit] => {
+            pack(text, Path::new(dir), Path::new(out), Some(commit), None)
+        }
+        ["pack", dir, out, "--commit", commit, "--bundle", gz] => pack(
+            text,
+            Path::new(dir),
+            Path::new(out),
+            Some(commit),
+            Some(Path::new(gz)),
+        ),
         _ => Err(usage(text)),
     }
 }
