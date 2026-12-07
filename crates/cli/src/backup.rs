@@ -810,6 +810,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_object_cap_holds_a_file_at_the_upload_cap() {
+        // A 20 MiB video must not be refused; the margin is only for a larger variant.
+        assert_eq!(MAX_MEDIA_BODY, 20 * 1024 * 1024);
+        assert_eq!(MAX_OBJECT, MAX_MEDIA_BODY + 1024 * 1024);
+    }
+
+    #[test]
     fn keys_must_be_plain_relative_paths() {
         for ok in ["media/abc_-/photo.jpg", "media/a/b c.png", "a/b"] {
             assert!(safe_key(ok), "{ok}");
