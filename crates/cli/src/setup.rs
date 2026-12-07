@@ -6,6 +6,7 @@
 use crate::cloudflare::{ApiError, ApiToken, Call, Client, Endpoint, TokenError, token};
 use crate::d1::{self, Database};
 use crate::migrations::{self, Migration};
+use crate::region::{self, Region, Store};
 use crate::state::{self, D1State, FailedMigration, R2State, SiteState, StateError};
 use crate::text::{Code, Text};
 use crate::{excerpt_auto, listing, tag_keys, taxon_counts};
@@ -88,6 +89,10 @@ pub struct Options {
     pub clear_failed_migration: bool,
     /// Moves the limiter keys to the next epoch (see [`rotate_limit_key`]).
     pub rotate_limit_key: bool,
+    /// `--region`: where a new database and bucket are created ([`Region`] names).
+    pub region: Option<String>,
+    /// Asks the person for it; `None` when nobody is at a terminal.
+    pub ask: Option<region::Ask>,
 }
 
 /// Everything a run needs besides the API.
@@ -368,15 +373,18 @@ impl Run<'_> {
 
     /// Lists, finds by name, else creates; if creating fails, lists again, since a lost
     /// reply or a concurrent run may have created it (names are unique per account).
-    fn find_or_create<T>(
-        &self,
+    /// `choose` runs only when something is about to be created.
+    fn find_or_create<T, C>(
+        &mut self,
         find: impl Fn(&Client) -> Result<Option<T>, ApiError>,
-        create: impl Fn(&Client) -> Result<T, ApiError>,
+        choose: impl FnOnce(&mut Self) -> Result<C, Failure>,
+        create: impl FnOnce(&Client, C) -> Result<T, ApiError>,
     ) -> Result<(T, bool), Failure> {
         if let Some(found) = find(self.client).map_err(|e| self.api(&e))? {
             return Ok((found, false));
         }
-        match create(self.client) {
+        let chosen = choose(self)?;
+        match create(self.client, chosen) {
             Ok(made) => Ok((made, true)),
             Err(e) => match find(self.client) {
                 Ok(Some(found)) => Ok((found, false)),
@@ -384,6 +392,43 @@ impl Run<'_> {
             },
         }
     }
+
+    /// The region of a database or bucket about to be created, saved before the call so a
+    /// re-run puts the other one in the same place. Once the database exists the saved region
+    /// wins over `--region`: the two stay together.
+    fn region_for_new(&mut self, opts: &Options, db_exists: bool) -> Result<Region, Failure> {
+        let given = region_of(opts.region.as_deref(), self.cx.text)?;
+        let saved = region_of(self.state.region.as_deref(), self.cx.text)?;
+        let known = if db_exists {
+            saved.or(given)
+        } else {
+            given.or(saved)
+        };
+        let region = match (known, opts.ask) {
+            (Some(r), _) => r,
+            (None, None) => Region::Auto,
+            (None, Some(ask)) => {
+                ask(self.out, self.cx.text).ok_or_else(|| region_invalid("", self.cx.text))?
+            }
+        };
+        self.update(|s| s.region = Some(region.name().to_string()))?;
+        Ok(region)
+    }
+}
+
+fn region_invalid(value: &str, text: &Text) -> Failure {
+    Failure::new(
+        Code::RegionInvalid,
+        text,
+        key!("cli.error.region_invalid"),
+        &[("region", printable(value)), ("names", region::names())],
+    )
+}
+
+fn region_of(value: Option<&str>, text: &Text) -> Result<Option<Region>, Failure> {
+    value
+        .map(|v| Region::parse(v).ok_or_else(|| region_invalid(v, text)))
+        .transpose()
 }
 
 pub(crate) fn state_failure(e: &StateError, text: &Text) -> Failure {
@@ -406,7 +451,7 @@ pub(crate) fn state_failure(e: &StateError, text: &Text) -> Failure {
 /// Checks the options before anything is called.
 ///
 /// # Errors
-/// `--no-turnstile` without `--yes-i-understand`, a bad name or domain.
+/// `--no-turnstile` without `--yes-i-understand`, a bad name, domain or region.
 pub fn check_options(opts: &Options, text: &Text) -> Result<(), Failure> {
     if opts.turnstile == Turnstile::OffUnconfirmed {
         return Err(Failure::new(
@@ -436,6 +481,7 @@ pub fn check_options(opts: &Options, text: &Text) -> Result<(), Failure> {
             &[("domain", printable(d))],
         ));
     }
+    region_of(opts.region.as_deref(), text)?;
     Ok(())
 }
 
@@ -530,7 +576,7 @@ pub fn run(
     })?;
 
     // 2. D1; an existing one must be ours and keep its origin unless told otherwise.
-    let db = database(&mut run, &name)?;
+    let (db, db_created) = database(&mut run, &name, opts)?;
     let database = Database::new(client, db);
     // An origin given explicitly (--domain) or confirmed (--change-origin) may replace the
     // stored one; a computed one (lost state, fresh folder) must not silently move the site.
@@ -540,7 +586,10 @@ pub fn run(
     run.line(key!("cli.setup.origin"), &[("origin", origin.clone())]);
 
     // 3. R2, 4. migrations.
-    bucket(&mut run, &name)?;
+    let bucket_created = bucket(&mut run, &name, opts, !db_created)?;
+    if !(db_created && bucket_created) {
+        run.line(key!("cli.region.cannot_move"), &[]);
+    }
     apply_migrations(&mut run, &database, opts.clear_failed_migration)?;
 
     // 5. Placeholder Worker and its workers.dev address.
@@ -629,16 +678,17 @@ fn resolve_origin(
     Ok((format!("https://{name}.{sub}.workers.dev"), None))
 }
 
-/// D1 database `<name>`; returns its id.
-fn database(run: &mut Run, name: &str) -> Result<String, Failure> {
+/// D1 database `<name>`; returns its id and whether this run created it.
+fn database(run: &mut Run, name: &str, opts: &Options) -> Result<(String, bool), Failure> {
     let (db, created) = run.find_or_create(
         |c| {
             let all: Vec<NamedD1> = c.call_all_as(&Call::new(Endpoint::D1List), 100, None)?;
             Ok(all.into_iter().find(|d| d.name == name).map(|d| d.uuid))
         },
-        |c| {
-            let made: NamedD1 =
-                c.call_as(&Call::new(Endpoint::D1Create).json(json!({"name": name})))?;
+        |run| run.region_for_new(opts, false),
+        |c, region| {
+            let body = region::create_body(name, "primary_location_hint", region);
+            let made: NamedD1 = c.call_as(&Call::new(Endpoint::D1Create).json(body))?;
             Ok(made.uuid)
         },
     )?;
@@ -653,7 +703,12 @@ fn database(run: &mut Run, name: &str) -> Result<String, Failure> {
         key!("cli.setup.d1"),
         &[("name", name.to_string()), ("status", s)],
     );
-    Ok(db)
+    let asked = region_of(
+        opts.region.as_deref().or(run.state.region.as_deref()),
+        run.cx.text,
+    )?;
+    region::report(run, &Store::D1 { id: &db, name }, asked, created);
+    Ok((db, created))
 }
 
 /// Refuses a database `blog` did not make, and an origin change nobody asked for. Reads only.
@@ -706,8 +761,8 @@ pub(crate) fn migration_error(run: &Run, e: migrations::Error) -> Failure {
     }
 }
 
-/// R2 bucket `<name>-media`.
-fn bucket(run: &mut Run, name: &str) -> Result<(), Failure> {
+/// R2 bucket `<name>-media`; returns whether this run created it.
+fn bucket(run: &mut Run, name: &str, opts: &Options, db_exists: bool) -> Result<bool, Failure> {
     let bucket = format!("{name}-media");
     let ((), created) = run.find_or_create(
         |c| {
@@ -715,8 +770,10 @@ fn bucket(run: &mut Run, name: &str) -> Result<(), Failure> {
                 c.call_all_as(&Call::new(Endpoint::R2BucketList), 1000, Some("buckets"))?;
             Ok(all.into_iter().find(|b| b.name == bucket).map(drop))
         },
-        |c| {
-            c.call(&Call::new(Endpoint::R2BucketCreate).json(json!({"name": bucket})))
+        |run| run.region_for_new(opts, db_exists),
+        |c, region| {
+            let body = region::create_body(&bucket, "locationHint", region);
+            c.call(&Call::new(Endpoint::R2BucketCreate).json(body))
                 .map(drop)
         },
     )?;
@@ -726,8 +783,16 @@ fn bucket(run: &mut Run, name: &str) -> Result<(), Failure> {
         });
     })?;
     let s = run.status(created);
-    run.line(key!("cli.setup.r2"), &[("name", bucket), ("status", s)]);
-    Ok(())
+    run.line(
+        key!("cli.setup.r2"),
+        &[("name", bucket.clone()), ("status", s)],
+    );
+    let asked = region_of(
+        opts.region.as_deref().or(run.state.region.as_deref()),
+        run.cx.text,
+    )?;
+    region::report(run, &Store::R2 { bucket: &bucket }, asked, created);
+    Ok(created)
 }
 
 /// A script that already has the site's name: its secret names, its marker and whether it
@@ -1282,7 +1347,8 @@ fn turnstile(run: &mut Run, worker: &str, host: &str, secrets: &[String]) -> Res
                 })
                 .transpose()
         },
-        |c| {
+        |_| Ok(()),
+        |c, ()| {
             let made: WidgetSecret = c.call_as(
                 &Call::new(Endpoint::TurnstileCreate)
                     .json(json!({"name": widget_name, "domains": [host], "mode": "managed"})),
