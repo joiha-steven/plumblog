@@ -19,12 +19,12 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 ## Rules
 
 - English everywhere except `locales/`. Comments say why, not what.
-- No user-facing string in code or templates, English included: use locale keys.
-- No reader layout in code: page structure belongs to theme templates.
+- No user-facing string in code or templates, English included (use locale keys); no reader layout in code (page structure belongs to theme templates).
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
 - Decisions go in `docs/ARCHITECTURE.md` (the section) plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md` (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
 - Parallel sessions share this machine: kill only processes you started (never `pkill workerd`/`wrangler`), never `git stash`, run one full check at a time, delete your `target/` when idle.
+- Files <= 800 lines, TS/JS functions <= 150 (`scripts/check-code-length`; old offenders in `tools/code-length.txt` may only shrink).
 - Small, scoped changes: no renames or refactors outside the task. Generate references from code; never hand-write them. Errors are never silent: a plain message for the user, enough in the log for the next agent.
 - A workflow done 3+ times becomes a skill: `.claude/skills/<name>/SKILL.md`, English, <= 120 lines. Update an existing skill instead of adding a near-duplicate.
 - Guides and this file: short, precise, no repetition; say each thing once, in one place.
@@ -35,9 +35,10 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 | Adding | Goes in |
 |---|---|
 | Types, ids, error codes, permissions | `crates/model` |
-| Markdown, i18n, auth, system log, theme runtime (no I/O) | `crates/{markdown,i18n,auth,syslog,render}` |
+| Markdown, i18n, auth, system log, outgoing webhooks, theme runtime (no I/O) | `crates/{markdown,i18n,auth,syslog,webhook,render}` |
+| The admin's browser copy of the location scrub | `crates/strip-wasm` |
 | Storage trait or in-memory impl | `crates/store` |
-| Routes, D1/R2/fetch, MCP (only crate with I/O) | `crates/worker` |
+| Routes, D1/R2/fetch, MCP (the only server crate with I/O) | `crates/worker` |
 | A `blog` command | `crates/cli` |
 | Instructions for an AI running a blog | `guides/<topic>.md` |
 | UI text | `locales/<lang>.toml` |
@@ -50,11 +51,10 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 
 - This repo is public: never write where a secret is kept (or any personal path) into the repo, a PR or an issue.
 - The demo (https://demo-plumblog.stevensdesk.com) is production: deploy with `deploy-demo`, never restore over it; drills use `throwaway-site`.
-- `main` is protected: every change lands as a PR with a green `check` (skill `land-pr`).
 
 ## Done means
 
-- The PR's CI `check` green. Do not run the full `scripts/check` or the whole `scripts/worker-test` locally: push and read CI.
+- The PR's CI `check` green (`main` is protected: every change lands as a PR, skill `land-pr`). Do not run the full `scripts/check` or the whole `scripts/worker-test` locally: push and read CI.
 - Bug fix: a test that failed before and passes after.
 - UI change: screenshots at 375, 768, 1440 px in light and dark; Lighthouse 100.
 - Feature: "do this, see that" steps, including empty, offline and no-permission cases.

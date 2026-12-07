@@ -31,6 +31,10 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 - If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
 
+### For contributors
+
+- Every release now ships a signed update pack (`plumblog-update-vX.Y.Z.blob` and `.json`). It is what the coming one-click update in the admin installs. `blog update --verify <folder>` checks a downloaded release offline: the signature, every file and the pack.
+
 ## 0.1.1 Alpha
 
 Your media library now takes files, not just pictures. This release also adds demo mode, a
