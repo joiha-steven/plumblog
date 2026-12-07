@@ -1,3 +1,3 @@
-# why: the image frame option (decision 2026-12-08-spring-image-frame) ships styles/frame.css plus its width and color only while the frame is on: spring + demo-bar with the cloud index and the frame on measures 44,841 B against a 44,800 cap (+182 B over the cloud configuration); 256 covers it, and off costs nothing. The worker embeds the theme and the render code for toggle sheets: wasm-gzip 512 is an estimate until CI measures it.
+# why: the image frame option (decision 2026-12-08-spring-image-frame) ships styles/frame.css plus its width and color only while the frame is on: spring + demo-bar with the cloud index and the frame on measures 44,841 B against a 44,800 cap (+182 B over the cloud configuration); 256 covers it, and off costs nothing. The worker embeds the theme and the render code for toggle sheets: CI measured worker.wasm gzip 1,596,188 B against 1,595,204 with a 512 estimate, so +1,496 B; 1536 covers it.
 theme-css 256
-wasm-gzip 512
+wasm-gzip 1536
