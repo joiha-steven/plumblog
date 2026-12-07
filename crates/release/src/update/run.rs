@@ -83,7 +83,15 @@ pub enum Code {
     HealthTimeout,
     RunBusy,
     RunMissing,
+    /// No progress for [`STALL_MS`] between the bookmark and the canary: the owner abandoned
+    /// the run ([`Run::can_abandon`]); the bookmark stays.
+    Stalled,
 }
+
+/// A run with no progress this long may be abandoned. Ten minutes is over three lease
+/// lifetimes (the Worker's 180 s lease) plus the browser's retries: a step that is merely slow,
+/// or a request that died with its isolate, has had its chances by then.
+pub const STALL_MS: u64 = 600_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunError {
@@ -155,6 +163,12 @@ pub struct Run {
     /// When `deploy_canary` deployed (ms): the health window counts from here.
     #[serde(default)]
     pub canary_at: Option<u64>,
+    /// When `start` stored the run (ms).
+    #[serde(default)]
+    pub started_at: Option<u64>,
+    /// When a step last ran (ms); a refused request does not count. [`Run::can_abandon`] reads it.
+    #[serde(default)]
+    pub moved_at: Option<u64>,
 }
 
 /// What `GET /api/v1/update` and `POST /api/v1/update/run` return: the contract's `Run`.
@@ -200,6 +214,8 @@ impl Run {
             health_tries: 0,
             health_passes: 0,
             canary_at: None,
+            started_at: None,
+            moved_at: None,
         }
     }
 
@@ -255,5 +271,19 @@ impl Run {
     #[must_use]
     pub fn can_roll_back(&self) -> bool {
         self.status == Status::Failed
+    }
+
+    /// `abandon` is allowed: running, a bookmark taken (cancel is refused), before
+    /// `deploy_canary` (no canary to roll back), no live lease (`lease_until`, ms) and no
+    /// progress for over [`STALL_MS`] (from `moved_at`, else `started_at`). Without it a run
+    /// that Cloudflare keeps refusing there could only be continued, forever.
+    #[must_use]
+    pub fn can_abandon(&self, now: u64, lease_until: Option<u64>) -> bool {
+        let since = self.moved_at.or(self.started_at).unwrap_or(0);
+        self.busy()
+            && self.bookmark.is_some()
+            && self.step < Step::DeployCanary
+            && lease_until.is_none_or(|t| t <= now)
+            && now.saturating_sub(since) > STALL_MS
     }
 }

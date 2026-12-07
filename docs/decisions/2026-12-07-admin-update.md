@@ -60,13 +60,27 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   `health_failed`. No streak within `HEALTH_WINDOW_MS` = 180 s of `canary_at` (or 120 checks,
   a net under a clock that never moves) is `health_timeout`. Both put the previous version back
   at 100% at once and end the run `rolled_back`, bookmark kept: visitors never saw the canary,
-  and the database changes stay until the owner restores them. A streak already going at 180 s
-  may finish; a first proof after it never promotes. Only a `contract-tests` build can shorten
+  and the database changes stay until the owner restores them. Only `HEALTH_PASSES` proofs in
+  a row inside the window promote: once the window (or the check cap) is over, every check is
+  `health_timeout`, even one that would complete the streak, so a release never promotes on a
+  late or short streak (review of #499; before, a streak could finish past the window). Only a `contract-tests` build can shorten
   the window (`PLUMBLOG_TEST_HEALTH_WINDOW_MS`); a release build reads no variable.
 - **Cancel stops at the bookmark.** Up to `bookmark` nothing in D1 changed, so `cancel` drops
   the staged files and ends the run. From `migrate` on it is refused (`update.cannot_cancel`):
   the owner continues, or after a failure rolls back the code (once a canary was deployed) and
   restores D1 from the bookmark with the CLI.
+- **A stuck run can be abandoned.** Between the bookmark and the canary a run can stick:
+  cancel is refused, nothing is deployed to roll back, and a Free-plan CPU kill or a refusal
+  Cloudflare repeats leaves it `running`, so `start` and the token route answer `run_busy`
+  forever (review of #499). Two exits: at `upload_version` a 4xx that is not about the token
+  (not 401/403, a token code, 10215, a spent completion JWT, 408 or 429) fails the run
+  `cloudflare_error`; and the run answers `can_abandon` once it is running with a bookmark,
+  before `deploy_canary`, with no live lease and no step run for over `STALL_MS` = 10 min
+  (`moved_at`, stamped by every step that ran; a refused request does not count). The owner's
+  `abandon` then ends it `failed`, code `stalled`, bookmark kept, so the page shows the
+  restore command and "Done, start over". Refused (`update.run_busy`) otherwise. Rejected: a
+  shorter limit (a step can hold the 180 s lease; retries need room) and abandoning after the
+  canary (the canary may be deployed: roll back instead).
 - **Rollback and bookmark.** A Time Travel bookmark is taken before the first migration. A
   failed run's `rollback` redeploys the previous version at 100% and offers the bookmark; the
   database is restored only when the owner asks, since a restore drops writes made since.

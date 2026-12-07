@@ -3,7 +3,7 @@
 import type { ApiError } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
-import { canCancel, canRollback, canaryOnly, holdsRestorePoint, installable, isLive, blockKind, rollbackFirst, showsRestorePoint, unsafe } from "./logic";
+import { canAbandon, canCancel, canRollback, canaryOnly, holdsRestorePoint, installable, isLive, blockKind, rollbackFirst, showsRestorePoint, unsafe } from "./logic";
 import type { TokenPanel } from "./token";
 import type { Run, UpdateInfo } from "./types";
 import { TOOL_DOCS, callText, errorText, latestView, restoreView, rolledBackText, stepText, unsafeView, type progressView } from "./view";
@@ -20,6 +20,7 @@ export interface Screen {
   continueBtn: HTMLButtonElement;
   rollbackBtn: HTMLButtonElement;
   cancelBtn: HTMLButtonElement;
+  abandonBtn: HTMLButtonElement;
   dismissBtn: HTMLButtonElement;
   checkBtn: HTMLButtonElement;
   reloadBtn: HTMLButtonElement;
@@ -63,6 +64,8 @@ export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLEl
         tell ? h("p", { class: "err", role: "alert" }, tell) : null,
         ...askToken(c, p),
         h("div", { class: "btn-row" }, c.driving ? null : c.continueBtn, !c.driving && canRollback(r) ? c.rollbackBtn : null, c.cancelBtn),
+        // Stuck for good (Continue keeps failing): say what stopping keeps before offering it.
+        ...(!c.driving && canAbandon(r) ? [h("p", { class: "hint" }, t("admin.update.abandon_hint")), h("div", { class: "btn-row" }, c.abandonBtn)] : []),
       ].filter((x): x is HTMLElement => x !== null);
     }
     case "done":

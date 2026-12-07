@@ -9,7 +9,7 @@ import { latest, Unreachable } from "./update-github.mjs";
 import { parsePublicKey, verifyMinisig } from "./update-minisign.mjs";
 import { compareVersions, gate, parseSums, parseVersion, versionString } from "./update-pack.mjs";
 import { FREE_BATCH_FILES } from "./update-plan.mjs";
-import { loadRun, publicRun } from "./update-state.mjs";
+import { leaseUntil, loadRun, publicRun } from "./update-state.mjs";
 
 /** `blocked` for a Worker without CF_ACCOUNT_ID/CF_SCRIPT_NAME: run `blog deploy` once. */
 export const NEEDS_DEPLOY = "needs_deploy";
@@ -33,7 +33,10 @@ export async function status(c) {
   }
   try {
     const stored = await loadRun(c.env.MEDIA);
-    out.run = stored && !stored.run.dismissed ? publicRun(stored.run) : null;
+    // The lease only matters to `can_abandon`, so only a running run reads it; unreadable counts as held.
+    const held = (e) => (console.error(`${c.log} update: lease unreadable: ${e}`), Infinity);
+    const until = stored?.run.status === "running" ? await leaseUntil(c.env.MEDIA).catch(held) : null;
+    out.run = stored && !stored.run.dismissed ? publicRun(stored.run, c.now, until) : null;
   } catch (e) {
     console.error(`${c.log} update: ${e}`);
   }

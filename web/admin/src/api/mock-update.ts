@@ -44,6 +44,7 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
   can_cancel: i <= 5 && over.status === undefined,
   can_roll_back: i >= 8 && (over.status === undefined || over.status === "failed"),
   can_dismiss: over.status === "rolled_back" || over.status === "cancelled" || (over.status === "failed" && i < 8),
+  can_abandon: false,
   probe: i === 9 && over.status === undefined ? { path: "/api/v1/update/probe", header: "Cloudflare-Workers-Version-Overrides", value: 'mock="mock-version-new"', nonce: "0".repeat(32) } : null,
   ...over,
 });
@@ -51,7 +52,7 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
   let remembered = flag === "remember";
-  let at = flag === "running" ? 4 : flag === "failed" || flag === "timeout" || flag === "health" ? 9 : -1;
+  let at = flag === "running" ? 4 : flag === "stalled" ? 7 : flag === "failed" || flag === "timeout" || flag === "health" ? 9 : -1;
   let dropped = false;
   let proofed = false;
   let cleared = false;
@@ -68,7 +69,7 @@ export function updateMock(params: URLSearchParams) {
       min_from: flag === "min_from" ? "0.1.1" : null,
       remember_token: remembered,
       batch_files: 5,
-      run: cleared ? null : flag === "running" ? runAt(4) : flag === "health" ? runAt(9, { detail: { health_tries: tries, health_ms: tries * 3000 } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : flag === "timeout" ? runAt(9, { status: "failed", migrated: false, error: { code: "health_timeout", step: "health", detail: "mock" } }) : null,
+      run: cleared ? null : flag === "running" ? runAt(4) : flag === "stalled" ? runAt(7, { can_abandon: true }) : flag === "health" ? runAt(9, { detail: { health_tries: tries, health_ms: tries * 3000 } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : flag === "timeout" ? runAt(9, { status: "failed", migrated: false, error: { code: "health_timeout", step: "health", detail: "mock" } }) : null,
     };
   };
 
@@ -89,6 +90,7 @@ export function updateMock(params: URLSearchParams) {
       return { ok: true, value: { ok: true } as T };
     }
     const action = body?.["action"];
+    if (action === "abandon") return { ok: true, value: runAt(at, { status: "failed", error: { code: "stalled", step: "upload_version", detail: "mock" } }) as T };
     if (action === "dismiss") {
       cleared = true;
       return { ok: true, value: runAt(Math.max(at, 0), { status: "rolled_back" }) as T };

@@ -4,14 +4,33 @@
 // whenever the newest uploaded version is not the one live alone at 100% (a rolled back canary):
 // Cloudflare then refuses the change itself (error 10215, drill 2026-12-07), so the owner gets a
 // plain answer instead. The token is checked against this account and script before it is
-// stored, and never logged or answered.
+// stored, and never logged or answered. It holds the run's lease while it works: a run step
+// started meanwhile (another tab) would otherwise redeploy the version from before the secret
+// change at its canary or rollback, silently undoing it.
 
 import { api, CfError, site, TOKEN_SECRET, tokenShaped } from "./update-cloudflare.mjs";
-import { busy, holdsRestore, loadRun } from "./update-state.mjs";
+import { busy, dropLease, holdsRestore, loadRun, takeLease } from "./update-state.mjs";
 
 /** `{ body: { remember_token } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
 export async function token(c) {
   const refuse = (code, detail) => ({ error: `update.${code}`, detail });
+  const bucket = c.env.MEDIA;
+  let lease;
+  try {
+    lease = await takeLease(bucket, c.requestId, c.now);
+  } catch (e) {
+    return refuse("state_unreadable", `lease: ${e}`);
+  }
+  if (!lease) return refuse("run_busy", "a run step holds the lease");
+  try {
+    return await change(c, refuse);
+  } finally {
+    await dropLease(bucket, lease).catch((e) => console.error(`${c.log} update: lease not dropped: ${e}`));
+  }
+}
+
+/** The token change itself, under the lease. */
+async function change(c, refuse) {
   const remember = c.fields.remember === true;
   let stored;
   try {

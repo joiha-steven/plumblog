@@ -101,6 +101,24 @@ test("a run that failed after the canary says to roll back first, with no Update
   assert.equal(btn(s.box, T("dismiss")), undefined, "after the canary: roll back first, then clear");
 });
 
+test("Stop this update shows only on a stalled run; it needs no token and ends on the restore point", async () => {
+  const fresh = await ready({ i: info({ run: runAt(5) }) });
+  assert.equal(btn(fresh.box, T("abandon")), undefined, "a run that still moves is continued, not stopped");
+  assert.ok(!fresh.box.textContent.includes(T("abandon_hint")));
+  const s = await ready({ i: info({ run: runAt(5, { can_abandon: true }) }) });
+  assert.ok(s.box.textContent.includes(T("abandon_hint")), "says what stopping keeps before offering it");
+  assert.ok(btn(s.box, T("continue")), "Continue stays");
+  btn(s.box, T("abandon")).click();
+  await settle();
+  assert.deepEqual(s.runs().map((r) => r.body), [{ action: "abandon" }], "no token goes with it");
+  assert.match(s.box.textContent, new RegExp(T("err_stalled")));
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
+  assert.ok(btn(s.box, T("dismiss")), "Done, start over");
+  assert.equal(btn(s.box, T("abandon")), undefined);
+  const off = await ready({ i: info({ run: runAt(5, { can_abandon: true }) }), offline: true });
+  assert.equal(btn(off.box, T("abandon")).disabled, true, "offline: nothing can be sent");
+});
+
 test("a failed run with a restore point is shown on load with its command; clearing it asks, then dismisses and starts over", async () => {
   // An earlier migration of this run was applied, then a later one failed: the restore point is worth showing.
   const early = runAt(4, { status: "failed", migrated: true, error: { code: "migration_failed", step: "migrate", detail: "x" } });

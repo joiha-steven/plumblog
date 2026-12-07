@@ -2,7 +2,8 @@
 // step per request. `start` checks the token against this Worker and the release through the
 // whole gate, then stores a run at `verify_sums`; `next` runs the stored run's step; `cancel`
 // drops a run that has not touched D1 (up to `bookmark`); `rollback` puts the previous version
-// back once the new one was deployed. One request at a time holds the lease, and
+// back once the new one was deployed; `abandon` fails a run stuck between the bookmark and the
+// canary (`can_abandon`), keeping its restore point. One request at a time holds the lease, and
 // run.json is written only over the copy read (R2 conditional put), so two tabs or a resent
 // request never both move the run. The token is never stored, answered or logged.
 
@@ -10,7 +11,7 @@ import { api, CfError, scrub, site, tokenShaped } from "./update-cloudflare.mjs"
 import { releaseFiles, Unreachable } from "./update-github.mjs";
 import { compareVersions, parseVersion, versionString } from "./update-pack.mjs";
 import { STEPS } from "./update-plan.mjs";
-import { busy, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, loadRun, publicRun, saveRun, takeLease } from "./update-state.mjs";
+import { busy, canAbandon, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, loadRun, publicRun, saveRun, takeLease } from "./update-state.mjs";
 import { check } from "./update-status.mjs";
 import { dropStaged, Fail, Halt } from "./update-step-kit.mjs";
 import { assetsSession, uploadAssets } from "./update-steps-assets.mjs";
@@ -43,7 +44,7 @@ const SECRET_FIELDS = ["assets_jwt", "completion_jwt", "probe"];
 /** The run route: `{ body: Run, logs? }` or `{ error: "update.<code>", detail }`. */
 export async function run(c) {
   const action = c.fields.action;
-  const act = { start, next, cancel, rollback, dismiss }[action];
+  const act = { start, next, cancel, rollback, dismiss, abandon }[action];
   if (!act) return { error: "input.invalid", field: "action", detail: `action ${String(action).slice(0, 20)}` };
   const bucket = c.env.MEDIA;
   let lease;
@@ -134,9 +135,10 @@ async function start(c) {
     bookmark: null,
     previous_version_id: c.running.version_id,
     started_at: c.now,
+    moved_at: c.now,
   };
   await save(c, r, stored?.etag ?? null);
-  return { body: publicRun(r), logs: [record("update.start", r)] };
+  return { body: publicRun(r, c.now), logs: [record("update.start", r)] };
 }
 
 async function next(c) {
@@ -167,8 +169,10 @@ async function next(c) {
     logs.push(record("update.rolled_back", moved));
     console.error(`${c.log} update: run ${r.id} rolled back at ${r.step}: ${moved.error.code}: ${moved.error.detail}`);
   }
+  // Only a step that ran counts as progress (a refused one threw above): `can_abandon` reads it.
+  moved = { ...moved, moved_at: c.now };
   await save(c, moved, stored.etag);
-  return { body: publicRun(moved), logs };
+  return { body: publicRun(moved, c.now), logs };
 }
 
 async function cancel(c) {
@@ -180,7 +184,7 @@ async function cancel(c) {
   const out = { ...withoutSecrets(r), status: "cancelled" };
   await save(c, out, stored.etag);
   console.log(`${c.log} update: run ${r.id} cancelled at ${r.step}, ${dropped} staged files deleted`);
-  return { body: publicRun(out), logs: [record("update.cancelled", out)] };
+  return { body: publicRun(out, c.now), logs: [record("update.cancelled", out)] };
 }
 
 const withoutSecrets = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET_FIELDS.includes(k)));
@@ -201,7 +205,7 @@ async function rollback(c) {
   const out = { ...withoutSecrets(r), status: "rolled_back" };
   await save(c, out, stored.etag);
   console.log(`${c.log} update: run ${r.id} rolled back at ${r.step} to ${r.previous_version_id}`);
-  return { body: publicRun(out), logs: [record("update.rolled_back", out)] };
+  return { body: publicRun(out, c.now), logs: [record("update.rolled_back", out)] };
 }
 
 /**
@@ -216,5 +220,23 @@ async function dismiss(c) {
   if (!canDismiss(r)) throw new Halt("run_busy", `${r.status} at ${r.step}: ${r.dismissed ? "already dismissed" : "continue, or roll back first"}`);
   const out = { ...withoutSecrets(r), dismissed: true };
   await save(c, out, stored.etag);
-  return { body: publicRun(out), logs: [record("update.dismissed", out)] };
+  return { body: publicRun(out, c.now), logs: [record("update.dismissed", out)] };
+}
+
+/**
+ * Fails a run that stalled between the bookmark and the canary (update-state.mjs `canAbandon`):
+ * `stalled`, the bookmark kept, so the failed screen offers the restore point and "Done, start
+ * over". run() holds the lease, so no other request is mid-step; the canary was never deployed,
+ * so nothing is redeployed. Refused (`run_busy`) while the run still moves or has a canary.
+ */
+async function abandon(c) {
+  const stored = await load(c);
+  const r = stored?.run;
+  if (!busy(r)) throw new Halt("run_missing", "no running update");
+  const idle = Math.round((c.now - (r.moved_at ?? r.started_at ?? 0)) / 1000);
+  if (!canAbandon(r, c.now, null)) throw new Halt("run_busy", `at ${r.step}, bookmark ${r.bookmark ? "taken" : "none"}, ${idle} s since it moved: continue it`);
+  const out = { ...withoutSecrets(r), status: "failed", error: { code: "stalled", step: r.step, detail: `no progress for ${idle} s; abandoned by the owner` } };
+  await save(c, out, stored.etag);
+  console.error(`${c.log} update: run ${r.id} abandoned at ${r.step} after ${idle} s without progress`);
+  return { body: publicRun(out, c.now), logs: [record("update.abandoned", out)] };
 }

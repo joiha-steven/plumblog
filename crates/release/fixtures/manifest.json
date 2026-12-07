@@ -385,7 +385,7 @@
       },
       "input": {
         "data": "release/sums",
-        "pub_text": "untrusted comment: x\n   RWRwbHVtdGVzdC9mFaMvc3Y8Y4AsSipRhGQR+HUKzx3pSG2Nmf2r+nzn 　\n",
+        "pub_text": "untrusted comment: x\n   RWRwbHVtdGVzdC9mFaMvc3Y8Y4AsSipRhGQR+HUKzx3pSG2Nmf2r+nzn \u3000\n",
         "sig": "release/sums.minisig"
       },
       "kind": "minisign",
@@ -610,7 +610,7 @@
     {
       "expect": null,
       "input": {
-        "text": "١.2.3"
+        "text": "\u0661.2.3"
       },
       "kind": "version",
       "name": "version \"\\u0661.2.3\""
@@ -833,7 +833,7 @@
         "line": 1
       },
       "input": {
-        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  é\n"
+        "sums_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  \u00e9\n"
       },
       "kind": "sums",
       "name": "sums non ascii name"
@@ -2738,7 +2738,7 @@
     {
       "expect": {
         "error": {
-          "at": "asset /é.css",
+          "at": "asset /\u00e9.css",
           "problem": "name"
         }
       },
@@ -3734,12 +3734,12 @@
     {
       "expect": {
         "statements": [
-          "SELECT 'é;'",
-          "SELECT ünï"
+          "SELECT '\u00e9;'",
+          "SELECT \u00fcn\u00ef"
         ]
       },
       "input": {
-        "text": "SELECT 'é;'; SELECT ünï;"
+        "text": "SELECT '\u00e9;'; SELECT \u00fcn\u00ef;"
       },
       "kind": "sql",
       "name": "sql non ascii"
@@ -4555,7 +4555,7 @@
               "type": "ratelimit"
             },
             {
-              "name": "été",
+              "name": "\u00e9t\u00e9",
               "text": "\"q\"\n\u0001",
               "type": "plain_text",
               "z": 1
@@ -4631,7 +4631,7 @@
             "type": "ratelimit"
           },
           {
-            "name": "été",
+            "name": "\u00e9t\u00e9",
             "text": "\"q\"\n\u0001",
             "type": "plain_text",
             "z": 1
@@ -4773,7 +4773,7 @@
             "type": "ratelimit"
           },
           {
-            "name": "été",
+            "name": "\u00e9t\u00e9",
             "text": "\"q\"\n\u0001",
             "type": "plain_text",
             "z": 1
@@ -4877,7 +4877,7 @@
             "type": "ratelimit"
           },
           {
-            "name": "été",
+            "name": "\u00e9t\u00e9",
             "text": "\"q\"\n\u0001",
             "type": "plain_text",
             "z": 1
@@ -4953,7 +4953,7 @@
             "type": "ratelimit"
           },
           {
-            "name": "été",
+            "name": "\u00e9t\u00e9",
             "text": "\"q\"\n\u0001",
             "type": "plain_text",
             "z": 1
@@ -5022,7 +5022,7 @@
             "type": "ratelimit"
           },
           {
-            "name": "été",
+            "name": "\u00e9t\u00e9",
             "text": "\"q\"\n\u0001",
             "type": "plain_text",
             "z": 1
@@ -5095,7 +5095,7 @@
             "type": "ratelimit"
           },
           {
-            "name": "été",
+            "name": "\u00e9t\u00e9",
             "text": "\"q\"\n\u0001",
             "type": "plain_text",
             "z": 1
@@ -5213,7 +5213,7 @@
         "sha256": "8a70f39b112e3e0d4ca78cabb7da0a460cc35d233d5c239998e936f1c8966d35",
         "sources": [
           {
-            "inline": "{\"a\":{\"b\":null,\"y\":[1,\"é\\n\\\"\"]},\"main_module\":\"entry.mjs\",\"z\":1}"
+            "inline": "{\"a\":{\"b\":null,\"y\":[1,\"\u00e9\\n\\\"\"]},\"main_module\":\"entry.mjs\",\"z\":1}"
           },
           {
             "length": 46,
@@ -5239,7 +5239,7 @@
             "b": null,
             "y": [
               1,
-              "é\n\""
+              "\u00e9\n\""
             ]
           },
           "main_module": "entry.mjs",
@@ -5568,7 +5568,7 @@
       "name": "health first proof after window does not promote"
     },
     {
-      "expect": "pass",
+      "expect": "timeout",
       "input": {
         "elapsed_ms": 181000,
         "new": "n",
@@ -5579,10 +5579,10 @@
         "tries": 0
       },
       "kind": "health",
-      "name": "health streak started in window finishes"
+      "name": "health streak short of three when the window ends times out"
     },
     {
-      "expect": "healthy",
+      "expect": "timeout",
       "input": {
         "elapsed_ms": 182000,
         "new": "n",
@@ -5593,7 +5593,21 @@
         "tries": 0
       },
       "kind": "health",
-      "name": "health streak started in window promotes"
+      "name": "health third proof after the window does not promote"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health third proof at the try cap does not promote"
     },
     {
       "expect": "timeout",
@@ -5688,7 +5702,7 @@
     {
       "expect": false,
       "input": {
-        "text": "é"
+        "text": "\u00e9"
       },
       "kind": "boundary",
       "name": "boundary \"\\u00e9\""
@@ -5730,7 +5744,8 @@
           "health_failed",
           "health_timeout",
           "run_busy",
-          "run_missing"
+          "run_missing",
+          "stalled"
         ],
         "format": 1,
         "free_batch_files": 5,
@@ -5773,6 +5788,7 @@
           ]
         ],
         "script_binding": "CF_SCRIPT_NAME",
+        "stall_ms": 600000,
         "state_prefix": "_plumblog/update/",
         "statuses": [
           "running",
@@ -5806,6 +5822,165 @@
       "input": {},
       "kind": "constants",
       "name": "constants"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon stalled at upload_version"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "migrate"
+      },
+      "kind": "can_abandon",
+      "name": "abandon stalled at migrate"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_assets"
+      },
+      "kind": "can_abandon",
+      "name": "abandon stalled after falling back to upload_assets"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601000,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused while fresh"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "lease_until": 601002,
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused while a lease is live"
+    },
+    {
+      "expect": true,
+      "input": {
+        "bookmark": "bm",
+        "lease_until": 601001,
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon allowed once the lease ended"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "deploy_canary"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused at deploy_canary"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "health"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused at health"
+    },
+    {
+      "expect": false,
+      "input": {
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "running",
+        "step": "assets_session"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused before the bookmark"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 601001,
+        "status": "failed",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused when failed"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "now": 601001,
+        "started_at": 2000,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon counts from started_at without moved_at"
+    },
+    {
+      "expect": false,
+      "input": {
+        "bookmark": "bm",
+        "moved_at": 1000,
+        "now": 500,
+        "status": "running",
+        "step": "upload_version"
+      },
+      "kind": "can_abandon",
+      "name": "abandon refused with a clock behind moved_at"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 1,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health two in a row at the try cap times out"
     }
   ],
   "kinds": [
@@ -5828,6 +6003,7 @@
     "override_value",
     "health",
     "boundary",
-    "constants"
+    "constants",
+    "can_abandon"
   ]
 }

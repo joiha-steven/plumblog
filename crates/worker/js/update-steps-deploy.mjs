@@ -104,6 +104,7 @@ export async function uploadVersion(c, run) {
     out = await streamJson(c, cf.scriptUrl(`/versions?${UPLOAD_QUERY.join("=")}`), plan, stagedKey(run, BLOB_FILE));
   } catch (e) {
     if (!(e instanceof CfError || e instanceof Halt)) throw e;
+    if (refusedForGood(e)) throw new Fail("cloudflare_error", `version upload: ${e.message}`);
     // update-run.mjs saves `keep` before refusing: the JWT may be consumed.
     const h = new Halt(e.code, e.message);
     h.keep = sent;
@@ -113,6 +114,21 @@ export async function uploadVersion(c, run) {
   if (typeof id !== "string" || !ID.test(id)) throw new Fail("cloudflare_error", "version upload answered without an id");
   return advance({ ...sent, new_version_id: id }, "deploy_canary");
 }
+
+// Statuses a retry may fix: a request timeout and a rate limit.
+const TRANSIENT_4XX = [408, 429];
+// A completion JWT already spent or unknown (a request that sent it died before saving the run):
+// the retry opens a fresh assets session, so it is not a final refusal. Codes as the fake has them.
+const SPENT_JWT = [10200, 10201];
+
+/**
+ * A 4xx Cloudflare will answer again to the same upload (a bundle over the plan's size limit,
+ * metadata it refuses): retrying only stalls the run past its bookmark, so it fails instead.
+ * Token answers (401, 403, a token code, 10215) stay refusals the owner can fix and retry.
+ */
+const refusedForGood = (e) =>
+  e instanceof CfError && e.status >= 400 && e.status < 500 && ![401, 403, ...TRANSIENT_4XX].includes(e.status) &&
+  !["token_rejected", "rollback_first"].includes(e.code) && !e.cfCodes.some((c) => SPENT_JWT.includes(c));
 
 /** One multipart POST with the owner's token, the body streamed at its exact length; the answer's `result`. Throws CfError. */
 async function streamJson(c, url, plan, blobKey) {

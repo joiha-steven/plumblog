@@ -37,12 +37,13 @@ export function scrub(text, token) {
   return [...clean].slice(0, DETAIL_MAX).join("");
 }
 
-/** A refused call. `code`: token_rejected, account_mismatch, rollback_first or cloudflare_error; `detail` is scrubbed. */
+/** A refused call. `code`: token_rejected, account_mismatch, rollback_first or cloudflare_error; `detail` is scrubbed; `cfCodes`: Cloudflare's own error codes. */
 export class CfError extends Error {
-  constructor(code, detail, status = 0) {
+  constructor(code, detail, status = 0, cfCodes = []) {
     super(detail);
     this.code = code;
     this.status = status;
+    this.cfCodes = cfCodes;
   }
 }
 
@@ -52,10 +53,11 @@ export function classify(status, doc, token) {
     ? doc.errors.map((e) => [Number.isInteger(e?.code) ? e.code : 0, typeof e?.message === "string" ? e.message : ""])
     : [];
   const detail = scrub(`HTTP ${status}: ${errors.map(([c, m]) => `${c}: ${m}`).join("; ")}`, token);
-  if (status === 401 || errors.some(([c]) => REJECTED_CODES.includes(c))) return new CfError("token_rejected", detail, status);
-  if (status === 403 || status === 404) return new CfError("account_mismatch", detail, status);
-  if (status === 400 && errors.some(([c]) => c === NOT_DEPLOYED)) return new CfError("rollback_first", detail, status);
-  return new CfError("cloudflare_error", detail, status);
+  const codes = errors.map(([c]) => c);
+  if (status === 401 || codes.some((c) => REJECTED_CODES.includes(c))) return new CfError("token_rejected", detail, status, codes);
+  if (status === 403 || status === 404) return new CfError("account_mismatch", detail, status, codes);
+  if (status === 400 && codes.includes(NOT_DEPLOYED)) return new CfError("rollback_first", detail, status, codes);
+  return new CfError("cloudflare_error", detail, status, codes);
 }
 
 /** Calls about one Worker (`site`) with one token, at `base` (update-fetch.mjs `bases().cloudflare`). */

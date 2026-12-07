@@ -285,7 +285,7 @@ test("an update that is running blocks token changes (run_busy) and shows in the
   fake.state.release = null;
   const s = await status({ on: noDeploy });
   const { assets_jwt: _, ...shown } = run;
-  assert.deepEqual(s.json.run, { ...shown, index: 4, total: 12, migrated: false, can_cancel: true, can_roll_back: false, can_dismiss: false, probe: null }, "the public run, without its secrets");
+  assert.deepEqual(s.json.run, { ...shown, index: 4, total: 12, migrated: false, can_cancel: true, can_roll_back: false, can_dismiss: false, can_abandon: false, probe: null }, "the public run, without its secrets");
 });
 
 function filesUnder(dir) {

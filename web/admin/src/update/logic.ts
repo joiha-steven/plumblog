@@ -26,6 +26,9 @@ export const isFinal = (r: Run): boolean => r.status !== "running";
 /** The server's answer, never the step's position: cancel is refused once a restore point or a migration exists. */
 export const canCancel = (r: Run): boolean => r.status === "running" && r.can_cancel;
 
+/** The server's answer: stuck after the restore point, before the test version, and idle for a while. */
+export const canAbandon = (r: Run): boolean => r.status === "running" && r.can_abandon;
+
 /** From the canary on there is a deployed version to take back (`update.cannot_rollback` before). */
 export const canRollback = (r: Run): boolean => r.can_roll_back;
 

@@ -13,13 +13,13 @@
 // run, exactly as on Cloudflare; no test-only code in the Worker.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
 import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
-import { d1Sql, r2File, startWorker } from "./harness.mjs";
+import { d1Sql, r2File, startWorker, wrangler } from "./harness.mjs";
 
 const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -37,12 +37,15 @@ const OVERRIDE = "Cloudflare-Workers-Version-Overrides";
 
 const key = makeKey();
 let fake, w, running, next;
+const vars = () => ({ PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub, PLUMBLOG_TEST_HEALTH_WINDOW_MS: String(WINDOW_MS) });
+// The Worker's stall limit (update-state.mjs STALL_MS).
+const STALL_MS = 600_000;
 const answers = [];
 let maxExternal = 0;
 
 before(async () => {
   fake = await startFake();
-  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub, PLUMBLOG_TEST_HEALTH_WINDOW_MS: String(WINDOW_MS) } });
+  w = await startWorker({ seedSql, vars: vars() });
   running = (await call("GET", "/update")).json.running;
   assert.ok(running.version_id, "the dev Worker reports a version id");
   next = bump(running.version, 1);
@@ -88,6 +91,18 @@ function storedRun() {
 const proofRow = () => d1Sql(w.state, "SELECT value_json FROM settings WHERE key = 'update_probe'");
 const applied = () => d1Sql(w.state, "SELECT name FROM d1_migrations WHERE name LIKE '%upd%' ORDER BY name").map((r) => r.name);
 const tableExists = (name) => d1Sql(w.state, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${name}'`).length === 1;
+
+/** Stores `r` as run.json (R2 is written by wrangler only while no Worker runs: stop, put, start on the same state). */
+async function putRun(r) {
+  const state = w.state;
+  await w.stop({ keepState: true });
+  const file = join(state, "put-run.json");
+  writeFileSync(file, JSON.stringify(r));
+  wrangler(["r2", "object", "put", "plumblog-dev/_plumblog/update/run.json", "--file", file, "--local", "--persist-to", state]);
+  w = await startWorker({ state, vars: vars() });
+}
+/** The stored run as if no step had run for over the stall limit. */
+const aged = (over = {}) => ({ ...storedRun(), moved_at: Date.now() - STALL_MS - 60_000, ...over });
 
 /** Starts a run of `release` and steps it until `until`; the last answer. */
 async function runTo(release, until) {
@@ -197,6 +212,21 @@ test("free plan: bookmark, migrations, version upload, canary, health proof, pro
   refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.run_missing");
 });
 
+test("the token route takes the run's lease: no secret change while a start runs", async () => {
+  const writes = () => fake.calls.filter((c) => c.path.includes("/secrets") && c.method !== "GET").length;
+  const before = writes();
+  fake.state.release = makeRelease(key, next);
+  fake.state.delay = 800;
+  const started = run({ action: "start", version: next, token: CF_TOKEN });
+  await new Promise((done) => setTimeout(done, 200));
+  const put = await call("PUT", "/update/token", { token: CF_TOKEN, remember: true });
+  fake.state.delay = 0;
+  refused(put, 409, "update.run_busy");
+  assert.equal(writes(), before, "nothing deployed: a canary or rollback of the run would undo it");
+  assert.equal(ok(await started).step, "verify_sums");
+  ok(await run({ action: "cancel" }));
+});
+
 test("a failing migration applies nothing of its file: failed migration_failed, bookmark kept", async () => {
   const migrations = {
     "0037_upd_ok.sql": "CREATE TABLE upd_ok (id INTEGER);\n",
@@ -293,6 +323,57 @@ test("a canary that never answers: health_timeout at the end of the window, roll
   assert.deepEqual(fake.state.cf.deployments.at(-1), { strategy: "percentage", versions: [{ percentage: 100, version_id: running.version_id }] });
   assert.ok(tableExists("upd_d"), "the database changes stay");
   ok(await run({ action: "dismiss" }));
+});
+
+test("a 4xx Cloudflare repeats at upload_version (bundle too large) fails the run, bookmark kept", async () => {
+  await runTo(makeRelease(key, next, { migrations: { "0041_upd_e.sql": "CREATE TABLE upd_e (id INTEGER);\n" } }), "upload_version");
+  fake.state.cf.failUpload = 413;
+  const r = ok(await step());
+  assert.deepEqual([r.status, r.step, r.error.code, r.error.step, r.bookmark, r.migrated], ["failed", "upload_version", "cloudflare_error", "upload_version", fake.state.cf.bookmark, true]);
+  assert.match(r.error.detail, /HTTP 413/);
+  assert.deepEqual([r.can_cancel, r.can_roll_back, r.can_abandon, r.can_dismiss], [false, false, false, true]);
+  ok(await run({ action: "dismiss" }));
+});
+
+test("a run stalled after its bookmark: abandon fails it `stalled` with the bookmark; refused while fresh or leased", async () => {
+  await runTo(makeRelease(key, next, { migrations: { "0042_upd_f.sql": "CREATE TABLE upd_f (id INTEGER);\n" } }), "upload_version");
+  assert.ok(Number.isInteger(storedRun().moved_at), "every step stamps moved_at");
+  refused(await run({ action: "abandon" }), 409, "update.run_busy");
+  assert.equal(ok(await call("GET", "/update")).run.can_abandon, false, "fresh");
+
+  await putRun(aged());
+  assert.deepEqual([ok(await call("GET", "/update")).run.can_abandon, storedRun().status], [true, "running"]);
+  // A Continue still in flight holds the lease (its upload fails 5xx: no progress), so abandon waits.
+  fake.state.delay = 800;
+  fake.state.cf.failUpload = true;
+  const going = step();
+  await new Promise((done) => setTimeout(done, 200));
+  refused(await run({ action: "abandon" }), 409, "update.run_busy");
+  fake.state.delay = 0;
+  refused(await going, 502, "update.cloudflare_error");
+  assert.equal(ok(await call("GET", "/update")).run.can_abandon, true, "a refused step is no progress");
+
+  const r = ok(await run({ action: "abandon" }));
+  assert.deepEqual([r.status, r.step, r.error.code, r.bookmark, r.migrated, r.can_abandon, r.can_dismiss], ["failed", "upload_version", "stalled", fake.state.cf.bookmark, true, false, true]);
+  assert.ok(tableExists("upd_f"), "the database changes stay");
+  assert.equal(storedRun().completion_jwt, undefined, "working fields dropped");
+  const log = d1Sql(w.state, "SELECT detail FROM system_log WHERE kind = 'system.deploy'");
+  assert.ok(log.some((l) => l.detail.includes("update.abandoned") && l.detail.includes(fake.state.cf.bookmark)), JSON.stringify(log));
+  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.rollback_first");
+  refused(await run({ action: "abandon" }), 409, "update.run_missing");
+  ok(await run({ action: "dismiss" }));
+});
+
+test("abandon is refused after the canary (roll back instead) and before the bookmark (cancel instead)", async () => {
+  const base = storedRun();
+  await putRun(aged({ status: "running", step: "health", error: null, dismissed: false, new_version_id: "0bad0bad-0000-4000-8000-00000000c0de" }));
+  const shown = ok(await call("GET", "/update")).run;
+  assert.deepEqual([shown.can_abandon, shown.can_roll_back], [false, true]);
+  refused(await run({ action: "abandon" }), 409, "update.run_busy");
+  await putRun({ ...base, status: "running", step: "upload_assets", error: null, dismissed: false, bookmark: null, migrations_applied: [], moved_at: Date.now() - STALL_MS - 60_000 });
+  assert.deepEqual([ok(await call("GET", "/update")).run.can_abandon, storedRun().status], [false, "running"]);
+  refused(await run({ action: "abandon" }), 409, "update.run_busy");
+  ok(await run({ action: "cancel" }));
 });
 
 test("the token is in no answer, log row, Worker output or stored file; at most 10 external calls per request", async () => {

@@ -63,7 +63,7 @@ pub enum Health {
     Retry,
     /// The new version itself answered with a server error: fail `health_failed` and roll back.
     Unhealthy,
-    /// The window or the try cap ran out without a streak going: roll back, `health_timeout`.
+    /// The window or the try cap ran out short of [`HEALTH_PASSES`] in a row: roll back, `health_timeout`.
     Timeout,
 }
 
@@ -86,22 +86,24 @@ pub struct HealthCheck<'a> {
     pub tries: u32,
 }
 
-/// The verdict. A server error from the new version fails at once; a proof counts toward the
-/// streak (one started inside the window may finish after it); anything else retries until
-/// [`HEALTH_WINDOW_MS`] or [`MAX_HEALTH_TRIES`], so a release that never answers is never
-/// promoted.
+/// The verdict. A server error from the new version fails at once; only [`HEALTH_PASSES`]
+/// proofs in a row promote; a proof short of that counts toward the streak and anything else
+/// starts it over, until [`HEALTH_WINDOW_MS`] or [`MAX_HEALTH_TRIES`]: any check from then on
+/// times out, so a release is promoted only on a full streak inside the window.
 #[must_use]
 pub fn health(c: &HealthCheck<'_>) -> Health {
     if c.seen == Some(c.new) && c.status.is_some_and(|s| s >= 500) {
         return Health::Unhealthy;
     }
-    let out = c.elapsed_ms >= HEALTH_WINDOW_MS || c.tries + 1 >= MAX_HEALTH_TRIES;
-    if !c.proof || (out && c.passes == 0) {
-        return if out { Health::Timeout } else { Health::Retry };
-    }
-    if c.passes + 1 >= HEALTH_PASSES {
+    // Past the window (or the try cap) nothing promotes, not even a check that would complete
+    // the streak: the owner was told "3 minutes", and a late streak is not a healthy rollout.
+    if c.elapsed_ms >= HEALTH_WINDOW_MS || c.tries + 1 >= MAX_HEALTH_TRIES {
+        Health::Timeout
+    } else if c.proof && c.passes + 1 >= HEALTH_PASSES {
         Health::Healthy
-    } else {
+    } else if c.proof {
         Health::Pass
+    } else {
+        Health::Retry
     }
 }

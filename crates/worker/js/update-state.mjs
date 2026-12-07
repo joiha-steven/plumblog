@@ -50,9 +50,23 @@ export const canRollBack = (r) => (r.status === "running" || r.status === "faile
 export const holdsRestore = (r) => Boolean(r) && !r.dismissed && ((r.status === "failed" && (Boolean(r.bookmark) || rank(r) >= CANARY)) || (r.status === "rolled_back" && Boolean(r.bookmark)));
 /** The owner may acknowledge a failed, rolled back or cancelled run, a failed one only once it is not rollbackable. */
 export const canDismiss = (r) => !r.dismissed && (r.status === "rolled_back" || r.status === "cancelled" || (r.status === "failed" && !canRollBack(r)));
+/**
+ * A run with no progress this long may be abandoned (release run.rs `STALL_MS`). Ten minutes is
+ * over three lease lifetimes (LEASE_MS) plus the browser's retries: a step that is merely slow,
+ * or a Continue that died with its isolate, has had its chances by then.
+ */
+export const STALL_MS = 600_000;
+/**
+ * Stuck between the bookmark and the canary (a step Cloudflare keeps refusing, an isolate killed
+ * mid-step): cancel is refused (D1 may have changed) and there is no canary to roll back, so
+ * without this the owner could only press Continue. `leaseUntil`: the lease's expiry, or null.
+ * Runs stored before `moved_at` count from `started_at`.
+ */
+export const canAbandon = (r, now, leaseUntil) =>
+  r.status === "running" && Boolean(r.bookmark) && rank(r) < CANARY && !(leaseUntil > now) && now - (r.moved_at ?? r.started_at ?? 0) > STALL_MS;
 
-/** The contract's Run as the API answers it: secrets and working fields left out. */
-export const publicRun = (r) => ({
+/** The contract's Run as the API answers it: secrets and working fields left out. `now` and `leaseUntil` as for canAbandon. */
+export const publicRun = (r, now, leaseUntil = null) => ({
   id: r.id,
   version: r.version,
   from_version: r.from_version,
@@ -70,6 +84,7 @@ export const publicRun = (r) => ({
   can_cancel: canCancel(r),
   can_roll_back: canRollBack(r),
   can_dismiss: canDismiss(r),
+  can_abandon: canAbandon(r, now, leaseUntil),
   // At `health`: the call the admin makes through the override header (update-steps-deploy.mjs).
   probe: r.status === "running" && r.step === "health" ? (r.probe ?? null) : null,
 });
@@ -88,6 +103,13 @@ export async function takeLease(bucket, holder, now) {
   }
   const put = await bucket.put(LEASE_KEY, JSON.stringify({ holder, expires_at: now + LEASE_MS }), { onlyIf: ifEtag(etag) });
   return put ? { etag: put.etag } : null;
+}
+
+/** When the lease ends (ms), or null when there is none. Throws on R2 failure. */
+export async function leaseUntil(bucket) {
+  const obj = await bucket.get(LEASE_KEY);
+  const lease = obj ? JSON.parse(await obj.text()) : null;
+  return Number.isFinite(lease?.expires_at) ? lease.expires_at : null;
 }
 
 /** Gives the lease back (expired at once) if it is still the one taken; a lost one is left to expire. */

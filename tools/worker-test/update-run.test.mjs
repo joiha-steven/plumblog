@@ -23,7 +23,7 @@ const seedSql = [
 ].join("\n");
 // A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
 const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
-const PUBLIC_KEYS = ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "migrated", "previous_version_id", "can_cancel", "can_roll_back", "can_dismiss", "probe"];
+const PUBLIC_KEYS = ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "migrated", "previous_version_id", "can_cancel", "can_roll_back", "can_dismiss", "can_abandon", "probe"];
 // 12 assets: the fake asks for them in buckets of 7, so the free plan sends 5, 2, then 5.
 const ASSETS = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`/upd/f${String(i).padStart(2, "0")}.css`, `.f${i}{color:#${i}${i}${i}}\n`]));
 

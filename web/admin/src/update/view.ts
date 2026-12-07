@@ -76,6 +76,8 @@ export function errorText(code: string): string {
       return t("admin.update.err_run_busy");
     case "run_missing":
       return t("admin.update.err_run_missing");
+    case "stalled":
+      return t("admin.update.err_stalled");
     case "cannot_cancel":
       return t("admin.update.err_cannot_cancel");
     case "cannot_rollback":

@@ -39,7 +39,7 @@ pub use multipart::{
 pub use plan::{
     Batch, RECORD_SQL, UnknownHash, check_buckets, manifest, next_migration, pending, plan_batch,
 };
-pub use run::{Code, Detail, Run, RunError, RunView, Status, Step};
+pub use run::{Code, Detail, Run, RunError, RunView, STALL_MS, Status, Step};
 pub use version::{
     ACCOUNT_BINDING, KEEP_BINDINGS, MetaError, REQUIRED, SCRIPT_BINDING, UPLOAD_QUERY, metadata,
 };

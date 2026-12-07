@@ -132,7 +132,7 @@ export async function startFake() {
       completions: new Set(),
       spent: new Set(),
       // Version uploads: `{ query, metadata, parts }`; `newVersionId` is the id the next one gets
-      // (null: a random one). `failUpload`: the next upload spends its JWT, then answers 500.
+      // (null: a random one). `failUpload`: the next upload spends its JWT, then answers 500 (true) or that status.
       versions: [],
       newVersionId: null,
       failUpload: false,
@@ -282,8 +282,10 @@ function deployRoutes(cf, req, url, body, json) {
     if (!cf.completions.has(jwt)) return json(400, { success: false, errors: [{ code: 10201, message: "Invalid completion token" }] }), true;
     cf.spent.add(jwt);
     if (cf.failUpload) {
+      const status = cf.failUpload === true ? 500 : cf.failUpload;
       cf.failUpload = false;
-      return json(500, { success: false, errors: [{ code: 10013, message: "internal error" }] }), true;
+      if (status === 500) return json(500, { success: false, errors: [{ code: 10013, message: "internal error" }] }), true;
+      return json(status, { success: false, errors: [{ code: 10027, message: "Your Worker exceeded the size limit" }] }), true;
     }
     const id = cf.newVersionId ?? crypto.randomUUID();
     cf.versions.at(-1).id = id;

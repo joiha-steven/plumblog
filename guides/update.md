@@ -21,8 +21,8 @@ A blog deployed before one-click updates needs one `blog deploy` from the comput
 2. The new files are uploaded, then a restore point of the database is taken (a D1 bookmark).
 3. Database changes (migrations) run, then the new version goes live as a test version at 0%
    of traffic, beside the old one.
-4. The admin calls the test version and the server records its proof: three in a row within
-   180 seconds. Then the new version takes all traffic.
+4. The admin calls the test version and the server records its proof: three in a row, by the
+   end of 180 seconds. Then the new version takes all traffic; short of three, it is rolled back.
 5. If the proofs do not come, or a step fails after the test version exists, the old version is
    put back automatically. Cancel is possible only while the database is untouched.
 
@@ -40,6 +40,10 @@ A blog deployed before one-click updates needs one `blog deploy` from the comput
   ```sh
   blog rollback --db <bookmark> --yes
   ```
+- Stuck at the same step after the restore point (Continue keeps failing, or the page says
+  `update.run_busy` for over 10 minutes): reopen Settings > Update and press "Stop this update".
+  The run ends `stalled`; database changes stay, so restore with the command the page shows, then
+  press "Done, start over".
 - `migration_failed`: a database change failed, so the new version never went live and the old one
   still serves. The change may be half applied: restore with the same command and the bookmark
   shown on the page before anything else is written, then press "Done, start over".

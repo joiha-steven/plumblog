@@ -37,7 +37,7 @@ export const STATUSES = ["running", "done", "failed", "rolled_back", "cancelled"
 export const CODES = [
   "token_missing", "token_rejected", "account_mismatch", "signature_invalid", "hash_mismatch",
   "older_release", "min_from", "pack_invalid", "cloudflare_error", "migration_failed",
-  "health_failed", "health_timeout", "run_busy", "run_missing",
+  "health_failed", "health_timeout", "run_busy", "run_missing", "stalled",
 ];
 export const BLOCKED = ["older", "same", "min_from", "no_pack", "format", "github_unreachable"];
 /** The step after `step`, or null after `cleanup`; repeats and skips are the caller's. */
@@ -212,12 +212,13 @@ export const overrideValue = (script, version) => `${script}="${version}"`;
 /**
  * One health check (deploy.rs `health`, same cases): `proof` is a stored proof naming the new
  * version and this probe's nonce; `status`/`seen` are what the browser saw (null when nothing),
- * trusted only to fail. "unhealthy" (a 5xx from the new version) and "timeout" roll back;
- * "healthy" promotes; "pass" counts a proof; "retry" starts the streak over.
+ * trusted only to fail. "unhealthy" (a 5xx from the new version) and "timeout" (the window or the try cap
+ * ended short of HEALTH_PASSES proofs in a row) roll back; "healthy" promotes; "pass" counts a proof; "retry" starts the streak over.
  */
 export function health({ proof, status, seen, newId, passes, elapsedMs, tries }) {
   if (seen === newId && status !== null && status >= 500) return "unhealthy";
-  const out = elapsedMs >= HEALTH_WINDOW_MS || tries + 1 >= MAX_HEALTH_TRIES;
-  if (!proof || (out && passes === 0)) return out ? "timeout" : "retry";
-  return passes + 1 >= HEALTH_PASSES ? "healthy" : "pass";
+  // Past the window (or the try cap) nothing promotes, not even a check that would complete the streak.
+  if (elapsedMs >= HEALTH_WINDOW_MS || tries + 1 >= MAX_HEALTH_TRIES) return "timeout";
+  if (proof && passes + 1 >= HEALTH_PASSES) return "healthy";
+  return proof ? "pass" : "retry";
 }

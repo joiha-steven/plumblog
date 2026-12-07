@@ -66,6 +66,8 @@ export interface Run {
   can_roll_back: boolean;
   /** A failed (after its rollback), rolled back or cancelled run the owner may clear. */
   can_dismiss: boolean;
+  /** Stuck between the restore point and the test version for a while, no request working on it: the owner may stop it. */
+  can_abandon: boolean;
   /** Set only at `health`, while running. */
   probe?: Probe | null;
 }

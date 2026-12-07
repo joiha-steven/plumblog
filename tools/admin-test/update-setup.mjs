@@ -100,6 +100,7 @@ const runAt = (i, over = {}) => ({
   can_cancel: i <= 3 && over.status === undefined,
   can_roll_back: i >= 6 && (over.status === undefined || over.status === "failed"),
   can_dismiss: over.status === "rolled_back" || over.status === "cancelled" || (over.status === "failed" && i < 6),
+  can_abandon: false,
   probe: FLOW[i][0] === "health" && over.status === undefined ? PROBE : null,
   ...over,
 });
@@ -148,6 +149,8 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
         cur = { ...cur, run: null };
         return { ok: true, value: runAt(at, { status: "rolled_back" }) };
       }
+      // Stopping a stalled run needs no token: the server deploys nothing.
+      if (body.action === "abandon") return { ok: true, value: runAt(at, { status: "failed", migrated: true, error: { code: "stalled", step: FLOW[at][0], detail: "x" } }) };
       if (!remembered && !body.token) return { ok: false, error: { code: "update.token_missing", status: 400 } };
       switch (body.action) {
         case "start":

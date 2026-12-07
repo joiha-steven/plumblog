@@ -52,6 +52,8 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   const continueBtn = btn("btn primary", t("admin.update.continue"), () => begin("next"));
   const rollbackBtn = btn("btn danger", t("admin.update.rollback"), () => begin("rollback"));
   const cancelBtn = btn("btn", t("admin.update.cancel"), () => cancelRun());
+  // No token: the server only marks the run failed; nothing is deployed.
+  const abandonBtn = btn("btn danger", t("admin.update.abandon"), () => void (!driving && !o.offline() && go({ action: "abandon" })));
   const dismissBtn = btn("btn", t("admin.update.dismiss"), () =>
     confirmDismiss(api, o.offline, dismissBtn, () => {
       run = null;
@@ -75,7 +77,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   function sync(): void {
     const off = o.offline();
     note.hidden = !off;
-    for (const b of [startBtn, tryBtn, continueBtn, rollbackBtn, checkBtn, dismissBtn]) b.disabled = off || driving;
+    for (const b of [startBtn, tryBtn, continueBtn, rollbackBtn, checkBtn, dismissBtn, abandonBtn]) b.disabled = off || driving;
     cancelBtn.disabled = off || askCancel || (!driving && run === null);
     cancelBtn.textContent = askCancel ? t("admin.update.cancelling") : t("admin.update.cancel");
   }
@@ -105,7 +107,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     heldToken = token;
     panel.clear();
     // Until the first answer the screen already shows a run at its first step.
-    if (action === "start" && info) run = { id: "", version: version ?? "", from_version: info.running.version, step: "verify_sums", index: 0, total: 1, status: "running", detail: {}, error: null, bookmark: null, migrated: false, previous_version_id: null, can_cancel: true, can_roll_back: false, can_dismiss: false };
+    if (action === "start" && info) run = { id: "", version: version ?? "", from_version: info.running.version, step: "verify_sums", index: 0, total: 1, status: "running", detail: {}, error: null, bookmark: null, migrated: false, previous_version_id: null, can_cancel: true, can_roll_back: false, can_dismiss: false, can_abandon: false };
     if (run) progress.set(run);
     void go(firstBody(action, token, version));
   }
@@ -158,7 +160,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     sync();
     if (loadError) return body.replaceChildren(failed(loadError, () => void load()));
     if (!info || !panel) return;
-    const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, dismissBtn, checkBtn, reloadBtn };
+    const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, abandonBtn, dismissBtn, checkBtn, reloadBtn };
     body.replaceChildren(...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));
     sync();
   }

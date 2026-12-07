@@ -10,6 +10,7 @@ import * as M from "../../crates/worker/js/update-minisign.mjs";
 import * as P from "../../crates/worker/js/update-pack.mjs";
 import * as L from "../../crates/worker/js/update-plan.mjs";
 import { splitSql } from "../../crates/worker/js/update-sql.mjs";
+import { canAbandon, STALL_MS } from "../../crates/worker/js/update-state.mjs";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 const DIR = join(ROOT, "crates/release/fixtures");
@@ -18,7 +19,7 @@ const MIGRATIONS = join(ROOT, "migrations");
 const KINDS = [
   "minisign", "trusted_field", "version", "sums", "pack", "asset_hash", "gate", "sql",
   "plan_batch", "check_buckets", "pending", "manifest", "metadata", "version_body",
-  "assets_body", "deployment", "override_value", "health", "boundary", "constants",
+  "assets_body", "deployment", "override_value", "health", "boundary", "constants", "can_abandon",
 ];
 const FILE_KEYS = ["pub", "sig", "data", "sums", "index", "blob"];
 
@@ -118,7 +119,7 @@ const constants = () => ({
   wasm_module: P.WASM_MODULE, sums_max_bytes: P.SUMS_MAX_BYTES,
   free_batch_files: L.FREE_BATCH_FILES, state_prefix: L.STATE_PREFIX,
   max_health_tries: L.MAX_HEALTH_TRIES, health_path: L.HEALTH_PATH,
-  health_window_ms: L.HEALTH_WINDOW_MS, health_passes: L.HEALTH_PASSES,
+  health_window_ms: L.HEALTH_WINDOW_MS, health_passes: L.HEALTH_PASSES, stall_ms: STALL_MS,
   override_header: L.OVERRIDE_HEADER, version_header: L.VERSION_HEADER, record_sql: L.RECORD_SQL,
   assets_query: L.ASSETS_QUERY, upload_query: L.UPLOAD_QUERY, keep_bindings: L.KEEP_BINDINGS,
   required: L.REQUIRED, account_binding: L.ACCOUNT_BINDING, script_binding: L.SCRIPT_BINDING,
@@ -141,6 +142,11 @@ function run(kind, input) {
     case "health": return L.health({ proof: input.proof, status: input.status, seen: input.seen, newId: input.new, passes: input.passes, elapsedMs: input.elapsed_ms, tries: input.tries });
     case "boundary": return L.isBoundary(input.text);
     case "constants": return constants();
+    case "can_abandon": {
+      // Absent keys stay absent, as in a stored run.
+      const r = Object.fromEntries(["status", "step", "bookmark", "moved_at", "started_at"].filter((k) => input[k] != null).map((k) => [k, input[k]]));
+      return canAbandon(r, input.now, input.lease_until ?? null);
+    }
     default:
       if (KINDS.includes(kind)) return plan(kind, input);
       throw new Error(`unknown kind ${kind}`);

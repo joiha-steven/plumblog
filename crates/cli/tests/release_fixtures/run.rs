@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Every kind a case may have; the JS runner has the same list and the manifest declares it.
-pub const KINDS: [&str; 20] = [
+pub const KINDS: [&str; 21] = [
     "minisign",
     "trusted_field",
     "version",
@@ -32,6 +32,7 @@ pub const KINDS: [&str; 20] = [
     "health",
     "boundary",
     "constants",
+    "can_abandon",
 ];
 /// Input keys whose value is a file under the fixture folder.
 pub const FILE_KEYS: [&str; 6] = ["pub", "sig", "data", "sums", "index", "blob"];
@@ -305,6 +306,20 @@ fn health(input: &Value) -> Value {
     })
 }
 
+/// `can_abandon` for a run in `input`'s state at `now`, with the lease ending at `lease_until`.
+fn can_abandon(input: &Value) -> Value {
+    use plumblog_release::update::{Run, Status, Step};
+    let mut r = Run::new("r".into(), "0.2.0".into(), "0.1.0".into(), "old".into());
+    r.status =
+        serde_json::from_value::<Status>(input["status"].clone()).expect("can_abandon: status");
+    r.step = serde_json::from_value::<Step>(input["step"].clone()).expect("can_abandon: step");
+    r.bookmark = input["bookmark"].as_str().map(ToString::to_string);
+    r.moved_at = input["moved_at"].as_u64();
+    r.started_at = input["started_at"].as_u64();
+    let now = input["now"].as_u64().expect("can_abandon: now");
+    json!(r.can_abandon(now, input["lease_until"].as_u64()))
+}
+
 fn constants() -> Value {
     use plumblog_release::update::{Code, Status, Step};
     use update::Blocked;
@@ -323,6 +338,7 @@ fn constants() -> Value {
         Code::HealthTimeout,
         Code::RunBusy,
         Code::RunMissing,
+        Code::Stalled,
     ];
     let statuses = [
         Status::Running,
@@ -349,6 +365,7 @@ fn constants() -> Value {
         "free_batch_files": update::FREE_BATCH_FILES, "state_prefix": update::STATE_PREFIX,
         "max_health_tries": update::MAX_HEALTH_TRIES, "health_path": update::HEALTH_PATH,
         "health_window_ms": update::HEALTH_WINDOW_MS, "health_passes": update::HEALTH_PASSES,
+        "stall_ms": update::STALL_MS,
         "override_header": update::OVERRIDE_HEADER, "version_header": update::VERSION_HEADER,
         "record_sql": update::RECORD_SQL, "assets_query": update::ASSETS_QUERY,
         "upload_query": update::UPLOAD_QUERY, "keep_bindings": update::KEEP_BINDINGS,
@@ -387,6 +404,7 @@ pub fn run(c: &Ctx, kind: &str, input: &Value) -> Value {
         "health" => health(input),
         "boundary" => json!(update::is_boundary(str_of(input, "text"))),
         "constants" => constants(),
+        "can_abandon" => can_abandon(input),
         k if KINDS.contains(&k) => plan_case(c, k, input),
         k => panic!("unknown kind {k}"),
     }

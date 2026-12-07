@@ -38,6 +38,7 @@ fn step_and_code_names_are_the_contracts() {
         Code::HealthTimeout,
         Code::RunBusy,
         Code::RunMissing,
+        Code::Stalled,
     ];
     assert_eq!(
         json!(codes),
@@ -55,7 +56,8 @@ fn step_and_code_names_are_the_contracts() {
             "health_failed",
             "health_timeout",
             "run_busy",
-            "run_missing"
+            "run_missing",
+            "stalled"
         ])
     );
     assert_eq!(json!(Status::RolledBack), json!("rolled_back"));
@@ -110,6 +112,45 @@ fn run_states_decide_cancel_and_rollback() {
         (e.code, e.step),
         (Code::CloudflareError, Step::DeployCanary)
     );
+}
+
+#[test]
+fn a_stalled_run_between_bookmark_and_canary_may_be_abandoned() {
+    let mut r = secret_run();
+    r.step = Step::UploadVersion;
+    r.moved_at = Some(1_000);
+    let late = 1_000 + STALL_MS + 1;
+    assert!(r.can_abandon(late, None));
+    assert!(
+        r.can_abandon(late, Some(late)),
+        "a lease that ends now is not live"
+    );
+    assert!(
+        !r.can_abandon(1_000 + STALL_MS, None),
+        "fresh: not over STALL_MS yet"
+    );
+    assert!(
+        !r.can_abandon(late, Some(late + 1)),
+        "a live lease: a request is mid-step"
+    );
+    r.moved_at = None;
+    r.started_at = Some(late);
+    assert!(
+        !r.can_abandon(late, None),
+        "no moved_at: counts from started_at"
+    );
+    r.moved_at = Some(1_000);
+    r.step = Step::DeployCanary;
+    assert!(
+        !r.can_abandon(late, None),
+        "a canary may exist: roll back instead"
+    );
+    r.step = Step::Migrate;
+    r.bookmark = None;
+    assert!(!r.can_abandon(late, None), "no bookmark: cancel instead");
+    r.bookmark = Some("bm".into());
+    r.fail(Code::CloudflareError, None);
+    assert!(!r.can_abandon(late, None), "not running");
 }
 
 fn running_bindings() -> Vec<Value> {
@@ -269,22 +310,18 @@ fn deployment_bodies_and_the_health_verdict() {
         ..old
     };
     assert_eq!(health(&late), Health::Timeout);
-    // A first proof after the window does not start a streak; one already going finishes.
-    assert_eq!(
-        health(&HealthCheck {
-            proof: true,
-            ..late
-        }),
-        Health::Timeout
-    );
-    assert_eq!(
-        health(&HealthCheck {
-            proof: true,
-            passes: 1,
-            ..late
-        }),
-        Health::Pass
-    );
+    // Past the window nothing promotes, a check that would complete the streak included.
+    for passes in 0..HEALTH_PASSES {
+        assert_eq!(
+            health(&HealthCheck {
+                proof: true,
+                passes,
+                ..late
+            }),
+            Health::Timeout,
+            "{passes} proofs in a row at the window's end"
+        );
+    }
     assert_eq!(
         health(&HealthCheck {
             tries: MAX_HEALTH_TRIES - 1,
