@@ -58,7 +58,9 @@ test("functions: declarations, arrows, methods and callbacks, with their lines",
  * Returns exit code, output and the list after.
  */
 function run(files, list, ...flags) {
-  return runEnv(process.env, files, list, ...flags);
+  // Planted repos are not git repositories: run as a local check (CI fails closed without
+  // origin/main, which its own test covers), whether or not these tests run in CI.
+  return runEnv({ ...process.env, CI: "" }, files, list, ...flags);
 }
 
 /** `run` with its own environment for the script. */
