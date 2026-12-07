@@ -429,7 +429,8 @@ limit_for() {
     AGENTS.md|guides/*.md) echo 60 ;;
     .claude/skills/*/SKILL.md) echo 120 ;;
     # 90, not 80: the owner asked for measured speed and developer sections up front (2026-12-06).
-    README.md) echo 90 ;;
+    # 101: the "Made for reading" section with its pictures, asked for by the owner (2026-12-08).
+    README.md) echo 101 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac
