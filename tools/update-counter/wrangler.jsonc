@@ -1,0 +1,13 @@
+// The release counter (docs/decisions/2026-12-08-update-site-count.md), deployed by
+// scripts/update-counter-deploy, which fills in database_id and main in a temporary copy.
+{
+  "name": "plumblog-update-counter",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // No Workers Logs, no invocation logs: nothing may keep a request's address.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "routes": [{ "pattern": "updates-plumblog.stevensdesk.com", "custom_domain": true }],
+  "d1_databases": [{ "binding": "DB", "database_name": "plumblog-update-counter", "database_id": "FILLED_BY_DEPLOY" }]
+}

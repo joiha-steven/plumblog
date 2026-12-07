@@ -3,7 +3,6 @@
 //! from `PLUMBLOG_BUNDLE_SHA256` and the build target.
 use std::{env, fmt::Write, fs, path::PathBuf};
 
-// Shared with the Worker's build script, which serves the same guides over MCP.
 #[path = "../guides_embed.rs"]
 mod guides_embed;
 

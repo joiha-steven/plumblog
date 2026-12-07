@@ -1,24 +1,30 @@
 /* spring theme. Colors come only from --c-* tokens (theme.toml); everything else is here. */
 
-/* Typography tokens. The admin editor reuses these for its writing column. */
+/* Type. How post text is set lives in the core `text` sheet (theme.toml, core_css): this theme gives
+   it fonts and tracking, and names its values for the chrome. The fallbacks keep that chrome whole on
+   an older core, which has no such sheet. The admin editor reuses these. */
 :root {
   --font: Inter, Inter-fallback, system-ui, sans-serif;
   --display: "Inter Display", Inter, Inter-fallback, system-ui, sans-serif; /* titles only */
   --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; /* self-hosted, same on every device */
-  /* 17px on phones -> 19px on desktop, in rem so a user's larger default text still scales. */
-  --fs: clamp(1.0625rem, .95rem + .45vw, 1.1875rem);
-  --lh: 1.7;           /* room for stacked Vietnamese diacritics */
+  --ty-font: var(--font);
+  --ty-head-font: var(--display);
+  --ty-mono: var(--mono);
+  --ty-track: -.011em; /* Inter's text cut reads slightly loose at 17-19px */
+  --ty-h2-track: -.02em;
+  --ty-h3-track: -.012em;
+  --fs: var(--ty-size, clamp(1.0625rem, .95rem + .45vw, 1.1875rem));
+  --lh: var(--ty-lh, 1.7);
   /* One type scale, in steps of the body size (not em, so nesting never compounds). Mono sits one
      step below the Inter beside it: same x-height, but wider letters read a size larger. */
   --t-xs: calc(var(--fs) * .8125); /* labels on controls, mono beside small text */
-  --t-sm: calc(var(--fs) * .875);  /* meta, nav, captions, notes, tables, code */
-  --t-md: calc(var(--fs) * 1.125); /* list titles, h3, standfirst */
-  --t-lg: calc(var(--fs) * 1.375); /* h2 */
+  --t-sm: var(--ty-sm, calc(var(--fs) * .875)); /* meta, nav, captions, notes, tables, code */
+  --t-md: var(--ty-md, calc(var(--fs) * 1.125)); /* list titles, standfirst */
+  --t-lg: var(--ty-lg, calc(var(--fs) * 1.375));
   --t-xl: clamp(2rem, 1.3rem + 2.8vw, 3rem); /* h1; a style may set its own */
-  --measure: calc(32 * var(--fs)); /* ~66 characters; not em, so it means the same in smaller text */
-  --track: -.011em;    /* Inter's text cut reads slightly loose at 17-19px */
-  --w-strong: 600;
-  --w-head: 650;       /* matches the static Inter Display cut */
+  --measure: var(--ty-measure, calc(32 * var(--fs)));
+  --w-strong: var(--ty-strong, 600);
+  --w-head: var(--ty-head, 650); /* matches the static Inter Display cut */
   --space: 1.1em;      /* block gap outside posts */
   --line: calc(var(--fs) * var(--lh)); /* one body line: post spacing is counted in it, so text keeps one rhythm */
   --gutter: clamp(1rem, 4vw, 2rem);
@@ -59,7 +65,7 @@ body {
   background: var(--c-bg);
   color: var(--c-text);
   font: 400 var(--fs)/var(--lh) var(--font);
-  letter-spacing: var(--track);
+  letter-spacing: var(--ty-track);
   font-feature-settings: var(--features);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -159,43 +165,27 @@ main { padding-block: clamp(2.5rem, 7vw, 5rem) 4rem; }
 
 /* Titles use the display cut; h3 and below stay in the text cut. */
 h1, h2, h3, h4 { font-weight: var(--w-head); line-height: 1.25; text-wrap: balance; margin: 0; }
-h1, .prose h2, .feature-title, .entry-title { font-family: var(--display); }
+h1, .feature-title, .entry-title { font-family: var(--display); }
 h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
-/* Post headings sit on body lines: one line high per line of heading, four times the space above
-   as below, so a heading reads as the start of its text, not the end of the last. */
-.prose { --space: calc(var(--line) * .75); }
-.prose :is(h2, h3, h4) { line-height: var(--line); }
-.prose h2 { font-size: var(--t-lg); letter-spacing: -.02em; margin: calc(var(--line) * 2) 0 calc(var(--line) * .5); }
-.prose h3 { font-size: var(--t-md); letter-spacing: -.012em; margin: calc(var(--line) * 1.5) 0 calc(var(--line) * .25); }
-.prose h4 { font-size: var(--fs); margin: var(--line) 0 0; }
-.prose h2 + h3 { margin-top: calc(var(--line) * .5); }
-/* CJK: a little more leading for dense glyphs, no Latin tracking anywhere (the second list names
-   every selector here and in styles/ that tightens it, so the reset outranks each; a selector
-   that only a style option's markup has is reset in that option's file, so the default page
-   names no option class; the render test holds both complete), strict line-break rules, a thin space beside Latin words and digits but never in code (it
-   would shift monospace columns); Japanese headings break between phrases. */
-.prose:is(:lang(ja), :lang(zh)) { line-height: 1.8; letter-spacing: 0; line-break: strict; text-autospace: normal; }
+.prose { --space: var(--ty-gap, calc(var(--fs) * 1.275)); }
+/* CJK: no Latin tracking anywhere. The second list names every selector here and in styles/ that
+   tightens it, so the reset outranks each; a selector that only a style option's markup has is
+   reset in that option's file, so the default page names no option class (the render test holds
+   both complete). */
 :is(:lang(ja), :lang(zh)), :is(h1, .prose h2, .prose h3, .standfirst, .site-name, .feature-title, .entry-title, .entry > .entry-title, .pager a, .related-list a, blockquote, .intro, .year-label):is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
-.prose :is(pre, code, kbd) { text-autospace: no-autospace; }
-:is(h1, h2, h3):lang(ja) { word-break: auto-phrase; }
 /* Korean breaks between words (spaces), not inside them; a very long word still wraps. */
 :is(.prose, h1, h2, h3):lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
-p, li, dd, blockquote, figcaption, .excerpt { text-wrap: pretty; }
-strong, b { font-weight: var(--w-strong); }
-sub, sup { line-height: 0; }
+.excerpt { text-wrap: pretty; }
 
-/* Underline sits below Vietnamese dot-below marks and descenders, and skips ink. */
-a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--state), text-decoration-color var(--state); }
-a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
+a { transition: color var(--state), text-decoration-color var(--state); }
+.lang-in a:hover { color: var(--c-accent); }
 
-/* Lists */
-.prose ul, .prose ol, .prose li { margin-block: .35em; padding-left: .25em; }
-.prose li > ul, .prose li > ol { margin-block: .35em 0; }
-.prose ::marker { color: var(--c-text-2); font-feature-settings: "tnum"; }
+/* Lists: spacing and indent are the core's. */
 
 /* Task lists: a drawn box in the theme's language, not the browser's. */
-.prose li:has(> label > input[type="checkbox"]) { list-style: none; margin-left: -1.4em; padding-left: 0; }
+.prose li:has(> label > input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
+.prose li > ul > li:has(> label > input[type="checkbox"]) { margin-left: 0; } /* a nested task stays indented */
 /* Centre the box on the first line; flex baseline would sit it on the baseline instead. */
 .prose label:has(> input[type="checkbox"]) { display: inline-flex; gap: .65em; align-items: flex-start; }
 .prose input[type="checkbox"] { appearance: none; -webkit-appearance: none; font: inherit; flex: none; display: inline-grid; place-content: center; width: 1.25em; height: 1.25em; margin: calc((var(--lh) - 1.25) * .5em) 0 0; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-field); box-shadow: var(--inset); }
@@ -204,8 +194,6 @@ a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
 .prose input[type="checkbox"]:checked::before { transform: rotate(-45deg) scale(1); }
 .prose label:has(> input:checked) { color: var(--c-text-2); }
 
-blockquote { padding-left: 1.2em; border-left: 2px solid var(--c-text); }
-blockquote > :last-child { margin-bottom: 0; }
 /* Alerts (renderer: div.callout[data-kind]): a bar and a label in the kind's color on the code
    surface (callout-* tokens, checked >= 4.5:1 there); the label text comes from post.html. */
 .callout { --k: var(--c-callout-note); --label: var(--l-callout-note, none); margin: 0 0 var(--space); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--k); border-start-end-radius: var(--r-item); border-end-end-radius: var(--r-item); background: var(--c-surface); }
@@ -221,10 +209,9 @@ blockquote > :last-child { margin-bottom: 0; }
 hr { border: 0; height: 1px; margin: 2.6em auto; width: 4em; background: var(--c-text-2); }
 
 /* Code. assets/highlight.js adds the tok-* spans on the reader page (only on posts with code). */
-code, kbd, pre { font-family: var(--mono); font-size: var(--t-sm); letter-spacing: 0; font-feature-settings: normal; }
-/* Inline code: a plum tint a step off the page. Its padding is inline-box padding, so a line holding
-   it keeps the paragraph's height; a wrapped piece repeats it. */
-:not(pre) > code { padding: .1em .32em; border-radius: var(--r-sm); background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-code); -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere; }
+pre { font-family: var(--mono); font-size: var(--t-sm); letter-spacing: 0; font-feature-settings: normal; }
+/* Inline code: a plum tint a step off the page; its size and box are the core's. */
+:not(pre) > code { border-radius: var(--r-sm); background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-code); }
 /* A block: a surface a step off the page, edged by a hairline, and a header row on every block
    (language left, or nothing; keys right), so blocks line up and the keys never cover code or what
    sits above the block. Code reads left to right on any page. In light mode the rule alone is too
@@ -269,7 +256,6 @@ pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-sur
 .code pre.more-end { --m1: var(--fade); }
 .code pre:focus-visible { mask: none; } /* the fade would eat the focus ring */
 .code pre.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 2ch hanging each-line; }
-pre code { font-size: inherit; }
 .tok-keyword, .tok-tag { color: var(--c-syn-keyword); }
 .tok-string { color: var(--c-syn-string); }
 .tok-number, .tok-constant { color: var(--c-syn-number); }
@@ -293,7 +279,7 @@ pre code { font-size: inherit; }
 .wrap-key svg { width: 1rem; height: 1rem; }
 :is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
 :is(.copy, .wrap-key):active, .wrap-key[aria-pressed="true"] { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); color: var(--c-text); }
-kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width: 2px; border-radius: var(--r-sm); }
+kbd { border-radius: var(--r-sm); }
 
 /* Media */
 figure { margin-inline: 0; }
@@ -306,9 +292,6 @@ figcaption { margin-top: .7em; font-size: var(--t-sm); line-height: 1.55; color:
   .prose figure.wide figcaption { padding-inline: var(--gutter); }
 }
 
-/* Math: numbers and words in a formula use the text face, so "0,5%" reads as it does in the
-   sentence around it; letters and operators keep the browser's math font (font-family: math). */
-math mn, math mtext { font-family: var(--font); }
 
 /* Tables scroll inside their box instead of widening the page. */
 .table, pre { scrollbar-width: thin; scrollbar-color: var(--c-rule) transparent; }
@@ -322,7 +305,6 @@ th { font-weight: var(--w-strong); border-bottom-color: var(--c-text); white-spa
 thead td { border-bottom-color: var(--c-text); }
 tbody th { border-bottom-color: var(--c-rule); white-space: normal; }
 td:last-child, th:last-child { padding-right: 0; }
-td[align="right"], th[align="right"] { text-align: right; }
 
 /* Post */
 .post-head { margin-bottom: 2.75em; }
@@ -360,9 +342,7 @@ td[align="right"], th[align="right"] { text-align: right; }
 @media (max-width: 36rem) { .pager { grid-template-columns: 1fr; } .pager .next { grid-column: 1; } }
 
 /* Footnotes: classic list at the bottom (no JS, print). */
-.fnref { font-size: var(--t-xs); font-feature-settings: "tnum"; vertical-align: super; line-height: 0; }
-.fnref a { text-decoration: none; color: var(--c-accent); padding: 0 .1em; font-weight: var(--w-strong); }
-.footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--c-rule); font-size: var(--t-sm); line-height: 1.6; color: var(--c-text-2); }
+.footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--c-rule); }
 .footnotes ol { padding-left: 1.4em; }
 .footnotes li { margin-block: .5em; }
 .footnotes p { margin: 0; }
@@ -485,14 +465,9 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .site-foot a { color: inherit; }
 .site-foot .site-name { font-size: var(--t-xs); } /* mono, one step below the footer text */
 
-/* Phones: hyphenate English so a narrow ragged edge stays even (Vietnamese has no dictionary). */
-@media (max-width: 30rem) {
-  .prose p:lang(en), .prose li:lang(en) { hyphens: auto; -webkit-hyphens: auto; }
-  .prose :is(ul, ol) { padding-left: 1.5em; } /* markers hang into a 1rem gutter on phones: keep them inside the column */
-}
 
 @media print {
-  :root { --fs: 11pt; --lh: 1.55; --gutter: 0; color-scheme: light; }
+  :root { --ty-size: 11pt; --ty-lh: 1.55; --gutter: 0; color-scheme: light; }
   body { background: none; }
   .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .code-keys { display: none !important; }
   .has-sidenotes .footnotes { display: block; }

@@ -7,7 +7,7 @@ use crate::link::{self, Embed};
 use crate::marks;
 use crate::mathml;
 use crate::text::{self, Counter};
-use crate::{Options, Rendered, TocEntry, Warning};
+use crate::{Options, Rendered, TocEntry, Warning, math_text};
 use pulldown_cmark::{
     Alignment, BlockQuoteKind, CodeBlockKind, Event, LinkType, Options as Ext, Parser, Tag, TagEnd,
     TextMergeStream,
@@ -550,45 +550,23 @@ impl Writer {
     }
 
     fn math(&mut self, tex: &str, display: bool) {
-        use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, push_mathml};
         self.seen.math = true;
-        // The excerpt is plain text: inline math keeps its source there, so the sentence
-        // around it still reads ("c = a^2", not "c = ."). Display math stays out: a block
-        // (aligned equations) would put raw `\\` and `&` into descriptions and feeds. NFC as
-        // in `prose`, so decomposed input cuts the same.
-        if !display && self.para_depth > 0 && self.note_depth == 0 && self.heading_text.is_none() {
-            self.excerpt_src.push_str(text::nfc(tex.trim()).as_ref());
-        }
-        let storage = Storage::new();
-        // Parse once to find errors: pulldown-latex would print a multi-line diagnostic into
-        // the page. Its output is untrusted even without errors, see `mathml`.
-        let safe_tex = mathml::neutralize(tex);
-        if let Some(err) = Parser::new(&safe_tex, &storage).find_map(Result::err) {
-            let first_line = err
-                .to_string()
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .to_owned();
-            self.math_error(tex, &first_line);
-            return;
-        }
-        let storage = Storage::new();
-        let config = RenderConfig {
-            display_mode: if display {
-                DisplayMode::Block
-            } else {
-                DisplayMode::Inline
-            },
-            ..RenderConfig::default()
+        let mathml = match mathml::convert(tex, display) {
+            Ok(mathml) => Some(mathml),
+            Err(detail) => {
+                self.math_error(tex, &detail);
+                None
+            }
         };
-        let mut raw = String::new();
-        match push_mathml(&mut raw, Parser::new(&safe_tex, &storage), config) {
-            Err(err) => self.math_error(tex, &err.to_string()),
-            Ok(()) => match mathml::sanitize(&raw) {
-                Some(safe) => self.push(&mathml::compact(&safe)),
-                None => self.math_error(tex, "markup outside the MathML allowlist"),
-            },
+        // The excerpt is plain text: inline math is written there as it reads, so the sentence
+        // around it holds, or as an ellipsis when one line cannot say it. Display math stays out.
+        if !display && self.para_depth > 0 && self.note_depth == 0 && self.heading_text.is_none() {
+            let plain = mathml.as_deref().and_then(math_text::plain);
+            let plain = plain.as_deref().unwrap_or("\u{2026}");
+            self.excerpt_src.push_str(&text::nfc(plain));
+        }
+        if let Some(mathml) = mathml {
+            self.push(&mathml::compact(&mathml));
         }
     }
 

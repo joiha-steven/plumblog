@@ -1,0 +1,2 @@
+# why: the core text sheet and its math rules (#521): text.css embedded in the Worker, formulas read as text in excerpts, and the scroll box added around display math. Measured worker.wasm gzip 1,610,659 B on macOS against the budget 1,606,610 (4,049 B over): 4608 covers it.
+wasm-gzip 4608

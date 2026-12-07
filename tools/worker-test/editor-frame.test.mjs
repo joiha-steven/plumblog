@@ -757,7 +757,7 @@ test("POST /api/preview shows the post's settings as its published page will: ex
   assert.equal(auto.status, 200);
   const html = await auto.text();
   assert.match(html, /<meta name="plumblog-preview"/);
-  assert.match(html, /First with x\^2\. Second\./, "the automatic excerpt, math kept");
+  assert.match(html, /First with x\u00b2\. Second\./, "the automatic excerpt, math as it reads");
   assert.match(html, /<a href="\/tag\/rivers" rel="tag">[^<]*Rivers</);
   assert.match(html, /Autumn walks/);
   assert.match(html, /\/media\/901\//, "the cover");

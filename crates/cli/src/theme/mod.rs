@@ -15,6 +15,7 @@ pub mod push;
 pub mod sample;
 mod secrets;
 pub mod store;
+mod text;
 
 use crate::text::{Code, Text};
 use files::DirFiles;

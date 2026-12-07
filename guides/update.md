@@ -2,6 +2,7 @@
 
 Update the blog to the newest release without a terminal: Settings > Update, owner only, signed-in
 session only (an API token cannot start an update). The CLI way is in `setup` (Updating).
+What the blog sends out while checking for a release: `docs/privacy.md`.
 
 ## Do it
 

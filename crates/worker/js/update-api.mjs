@@ -8,6 +8,8 @@
 // `error` (an ErrorCode string) into the API's error answer, `detail` only logged.
 
 import { scrub } from "./update-cloudflare.mjs";
+import { cron } from "./update-cron.mjs";
+import { VIA } from "./update-counter.mjs";
 import { bases } from "./update-fetch.mjs";
 import { HEALTH_WINDOW_MS } from "./update-plan.mjs";
 import { run } from "./update-run.mjs";
@@ -22,6 +24,7 @@ const BINDINGS = ["MEDIA", "DB", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAM
  * The request context every route gets: `now` (ms), `log` (`[request id]`), `fields` (the
  * route's checked fields), `plan` ("free" | "paid"), `running` ({ version, version_id }),
  * `releaseKey` (minisign public key text), `bases` (update-fetch.mjs), `env` (BINDINGS),
+ * `via` (which door asked, for the release counter: update-counter.mjs; undefined for routes that do not check),
  * `requestId` (the run's lease holder), `token` (pasted, else remembered; "" when neither) and
  * `healthWindowMs` (HEALTH_WINDOW_MS; only a contract-tests build hands over a shorter one).
  */
@@ -31,6 +34,7 @@ export function context(input, env) {
     log: `[${input.request_id}]`,
     requestId: String(input.request_id),
     fields: input.fields ?? {},
+    via: VIA[input.route],
     plan: input.plan,
     running: input.running,
     releaseKey: input.release_key,
@@ -52,6 +56,8 @@ export async function handle(input, env) {
     switch (input.route) {
       case "status":
         return await status(c);
+      case "cron":
+        return await cron(c);
       case "token":
         return await token(c);
       case "run":

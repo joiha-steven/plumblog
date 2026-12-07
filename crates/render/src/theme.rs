@@ -915,7 +915,7 @@ impl Theme {
         // the original's, but every string around it is the page's.
         let entry = self.entry_in(post, chrome, zone);
         let description = entry.excerpt.clone();
-        let html = crate::images::sized(
+        let html = crate::body::html(
             &post.body.html,
             &post.media,
             self.image_sizes(),

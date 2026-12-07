@@ -3,10 +3,12 @@
 // conflicts), and the guides as resources.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { startWorker } from "./harness.mjs";
+import { ASSETS_DIR, startWorker } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -91,6 +93,25 @@ function result(r) {
 
 const newPost = (slug) => ({ lang: "en", slug, title: `Title ${slug}`, markdown: `Body of ${slug}.` });
 
+// First in the file: the mark sticks for the isolate once the module has loaded.
+describe("mcp guides module", () => {
+  const loaded = (headers) => headers.get("x-plumblog-guides");
+
+  test("only a resource call loads it: reader pages, initialize and tools do not", async () => {
+    for (const path of ["/", "/no-such-post", "/search?q=a", "/feed.xml", "/healthz"]) {
+      const res = await fetch(`${w.url}${path}`);
+      await res.text();
+      assert.equal(loaded(res.headers), null, `${path} loaded the guides`);
+    }
+    const hello = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    assert.equal(loaded(hello.headers), null, "initialize loaded the guides");
+    assert.equal(loaded((await rpc("tools/list")).headers), null, "tools/list loaded the guides");
+    const list = await rpc("resources/list");
+    assert.ok(list.json.result.resources.length > 0, list.text);
+    assert.equal(loaded(list.headers), "loaded", "the mark works");
+  });
+});
+
 describe("mcp transport", () => {
   test("initialize negotiates the version", async () => {
     const r = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
@@ -101,6 +122,9 @@ describe("mcp transport", () => {
     assert.equal(r.json.result.protocolVersion, "2025-06-18");
     assert.equal(r.json.result.serverInfo.name, "plumblog");
     assert.deepEqual(r.json.result.capabilities, { tools: { listChanged: false }, resources: { listChanged: false } });
+    // A client that never lists resources still learns where to start and what to ask about.
+    assert.match(r.json.result.instructions, /plumblog:\/\/guides\/getting-started/);
+    assert.match(r.json.result.instructions, /Ask the owner before you publish or delete/);
     const old = await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {} });
     assert.equal(old.json.result.protocolVersion, "2025-11-25");
     const bad = await rpc("ping", undefined, { headers: { "mcp-protocol-version": "1999-01-01" } });
@@ -351,5 +375,70 @@ describe("mcp resources", () => {
     const missing = await rpc("resources/read", { uri: "plumblog://guides/nope" });
     assert.equal(missing.json.error.code, -32602);
     assert.deepEqual(missing.json.error.data, { error: "store.not_found", field: "uri" });
+  });
+
+  test("every guide a guide points to is a resource, the generated ones included", async () => {
+    const list = (await rpc("resources/list")).json.result.resources;
+    const names = new Set(list.map((r) => r.name));
+    const dir = new URL("../../guides/", import.meta.url);
+    const pointed = readdirSync(dir).flatMap((f) => [...readFileSync(new URL(f, dir), "utf8").matchAll(/blog guide ([a-z0-9-]+)/g)].map((m) => m[1]));
+    assert.deepEqual([...new Set(pointed)].filter((n) => !names.has(n)), []);
+    const text = async (name) => (await rpc("resources/read", { uri: `plumblog://guides/${name}` }, { bearer: TOK.read })).json.result.contents[0].text;
+    // The API guide is the Worker's own route table: every route /api/v1/reference lists.
+    const api = await text("api");
+    const { routes } = await (await fetch(`${w.url}/api/v1/reference`, { headers: { authorization: `Bearer ${TOK.read}` } })).json();
+    assert.ok(routes.length > 20, JSON.stringify(routes));
+    for (const r of routes) assert.ok(api.includes(`\n## ${r.method} ${r.path}\n`), `${r.method} ${r.path}`);
+    assert.match(await text("options"), /^# Theme and plugin options\n[\s\S]*\n## Field types\n/);
+    assert.match(await text("token"), /^# Cloudflare API token\n[\s\S]*\| Account \| D1 \| Edit \|/);
+  });
+});
+
+describe("mcp guides module that cannot load", () => {
+  let broken, dir;
+  before(async () => {
+    // The build as it is, with a guide text file that throws when imported.
+    dir = mkdtempSync(join(process.env.WORKER_TEST_RUN_DIR ?? tmpdir(), "plumblog-broken-guides-"));
+    cpSync(dirname(ASSETS_DIR), dir, { recursive: true, filter: (from) => basename(from) !== "assets" });
+    writeFileSync(join(dir, "guides-text.mjs"), 'export const GUIDES = [];\nthrow new Error("guides broken on purpose");\n');
+    broken = await startWorker({
+      main: join(dir, "entry.mjs"),
+      seedSql: `INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', ${T}, ${T});
+        INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (1, 'owner', ${sq(sha256hex(TOK.owner))}, 'owner', ${T});`,
+    });
+  });
+  after(async () => {
+    await broken?.stop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function call(method, params) {
+    const res = await fetch(`${broken.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOK.owner}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  }
+
+  // The Worker's output reaches the test a moment after the answer does.
+  async function logged(what) {
+    const lines = () => broken.log().split("\n").filter((l) => l.includes(what));
+    for (let i = 0; i < 100 && lines().length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    return lines();
+  }
+
+  test("is an internal error with one log line, never an empty or missing guide", async () => {
+    const list = await call("resources/list");
+    assert.equal(list.result, undefined, JSON.stringify(list));
+    assert.equal(list.error.code, -32603, JSON.stringify(list));
+    assert.equal(list.error.data.error, "internal");
+    const lines = await logged("/mcp resources/list");
+    assert.equal(lines.length, 1, broken.log());
+    assert.match(lines[0], /guides broken on purpose/);
+    // Not "no such guide" either: the client must not conclude the guide does not exist.
+    const read = await call("resources/read", { uri: "plumblog://guides/setup" });
+    assert.equal(read.error.code, -32603, JSON.stringify(read));
   });
 });

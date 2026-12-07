@@ -1,6 +1,5 @@
-//! guides/*.md as Rust source, shared by the `blog` CLI's and the Worker's build scripts
-//! (each includes this file with `#[path]`): `blog guide` and the MCP resources embed the same
-//! files under the same checks, so they cannot disagree.
+//! guides/*.md as Rust source, for the `blog` CLI's build script, which includes this file
+//! with `#[path]`. The Worker's MCP resources come from the CLI (`plumblog_cli::guides`).
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};

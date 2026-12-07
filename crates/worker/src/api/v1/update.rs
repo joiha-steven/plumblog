@@ -69,6 +69,55 @@ fn set(o: &Object, key: &str, v: &JsValue) {
     let _ = Reflect::set(o, &key.into(), v);
 }
 
+/// The daily update check (the cron's daily run; update-cron.mjs): at most once a UTC day, it
+/// asks for the newest release (counted as `via=cron`) and refreshes the cache the admin reads.
+/// Last in the run and best effort: nothing here may fail the cron, so a failure is only logged.
+/// Its calls are not in the run's hand count (`webhooks::SUBREQUESTS`), which is why it comes after
+/// every counted job; a run that spent the cap loses this check for the day.
+pub async fn daily_check(env: &worker::Env, request_id: &str, scheduled_ms: f64) {
+    let var = |n: &str| {
+        env.var(n)
+            .ok()
+            .map(|v| v.to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let fields = Object::new();
+    set(&fields, "scheduled_ms", &scheduled_ms.into());
+    let running = Object::new();
+    set(&running, "version", &plumblog_model::VERSION.into());
+    let (key, test) = trust(var);
+    let handed = Object::new();
+    set(&handed, "route", &"cron".into());
+    set(&handed, "request_id", &request_id.into());
+    set(&handed, "fields", &fields);
+    set(&handed, "plan", &"free".into());
+    set(&handed, "running", &running);
+    set(&handed, "release_key", &key.into());
+    set_test(&handed, test);
+    match lazy_js::call(env, "update", &handed, None).await {
+        Ok(out) => {
+            if let Some(e) = lazy_js::field(&out, "error").as_string() {
+                let detail = lazy_js::field(&out, "detail")
+                    .as_string()
+                    .unwrap_or_default();
+                worker::console_error!("[{request_id}] update.daily_check: {e}: {detail}");
+            }
+        }
+        Err(e) => worker::console_error!("[{request_id}] update.daily_check: {e}"),
+    }
+}
+
+fn set_test(handed: &Object, test: Option<TestOverrides>) {
+    if let Some((base, window_ms)) = test {
+        let t = Object::new();
+        set(&t, "base", &base.into());
+        if let Some(ms) = window_ms {
+            set(&t, "health_window_ms", &ms.into());
+        }
+        set(handed, "test", &t);
+    }
+}
+
 /// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/run` and
 /// `POST /api/v1/update/probe`.
 ///
@@ -117,14 +166,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     set(&handed, "plan", &plan.into());
     set(&handed, "running", &running);
     set(&handed, "release_key", &key.into());
-    if let Some((base, window_ms)) = test {
-        let t = Object::new();
-        set(&t, "base", &base.into());
-        if let Some(ms) = window_ms {
-            set(&t, "health_window_ms", &ms.into());
-        }
-        set(&handed, "test", &t);
-    }
+    set_test(&handed, test);
     let out = lazy_js::call(&ctx.env, "update", &handed, None)
         .await
         .map_err(|e| Error::new(ErrorCode::Internal, format!("update module: {e}")))?;

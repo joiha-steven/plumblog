@@ -3,7 +3,8 @@
 //! webhook deliveries, then pre-renders reader pages into R2 and deletes retired ones
 //! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log, old
 //! deliveries and expired sessions, deletes old visitor salts and, last, aborts uploads in parts
-//! left unfinished for a day (`media_upload::cleanup`), and the runs of 00:20-01:29
+//! left unfinished for a day (`media_upload::cleanup`) and, last, the once-a-day update check
+//! (`api::v1::update::daily_check`), and the runs of 00:20-01:29
 //! roll up finished stats days (`stats::rollup`). Each job stands alone: one failing never
 //! skips the others. The JS entry's cron gate (`js/entry.mjs`, `due`) runs this only when one
 //! of these has work: a change to when a job has work must change the gate too
@@ -127,6 +128,11 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         .await;
         crate::subrequests::lap(UPLOADS_JOB, uploads);
         used += uploads;
+    }
+    // The update check counts this site once a day and refreshes the release the admin reads.
+    // Last, outside the hand count: it only runs when everything above had its share.
+    if daily {
+        crate::api::v1::update::daily_check(env, scope.request_id().as_str(), scheduled_ms).await;
     }
     // Test builds: the calls this run made next to the jobs' own count (the gate's reserve
     // included), which tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to

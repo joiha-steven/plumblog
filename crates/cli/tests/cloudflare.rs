@@ -11,6 +11,7 @@ mod fake_release;
 mod fake_site;
 mod listing;
 mod media_clean;
+mod rerender;
 mod restore;
 mod restore_media;
 mod setup;
