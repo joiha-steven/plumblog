@@ -90,6 +90,9 @@ if [ "$mode" != docs ]; then
 step "fmt"
 cargo fmt --all --check || fail "rustfmt: run 'cargo fmt --all'"
 
+step "default icon PNGs"
+node scripts/icon-render.mjs --check || fail "web/icons/ differ from mark.rs (above)"
+
 if [ "$mode" = full ]; then
 step "clippy (host: every crate but worker)"
 cargo clippy -q --workspace --exclude plumblog-worker --all-targets -- -D warnings \

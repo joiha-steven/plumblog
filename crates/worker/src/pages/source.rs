@@ -161,7 +161,7 @@ pub struct Settings {
     /// Public origin (`https://example.com`) for canonical URLs, feeds and the sitemap.
     /// Production must set it: otherwise the request's Host header decides public URLs.
     pub origin: Option<String>,
-    /// The owner's site icon (`/media/...` or an absolute https URL); `None`: the generated mark.
+    /// The owner's site icon (`/media/...` or an absolute https URL); `None`: the plumblog mark.
     pub icon: Option<String>,
     /// Default social card image for pages without a cover, same URL forms as `icon`.
     pub image: Option<String>,
