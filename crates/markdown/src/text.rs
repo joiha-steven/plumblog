@@ -81,6 +81,18 @@ fn kind(c: char) -> Kind {
     }
 }
 
+/// Chinese, Japanese or Korean letters: text where a mark may touch the words around it
+/// (no spaces in Chinese and Japanese; Korean particles attach to the word).
+pub(crate) fn is_cjk(c: char) -> bool {
+    kind(c) == Kind::Cjk
+        || matches!(c as u32,
+            0x3005..=0x3007             // iteration and closing marks, ideographic zero
+            | 0x3099..=0x309A           // kana voicing (decomposed input)
+            | 0xAC00..=0xD7A3           // Hangul syllables
+            | 0xFF66..=0xFF9F           // halfwidth katakana
+        )
+}
+
 /// Byte ranges of words in `s`: whitespace-separated runs, with each unspaced-script
 /// character (plus its marks) its own word.
 fn words(s: &str) -> impl Iterator<Item = (usize, usize, Kind)> + '_ {
