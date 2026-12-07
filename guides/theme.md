@@ -3,13 +3,12 @@
 Change how the blog looks: theme options, styles and colors through the API.
 
 The blog ships one theme, `spring` (sans-serif, light and dark). Writing options needs a token
-with `theme.manage` (owner); see `blog guide write` for the token and request conventions.
+with `theme.manage` (owner); `blog guide write` has the token and request conventions, and
+`blog guide options` every field type and the checks a value must pass:
 
 ```sh
 blog guide options
 ```
-
-`blog guide options` gives every field type and the checks a value must pass.
 
 ## Change options
 
@@ -24,7 +23,8 @@ blog guide options
 Only stored values come back; anything missing uses its declared default. Values by
 type: `choice` the choice's `value` string; `color` a hex string that overrides the token the
 option names; `toggle` `true`/`false`; `number` within its limits; `image` a media id from
-`blog guide write`. Choices marked `draft` are not offered: do not set them.
+`blog guide write`. Choices marked `draft` are not offered: do not set them. `frame` (with
+`frame_width`, `frame_color`) frames pictures and the cover, but never a picture that is a link.
 
 The API checks only the key's shape, not the declaration. A value that fails it is not refused:
 pages use the default and log `option.invalid`. So check each value against the declarations

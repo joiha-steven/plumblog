@@ -13,6 +13,7 @@ pub mod feeds;
 mod images;
 mod json;
 mod keys;
+mod option_sheet;
 pub mod options;
 mod plugin;
 pub mod pushed;
