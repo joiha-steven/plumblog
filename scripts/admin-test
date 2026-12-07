@@ -9,4 +9,6 @@ cd "$(dirname "$0")/.."
 files=()
 for f in "$@"; do files+=("tools/admin-test/${f##*/}"); done
 [ ${#files[@]} -gt 0 ] || files=("tools/admin-test/*.test.mjs")
-exec node --max-old-space-size=1024 --import ./tools/admin-test/setup.mjs --test "${files[@]}"
+# A stuck test file fails with its name after 120 s instead of holding the CI shard to its 20 min
+# timeout. Node applies the cap to a whole file too: the slowest (paste.test.mjs) takes 16 s here.
+exec node --max-old-space-size=1024 --import ./tools/admin-test/setup.mjs --test --test-timeout=120000 "${files[@]}"
