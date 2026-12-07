@@ -1,0 +1,2 @@
+# why: the five new languages' admin text (decision 2026-12-08-five-locales). The editor load counts the largest editor text area of any language; a CJK area is larger in gzip than vi's. Measured locally on this branch: editor load 188,019 B against a 187,793 cap (the plumbing PR's own editor-load 29 covers its CSS rule), so the text adds about 200 B; 203 covers it.
+editor-load 203
