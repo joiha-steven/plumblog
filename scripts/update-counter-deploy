@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Deploys the release counter (tools/update-counter; docs/privacy.md): creates its D1 database if
+# it is missing, applies schema.sql, then deploys the Worker on updates-plumblog.stevensdesk.com.
+# Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment (never in a file here;
+# the token must be allowed to edit Workers, D1 and the stevensdesk.com zone's Workers routes).
+#   scripts/update-counter-deploy
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "update-counter-deploy: FAIL: $1" >&2; exit 1; }
+[ -n "${CLOUDFLARE_API_TOKEN:-}" ] || fail "CLOUDFLARE_API_TOKEN is not set in the environment"
+[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || fail "CLOUDFLARE_ACCOUNT_ID is not set in the environment"
+wrangler=tools/node_modules/.bin/wrangler
+[ -x "$wrangler" ] || fail "wrangler is not installed (run scripts/tools-install)"
+
+dir=tools/update-counter
+name=plumblog-update-counter
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+info() { "$wrangler" d1 info "$name" --json 2>/dev/null; }
+if ! info >"$tmp/info.json"; then
+  echo "update-counter-deploy: creating D1 database $name"
+  "$wrangler" d1 create "$name" >"$tmp/create.log" 2>&1 || fail "creating the D1 database (the wrangler output is not shown: it may hold account details)"
+  info >"$tmp/info.json" || fail "reading the new D1 database"
+fi
+id=$(node -e 'const i = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const v = i.uuid ?? i.database_id ?? i.id; if (!/^[0-9a-f-]{36}$/.test(v ?? "")) process.exit(1); console.log(v)' "$tmp/info.json") \
+  || fail "could not read the database id"
+
+"$wrangler" d1 execute "$name" --remote --file "$dir/schema.sql" >/dev/null || fail "applying schema.sql"
+
+# The checked-in config has a placeholder id and a relative main; the copy has the real ones.
+sed -e "s|FILLED_BY_DEPLOY|$id|" -e "s|\"main\": \"worker.mjs\"|\"main\": \"$PWD/$dir/worker.mjs\"|" "$dir/wrangler.jsonc" >"$tmp/wrangler.jsonc"
+"$wrangler" deploy --config "$tmp/wrangler.jsonc" || fail "wrangler deploy"
+echo "update-counter-deploy: done. Check: curl -s 'https://updates-plumblog.stevensdesk.com/v1/latest?v=dev&via=admin' (counts one ask)"
