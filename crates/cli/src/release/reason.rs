@@ -4,6 +4,8 @@
 
 use crate::text::Text;
 use plumblog_i18n::{Key, key};
+use plumblog_release::pack::Problem;
+use plumblog_release::sums::SumsError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
@@ -72,6 +74,13 @@ pub enum Reason {
     SigGlobalNotBase64,
     SigGlobalWrongLength,
     SigUnknownAlgorithm,
+    // the update pack and SHA256SUMS
+    Pack(Problem),
+    Sums(SumsError),
+    /// A pack entry is not in the release bundle, or differs from it.
+    PackBundleDiffers,
+    /// A release bundle file is missing from the pack.
+    PackNotInPack,
     /// A parser or OS message shown as it is (technical, not translated).
     Detail(String),
 }
@@ -145,7 +154,60 @@ impl Reason {
             Self::SigGlobalNotBase64 => p(key!("cli.reason.sig_global_not_base64")),
             Self::SigGlobalWrongLength => p(key!("cli.reason.sig_global_wrong_length")),
             Self::SigUnknownAlgorithm => p(key!("cli.reason.sig_unknown_algorithm")),
+            Self::Pack(p) => pack_problem(p, text),
+            Self::Sums(e) => sums_error(e, text),
+            Self::PackBundleDiffers => p(key!("cli.reason.pack_bundle_differs")),
+            Self::PackNotInPack => p(key!("cli.reason.pack_not_in_pack")),
             Self::Detail(s) => s.clone(),
         }
+    }
+}
+
+fn pack_problem(problem: &Problem, text: &Text) -> String {
+    let p = |k: Key| text.t(k, &[]);
+    match problem {
+        Problem::TooLarge => p(key!("cli.reason.pack_too_large")),
+        Problem::Json(detail) => detail.clone(),
+        Problem::Format(n) => text.t(
+            key!("cli.reason.pack_format"),
+            &[
+                ("format", n.to_string()),
+                ("supported", plumblog_release::pack::FORMAT.to_string()),
+            ],
+        ),
+        Problem::Version => p(key!("cli.reason.pack_version")),
+        Problem::MinFrom => p(key!("cli.reason.pack_min_from")),
+        Problem::Commit => p(key!("cli.reason.pack_commit")),
+        Problem::BlobName => p(key!("cli.reason.pack_blob_name")),
+        Problem::Hash => p(key!("cli.reason.pack_hash")),
+        Problem::Date => p(key!("cli.reason.pack_date")),
+        Problem::Name => p(key!("cli.reason.pack_name")),
+        Problem::ContentType => p(key!("cli.reason.pack_content_type")),
+        Problem::MainModule => p(key!("cli.reason.pack_main_module")),
+        Problem::NoWasm => p(key!("cli.reason.pack_no_wasm")),
+        Problem::Empty => p(key!("cli.reason.pack_empty")),
+        Problem::Duplicate => p(key!("cli.reason.duplicate")),
+        Problem::Order => p(key!("cli.reason.pack_order")),
+        Problem::Gap => p(key!("cli.reason.pack_gap")),
+        Problem::Overlap => p(key!("cli.reason.pack_overlap")),
+        Problem::End => p(key!("cli.reason.pack_end")),
+        Problem::Length => p(key!("cli.reason.pack_length")),
+        Problem::BlobDiffers => p(key!("cli.reason.pack_blob_differs")),
+        Problem::HashDiffers => p(key!("cli.reason.pack_hash_differs")),
+    }
+}
+
+fn sums_error(e: &SumsError, text: &Text) -> String {
+    let line = |k: Key, n: usize| text.t(k, &[("line", n.to_string())]);
+    match e {
+        SumsError::TooLarge => text.t(key!("cli.reason.too_large"), &[]),
+        SumsError::Empty => text.t(key!("cli.reason.sums_empty"), &[]),
+        SumsError::BadLine(n) => line(key!("cli.reason.sums_bad_line"), *n),
+        SumsError::BadHash(n) => line(key!("cli.reason.sums_bad_hash"), *n),
+        SumsError::UnsafeName(n) => line(key!("cli.reason.sums_unsafe_name"), *n),
+        SumsError::Duplicate(name) => text.t(
+            key!("cli.reason.sums_duplicate"),
+            &[("name", name.chars().filter(|c| !c.is_control()).collect())],
+        ),
     }
 }

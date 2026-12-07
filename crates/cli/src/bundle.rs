@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 /// Files at the assets root that configure assets instead of being served (wrangler 4.160.0
 /// `createAssetsIgnoreFunction` ignores the same three).
-const ASSET_META_FILES: &[&str] = &["_headers", "_redirects", ".assetsignore"];
+pub const ASSET_META_FILES: &[&str] = &["_headers", "_redirects", ".assetsignore"];
 /// Largest asset Workers static assets accept (wrangler's `MAX_ASSET_SIZE`).
 const MAX_ASSET_BYTES: u64 = 25 * 1024 * 1024;
 
@@ -51,25 +51,8 @@ pub struct Bundle {
     pub migrations: Vec<crate::migrations::Migration>,
 }
 
-/// The asset hash: the first 32 hex characters of the SHA-256 of base64(content) followed
-/// by the extension. The direct upload docs ask for 32 hex characters per file; wrangler
-/// (`hashFile`) hashes the same input with BLAKE3, also cut to 32. Any stable content hash works: it is the key the upload session
-/// compares to decide which files are missing.
-/// <https://developers.cloudflare.com/workers/static-assets/direct-upload/>
-#[must_use]
-pub fn asset_hash(bytes: &[u8], path: &str) -> String {
-    // As wrangler: base64 of the content plus the extension, so identical bytes served with
-    // different types (an empty a.css and b.js) are different assets.
-    let ext = Path::new(path)
-        .extension()
-        .map(|e| e.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut input = crate::setup::base64_std(bytes).into_bytes();
-    input.extend_from_slice(ext.as_bytes());
-    let mut h = plumblog_auth::base64url::hex(&plumblog_auth::sha256::sha256(&input));
-    h.truncate(32);
-    h
-}
+/// The asset hash Cloudflare's upload session keys on (shared with the update pack).
+pub use plumblog_release::pack::asset_hash;
 
 /// Content type for an uploaded asset, by extension; `application/null` (no header), as
 /// wrangler sends for unknown types.
@@ -290,18 +273,6 @@ pub fn multipart(parts: &[Part]) -> (String, Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hash_is_32_hex_of_sha256() {
-        // sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
-        // sha256("YWJjcss") (base64 of "abc", then the extension).
-        let h = asset_hash(b"abc", "/x.css");
-        assert_eq!(h.len(), 32);
-        assert_ne!(h, asset_hash(b"abc", "/x.js"));
-        assert_eq!(h, asset_hash(b"abc", "/other/y.css"));
-        // Two empty files with different types are different assets.
-        assert_ne!(asset_hash(b"", "/a.css"), asset_hash(b"", "/b.js"));
-    }
 
     #[test]
     fn multipart_has_every_part_and_a_closing_boundary() {

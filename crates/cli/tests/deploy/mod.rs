@@ -1321,8 +1321,28 @@ fn no_token_or_secret_in_output_state_or_backups() {
         secret(&fake, "TURNSTILE_SECRET").unwrap(),
         "sessionJWT".into(),
         "completionJWT".into(),
-        "s1g".into(),
     ];
+    // Each marker must be one this run really handled, and long enough that random text (a site
+    // id, a hash) never holds it by chance: a stale three-letter "s1g" (the signature of a
+    // removed export flow) once failed this test when a random site id contained it.
+    let sent: Vec<String> = fake
+        .requests()
+        .iter()
+        .map(|q| format!("{} {} {:?} {}", q.path, q.query, q.headers, q.body))
+        .collect();
+    let sent = sent.join("\n");
+    for s in &secrets {
+        assert!(
+            s.len() >= 10,
+            "marker {s:?} is short enough to occur by chance"
+        );
+    }
+    for s in [GOOD, "sessionJWT", "completionJWT"] {
+        assert!(
+            sent.contains(s),
+            "marker {s:?} was never sent: stale, drop it"
+        );
+    }
     let mut texts = vec![r.out.clone(), r.result.unwrap_err().message];
     texts.push(std::fs::read_to_string(state::path(&dir.0)).unwrap());
     for e in std::fs::read_dir(dir.0.join("backups")).unwrap() {

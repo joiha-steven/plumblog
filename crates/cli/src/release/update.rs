@@ -3,7 +3,7 @@
 //! running one atomically. Nothing is replaced unless every check passed.
 
 use super::fetch::{FetchError, RELEASES_PAGE, Source};
-use super::minisign::{KeyError, PublicKey, SigError, key_id_hex};
+use super::minisign::{KeyError, PublicKey, SigError, key_id_hex, verify};
 use super::reason::Reason;
 use super::{Version, archive, archive_failure, fetch_failure, sha256_hex, temp_name};
 use crate::setup::Failure;
@@ -118,7 +118,7 @@ fn verify_sums(key: &PublicKey, tag: &str, src: &Source, text: &Text) -> Result<
         )
     };
     let sig = String::from_utf8(sig).map_err(|_| invalid(Reason::SignatureNotText))?;
-    key.verify(&sig, &sums).map_err(|e| match e {
+    verify(key, &sig, &sums).map_err(|e| match e {
         SigError::KeyMismatch { want, got } => fail(
             Code::UpdateKeyMismatch,
             text,

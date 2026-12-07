@@ -640,6 +640,7 @@ dependencies = [
  "plumblog-i18n",
  "plumblog-markdown",
  "plumblog-model",
+ "plumblog-release",
  "plumblog-render",
  "plumblog-store",
  "plumblog-syslog",
@@ -681,6 +682,15 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "unicode-properties",
+]
+
+[[package]]
+name = "plumblog-release"
+version = "0.1.1"
+dependencies = [
+ "plumblog-auth",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
