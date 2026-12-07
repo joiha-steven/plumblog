@@ -1,0 +1,2 @@
+# why: the main menu holds pages and plain links, not just tags (#449, decision 2026-12-07-menu-items): the site_menu parser, its URL checks, the page lookup and the nav builder in pages/menu.rs. CI measured 1,580,052 B gzip at 4f981099 against the 1,573,888 budget main already filled; +6,400 covers the 6,164 B with room for rounding.
+wasm-gzip 6400
