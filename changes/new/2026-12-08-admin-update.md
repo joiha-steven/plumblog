@@ -1,0 +1,1 @@
+- Update your blog from the admin. Settings > Update shows the newest release and its notes, and one button installs it with a Cloudflare token you paste in. The new version is tested before visitors see it and rolled back by itself if it doesn't come online. Steps and troubleshooting are in `guides/update.md` (#457).

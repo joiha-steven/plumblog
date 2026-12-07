@@ -10,7 +10,9 @@ mod html;
 mod keep;
 mod link;
 mod marks;
+mod math_text;
 mod mathml;
+pub mod stored;
 mod text;
 
 pub use comment::{COMMENT_LINK_REL, CommentHtml, render_comment};

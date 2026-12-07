@@ -1,0 +1,1 @@
+- Table columns you aligned right or center stayed left. Aligned equations and cases lined up wrong. Both are fixed (#521).

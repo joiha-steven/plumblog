@@ -248,9 +248,9 @@ fn a_preview_shows_the_post_settings_as_the_post_page_does() {
     );
     assert!(html.contains("Wren Owner"), "author byline");
     assert!(html.contains("2023-11-14"), "the post's own date");
-    // No excerpt written: the automatic one, math kept as its source, as the published page.
+    // No excerpt written: the automatic one, math written as it reads, as the published page.
     assert!(
-        html.contains("First paragraph with x^2. Second."),
+        html.contains("First paragraph with x\u{b2}. Second."),
         "automatic excerpt"
     );
     let written = run(super::preview(

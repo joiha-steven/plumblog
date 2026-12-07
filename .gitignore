@@ -9,6 +9,8 @@ backups/
 wrangler.toml
 wrangler.json
 wrangler.jsonc
+# The counter's config holds no ids (the deploy script fills them in a temporary copy) and carries its logs-off promise.
+!tools/update-counter/wrangler.jsonc
 node_modules/
 .wrangler/
 .DS_Store

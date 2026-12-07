@@ -1,5 +1,6 @@
 // The toast's action button, its pause on hover or focus, and how a later toast treats it (web/admin/src/ui.ts).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -65,10 +66,12 @@ test("a plain toast arriving during an action toast shows at once above it; the 
   toast("Something else", 1000);
   const texts = [...document.querySelectorAll(".toast")].map((x) => x.textContent);
   assert.deepEqual(texts, ["MovedUndo", "Something else"]);
-  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--lift") !== "", true, "stands above the Undo toast");
+  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--toast-lift") !== "", true, "stands above the Undo toast");
+  // --lift is the 1 px hover token: a toast that sets it moves its own buttons instead.
+  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--lift"), "", "and leaves the hover token alone");
   await wait(160);
   assert.deepEqual([...document.querySelectorAll(".toast")].map((x) => x.textContent), ["Something else"], "the Undo toast timed out, the other stays");
-  assert.equal(document.querySelector(".toast").style.getPropertyValue("--lift"), "", "and drops to the bottom");
+  assert.equal(document.querySelector(".toast").style.getPropertyValue("--toast-lift"), "", "and drops to the bottom");
   assert.equal(ran, 0);
 });
 
@@ -84,4 +87,23 @@ test("plain toasts still replace each other", () => {
   toast("Two");
   assert.equal(document.querySelectorAll(".toast").length, 1);
   assert.equal(el().textContent, "Two");
+});
+
+// happy-dom has no layout or painting, so these two phone rules are read from the shipped CSS.
+const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
+const rule = (selector) => css.split("\n").find((l) => l.trimStart().startsWith(`${selector} {`)) ?? "";
+
+test("phone: the toast's close key takes a full finger (44px) without growing", () => {
+  const area = rule(".toast .toast-x::after");
+  assert.match(area, /width: var\(--ctl\); height: var\(--ctl\);/, "--ctl is 44px on touch");
+  assert.match(area, /position: absolute/, "out of the flow, so nothing moves");
+  assert.match(rule(".toast .toast-x"), /position: relative/);
+  // The touch rule for toast buttons pads inline: on this 20px key that pushed the glyph 5px off the area's centre.
+  assert.match(rule(".toast .toast-x"), /padding: 0;/);
+});
+
+test("phone: nothing reads through the bottom bar", () => {
+  const bar = css.split("\n").find((l) => l.trimStart().startsWith(".side {") && l.includes("position: fixed")) ?? "";
+  assert.match(bar, /background: var\(--surface\)/, "an opaque colour, in light and dark");
+  assert.doesNotMatch(bar, /--glass\)|backdrop-filter/);
 });

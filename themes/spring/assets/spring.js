@@ -1,4 +1,14 @@
 // spring theme: light/dark toggle, search panel, comment form helpers and sidenotes (code-block keys live in highlight.js, loaded only with code). Every page works fully without this file.
+
+// Chrome leaves space after a root with some math fonts (STIX Two Math, on Macs). It is measured
+// and taken back, so a browser or font without the gap is left alone. Before the scroll boxes
+// below are sized.
+for (const r of document.querySelectorAll(".prose :is(msqrt, mroot)")) {
+  const content = r.localName === "mroot" ? r.firstElementChild : r.lastElementChild;
+  const extra = content ? r.getBoundingClientRect().right - content.getBoundingClientRect().right : 0;
+  if (extra > parseFloat(getComputedStyle(r).fontSize) / 5) r.style.marginRight = -extra + "px";
+}
+
 (() => {
   const d = document, root = d.documentElement;
 
@@ -175,16 +185,16 @@
   const prose = d.querySelector(".prose");
   if (!prose) return;
 
-  // A code block or table wider than the column scrolls inside its box. Chrome lets the keyboard
+  // A code block, table or formula wider than the column scrolls inside its box. Chrome lets the keyboard
   // into such a box on its own; Safari does not, so a box that overflows takes focus itself and
   // is named for the screen reader that lands on it. Rechecked on resize: a phone in portrait
   // may scroll what landscape fits.
-  const scrollers = [...prose.querySelectorAll("pre, .table")];
+  const scrollers = [...prose.querySelectorAll("pre, .table, .math-scroll")];
   const fit = (el) => {
     if (el.scrollWidth > el.clientWidth + 1) {
       el.tabIndex = 0;
       el.setAttribute("role", "region");
-      el.setAttribute("aria-label", (el.matches("pre") ? prose.dataset.scrollCode : prose.dataset.scrollTable) || "");
+      el.setAttribute("aria-label", prose.dataset[el.matches("pre") ? "scrollCode" : el.matches(".table") ? "scrollTable" : "scrollMath"] || "");
     } else if (el.hasAttribute("role")) {
       el.removeAttribute("tabindex");
       el.removeAttribute("role");

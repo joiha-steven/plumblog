@@ -525,6 +525,35 @@ fn is_entity(s: &str) -> bool {
             }))
 }
 
+/// The sanitised `MathML` of `tex`, or why there is none.
+pub(crate) fn convert(tex: &str, display: bool) -> Result<String, String> {
+    use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, push_mathml};
+    let storage = Storage::new();
+    // Parse once to find errors: pulldown-latex would print a multi-line diagnostic into the
+    // page. Its output is untrusted even without errors.
+    let safe_tex = neutralize(tex);
+    if let Some(err) = Parser::new(&safe_tex, &storage).find_map(Result::err) {
+        return Err(err
+            .to_string()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned());
+    }
+    let storage = Storage::new();
+    let config = RenderConfig {
+        display_mode: if display {
+            DisplayMode::Block
+        } else {
+            DisplayMode::Inline
+        },
+        ..RenderConfig::default()
+    };
+    let mut raw = String::new();
+    push_mathml(&mut raw, Parser::new(&safe_tex, &storage), config).map_err(|e| e.to_string())?;
+    sanitize(&raw).ok_or_else(|| "markup outside the MathML allowlist".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{compact, neutralize, sanitize};

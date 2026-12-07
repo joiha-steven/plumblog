@@ -82,7 +82,7 @@
   </nav>
   {%- endif %}
   {#- post.html is rendered from Markdown on save and sanitized by core; it is trusted here. #}
-  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}" data-selected="{{ t("post.code_selected") }}" data-wrap="{{ t("post.wrap_code") }}" data-scroll-code="{{ t("post.scroll_code") }}" data-scroll-table="{{ t("post.scroll_table") }}">
+  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}" data-selected="{{ t("post.code_selected") }}" data-wrap="{{ t("post.wrap_code") }}" data-scroll-code="{{ t("post.scroll_code") }}" data-scroll-table="{{ t("post.scroll_table") }}" data-scroll-math="{{ t("post.scroll_math") }}">
 {{ post.html | safe }}
   </div>
   <footer class="post-foot">
