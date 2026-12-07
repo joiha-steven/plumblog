@@ -43,8 +43,8 @@ Names are in the site's `site.local.toml` (`worker`, `[d1] name`, `[r2] bucket`;
 `plumblog` and `plumblog-media`). In the Cloudflare dashboard, in this order:
 
 1. `blog backup`, copy `backups/` off this machine, and get the owner's yes to delete.
-2. Custom domain: Workers & Pages > the Worker > Settings > Domains & Routes > remove. Also the
-   www Redirect Rule and its DNS record, if you added them.
+2. Custom domains: Workers & Pages > the Worker > Settings > Domains & Routes > remove the domain
+   and each host in `aliases`. Also any Redirect Rule and DNS record added by hand for them.
 3. The Worker: Settings > Delete. Its secrets and cron go with it.
 4. The D1 database: Storage & Databases > D1 > Settings > Delete. Time Travel goes with it.
 5. The R2 bucket: Cloudflare deletes only an empty bucket. Add an object lifecycle rule that

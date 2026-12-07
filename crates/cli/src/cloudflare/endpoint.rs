@@ -281,6 +281,9 @@ endpoints! {
     DomainAttach => Put "/accounts/{account_id}/workers/domains", Some(WorkersScriptsEdit),
         ApiToken, key!("cli.call.domain_attach"),
         "https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/";
+    DomainDetach => Delete "/accounts/{account_id}/workers/domains/{domain_id}",
+        Some(WorkersScriptsEdit), ApiToken, key!("cli.call.domain_detach"),
+        "https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/delete/";
     // The body is the SQL text and the reply its rows, not the envelope; authorized by the
     // read token (Account Analytics Read), so it adds nothing to the API token's permissions.
     AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", None, StatsRead,
