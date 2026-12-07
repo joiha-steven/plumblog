@@ -39,7 +39,7 @@ for e in ease ease-in ease-out ease-in-out linear step-start step-end 'cubic-bez
 done
 expect FAIL $css "$(printf '.a {\n  color: red;\n  transition:\n    color 1s;\n}')" "  $css:3: "
 expect FAIL $css '.a { transition: color 1s }' 'use var(--dur-1)'
-expect FAIL $css '.a { animation: x var(--dur-1) ease-out }' 'use var(--ease) or var(--ease-linear)'
+expect FAIL $css '.a { animation: x var(--dur-1) ease-out }' 'use var(--ease) or var(--state)'
 
 # False-positive traps.
 expect PASS $css '.a { animation: ease-in-panel var(--dur-1) var(--ease-linear); }'
@@ -50,15 +50,35 @@ expect PASS $css ':root { --icon: url("data:image/svg+xml;utf8,<svg dur=\"2s\" e
 expect PASS $css '/* transition: color 1s ease; */ .a { color: red; /* --d: 2s; */ }'
 expect PASS $css '.a:hover { color: red; } .ease { width: 2px; }'
 
-# Custom properties: only the five tokens, only in themes/<name>/style.css.
-expect PASS $tokens ':root { --dur-1: 120ms; --dur-2: 200ms; --dur-3: .3s; --ease: cubic-bezier(.2, .7, .2, 1); --ease-linear: linear; }'
-expect FAIL $tokens ':root { --dur: 200ms; }' "literal time '200ms' in '--dur: 200ms'"
-expect FAIL $tokens ':root { --dur-4: 200ms; }' 'literal time'
-expect FAIL $tokens ':root { --state: var(--dur-1) ease-out; }' "literal easing 'ease-out'"
+# The cases `blog theme check` is tested with (crates/cli/src/theme/motion.rs).
+ok=0 bad=0
+while IFS=$'\t' read -r verdict decl; do
+  case "$verdict" in
+    ok) expect PASS $css "a:hover { $decl }"; ok=$((ok + 1)) ;;
+    bad) expect FAIL $css "a:hover { $decl }" 'literal'; bad=$((bad + 1)) ;;
+    '#'*|'') ;;
+    *) fail "tools/motion-cases.txt: unknown verdict '$verdict'" ;;
+  esac
+done < tools/motion-cases.txt
+[ "$ok" -gt 10 ] && [ "$bad" -gt 10 ] || fail "tools/motion-cases.txt: only $ok ok and $bad bad cases ran"
+
+# The core owns the motion tokens: no theme here declares one, whatever the value.
+core='is a token of the core motion sheet'
+for d in '--dur-1: 120ms' '--dur: var(--dur-2)' '--dur-state: 1s' '--ease: cubic-bezier(.2, .7, .2, 1)' '--ease-linear: linear' '--state: var(--dur-1) var(--ease)'; do
+  expect FAIL $tokens ":root { $d; }" "'${d%%:*}' $core"
+  expect FAIL $css ":root { $d; }" "$core"
+done
+expect FAIL $html '<style>:root { --dur-1: 1s; }</style>' "$core"
+expect FAIL $css "$(printf '.a {}\n@keyframes rise { from { opacity: 0; } }')" "  $css:2: '@keyframes rise'"
+expect PASS $css '/* @keyframes rise */ @keyframes rise-in { from { opacity: 0; } }'
+expect PASS $css ':root { --stateful: 1px; --lifted: 0 1px 2px #000; }'
+for d in '--lift: -2px' '--sink: 1px' '--zoom: 1.05'; do
+  expect FAIL $tokens ":root { $d; }" "'${d%%:*}' $core"
+done
+expect PASS $plug ':root { --lift: -2px; }'
 expect FAIL $tokens '.a { transition: color 1s; }' 'literal time'
-expect FAIL $css ':root { --dur-1: 120ms; }' 'literal time'
-expect FAIL themes/t/styles/style.css ':root { --dur-1: 120ms; }' 'literal time'
 expect FAIL $plug ':root { --ease: ease; }' 'literal easing'
+expect PASS $plug '@keyframes rise { from { opacity: 0; } }'
 
 # var() fallbacks: plugins only.
 expect PASS $plug '.a { transition: color var(--dur-1, 120ms) var(--ease, cubic-bezier(.2, .7, .2, 1)); }'
@@ -103,5 +123,23 @@ expect PASS themes/t/assets/vendor/v.js 'el.animate([], 1);'
 expect PASS plugins/p/assets/lib.min.js 'el.animate([], 1);'
 expect PASS docs/a.css '.a { transition: 1s; }'
 if scripts/check-motion "$tmp/missing" > /dev/null; then fail "a missing ROOT should fail"; fi
+
+# A theme folder on its own: strict only when it uses the core sheet.
+theme_dir() { # MANIFEST CSS
+  rm -rf "$tmp/theme"
+  mkdir -p "$tmp/theme/styles"
+  printf '%s\n' "$1" > "$tmp/theme/theme.toml"
+  printf '%s\n' "$2" > "$tmp/theme/styles/a.css"
+  out=$(scripts/check-motion "$tmp/theme" 2>&1) && rc=0 || rc=$?
+}
+own=':root { --dur-1: 90ms; --state: var(--dur-1) ease; --zoom: 1.1; } @keyframes rise { to { opacity: 1; } }'
+theme_dir 'name = "x"' "$own"
+[ "$rc" -eq 0 ] && [ -z "$out" ] || fail "a theme without the core sheet may declare tokens: $out"
+theme_dir 'name = "x"' '.a { transition: color 1s; }'
+[ "$rc" -eq 1 ] && grep -qF 'styles/a.css:1: literal time' <<< "$out" || fail "theme folder literal: rc=$rc $out"
+theme_dir 'core_css = ["motion"]' "$own"
+[ "$rc" -eq 1 ] && grep -qF "'--dur-1' is a token" <<< "$out" && grep -qF '@keyframes rise' <<< "$out" \
+  || fail "a theme with the core sheet may not declare tokens: rc=$rc $out"
+scripts/check-motion themes/spring || fail "themes/spring on its own"
 
 echo "check-motion-test: ok"
