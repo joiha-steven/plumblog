@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+// Admin TypeScript functions over MAX lines, run by scripts/check.
+// Why: Rust has clippy's too_many_lines; the admin had no limit, and one closure grew to 1,500
+// lines that nothing can test alone. Functions already over the limit are listed with their size
+// in the list file: one may shrink (then lower its number), none may grow, and no new one may pass
+// the limit. Usage: check-admin-fn-length <src dir> <list file> [--write]
+// --write only lowers or drops entries (never adds or raises): growing past the limit is a
+// decision, made by hand in the list with a `# why` comment above the line.
+const { readdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
+const { join, relative } = require("node:path");
+
+const MAX = 150;
+const CONTROL = new Set(["if", "for", "while", "switch", "catch", "with", "do", "else", "try", "finally", "return"]);
+
+/** Every .ts file under `dir`, sorted, as paths relative to it. */
+function files(dir, base = dir) {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...files(p, base));
+    else if (name.endsWith(".ts") && !name.endsWith(".d.ts")) out.push(relative(base, p));
+  }
+  return out;
+}
+
+/**
+ * The source with comments, strings, template text and regex literals blanked to spaces
+ * (newlines kept), so braces and lines can be counted on what is left.
+ */
+function blank(src) {
+  const out = src.split("");
+  const wipe = (from, to) => {
+    for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  // A `/` starts a regex unless it follows something that ends an operand.
+  const regexAfter = (k) => {
+    let j = k - 1;
+    while (j >= 0 && /\s/.test(out[j])) j--;
+    if (j < 0) return true;
+    const c = out[j];
+    if (/[)\]}\w$]/.test(c)) {
+      // `return /x/` and friends: a keyword, not an operand.
+      const m = /(\w+)$/.exec(out.slice(Math.max(0, j - 10), j + 1).join(""));
+      return m !== null && ["return", "typeof", "case", "in", "of", "void", "delete", "throw"].includes(m[1]);
+    }
+    return true;
+  };
+  const stack = []; // open `${` depths inside template literals
+  let depth = 0;
+  let i = 0;
+  const template = () => {
+    // From just after a backtick or a `}` closing `${`: to the closing backtick or the next `${`.
+    const start = i;
+    while (i < src.length) {
+      if (src[i] === "\\") { i += 2; continue; }
+      if (src[i] === "`") { wipe(start, i); i++; return; }
+      if (src[i] === "$" && src[i + 1] === "{") { wipe(start, i); stack.push(depth); depth++; i += 2; return; }
+      i++;
+    }
+    wipe(start, i);
+  };
+  while (i < src.length) {
+    const c = src[i];
+    const d = src[i + 1];
+    if (c === "/" && d === "/") {
+      const e = src.indexOf("\n", i);
+      const end = e < 0 ? src.length : e;
+      wipe(i, end);
+      i = end;
+    } else if (c === "/" && d === "*") {
+      const e = src.indexOf("*/", i + 2);
+      const end = e < 0 ? src.length : e + 2;
+      wipe(i, end);
+      i = end;
+    } else if (c === "'" || c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
+      wipe(i + 1, j);
+      i = j + 1;
+    } else if (c === "`") {
+      i++;
+      template();
+    } else if (c === "/" && regexAfter(i)) {
+      let j = i + 1;
+      let cls = false;
+      while (j < src.length && src[j] !== "\n") {
+        if (src[j] === "\\") { j += 2; continue; }
+        if (src[j] === "[") cls = true;
+        else if (src[j] === "]") cls = false;
+        else if (src[j] === "/" && !cls) break;
+        j++;
+      }
+      wipe(i + 1, j);
+      i = j + 1;
+    } else if (c === "{") {
+      depth++;
+      i++;
+    } else if (c === "}") {
+      depth--;
+      i++;
+      if (stack.length && stack[stack.length - 1] === depth) {
+        stack.pop();
+        template();
+      }
+    } else {
+      i++;
+    }
+  }
+  return out.join("");
+}
+
+/**
+ * Functions with a block body: `function` declarations and expressions, arrows with `{`, and
+ * methods. Each is `{name, line, lines}`; `name` is `outer>inner`, an unnamed function takes the
+ * name of the call it is passed to (`addEventListener`), with `#n` when that repeats in one scope.
+ */
+function functions(src) {
+  const text = blank(src);
+  const lineAt = [];
+  for (let k = 0, line = 1; k < text.length; k++) {
+    lineAt.push(line);
+    if (text[k] === "\n") line++;
+  }
+  const found = [];
+  const open = []; // {fn: entry or null, seen: Map of names used in this function}
+  let boundary = 0; // start of the current statement header
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    // Inside a header's parentheses (`zones: { a: string; b: number }`) or after a return type's
+    // colon (`): { ok: boolean } {`), braces and semicolons belong to a type, not to the code.
+    const inType = () => {
+      const h = text.slice(boundary, k);
+      // A callback's body (`f(x, () => {`, `f(function () {`) is code even inside a call.
+      return (unclosed(h) > 0 && !/(=>|\))\s*$/.test(h)) || /\)\s*:\s*$/.test(h);
+    };
+    if (c === ";" && !inType()) boundary = k + 1;
+    if (c === "}") {
+      const top = open.pop();
+      if (top && top.fn) top.fn.lines = lineAt[k] - top.fn.line + 1;
+      if (!top || !top.type) boundary = k + 1;
+      continue;
+    }
+    if (c !== "{") continue;
+    if (inType()) {
+      open.push({ fn: null, type: true });
+      continue;
+    }
+    const header = text.slice(boundary, k);
+    boundary = k + 1;
+    const fn = kind(header);
+    if (!fn) {
+      open.push({ fn: null });
+      continue;
+    }
+    const owner = [...open].reverse().find((o) => o.fn);
+    const seen = owner ? owner.seen : (functions.top ??= new Map());
+    const n = (seen.get(fn) ?? 0) + 1;
+    seen.set(fn, n);
+    const local = n > 1 ? `${fn}#${n}` : fn;
+    const name = owner ? `${owner.fn.name}>${local}` : local;
+    // The function starts at its header's first line (decorators and modifiers included).
+    const lead = header.search(/\S/);
+    const line = lineAt[boundary - 1 - header.length + (lead < 0 ? header.length : lead)];
+    const entry = { name, line, lines: 0 };
+    found.push(entry);
+    open.push({ fn: entry, seen: new Map() });
+  }
+  functions.top = undefined;
+  return found;
+}
+
+/** The function name a block's header gives, or null when the block is not a function body. */
+function kind(header) {
+  const h = header.replace(/\s+/g, " ").trim();
+  let m = /\bfunction\b\s*\*?\s*([\w$]*)/.exec(h);
+  if (m) return m[1] || callee(h.slice(0, m.index)) || "function";
+  if (/=>$/.test(h)) {
+    // `const name = (...) => {`, `name: (...) => {`, or an argument `f(..., (...) => {`.
+    m = /([\w$]+)\s*[:=]\s*(?:async\s*)?(?:<[^>]*>\s*)?(?:\([^]*\)|[\w$]+)\s*(?::[^=]*)?=>$/.exec(h);
+    if (m && unclosed(h.slice(0, m.index)) === 0) return m[1];
+    return callee(h) || "arrow";
+  }
+  // A method: `name(params) {` or `name(params): Type {`, with modifiers, in a class or object.
+  const tail = h.slice(lastTopComma(h) + 1).trim();
+  m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly)\s+)*\*?\s*([\w$]+)\s*(?:<[^>]*>)?\s*\([^]*\)\s*(?::[^{]*)?$/.exec(tail);
+  if (m && !CONTROL.has(m[1])) return m[1];
+  return null;
+}
+
+/** How many `(` in `h` are not closed. */
+function unclosed(h) {
+  let n = 0;
+  for (const c of h) {
+    if (c === "(") n++;
+    else if (c === ")" && n > 0) n--;
+  }
+  return n;
+}
+
+/** Index of the last comma outside parentheses and brackets, or -1. */
+function lastTopComma(h) {
+  let depth = 0;
+  for (let k = h.length - 1; k >= 0; k--) {
+    const c = h[k];
+    if (c === ")" || c === "]" || c === ">") depth++;
+    else if ((c === "(" || c === "[" || c === "<") && depth > 0) depth--;
+    else if (c === "," && depth === 0) return k;
+  }
+  return -1;
+}
+
+/** The innermost call still open in `h` (`el.addEventListener("x", async () =>` -> addEventListener). */
+function callee(h) {
+  let depth = 0;
+  for (let k = h.length - 1; k >= 0; k--) {
+    if (h[k] === ")") depth++;
+    else if (h[k] === "(") {
+      if (depth === 0) {
+        const m = /([\w$]+)\s*(?:<[^>]*>)?\s*$/.exec(h.slice(0, k));
+        return m && !CONTROL.has(m[1]) ? m[1] : null;
+      }
+      depth--;
+    }
+  }
+  return null;
+}
+
+/** `{ "file name": lines }` from the list file; `#` lines and blank lines are comments. */
+function readList(path) {
+  const list = new Map();
+  for (const raw of readFileSync(path, "utf8").split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const m = /^(\d+)\s+(\S+)\s+(\S+)$/.exec(line);
+    if (!m) throw new Error(`${path}: not "<lines> <file> <function>": ${raw}`);
+    list.set(`${m[2]} ${m[3]}`, Number(m[1]));
+  }
+  return list;
+}
+
+function main(argv) {
+  const [dir, listPath, flag] = argv;
+  if (!dir || !listPath || (flag && flag !== "--write")) {
+    console.error("usage: check-admin-fn-length <src dir> <list file> [--write]");
+    return 2;
+  }
+  const now = new Map();
+  for (const f of files(dir)) {
+    for (const fn of functions(readFileSync(join(dir, f), "utf8"))) {
+      if (fn.lines > MAX) now.set(`${f} ${fn.name}`, { lines: fn.lines, line: fn.line });
+    }
+  }
+  const list = readList(listPath);
+  const problems = [];
+  for (const [key, { lines, line }] of now) {
+    const was = list.get(key);
+    const [file, name] = key.split(" ");
+    if (was === undefined) problems.push(`${file}:${line} ${name} is ${lines} lines (max ${MAX}): split it`);
+    else if (lines > was) problems.push(`${file}:${line} ${name} grew to ${lines} lines (listed ${was}): split it`);
+  }
+  if (flag === "--write") {
+    if (problems.length) {
+      console.error(problems.join("\n") + "\n--write only lowers or drops entries; fix the above first");
+      return 1;
+    }
+    const kept = readFileSync(listPath, "utf8").split("\n").filter((raw) => {
+      const m = /^(\d+)\s+(\S+)\s+(\S+)$/.exec(raw.trim());
+      return !m || now.has(`${m[2]} ${m[3]}`);
+    });
+    const text = kept.map((raw) => {
+      const m = /^(\d+)\s+(\S+)\s+(\S+)$/.exec(raw.trim());
+      return m ? `${now.get(`${m[2]} ${m[3]}`).lines} ${m[2]} ${m[3]}` : raw;
+    });
+    writeFileSync(listPath, text.join("\n"));
+    return 0;
+  }
+  for (const [key, was] of list) {
+    const cur = now.get(key);
+    if (!cur) problems.push(`${key} is listed (${was}) but no longer over ${MAX} lines: run with --write`);
+    else if (cur.lines < was) problems.push(`${key} shrank to ${cur.lines} (listed ${was}): run with --write to lower it`);
+  }
+  if (problems.length) {
+    console.error(problems.join("\n"));
+    console.error(`list: ${listPath}`);
+    return 1;
+  }
+  return 0;
+}
+
+if (require.main === module) process.exit(main(process.argv.slice(2)));
+module.exports = { functions };

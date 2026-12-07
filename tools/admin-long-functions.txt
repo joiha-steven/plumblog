@@ -1,0 +1,23 @@
+# Admin functions over 150 lines when the limit came in (2026-12-07), checked by
+# scripts/check-admin-fn-length: an entry may shrink (lower it with --write) but never grow, and no
+# new function may pass 150 lines. "<lines> <file under web/admin/src> <function>".
+501 api/mock.ts mockApi
+218 auth/screens.ts mountAuth
+251 auth/tokens.ts mountTokens
+243 comments/screen.ts mountComments
+1502 editor/index.ts mountEditor
+153 editor/publish.ts draw
+331 editor/sync.ts startSync
+157 lists.ts postsList
+404 media/index.ts mountMedia
+341 media/upload.ts mountUpload
+232 options/form.ts buildForm
+181 options/menu.ts mountMenu
+157 options/menu.ts mountMenu>form
+179 redirects/index.ts mountRedirects
+651 settings.ts generalForm
+260 tags/pick.ts mountTagPicker
+232 taxonomy/index.ts mountTaxonomy
+248 tray.ts mountTray
+394 users.ts mountUsers
+422 webhooks/index.ts mountWebhooks
