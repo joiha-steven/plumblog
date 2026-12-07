@@ -20,3 +20,8 @@ workers.dev redirect from the next deploy, for drills and for owners who want bo
 Not done: moving DNS. A domain whose DNS is elsewhere, or in another Cloudflare account, is refused
 with a plain message to move it to the token's account first; an existing DNS record on a host is
 never overwritten for the owner.
+
+Found in the drill: a zone's own redirect rule (Cloudflare's "Redirect from WWW to root" template)
+answers `www.*` before the Worker, so with `--domain example.com --alias www.example.com` the www
+301 may come from the zone, which is harmless. With `--domain www.example.com` and such a rule the
+two redirects loop: the owner must remove the zone rule or make the apex the domain.
