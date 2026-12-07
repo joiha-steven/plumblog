@@ -237,7 +237,10 @@ code, kbd, pre { font-family: var(--mono); font-size: var(--t-sm); letter-spacin
    sits above the block. Code reads left to right on any page. In light mode the rule alone is too
    faint to read as an edge, so it takes some of the border. */
 .code { --bar: 2.25rem; position: relative; direction: ltr; border: 1px solid light-dark(color-mix(in srgb, var(--c-border) 45%, var(--c-rule)), var(--c-rule)); border-radius: var(--r-item); background: var(--c-surface); }
-.code::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--mono); color: var(--c-text-2); }
+/* A labelled block has a header row (language, keys). A block with no language has none: its keys
+   float over the top corner of the code on their own opaque faces, as on GitHub. */
+.code:not([data-lang]) { --bar: 2.75rem; }
+.code[data-lang]::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--mono); color: var(--c-text-2); }
 pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.6; overflow-x: auto; tab-size: 4; }
 /* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with
    the text, the shades stay with the box), so a cut line reads as "scrolls", never as cut. With JS
@@ -261,7 +264,7 @@ pre code { font-size: inherit; }
 /* Terminal: the prompt and the output are quieter than the commands; a prompt is never selected. */
 .tok-prompt, .tok-output { color: var(--c-text-2); }
 .tok-prompt { -webkit-user-select: none; user-select: none; }
-/* The keys (wrap, copy): small keys centred in the header row. The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where
+/* The keys (wrap, copy): small keys centred in the header row (or the top corner). The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where
    the copy key begins. */
 .code-keys { --h: 1.75rem; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
 .copy, .wrap-key { position: relative; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }

@@ -7,7 +7,8 @@
 // opener (strings, comments) also accepts the end of the line or text as its end, so an
 // unclosed opener matches once instead of being rescanned from every later position; and
 // plain text is skipped a word or a space run at a time, never one character inside a word.
-(() => {
+// The terminal rules and the matcher come from the functions passed in at the end of this block.
+((terminal, matcher) => {
   const kw = (words, flags = "") => new RegExp("\\b(?:" + words.replace(/ /g, "|") + ")\\b", flags);
   // Unclosed strings run to the end of the line.
   const q = (c) => c + "(?:\\\\[\\s\\S]|[^" + c + "\\\\\\n])*(?:" + c + "|(?=\\n)|$)";
@@ -70,42 +71,7 @@
     ["builtin", kw("echo printf cd pwd ls cat grep sed awk cp mv rm mkdir chmod chown sudo source exit set unset read test eval exec curl git npm npx cargo docker make")],
     ["attr", /(?<!\S)--?[\w-]+/], ["number", /\b\d+\b/], ["operator", /[|&;<>]+|=/], ["punct", /[{}()[\]]/],
   ];
-  // A terminal session: a line starting with a prompt ($, # as root, % for zsh) is a command, read
-  // as shell, and so are the lines it carries on (after a trailing "\") and a heredoc's body up to
-  // its terminator; any other line is the program's output, shown quieter. Output spans take their
-  // newline, so the copy key drops whole output lines and keeps a command's own blank lines.
-  let seen = "", kinds = new Map(); // line start -> "p" prompt, "c" carried command line, "o" output
-  const lines = (text) => {
-    if (text === seen) return kinds;
-    seen = text;
-    kinds = new Map();
-    let at = 0, more = false, until = null;
-    for (const line of text.split("\n")) {
-      let k;
-      if (until !== null) {
-        k = "c";
-        if (line.replace(/^\t+/, "") === until) until = null;
-      } else {
-        k = more ? "c" : /^[$#%] \S/.test(line) ? "p" : "o";
-        const doc = k === "o" ? null : /(?<!<)<<-?[ \t]*(['"]?)([\w.-]+)\1/.exec(line);
-        if (doc) until = doc[2];
-        more = k !== "o" && /\\$/.test(line);
-      }
-      kinds.set(at, k);
-      at += line.length + 1;
-    }
-    return kinds;
-  };
-  const lineKind = (text, i) => (i && text[i - 1] !== "\n" ? "" : lines(text).get(i));
-  const console_ = [
-    ["prompt", (text, i) => (lineKind(text, i) === "p" ? 2 : 0)],
-    ["output", (text, i) => {
-      if (lineKind(text, i) !== "o") return 0;
-      const end = text.indexOf("\n", i);
-      return (end < 0 ? text.length : end + 1) - i;
-    }],
-    ...shell.slice(1),
-  ];
+  const console_ = terminal(shell);
   const html = [
     ["comment", /<!--[\s\S]*?(?:-->|$)/], ["keyword", /<![a-z][^>\n]*>?/i], ["tag", /<\/?[\w:-]+|\/?>/], ["attr", /(?<![\w:@.-])[\w:@.-]+(?=\s*=)/],
     ["string", str], ["constant", /&#?\w+;/], ["operator", /=/],
@@ -150,12 +116,6 @@
     python, py: python, sh: shell, bash: shell, shell, zsh: shell, console: console_, terminal: console_, "shell-session": console_, html, xml: html, svg: html, vue: html,
     css, scss: css, json, jsonc: json, yaml, yml: yaml, toml, sql, sqlite: sql, markdown, md: markdown, diff, patch: diff }));
 
-  // Sticky regexes become matchers with the scanner's shape: (text, i) -> length matched.
-  const matcher = (p) => {
-    if (typeof p === "function") return p;
-    const re = new RegExp(p.source, p.flags.replace(/[gy]/g, "") + "y");
-    return (text, i) => { re.lastIndex = i; const m = re.exec(text); return m ? m[0].length : 0; };
-  };
   const compiled = new Map();
   // Plain text: a word, a run of spaces, or one other character. Newlines stand alone so
   // line-start rules (`^` with the m flag) are tried right after them.
@@ -200,7 +160,49 @@
     // One bad block (or a browser without some regex feature) must not stop the others.
     try { paint(box); } catch (e) { console.warn("highlight: block left plain", e); }
   }
-})();
+})((shell) => {
+  // A terminal session: a line starting with a prompt ($, # as root, % for zsh) is a command, read
+  // as shell, and so are the lines it carries on (after a trailing "\") and a heredoc's body up to
+  // its terminator; any other line is the program's output, shown quieter. Output spans take their
+  // newline, so the copy key drops whole output lines and keeps a command's own blank lines.
+  let seen = "", kinds = new Map(); // line start -> "p" prompt, "c" carried command line, "o" output
+  const lines = (text) => {
+    if (text === seen) return kinds;
+    seen = text;
+    kinds = new Map();
+    let at = 0, more = false, until = null;
+    for (const line of text.split("\n")) {
+      let k;
+      if (until !== null) {
+        k = "c";
+        if (line.replace(/^\t+/, "") === until) until = null;
+      } else {
+        k = more ? "c" : /^[$#%] \S/.test(line) ? "p" : "o";
+        const doc = k === "o" ? null : /(?<!<)<<-?[ \t]*(['"]?)([\w.-]+)\1/.exec(line);
+        if (doc) until = doc[2];
+        more = k !== "o" && /\\$/.test(line);
+      }
+      kinds.set(at, k);
+      at += line.length + 1;
+    }
+    return kinds;
+  };
+  const lineKind = (text, i) => (i && text[i - 1] !== "\n" ? "" : lines(text).get(i));
+  return [
+    ["prompt", (text, i) => (lineKind(text, i) === "p" ? 2 : 0)],
+    ["output", (text, i) => {
+      if (lineKind(text, i) !== "o") return 0;
+      const end = text.indexOf("\n", i);
+      return (end < 0 ? text.length : end + 1) - i;
+    }],
+    ...shell.slice(1),
+  ];
+}, (p) => {
+  // Sticky regexes become matchers with the scanner's shape: (text, i) -> length matched.
+  if (typeof p === "function") return p;
+  const re = new RegExp(p.source, p.flags.replace(/[gy]/g, "") + "y");
+  return (text, i) => { re.lastIndex = i; const m = re.exec(text); return m ? m[0].length : 0; };
+});
 
 // Keys on code blocks: copy, and for a block wider than the column a key that wraps its lines
 // instead of scrolling (shown only while it overflows or is wrapped). Here, not in spring.js, so

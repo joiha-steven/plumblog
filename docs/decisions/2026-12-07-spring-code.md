@@ -15,10 +15,12 @@ Changed:
 
 - A block keeps the surface and gains a hairline edge: `rule` in dark (1.9:1); in light the rule
   alone (1.5:1) did not read as an edge at 1440, so it takes 45% of `border` (2.1:1 after the
-  border pass). Every block has a header row 36 px high, ruled off: the language left (or nothing),
-  the keys right. A first cut gave unlabelled blocks no row and set the keys half over the top
-  edge; that misaligned them against labelled blocks and covered text above a block that opens a
-  list item or quote (PM review), so the row is on every block. Code is always left to right
+  border pass). A block with a language has a header row 36 px high, ruled off: the language
+  left, the keys right. A block with no language has no row (the owner's call): its keys sit
+  inside the block's top corner, 8 px in, over the first line on their own opaque faces (as on
+  GitHub), so a long first line runs under them until scrolled or wrapped. A first cut set them
+  half over the top edge, which covered text above a block that opens a list item or quote, and
+  a later one gave every block the row, which left an empty band. Code is always left to right
   (`direction: ltr` on the block), so on an RTL page the label, keys and fades stay in place.
 - Copy key: 28 px high in the shared key recipe (raised, hairline), 44 px finger target kept
   (measured from the border box). Without a clipboard (plain http, an old browser) or on a
