@@ -75,6 +75,14 @@ function themeJson(name, edit = (f) => f) {
   return JSON.stringify({ api: 2, name, version: "0.2.0", hash, files });
 }
 
+/** A pushed theme whose manifest asks for a core API range that leaves out this blog's. */
+const API_OUT_OF_RANGE = themeJson("paper", (files) => {
+  const manifest = JSON.parse(files["theme.toml.json"]);
+  manifest.api = { min: 2, max: 3 };
+  files["theme.toml.json"] = JSON.stringify(manifest);
+  return files;
+});
+
 const tagOf = (json) => JSON.parse(json).hash.slice(0, 16);
 
 // plumblog_render::pushed::MAX_DOCUMENT: the largest theme.json a Worker parses.
@@ -159,6 +167,7 @@ describe("pushed theme", () => {
     const setups = {
       pushed: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", themeJson("paper")), seedSql: seed },
       broken: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", "{not json"), seedSql: seed },
+      badapi: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", API_OUT_OF_RANGE), seedSql: seed },
       atcap: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", AT_CAP) },
       overcap: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OVER_CAP) },
       missing: { vars: { PLUMBLOG_THEME: "ghost" }, assets: assetsWith("other", null) },
@@ -253,6 +262,15 @@ describe("pushed theme", () => {
     assert.doesNotMatch(first.broken.res.headers.get("etag"), /-t[0-9a-f]{16}-/);
     assert.equal(first.broken.res.headers.get("x-plumblog-theme"), null, "no theme tag on the default");
     assert.equal(first.embedded.res.headers.get("x-plumblog-theme"), null);
+  });
+
+  test("a pushed theme whose api range leaves out this blog's API falls back to the default and is logged", () => {
+    assert.equal(first.badapi.res.status, 200);
+    assert.match(first.badapi.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
+    assert.equal(first.badapi.res.headers.get("x-plumblog-theme"), null, "no theme tag on the default");
+    const log = workers.badapi.log();
+    assert.equal(count(log, "theme.pushed_invalid name=paper"), 1, log);
+    assert.match(log, /this blog's API is 1/, log);
   });
 
   test("theme.json at the cap loads; over it the default renders and it is logged (cold wall time printed)", async () => {

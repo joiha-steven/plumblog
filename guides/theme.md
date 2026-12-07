@@ -34,8 +34,8 @@ Every option write bumps the content version, so cached pages refresh at once.
 
 ## Making or changing a theme
 
-A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets/`, `locales/`.
-Work in the site folder; never edit `themes/` of the plumblog code (a `git pull` must not conflict).
+A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets/`, `locales/`;
+`blog guide contract` lists every rule. Work in the site folder, never in plumblog's `themes/`.
 
 1. `blog theme new paper` copies the default theme into `paper/` as theme `paper`.
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
