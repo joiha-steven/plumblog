@@ -246,14 +246,18 @@ test("the cloud layout: every index as words, each a finger-sized target that ne
   const browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
   try {
     await layout("cloud");
-    for (const path of ["/tag", "/series", "/archive"]) {
+    const paths = ["/tag", "/series", "/archive"];
+    for (const path of paths) {
       const first = (await text(path)).body;
       assert.match(first, /<ul class="cloud">/, path);
       assert.equal((await text(path)).body, first, `${path}: the same order every time`);
-      for (const width of [320, 1440]) {
-        const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(width < 768 ? { isMobile: true, hasTouch: true } : {}) });
-        const page = await ctx.newPage();
-        await page.goto(worker.url + path, { waitUntil: "networkidle" });
+    }
+    // One context per width, not per page: this shard runs close to its time cap.
+    for (const width of [320, 1440]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(width < 768 ? { isMobile: true, hasTouch: true } : {}) });
+      const page = await ctx.newPage();
+      for (const path of paths) {
+        await page.goto(worker.url + path);
         await page.evaluate(() => document.fonts.ready);
         const m = await page.evaluate(() => {
           const r = [...document.querySelectorAll(".cloud a")].map((a) => a.getBoundingClientRect());
@@ -262,8 +266,8 @@ test("the cloud layout: every index as words, each a finger-sized target that ne
         });
         assert.ok(m.n > 0, `${path} ${width}: no words`);
         assert.deepEqual([m.small, m.overlaps, m.over], [0, 0, 0], `${path} ${width}: small targets, overlaps, overflow`);
-        await ctx.close();
       }
+      await ctx.close();
     }
   } finally {
     await browser.close();
