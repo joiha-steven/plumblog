@@ -6,7 +6,7 @@
 //! Nothing here writes to D1 or sets a cookie: the principal is resolved read-only.
 
 use plumblog_auth::json::{self, Value};
-use plumblog_model::api::MAX_MEDIA_BODY;
+use plumblog_model::api::MAX_STORED_OBJECT;
 use plumblog_model::media_types;
 use plumblog_model::{ErrorCode, MediaId};
 use plumblog_store::{Media, MediaStore};
@@ -339,7 +339,7 @@ async fn answer(
     }
     let size = u64::try_from(target.bytes)
         .ok()
-        .filter(|s| *s <= u64::try_from(MAX_MEDIA_BODY).unwrap_or(u64::MAX))
+        .filter(|s| *s <= u64::try_from(MAX_STORED_OBJECT).unwrap_or(u64::MAX))
         .ok_or_else(|| Fail::Broken(format!("{}: row says {} bytes", target.key, target.bytes)))?;
     let cache = if signed_in {
         PRIVATE_CACHE

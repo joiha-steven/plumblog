@@ -129,6 +129,19 @@ pub const MAX_ICON_PNG_BODY: usize = 512 * 1024;
 /// Setting: most bytes the API stores in a UTC day, originals and sizes together.
 pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
 
+/// Setting: the largest file uploaded in parts (decision 2026-12-07-chunked-upload). Not
+/// session only: the daily upload cap, which is, still bounds what a leaked token can store.
+pub const FILE_UPLOAD_MAX_SETTING: &str = "media_file_max_bytes";
+/// Bytes of every part of an upload in parts but the last: R2 needs equal parts of at least
+/// 5 MiB, and the Worker streams each to R2 without holding it.
+pub const UPLOAD_PART_BYTES: usize = 10 * 1024 * 1024;
+/// The largest object the library stores: the top of [`FILE_UPLOAD_MAX_SETTING`]. Paths that
+/// serve or read an original refuse a row past it (it was not written by this API); pictures
+/// alone (sizes, media clean) stay at [`MAX_MEDIA_BODY`].
+pub const MAX_STORED_OBJECT: i64 = 5 * 1024 * 1024 * 1024;
+/// How long an upload in parts may stay unfinished (ms) before the cron aborts it.
+pub const UPLOAD_PARTS_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// Setting: most D1 rows the writes of one user (all its API tokens and, but for the owner,
 /// its sessions) may write in a UTC day (the owner's own session is not capped). The default is
 /// a quarter of the plan's day (`plan::Limits::write_daily_rows`): one leaked token cannot spend
@@ -226,6 +239,10 @@ impl IntSetting {
                 default: l.upload_daily_bytes,
                 ..self
             },
+            FILE_UPLOAD_MAX_SETTING => Self {
+                default: l.file_upload_max,
+                ..self
+            },
             WRITE_DAILY_ROWS_SETTING => Self {
                 default: l.write_daily_rows,
                 max: l.write_daily_rows_max,
@@ -252,6 +269,14 @@ pub const INT_SETTINGS: &[IntSetting] = &[
         min: 0,
         max: crate::plan::PAID.write_daily_rows_max,
         default: crate::plan::FREE.write_daily_rows,
+    },
+    IntSetting {
+        key: FILE_UPLOAD_MAX_SETTING,
+        // The single upload's cap (`plan::Limits::media_body_max`, pinned by a test): a file up
+        // to it goes in one request.
+        min: 20 * 1024 * 1024,
+        max: MAX_STORED_OBJECT,
+        default: crate::plan::FREE.file_upload_max,
     },
 ];
 
@@ -499,6 +524,11 @@ pub enum RouteId {
     MediaGet,
     MediaUsage,
     MediaUpload,
+    MediaUploadStart,
+    MediaUploadGet,
+    MediaUploadPart,
+    MediaUploadComplete,
+    MediaUploadAbort,
     MediaUpdate,
     MediaDelete,
     MediaOriginal,
@@ -557,6 +587,9 @@ pub enum Body {
     Json,
     /// The raw bytes of an original image; its metadata comes in query fields.
     Original,
+    /// One part of an upload in parts, streamed to R2 unread; `Content-Length` must be the
+    /// part's exact size.
+    Part,
 }
 
 impl Body {
@@ -565,6 +598,7 @@ impl Body {
         match self {
             Self::Json => "json",
             Self::Original => "original",
+            Self::Part => "part",
         }
     }
 }
@@ -675,9 +709,21 @@ const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: ever
 const MEDIA_CLEAN_STATUS_NOTE: &str = "What is left to clean, for an estimate and to resume: `left` items the server has not marked stripped (an upload made while the mode is on and a committed clean mark an item; a size added while the mode is off clears the mark; the file name never counts), `objects_left` their files (originals plus variants), `trash_queued` old keys waiting for the trash route, `files_kept` the files and videos, which are never cleaned (a PDF, Office file or video carries names or places that cannot be removed; `stage` and `commit` refuse them with 415 `media.type_refused`) and are not in `left`. Cheap by default (one pass over the media table and the trash queue), `rows_per_batch` null. With `cost=true` it also gives `rows_per_batch`, the D1 rows one typical commit reads: every row of posts, revisions, search text, comments, users, series, extension options and pending webhook deliveries, plus a fixed part and parts per item, per post showing the item and per file of a batch filled to the item and file caps (measured against D1's own `d1_rows_read`; never below it, up to about 1.5x above; a post that only links an item is not counted); each of those counts reads its whole table, so that call reads about as many rows as one commit: ask once per run";
 const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. Keys queued less than 2 minutes ago are kept and listed in `young`: call again after that. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
 
+const MEDIA_UPLOAD_START_NOTE: &str = "For a file over the single upload's cap (`POST /api/v1/media` takes up to 20 MiB; `bytes` at or under it is 400 `input.invalid`). `bytes` is the exact file size, at most `file_max_bytes` of `GET /api/v1/media/usage` (else 413 `api.body_too_large` with `limit_bytes`); the whole size counts against the daily upload cap now (429 `media.daily_quota`). Refused while anonymity mode is on (409 `media.anonymity_files`) and for a type with a lower cap of its own (text). A picture over 20 MiB is stored as `application/octet-stream`, a file with no sizes; video keeps its type. Send `parts` parts of `part_bytes` each (the last one the rest) to the part route, then complete. An upload not completed within 24 hours (`expires_at`) is aborted";
+const MEDIA_UPLOAD_PART_NOTE: &str = "The raw bytes of part `n` (1 to `parts`); `Content-Length` must be exactly `part_bytes`, or the rest for the last part, else 400 `input.invalid` before the body is read. Sending a part again replaces it. Answers the upload: `done` lists the parts stored";
+const MEDIA_UPLOAD_COMPLETE_NOTE: &str = "Every part must be stored, else 409 `store.conflict` with `missing`, a list of [first, last] ranges of part numbers. Checks the size and sniffs the type from the file's first and last 64 KiB: bytes that are not the declared type delete the upload and are 415 `media.type_refused`. Calling it again answers the same item with 200";
+const MEDIA_UPLOAD_ABORT_NOTE: &str = "Deletes the upload and its stored parts; the reserved bytes of parts never sent are given back to today's cap. A completed upload's item is kept";
+
 const WRITE: Access = Access::Require(Permission::WritePost);
 const PUBLISH_OR_ANY: &[Permission] = &[Permission::PublishPost, Permission::EditAnyPost];
 const DELETE_ANY: &[Permission] = &[Permission::DeleteAnyPost];
+
+const MEDIA_UPLOAD_START: &[Field] = &[
+    req("mime", Type::Str),
+    req("name", Type::Str),
+    opt("alt", Type::Str),
+    req("bytes", Type::Int),
+];
 
 const POST_FILTERS: &[Field] = &[
     query("kind", Type::Str),
@@ -1145,6 +1191,67 @@ pub const ROUTES: &[Route] = &[
         200,
         "upload_usage",
     ),
+    // A file over the single upload's cap, in parts (decision 2026-12-07-chunked-upload). Only
+    // the uploader sees or touches its upload: anyone else gets 404.
+    Route {
+        note: MEDIA_UPLOAD_START_NOTE,
+        ..route(
+            RouteId::MediaUploadStart,
+            Method::Post,
+            "/api/v1/media/uploads",
+            MEDIA,
+            MEDIA_UPLOAD_START,
+            201,
+            "media_upload",
+        )
+    },
+    route(
+        RouteId::MediaUploadGet,
+        Method::Get,
+        "/api/v1/media/uploads/{id}",
+        MEDIA,
+        ID,
+        200,
+        "media_upload",
+    ),
+    Route {
+        max_body: UPLOAD_PART_BYTES,
+        body: Body::Part,
+        note: MEDIA_UPLOAD_PART_NOTE,
+        ..route(
+            RouteId::MediaUploadPart,
+            Method::Put,
+            "/api/v1/media/uploads/{id}/parts/{n}",
+            MEDIA,
+            &[path("id"), path("n")],
+            200,
+            "media_upload",
+        )
+    },
+    Route {
+        note: MEDIA_UPLOAD_COMPLETE_NOTE,
+        ..route(
+            RouteId::MediaUploadComplete,
+            Method::Post,
+            "/api/v1/media/uploads/{id}/complete",
+            MEDIA,
+            ID,
+            201,
+            "media",
+        )
+    },
+    Route {
+        note: MEDIA_UPLOAD_ABORT_NOTE,
+        ..route(
+            RouteId::MediaUploadAbort,
+            Method::Delete,
+            "/api/v1/media/uploads/{id}",
+            MEDIA,
+            ID,
+            204,
+            "none",
+        )
+    },
     route(
         RouteId::MediaGet,
         Method::Get,
@@ -1693,9 +1800,16 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         // bytes, which a JSON-RPC message cannot carry.
         // MediaOriginal: the answer is raw image bytes, not JSON. MediaVariant: raw image
         // bytes in the body, like MediaUpload. SiteIconPut: a raw PNG body.
+        // The upload in parts: a part's body is raw bytes, and a JSON-RPC message cannot carry
+        // them, so the routes around it are no use to MCP either.
         // User admin is session only, and MCP is token only: no tool could ever be allowed.
         RouteId::Reference
         | RouteId::MediaUpload
+        | RouteId::MediaUploadStart
+        | RouteId::MediaUploadGet
+        | RouteId::MediaUploadPart
+        | RouteId::MediaUploadComplete
+        | RouteId::MediaUploadAbort
         | RouteId::MediaOriginal
         | RouteId::MediaVariant
         | RouteId::SiteIconPut
@@ -1920,6 +2034,7 @@ mod tests {
             assert!(
                 r.max_body <= MAX_POST_BODY
                     || r.body == Body::Original
+                    || r.body == Body::Part
                     || (r.id == RouteId::PluginOptionPut
                         && r.max_body == super::MAX_CODE_OPTION_BODY),
                 "{}",
@@ -1945,6 +2060,52 @@ mod tests {
                 r.path
             );
         }
+    }
+
+    /// The upload in parts: its setting starts where the single upload stops, a part fits under
+    /// the setting's floor, and the stored-object ceiling is the setting's top.
+    #[test]
+    fn file_upload_setting_and_parts() {
+        let s = super::INT_SETTINGS
+            .iter()
+            .find(|s| s.key == super::FILE_UPLOAD_MAX_SETTING)
+            .expect("declared");
+        for plan in crate::plan::Plan::ALL {
+            let l = plan.limits();
+            assert_eq!(s.min, i64::try_from(l.media_body_max).expect("fits"));
+            let s = s.for_plan(plan);
+            assert_eq!(s.default, l.file_upload_max);
+            assert!((s.min..=s.max).contains(&s.default));
+        }
+        assert_eq!(s.max, super::MAX_STORED_OBJECT);
+        const {
+            assert!(
+                super::UPLOAD_PART_BYTES >= 5 * 1024 * 1024,
+                "R2's smallest part"
+            );
+        };
+        // R2 takes at most 10,000 parts.
+        let part = i64::try_from(super::UPLOAD_PART_BYTES).expect("fits");
+        assert!((super::MAX_STORED_OBJECT + part - 1) / part <= 10_000);
+        assert!(!super::SESSION_ONLY_SETTINGS.contains(&super::FILE_UPLOAD_MAX_SETTING));
+        let part_route = ROUTES
+            .iter()
+            .find(|r| r.id == RouteId::MediaUploadPart)
+            .expect("in the table");
+        assert_eq!(
+            (part_route.body, part_route.max_body),
+            (Body::Part, super::UPLOAD_PART_BYTES)
+        );
+        // The upload routes come before `/api/v1/media/{id}`, which would otherwise take them.
+        assert!(find(Method::Post, "/api/v1/media/uploads").is_ok());
+        assert_eq!(
+            find(Method::Get, "/api/v1/media/uploads/3").map(|(r, _)| r.id),
+            Ok(RouteId::MediaUploadGet)
+        );
+        assert_eq!(
+            find(Method::Delete, "/api/v1/media/uploads/3").map(|(r, _)| r.id),
+            Ok(RouteId::MediaUploadAbort)
+        );
     }
 
     #[test]
@@ -1986,6 +2147,11 @@ mod tests {
                             r.id,
                             RouteId::Reference
                                 | RouteId::MediaUpload
+                                | RouteId::MediaUploadStart
+                                | RouteId::MediaUploadGet
+                                | RouteId::MediaUploadPart
+                                | RouteId::MediaUploadComplete
+                                | RouteId::MediaUploadAbort
                                 | RouteId::MediaOriginal
                                 | RouteId::MediaVariant
                                 | RouteId::SiteIconPut
@@ -2014,7 +2180,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 5 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 10 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();

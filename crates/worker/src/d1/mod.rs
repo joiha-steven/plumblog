@@ -19,6 +19,7 @@ mod log;
 mod log_sql;
 mod media;
 pub(crate) mod media_clean;
+mod media_upload;
 mod post_save;
 mod posts;
 mod reader;
@@ -668,6 +669,8 @@ impl D1Store {
             "invites",
             "login_failures",
             "auth_challenges",
+            "media_upload_parts",
+            "media_uploads",
             "media",
             "series",
             "tags",

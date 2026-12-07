@@ -21,6 +21,7 @@ mod reps;
 mod reset;
 mod signin;
 mod site;
+mod uploads;
 mod user_writes;
 
 use crate::Store;
@@ -109,6 +110,9 @@ cases! {
     library::media_sha256_stripped_twin,
     library::media_variants_swap,
     library::upload_usage_reserve_and_release,
+    uploads::media_uploads_round_trip,
+    uploads::media_uploads_complete_and_stale,
+    uploads::media_uploads_delete_and_cascade,
     library::media_usage_tracks_saves,
     library::media_in_use_cannot_be_deleted,
     library::public_media_follows_live_posts,
