@@ -50,8 +50,8 @@ pub async fn put(
         .map(|r| (r.from_path, r.to_path))
         .collect();
     rules.push((folder.clone(), target.clone()));
-    if let Some((a, b)) = folder_conflict(&rules) {
-        let why = format!("to: every visitor of {a}* would be sent into {b}*, a folder redirect");
+    if folder_conflict(&rules).is_some() {
+        let why = "to: every visitor of a folder rule would be sent into another folder rule";
         return Err(Error::new(ErrorCode::RedirectLoop, why).at("to"));
     }
     ctx.store
@@ -98,7 +98,7 @@ pub async fn list_json(ctx: &Ctx) -> Result<String> {
         .iter()
         .map(|r| {
             object(&[
-                ("from", Out::Str(format!("{}*", r.from_path))),
+                ("from", Out::Str(r.from_path.clone() + "*")),
                 ("to", Out::Str(r.to_path.clone())),
                 ("created_at", Out::Int(r.created_at)),
             ])

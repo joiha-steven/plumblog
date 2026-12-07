@@ -47,8 +47,11 @@ pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
 /// An IANA zone name; absent is UTC (`plumblog_model::zone`).
 pub const SITE_TIMEZONE_KEY: &str = plumblog_model::zone::SETTING;
 
-/// The main menu's tag ids, a JSON array (`api::SITE_MENU_TAGS_SETTING`).
+/// The main menu's tag ids, a JSON array (`api::SITE_MENU_TAGS_SETTING`); deprecated, read
+/// while [`MENU_KEY`] has no row.
 pub const MENU_TAGS_KEY: &str = plumblog_model::api::SITE_MENU_TAGS_SETTING;
+/// The main menu, a JSON array of items (`api::SITE_MENU_SETTING`).
+pub const MENU_KEY: &str = plumblog_model::api::SITE_MENU_SETTING;
 
 /// The owner's site icon: an uploaded image's URL (`/media/...`) or an absolute https URL.
 pub const SITE_ICON_KEY: &str = "site_icon";
@@ -158,14 +161,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
         icon_png: plumblog_model::api::ICON_PNG_SETTINGS.map(text),
-        menu_tags: raw(MENU_TAGS_KEY).map_or_else(Vec::new, |v| {
-            parse_menu_tags(v).unwrap_or_else(|| {
-                warn(&format!(
-                    "settings.bad_value key={MENU_TAGS_KEY} value={v}: {MENU_TAGS_EXPECTED}"
-                ));
-                Vec::new()
-            })
-        }),
+        menu: super::menu::from_settings(raw(MENU_KEY), raw(MENU_TAGS_KEY)),
     }
 }
 
@@ -685,6 +681,29 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore + FolderRedi
                 id,
                 slug: t.slug,
                 name: t.name,
+            })
+            .collect())
+    }
+
+    // 1 query, by `posts_group_lang` (none for no ids).
+    async fn menu_pages(&self, ids: &[PostId]) -> Result<Vec<(PostId, super::menu::PageLink)>> {
+        Ok(self
+            .0
+            .reader_versions(ids)
+            .await?
+            .into_iter()
+            // As in list labels: a legacy version the router answers under its prefix cannot
+            // be read, so the menu does not link it.
+            .filter(|(_, l)| !super::routes::is_lang_owned(&l.slug))
+            .map(|(id, l)| {
+                (
+                    id,
+                    super::menu::PageLink {
+                        lang: l.lang,
+                        slug: l.slug,
+                        title: l.title,
+                    },
+                )
             })
             .collect())
     }

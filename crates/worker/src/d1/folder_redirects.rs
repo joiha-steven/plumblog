@@ -21,10 +21,13 @@ const PUT_SQL: &str = "INSERT INTO redirect_prefixes (from_prefix, to_path, crea
      VALUES (?, ?, ?) ON CONFLICT (from_prefix) DO UPDATE SET \
      to_path = excluded.to_path, created_at = excluded.created_at";
 
+// The limit's text names the number without `format!` (smaller wasm): keep the two in step.
+const _: () = assert!(MAX_FOLDER_RULES == 50);
+
 fn limit() -> Error {
     Error::new(
         ErrorCode::RedirectLimit,
-        format!("the site already has {MAX_FOLDER_RULES} folder redirects"),
+        "the site already has 50 folder redirects, the most it may",
     )
 }
 

@@ -322,14 +322,14 @@ pub(super) const TRANSLATIONS: &str = "SELECT lang, slug, title FROM posts \
      INDEXED BY posts_group_lang WHERE translation_group = ? AND status = 'published' \
      ORDER BY lang";
 
-/// The published versions of the groups of `n` posts (`?` for each id): each post by primary
-/// key, its group by `posts_group_lang`. Unordered: the caller sorts the few rows.
+/// The published versions of the groups of `n` published posts (`?` each), unordered: each post
+/// by primary key (`+p.status`: see the plan test), its group by `posts_group_lang`.
 pub(super) fn versions(n: usize) -> String {
     let marks = vec!["?"; n].join(", ");
     format!(
         "SELECT p.id, v.lang, v.slug, v.title FROM posts p JOIN posts v INDEXED BY posts_group_lang \
          ON v.translation_group = p.translation_group AND v.status = 'published' \
-         WHERE p.id IN ({marks})"
+         WHERE p.id IN ({marks}) AND +p.status = 'published'"
     )
 }
 
@@ -1817,6 +1817,9 @@ pub(in crate::d1) mod plans {
             &["posts_group_lang"],
             false,
         );
+        // As above: D1 took `posts_admin` for a plain `p.status` term and read every published
+        // row (1030 of 60 in the store contract); the bundled SQLite does not.
+        assert!(versions(1).contains("+p.status = 'published'"));
         check(
             &c,
             "versions",

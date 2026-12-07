@@ -5,6 +5,21 @@ use plumblog_store::{folder_target, folders_of};
 
 use super::{Outcome, Pages, ReaderSource, err, warn};
 
+/// Whether a stored target (an exact row's or a folder rule's) may be followed from `path`: a
+/// site path (no `//host`, backslash, whitespace or control) other than `path`; else logged.
+pub(super) fn followable(to: &str, path: &str) -> bool {
+    let ok = to.starts_with('/')
+        && !to.starts_with("//")
+        && !to
+            .chars()
+            .any(|c| c == '\\' || c.is_whitespace() || c.is_control())
+        && to != path;
+    if !ok {
+        warn(&format!("redirect.refused from={path:?} to={to:?}"));
+    }
+    ok
+}
+
 impl<S: ReaderSource> Pages<'_, S> {
     /// The one place a reader 404 is decided (the feed's included): a stored redirect
     /// answers first, then a folder rule ([`Self::folder_redirect`]), else the theme's 404 page.
@@ -37,13 +52,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             return Ok(None);
         };
         let to = folder_target(&rule.from_path, &rule.to_path, &path);
-        let site_path = to.starts_with('/')
-            && !to.starts_with("//")
-            && !to
-                .chars()
-                .any(|c| c == '\\' || c.is_whitespace() || c.is_control());
-        if !site_path || to == path {
-            warn(&format!("redirect.refused from={path:?} to={to:?}"));
+        if !followable(&to, &path) {
             return Ok(None);
         }
         let next = folders_of(&to);

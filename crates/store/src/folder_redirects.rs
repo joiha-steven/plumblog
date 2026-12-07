@@ -63,13 +63,13 @@ pub fn folder_rule(from: &str, to: &str) -> Option<(String, String)> {
 /// at most [`MAX_FOLDER_DEPTH`] from the top: `/a/b/c` -> `/a/b/`, `/a/`.
 #[must_use]
 pub fn folders_of(path: &str) -> Vec<&str> {
-    let mut out: Vec<&str> = path
-        .match_indices('/')
-        .skip(1)
-        .filter(|(i, _)| i + 1 < path.len())
-        .map(|(i, _)| &path[..=i])
-        .take(MAX_FOLDER_DEPTH)
-        .collect();
+    // A plain loop: the iterator chain it replaced cost ~1 KB of worker wasm.
+    let mut out: Vec<&str> = Vec::new();
+    for (i, b) in path.bytes().enumerate().skip(1) {
+        if b == b'/' && i + 1 < path.len() && out.len() < MAX_FOLDER_DEPTH {
+            out.push(&path[..=i]);
+        }
+    }
     out.reverse();
     out
 }
