@@ -40,6 +40,18 @@ check_names() {
   [ -z "$other" ] || fail "symlinks or special files are not allowed in a release: $other"
 }
 
+# A wasm built with the `contract-tests` feature serves `/__contract`, which empties the
+# database. It is also locked by an env var, but a release must not carry it at all.
+check_no_test_routes() { # <worker dir>
+  wasm=$(find "$1" -type f -name '*.wasm')
+  [ -n "$wasm" ] || fail "no .wasm under $1"
+  for w in $wasm; do
+    if LC_ALL=C grep -a -q -e '__contract' -e 'PLUMBLOG_CONTRACT_TESTS' "$w"; then
+      fail "$w was built with test routes (/__contract); rebuild without the contract-tests feature"
+    fi
+  done
+}
+
 # Fixed modes and times, so the archive depends only on names and bytes.
 normalize() { # <dir> <file mode>
   find "$1" -type d -exec chmod 755 {} +
@@ -71,6 +83,7 @@ cmd_bundle() {
   extra=$(cd "$src" && find . -mindepth 1 -maxdepth 1 ! -name worker ! -name assets ! -name migrations)
   [ -z "$extra" ] || fail "unexpected top-level entries in bundle dir: $extra"
   check_names "$src"
+  check_no_test_routes "$src/worker"
   ver=$(version)
   commit=$(git -C "$root" rev-parse HEAD) || fail "git rev-parse HEAD failed"
 
