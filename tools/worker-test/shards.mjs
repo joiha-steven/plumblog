@@ -2,9 +2,10 @@
 // shards.json holds every file's measured CI time ("times_s", 4 cores, concurrency 3; "source"
 // names the runs) and the shards made from it by rebalance.mjs: shard 1 runs the rest of
 // scripts/check and scripts/perf, so it gets no file and scripts/worker-test skips its build
-// there; shards 2 to n split the files so their summed times stay within 10% (shards.test.mjs
-// fails past that, and for a file missing from the table). After adding a test file, or when
-// the sums drift, run `node tools/worker-test/rebalance.mjs --run <green CI run id>`.
+// there; shards 2 to n split the files so each one's wall time (rebalance.mjs wallTime) stays
+// under 75% of the 600 s cap (shards.test.mjs fails past that, and for a file missing from the
+// table). After adding a test file, or when times drift, run
+// `node tools/worker-test/rebalance.mjs --run <green CI run id>`; past 75% even then, add a shard.
 // theme.test.mjs starts nine Workers: once all at once beside editor-sync and migrations, one
 // missed the 60 s readiness window (run 46251492477). It starts them three at a time and is kept
 // apart from migrations (rebalance.mjs KEEP_APART); its log prints each start's time.
