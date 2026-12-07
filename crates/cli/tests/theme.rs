@@ -1039,3 +1039,40 @@ fn check_fails_on_a_carried_file_that_is_not_utf8() {
         assert!(!hit.render(&text).is_empty());
     }
 }
+
+/// Adds `core_css = <value>` above the first table of theme.toml.
+fn set_core_css(dir: &Path, value: &str) {
+    edit(dir, "theme.toml", |s| {
+        s.replacen("slots = [", &format!("core_css = {value}\nslots = ["), 1)
+    });
+}
+
+/// The blog skips the name; the check refuses it, so a typo never ships unnoticed.
+#[test]
+fn check_fails_on_an_unknown_core_sheet_and_names_the_known_ones() {
+    let (_t, dir) = fresh_theme("t");
+    set_core_css(&dir, "[\"motion\", \"nope\"]");
+    let f = findings(&dir);
+    let hit = f.iter().find(|x| x.kind == Kind::ThemeCoreCss);
+    let hit = hit.unwrap_or_else(|| panic!("{f:#?}"));
+    assert_eq!(hit.level, Level::Error);
+    let shown = hit.render(&en());
+    assert!(
+        shown.contains("`nope`") && shown.contains("motion"),
+        "{shown}"
+    );
+    assert!(!f.iter().any(|x| x.kind == Kind::ThemeLoad), "{f:#?}");
+}
+
+/// The sheet is added at load, so the pushed document only has to carry the manifest key.
+#[test]
+fn a_pushed_theme_that_asks_for_motion_gets_the_sheet() {
+    let (_t, dir) = fresh_theme("demo-theme");
+    set_core_css(&dir, "[\"motion\"]");
+    let built = theme::store::build(&dir).unwrap_or_else(|e| panic!("{e:?}"));
+    let parsed = plumblog_render::PushedTheme::parse(&built.doc.to_json(), "demo-theme").unwrap();
+    let default = plumblog_cli::theme::files::Embedded::default_theme();
+    let loaded = plumblog_render::Theme::load(&parsed, Some(&default), Vec::new(), "/_theme")
+        .unwrap_or_else(|e| panic!("{}", e.detail));
+    assert!(loaded.css().contains("--dur-1:120ms"), "{}", loaded.css());
+}
