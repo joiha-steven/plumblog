@@ -3,8 +3,7 @@ use plumblog_cli::cloudflare::{Client, Credentials, TokenError, TokenKind, endpo
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_cli::{
-    admin, backup, deploy, media_clean, media_clean_run, migrations, region, restore, setup, state,
-    stats, theme,
+    admin, backup, deploy, migrations, region, restore, setup, state, stats, theme,
 };
 use plumblog_cli::{help, theme::contract, token as api_token_cmd};
 use plumblog_i18n::{Key, key};
@@ -123,6 +122,9 @@ fn api_reference() -> String {
     }
     o
 }
+
+mod media_cmd;
+use media_cmd::MediaAction;
 
 // Help text is set from locale keys in `command()`, never from doc comments here: clap would
 // print doc comments as English help.
@@ -281,16 +283,6 @@ enum Command {
 }
 
 #[derive(Subcommand)]
-enum MediaAction {
-    Clean {
-        #[arg(long)]
-        yes: bool,
-        #[arg(long)]
-        login: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
 enum StatsAction {
     Connect,
     Show {
@@ -399,20 +391,6 @@ fn admin_help(c: clap::Command, text: &Text) -> clap::Command {
                 .mut_arg("yes", |a| a.help(t(key!("cli.admin.yes_help"))))
                 .mut_arg("keep_tokens", |a| {
                     a.help(t(key!("cli.admin.keep_tokens_help")))
-                })
-        })
-}
-
-/// `blog media`'s help texts.
-fn media_help(c: clap::Command, text: &Text) -> clap::Command {
-    let t = |k: Key| text.t(k, &[]);
-    c.about(t(key!("cli.media.about")))
-        .mut_subcommand("clean", |c| {
-            c.about(t(key!("cli.media.clean_about")))
-                .mut_arg("yes", |a| a.help(t(key!("cli.media.yes_help"))))
-                .mut_arg("login", |a| {
-                    a.help(t(key!("cli.media.login_help")))
-                        .value_name(leak(t(key!("cli.media.login_value"))))
                 })
         })
 }
@@ -634,7 +612,7 @@ fn command(text: &Text) -> clap::Command {
         .mut_subcommand("admin", |c| admin_help(c, text))
         .mut_subcommand("token", |c| token_help(c, text))
         .mut_subcommand("stats", |c| stats_help(c, text))
-        .mut_subcommand("media", |c| media_help(c, text))
+        .mut_subcommand("media", |c| media_cmd::help(c, text))
         .mut_subcommand("posts", |c| posts_cli::help(c, text))
         .mut_subcommand("rollback", |c| {
             c.about(t(key!("cli.rollback.about")))
@@ -1032,40 +1010,6 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
     Ok(String::new())
 }
 
-/// `blog media clean`: progress to stdout as each step finishes. Ctrl-C revokes the run's
-/// token and exits 130.
-fn media_clean(text: &Text, yes: bool, login: Option<String>) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
-    let migrations = migrations::bundled();
-    let cx = setup::Context {
-        dir: Path::new("."),
-        migrations: &migrations,
-        now_ms: now_ms(),
-        text,
-    };
-    let opts = media_clean::Options {
-        login,
-        site_base: std::env::var(plumblog_cli::site_api::BASE_ENV)
-            .ok()
-            .filter(|v| !v.is_empty()),
-        handle_ctrl_c: true,
-        yes,
-        ..media_clean::Options::default()
-    };
-    let mut out = std::io::stdout().lock();
-    media_clean_run::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        &cx,
-        &mut out,
-        &opts,
-        &media_clean_run::Hooks::real(),
-    )
-    .map_err(|f| (f.code, f.message))?;
-    Ok(String::new())
-}
-
 /// `blog backup`: progress to stdout as each step finishes.
 fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
     let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
@@ -1346,9 +1290,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Admin { action }) => admin_reset(text, action),
         Some(Command::Token { action }) => token_command(text, action),
         Some(Command::Stats { action }) => stats_command(text, action),
-        Some(Command::Media {
-            action: MediaAction::Clean { yes, login },
-        }) => media_clean(text, yes, login),
+        Some(Command::Media { action }) => media_cmd::run(text, action),
         Some(Command::Posts {
             action: posts_cli::Action::Rerender { dry_run },
         }) => posts_cli::rerender(text, dry_run),

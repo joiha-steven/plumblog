@@ -41,6 +41,10 @@ jobs:
       WORKER_TEST_SHARD: ${{ matrix.shard }}/5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        # The PR merge commit and its parents: scripts/check-code-length judges raises against
+        # main's list at the branch point (git merge-base HEAD origin/main).
+        with:
+          fetch-depth: 2
       - name: Install pinned toolchain (reads rust-toolchain.toml)
         run: |
           rustup toolchain install

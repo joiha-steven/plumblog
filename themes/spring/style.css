@@ -34,10 +34,6 @@
   --ctl: 44px;   /* buttons, menu items, icon buttons: 44 for fingers, 36 with a mouse (below) */
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.25rem; --s-6: 1.5rem; --s-7: 2rem;
   --gap-sec: 3rem; --gap-sub: 1.5rem; /* after the post: between sections, and inside one */
-  --ease: cubic-bezier(.2, .7, .2, 1);
-  --dur: 200ms;       /* page and panel motion */
-  --dur-state: 120ms; /* hover, press, focus (same as the admin) */
-  --state: var(--dur-state) ease-out; /* one transition timing for every state change; written once, as the inlined CSS is capped */
   /* One state system for every control: rest = raised key, hover = lifts, pressed = sinks,
      selected = latched (keys) or a raised key outlined on four edges (flat items). */
   --tint-hover: color-mix(in srgb, var(--c-text) 6%, transparent); /* flat items on hover */
@@ -49,7 +45,6 @@
   --selected: 0 0 0 1px var(--c-border), var(--raised);                            /* a selected flat item */
   --inset: inset 0 1px 2px var(--c-well);                                           /* fields, checkboxes */
   --pop: 0 4px 16px var(--c-well), 0 1px 2px var(--c-raise-lo);                    /* popovers */
-  --lift: -1px; --sink: 1px;
   --features: "cv05", "cv08"; /* l with tail, I with serifs: tells I, l and 1 apart */
   color-scheme: light dark;   /* tokens use light-dark(), so this alone switches the palette */
 }
@@ -141,11 +136,7 @@ img, video { max-width: 100%; height: auto; }
 .menu .i-close, .menu[open] .i-menu { display: none; }
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
 .menu[open] .i-close { display: block; }
-/* Popovers rise 4px over 180 ms but are opaque within 100 ms, so the page never shows through
-   them for more than a few frames. */
-@keyframes rise { from { transform: translateY(-4px); } }
-@keyframes appear { from { opacity: 0; } }
-.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise 180ms ease-out, appear 100ms linear; }
+.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise var(--dur-2) var(--ease); }
 .menu-panel > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-rule); }
 .menu-panel nav { display: grid; gap: 2px; }
 .menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--state), box-shadow var(--state), transform var(--state); overflow-wrap: anywhere; }
@@ -193,7 +184,7 @@ strong, b { font-weight: var(--w-strong); }
 sub, sup { line-height: 0; }
 
 /* Underline sits below Vietnamese dot-below marks and descenders, and skips ink. */
-a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--dur) var(--ease), text-decoration-color var(--dur) var(--ease); }
+a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--state), text-decoration-color var(--state); }
 a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
 
 /* Lists */
@@ -384,8 +375,7 @@ td[align="right"], th[align="right"] { text-align: right; }
 .fnref button[aria-expanded="true"] { color: var(--c-text); background: var(--tint-press); }
 .sidenote { display: none; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); letter-spacing: 0; }
 .sidenote-n { font-weight: var(--w-strong); font-feature-settings: "tnum"; color: var(--c-accent); margin-right: .45em; }
-.sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); animation: sn-in var(--dur) var(--ease); }
-@keyframes sn-in { from { opacity: 0; transform: translateY(-4px); } }
+.sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); animation: rise var(--dur-2) var(--ease); }
 /* ...and in the right margin beside the line where wide screens have room. */
 @media (min-width: 76rem) {
   .has-sidenotes { --sn-w: min(15rem, calc((100vw - var(--measure) - 2 * var(--gutter)) / 2 - 3.5rem)); }
@@ -409,7 +399,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 /* Search panel: a popover under the header, over the page so opening it moves nothing.
    Lined up with the text column; results come from the search page itself. */
 .site-head { position: relative; }
-.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise 180ms ease-out, appear 100ms linear; }
+.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise var(--dur-2) var(--ease); }
 .search-panel[hidden] { display: none; }
 .search-bar { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1) 0 var(--s-4); }
 .search-bar > svg { flex: none; width: 1.15em; height: 1.15em; color: var(--c-text-2); }
@@ -497,15 +487,6 @@ textarea.field { resize: vertical; line-height: 1.55; }
 @media (max-width: 30rem) {
   .prose p:lang(en), .prose li:lang(en) { hyphens: auto; -webkit-hyphens: auto; }
   .prose :is(ul, ol) { padding-left: 1.5em; } /* markers hang into a 1rem gutter on phones: keep them inside the column */
-}
-
-/* Instant navigation: a short cross-fade between pages. */
-@view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
-@media (prefers-reduced-motion: reduce) {
-  :root { --lift: 0px; --sink: 0px; } /* keys change shade and shadow, never move */
-  @view-transition { navigation: none; }
-  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
 @media print {
