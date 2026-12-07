@@ -3,8 +3,9 @@
 //
 // Wall time on a shared CI runner is a poor clock, so no test gates on a number of
 // milliseconds. Linearity is shown two ways: the regex calls and characters matched (counted,
-// so exact) grow in proportion to the input, and the time of an 8x larger block (CPU time, not wall time) stays well
-// under the 64x a quadratic scan would take. The absolute bound only catches blowups.
+// so exact) grow in proportion to the input, and a large block's CPU time stays near that of the
+// same text cut into 8 small blocks (`timed`), well under the 8x a quadratic scan would take. The
+// absolute bound catches blowups.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -13,6 +14,13 @@ const SRC = readFileSync(new URL("../../themes/spring/assets/highlight.js", impo
 const LANGS = ["sh", "console", "js", "ts", "python", "rust", "go", "c", "html", "css", "json", "yaml", "toml", "sql", "markdown", "diff"];
 const SMALL = 6_000;
 const LARGE = 48_000; // under the script's 50,000 limit; 8x: linear work grows 8x, quadratic 64x
+// Time ratio of equal text, one large block against 8 small ones: linear work is about 1 and a
+// quadratic scan 8. A large block holds ~24,000 live tokens at once (a run of quotes), and the
+// garbage collector makes it cost up to 3.9x locally and ~4.1x on CI (1.4x with a bigger young
+// heap, so it is GC, not the scan): 6 sits between. A real quadratic regex at 48,000 chars takes
+// seconds, which the backstop catches by itself.
+const RATIO_MAX = 6;
+const MIN_MS = 20; // both sides of a ratio run this long at least, so timer noise stays small
 const BACKSTOP_MS = 300; // laptop worst 23 ms, CI about 2.5x that: this is 5x CI-normal
 const big = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
 
@@ -107,18 +115,35 @@ function run(blocks, count) {
   return { ms: (used.user + used.system) / 1000, ...work };
 }
 
-// Counts come from one run (they are the same every run); time is the best of seven, the
-// minimum being the least noisy estimate.
-function measure(lang, text, lined = false) {
+// Counts come from one run (they are the same every run); time is the best of three, the
+// minimum being the least noisy estimate, over `copies` blocks of the text in one run.
+function measure(lang, text, lined = false, copies = 1) {
   const b = block(lang, text, lined);
   const { calls, matched } = run([b], true);
   let ms = Infinity;
-  for (let k = 0; k < 7; k++) ms = Math.min(ms, run([block(lang, text, lined)]).ms);
+  for (let k = 0; k < 3; k++) ms = Math.min(ms, run(Array.from({ length: copies }, () => block(lang, text, lined))).ms);
   return { ms, calls, matched, b };
 }
 
+// Time one large block against 8 small ones of the same total length, repeating both sides until
+// the small side (the cheaper one) takes MIN_MS, so the ratio measures work, not timer noise (a 2.6 ms small run
+// once read x32.7 on CI). Linear work gives about 1, quadratic 8. `one` is a single large block,
+// for the absolute backstop.
+function timed(lang, smallText, largeText, lined = false, n = 8) {
+  const one = measure(lang, largeText, lined);
+  const few = measure(lang, smallText, lined, n);
+  // Under 1 ms the language left the text alone: fixed per-run cost is all a ratio would measure.
+  if (one.ms < 1) return { s: few, l: one, ratio: 0, msg: `large ${one.ms.toFixed(2)} ms` };
+  const c = Math.max(1, Math.ceil(MIN_MS / Math.max(few.ms, 0.1)));
+  const l = c > 1 ? measure(lang, largeText, lined, c) : one;
+  const s = c > 1 ? measure(lang, smallText, lined, n * c) : few;
+  const ratio = l.ms / s.ms;
+  if (ratio > worst.ratio) worst = { ratio, at: `${lang} ${l.ms.toFixed(1)} ms vs ${s.ms.toFixed(1)} ms` };
+  return { s, l: one, ratio, msg: `${c} x large ${l.ms.toFixed(1)} ms, ${n * c} x small ${s.ms.toFixed(1)} ms (x${ratio.toFixed(1)})` };
+}
+
 let worst = { ratio: 0 };
-test.after?.(() => console.log(`worst 8x time ratio: ${worst.ratio.toFixed(1)} (${worst.at}); linear is about 8, quadratic 64`));
+test.after?.(() => console.log(`worst time ratio: ${worst.ratio.toFixed(1)} (${worst.at}); linear is about 1, quadratic 8`));
 
 for (const lang of LANGS) {
   test(`${lang}: hostile input costs work linear in its size and keeps the text`, () => {
@@ -126,19 +151,14 @@ for (const lang of LANGS) {
     const large = CORPUS(LARGE);
     for (const name of Object.keys(large)) {
       const at = `${lang} / ${name}`;
-      const s = measure(lang, small[name]);
-      const l = measure(lang, large[name]);
+      const { s, l, ratio, msg } = timed(lang, small[name], large[name]);
       // The script tries every rule at a position, so calls are a fixed multiple of the
       // text; a rescan from each position would add a factor of n. 8x input is 8x work;
       // the bound of 12 leaves room for the fixed cost of compiling the rules.
       assert.ok(l.calls < 12 * s.calls, `${at}: regex calls ${s.calls} -> ${l.calls}`);
       assert.ok(l.matched < 12 * Math.max(s.matched, SMALL), `${at}: matched chars ${s.matched} -> ${l.matched}`);
-      // Time inside one regex cannot be counted: compare the sizes with a wide bound (linear
-      // 8x, quadratic 64x; up to 2.7x over linear seen under load, CPU time); the floor keeps timer
-      // noise on tiny runs out.
-      const ratio = l.ms / Math.max(s.ms, 2);
-      if (ratio > worst.ratio) worst = { ratio, at };
-      assert.ok(ratio < 32, `${at}: ${s.ms.toFixed(1)} ms -> ${l.ms.toFixed(1)} ms (x${ratio.toFixed(1)})`);
+      // Time inside one regex cannot be counted: `timed` compares equal amounts of text.
+      assert.ok(ratio < RATIO_MAX, `${at}: ${msg}`);
       assert.ok(l.ms < BACKSTOP_MS, `${at}: ${l.ms.toFixed(0)} ms`);
       if (l.b.code.out !== null) assert.equal(l.b.code.out, large[name], `${at}: text changed`);
     }
@@ -165,8 +185,8 @@ test("Rust block comments nest", () => {
 });
 
 // Numbered blocks: painting cuts the tokens again at every newline into line spans. A 2,000-line
-// block (tokens that span lines included: block comments, heredocs, output) costs 8x a 250-line one
-// and keeps every line, text unchanged.
+// block (tokens that span lines included: block comments, heredocs, output) costs what 8 250-line
+// blocks cost together, and keeps every line, text unchanged.
 test("line spans: a 2,000-line block is re-cut in linear time, one span per line, text unchanged", () => {
   const unit = {
     js: "const x = `a ${b}`; /* two\n lines */ f(1);\n",
@@ -177,14 +197,12 @@ test("line spans: a 2,000-line block is re-cut in linear time, one span per line
   for (const [lang, u] of Object.entries(unit)) {
     const per = u.split("\n").length - 1;
     const text = (lines) => u.repeat(Math.ceil(lines / per)).split("\n").slice(0, lines).join("\n") + "\n";
-    const s = measure(lang, text(250), true);
-    const l = measure(lang, text(2000), true);
+    const { l, ratio, msg } = timed(lang, text(250), text(2000), true);
     assert.equal(l.b.code.out, text(2000), `${lang}: text changed`);
     assert.equal(l.b.code.lines.length, 2000, `${lang}: one span per line`);
     assert.ok(l.b.code.lines.every((t) => t.endsWith("\n") && t.indexOf("\n") === t.length - 1), `${lang}: a span holds exactly one line`);
     assert.ok(l.b.code.tokens.length > 0, `${lang}: tokens kept inside the lines`);
-    const ratio = l.ms / Math.max(s.ms, 2);
-    assert.ok(ratio < 32, `${lang}: ${s.ms.toFixed(1)} ms -> ${l.ms.toFixed(1)} ms (x${ratio.toFixed(1)})`);
+    assert.ok(ratio < RATIO_MAX, `${lang}: ${msg}`);
     assert.ok(l.ms < BACKSTOP_MS, `${lang}: ${l.ms.toFixed(0)} ms`);
   }
 });
