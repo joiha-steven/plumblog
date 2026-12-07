@@ -7,7 +7,7 @@ set -euo pipefail
 f="${1:-CHANGELOG.md}"
 awk '
 BEGIN {
-  n = split("New|Improved|Fixed|Before you update|Known issues|For contributors", g, "|")
+  n = split("New|Improved|Fixed|Before you update|Known issues|For theme and plugin authors|For contributors", g, "|")
   for (i = 1; i <= n; i++) rank[g[i]] = i
 }
 function bad(msg) { printf "%s:%d: %s\n", FILENAME, NR, msg; errs++ }
@@ -17,7 +17,7 @@ skip || sec == "" { next }
 index($0, ";") { bad("semicolon") }
 /^### / {
   h = substr($0, 5)
-  if (!(h in rank)) { bad("unknown group \"" h "\" (New, Improved, Fixed, Before you update, Known issues, For contributors)"); next }
+  if (!(h in rank)) { bad("unknown group \"" h "\" (New, Improved, Fixed, Before you update, Known issues, For theme and plugin authors, For contributors)"); next }
   if (rank[h] <= last) bad("group \"" h "\" out of order or repeated")
   last = rank[h]; group = h; next
 }

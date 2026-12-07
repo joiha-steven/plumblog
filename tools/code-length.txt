@@ -37,10 +37,8 @@
 1065 web/admin/src/settings.ts
 
 # Functions
-# why: this merge brings main as of a9f38418; main shrank it since, and the next merge of main takes main's number
-157 themes/spring/assets/highlight.js arrow
-# why: this merge brings main as of a9f38418; main shrank it since, and the next merge of main takes main's number
-280 themes/spring/assets/spring.js arrow
+153 themes/spring/assets/highlight.js arrow
+258 themes/spring/assets/spring.js arrow
 491 web/admin/src/api/mock.ts mockApi
 218 web/admin/src/auth/screens.ts mountAuth
 251 web/admin/src/auth/tokens.ts mountTokens
