@@ -1,9 +1,10 @@
 //! A theme installed into R2 and made active without a deploy (issue #456; docs/ARCHITECTURE.md,
 //! Theme and plugin packages). `site.theme_package` names it; pages read that column with the
 //! content version (`SiteStore::site_head`, no other query) and [`select`] it per request.
-//! Its document is read from R2 once per isolate and kept with the one before it, so a
-//! rollback never refetches and memory stays bounded. A document that is missing or does not
-//! load renders the embedded default and logs `theme.package_invalid` once; a failed read is
+//! The isolate keeps one value and what it gave, so a request costs one string compare; only a
+//! new value is parsed, read from R2 and loaded (an activation or a rollback: one read each,
+//! and memory holds one installed theme). A document that is missing or does not load renders
+//! the embedded default and logs `theme.package_invalid` once per value; a failed read is
 //! retried on a later request.
 //!
 //! The selection is per isolate, and requests interleave at awaits: a request that overlaps an
@@ -26,36 +27,40 @@ use worker::Env;
 /// An installed theme that loaded.
 pub struct Loaded {
     pub theme: Theme,
-    /// `-p<hash16>`: lives for the isolate (see [`intern`]).
+    /// `-p<hash16>`: lives for the isolate, as pushed themes' tags do.
     pub tag: &'static str,
 }
 
-/// Documents kept per isolate: the active theme and the one before it.
-const KEEP: usize = 2;
 /// R2 bucket of packages (`plumblog_model::package_store`).
 pub const BUCKET: &str = "MEDIA";
 
-/// A `site.theme_package` value and what it gave; `None` once refused (and logged).
-type Slot = (String, Option<Rc<Loaded>>);
-
 thread_local! {
-    static CACHE: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
-    static SELECTED: RefCell<Option<Rc<Loaded>>> = const { RefCell::new(None) };
-    static TAGS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    /// The `site.theme_package` value this isolate settled on and what it gave (`None` once
+    /// refused and logged). A request whose site row names the same value costs one compare.
+    static SLOT: RefCell<Option<(String, Option<Rc<Loaded>>)>> = const { RefCell::new(None) };
 }
 
 /// The installed theme the latest [`select`] chose, if one loaded.
 pub fn selected() -> Option<Rc<Loaded>> {
-    SELECTED.with(|s| s.borrow().clone())
+    SLOT.with(|s| s.borrow().as_ref().and_then(|(_, l)| l.clone()))
 }
 
-/// Chooses the installed theme named by `value` (`site.theme_package`), or none.
+/// Chooses the installed theme named by `value` (`site.theme_package`), or none. Only a new
+/// value is parsed, read from R2 and loaded.
 pub async fn select(value: Option<&str>) {
-    let chosen = match value {
-        Some(v) => get(v).await,
-        None => None,
+    let Some(value) = value else {
+        SLOT.with(|s| *s.borrow_mut() = None);
+        return;
     };
-    SELECTED.with(|s| *s.borrow_mut() = chosen);
+    if SLOT.with(|s| s.borrow().as_ref().is_some_and(|(v, _)| v == value)) {
+        return;
+    }
+    let got = match read(value).await {
+        Read::Settled(l) => Some((value.to_owned(), l)),
+        // Not settled: this request renders the default, the next tries again.
+        Read::Failed => None,
+    };
+    SLOT.with(|s| *s.borrow_mut() = got);
 }
 
 /// [`theme_runtime::prepare`], then [`select`] from a fresh read of the site row: for
@@ -69,84 +74,33 @@ pub async fn prepare(env: &Env, store: &D1Store) {
     }
 }
 
-/// A cache tag as a `&'static str`, as pushed themes' are. Leaked once per distinct installed
-/// theme an isolate meets (18 bytes each): far less than one page.
-fn intern(tag: String) -> &'static str {
-    TAGS.with(|t| {
-        let mut t = t.borrow_mut();
-        if let Some(s) = t.iter().find(|s| **s == tag) {
-            return *s;
-        }
-        let s: &'static str = Box::leak(tag.into_boxed_str());
-        t.push(s);
-        s
-    })
+/// What reading a value gave: the theme, or `None` refused and logged; or a failed read.
+enum Read {
+    Settled(Option<Rc<Loaded>>),
+    Failed,
 }
 
-/// What this isolate knows of a `site.theme_package` value.
-enum Known {
-    /// Never read (or forgotten): read it.
-    No,
-    /// Read: loaded, or refused and logged (`None`).
-    Yes(Option<Rc<Loaded>>),
-}
-
-fn cached(value: &str) -> Known {
-    CACHE.with(|c| {
-        let mut c = c.borrow_mut();
-        let Some(i) = c.iter().position(|(v, _)| v == value) else {
-            return Known::No;
-        };
-        let slot = c.remove(i);
-        let out = slot.1.clone();
-        c.push(slot);
-        Known::Yes(out)
-    })
-}
-
-fn remember(value: &str, loaded: Option<Rc<Loaded>>) {
-    remember_in(&CACHE, value, loaded);
-}
-
-fn remember_in(
-    cache: &'static std::thread::LocalKey<RefCell<Vec<Slot>>>,
-    value: &str,
-    loaded: Option<Rc<Loaded>>,
-) {
-    cache.with(|c| {
-        let mut c = c.borrow_mut();
-        c.retain(|(v, _)| v != value);
-        c.push((value.to_owned(), loaded));
-        let over = c.len().saturating_sub(KEEP);
-        c.drain(..over);
-    });
-}
-
-fn refuse(value: &str, detail: &str) -> Option<Rc<Loaded>> {
+fn refuse(value: &str, detail: &str) -> Read {
     log(&format!(
         "theme.package_invalid package={value} detail={detail}; using the default theme"
     ));
-    remember(value, None);
-    None
+    Read::Settled(None)
 }
 
-/// The installed theme `value` names, from this isolate or R2; `None` when it cannot be used.
-pub async fn get(value: &str) -> Option<Rc<Loaded>> {
-    if let Known::Yes(hit) = cached(value) {
-        return hit;
-    }
+/// The installed theme `value` names, read from R2.
+async fn read(value: &str) -> Read {
     let Some(r) = ThemeRef::parse(value) else {
         return refuse(value, "not <author>/<name>@<version>#<hash16>");
     };
     // Outside a Worker (native tests) there is no R2 to read.
-    let env = theme_runtime::env()?;
+    let Some(env) = theme_runtime::env() else {
+        return Read::Failed;
+    };
     match fetch(&env, &r).await {
         Ok(Some(json)) => match load(&r, &json) {
             Ok(l) => {
-                let l = Rc::new(l);
                 log(&format!("theme.package_loaded package={value}"));
-                remember(value, Some(Rc::clone(&l)));
-                Some(l)
+                Read::Settled(Some(Rc::new(l)))
             }
             Err(e) => refuse(value, &e),
         },
@@ -159,7 +113,7 @@ pub async fn get(value: &str) -> Option<Rc<Loaded>> {
                      this request"
                 ),
             );
-            None
+            Read::Failed
         }
     }
 }
@@ -173,7 +127,8 @@ pub(crate) fn load(r: &ThemeRef, json: &str) -> std::result::Result<Loaded, Stri
     let theme = theme_runtime::load_theme(&r.id.name, &doc, &r.assets_url())?;
     Ok(Loaded {
         theme,
-        tag: intern(r.tag()),
+        // Leaked: 18 bytes per load, one load per activation this isolate meets.
+        tag: Box::leak(r.tag().into_boxed_str()),
     })
 }
 
@@ -246,31 +201,13 @@ mod tests {
     }
 
     #[test]
-    fn tags_are_interned_once() {
-        let a = intern("-p0123456789abcdef".into());
-        let b = intern("-p0123456789abcdef".into());
-        assert!(std::ptr::eq(a, b));
-    }
-
-    thread_local! {
-        static TEST_CACHE: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
-    }
-
-    #[test]
-    fn the_isolate_keeps_only_the_last_two_documents() {
-        for v in ["a", "b", "a", "c"] {
-            remember_in(&TEST_CACHE, v, None);
-        }
-        let kept: Vec<String> =
-            TEST_CACHE.with(|c| c.borrow().iter().map(|s| s.0.clone()).collect());
-        assert_eq!(kept, ["a", "c"], "b was the least recent");
-    }
-
-    #[test]
-    fn a_malformed_value_is_refused_without_a_read() {
-        let got = futures_lite_block(get("not a reference"));
-        assert!(got.is_none());
-        assert!(matches!(cached("not a reference"), Known::Yes(None)));
+    fn a_malformed_value_is_refused_without_a_read_and_settled() {
+        futures_lite_block(select(Some("not a reference")));
+        assert!(selected().is_none());
+        assert!(SLOT.with(|s| matches!(&*s.borrow(), Some((v, None)) if v == "not a reference")));
+        // No value: nothing selected, nothing kept.
+        futures_lite_block(select(None));
+        assert!(SLOT.with(|s| s.borrow().is_none()));
     }
 
     /// Polls a future that never waits (no I/O happens on these paths).

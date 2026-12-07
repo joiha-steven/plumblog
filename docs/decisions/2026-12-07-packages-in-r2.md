@@ -19,7 +19,9 @@ active by one D1 batch, with no Worker deploy:
 - The page cache tag is `-p<hash16>` while an R2 theme is active. `entry.mjs` reads it in the
   `SELECT content_version FROM site` it already runs on every request, so a cache hit costs no
   extra call.
-- The Worker reads the document from R2 once per hash and keeps the last two in the isolate.
+- The Worker keeps one `theme_package` value and its loaded theme per isolate: a request with
+  the same value costs one string compare; a new value (an activation or a rollback) is read
+  from R2 and loaded once. (Keeping two saved rollbacks a read but cost 659 B of wasm gzip.)
   Assets are served at `/_pkg/theme/<author>/<name>/<version>-<hash16>/<path>`, only for paths
   the document lists, with `immutable` caching and `nosniff`.
 - Any failure (a missing object, a bad document, an API range that leaves this blog out)
