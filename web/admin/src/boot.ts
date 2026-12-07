@@ -51,7 +51,7 @@ export async function loadText(lang: string): Promise<Text> {
  * lacks).
  */
 export function areaUrl(lang: string, area: string): string | undefined {
-  const hash = AREA_HASHES[lang]?.[area];
+  const hash = AREA_HASHES.langs.includes(lang) ? AREA_HASHES.areas[area] : undefined;
   return hash === undefined ? undefined : `/admin/i18n/${encodeURIComponent(lang)}/${encodeURIComponent(area)}-${hash}.js`;
 }
 
