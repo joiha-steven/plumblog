@@ -1,5 +1,5 @@
-//! `/api/v1/site/icons`: the PNG renderings of the site icon (apple-touch-icon, manifest PNGs).
-//! The Worker cannot draw them (no font, no rasterizer, 10 ms of CPU), so the owner's admin
+//! `/api/v1/site/icons`: the PNG renderings of an owner's `site_icon` (apple-touch-icon,
+//! manifest PNGs). The Worker cannot draw them (no font, no rasterizer, 10 ms of CPU), so the owner's admin
 //! draws them on a canvas and uploads them here; the reader serves and links each size only
 //! while it was drawn from the current inputs (docs/ARCHITECTURE.md, Installable web apps).
 
@@ -54,17 +54,18 @@ pub async fn status(ctx: &Ctx, p: &Principal) -> Result<Reply> {
     let r2 = bucket(ctx)?;
     let mut sizes = Vec::new();
     for (i, size) in ICON_PNG_SIZES.into_iter().enumerate() {
-        let fresh = pngs.fresh[i] && stored_hash(&r2, size).await?.as_deref() == Some(&pngs.hash);
+        // Without a `site_icon` the PNGs ship with the deploy: nothing to draw, no R2 read.
+        let fresh = settings.icon.is_none()
+            || (pngs.fresh[i] && stored_hash(&r2, size).await?.as_deref() == Some(&pngs.hash));
         // 180 is opaque on the plate: iOS fills transparency with black. The others may keep
         // transparent corners (manifest `purpose: any`).
-        // The marks carry the hash as a query (the reader ignores it): browsers keep `/icon.svg`
-        // for 5 minutes, and a just-changed title must not be drawn from the old letter.
-        let mark = |path: &str| format!("{path}?v={}", pngs.hash);
-        let (src, plate) = match (&settings.icon, size) {
-            (Some(icon), 180) => (icon.clone(), Out::Str(pngs.plate.clone())),
-            (None, 180) => (mark(routes::ICON_MASKABLE), Out::Str(pngs.plate.clone())),
-            (Some(icon), _) => (icon.clone(), Out::Null),
-            (None, _) => (mark(routes::ICON), Out::Null),
+        let src = settings
+            .icon
+            .clone()
+            .unwrap_or_else(|| routes::ICON.to_owned());
+        let plate = match size {
+            180 if settings.icon.is_some() => Out::Str(pngs.plate.clone()),
+            _ => Out::Null,
         };
         sizes.push(object(&[
             ("size", Out::Int(i64::from(size))),

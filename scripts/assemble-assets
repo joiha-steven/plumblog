@@ -25,6 +25,11 @@ for dir in plugins/*/; do
 done
 # The admin under /admin/.
 cp -R "$admin" "$out/admin"
+# The default icons (scripts/icon-render.mjs). The reader's sit under /_icon/, not at the URLs
+# pages link: the Worker answers those, so an owner's own icon can win.
+mkdir -p "$out/_icon"
+cp web/icons/site-*.png "$out/_icon/"
+cp web/icons/admin-180.png "$out/admin/apple-touch-icon.png"
 # Cache rules for the admin's static files, written by admin-build; Workers static assets read
 # `_headers` at the root of the assets directory.
 mv "$out/admin/_headers" "$out/_headers"

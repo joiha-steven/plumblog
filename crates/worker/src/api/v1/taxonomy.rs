@@ -2,21 +2,16 @@
 //! display name (stored `sort_key`, then id), series by slug; items are addressed by id.
 
 use plumblog_auth::base64url;
-use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
 use plumblog_model::{Error, ErrorCode, Permission, Result, SeriesId, TagId};
 use plumblog_store::{NewSeries, Series, Tag, TagCursor, TaxonomyStore};
 use plumblog_syslog::EventKind;
 
-use super::{Input, Principal};
+use super::{Input, Principal, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply, fields};
 
 const MAX_NAME: usize = 100;
 const MAX_DESCRIPTION: usize = 2000;
-
-fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
-}
 
 /// Not blank, no control characters (newlines only where `multiline`).
 fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
@@ -83,11 +78,7 @@ fn bad_cursor() -> Error {
 
 /// `limit`, and `cursor` as its decoded text. Shared with the redirect list.
 pub(super) fn page_args(input: &Input) -> Result<(u32, Option<String>)> {
-    let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
-    let limit = u32::try_from(limit)
-        .ok()
-        .filter(|l| (1..=MAX_LIMIT).contains(l))
-        .ok_or_else(|| invalid("limit", "1-100"))?;
+    let limit = input.limit()?;
     let after = input
         .str("cursor")
         .map(|c| {
