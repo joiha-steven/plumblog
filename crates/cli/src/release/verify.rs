@@ -3,16 +3,13 @@
 //! folder listed with its SHA-256 and nothing else there, and the update pack consistent with
 //! itself and with the release bundle.
 
-use super::archive::Files;
 use super::minisign::{KeyError, PublicKey, SigError, key_id_hex, verify};
 use super::pack::pack_failure;
 use super::reason::Reason;
 use super::{Version, sha256_hex, unpack_bundle};
-use crate::bundle;
 use crate::setup::Failure;
 use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
-use plumblog_release::base64;
 use plumblog_release::pack::{self, Index, PackError, Problem};
 use plumblog_release::sums::Sums;
 use std::collections::BTreeMap;
@@ -68,15 +65,21 @@ fn read(path: &Path, text: &Text) -> Result<Vec<u8>, Failure> {
 }
 
 /// The version in a release file name (`blog-vX.Y.Z-...`, `plumblog-bundle-vX.Y.Z.tar.gz`,
-/// `plumblog-update-vX.Y.Z.json`); `None` for other names.
-fn version_in(name: &str) -> Option<Version> {
-    let rest = ["plumblog-update-v", "plumblog-bundle-v", "blog-v"]
+/// `plumblog-update-vX.Y.Z.json`): `Ok(None)` for other names, `Err(())` for a release name
+/// whose version does not read (`blog-v0.1.2.3-...`), so no file escapes the version check.
+fn version_in(name: &str) -> Result<Option<Version>, ()> {
+    let Some(rest) = ["plumblog-update-v", "plumblog-bundle-v", "blog-v"]
         .iter()
-        .find_map(|p| name.strip_prefix(p))?;
+        .find_map(|p| name.strip_prefix(p))
+    else {
+        return Ok(None);
+    };
     let end = rest
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(rest.len());
     Version::parse(rest[..end].trim_end_matches('.'))
+        .map(Some)
+        .ok_or(())
 }
 
 /// The folder's entries other than the two signature files; anything that is not a plain
@@ -107,7 +110,8 @@ fn entries(dir: &Path, text: &Text) -> Result<Vec<(String, bool)>, Failure> {
     Ok(out)
 }
 
-fn signed_sums(key: &PublicKey, v: &Verify, text: &Text) -> Result<Sums, Failure> {
+/// The verified `SHA256SUMS` and its trusted comment.
+fn signed_sums(key: &PublicKey, v: &Verify, text: &Text) -> Result<(Sums, String), Failure> {
     let dir = v.dir.display().to_string();
     let missing = |file: &str| {
         fail(
@@ -139,7 +143,7 @@ fn signed_sums(key: &PublicKey, v: &Verify, text: &Text) -> Result<Sums, Failure
         )
     };
     let sig = String::from_utf8(sig).map_err(|_| invalid(Reason::SignatureNotText))?;
-    verify(key, &sig, &sums).map_err(|e| match e {
+    let comment = verify(key, &sig, &sums).map_err(|e| match e {
         SigError::KeyMismatch { want, got } => fail(
             Code::VerifyKeyMismatch,
             text,
@@ -151,7 +155,7 @@ fn signed_sums(key: &PublicKey, v: &Verify, text: &Text) -> Result<Sums, Failure
         SigError::Invalid => invalid(Reason::SignatureBad),
     })?;
     let sums = String::from_utf8(sums).map_err(|_| invalid(Reason::SumsNotText))?;
-    Sums::parse(&sums).map_err(|e| {
+    let sums = Sums::parse(&sums).map_err(|e| {
         fail(
             Code::VerifySumsInvalid,
             text,
@@ -161,7 +165,64 @@ fn signed_sums(key: &PublicKey, v: &Verify, text: &Text) -> Result<Sums, Failure
                 ("reason", Reason::Sums(e).render(text)),
             ],
         )
-    })
+    })?;
+    Ok((sums, comment))
+}
+
+type Listed = (Option<(Version, String)>, BTreeMap<String, Vec<u8>>);
+
+/// The release version found in file names (with the first file naming it), and the pack
+/// and bundle bytes: every listed file is present and has its signed hash.
+fn listed_files(
+    v: &Verify,
+    sums: &Sums,
+    on_disk: &[(String, bool)],
+    dir: &str,
+    text: &Text,
+) -> Result<Listed, Failure> {
+    let mut version: Option<(Version, String)> = None;
+    let mut kept: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for (name, want) in sums.iter() {
+        if !on_disk.iter().any(|(n, _)| n == name) {
+            return Err(fail(
+                Code::VerifyFileMissing,
+                text,
+                key!("cli.error.verify_file_missing"),
+                &[("file", name.into()), ("dir", dir.into())],
+            ));
+        }
+        let bytes = read(&v.dir.join(name), text)?;
+        let got = sha256_hex(&bytes);
+        if got != want {
+            return Err(fail(
+                Code::VerifyHashMismatch,
+                text,
+                key!("cli.error.verify_hash_mismatch"),
+                &[("file", name.into()), ("got", got), ("want", want.into())],
+            ));
+        }
+        let fv = version_in(name).map_err(|()| {
+            fail(
+                Code::VerifyVersionMismatch,
+                text,
+                key!("cli.error.verify_version_unreadable"),
+                &[("file", name.into())],
+            )
+        })?;
+        if let Some(fv) = fv {
+            match &version {
+                Some((w, first)) if *w != fv => {
+                    return Err(version_mismatch(text, name, fv, *w, first));
+                }
+                Some(_) => {}
+                None => version = Some((fv, name.to_string())),
+            }
+        }
+        if name.starts_with("plumblog-update-v") || name.starts_with("plumblog-bundle-v") {
+            kept.insert(name.into(), bytes);
+        }
+    }
+    Ok((version, kept))
 }
 
 /// `blog update --verify`.
@@ -184,7 +245,7 @@ pub fn run(v: &Verify, text: &Text, out: &mut dyn Write) -> Result<Summary, Fail
         ),
     })?;
     let on_disk = entries(&v.dir, text)?;
-    let sums = signed_sums(&key, v, text)?;
+    let (sums, comment) = signed_sums(&key, v, text)?;
     let dir = v.dir.display().to_string();
     let _ = writeln!(
         out,
@@ -205,46 +266,22 @@ pub fn run(v: &Verify, text: &Text, out: &mut dyn Write) -> Result<Summary, Fail
             &[("file", clean(name)), ("dir", dir)],
         ));
     }
-    // Every listed file: present and with its signed hash. Pack and bundle bytes are kept.
-    let mut version: Option<(Version, String)> = None;
-    let mut kept: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for (name, want) in sums.iter() {
-        if !on_disk.iter().any(|(n, _)| n == name) {
-            return Err(fail(
-                Code::VerifyFileMissing,
-                text,
-                key!("cli.error.verify_file_missing"),
-                &[("file", name.into()), ("dir", dir)],
-            ));
-        }
-        let bytes = read(&v.dir.join(name), text)?;
-        let got = sha256_hex(&bytes);
-        if got != want {
-            return Err(fail(
-                Code::VerifyHashMismatch,
-                text,
-                key!("cli.error.verify_hash_mismatch"),
-                &[("file", name.into()), ("got", got), ("want", want.into())],
-            ));
-        }
-        if let Some(fv) = version_in(name) {
-            match &version {
-                Some((w, first)) if *w != fv => {
-                    return Err(version_mismatch(text, name, fv, *w, first));
-                }
-                Some(_) => {}
-                None => version = Some((fv, name.to_string())),
-            }
-        }
-        if name.starts_with("plumblog-update-v") || name.starts_with("plumblog-bundle-v") {
-            kept.insert(name.into(), bytes);
-        }
-    }
-    let version = version.map(|(v, _)| v);
-    let pack = match version {
-        Some(ver) => check_pack(ver, &sums, &kept, &v.dir.display().to_string(), text)?,
-        None => None,
+    let (version, kept) = listed_files(v, &sums, &on_disk, &dir, text)?;
+    // A signed list naming no release file proves nothing about a release: refuse it.
+    let Some((ver, first)) = version else {
+        return Err(fail(
+            Code::VerifyFileMissing,
+            text,
+            key!("cli.error.verify_file_missing"),
+            &[
+                ("file", "plumblog-bundle-vX.Y.Z.tar.gz".into()),
+                ("dir", dir),
+            ],
+        ));
     };
+    check_comment_version(&comment, ver, &first, text)?;
+    let pack = check_pack(ver, &sums, &kept, &dir, text)?;
+    let version = Some(ver);
     let s = Summary {
         version,
         files: sums.len(),
@@ -281,6 +318,30 @@ pub fn command(text: &Text, dir: PathBuf) -> Result<String, (Code, String)> {
     };
     run(&v, text, &mut std::io::stdout().lock()).map_err(|f| (f.code, f.message))?;
     Ok(String::new())
+}
+
+/// From the first release with the admin updater on, the trusted comment names the version,
+/// so a signature cannot be replayed onto a folder renamed to another version.
+fn check_comment_version(
+    comment: &str,
+    version: Version,
+    first: &str,
+    text: &Text,
+) -> Result<(), Failure> {
+    if Version::parse(pack::MIN_FROM).is_none_or(|min| version < min) {
+        return Ok(());
+    }
+    let got = plumblog_release::minisign::trusted_field(comment, "version");
+    match got.and_then(Version::parse) {
+        Some(g) if g == version => Ok(()),
+        Some(g) => Err(version_mismatch(text, SIG, g, version, first)),
+        None => Err(fail(
+            Code::VerifyVersionMismatch,
+            text,
+            key!("cli.error.verify_version_unreadable"),
+            &[("file", SIG.into())],
+        )),
+    }
 }
 
 fn version_mismatch(text: &Text, file: &str, got: Version, want: Version, first: &str) -> Failure {
@@ -352,105 +413,11 @@ fn check_pack(
     let bundle_name = format!("plumblog-bundle-{}.tar.gz", version.tag());
     if let Some(gz) = kept.get(&bundle_name) {
         let files = unpack_bundle(gz, version, text)?;
-        same_as_bundle(&index, blob, &files)
-            .map_err(|(at, why)| pack_bundle_failure(text, &index_name, &at, &why))?;
+        super::same_bundle::same_as_bundle(&index, blob, &files).map_err(|(at, why)| {
+            super::same_bundle::pack_bundle_failure(text, &index_name, &at, &why)
+        })?;
     }
     Ok(Some((index.assets.files.len(), index.migrations.len())))
-}
-
-pub(super) fn pack_bundle_failure(text: &Text, file: &str, at: &str, why: &Reason) -> Failure {
-    fail(
-        Code::VerifyPackInvalid,
-        text,
-        key!("cli.error.verify_pack_invalid"),
-        &[
-            ("file", file.into()),
-            ("at", clean(at)),
-            ("reason", why.render(text)),
-        ],
-    )
-}
-
-/// The pack holds exactly the bundle's Worker modules, migrations, `_headers` and assets
-/// (as `bundle::load` reads a bundle folder), byte for byte.
-pub(super) fn same_as_bundle(
-    index: &Index,
-    blob: &[u8],
-    files: &Files,
-) -> Result<(), (String, Reason)> {
-    let differs = |at: String| (at, Reason::PackBundleDiffers);
-    let only_in_bundle = |at: String| (at, Reason::PackNotInPack);
-    let part = |offset, length| Index::part(blob, offset, length);
-    let main = match files.get("worker/package.json") {
-        Some(pkg) => serde_json::from_slice::<serde_json::Value>(pkg)
-            .ok()
-            .and_then(|v| v.get("main").and_then(|m| m.as_str()).map(str::to_string))
-            .unwrap_or_default(),
-        None => "index.js".into(),
-    };
-    if index.worker.main_module != main {
-        return Err(differs("worker.main_module".into()));
-    }
-    let mut modules = BTreeMap::new();
-    let mut migrations = BTreeMap::new();
-    let mut assets = BTreeMap::new();
-    let mut headers = None;
-    for (path, bytes) in files {
-        if let Some(name) = path.strip_prefix("worker/") {
-            let module = !name.contains('/')
-                && Path::new(name)
-                    .extension()
-                    .is_some_and(|e| e == "js" || e == "mjs" || e == "wasm");
-            if module {
-                modules.insert(name, bytes);
-            }
-        } else if let Some(name) = path.strip_prefix("migrations/") {
-            // As `bundle::load`: the extension exactly.
-            if !name.contains('/') && Path::new(name).extension().is_some_and(|x| x == "sql") {
-                migrations.insert(name, bytes);
-            }
-        } else if let Some(rest) = path.strip_prefix("assets/") {
-            if rest == "_headers" {
-                headers = Some(bytes);
-            } else if !bundle::ASSET_META_FILES.contains(&rest) {
-                assets.insert(format!("/{rest}"), bytes);
-            }
-        }
-    }
-    for m in &index.worker.modules {
-        if modules.remove(m.name.as_str()).map(Vec::as_slice) != Some(part(m.offset, m.length)) {
-            return Err(differs(format!("module {}", m.name)));
-        }
-    }
-    for m in &index.migrations {
-        if migrations.remove(m.name.as_str()).map(Vec::as_slice) != Some(part(m.offset, m.length)) {
-            return Err(differs(format!("migration {}", m.name)));
-        }
-    }
-    if index.assets.headers.as_deref().map(str::as_bytes) != headers.map(Vec::as_slice) {
-        return Err(differs("assets.headers".into()));
-    }
-    for f in &index.assets.files {
-        let decoded = std::str::from_utf8(part(f.offset, f.length))
-            .ok()
-            .and_then(base64::decode)
-            .unwrap_or_default();
-        let same = assets.remove(&f.path).is_some_and(|b| *b == decoded)
-            && f.content_type == bundle::content_type(&f.path);
-        if !same {
-            return Err(differs(format!("asset {}", f.path)));
-        }
-    }
-    if let Some(name) = modules.keys().next() {
-        return Err(only_in_bundle(format!("module {name}")));
-    }
-    if let Some(name) = migrations.keys().next() {
-        return Err(only_in_bundle(format!("migration {name}")));
-    }
-    if let Some(path) = assets.keys().next() {
-        return Err(only_in_bundle(format!("asset {path}")));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -459,12 +426,30 @@ mod tests {
 
     #[test]
     fn versions_come_from_release_file_names() {
-        let v = Some(Version(0, 1, 2));
+        let v = Ok(Some(Version(0, 1, 2)));
         assert_eq!(version_in("plumblog-update-v0.1.2.json"), v);
         assert_eq!(version_in("plumblog-update-v0.1.2.blob"), v);
         assert_eq!(version_in("plumblog-bundle-v0.1.2.tar.gz"), v);
         assert_eq!(version_in("blog-v0.1.2-x86_64-pc-windows-msvc.zip"), v);
-        assert_eq!(version_in("LICENSE"), None);
-        assert_eq!(version_in("blog-vx.tar.gz"), None);
+        assert_eq!(version_in("LICENSE"), Ok(None));
+        // A release name whose version does not read is an error, never skipped.
+        assert_eq!(version_in("blog-vx.tar.gz"), Err(()));
+        assert_eq!(version_in("blog-v0.1.2.3-x.tar.gz"), Err(()));
+        assert_eq!(version_in("plumblog-bundle-v0.1.tar.gz"), Err(()));
+    }
+
+    #[test]
+    fn the_trusted_comment_must_name_the_version_from_0_1_2() {
+        let text = Text::new("en");
+        let v = Version(0, 1, 2);
+        let ok = plumblog_release::minisign::release_comment(1, SUMS, "0.1.2");
+        assert!(check_comment_version(&ok, v, "x", &text).is_ok());
+        let other = plumblog_release::minisign::release_comment(1, SUMS, "0.1.3");
+        let f = check_comment_version(&other, v, "x", &text).unwrap_err();
+        assert_eq!(f.code, Code::VerifyVersionMismatch);
+        let none = check_comment_version("timestamp:1\tfile:SHA256SUMS", v, "x", &text);
+        assert_eq!(none.unwrap_err().code, Code::VerifyVersionMismatch);
+        // Releases before the admin updater were signed without it.
+        assert!(check_comment_version("timestamp:1", Version(0, 1, 1), "x", &text).is_ok());
     }
 }

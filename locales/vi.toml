@@ -1048,6 +1048,7 @@ verify_key_mismatch = "{file} được ký bằng khoá {got}, nhưng blog này 
 verify_sums_invalid = "Không đọc được SHA256SUMS trong {dir}: {reason}."
 verify_hash_mismatch = "{file} không khớp với SHA256SUMS đã ký (mã SHA-256 của nó là {got}, cần {want}): file bị hỏng hoặc không phải file chính thức. Hãy tải lại."
 verify_version_mismatch = "{file} là phiên bản {got}, nhưng {first} là phiên bản {want}: thư mục lẫn file của hai bản phát hành. Chỉ giữ file của một bản."
+verify_version_unreadable = "{file} là file của bản phát hành plumblog nhưng không đọc được phiên bản. Chỉ giữ file của một bản phát hành, giữ nguyên tên như khi tải về."
 verify_pack_invalid = "Gói cập nhật {file} không hợp lệ: {at}: {reason}. Đừng cài bản phát hành này; hãy báo lại ở trang phát hành."
 theme_unrecoverable = "Trang đang dùng giao diện đã đẩy lên {name}, nhưng blog không lấy lại được các tệp của nó ({reason}). Mỗi lần đưa lên đều tải lại toàn bộ tệp tĩnh, nên lần này sẽ âm thầm làm mất giao diện. Hãy đẩy lại thư mục giao diện (`blog theme push <thư-mục>`), hoặc đưa lên với --theme-default nếu bạn muốn chuyển về giao diện mặc định."
 theme_invalid = "Không đẩy giao diện lên được: {path}: {reason}."

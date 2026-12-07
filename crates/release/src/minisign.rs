@@ -84,6 +84,25 @@ pub fn key_id_hex(id: &[u8; 8]) -> String {
     format!("{:016X}", u64::from_le_bytes(*id))
 }
 
+/// The trusted comment releases are signed with: minisign's `timestamp:N\tfile:NAME` plus
+/// `\tversion:X.Y.Z`, so a signature cannot be moved onto a folder of another version.
+#[must_use]
+pub fn release_comment(timestamp: u64, file: &str, version: &str) -> String {
+    format!("timestamp:{timestamp}\tfile:{file}\tversion:{version}")
+}
+
+/// The value of `name` in a tab-separated `key:value` trusted comment, if exactly once.
+#[must_use]
+pub fn trusted_field<'a>(comment: &'a str, name: &str) -> Option<&'a str> {
+    let mut found = comment
+        .split('\t')
+        .filter_map(|f| f.split_once(':'))
+        .filter(|(k, _)| *k == name)
+        .map(|(_, v)| v);
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
 /// The meaningful line: comments and blank lines are not part of a public key.
 fn payload_line(text: &str) -> Option<&str> {
     text.lines()
@@ -364,6 +383,23 @@ mod tests {
         assert_eq!(
             m(&unknown),
             SigError::Malformed(Malformed::UnknownAlgorithm)
+        );
+    }
+
+    #[test]
+    fn release_comment_fields() {
+        let c = release_comment(7, "SHA256SUMS", "0.1.2");
+        assert_eq!(c, "timestamp:7\tfile:SHA256SUMS\tversion:0.1.2");
+        assert_eq!(trusted_field(&c, "version"), Some("0.1.2"));
+        assert_eq!(trusted_field(&c, "file"), Some("SHA256SUMS"));
+        assert_eq!(
+            trusted_field("timestamp:1\tfile:SHA256SUMS", "version"),
+            None
+        );
+        // Twice is ambiguous, so neither counts.
+        assert_eq!(
+            trusted_field("version:0.1.2\tversion:0.1.3", "version"),
+            None
         );
     }
 

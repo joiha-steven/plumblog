@@ -138,8 +138,11 @@ fn sign(text: &Text, file: &Path) -> Result<String, Fail> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    // minisign's own trusted comment shape.
-    let sig = key.sign(&data, &format!("timestamp:{now}\tfile:{name}"));
+    // minisign's own trusted comment shape plus the version, which `blog update --verify` and
+    // the admin updater check against the release's file names.
+    let version = plumblog_cli::release::Version::current().to_string();
+    let comment = plumblog_release::minisign::release_comment(now, &name, &version);
+    let sig = key.sign(&data, &comment);
     let mut out = file.as_os_str().to_owned();
     out.push(".minisig");
     let out = PathBuf::from(out);

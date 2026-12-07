@@ -13,6 +13,7 @@ pub mod fetch;
 pub mod minisign;
 pub mod pack;
 pub mod reason;
+mod same_bundle;
 pub mod update;
 pub mod verify;
 

@@ -147,6 +147,6 @@ pub fn check_bundle(p: &Packed, gz: &Path, text: &Text) -> Result<(), Failure> {
     let read = |path: &Path| fs::read(path).map_err(|e| file_failed(text, path, e.to_string()));
     let files = super::unpack_bundle(&read(gz)?, p.index.version(), text)?;
     let index_name = pack::index_name(p.index.version());
-    super::verify::same_as_bundle(&p.index, &read(&p.blob_path)?, &files)
-        .map_err(|(at, why)| super::verify::pack_bundle_failure(text, &index_name, &at, &why))
+    super::same_bundle::same_as_bundle(&p.index, &read(&p.blob_path)?, &files)
+        .map_err(|(at, why)| super::same_bundle::pack_bundle_failure(text, &index_name, &at, &why))
 }

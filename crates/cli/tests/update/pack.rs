@@ -55,7 +55,10 @@ fn sign(dir: &Path, key: &SecretKey) {
     fs::write(dir.join("SHA256SUMS"), &sums).unwrap();
     fs::write(
         dir.join("SHA256SUMS.minisig"),
-        key.sign(sums.as_bytes(), "timestamp:1\tfile:SHA256SUMS"),
+        key.sign(
+            sums.as_bytes(),
+            &plumblog_release::minisign::release_comment(1, "SHA256SUMS", &version().to_string()),
+        ),
     )
     .unwrap();
 }
@@ -322,6 +325,33 @@ fn wrong_signatures_and_keys_are_refused() {
         Code::VerifySignatureInvalid,
     );
     assert_ne!(vi, msg, "translated");
+}
+
+#[test]
+fn a_signed_list_without_release_files_is_refused() {
+    let tmp = TempDir::new();
+    let dir = tmp.0.join("release");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("LICENSE"), b"MIT").unwrap();
+    let key = SecretKey::generate().unwrap();
+    sign(&dir, &key);
+    let v = Verify {
+        key: key.public().to_file(),
+        dir,
+    };
+    let mut out = Vec::new();
+    let f = run(&v, &en(), &mut out).unwrap_err();
+    assert_eq!(f.code, Code::VerifyFileMissing, "{}", f.message);
+    assert!(f.message.contains("plumblog-bundle-v"), "{}", f.message);
+}
+
+#[test]
+fn a_release_name_with_an_unreadable_version_is_refused() {
+    let r = release();
+    fs::write(r.dir.join("blog-v0.1.2.3-x.tar.gz"), b"x").unwrap();
+    sign(&r.dir, &r.key);
+    let msg = failed(&check(&r), Code::VerifyVersionMismatch);
+    assert!(msg.contains("blog-v0.1.2.3-x.tar.gz"), "{msg}");
 }
 
 #[test]

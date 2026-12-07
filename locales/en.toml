@@ -1073,6 +1073,7 @@ verify_key_mismatch = "{file} is signed with key {got}, but this blog trusts onl
 verify_sums_invalid = "SHA256SUMS in {dir} cannot be read: {reason}."
 verify_hash_mismatch = "{file} does not match the signed SHA256SUMS (its SHA-256 is {got}, expected {want}): it is damaged or not the official file. Download it again."
 verify_version_mismatch = "{file} is version {got}, but {first} is version {want}: the folder mixes two releases. Keep the files of one release only."
+verify_version_unreadable = "{file} is a plumblog release file, but its version cannot be read from it. Keep only the files of one release, named as they were downloaded."
 verify_pack_invalid = "The update pack {file} is not valid: {at}: {reason}. Do not install this release; report it on the releases page."
 theme_unrecoverable = "The site uses the pushed theme {name}, but blog cannot get its files back ({reason}). Every deploy uploads all static files again, so this deploy would silently drop the theme. Push the theme folder again (`blog theme push <folder>`), or deploy with --theme-default to switch to the default theme on purpose."
 theme_invalid = "Cannot push the theme: {path}: {reason}."
