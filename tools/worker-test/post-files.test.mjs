@@ -123,6 +123,38 @@ describe("a post with a file link and a video", () => {
   });
 });
 
+describe("a file name with Markdown characters", () => {
+  test("the escaped link text reads as the name, not as emphasis or code", async () => {
+    const pdf = await upload("Plain.pdf", "application/pdf", PDF);
+    // What the editor writes for a file called my_file_v2*draft*.pdf (md-text.ts mdAlt).
+    const r = await api("POST", "/api/v1/posts", { body: { lang: "en", slug: "odd-name", title: "Odd name", markdown: `[my\\_file\\_v2\\*draft\\*.pdf (PDF, 2 kB)](${pdf.src})`, status: "published" } });
+    assert.equal(r.status, 201, r.text);
+    const html = await page("odd-name");
+    assert.ok(html.includes(`<a href="${pdf.src}">my_file_v2*draft*.pdf (PDF, 2 kB)</a>`), html);
+    assert.ok(!html.includes("<em>") && !html.includes("<strong>"), html);
+  });
+});
+
+describe("a link to media that is gone", () => {
+  test("saves, edits and publishes; the link stays in the body and holds nothing", async () => {
+    const gone = await upload("Old.pdf", "application/pdf", PDF);
+    const r = await api("POST", "/api/v1/posts", { body: { lang: "en", slug: "dead-link", title: "Dead link", markdown: `[old](${gone.src}) and [typo](/media/987654/never.pdf)\n`, status: "published" } });
+    assert.equal(r.status, 201, r.text);
+    assert.deepEqual(used(r.json.id), [gone.id], "only the item that exists is recorded");
+    // Remove the unused-by-anyone item the way an owner could before links held media (the row is gone, the link stays).
+    w.exec(`DELETE FROM post_media WHERE media_id = ${gone.id}`);
+    assert.equal((await api("DELETE", `/api/v1/media/${gone.id}`)).status, 204);
+    const again = await api("PATCH", `/api/v1/posts/${r.json.id}`, { body: { expected_version: r.json.version, title: "Dead link, edited" } });
+    assert.equal(again.status, 200, again.text);
+    assert.deepEqual(used(r.json.id), []);
+    const html = await page("dead-link");
+    assert.ok(html.includes(`<a href="${gone.src}">old</a>`) && html.includes('<a href="/media/987654/never.pdf">typo</a>'), html);
+    // An image to media that does not exist keeps today's rule: the save is refused.
+    const bad = await api("POST", "/api/v1/posts", { body: { lang: "en", slug: "dead-image", title: "Dead image", markdown: "![x](/media/987655/never.png)" } });
+    assert.equal(bad.status, 400, bad.text);
+  });
+});
+
 describe("a video written as a plain picture of the wrong kind", () => {
   test("an image tag to a file (not a video) stays a broken-but-harmless image, never a player", async () => {
     const pdf = await upload("Other.pdf", "application/pdf", PDF);

@@ -33,24 +33,44 @@ fn attr<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
     Some(&value[..value.find('"')?])
 }
 
+/// Ids of our media in the `attr` of every `open` tag of rendered HTML, ascending, deduplicated.
+fn ids_in(html: &str, open: &str, name: &str) -> Vec<i64> {
+    let mut ids: Vec<i64> = html
+        .split(open)
+        .skip(1)
+        .filter_map(|tag| {
+            let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
+            media_id(attr(tag, name)?)
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// Ids of our media a body uses, ascending, without duplicates: pictures and videos in
 /// `<img src>`, files (and anything else) linked in `<a href>`. A linked file is in use, so it
 /// is public while the post is published and cannot be deleted under it. The renderer writes
 /// attributes as `src="..."` / `href="..."`, so no other quoting needs handling.
 #[must_use]
 pub fn media_ids(html: &str) -> Vec<i64> {
-    let mut ids: Vec<i64> = [("<img ", "src"), ("<a ", "href")]
-        .into_iter()
-        .flat_map(|(open, name)| {
-            html.split(open).skip(1).filter_map(move |tag| {
-                let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
-                media_id(attr(tag, name)?)
-            })
-        })
-        .collect();
+    let mut ids = ids_in(html, "<img ", "src");
+    ids.extend(ids_in(html, "<a ", "href"));
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// The ids `media_ids` finds only in links, never embedded as an image. A link to an item that
+/// is gone (deleted before links held media, or a typo) must not fail the save, so the caller
+/// drops those that do not exist; an embedded image keeps the strict rule.
+#[must_use]
+pub fn linked_only_ids(html: &str) -> Vec<i64> {
+    let embedded = ids_in(html, "<img ", "src");
+    ids_in(html, "<a ", "href")
+        .into_iter()
+        .filter(|id| !embedded.contains(id))
+        .collect()
 }
 
 /// Visible text of rendered HTML: tags dropped (each one a word break), the escapes the
@@ -102,7 +122,7 @@ pub fn toc_json(toc: &[TocEntry]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{media_ids, plain_text, toc_json, word_count};
+    use super::{linked_only_ids, media_ids, plain_text, toc_json, word_count};
 
     #[test]
     fn media_ids_from_rendered_markdown() {
@@ -117,6 +137,10 @@ mod tests {
         let links = "<p><a href=\"/media/21/guide.pdf\">Guide</a> <a href=\"https://x.test/media/22/a.pdf\">x</a> \
                      <a href=\"/media/23/a.pdf\" title=\"t\">y</a> <a href=\"/media/0/a.pdf\">z</a> <a href=\"/posts/24\">w</a></p>";
         assert_eq!(media_ids(links), vec![21, 23]);
+        // Only in a link: a missing one may be dropped; the same id embedded as an image is not.
+        assert_eq!(linked_only_ids(links), vec![21, 23]);
+        let both = "<img src=\"/media/21/a.png\"> <a href=\"/media/21/a.png\">x</a> <a href=\"/media/22/b.pdf\">y</a>";
+        assert_eq!(linked_only_ids(both), vec![22]);
     }
 
     #[test]

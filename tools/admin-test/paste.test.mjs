@@ -201,6 +201,9 @@ test("inline code fences are longer than any backtick run inside", () => {
 
 test("picture descriptions are one line with brackets and backslashes escaped", () => {
   assert.equal(mdAlt("a\n\n b\t[c]\\"), "a b \\[c\\]\\\\");
+  // A file name must not turn italic, bold, code or a tag inside a link's text.
+  assert.equal(mdAlt("my_file_v2*draft*.pdf"), "my\\_file\\_v2\\*draft\\*.pdf");
+  assert.equal(mdAlt("a`b`<c>"), "a\\`b\\`\\<c>");
   assert.equal(md('<img src="https://x.test/a.png" alt="a\nb\n\n  c [d] e\\">'), "![a b c \\[d\\] e\\\\](https://x.test/a.png)");
 });
 

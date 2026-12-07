@@ -139,3 +139,5 @@ Size caps live only in `budgets/` files (new file per increase, base number neve
 2. Admin: file tiles, filters, upload checks, details, locales en/vi, offline test, UI shots.
 3. Posts: link/`<video>` rendering, `post_media` use, guides (`guides/media.md`), MCP tool text.
 4. Backup/restore round trip and `blog media clean` skip, docs.
+
+No backfill of `post_media` for links: files could not be uploaded before #431, so no existing post links one, and a picture that was only linked stays private until its post is saved again, as before. Do not add a migration for it. A link to an item that no longer exists stays in the body and is simply not recorded (an embedded image to a missing item still fails the save).
