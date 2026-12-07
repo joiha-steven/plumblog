@@ -1,2 +1,3 @@
-# why: one reduced-motion rule that also stills press and lift, and the toast offset under its own name: +9 B gzip. On main with #504 (22485), the build measures 22494, as CI did against the cap 22493: 11 leaves the same 3 B margin as before.
-css 11
+# why: one reduced-motion rule that also stills press and lift and the toast offset under its own name (+9 B gzip), then the two phone fixes from review: a 44 px tap area on the toast close key and an opaque bottom bar (+39 B). On main with #504 (22485) the build measures 22533; editor load carries the same css, 187390.
+css 50
+editor-load 18

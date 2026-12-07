@@ -370,7 +370,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 }
 @media (max-width: 599px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
+  .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--sh-glass); }
   /* Five keys: Posts, Comments, Stats, Media and More. Pages, Settings, the account and View blog are in the More sheet (shell.ts). */
   .site, .side .spacer, .side .foot, .nav a.in-more, .me:not(.bar-more) { display: none; }
   .bar-more { display: flex; }
@@ -651,7 +651,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + var(--toast-lift, 0px) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; width: max-content; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; white-space: nowrap; }
 @media (pointer: coarse) { .toast button { min-height: var(--ctl); padding-inline: var(--sp-8); } }
-.toast .toast-x { display: inline-grid; place-items: center; flex: none; width: var(--icon-xl); height: var(--icon-xl); text-decoration: none; border-radius: var(--r-round); }
+.toast .toast-x { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--icon-xl); height: var(--icon-xl); padding: 0; text-decoration: none; border-radius: var(--r-round); }
+.toast .toast-x::after { content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: var(--ctl); height: var(--ctl); }
 .toast .toast-x svg { width: var(--icon-md); height: var(--icon-md); }
 /* The one-time "Add to Home Screen" card on iOS Safari: a notice above the phone bar, closed by its one button. */
 .install-card { position: fixed; z-index: var(--z-toast); left: 50%; translate: -50% 0; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; width: min(calc(100% - var(--gutter) * 2), var(--install-w)); display: flex; gap: var(--sp-8); align-items: flex-start; padding: var(--sp-12) var(--sp-4) var(--sp-12) var(--sp-16); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }

@@ -1,0 +1,1 @@
+- On a phone, the close button of a message was only 20 pixels wide and page text showed through the bottom bar. The button now takes a 44 pixel tap, and the bar is solid (#527).
