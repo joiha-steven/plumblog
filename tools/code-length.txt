@@ -12,13 +12,13 @@
 1093 crates/cli/src/media_clean_run.rs
 1551 crates/cli/src/restore.rs
 1659 crates/cli/src/setup.rs
-870 crates/cli/src/theme/check.rs
+868 crates/cli/src/theme/check.rs
 826 crates/markdown/src/html.rs
 1939 crates/model/src/api.rs
 919 crates/model/src/image_strip.rs
 980 crates/model/src/image_strip/all.rs
 1058 crates/model/src/shape.rs
-1851 crates/render/src/theme.rs
+1849 crates/render/src/theme.rs
 936 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
