@@ -5,7 +5,7 @@ Strip hidden data from images that were uploaded before anonymity mode was turne
 Anonymity mode cleans new uploads only. An older image can still hold camera data (like GPS)
 and the file name it had on the owner's device, in R2 and in its URL. Run this right after
 turning the mode on, if Settings shows images that still hold hidden data. Run it in the
-site's folder (see `blog guide setup`). The mode must be on, or the command refuses.
+site's folder (see `blog guide setup`). The mode must be on (not for `--orphans`).
 
 ```sh
 blog media clean
@@ -16,6 +16,12 @@ blog media clean --login <owner> --yes
 `--login` names the owner the run's token belongs to; it is needed only when the site has several owners.
 
 Without `--yes` it prints an estimate and stops. Show the estimate to the owner first.
+
+## Stray files
+
+`blog media clean --orphans` lists files in R2 that nothing in the database names, over a day
+old (a rare failed upload leaves one; the log says `possible orphan`). Show the list to the
+owner. With `--yes` each is copied to `backups/`, then deleted.
 
 ## What a run does
 
@@ -31,22 +37,20 @@ Without `--yes` it prints an estimate and stops. Show the estimate to the owner 
 
 ## What it costs
 
-Every batch reads each row of posts, revisions, comments and a few other tables, so the cost
-depends on the size of the site. The estimate gives the numbers for this one. On the Free plan
-the daily D1 read limit can mean several days. Paid plans cost time, not money.
-Cleaned copies also count against the daily upload cap.
+Every batch reads posts, revisions, comments and a few other tables, so the cost grows with the
+site; the estimate gives the numbers. On the Free plan the daily D1 read limit can mean several
+days. Cleaned copies also count against the daily upload cap.
 
 ## Stopping and resuming
 
-When a daily limit is hit, the run stops and says how many images are cleaned and left, and
-when the limit resets. Run it again the next day. Ctrl-C is safe at any point, and so is a lost
-connection. The command keeps no local state. A re-run picks up where it stopped.
+At a daily limit the run stops and says what is left and when the limit resets. Ctrl-C and a lost
+connection are safe: run it again and it picks up where it stopped.
 
 ## The token
 
-The run makes its own token, valid for one hour, which can only call the image cleanup routes.
-It is revoked when the run ends, even on Ctrl-C. If the run says revoking failed, run
-`blog token revoke <id> --yes` with the id it printed. Otherwise the token expires within the hour.
+The run makes its own one-hour token, good only for the cleanup routes, and revokes it when it
+ends, even on Ctrl-C. If it says revoking failed, run `blog token revoke <id> --yes` with the id
+it printed.
 
 ## What it cannot do
 

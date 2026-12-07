@@ -150,6 +150,15 @@ pub struct Widget {
 
 #[derive(Default)]
 pub struct State {
+    /// The object list uses this prefix instead of the one asked (a server that ignores it).
+    pub list_prefix: Option<String>,
+    /// `<bucket>/<key>` -> `last_modified` of an object listed as newer than the default.
+    pub modified: HashMap<String, String>,
+    /// `<bucket>/<key>` -> the `last_modified` it gets once read: written again by someone
+    /// else right after our `GET`.
+    pub rewritten_on_get: HashMap<String, String>,
+    /// `<bucket>/<key>`s deleted by someone else right after our `GET` answers.
+    pub deleted_on_get: Vec<String>,
     /// `(id, name)`; user tokens see them all.
     pub accounts: Vec<(String, String)>,
     pub tokens: HashMap<String, Token>,
@@ -1070,12 +1079,17 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .find_map(|kv| kv.strip_prefix("prefix="))
             .map(unescape)
             .unwrap_or_default();
+        let prefix = st.list_prefix.clone().unwrap_or(prefix);
         let whole = format!("{bucket}/{prefix}");
         let mut keys: Vec<Value> = st
             .objects
             .keys()
             .filter(|k| k.starts_with(&whole))
-            .map(|k| json!({"key": &k[bucket.len() + 1..]}))
+            .map(|k| {
+                let modified = st.modified.get(k.as_str());
+                json!({"key": &k[bucket.len() + 1..], "size": st.objects[k.as_str()].body.len(),
+                       "last_modified": modified.map_or("2020-01-01T00:00:00.000Z", String::as_str)})
+            })
             .collect();
         keys.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
         // Paged as the API documents it (at most 1000 a page; `is_truncated` says whether
@@ -1117,7 +1131,8 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
         );
         return json(ok(&json!({"key": key, "etag": etag})));
     }
-    match st.objects.get(&format!("{bucket}/{key}")) {
+    let object = r2_read(st, &format!("{bucket}/{key}"));
+    match object {
         Some(o) => {
             let etag = o
                 .etag
@@ -1127,6 +1142,20 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             Some((200, o.body.clone(), etag))
         }
         None => json(err(404, 10007, "The specified object does not exist")),
+    }
+}
+
+/// The object a `GET` answers, with what someone else does to it just then.
+fn r2_read(st: &mut State, whole: &str) -> Option<Object> {
+    if let Some(at) = st.rewritten_on_get.remove(whole) {
+        st.modified.insert(whole.to_string(), at);
+    }
+    match st.deleted_on_get.iter().position(|k| k == whole) {
+        Some(i) => {
+            st.deleted_on_get.remove(i);
+            st.objects.remove(whole)
+        }
+        None => st.objects.get(whole).cloned(),
     }
 }
 
