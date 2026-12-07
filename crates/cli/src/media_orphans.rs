@@ -21,8 +21,9 @@ use crate::setup::{Context, Failure, Run, printable};
 use crate::text::Code;
 use crate::{admin, deploy};
 
-/// Where uploads live. Other prefixes (pages, stats, themes, cleaned copies) have their own
-/// owners and are never looked at.
+/// The only keys this may touch: where uploads and their sizes live. Everything else in the
+/// bucket (cleaned copies, site icons, saved pages, plugin markers, stats salts, installed
+/// packages) has its own owner and is never listed or deleted.
 const PREFIX: &str = "media/";
 /// An object is stored a moment before its row is written; a day is far past that.
 const MIN_AGE_MS: i64 = 24 * 60 * 60 * 1000;
@@ -126,7 +127,12 @@ fn list(run: &Run, site: &Site) -> Result<(Vec<Stray>, Vec<String>), Failure> {
     let cutoff = deploy::utc(run.cx.now_ms - MIN_AGE_MS).0;
     let (mut old, mut young) = (Vec::new(), Vec::new());
     for o in &objects {
-        let Some(key) = o.get("key").and_then(Value::as_str) else {
+        // R2 was asked for this prefix; a reply holding anything else is still not ours.
+        let Some(key) = o
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|k| k.starts_with(PREFIX))
+        else {
             continue;
         };
         let modified = o.get("last_modified").and_then(Value::as_str);
@@ -152,6 +158,8 @@ fn list(run: &Run, site: &Site) -> Result<(Vec<Stray>, Vec<String>), Failure> {
 /// as its files would look stray.
 fn named(run: &Run, db: &Database) -> Result<BTreeSet<String>, Failure> {
     let mut keys = BTreeSet::new();
+    // The queue before and after the items: a clean moves a key between the two in one step.
+    column(run, db, "media_trash", "key", &mut keys)?;
     let items = backup::each_media_row(db, "id, r2_key, bytes, variants_json", |row| {
         let found = backup::row_keys(row).map_err(|reason| {
             Failure::new(
@@ -174,25 +182,36 @@ fn named(run: &Run, db: &Database) -> Result<BTreeSet<String>, Failure> {
         RowsStop::Db(e) => run.api(&e),
         RowsStop::Stopped(f) => f,
     })?;
-    for (table, column) in [("media_uploads", "r2_key"), ("media_trash", "key")] {
-        let mut offset = 0;
-        loop {
-            let sql = format!(
-                "SELECT {column} AS k FROM {table} ORDER BY {column} LIMIT {PAGE} OFFSET {offset}"
-            );
-            let rows = db.rows(&sql, &[]).map_err(|e| run.api(&e))?;
-            keys.extend(
-                rows.iter()
-                    .filter_map(|r| r.get("k").and_then(Value::as_str))
-                    .map(str::to_string),
-            );
-            if rows.len() < PAGE {
-                break;
-            }
-            offset += PAGE;
+    column(run, db, "media_uploads", "r2_key", &mut keys)?;
+    column(run, db, "media_trash", "key", &mut keys)?;
+    Ok(keys)
+}
+
+/// Every value of the unique text column `name` of `table`, a page at a time after the last
+/// one read, so a row deleted meanwhile cannot make a page skip another.
+fn column(
+    run: &Run,
+    db: &Database,
+    table: &str,
+    name: &str,
+    into: &mut BTreeSet<String>,
+) -> Result<(), Failure> {
+    let mut after = String::new();
+    loop {
+        let sql = format!(
+            "SELECT {name} AS k FROM {table} WHERE {name} > ?1 ORDER BY {name} LIMIT {PAGE}"
+        );
+        let rows = db.rows(&sql, &[after.as_str()]).map_err(|e| run.api(&e))?;
+        let found: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.get("k").and_then(Value::as_str))
+            .collect();
+        into.extend(found.iter().map(|k| (*k).to_string()));
+        match found.last() {
+            Some(last) if rows.len() == PAGE => after = (*last).to_string(),
+            _ => return Ok(()),
         }
     }
-    Ok(keys)
 }
 
 /// Copies each stray into `backups/orphans-<time>/`, then deletes it; one that cannot be

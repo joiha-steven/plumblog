@@ -150,6 +150,8 @@ pub struct Widget {
 
 #[derive(Default)]
 pub struct State {
+    /// The object list uses this prefix instead of the one asked (a server that ignores it).
+    pub list_prefix: Option<String>,
     /// `<bucket>/<key>` -> `last_modified` of an object listed as newer than the default.
     pub modified: HashMap<String, String>,
     /// `(id, name)`; user tokens see them all.
@@ -1072,6 +1074,7 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .find_map(|kv| kv.strip_prefix("prefix="))
             .map(unescape)
             .unwrap_or_default();
+        let prefix = st.list_prefix.clone().unwrap_or(prefix);
         let whole = format!("{bucket}/{prefix}");
         let mut keys: Vec<Value> = st
             .objects
