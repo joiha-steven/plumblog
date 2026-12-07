@@ -21,6 +21,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### New
 
+- The main menu can hold pages and links, not just tags. Put About, a few tags and your GitHub in the order you want, up to 8 items, in Settings > Appearance. A page that you unpublish or delete drops out of the menu by itself (#449).
 - Show your tag, series and archive pages as a cloud: names are set larger the more posts they hold. Tags and series are mixed in an order that stays the same, and years stay newest first. It is off until you pick Cloud under Appearance, Options (#462).
 
 ### Improved
@@ -36,6 +37,8 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 ### Before you update
 
 - If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
+- The menu setting is now `site_menu`. Your current tag menu keeps working with nothing to do, and the first save in Settings > Appearance moves it over. Scripts that write `site_menu_tags` should write `site_menu` instead: once `site_menu` is saved, `site_menu_tags` is ignored (#449).
+- Theme authors: each `site.nav` item now also has `kind` (`tag`, `page` or `link`) and `rel` (`noopener` on a link to another site, else empty). Print `rel` when it is set. You never need `kind` to draw the menu (#449).
 
 ### For contributors
 
