@@ -1,5 +1,5 @@
 {
- "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally; folder-redirects.test.mjs measured locally (9.5 s); domain-redirect.test.mjs from #479's CI at f07a8428; update-api/update-deploy/update-run.test.mjs (#499): 2x their local time (22.8/22.3/8.3 s), local runs measured 0.8-1.9x of CI",
+ "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally; folder-redirects.test.mjs measured locally (9.5 s); domain-redirect.test.mjs from #479's CI at f07a8428; update-api/update-deploy/update-run.test.mjs (#499): 2x their local time (22.8/22.3/8.3 s), local runs measured 0.8-1.9x of CI; update-counter.test.mjs: 2x its local 18.8 s",
  "times_s": {
   "admin-comments.test.mjs": 25.7,
   "admin-encode.test.mjs": 25.5,
@@ -134,7 +134,8 @@
   "media-chunked.test.mjs": 11.2,
   "update-api.test.mjs": 46,
   "update-deploy.test.mjs": 45,
-  "update-run.test.mjs": 17
+  "update-run.test.mjs": 17,
+  "update-counter.test.mjs": 38
  },
  "shards": {
   "1": [],
@@ -278,7 +279,8 @@
    "tokens.test.mjs",
    "webhooks-api.test.mjs",
    "media-chunked.test.mjs",
-   "folder-redirects.test.mjs"
+   "folder-redirects.test.mjs",
+   "update-counter.test.mjs"
   ]
  }
 }
