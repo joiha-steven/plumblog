@@ -410,9 +410,10 @@ step "admin contrast: text 4.5:1, focus ring and field edges 3:1 on every surfac
 scripts/check-admin-contrast || fail "admin contrast: text, focus ring and field edges (see scripts/check-admin-contrast for why)"
 
 step "code length: files <= 800 lines, TS/JS functions <= 150, listed ones never growing"
-# Raises are judged against main's list; CI checks out one commit, so fetch main's tip if needed.
+# Raises are judged against main's list at the branch point (git merge-base HEAD origin/main). CI
+# checks out the PR merge commit and its parents, so fetch main's recent history if needed.
 git rev-parse -q --verify refs/remotes/origin/main > /dev/null \
-  || git fetch -q --depth=1 origin main:refs/remotes/origin/main \
+  || git fetch -q --depth=200 origin main:refs/remotes/origin/main \
   || if [ -n "${CI:-}" ]; then fail "could not fetch origin/main for the code-length list"; \
      else echo "check: note: could not fetch origin/main; code-length raises not checked"; fi
 scripts/check-code-length \
