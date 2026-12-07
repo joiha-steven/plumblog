@@ -368,7 +368,11 @@ impl Media<'_, '_> {
                         step: Step::Keys,
                         status: e.status,
                         detail: e.to_string(),
-                        denied: e.kind != ApiErrorKind::Network,
+                        // Only a verify reply with no usable token id is a refusal here (401/403
+                        // stop the run above); a 5xx, 429 or lost connection is a re-run's job.
+                        denied: e.kind == ApiErrorKind::Malformed
+                            && e.status.is_none()
+                            && e.errors.is_empty(),
                         abort_failed: None,
                     };
                     self.parts_failed(&err, shown, size, reason);

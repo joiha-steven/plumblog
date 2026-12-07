@@ -56,6 +56,8 @@ pub enum Failure {
     EchoBody,
     /// 502 with an HTML body holding the bearer value from character `n` on.
     HtmlWithToken(usize),
+    /// 429 with `Retry-After: <seconds>`.
+    Throttled(u64),
     /// Do the request, then close the connection without a reply (a lost reply).
     DropAfter,
 }
@@ -639,16 +641,12 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
             return false;
         }
         Some(Failure::Malformed) => (200, "<html>not json".to_string()),
-        Some(Failure::Status(s)) => (s, err(s, 10013, "injected failure").1.to_string()),
-        Some(Failure::EchoToken) => {
-            let auth = req.header("authorization").unwrap_or("").to_string();
-            (
-                400,
-                err(400, 6003, &format!("Invalid request headers: {auth}"))
-                    .1
-                    .to_string(),
-            )
+        Some(Failure::Throttled(secs)) => {
+            extra = format!("Retry-After: {secs}\r\n");
+            (429, err(429, 971, "throttled").1.to_string())
         }
+        Some(Failure::Status(s)) => (s, err(s, 10013, "injected failure").1.to_string()),
+        Some(Failure::EchoToken) => echo_token(req),
         Some(Failure::EchoBody) => (
             400,
             err(400, 1001, &format!("Bad body: {}", req.body))
@@ -2136,5 +2134,16 @@ fn r2_s3(st: &mut State, req: &Recorded) -> Option<Reply3> {
             }
             _ => s3_error(400, "InvalidRequest"),
         },
+    )
+}
+
+/// 400 whose error message repeats the request's Authorization header.
+fn echo_token(req: &Recorded) -> (u16, String) {
+    let auth = req.header("authorization").unwrap_or("");
+    (
+        400,
+        err(400, 6003, &format!("Invalid request headers: {auth}"))
+            .1
+            .to_string(),
     )
 }

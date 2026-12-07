@@ -892,3 +892,120 @@ fn an_account_owned_token_gets_its_id_under_its_account() {
         ]
     );
 }
+
+/// Which request of a clean in-parts restore is the S3 credentials' token-id read (the second
+/// verify call), counted from the run's start.
+fn keys_verify_offset() -> usize {
+    let (fake, dir) = big_backed_up();
+    let skip = fake.requests().len();
+    ok(&restore_in_parts(&fake, &dir));
+    fake.requests()[skip..]
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.path == "/user/tokens/verify")
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("the token id is read")
+}
+
+/// Fails the next `times` requests from the S3 credentials' token-id read on.
+fn fail_keys_verify(fake: &Fake, times: usize, failure: Failure) {
+    let first = fake.requests().len() + keys_verify_offset() + 1;
+    for i in 0..times {
+        fake.fail(first + i, failure);
+    }
+}
+
+#[test]
+fn a_server_error_reading_the_token_id_is_retried() {
+    for status in [503, 429] {
+        let (fake, dir) = big_backed_up();
+        fail_keys_verify(&fake, 1, Failure::Status(status));
+        ok(&restore_in_parts(&fake, &dir));
+        assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"), "{status}");
+    }
+}
+
+#[test]
+fn a_token_id_that_keeps_failing_is_a_failure_for_a_rerun_not_a_refused_token() {
+    for status in [503, 429] {
+        let (fake, dir) = big_backed_up();
+        fail_keys_verify(&fake, 3, Failure::Status(status));
+        let r = restore_in_parts(&fake, &dir);
+        assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+        assert!(!r.out.contains("Workers R2 Storage"), "{}", r.out);
+        assert!(
+            r.out.contains("1 failed (1 of them on a Cloudflare error)"),
+            "{}",
+            r.out
+        );
+        assert!(r2(&fake, BIG).is_none());
+        assert_eq!(r2(&fake, "media/p/poster.jpg").as_deref(), Some("abc"));
+        // A re-run finishes it.
+        ok(&restore_in_parts(&fake, &dir));
+        assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"));
+    }
+}
+
+#[test]
+fn a_refused_token_id_read_stops_the_run_with_the_token_error() {
+    for status in [401, 403] {
+        let (fake, dir) = big_backed_up();
+        fail_keys_verify(&fake, 1, Failure::Status(status));
+        let r = restore_in_parts(&fake, &dir);
+        assert!(r.result.is_err(), "{status}: {}", r.out);
+        assert!(r2(&fake, BIG).is_none());
+    }
+}
+
+fn verifies(fake: &Fake, skip: usize) -> usize {
+    fake.requests()[skip..]
+        .iter()
+        .filter(|q| q.path == "/user/tokens/verify")
+        .count()
+}
+
+#[test]
+fn a_throttled_read_waits_for_retry_after_then_goes_on() {
+    let (fake, dir) = big_backed_up();
+    fail_keys_verify(&fake, 1, Failure::Throttled(1));
+    let started = std::time::Instant::now();
+    ok(&restore_in_parts(&fake, &dir));
+    assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+    assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"));
+}
+
+#[test]
+fn a_retry_after_over_the_cap_is_reported_without_waiting() {
+    let (fake, dir) = big_backed_up();
+    fail_keys_verify(&fake, 1, Failure::Throttled(120));
+    let skip = fake.requests().len();
+    let started = std::time::Instant::now();
+    let r = restore_in_parts(&fake, &dir);
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    assert!(!r.out.contains("Workers R2 Storage"), "{}", r.out);
+    assert!(
+        r.out.contains("1 of them on a Cloudflare error"),
+        "{}",
+        r.out
+    );
+    // The run's own check, then one read of the id: no second try.
+    assert_eq!(verifies(&fake, skip), 2);
+}
+
+#[test]
+fn a_read_throttled_for_ever_stops_at_the_try_limit() {
+    let (fake, dir) = big_backed_up();
+    fail_keys_verify(&fake, 3, Failure::Throttled(0));
+    let skip = fake.requests().len();
+    let r = restore_in_parts(&fake, &dir);
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    // The run's own check, then exactly three tries at the id.
+    assert_eq!(verifies(&fake, skip), 1 + 3);
+    assert!(
+        r.out.contains("1 of them on a Cloudflare error"),
+        "{}",
+        r.out
+    );
+}

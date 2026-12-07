@@ -10,7 +10,9 @@
 //! host and another signature, but the same permission (`Workers R2 Storage | Edit`) the
 //! table already asks the token for.
 
-use super::client::{ApiError, ApiErrorKind, Call, Client, TRANSFER_STALL};
+use super::client::{
+    ApiError, ApiErrorKind, Call, Client, TRANSFER_STALL, backoff, retry_after, retry_wait,
+};
 use super::endpoint::Endpoint;
 use super::token::ApiToken;
 use plumblog_auth::base64url::hex;
@@ -36,7 +38,6 @@ const SERVICE: &str = "s3";
 const MAX_PARTS: u64 = 10_000;
 /// Tries per part: a part is idempotent (the same number again replaces it).
 const PART_TRIES: u32 = 3;
-const RETRY_DELAY: Duration = Duration::from_millis(500);
 /// Characters of an error reply kept, after scrubbing.
 const EXCERPT_CHARS: usize = 300;
 /// Parts are sent as `UNSIGNED-PAYLOAD`: hashing a 64 MiB part before sending it would read
@@ -272,6 +273,7 @@ impl fmt::Display for PartsError {
 
 struct Reply {
     status: u16,
+    after: Option<Duration>,
     etag: Option<String>,
     body: String,
 }
@@ -391,6 +393,7 @@ impl Upload<'_> {
         };
         let resp = sent.map_err(|e| self.scrub(&e.to_string()))?;
         let status = resp.status().as_u16();
+        let after = retry_after(resp.headers());
         let etag = resp
             .headers()
             .get("etag")
@@ -402,7 +405,12 @@ impl Upload<'_> {
             .limit(64 * 1024)
             .read_to_string()
             .map_err(|e| self.scrub(&format!("reading the reply: {e}")))?;
-        Ok(Reply { status, etag, body })
+        Ok(Reply {
+            status,
+            after,
+            etag,
+            body,
+        })
     }
 
     /// `HTTP 403; AccessDenied: Access Denied`, or an excerpt of a reply that is not S3's XML.
@@ -479,12 +487,15 @@ impl Upload<'_> {
                         Body::File(&mut f, len),
                     )
                 });
-            let retry = match &outcome {
-                Ok(r) => r.status >= 500,
-                Err(_) => true,
+            let base = backoff(self.client.retry_delay(), tries);
+            let wait = match &outcome {
+                Ok(r) => retry_wait(r.status, r.after, base),
+                Err(_) => Some(base),
             };
-            if retry && tries < PART_TRIES {
-                sleep(RETRY_DELAY * 2u32.pow(tries - 1));
+            if tries < PART_TRIES
+                && let Some(wait) = wait
+            {
+                sleep(wait);
                 continue;
             }
             return match outcome {

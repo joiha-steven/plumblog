@@ -25,6 +25,8 @@ pub const BASE_ENV: &str = "PLUMBLOG_CF_API_BASE";
 /// Tries per GET (writes are tried once: a retried write could run twice).
 const GET_TRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// The longest `Retry-After` a retry waits for; a server asking for more is reported, not obeyed.
+pub(super) const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Whole call, body included; a Worker upload is about 1 MB.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -474,8 +476,8 @@ impl From<ApiError> for ObjectError {
 
 /// What one object-read attempt produced.
 enum ObjectAttempt<W> {
-    /// Status and etag; the body went to the sink on a 200, else it is the error text.
-    Reply(u16, String, Option<String>, Option<W>),
+    /// Status, error text or etag, `Retry-After`; the body went to the sink on a 200.
+    Reply(u16, String, Option<String>, Option<W>, Option<Duration>),
     Failed(String),
     TooBig,
     Sink(std::io::Error),
@@ -486,7 +488,8 @@ const NO_SUCH_BUCKET: i64 = 10006;
 
 /// What one attempt produced, before deciding on a retry.
 enum Attempt {
-    Reply(u16, String),
+    /// Status, body, `Retry-After`.
+    Reply(u16, String, Option<Duration>),
     Failed(String),
 }
 
@@ -596,6 +599,10 @@ impl Client {
 
     /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
     /// the loopback test base, so a test never sends anything to Cloudflare.
+    pub(super) fn retry_delay(&self) -> Duration {
+        self.retry_delay
+    }
+
     pub(super) fn s3_base(&self) -> Result<String, ApiError> {
         let account = self
             .account_id
@@ -755,8 +762,9 @@ impl Client {
         match sent {
             Ok(resp) => {
                 let status = resp.status().as_u16();
+                let after = retry_after(resp.headers());
                 match resp.into_body().read_to_string() {
-                    Ok(text) => Attempt::Reply(status, text),
+                    Ok(text) => Attempt::Reply(status, text, after),
                     Err(e) => Attempt::Failed(format!("reading the reply: {e}")),
                 }
             }
@@ -837,17 +845,21 @@ impl Client {
         loop {
             tries += 1;
             let outcome = self.attempt_object(&url, max_bytes, open);
-            let retryable = match &outcome {
-                ObjectAttempt::Reply(status, ..) => *status >= 500,
-                ObjectAttempt::Failed(_) => true,
-                ObjectAttempt::TooBig | ObjectAttempt::Sink(_) => false,
+            let wait = match &outcome {
+                ObjectAttempt::Reply(status, _, _, _, after) => {
+                    retry_wait(*status, *after, backoff(self.retry_delay, tries))
+                }
+                ObjectAttempt::Failed(_) => Some(backoff(self.retry_delay, tries)),
+                ObjectAttempt::TooBig | ObjectAttempt::Sink(_) => None,
             };
-            if retryable && tries < GET_TRIES {
-                sleep(self.retry_delay * 2u32.pow(tries - 1));
+            if tries < GET_TRIES
+                && let Some(wait) = wait
+            {
+                sleep(wait);
                 continue;
             }
             return match outcome {
-                ObjectAttempt::Reply(200, _, etag, Some(sink)) => Ok(Some((sink, etag))),
+                ObjectAttempt::Reply(200, _, etag, Some(sink), _) => Ok(Some((sink, etag))),
                 ObjectAttempt::Reply(status, text, ..) => {
                     match self.envelope(call, status, &text, tries) {
                         Err(e) if status == 404 && !e.has_code(NO_SUCH_BUCKET) => Ok(None),
@@ -897,9 +909,9 @@ impl Client {
         }
         let url = self.url(call, &[])?;
         match self.attempt(call, &url, self.token.expose()) {
-            Attempt::Reply(status, _) if (200..300).contains(&status) => Ok(()),
+            Attempt::Reply(status, ..) if (200..300).contains(&status) => Ok(()),
             // Never a success outside 2xx, so this is always the classified error.
-            Attempt::Reply(status, text) => self.envelope(call, status, &text, 1).map(|_| ()),
+            Attempt::Reply(status, text, _) => self.envelope(call, status, &text, 1).map(|_| ()),
             Attempt::Failed(detail) => Err(ApiError {
                 kind: ApiErrorKind::Network,
                 endpoint: Some(endpoint),
@@ -938,9 +950,9 @@ impl Client {
         }
         let url = self.url(call, &[])?;
         match self.attempt(call, &url, bearer) {
-            Attempt::Reply(status, _) if (200..300).contains(&status) => Ok(()),
+            Attempt::Reply(status, ..) if (200..300).contains(&status) => Ok(()),
             // Never a success outside 2xx, so this is always the classified error.
-            Attempt::Reply(status, text) => self.envelope(call, status, &text, 1).map(|_| ()),
+            Attempt::Reply(status, text, _) => self.envelope(call, status, &text, 1).map(|_| ()),
             Attempt::Failed(detail) => Err(ApiError {
                 kind: ApiErrorKind::Network,
                 endpoint: Some(endpoint),
@@ -977,6 +989,7 @@ impl Client {
             .get("etag")
             .and_then(|v| v.to_str().ok())
             .map(|v| v.trim_start_matches("W/").trim_matches('"').to_string());
+        let after = retry_after(resp.headers());
         if status != 200 {
             // Error replies are small envelopes.
             return match resp
@@ -985,7 +998,7 @@ impl Client {
                 .limit(64 * 1024)
                 .read_to_string()
             {
-                Ok(text) => ObjectAttempt::Reply(status, text, etag, None),
+                Ok(text) => ObjectAttempt::Reply(status, text, etag, None, after),
                 Err(e) => ObjectAttempt::Failed(format!("reading the reply: {e}")),
             };
         }
@@ -1017,7 +1030,7 @@ impl Client {
                 Err(e) => return ObjectAttempt::Failed(format!("reading the reply: {e}")),
             }
         }
-        ObjectAttempt::Reply(status, String::new(), etag, Some(sink))
+        ObjectAttempt::Reply(status, String::new(), etag, Some(sink), None)
     }
 
     /// Every item of a paged GET list, following `cursor` or `page` until the last page
@@ -1149,16 +1162,20 @@ impl Client {
         loop {
             tries += 1;
             let outcome = self.attempt(call, &url, bearer);
-            let retryable = match &outcome {
-                Attempt::Reply(status, _) => *status >= 500,
-                Attempt::Failed(_) => true,
+            let wait = match &outcome {
+                Attempt::Reply(status, _, after) => {
+                    retry_wait(*status, *after, backoff(self.retry_delay, tries))
+                }
+                Attempt::Failed(_) => Some(backoff(self.retry_delay, tries)),
             };
-            if retryable && tries < max {
-                sleep(self.retry_delay * 2u32.pow(tries - 1));
+            if tries < max
+                && let Some(wait) = wait
+            {
+                sleep(wait);
                 continue;
             }
             return match outcome {
-                Attempt::Reply(status, text) => self.envelope(call, status, &text, tries),
+                Attempt::Reply(status, text, _) => self.envelope(call, status, &text, tries),
                 Attempt::Failed(detail) => Err(ApiError {
                     kind: ApiErrorKind::Network,
                     endpoint: Some(endpoint),
@@ -1375,5 +1392,58 @@ mod tests {
         );
         let raw = Call::new(Endpoint::VersionUpload).raw("multipart/form-data", secret.into());
         assert!(!format!("{raw:?}").contains(secret));
+    }
+}
+
+/// The pause before try `tries + 1`: the base delay doubled per try.
+pub(super) fn backoff(base: Duration, tries: u32) -> Duration {
+    base * 2u32.pow(tries - 1)
+}
+
+/// `Retry-After` in its seconds form; a date or junk is ignored (the backoff applies).
+pub(super) fn retry_after(headers: &ureq::http::HeaderMap) -> Option<Duration> {
+    let secs = headers
+        .get("retry-after")?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some(Duration::from_secs(secs))
+}
+
+/// How long to wait before retrying a reply, or `None` when it is not worth retrying: 5xx
+/// and 429 are, but a 429 asking for more than [`MAX_RETRY_AFTER`] is reported instead.
+pub(super) fn retry_wait(
+    status: u16,
+    after: Option<Duration>,
+    backoff: Duration,
+) -> Option<Duration> {
+    if status == 429 {
+        return match after {
+            Some(a) if a > MAX_RETRY_AFTER => None,
+            Some(a) => Some(a.max(backoff)),
+            None => Some(backoff),
+        };
+    }
+    (status >= 500).then_some(backoff)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    const B: Duration = Duration::from_millis(500);
+
+    #[test]
+    fn retry_after_sets_the_wait_and_is_capped() {
+        let s = Duration::from_secs;
+        assert_eq!(retry_wait(429, Some(s(2)), B), Some(s(2)));
+        assert_eq!(retry_wait(429, Some(s(0)), B), Some(B));
+        assert_eq!(retry_wait(429, None, B), Some(B));
+        assert_eq!(retry_wait(429, Some(s(60)), B), Some(s(60)));
+        assert_eq!(retry_wait(429, Some(s(61)), B), None);
+        assert_eq!(retry_wait(503, Some(s(1000)), B), Some(B));
+        assert_eq!(retry_wait(404, None, B), None);
     }
 }
