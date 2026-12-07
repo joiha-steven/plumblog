@@ -14,7 +14,15 @@ use std::path::{Path, PathBuf};
 const NOW: i64 = 1_790_000_100_000;
 
 fn restore_with(fake: &Fake, dir: &TempDir, opts: &Options) -> Ran {
+    restore_sized(fake, dir, opts, None)
+}
+
+/// `parts`: `(put_max, part)` so a few bytes take the upload-in-parts path.
+fn restore_sized(fake: &Fake, dir: &TempDir, opts: &Options, parts: Option<(u64, u64)>) -> Ran {
     let mut c = client(fake, GOOD);
+    if let Some((put_max, part)) = parts {
+        c.set_r2_parts(put_max, part);
+    }
     let migs = migrations::bundled();
     let text = Text::new("en");
     let cx = Context {
@@ -640,4 +648,247 @@ fn an_api_refusal_of_a_big_put_names_the_object_and_the_status() {
         .find(|l| l.contains("restore.media_failed") && l.contains("media/a/a.png"))
         .unwrap_or_else(|| panic!("{}", r.out));
     assert!(line.contains("413"), "{line}");
+}
+
+/// Over the REST limit (here 4 bytes, parts of 4): 10 bytes go up as parts of 4, 4 and 2.
+fn restore_in_parts(fake: &Fake, dir: &TempDir) -> Ran {
+    restore_sized(
+        fake,
+        dir,
+        &Options {
+            from: None,
+            yes: true,
+        },
+        Some((4, 4)),
+    )
+}
+
+const BIG: &str = "media/v/big.mp4";
+
+/// A 10-byte video (over the test limit) with a 3-byte poster (under it), backed up, R2 emptied.
+fn big_backed_up() -> (Fake, TempDir) {
+    let (fake, dir) = set_up();
+    file_row(&fake, 1, BIG, "video", "video/mp4", "0123456789");
+    file_row(
+        &fake,
+        2,
+        "media/p/poster.jpg",
+        "picture",
+        "image/jpeg",
+        "abc",
+    );
+    ok(&backup(&fake, &dir));
+    empty_r2(&fake);
+    (fake, dir)
+}
+
+fn s3_calls(fake: &Fake, skip: usize) -> Vec<String> {
+    fake.requests()[skip..]
+        .iter()
+        .filter(|r| r.path.starts_with("/r2-s3/"))
+        .map(|r| format!("{} {}?{}", r.method, r.path, r.query))
+        .collect()
+}
+
+/// Neither the token nor the S3 secret derived from it is in the output or any request header.
+fn no_secret_anywhere(fake: &Fake, out: &str) {
+    let derived = sha_hex(GOOD.as_bytes());
+    assert!(!out.contains(GOOD) && !out.contains(&derived), "{out}");
+    for r in fake
+        .requests()
+        .iter()
+        .filter(|r| r.path.starts_with("/r2-s3/"))
+    {
+        for (n, v) in &r.headers {
+            assert!(!v.contains(GOOD) && !v.contains(&derived), "{n}: {v}");
+        }
+    }
+}
+
+#[test]
+fn an_object_over_the_put_limit_goes_up_in_parts_and_reads_back() {
+    let (fake, dir) = big_backed_up();
+    let skip = fake.requests().len();
+    let r = restore_in_parts(&fake, &dir);
+    ok(&r);
+    assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"));
+    assert_eq!(r2(&fake, "media/p/poster.jpg").as_deref(), Some("abc"));
+    // Create, three parts of exact sizes, complete; the upload id is sent encoded.
+    let calls = s3_calls(&fake, skip);
+    assert_eq!(
+        calls,
+        [
+            "POST /r2-s3/plumblog-media/media/v/big.mp4?uploads=",
+            "PUT /r2-s3/plumblog-media/media/v/big.mp4?partNumber=1&uploadId=up%2B1%2Fx",
+            "PUT /r2-s3/plumblog-media/media/v/big.mp4?partNumber=2&uploadId=up%2B1%2Fx",
+            "PUT /r2-s3/plumblog-media/media/v/big.mp4?partNumber=3&uploadId=up%2B1%2Fx",
+            "POST /r2-s3/plumblog-media/media/v/big.mp4?uploadId=up%2B1%2Fx",
+        ]
+    );
+    let reqs: Vec<_> = fake.requests()[skip..]
+        .iter()
+        .filter(|q| q.path.starts_with("/r2-s3/"))
+        .cloned()
+        .collect();
+    assert_eq!(reqs[0].header("content-type"), Some("video/mp4"));
+    let sizes: Vec<_> = reqs[1..4]
+        .iter()
+        .map(|q| q.header("content-length").unwrap().to_string())
+        .collect();
+    assert_eq!(sizes, ["4", "4", "2"]);
+    for q in &reqs[1..4] {
+        assert_eq!(q.header("x-amz-content-sha256"), Some("UNSIGNED-PAYLOAD"));
+    }
+    // The small file still took one REST PUT, the big one none.
+    let rest_puts = puts(&fake, skip);
+    assert_eq!(rest_puts.len(), 1, "{rest_puts:?}");
+    assert!(rest_puts[0].ends_with("/objects/media/p/poster.jpg"));
+    assert!(fake.state().s3_uploads.is_empty());
+    assert!(
+        r.out.contains("media/v/big.mp4: part 3 of 3 sent."),
+        "{}",
+        r.out
+    );
+    assert!(
+        r.out.contains("media/v/big.mp4: put back (10 bytes)."),
+        "{}",
+        r.out
+    );
+    no_secret_anywhere(&fake, &r.out);
+    // A re-run finds it identical and uploads nothing.
+    let skip = fake.requests().len();
+    let again = restore_in_parts(&fake, &dir);
+    ok(&again);
+    assert!(s3_calls(&fake, skip).is_empty());
+    assert!(again.out.contains("2 already in R2"), "{}", again.out);
+}
+
+#[test]
+fn a_failed_part_cancels_the_upload_and_a_rerun_finishes_it() {
+    let (fake, dir) = big_backed_up();
+    fake.fail_on("PUT /r2-s3/", Failure::Status(400));
+    let skip = fake.requests().len();
+    let r = restore_in_parts(&fake, &dir);
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    let line = r
+        .out
+        .lines()
+        .find(|l| l.contains("media/v/big.mp4: uploading it in parts failed"))
+        .unwrap_or_else(|| panic!("{}", r.out));
+    assert!(
+        line.contains("sending part 1 of 3") && line.contains("HTTP 400"),
+        "{line}"
+    );
+    assert!(
+        r.out.contains("1 failed (1 of them on a Cloudflare error)"),
+        "{}",
+        r.out
+    );
+    let calls = s3_calls(&fake, skip);
+    assert!(calls.last().unwrap().starts_with("DELETE "), "{calls:?}");
+    assert!(
+        fake.state().s3_uploads.is_empty(),
+        "the upload was cancelled"
+    );
+    assert!(r2(&fake, BIG).is_none());
+    no_secret_anywhere(&fake, &r.out);
+    ok(&restore_in_parts(&fake, &dir));
+    assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"));
+}
+
+#[test]
+fn a_part_that_fails_on_a_server_error_is_sent_again() {
+    let (fake, dir) = big_backed_up();
+    fake.fail_on("PUT /r2-s3/", Failure::Status(502));
+    let skip = fake.requests().len();
+    ok(&restore_in_parts(&fake, &dir));
+    let parts: Vec<_> = s3_calls(&fake, skip)
+        .into_iter()
+        .filter(|c| c.starts_with("PUT "))
+        .collect();
+    assert_eq!(parts.len(), 4, "{parts:?}");
+    assert!(parts[0].contains("partNumber=1") && parts[1].contains("partNumber=1"));
+    assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"));
+}
+
+#[test]
+fn a_failed_completion_cancels_the_upload() {
+    let (fake, dir) = big_backed_up();
+    let skip = fake.requests().len();
+    fake.fail_body("<CompleteMultipartUpload>", Failure::Status(500));
+    let r = restore_in_parts(&fake, &dir);
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    assert!(r.out.contains("(joining the parts): HTTP 500"), "{}", r.out);
+    assert!(s3_calls(&fake, skip).last().unwrap().starts_with("DELETE "));
+    assert!(fake.state().s3_uploads.is_empty());
+    assert!(r2(&fake, BIG).is_none());
+}
+
+#[test]
+fn refused_s3_credentials_say_which_token_to_use_and_are_not_retried() {
+    let (fake, dir) = big_backed_up();
+    fake.fail_on("POST /r2-s3/", Failure::Status(403));
+    let r = restore_in_parts(&fake, &dir);
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    let line = r
+        .out
+        .lines()
+        .find(|l| l.contains("media/v/big.mp4: 10 bytes is over the 300\u{a0}MiB"))
+        .unwrap_or_else(|| panic!("{}", r.out));
+    assert!(line.contains("HTTP 403"), "{line}");
+    assert!(
+        line.contains("Account | Workers R2 Storage | Edit"),
+        "{line}"
+    );
+    assert!(
+        r.out.contains("1 failed (0 of them on a Cloudflare error)"),
+        "{}",
+        r.out
+    );
+    assert!(r2(&fake, BIG).is_none());
+    // The small file was still put back.
+    assert_eq!(r2(&fake, "media/p/poster.jpg").as_deref(), Some("abc"));
+    no_secret_anywhere(&fake, &r.out);
+}
+
+#[test]
+fn without_a_token_id_big_files_are_refused_plainly() {
+    let (fake, dir) = big_backed_up();
+    fake.state().token_id = Some("");
+    let skip = fake.requests().len();
+    let r = restore_in_parts(&fake, &dir);
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    let line = r
+        .out
+        .lines()
+        .find(|l| l.contains("media/v/big.mp4: 10 bytes is over the 300\u{a0}MiB"))
+        .unwrap_or_else(|| panic!("{}", r.out));
+    assert!(line.contains("could not read the API token's id"), "{line}");
+    assert!(s3_calls(&fake, skip).is_empty());
+    assert_eq!(r2(&fake, "media/p/poster.jpg").as_deref(), Some("abc"));
+}
+
+#[test]
+fn an_account_owned_token_gets_its_id_under_its_account() {
+    let (fake, dir) = big_backed_up();
+    fake.state().tokens.get_mut(GOOD).unwrap().owner =
+        crate::fake_cf::Owner::Account("acc1".into());
+    let skip = fake.requests().len();
+    ok(&restore_in_parts(&fake, &dir));
+    assert_eq!(r2(&fake, BIG).as_deref(), Some("0123456789"));
+    let verifies: Vec<_> = fake.requests()[skip..]
+        .iter()
+        .filter(|q| q.path.ends_with("/tokens/verify"))
+        .map(|q| q.path.clone())
+        .collect();
+    // The run's own token check, then the id for the S3 credentials.
+    assert_eq!(
+        verifies,
+        [
+            "/user/tokens/verify",
+            "/accounts/acc1/tokens/verify",
+            "/user/tokens/verify",
+            "/accounts/acc1/tokens/verify"
+        ]
+    );
 }

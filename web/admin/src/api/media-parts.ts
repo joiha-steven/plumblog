@@ -127,6 +127,8 @@ export async function uploadParts(file: File, o: PartsOptions, call: Call): Prom
   session.id = up.id;
   const base = `/api/v1/media/uploads/${up.id}`;
   let done = new Set(up.done);
+  /** Parts to send even though the server lists them (R2 refused one of them at complete). */
+  const again = new Set<number>();
   const end = async (r: Result<Media>): Promise<Result<Media>> => {
     // Cancelled: the server gives the reserved bytes back (the cron does it too after a day if this fails).
     if (signal?.aborted && !completing) {
@@ -139,6 +141,7 @@ export async function uploadParts(file: File, o: PartsOptions, call: Call): Prom
   const sentOf = (current: number): number => {
     let n = current;
     for (const p of done) {
+      if (again.has(p)) continue;
       const [a, b] = partRange(file.size, up.part_bytes, p);
       n += b - a;
     }
@@ -146,36 +149,53 @@ export async function uploadParts(file: File, o: PartsOptions, call: Call): Prom
   };
   o.progress(sentOf(0) / file.size);
 
-  for (let n = 1; n <= up.parts; ) {
-    if (done.has(n)) {
-      n++;
-      continue;
+  /** Sends every part the server does not hold, one at a time; a failure that ends the upload. */
+  const send = async (): Promise<Result<Media> | undefined> => {
+    for (let n = 1; n <= up.parts; ) {
+      if (done.has(n) && !again.has(n)) {
+        n++;
+        continue;
+      }
+      const [a, b] = partRange(file.size, up.part_bytes, n);
+      const r = await putPart(`${base}/parts/${n}`, file.slice(a, b), (loaded) => o.progress(sentOf(loaded) / file.size), signal);
+      if (r.ok) {
+        done = new Set(r.value.done);
+        again.delete(n);
+        tries = 0;
+        n++;
+        continue;
+      }
+      if (r.error.code === "api.rate_limited" && tries < BACKOFF.tries) {
+        // The server asked for a pause (300 writes a minute): wait what it said, send the same part again.
+        tries++;
+        if (await pause.until(waitSecs(r.error.retry_after) * 1000, signal)) continue;
+      }
+      if (r.error.code !== "network" || !(await reconnect())) return end(signal?.aborted ? fail("cancelled", 0) : r);
+      // Back on line: the server says which parts it holds, and only the rest are sent.
+      const have = await sure(() => call<MediaUpload>("GET", base));
+      if (!have.ok) return end(have);
+      done = new Set(have.value.done);
+      n = 1;
     }
-    const [a, b] = partRange(file.size, up.part_bytes, n);
-    const r = await putPart(`${base}/parts/${n}`, file.slice(a, b), (loaded) => o.progress(sentOf(loaded) / file.size), signal);
-    if (r.ok) {
-      done = new Set(r.value.done);
-      tries = 0;
-      n++;
-      continue;
-    }
-    if (r.error.code === "api.rate_limited" && tries < BACKOFF.tries) {
-      // The server asked for a pause (300 writes a minute): wait what it said, send the same part again.
-      tries++;
-      if (await pause.until(waitSecs(r.error.retry_after) * 1000, signal)) continue;
-    }
-    if (r.error.code !== "network" || !(await reconnect())) return end(signal?.aborted ? fail("cancelled", 0) : r);
-    // Back on line: the server says which parts it holds, and only the rest are sent.
-    const have = await sure(() => call<MediaUpload>("GET", base));
-    if (!have.ok) return end(have);
+    return signal?.aborted ? end(fail("cancelled", 0)) : undefined;
+  };
+  let fin: Result<MediaItem>;
+  for (let round = 0; ; round++) {
+    const failed = await send();
+    if (failed) return failed;
+    o.progress(1);
+    completing = true;
+    o.completing?.();
+    fin = await sure(() => call<MediaItem>("POST", `${base}/complete`, {}), true);
+    // 409: parts are missing. With every part held, R2 refused one (a part sent twice at the same moment can leave the
+    // server the losing copy's tag) and cannot say which: all are sent again. Twice at most, then it fails as before.
+    if (fin.ok || fin.error.status !== 409 || round === 2) break;
+    const have = await sure(() => call<MediaUpload>("GET", base), true);
+    if (!have.ok) break;
     done = new Set(have.value.done);
-    n = 1;
+    if (done.size === up.parts) for (let n = 1; n <= up.parts; n++) again.add(n);
+    completing = false;
   }
-  if (signal?.aborted) return end(fail("cancelled", 0));
-  o.progress(1);
-  completing = true;
-  o.completing?.();
-  const fin = await sure(() => call<MediaItem>("POST", `${base}/complete`, {}), true);
   if (!fin.ok) return end(fin);
   delete session.id;
   const item = fin.value;

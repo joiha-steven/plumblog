@@ -219,7 +219,7 @@ async fn still_open(ctx: &Ctx, u: &MediaUpload) -> Result<()> {
         ));
     }
     if strip_mode(ctx).await? == Mode::All {
-        drop_upload(&ctx.store, &bucket(ctx)?, ctx.request_id.as_str(), u, false).await;
+        drop_upload(&ctx.store, &bucket(ctx)?, ctx.request_id.as_str(), u).await;
         return Err(Error::new(
             ErrorCode::MediaAnonymityFiles,
             "anonymity mode is on: a file this large cannot be cleaned; the upload was aborted",
@@ -456,7 +456,11 @@ async fn discard(ctx: &Ctx, r2: &Bucket, u: &MediaUpload) {
 }
 
 /// Merges the stored parts into the object; its size. An object an earlier call merged (whose
-/// answer was lost) is taken as it is.
+/// answer was lost) is taken as it is. When R2 refuses the merge and there is no object, the
+/// binding does not say which part was bad (two sends of one part at the same moment can leave D1
+/// the losing etag): the answer is 409 with every part `missing`, and each part sent again
+/// replaces its row. Rare, and it costs one re-send of the file; never a stuck upload. The rows
+/// are not dropped (a D1 write here costs ~300 B of the Worker's size budget).
 async fn merge(r2: &Bucket, rid: &str, u: &MediaUpload, parts: &[UploadPart]) -> Result<u64> {
     let list: Vec<UploadedPart> = parts
         .iter()
@@ -475,9 +479,22 @@ async fn merge(r2: &Bucket, rid: &str, u: &MediaUpload, parts: &[UploadPart]) ->
                 );
                 obj.size()
             }
-            _ => return Err(storage("complete", &u.r2_key, &e)),
+            Ok(None) => {
+                warn(
+                    rid,
+                    u.id,
+                    format_args!("R2 complete refused ({e}); all parts to send again"),
+                );
+                return Err(parts_missing(vec![[1, u.parts]]));
+            }
+            Err(_) => return Err(storage("complete", &u.r2_key, &e)),
         },
     })
+}
+
+/// 409 with the part ranges to send (again).
+fn parts_missing(gaps: Vec<[i64; 2]>) -> Error {
+    Error::new(ErrorCode::Conflict, "media upload: parts are missing").with_pairs("missing", gaps)
 }
 
 /// `POST /api/v1/media/uploads/{id}/complete`: merges the parts in R2, checks the object's size
@@ -494,10 +511,7 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     let parts = ctx.store.media_upload_parts(u.id).await?;
     let gaps = missing(u.parts, &parts);
     if !gaps.is_empty() {
-        return Err(
-            Error::new(ErrorCode::Conflict, "media upload: parts are missing")
-                .with_pairs("missing", gaps),
-        );
+        return Err(parts_missing(gaps));
     }
     let r2 = bucket(ctx)?;
     let size = merge(&r2, rid, &u, &parts).await?;
@@ -598,17 +612,25 @@ async fn undo_item(ctx: &Ctx, r2: &Bucket, u: &MediaUpload, id: plumblog_model::
 }
 
 /// Aborts `u` in R2 and deletes its rows, giving back the reserved bytes of parts never stored;
-/// a completed upload loses only its row (the item stays). When R2 refuses the abort the upload
-/// was merged already: the object is never deleted here, since a completion running at the same
-/// moment may be about to write its item (that completion removes both when it finds the upload
-/// gone, `undo_item`). With `sweep` (the cron, which only takes uploads past [`SWEEP_AFTER_MS`],
-/// when no completion can still be running: `complete` refuses after the TTL) an object merged
-/// under the upload's key that no item names is deleted: a completion that merged and then failed
-/// before its item, never retried, would otherwise keep it forever (R2's 7-day rule covers only
-/// unmerged uploads). Returns the R2 and D1 calls made, for the cron.
-async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload, sweep: bool) -> u32 {
-    let mut calls = 0;
-    if u.media_id.is_none() {
+/// a completed upload loses only its row (the item stays). Then an object merged under its key
+/// that no item names is deleted: R2 refuses the abort of a merged upload (local R2 accepts it
+/// silently), and a completion that merged and then failed before its item (D1's daily cap, a
+/// failed read) would otherwise leave it forever, outside the library and backups (R2's 7-day
+/// rule covers only unmerged uploads). The row goes before the key is looked at, which makes this
+/// safe against a completion running at the same moment, in every order:
+/// - it merges after the abort: R2 refuses the merge, nothing is stored;
+/// - it writes its item before the lookup: the object is kept, and its mark then finds the row
+///   gone and `undo_item` removes both (or the mark came first: completed, both stay);
+/// - it writes its item after the lookup: the row is gone, so its mark fails and `undo_item`
+///   removes the item (and the object, if this has not);
+/// - it reads the object after the delete: it fails before writing an item.
+///
+/// A row delete that fails keeps the object too (the row is still there for a retry or the cron).
+/// Returns the R2 and D1 calls made, for the cron.
+async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> u32 {
+    let open = u.media_id.is_none();
+    let mut calls = 1;
+    if open {
         calls += 1;
         crate::subrequests::count();
         let aborted = match resume(r2, u) {
@@ -616,20 +638,16 @@ async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload, s
             Err(e) => Err(e),
         };
         if let Err(e) = aborted {
-            let why = format_args!("R2 abort refused ({e}); object {} kept", u.r2_key);
-            warn(rid, u.id, why);
-        }
-        // Whether R2 refused the abort or not (local R2 accepts it on a merged upload silently),
-        // the key is checked: an unmerged upload has no object there.
-        if sweep {
-            calls += sweep_orphan(store, r2, rid, u).await;
+            warn(rid, u.id, format_args!("R2 abort refused ({e})"));
         }
     }
-    calls += 1;
     match store.delete_media_upload(u.id).await {
-        Ok(Some(stored)) if u.media_id.is_none() => {
-            calls += 1;
-            release(store, rid, u.day, (u.bytes - stored).max(0)).await;
+        Ok(stored) if open => {
+            if let Some(stored) = stored {
+                calls += 1;
+                release(store, rid, u.day, (u.bytes - stored).max(0)).await;
+            }
+            calls += sweep_orphan(store, r2, rid, u).await;
         }
         Ok(_) => {}
         Err(e) => fail(rid, u.id, format_args!("row delete failed: {e}")),
@@ -637,7 +655,7 @@ async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload, s
     calls
 }
 
-/// The cron's half of [`drop_upload`]: deletes the object under `u`'s key when no item names it.
+/// The last step of [`drop_upload`]: deletes the object under `u`'s key when no item names it.
 /// Returns the calls made (item lookup, head, delete).
 async fn sweep_orphan(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> u32 {
     match store.media_id_by_key(&u.r2_key).await {
@@ -674,15 +692,15 @@ pub async fn abort(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let u = own(ctx, user.id, input.id()).await?;
     let rid = ctx.request_id.as_str();
-    drop_upload(&ctx.store, &bucket(ctx)?, rid, &u, false).await;
+    drop_upload(&ctx.store, &bucket(ctx)?, rid, &u).await;
     info(rid, u.id, format_args!("aborted by its uploader"));
     Ok(Reply::empty())
 }
 
 /// The cron job's name in its log lines.
 pub const UPLOADS_JOB: &str = "media.uploads";
-/// Most calls one upload's cleanup makes ([`drop_upload`] with `sweep`): abort, item lookup,
-/// head, delete, row batch, release.
+/// Most calls one upload's cleanup makes ([`drop_upload`]): abort, row batch, release, item
+/// lookup, head, delete.
 const PER_UPLOAD: u32 = 6;
 /// The cron takes an upload this long after it started: its TTL plus an hour, so a completion
 /// that began just before the TTL has long finished (or failed) before the cron looks at its key.
@@ -728,7 +746,7 @@ pub async fn cleanup(
     };
     let (mut aborted, mut done) = (0, 0);
     for u in &old {
-        used += drop_upload(store, &r2, rid, u, true).await;
+        used += drop_upload(store, &r2, rid, u).await;
         if u.media_id.is_none() {
             aborted += 1;
         } else {

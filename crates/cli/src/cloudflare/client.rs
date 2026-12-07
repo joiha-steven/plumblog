@@ -30,7 +30,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// An object transfer has no whole-call limit (a file can be gigabytes); it fails when no
 /// bytes move for this long.
-const TRANSFER_STALL: Duration = Duration::from_secs(120);
+pub(super) const TRANSFER_STALL: Duration = Duration::from_secs(120);
 /// Cloudflare error codes that mean the token is wrong (wrangler treats 9106 the same way).
 const BAD_TOKEN_CODES: &[i64] = &[1000, 9106];
 /// Codes Cloudflare returns when a valid token lacks a permission or account access.
@@ -231,7 +231,7 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn usage(endpoint: Option<Endpoint>, detail: impl Into<String>) -> Self {
+    pub(super) fn usage(endpoint: Option<Endpoint>, detail: impl Into<String>) -> Self {
         Self {
             kind: ApiErrorKind::Usage,
             endpoint,
@@ -362,6 +362,10 @@ pub struct Client {
     token: ApiToken,
     account_id: Option<String>,
     retry_delay: Duration,
+    /// Largest object sent in one REST PUT; a bigger one goes up in parts (see [`super::s3`]).
+    r2_put_max: u64,
+    /// Part size of such an upload.
+    r2_part: u64,
 }
 
 impl Client {
@@ -374,6 +378,8 @@ impl Client {
             token: ApiToken::new(self.token.expose()).ok()?,
             account_id: self.account_id.clone(),
             retry_delay: self.retry_delay,
+            r2_put_max: self.r2_put_max,
+            r2_part: self.r2_part,
         })
     }
 }
@@ -522,6 +528,8 @@ impl Client {
             token,
             account_id: None,
             retry_delay: RETRY_DELAY,
+            r2_put_max: super::s3::REST_PUT_MAX,
+            r2_part: super::s3::PART_SIZE,
         })
     }
 
@@ -563,6 +571,41 @@ impl Client {
     /// First wait between GET tries (doubles each time). Tests set zero.
     pub fn set_retry_delay(&mut self, delay: Duration) {
         self.retry_delay = delay;
+    }
+
+    /// Where R2 object writes switch from one REST PUT to an upload in parts, and the part
+    /// size. Tests set small sizes so a few bytes take the multipart path.
+    pub fn set_r2_parts(&mut self, put_max: u64, part: u64) {
+        self.r2_put_max = put_max;
+        self.r2_part = part.max(1);
+    }
+
+    /// `(put_max, part)`, as [`Client::set_r2_parts`] sets them.
+    #[must_use]
+    pub fn r2_parts(&self) -> (u64, u64) {
+        (self.r2_put_max, self.r2_part)
+    }
+
+    pub(super) fn agent(&self) -> &ureq::Agent {
+        &self.agent
+    }
+
+    pub(super) fn token(&self) -> &ApiToken {
+        &self.token
+    }
+
+    /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
+    /// the loopback test base, so a test never sends anything to Cloudflare.
+    pub(super) fn s3_base(&self) -> Result<String, ApiError> {
+        let account = self
+            .account_id
+            .as_deref()
+            .ok_or_else(|| ApiError::usage(None, "no account chosen before an S3 call"))?;
+        Ok(if self.is_local() {
+            format!("{}{}", self.base, super::s3::LOCAL_PREFIX)
+        } else {
+            format!("https://{account}.r2.cloudflarestorage.com")
+        })
     }
 
     /// Whether `other` is this client's own API token (a token meant to be narrower must

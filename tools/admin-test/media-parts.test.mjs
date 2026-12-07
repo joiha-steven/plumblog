@@ -1,6 +1,6 @@
 // The upload in parts (web/admin/src/api/media-parts.ts) against a fake server and a fake XHR:
 // exact part sizes, one at a time, a lost connection resumes from what the server holds,
-// a cancel sends DELETE, and a picture says its location was removed.
+// a cancel sends DELETE, a picture says its location was removed, and parts refused at complete go again.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -58,6 +58,11 @@ function world(size, script = () => "ok") {
     w.calls.push({ method, path, body });
     if (method === "POST" && path === "/api/v1/media/uploads") return w.createFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: view() };
     if (method === "GET") return w.gone ? { ok: false, error: { code: "store.not_found", status: 404 } } : { ok: true, value: view() };
+    if (path.endsWith("/complete") && w.refuse > 0) {
+      // R2 refused a part the server holds (a stale etag): every part is reported missing.
+      w.refuse--;
+      return { ok: false, error: { code: "store.conflict", status: 409 } };
+    }
     if (path.endsWith("/complete")) return { ok: true, value: { id: 9, src: "/media/9/big.pdf", width: null, height: null, kind: "file" } };
     return { ok: true, value: undefined };
   };
@@ -189,4 +194,51 @@ test("Cancel during complete is too late: the upload is not deleted and the item
   const r = await m.uploadParts(file(25), { progress() {}, signal: ctl.signal, completing: () => ctl.abort() }, call);
   assert.equal(r.ok, true);
   assert.equal(w.calls.some((c) => c.method === "DELETE"), false);
+});
+
+test("a 409 at complete with every part held (R2 refused one) sends them all again and completes", async () => {
+  const { w, call } = world(25 * MIB);
+  w.refuse = 1;
+  const r = await m.uploadParts(file(25), { progress() {} }, call);
+  assert.equal(r.ok, true);
+  assert.deepEqual(w.puts.map((p) => p.n), [1, 2, 3, 1, 2, 3]);
+  const steps = w.calls.map((c) => c.method + " " + c.path.replace("/api/v1/media/uploads", ""));
+  assert.deepEqual(steps, ["POST ", "POST /7/complete", "GET /7", "POST /7/complete"]);
+});
+
+test("a 409 at complete with parts missing sends only those", async () => {
+  const { w, call } = world(25 * MIB);
+  w.refuse = 1;
+  const lose = async (method, path, body) => {
+    const r = await call(method, path, body);
+    if (path.endsWith("/complete") && !r.ok) w.stored.delete(2);
+    return r;
+  };
+  const r = await m.uploadParts(file(25), { progress() {} }, lose);
+  assert.equal(r.ok, true);
+  assert.deepEqual(w.puts.map((p) => p.n), [1, 2, 3, 2]);
+});
+
+test("a 409 at complete that keeps coming back stops after two rounds with the server's error", async () => {
+  const { w, call } = world(25 * MIB);
+  w.refuse = 99;
+  const session = {};
+  const r = await m.uploadParts(file(25), { progress() {}, session }, call);
+  assert.deepEqual([r.ok, r.error.code, r.error.status], [false, "store.conflict", 409]);
+  assert.equal(w.calls.filter((c) => c.path.endsWith("/complete")).length, 3, "the first try and two rounds");
+  assert.equal(w.puts.length, 9);
+  assert.equal(w.calls.some((c) => c.method === "DELETE"), false, "kept for Retry");
+  assert.equal(session.id, 7);
+});
+
+test("a 409 at complete for an upload that is gone (anonymity mode turned on) is not retried", async () => {
+  const { w, call } = world(25 * MIB);
+  const gone = async (method, path, body) => {
+    if (path.endsWith("/complete")) return (w.calls.push({ method, path }), (w.gone = true), { ok: false, error: { code: "media.anonymity_files", status: 409 } });
+    return call(method, path, body);
+  };
+  const r = await m.uploadParts(file(25), { progress() {} }, gone);
+  assert.equal(r.error.code, "media.anonymity_files");
+  assert.equal(w.calls.filter((c) => c.path.endsWith("/complete")).length, 1);
+  assert.equal(w.puts.length, 3);
 });

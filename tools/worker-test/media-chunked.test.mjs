@@ -107,6 +107,20 @@ async function logged(re) {
   assert.match(w.log(), re);
 }
 
+/**
+ * Fires the daily run until the pre-render has nothing left: the upload cleanup runs after it, in
+ * the subrequests it leaves (jobs.rs), and this site starts with every page still to render.
+ */
+async function prerendered() {
+  // The last run's line (the log keeps only its tail, so lines are not counted).
+  const finished = () => [...w.log().matchAll(/job\.run pages\.prerender stored=\d+ failed=\d+ finished=(\w+)/g)].at(-1)?.[1] === "true";
+  for (let i = 0; i < 30 && !finished(); i++) {
+    await cron(w, DAILY);
+    for (let j = 0; j < 10 && !finished(); j++) await new Promise((ok) => setTimeout(ok, 50));
+  }
+  assert.ok(finished(), "the pre-render finished");
+}
+
 /** Parts R2 still holds for the upload of `id` (miniflare's own tables). */
 function r2Parts(id) {
   const uploadId = w.query(`SELECT r2_upload_id FROM media_uploads WHERE id = ${id}`)[0]?.r2_upload_id;
@@ -200,6 +214,21 @@ describe("upload in parts", () => {
     const c = await complete(id);
     assert.equal(c.status, 201, c.text);
     assert.equal(sha256hex((await api("GET", `/api/v1/media/${c.json.id}/original`)).buf), sha256hex(pdf));
+  });
+
+  test("parts R2 refuses at completion (a stale etag) are all reported missing, sent again, and the file completes", async () => {
+    const pdf = PDF(25 * MIB);
+    const s = await sendAll("application/pdf", "stale-etag.pdf", pdf);
+    // Part 2 sent twice at the same moment: D1 kept the losing send's etag.
+    w.exec(`UPDATE media_upload_parts SET etag = 'stale' WHERE upload_id = ${s.id} AND n = 2`);
+    const c = await complete(s.id);
+    assert.equal(c.status, 409, c.text);
+    assert.deepEqual([c.json.error, c.json.missing], ["store.conflict", [[1, 3]]]);
+    await logged(new RegExp(`media upload ${s.id}: R2 complete refused .*; all parts to send again`));
+    for (let n = 1; n <= s.parts; n++) assert.equal((await putPart(s.id, n, slice(pdf, n))).status, 200);
+    const again = await complete(s.id);
+    assert.equal(again.status, 201, again.text);
+    assert.equal(sha256hex((await api("GET", `/api/v1/media/${again.json.id}/original`)).buf), sha256hex(pdf));
   });
 
   test("a wrong part size and a part number past the end are refused before the body is read", async () => {
@@ -349,19 +378,37 @@ describe("upload in parts", () => {
     assert.equal((await api("DELETE", `/api/v1/media/uploads/${s.id}`)).status, 204);
   });
 
-  test("an abort racing a completion: the abort never deletes a merged object, and the completion undoes its item", async () => {
-    // The abort lands after R2 merged the parts but before the item was written: R2 refuses the
-    // abort, and the object must stay for the completion about to write its item.
-    const a = await sendAll("application/pdf", "race-a.pdf", PDF(21 * MIB));
-    const made = await complete(a.id);
-    assert.equal(made.status, 201);
+  test("a DELETE after a completion that merged in R2 and then failed in D1 leaves no object without a row", async () => {
+    // R2 merges the parts, then the item's insert fails (D1's daily cap, played by a trigger); the
+    // admin then sends DELETE (spent error, Dismiss, leaving the screen). The cron finds only rows,
+    // so an object left here would stay in R2 forever, outside the library and backups.
+    const a = await sendAll("application/pdf", "merged-then-failed.pdf", PDF(21 * MIB));
     const keyA = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${a.id}`)[0].r2_key;
-    w.exec(`UPDATE media_uploads SET media_id = NULL WHERE id = ${a.id}; DELETE FROM media WHERE id = ${made.json.id};`);
+    w.exec(`CREATE TRIGGER d1_cap BEFORE INSERT ON media WHEN NEW.r2_key = ${sq(keyA)} BEGIN SELECT RAISE(ABORT, 'daily cap'); END;`);
+    try {
+      const c = await complete(a.id);
+      assert.ok(c.status >= 400, c.text);
+    } finally {
+      w.exec("DROP TRIGGER d1_cap");
+    }
+    assert.equal(w.r2Size(keyA), 21 * MIB, "R2 merged the object");
+    assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(keyA)}`)[0].n, 0, "no item");
     assert.equal((await api("DELETE", `/api/v1/media/uploads/${a.id}`)).status, 204);
-    assert.equal(w.r2Size(keyA), 21 * MIB, "the merged object is kept");
-    // Local R2 accepts the abort of a merged upload silently (Cloudflare's refuses it): either
-    // way nothing here deletes the object.
     assert.equal((await api("GET", `/api/v1/media/uploads/${a.id}`)).status, 404, "the upload row is gone");
+    assert.equal(w.r2Size(keyA), null, "and so is the object no row names");
+    await logged(new RegExp(`media upload ${a.id}: merged object \\S+ had no item; deleted`));
+    // An item names the object (the upload lost its mark): DELETE keeps both.
+    const k = await sendAll("application/pdf", "named.pdf", PDF(21 * MIB));
+    const item = await complete(k.id);
+    assert.equal(item.status, 201, item.text);
+    const keyK = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${k.id}`)[0].r2_key;
+    w.exec(`UPDATE media_uploads SET media_id = NULL WHERE id = ${k.id}`);
+    assert.equal((await api("DELETE", `/api/v1/media/uploads/${k.id}`)).status, 204);
+    assert.equal(w.r2Size(keyK), 21 * MIB, "the item's object is kept");
+    assert.equal((await api("GET", `/api/v1/media/${item.json.id}/original`)).status, 200);
+  });
+
+  test("an abort racing a completion: the completion undoes its item", async () => {
     // The abort lands between the item's insert and the upload's mark (a trigger plays it): the
     // completion finds its upload gone and removes the item and the object it just wrote.
     const b = await sendAll("application/pdf", "race-b.pdf", PDF(21 * MIB));
@@ -388,6 +435,7 @@ describe("upload in parts", () => {
   });
 
   test("the daily cron aborts an upload left unfinished for a day, and drops a finished one's row", async () => {
+    await prerendered();
     w.exec(`INSERT OR REPLACE INTO upload_usage (day, bytes) VALUES (${today()}, 0)`);
     const s = await start({ mime: "application/pdf", name: "stale.pdf", bytes: 21 * MIB });
     const pdf = PDF(21 * MIB);
@@ -418,6 +466,7 @@ describe("upload in parts", () => {
   });
 
   test("the cron deletes an object merged with no item (a completion that failed after R2), never one an item names", async () => {
+    await prerendered();
     // Merged in R2, then failed before the item (state rebuilt by hand), and never retried.
     const lost = await sendAll("application/pdf", "lost.pdf", PDF(21 * MIB));
     const lostItem = await complete(lost.id);
@@ -444,6 +493,7 @@ describe("upload in parts", () => {
   });
 
   test("the cleanup holds to its subrequest budget with a backlog of stale uploads", async () => {
+    await prerendered();
     // The costliest kind (merged with no item: abort, lookup, head, delete, row, release) and
     // plain unfinished ones with a part, more than one run may take.
     const ids = [];
