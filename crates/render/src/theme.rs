@@ -369,7 +369,7 @@ impl Theme {
         let (faces_css, mut style_css, styles) =
             load_css(theme, manifest.fonts.faces.as_deref(), &schema, &asset)?;
         // In front, so the theme's own rules and tokens win.
-        style_css.insert_str(0, &crate::core_css::load(&manifest.core_css)?);
+        style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
         let mut env = Environment::new();
         env.set_formatter(html_formatter);

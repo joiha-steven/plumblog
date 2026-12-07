@@ -1280,6 +1280,10 @@ fix = "Fix what the message names; `blog theme check` loads the theme exactly as
 what = "Template error: {detail}"
 fix = "Fix the template at that line and run the check again."
 
+[cli.finding.theme_core_css]
+what = "`core_css` asks for `{name}`, which this core does not ship."
+fix = "Use only these: {known}. A theme that cannot work without a newer sheet raises `api.min`."
+
 [cli.finding.theme_dark_token]
 what = "Color `{name}` has a {have} value but no {missing} value."
 fix = "Add `{name}` to [colors.{missing}] in theme.toml; both modes define the same colors."

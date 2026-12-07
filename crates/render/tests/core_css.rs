@@ -3,7 +3,7 @@
 mod common;
 
 use common::runtime;
-use plumblog_render::Theme;
+use plumblog_render::{Theme, core_css_names, unknown_core_css};
 
 const MANIFEST: &str =
     "name = \"t\"\n[colors.light]\nbg = \"#fff\"\n[colors.dark]\nbg = \"#000\"\n";
@@ -42,12 +42,15 @@ fn a_theme_that_does_not_ask_gets_the_same_css_as_before() {
     assert_eq!(css("core_css = []").unwrap(), plain);
 }
 
+/// A theme written for a later core still loads here, with the sheets this one has.
 #[test]
-fn an_unknown_name_fails_the_load_and_lists_the_known_ones() {
-    assert_eq!(
-        css("core_css = [\"motoin\"]").unwrap_err(),
-        "theme.toml: unknown core_css \"motoin\"; known: motion"
-    );
+fn an_unknown_name_is_skipped_and_reported() {
+    let asked = "core_css = [\"motion\", \"nope\", \"nope\"]";
+    assert_eq!(css(asked).unwrap(), css("core_css = [\"motion\"]").unwrap());
+    let manifest = format!("{asked}\n{MANIFEST}");
+    let files = runtime([("theme.toml", manifest.as_str()), ("style.css", STYLE)]);
+    assert_eq!(unknown_core_css(&files), ["nope"]);
+    assert_eq!(core_css_names(), ["motion"]);
 }
 
 /// What every opted-in page pays; run with `--nocapture` to read it.

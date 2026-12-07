@@ -1047,17 +1047,21 @@ fn set_core_css(dir: &Path, value: &str) {
     });
 }
 
+/// The blog skips the name; the check refuses it, so a typo never ships unnoticed.
 #[test]
-fn check_names_the_known_core_sheets_for_an_unknown_one() {
+fn check_fails_on_an_unknown_core_sheet_and_names_the_known_ones() {
     let (_t, dir) = fresh_theme("t");
-    set_core_css(&dir, "[\"sparkle\"]");
+    set_core_css(&dir, "[\"motion\", \"nope\"]");
     let f = findings(&dir);
+    let hit = f.iter().find(|x| x.kind == Kind::ThemeCoreCss);
+    let hit = hit.unwrap_or_else(|| panic!("{f:#?}"));
+    assert_eq!(hit.level, Level::Error);
+    let shown = hit.render(&en());
     assert!(
-        f.iter().any(|x| x.kind == Kind::ThemeLoad
-            && x.render(&en())
-                .contains("unknown core_css \"sparkle\"; known: motion")),
-        "{f:#?}"
+        shown.contains("`nope`") && shown.contains("motion"),
+        "{shown}"
     );
+    assert!(!f.iter().any(|x| x.kind == Kind::ThemeLoad), "{f:#?}");
 }
 
 /// The sheet is added at load, so the pushed document only has to carry the manifest key.
