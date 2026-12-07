@@ -930,8 +930,8 @@ impl Theme {
             tags: &post.tags,
             series: post.series.as_ref(),
             author: post.author.as_ref(),
-            prev: link(prev),
-            next: link(next),
+            prev: LinkData::of(prev),
+            next: LinkData::of(next),
             related: post
                 .related
                 .iter()
@@ -940,6 +940,7 @@ impl Theme {
                     RelatedData {
                         title: &r.title,
                         url: &r.url,
+                        lang: &r.lang,
                         date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
                         date_display: self.date_display(chrome, date),
                     }
@@ -1320,13 +1321,6 @@ fn listed<'a>(body: &Body<'a>) -> &'a [&'a Post] {
 /// A page with the site's description and no other meta of its own.
 fn plain(kind: PageKind, site: &Site, data: impl Serialize) -> (PageKind, String, Value) {
     (kind, site.description.clone(), ser(data))
-}
-
-fn link(p: Option<&Post>) -> Option<LinkData<'_>> {
-    p.map(|p| LinkData {
-        title: &p.title,
-        url: &p.url,
-    })
 }
 
 fn ser<T: Serialize>(v: T) -> Value {
