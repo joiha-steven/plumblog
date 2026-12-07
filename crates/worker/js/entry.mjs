@@ -210,15 +210,41 @@ const stats = (req, url, env, f) =>
   (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
     .then((m) => m[f](req, url, env, lib), (e) => (statsFailed || ((statsFailed = 1), console.error(`stats.import_failed: ${e}`)), null));
 
+// One address per site (docs/decisions/2026-12-07-domain-aliases.md): `blog deploy` binds
+// PLUMBLOG_ORIGIN_HOST to the custom domain, and PLUMBLOG_DEV_NAME to the Worker's name once
+// that domain has served a version. Any other custom host routed here (an alias such as www)
+// and `<name>.<sub>.workers.dev` then answer GET and HEAD with a 301 to the same path and
+// query on the origin. Never redirected: local hosts, version previews (another workers.dev
+// label), /healthz and the theme files `blog deploy` reads from workers.dev, the API and MCP
+// (the CLI and other clients call them by name), and other methods (a 301 would turn a POST
+// into a GET).
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/;
+const KEPT = /^\/(healthz$|mcp$|api\/|_theme\/)/;
+function toOrigin(req, url, env) {
+  const origin = env.PLUMBLOG_ORIGIN_HOST;
+  const h = url.hostname;
+  if (typeof origin !== "string" || origin === "" || h === origin || LOCAL.test(h)) return null;
+  if ((req.method !== "GET" && req.method !== "HEAD") || KEPT.test(url.pathname)) return null;
+  if (h.endsWith(".workers.dev")) {
+    const name = env.PLUMBLOG_DEV_NAME;
+    if (typeof name !== "string" || name === "" || h.split(".").length !== 4 || !h.startsWith(`${name}.`)) return null;
+  }
+  // A day, not forever: browsers keep a bare 301 for good, and the owner may still move.
+  const headers = { location: `https://${origin}${url.pathname}${url.search}`, "cache-control": "public, max-age=86400", [MARK]: "js" };
+  return new Response(null, { status: 301, headers });
+}
+
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const url = new URL(req.url);
     const { env, ctx } = this;
+    const moved = toOrigin(req, url, env);
+    if (moved) return withLoadedMark(secure(moved, url), env);
     // Plain http goes to https before anything is answered, so a first visit (the admin's
     // sign-in included) reaches HSTS. Local hosts stay http: wrangler dev has no TLS. The port
     // goes: Cloudflare takes http on 80, 8080, 8880, 2052, 2082, 2086 and 2095, none of them
     // with TLS, so https is always the default 443.
-    if (url.protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(url.hostname)) {
+    if (url.protocol === "http:" && !LOCAL.test(url.hostname)) {
       url.protocol = "https:";
       url.port = "";
       return new Response(null, { status: req.method === "GET" || req.method === "HEAD" ? 301 : 308, headers: { location: url.href, [MARK]: "js" } });
