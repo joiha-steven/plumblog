@@ -431,6 +431,8 @@ status_written = "đã ghi ({keys})"
 status_unchanged = "không đổi"
 
 [cli.region]
+follows_database = "Không dùng --region {given} cho kho ảnh: cơ sở dữ liệu đã có rồi, nên kho đặt ở {used} để hai bên ở cùng chỗ."
+saved_ignored = "Cảnh báo: {path} ghi region = \"{region}\", không phải một vùng (dùng một trong: {names}). Lần chạy này không cần đến dòng đó."
 question = "Đặt cơ sở dữ liệu và tệp ảnh ở đâu? Chọn gần người đọc: về sau không đổi được."
 prompt = "Nhập số hoặc tên [1]:"
 again = "Không có lựa chọn đó: nhập số trong danh sách hoặc một trong {names}."
@@ -879,6 +881,7 @@ no_turnstile_unconfirmed = "--no-turnstile sẽ tắt lớp bảo vệ chống g
 name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang."
 domain_invalid = "\"{domain}\" không phải tên miền. Chỉ ghi tên miền, ví dụ blog.example.com (không có https://, đường dẫn hay cổng)."
 region_invalid = "Không có vùng \"{region}\". Dùng một trong: {names}. Chưa tạo gì cả."
+region_saved_invalid = "{path} ghi region = \"{region}\", không phải một vùng. Sửa dòng \"region\" thành một trong: {names}, hoặc xoá dòng đó. Chưa tạo gì theo nó."
 zone_not_found = "Không có zone nào trong tài khoản Cloudflare này chứa {domain} (đã tìm: {tried}). Hãy thêm tên miền vào Cloudflare trước, hoặc kiểm tra mục Zone Resources của token có tên miền đó (`blog guide token`). Chưa có gì thay đổi cho tên miền này."
 domain_taken = "{host} đang gắn với một Worker khác ({service}). Hãy gỡ nó ra trên trang quản trị Cloudflare trước, hoặc chọn tên miền khác."
 workers_dev_missing = "Tài khoản Cloudflare này chưa có tên miền con workers.dev. Hãy mở mục Workers & Pages trên trang quản trị Cloudflare một lần để chọn, rồi chạy lại `blog setup`; hoặc dùng --domain."

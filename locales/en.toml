@@ -451,6 +451,8 @@ status_written = "written ({keys})"
 status_unchanged = "unchanged"
 
 [cli.region]
+follows_database = "--region {given} is not used for the bucket: the database already exists, so the bucket goes to {used} to stay with it."
+saved_ignored = "Warning: {path} says region = \"{region}\", which is not a region (use one of: {names}). Nothing depended on it in this run."
 question = "Where should the database and media files live? Pick near your readers: this cannot be changed later."
 prompt = "Number or name [1]:"
 again = "Not one of the choices: type a number from the list or one of {names}."
@@ -904,6 +906,7 @@ no_turnstile_unconfirmed = "--no-turnstile turns off the protection against sign
 name_invalid = "The name \"{name}\" cannot be used: use 1 to {max} lowercase letters, digits and hyphens, not starting or ending with a hyphen."
 domain_invalid = "\"{domain}\" is not a domain name. Give only the host, like blog.example.com (no https://, no path, no port)."
 region_invalid = "Unknown region \"{region}\". Use one of: {names}. Nothing was created."
+region_saved_invalid = "{path} says region = \"{region}\", which is not a region. Fix the \"region\" line to one of: {names}, or delete it. Nothing was created from it."
 zone_not_found = "No zone in this Cloudflare account holds {domain} (looked for: {tried}). Add the domain to Cloudflare first, or check that the token's Zone Resources include it (`blog guide token`). Nothing was changed for the domain."
 domain_taken = "{host} is already attached to another Worker ({service}). Detach it in the Cloudflare dashboard first, or choose another domain."
 workers_dev_missing = "This Cloudflare account has no workers.dev subdomain yet. Open Workers & Pages in the Cloudflare dashboard once to choose one, then run `blog setup` again; or use --domain."

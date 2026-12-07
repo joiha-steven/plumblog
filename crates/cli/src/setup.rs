@@ -394,15 +394,33 @@ impl Run<'_> {
     }
 
     /// The region of a database or bucket about to be created, saved before the call so a
-    /// re-run puts the other one in the same place. Once the database exists the saved region
-    /// wins over `--region`: the two stay together.
-    fn region_for_new(&mut self, opts: &Options, db_exists: bool) -> Result<Region, Failure> {
+    /// re-run puts the other one in the same place. A bucket whose database exists (`db`) goes
+    /// where the database was meant to go, else where it is, whatever `--region` says now.
+    fn region_for_new(&mut self, opts: &Options, db: Option<&D1State>) -> Result<Region, Failure> {
         let given = region_of(opts.region.as_deref(), self.cx.text)?;
-        let saved = region_of(self.state.region.as_deref(), self.cx.text)?;
-        let known = if db_exists {
-            saved.or(given)
-        } else {
-            given.or(saved)
+        let follow = match db {
+            Some(db) => match self.saved_region()? {
+                Some(r) if r != Region::Auto => Some(r),
+                _ => region::of_database(self, &db.id),
+            },
+            None => None,
+        };
+        if let (Some(used), Some(given)) = (follow, given)
+            && used != given
+        {
+            self.line(
+                key!("cli.region.follows_database"),
+                &[
+                    ("given", given.name().to_string()),
+                    ("used", used.name().to_string()),
+                ],
+            );
+        }
+        // The saved value is read only when needed: a bad one must not stop a run that does
+        // not depend on it.
+        let known = match follow.or(given) {
+            Some(r) => Some(r),
+            None => self.saved_region()?,
         };
         let region = match (known, opts.ask) {
             (Some(r), _) => r,
@@ -413,6 +431,46 @@ impl Run<'_> {
         };
         self.update(|s| s.region = Some(region.name().to_string()))?;
         Ok(region)
+    }
+
+    /// The region `site.local.toml` holds; a value `blog` never writes is an error naming it.
+    fn saved_region(&self) -> Result<Option<Region>, Failure> {
+        let Some(value) = self.state.region.as_deref() else {
+            return Ok(None);
+        };
+        Region::parse(value).map(Some).ok_or_else(|| {
+            Failure::new(
+                Code::RegionInvalid,
+                self.cx.text,
+                key!("cli.error.region_saved_invalid"),
+                &self.saved_region_args(value),
+            )
+        })
+    }
+
+    fn saved_region_args(&self, value: &str) -> [(&'static str, String); 3] {
+        [
+            ("path", state::path(self.cx.dir).display().to_string()),
+            ("region", printable(value)),
+            ("names", region::names()),
+        ]
+    }
+
+    /// Said when a database or bucket was already there.
+    fn existing_data_notes(&mut self) {
+        self.line(key!("cli.region.cannot_move"), &[]);
+        if let Some(value) = self.state.region.clone()
+            && Region::parse(&value).is_none()
+        {
+            let args = self.saved_region_args(&value);
+            self.line(key!("cli.region.saved_ignored"), &args);
+        }
+    }
+
+    /// What to compare an existing database or bucket with: `--region`, else the saved one.
+    fn wanted_region(&self, opts: &Options) -> Option<Region> {
+        let value = opts.region.as_deref().or(self.state.region.as_deref());
+        value.and_then(Region::parse)
     }
 }
 
@@ -588,7 +646,7 @@ pub fn run(
     // 3. R2, 4. migrations.
     let bucket_created = bucket(&mut run, &name, opts, !db_created)?;
     if !(db_created && bucket_created) {
-        run.line(key!("cli.region.cannot_move"), &[]);
+        run.existing_data_notes();
     }
     apply_migrations(&mut run, &database, opts.clear_failed_migration)?;
 
@@ -680,12 +738,17 @@ fn resolve_origin(
 
 /// D1 database `<name>`; returns its id and whether this run created it.
 fn database(run: &mut Run, name: &str, opts: &Options) -> Result<(String, bool), Failure> {
+    let mut used = None;
     let (db, created) = run.find_or_create(
         |c| {
             let all: Vec<NamedD1> = c.call_all_as(&Call::new(Endpoint::D1List), 100, None)?;
             Ok(all.into_iter().find(|d| d.name == name).map(|d| d.uuid))
         },
-        |run| run.region_for_new(opts, false),
+        |run| {
+            let region = run.region_for_new(opts, None)?;
+            used = Some(region);
+            Ok(region)
+        },
         |c, region| {
             let body = region::create_body(name, "primary_location_hint", region);
             let made: NamedD1 = c.call_as(&Call::new(Endpoint::D1Create).json(body))?;
@@ -703,10 +766,8 @@ fn database(run: &mut Run, name: &str, opts: &Options) -> Result<(String, bool),
         key!("cli.setup.d1"),
         &[("name", name.to_string()), ("status", s)],
     );
-    let asked = region_of(
-        opts.region.as_deref().or(run.state.region.as_deref()),
-        run.cx.text,
-    )?;
+    // A new one is compared with what was sent, an existing one with what is wanted now.
+    let asked = used.filter(|_| created).or_else(|| run.wanted_region(opts));
     region::report(run, &Store::D1 { id: &db, name }, asked, created);
     Ok((db, created))
 }
@@ -764,13 +825,19 @@ pub(crate) fn migration_error(run: &Run, e: migrations::Error) -> Failure {
 /// R2 bucket `<name>-media`; returns whether this run created it.
 fn bucket(run: &mut Run, name: &str, opts: &Options, db_exists: bool) -> Result<bool, Failure> {
     let bucket = format!("{name}-media");
+    let db = run.state.d1.clone().filter(|_| db_exists);
+    let mut used = None;
     let ((), created) = run.find_or_create(
         |c| {
             let all: Vec<NamedBucket> =
                 c.call_all_as(&Call::new(Endpoint::R2BucketList), 1000, Some("buckets"))?;
             Ok(all.into_iter().find(|b| b.name == bucket).map(drop))
         },
-        |run| run.region_for_new(opts, db_exists),
+        |run| {
+            let region = run.region_for_new(opts, db.as_ref())?;
+            used = Some(region);
+            Ok(region)
+        },
         |c, region| {
             let body = region::create_body(&bucket, "locationHint", region);
             c.call(&Call::new(Endpoint::R2BucketCreate).json(body))
@@ -787,10 +854,8 @@ fn bucket(run: &mut Run, name: &str, opts: &Options, db_exists: bool) -> Result<
         key!("cli.setup.r2"),
         &[("name", bucket.clone()), ("status", s)],
     );
-    let asked = region_of(
-        opts.region.as_deref().or(run.state.region.as_deref()),
-        run.cx.text,
-    )?;
+    // A new one is compared with what was sent, an existing one with what is wanted now.
+    let asked = used.filter(|_| created).or_else(|| run.wanted_region(opts));
     region::report(run, &Store::R2 { bucket: &bucket }, asked, created);
     Ok(created)
 }

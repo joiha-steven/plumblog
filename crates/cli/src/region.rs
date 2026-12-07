@@ -166,12 +166,22 @@ fn location(run: &Run, store: &Store) -> Result<Option<String>, ApiError> {
         .map(str::to_ascii_uppercase))
 }
 
+/// The region the database reports, if it is one setup can ask for. A failed read is `None`:
+/// [`report`] has already printed why.
+pub(crate) fn of_database(run: &Run, id: &str) -> Option<Region> {
+    let code = location(run, &Store::D1 { id, name: "" }).ok()??;
+    from_code(&code)
+}
+
+fn from_code(code: &str) -> Option<Region> {
+    Region::ALL
+        .into_iter()
+        .find(|r| r.hint().is_some_and(|h| h.eq_ignore_ascii_case(code)))
+}
+
 /// `asia (APAC)`, or the code alone if it is one we have no name for.
 fn place(code: &str) -> String {
-    let known = Region::ALL
-        .into_iter()
-        .find(|r| r.hint().is_some_and(|h| h.eq_ignore_ascii_case(code)));
-    match known {
+    match from_code(code) {
         Some(r) => format!("{} ({code})", r.name()),
         None => printable(code),
     }
