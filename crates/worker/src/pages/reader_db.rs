@@ -8,11 +8,12 @@ use super::source::{
     RELATED_POSTS, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
     TaxonPage, YearCount,
 };
+use super::stored_toc::toc_from_json;
 use super::{core_text, warn};
 use crate::api::body::json_string;
 use crate::keys;
 use crate::media;
-use plumblog_markdown::{Rendered, TocEntry};
+use plumblog_markdown::Rendered;
 use plumblog_model::api::Multilang;
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
@@ -45,8 +46,11 @@ pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
 /// An IANA zone name; absent is UTC (`plumblog_model::zone`).
 pub const SITE_TIMEZONE_KEY: &str = plumblog_model::zone::SETTING;
 
-/// The main menu's tag ids, a JSON array (`api::SITE_MENU_TAGS_SETTING`).
+/// The main menu's tag ids, a JSON array (`api::SITE_MENU_TAGS_SETTING`); deprecated, read
+/// while [`MENU_KEY`] has no row.
 pub const MENU_TAGS_KEY: &str = plumblog_model::api::SITE_MENU_TAGS_SETTING;
+/// The main menu, a JSON array of items (`api::SITE_MENU_SETTING`).
+pub const MENU_KEY: &str = plumblog_model::api::SITE_MENU_SETTING;
 
 /// The owner's site icon: an uploaded image's URL (`/media/...`) or an absolute https URL.
 pub const SITE_ICON_KEY: &str = "site_icon";
@@ -156,14 +160,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
         icon_png: plumblog_model::api::ICON_PNG_SETTINGS.map(text),
-        menu_tags: raw(MENU_TAGS_KEY).map_or_else(Vec::new, |v| {
-            parse_menu_tags(v).unwrap_or_else(|| {
-                warn(&format!(
-                    "settings.bad_value key={MENU_TAGS_KEY} value={v}: {MENU_TAGS_EXPECTED}"
-                ));
-                Vec::new()
-            })
-        }),
+        menu: super::menu::from_settings(raw(MENU_KEY), raw(MENU_TAGS_KEY)),
     }
 }
 
@@ -316,46 +313,6 @@ fn from_full(r: ReaderPost) -> StoredPost {
                 name: a.display_name,
             }),
     }
-}
-
-/// The headings stored with a post (`[{"level":2,"id":"..","text":".."}]`). A value that does
-/// not parse costs the post its contents list, not the page.
-fn toc_from_json(json: &str, slug: &str) -> Vec<TocEntry> {
-    use plumblog_auth::json::{Value, parse_document};
-    // The strict parser reads an object; the stored text becomes its one member.
-    let doc = format!("{{\"toc\":{json}}}");
-    let items = match parse_document(doc.as_bytes(), doc.len()) {
-        Ok(mut members) => match members.pop() {
-            Some((_, Value::Arr(items))) => items,
-            _ => Vec::new(),
-        },
-        Err(e) => {
-            warn(&format!("post.toc_unreadable slug={slug} detail={e}"));
-            return Vec::new();
-        }
-    };
-    let field = |members: &[(String, Value)], key: &str| {
-        members
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
-    };
-    items
-        .iter()
-        .filter_map(|item| {
-            let Value::Obj(m) = item else { return None };
-            let (Some(Value::Int(level)), Some(Value::Str(id)), Some(Value::Str(text))) =
-                (field(m, "level"), field(m, "id"), field(m, "text"))
-            else {
-                return None;
-            };
-            Some(TocEntry {
-                level: u8::try_from(level).ok()?,
-                id,
-                text,
-            })
-        })
-        .collect()
 }
 
 /// A neighbour: pages show only its title and link.
@@ -714,6 +671,29 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
                 id,
                 slug: t.slug,
                 name: t.name,
+            })
+            .collect())
+    }
+
+    // 1 query, by `posts_group_lang` (none for no ids).
+    async fn menu_pages(&self, ids: &[PostId]) -> Result<Vec<(PostId, super::menu::PageLink)>> {
+        Ok(self
+            .0
+            .reader_versions(ids)
+            .await?
+            .into_iter()
+            // As in list labels: a legacy version the router answers under its prefix cannot
+            // be read, so the menu does not link it.
+            .filter(|(_, l)| !super::routes::is_lang_owned(&l.slug))
+            .map(|(id, l)| {
+                (
+                    id,
+                    super::menu::PageLink {
+                        lang: l.lang,
+                        slug: l.slug,
+                        title: l.title,
+                    },
+                )
             })
             .collect())
     }
