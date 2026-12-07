@@ -28,6 +28,8 @@ check_lock_acquire
 ENTRY_GZIP_BUDGET_BYTES=3440 # base; growth goes in budgets/. History: 3246 until the https redirect (dropping the port) and the intended Cache-Control on cache hits (3,436 B measured), 3214 until the cron gate named the stats rollup window (3,246 B measured, main then 3,211); 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured; docs/ARCHITECTURE.md budgets)
 # The analytics module (crates/worker/js/stats.mjs): parsed on an isolate's first hit or feed fetch only.
 STATS_GZIP_BUDGET_BYTES=3580 # base; growth goes in budgets/. History: 3347 measured when it left entry.mjs, with the #233 review fixes, until the "stats on" check (R2 marker; its answer shares the salt's Cache API entry: +233 B measured; docs/ARCHITECTURE.md budgets)
+# The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
+UPDATE_JS_GZIP_BUDGET_BYTES=12240 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
@@ -80,7 +82,8 @@ step "admin CSS check tests"
 scripts/check-admin-css-test || fail "admin CSS check tests (above)"
 
 step "release notes format"
-scripts/check-changelog || fail "CHANGELOG.md format (above; groups and rules at its top)"
+scripts/changelog-test || fail "changelog script tests (above)"
+scripts/check-changelog || fail "CHANGELOG.md or changes/ format (above; groups and rules at its top)"
 
 step "size budget files"
 scripts/budget-test || fail "budget helper tests (above)"
@@ -195,6 +198,15 @@ size=$(gz target/worker-release/stats.mjs)
 cap_txt=$(scripts/budget --show stats "$STATS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: stats.mjs gzip = $size bytes (budget $cap_txt)"
 [ "$size" -le "${cap_txt%% *}" ] || fail "stats.mjs gzip $size > budget ${cap_txt%% *}"
+size=0
+for f in target/worker-release/update-*.mjs; do
+  [ -f "$f" ] || continue
+  node --check "$f" || fail "the shipped $(basename "$f") does not parse"
+  size=$((size + $(gz "$f")))
+done
+cap_txt=$(scripts/budget --show update-js "$UPDATE_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: update-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
+[ "$size" -le "${cap_txt%% *}" ] || fail "update-*.mjs gzip $size > budget ${cap_txt%% *}"
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"
@@ -287,6 +299,8 @@ step "admin script tests (node)"
 scripts/admin-test || fail "admin script tests (run one: scripts/admin-test X.test.mjs)"
 step "theme script tests (node)"
 node --test "tools/theme-test/*.test.mjs" || fail "theme script tests (run: node --test 'tools/theme-test/*.test.mjs')"
+step "update rules: JS twin against the shared fixtures (node)"
+node --test "tools/update-test/*.test.mjs" || fail "update fixtures: JS and the Rust rules disagree (run: node --test 'tools/update-test/*.test.mjs'; the Rust side: cargo test -p plumblog-cli --test release_fixtures)"
 fi
 
 # Files git would track: tracked + untracked, minus ignored, minus deleted.
@@ -322,6 +336,8 @@ for f in "${files[@]}"; do
     docs/install.md) ;;
     # One file per decision, so parallel PRs never edit one shared log (step "decision files").
     docs/decisions/*.md) ;;
+    # One release-note bullet per file, for the same reason (scripts/check-changelog).
+    changes/*/*.md) ;;
     guides/*/*) case "$f" in *.md) bad+="$f "; echo "  guides must be top level: $f" ;; esac ;;
     guides/*.md) ;;
     # A bundled plugin's README for people (the loader allows exactly this one root file).
@@ -382,7 +398,8 @@ for f in "${files[@]}"; do
   # The admin mock's posts must hold real Vietnamese to show how writing in it looks.
   # scripts/check-vi-accents holds the Vietnamese letters it matches on.
   # The demo's posts are written in many languages (the demo shows exactly that).
-  case "$f" in scripts/check-vi-accents|locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|web/admin/fixtures/*|demo-content/*|LICENSE) continue ;; esac
+  # Update fixtures hold hostile bytes on purpose (BOM, invalid UTF-8, non-ASCII paths).
+  case "$f" in scripts/check-vi-accents|locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|crates/release/fixtures/*|web/admin/fixtures/*|demo-content/*|LICENSE) continue ;; esac
   rc=0
   # -I skips binary files; the class allows printable ASCII plus whitespace.
   hits=$(LC_ALL=C grep -nI '[^ -~[:space:]]' "$f") || rc=$?
@@ -434,7 +451,8 @@ limit_for() {
     AGENTS.md|guides/*.md) echo 60 ;;
     .claude/skills/*/SKILL.md) echo 120 ;;
     # 90, not 80: the owner asked for measured speed and developer sections up front (2026-12-06).
-    README.md) echo 90 ;;
+    # 101: the "Made for reading" section with its pictures, asked for by the owner (2026-12-08).
+    README.md) echo 101 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac
