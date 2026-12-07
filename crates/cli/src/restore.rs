@@ -10,6 +10,7 @@
 //! until `complete` or `error`.
 
 pub mod media;
+mod redirects;
 
 use crate::backup::md5_hex;
 use crate::bundle::Bundle;
@@ -1241,6 +1242,7 @@ fn read_file(cx: &Context, opts: &Options, shown: &str) -> Result<(Vec<u8>, Dump
     };
     let text = std::str::from_utf8(&bytes).map_err(|_| not_backup(Reason::NotText))?;
     let dump = parse(text).map_err(not_backup)?;
+    redirects::check(cx.text, shown, text)?;
     Ok((bytes, dump))
 }
 

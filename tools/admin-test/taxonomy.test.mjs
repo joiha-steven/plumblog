@@ -349,3 +349,24 @@ test("redirects offline: nothing is sent, the form says so", async () => {
   assert.equal(box.querySelector(".rd-add [role=alert]").textContent, en["admin.state.network_title"]);
   assert.ok(!api.calls.some((c) => c.method === "PUT"));
 });
+
+test("redirects: folder rules from the first page are listed first, and one can be deleted", async () => {
+  const folders = [{ from: "/category/*", to: "/tag/*", created_at: Date.UTC(2026, 0, 2) }];
+  const api = fakeApi({ "GET /api/v1/redirects": ok({ redirects: REDIRECTS, next_cursor: null, folders }), "DELETE /api/v1/redirects": ok(undefined) });
+  const box = mount("redirects", api);
+  await settle();
+  const froms = () => [...box.querySelectorAll(".row-title")].map((e) => e.textContent);
+  assert.deepEqual(froms(), ["/category/*", "/old"]);
+  await menuItem(box, 0, 1);
+  document.querySelector(".confirm .btn.danger").click();
+  await settle();
+  assert.deepEqual(api.calls.at(-1), { method: "DELETE", path: "/api/v1/redirects?from=%2Fcategory%2F*", body: undefined });
+  assert.deepEqual(froms(), ["/old"]);
+});
+
+test("redirects: a 51st folder rule says the site has the most it can have", async () => {
+  const box = mount("redirects", redirectsApi(err("redirect.limit_reached", 409)));
+  await settle();
+  await addRedirect(box, "/over/*", "/");
+  assert.equal(box.querySelector(".rd-add [role=alert]").textContent, en["admin.redirects.err_limit"]);
+});
