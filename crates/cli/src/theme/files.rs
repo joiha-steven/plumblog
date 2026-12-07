@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// More files than this is not a theme: stop reading instead of walking a wrong folder.
-const MAX_FILES: usize = 2_000;
+pub const MAX_FILES: usize = 2_000;
 /// Text files larger than this are not given to the loader (nothing in a theme is that big;
 /// `blog theme check` refuses them).
 pub const MAX_TEXT: u64 = 4 * 1024 * 1024;
