@@ -266,9 +266,10 @@ pre code { font-size: inherit; }
 .code-keys { --h: 1.75rem; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
 .code:not([data-lang]) .code-keys { top: calc(var(--h) / -2); }
 .copy, .wrap-key { position: relative; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
-.copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2) 0; } /* 44px finger target */
+/* 44px finger targets, measured from the border box: the pseudo is placed inside the 1px border. */
+.copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2 - 1px) 0; }
 .wrap-key { display: grid; place-items: center; width: var(--h); padding: 0; color: var(--c-text-2); }
-.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2); }
+.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 1px); }
 .wrap-key[hidden] { display: none; }
 .wrap-key svg { width: 1rem; height: 1rem; }
 :is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
