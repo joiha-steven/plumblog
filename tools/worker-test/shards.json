@@ -1,5 +1,5 @@
 {
- "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs measured locally",
+ "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally",
  "times_s": {
   "admin-comments.test.mjs": 25.7,
   "admin-encode.test.mjs": 25.5,
@@ -128,7 +128,8 @@
   "tokens.test.mjs": 23.1,
   "unicode-slugs.test.mjs": 22.9,
   "webhooks-api.test.mjs": 28,
-  "webhooks.test.mjs": 37.9
+  "webhooks.test.mjs": 37.9,
+  "media-chunked.test.mjs": 11.2
  },
  "shards": {
   "1": [],
@@ -266,7 +267,8 @@
    "taxonomy-moves.test.mjs",
    "taxonomy-sort.test.mjs",
    "tokens.test.mjs",
-   "webhooks-api.test.mjs"
+   "webhooks-api.test.mjs",
+   "media-chunked.test.mjs"
   ]
  }
 }

@@ -30,16 +30,16 @@ export interface TrayOptions {
 
 export interface TrayRow {
   el: HTMLElement;
-  /** Shows a running job: its name, a bar and a Cancel button. Returns that button (for focus). */
-  run(name: string, onCancel: () => void, cancelLabel?: string): HTMLButtonElement;
+  /** Shows a running job: its name, a bar and a Cancel button. Returns that button (for focus). `hint` is a line that stays under the bar while it runs. */
+  run(name: string, onCancel: () => void, cancelLabel?: string, hint?: string): HTMLButtonElement;
   /** `share` is 0..1 and leaves the bar alone when absent; `name` renames the row. */
-  progress(p: { share?: number; status?: string; name?: string }): void;
+  progress(p: { share?: number; status?: string; name?: string; hint?: string }): void;
   /** Finished: the bar fills and the row stays (same height) until the tray clears its finished rows. */
   done(): void;
   /** A plain message that stays until dismissed, with Try again when `retry` is given. */
-  fail(text: string, retry?: () => void): void;
-  /** "dup" counts as finished; "note" stays. A string becomes the message, a node is used as is. Returns Dismiss. */
-  note(kind: "dup" | "note", body: Node | string, o?: { actions?: Node[]; onDismiss?: () => void }): HTMLButtonElement;
+  fail(text: string, retry?: () => void, onDismiss?: () => void): void;
+  /** "dup" counts as finished; "note" stays (and counts as done, unless `pending`: a question still waiting for its answer, not done). A string becomes the message, a node is used as is. Returns Dismiss. */
+  note(kind: "dup" | "note", body: Node | string, o?: { actions?: Node[]; onDismiss?: () => void; dismissLabel?: string; pending?: boolean }): HTMLButtonElement;
   remove(): void;
 }
 
@@ -132,7 +132,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
   };
   toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
 
-  const rows = new Map<HTMLElement, { state: State; counted: boolean; finished: boolean; unsay: () => void }>();
+  const rows = new Map<HTMLElement, { state: State; counted: boolean; finished: boolean; pending?: boolean; unsay: () => void }>();
   let sweepTimer: ReturnType<typeof setTimeout> | undefined;
   /** Finished rows leave together, never one by one: a row leaving would move the rows above it (the tray sits at the bottom). */
   const sweep = (): void =>
@@ -170,7 +170,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
       if (!r.counted) continue;
       total++;
       if (r.state === "fail") failed++;
-      else if (r.state !== "run") done++;
+      else if (r.state !== "run" && !r.pending) done++;
     }
     const text = total ? opts.summary({ done, total, failed }) : opts.label;
     // Rewriting the same words would be read out again. The first words go in a frame after the
@@ -183,12 +183,13 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
 
   function add(o: { silent?: boolean } = {}): TrayRow {
     const row = h("div", { class: "tray-row up-row" });
-    const info = { state: "run" as State, counted: !o.silent, finished: false, unsay: (): void => say(undefined) };
+    const info = { state: "run" as State, counted: !o.silent, finished: false, pending: false, unsay: (): void => say(undefined) };
     let bar: HTMLElement | undefined;
     let track: HTMLElement | undefined;
     let nameEl: HTMLElement | undefined;
     let stateEl: HTMLElement | undefined;
     let shown = "";
+    let hintEl: HTMLElement | undefined;
     let said: HTMLElement | undefined;
     const say = (region: HTMLElement | undefined, text = ""): void => {
       said?.remove();
@@ -200,6 +201,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
       say(undefined);
       info.state = state;
       info.finished = false;
+      info.pending = false;
       keepFocus(() => {
         row.className = `tray-row up-row${cls ? ` ${cls}` : ""}`;
         row.replaceChildren(...c);
@@ -208,7 +210,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
       later();
     };
     // A click moves nothing by surprise, so finished rows leave with the row the person dismissed.
-    const dismiss = (onDismiss?: () => void): HTMLButtonElement =>
+    const dismiss = (onDismiss?: () => void, label?: string): HTMLButtonElement =>
       h(
         "button",
         {
@@ -220,7 +222,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
             onDismiss?.();
           },
         },
-        t("admin.media.up_dismiss"),
+        label ?? t("admin.media.up_dismiss"),
       );
     const share = (n: number): void => {
       if (!bar || !track) return;
@@ -230,7 +232,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
 
     const api: TrayRow = {
       el: row,
-      run(name, onCancel, cancelLabel) {
+      run(name, onCancel, cancelLabel, hint) {
         nameEl = h("b", { class: "tray-name up-name" }, name);
         stateEl = h("span", { class: "tray-state up-state" });
         bar = h("i", {});
@@ -238,7 +240,8 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
         shown = name;
         const cancel = h("button", { type: "button", class: "ib tray-x", "aria-label": cancelLabel ?? t("admin.media.tray_cancel", { name }), onclick: onCancel }, icon("close"));
         share(0);
-        set("run", "", h("div", { class: "tray-line" }, nameEl, stateEl), track, h("div", { class: "tray-acts up-acts" }, cancel));
+        hintEl = hint ? h("p", { class: "hint tray-hint" }, hint) : undefined;
+        set("run", "", h("div", { class: "tray-line" }, nameEl, stateEl), track, ...(hintEl ? [hintEl] : []), h("div", { class: "tray-acts up-acts" }, cancel));
         return cancel;
       },
       progress(p) {
@@ -247,6 +250,8 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
           nameEl.textContent = p.name;
         }
         if (p.status !== undefined && stateEl) stateEl.textContent = p.status;
+        // The line under the bar changes or goes (an empty hint).
+        if (p.hint !== undefined && hintEl) p.hint === "" ? (hintEl.remove(), (hintEl = undefined)) : (hintEl.textContent = p.hint);
         if (p.share !== undefined) share(p.share);
         // A bar alone says nothing to a screen reader; give it the words beside it.
         track?.setAttribute("aria-valuetext", [shown, stateEl?.textContent].filter(Boolean).join(" "));
@@ -263,17 +268,19 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
         });
         later();
       },
-      fail(text, retry) {
+      fail(text, retry, onDismiss) {
         const acts = h("div", { class: "tray-acts up-acts" });
         if (retry) acts.append(h("button", { type: "button", class: "btn quiet", onclick: retry }, t("admin.state.retry")));
-        acts.append(dismiss());
+        acts.append(dismiss(onDismiss));
         set("fail", "is-err", h("p", { class: "tray-msg up-msg" }, icon("alert"), text), acts);
         say(errLive, text);
       },
       note(kind, body, o = {}) {
-        const btn = dismiss(o.onDismiss);
+        const btn = dismiss(o.onDismiss, o.dismissLabel);
         const msg = typeof body === "string" ? h("p", { class: "tray-msg up-msg" }, icon(kind === "dup" ? "check" : "alert"), body) : body;
         set("note", `is-${kind}`, msg, h("div", { class: "tray-acts up-acts" }, ...(o.actions ?? []), btn));
+        info.pending = o.pending === true;
+        refresh();
         say(noteLive, spoken(msg));
         if (kind === "dup") {
           info.finished = true;

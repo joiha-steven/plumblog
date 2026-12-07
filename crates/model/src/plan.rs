@@ -104,6 +104,10 @@ pub struct Limits {
     pub media_body_max: usize,
     /// Largest resized variant one upload takes.
     pub variant_body_max: usize,
+    /// Default of the `media_file_max_bytes` setting: the largest file uploaded in parts
+    /// (decision 2026-12-07-chunked-upload). The Worker holds none of it, so memory does not
+    /// bound it; the daily upload cap and R2's storage do.
+    pub file_upload_max: i64,
     /// Subrequests (D1, R2, fetch, Cache API) one Worker invocation may make.
     pub subrequests: u32,
     /// Newest posts the cron pre-renders into R2 besides home, the feed and the sitemap.
@@ -117,6 +121,7 @@ pub struct Limits {
 }
 
 const MIB: usize = 1024 * 1024;
+const MIB_I64: i64 = 1024 * 1024;
 const GIB: i64 = 1024 * 1024 * 1024;
 
 pub const FREE: Limits = Limits {
@@ -127,6 +132,7 @@ pub const FREE: Limits = Limits {
     upload_daily_bytes: 2 * GIB,
     media_body_max: 20 * MIB,
     variant_body_max: 8 * MIB,
+    file_upload_max: 500 * MIB_I64,
     subrequests: 50,
     prerender_posts: 3,
     search_rate: Rate {
@@ -151,6 +157,8 @@ pub const PAID: Limits = Limits {
     // more memory. See decision 2026-12-06-plan-profile for what was measured.
     media_body_max: 20 * MIB,
     variant_body_max: 8 * MIB,
+    // The same as free: a larger file only takes more parts, and the owner can raise it.
+    file_upload_max: 500 * MIB_I64,
     subrequests: 1000,
     prerender_posts: 12,
     search_rate: Rate {
@@ -221,6 +229,7 @@ mod tests {
         assert!(p.write_daily_rows >= f.write_daily_rows);
         assert!(p.upload_daily_bytes >= f.upload_daily_bytes);
         assert!(p.media_body_max >= f.media_body_max && p.variant_body_max >= f.variant_body_max);
+        assert!(p.file_upload_max >= f.file_upload_max);
         assert!(p.subrequests >= f.subrequests && p.prerender_posts >= f.prerender_posts);
         assert!(p.search_rate.limit >= f.search_rate.limit);
         assert!(p.write_rate.limit >= f.write_rate.limit);
@@ -233,6 +242,9 @@ mod tests {
             let l = p.limits();
             assert!(l.write_daily_rows <= l.write_daily_rows_max);
             assert!(l.upload_daily_bytes <= UPLOAD_DAILY_BYTES_MAX);
+            // A file in parts is bigger than one upload takes, and fits the day it is counted in.
+            assert!(l.file_upload_max > i64::try_from(l.media_body_max).unwrap_or(i64::MAX));
+            assert!(l.file_upload_max <= l.upload_daily_bytes);
             // A leaked token must leave the owner and the readers most of the day.
             assert!(l.write_daily_rows * 4 <= l.d1_daily_rows);
         }
@@ -243,6 +255,12 @@ mod tests {
     fn the_rate_periods_are_the_same_on_every_plan() {
         assert_eq!(FREE.search_rate.period, PAID.search_rate.period);
         assert_eq!(FREE.write_rate.period, PAID.write_rate.period);
+    }
+
+    #[test]
+    fn a_file_in_parts_is_500_mib_on_every_plan() {
+        assert_eq!(FREE.file_upload_max, 500 * 1024 * 1024);
+        assert_eq!(PAID.file_upload_max, FREE.file_upload_max);
     }
 
     #[test]
@@ -260,6 +278,7 @@ mod tests {
             let c = ceiling();
             assert!(l.media_body_max <= c.media_body_max);
             assert!(l.variant_body_max <= c.variant_body_max);
+            assert!(l.file_upload_max <= c.file_upload_max);
             assert!(l.write_daily_rows_max <= c.write_daily_rows_max);
         }
     }
