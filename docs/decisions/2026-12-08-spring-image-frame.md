@@ -8,7 +8,7 @@ The owner asked for a frame option in spring's settings: on/off (off by default)
 Decided:
 
 - Three options: `frame` (toggle), `frame_width` (number, 1-60, step 1) and `frame_color`
-  (color, light and dark, both `#000000`). A width or color that fails its declaration (0, 61,
+  (color, `#000000` light, `#b8b2b7` dark). A width or color that fails its declaration (0, 61,
   12.5, a word, a non-hex color, half a pair) falls back to the default and is logged, like any
   option.
 - What gets a frame: a picture on its own line in a post (the renderer makes it a `<figure>`) and
@@ -25,13 +25,15 @@ Decided:
   takes more than 4% of a phone's width from each side.
 - Off costs nothing. A theme `toggle` may now set `css` and `reads`: the sheet ships only while
   the toggle is on, with the values it reads written in front of it as custom properties
-  (`:root{--frame-width:15;--frame-color:light-dark(#000000,#000000)}`). A color read this way
+  (`:root{--frame-width:15;--frame-color:light-dark(#000000,#b8b2b7)}`). A color read this way
   replaces no palette token. The existing contracts could not do this: a number's `css` ships
   whenever the value is not the default, even with the frame off, and every color option is a
   palette token emitted on every page.
 - Dark mode: black on spring's dark page (`#1b181b`) is 1.2:1, a dark band that reads as a mat
-  rather than a frame. The default stays black as asked; the PM decides whether the dark half
-  should follow the palette (the text color, about 12:1).
+  rather than a frame. The owner chose the text color, a touch softer: `#b8b2b7`, 85% of the dark
+  `text` (`#d8d1d6`, 11.7:1) over `bg`, mixed in oklab, is 8.5:1. It is a fixed value (option
+  values are hex), so a palette that changes `text` keeps this frame color unless the owner picks
+  one; a picked color still sets both halves.
 
 Cost: frame on adds 182 B to the inlined CSS of the cloud configuration (budget
 `2026-12-08-spring-image-frame`); off adds 0 B.

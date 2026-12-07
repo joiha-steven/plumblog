@@ -2,14 +2,13 @@
 //! (theme.toml). A new sheet is one file in `core-css/` and one row in [`SHEETS`].
 
 use crate::css;
-use crate::theme::{MANIFEST, ThemeFiles};
-use serde_json::Value;
+use crate::theme::Theme;
 
 const SHEETS: &[(&str, &str)] = &[("motion", include_str!("../core-css/motion.css"))];
 
 /// The named sheets, minified, in the order asked; a name listed twice is inlined once. A
 /// name this core does not ship is skipped: a theme written for a later core must still
-/// load. [`unknown_core_css`] is how the caller reports it.
+/// load. [`Theme::unknown_core_css`] is how the caller reports it.
 pub(crate) fn load(names: &[String]) -> String {
     let mut out = String::new();
     for (i, name) in names.iter().enumerate() {
@@ -27,19 +26,16 @@ pub fn core_css_names() -> Vec<&'static str> {
     SHEETS.iter().map(|(n, _)| *n).collect()
 }
 
-/// What the theme's `core_css` asks for that this core does not ship, each name once.
-#[must_use]
-pub fn unknown_core_css(theme: &dyn ThemeFiles) -> Vec<String> {
-    let manifest: Value = theme
-        .read(MANIFEST)
-        .and_then(|src| serde_json::from_str(src).ok())
-        .unwrap_or(Value::Null);
-    let asked = manifest.get("core_css").and_then(Value::as_array);
-    let mut out: Vec<String> = Vec::new();
-    for name in asked.into_iter().flatten().filter_map(Value::as_str) {
-        if SHEETS.iter().all(|(n, _)| *n != name) && !out.iter().any(|o| o == name) {
-            out.push(name.to_owned());
+impl Theme {
+    /// What the theme's `core_css` asks for that this core does not ship, each name once.
+    #[must_use]
+    pub fn unknown_core_css(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for name in self.shared.core_css.iter().map(String::as_str) {
+            if SHEETS.iter().all(|(n, _)| *n != name) && !out.contains(&name) {
+                out.push(name);
+            }
         }
+        out
     }
-    out
 }

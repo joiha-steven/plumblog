@@ -47,8 +47,8 @@ pub mod comment {
     };
 }
 pub use folder_redirects::{
-    FolderRedirectStore, MAX_FOLDER_DEPTH, MAX_FOLDER_RULES, folder_conflict, folder_rule,
-    folder_target, folders_of, is_folder_rule,
+    FolderRedirectStore, MAX_FOLDER_DEPTH, MAX_FOLDER_RULES, folder_conflict, folder_hop,
+    folder_rule, folder_target, folders_of, is_folder_rule,
 };
 pub use log::{
     Counted, DayCap, LogEntry, LogQuery, LogStore, RETENTION_JOB, SESSIONS_JOB, SESSIONS_PER_RUN,

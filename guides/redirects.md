@@ -21,5 +21,5 @@ redirect matches the path only.
 `GET /api/v1/redirects` lists the rows (paged; folder rules in `folders` on the first page);
 `DELETE /api/v1/redirects?from=<path>` removes one.
 Refused: a `from` with `?` or `#` (`redirect.from_invalid`), a `from` where a published post lives
-(`redirect.from_live`), a target that leads back to its `from` or
+(`redirect.from_live`), a target that leads back to its `from` through any mix of exact rows and folder rules, or
 into another folder rule (`redirect.loop`), and a 51st folder rule (409 `redirect.limit_reached`).

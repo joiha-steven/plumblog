@@ -423,6 +423,10 @@ scripts/check-admin-css web/admin/css || fail "admin CSS rules (see scripts/chec
 step "admin contrast: text 4.5:1, focus ring and field edges 3:1 on every surface"
 scripts/check-admin-contrast || fail "admin contrast: text, focus ring and field edges (see scripts/check-admin-contrast for why)"
 
+step "motion: themes and plugins time things with the core motion tokens"
+scripts/check-motion-test || fail "motion check tests (above)"
+scripts/check-motion || fail "motion rules (see scripts/check-motion for why)"
+
 step "code length: files <= 800 lines, TS/JS functions <= 150, listed ones never growing"
 # Raises are judged against main's list at the branch point (git merge-base HEAD origin/main). CI
 # checks out the PR merge commit and its parents, so fetch main's recent history if needed.

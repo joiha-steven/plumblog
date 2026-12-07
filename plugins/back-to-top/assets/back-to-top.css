@@ -1,6 +1,6 @@
 /* Fixed and out of the flow, so showing it never shifts the page. Hidden until the script
    marks it; without JS it stays hidden. */
-.btt { position: fixed; inset-block-end: var(--s-6, 1.5rem); inset-inline-end: var(--s-6, 1.5rem); z-index: 40; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap, 44px); min-height: var(--tap, 44px); padding: 0; border: 1px solid var(--c-border, currentColor); border-radius: var(--r-round, 50%); background: var(--c-bg, Canvas); color: var(--c-text, CanvasText); box-shadow: var(--raised, none); font: inherit; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity var(--dur-state, 120ms) ease-out, visibility 0s linear var(--dur-state, 120ms); }
+.btt { position: fixed; inset-block-end: var(--s-6, 1.5rem); inset-inline-end: var(--s-6, 1.5rem); z-index: 40; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap, 44px); min-height: var(--tap, 44px); padding: 0; border: 1px solid var(--c-border, currentColor); border-radius: var(--r-round, 50%); background: var(--c-bg, Canvas); color: var(--c-text, CanvasText); box-shadow: var(--raised, none); font: inherit; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity var(--dur-1, 120ms) var(--ease, ease-out), visibility 0s var(--dur-1, 120ms); }
 .btt.on { opacity: 1; visibility: visible; transition-delay: 0s; }
 .btt:hover { background: var(--c-surface, Canvas); }
 .btt:focus-visible { outline: 2px solid var(--c-accent, currentColor); outline-offset: 2px; }
