@@ -108,6 +108,11 @@ step "test (all crates)"
 cargo test -q --workspace || fail "tests failed"
 else
 # Fast mode: only the crates whose files changed; the Worker's tests run in CI.
+# At most 4 test threads here (local commits, not CI): with one thread per core, the CLI's
+# Cloudflare tests spend most of their time in the kernel fighting each other (deploy tests:
+# 4 s system time on 1 thread, 63 s on 4, 205 s on 16, for the same work), and parallel
+# sessions share this machine. An explicit RUST_TEST_THREADS still wins.
+export RUST_TEST_THREADS=${RUST_TEST_THREADS:-4}
 for c in $crates; do
   if [ "$c" = plumblog-worker ]; then
     step "clippy (wasm: worker)"
