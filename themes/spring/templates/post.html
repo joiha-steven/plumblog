@@ -106,7 +106,7 @@
   </ul>
 </section>
 {%- endif %}
-{#- Comments are a site setting (off by default); core passes `comments` only when they are on. #}
+{#- Core passes `comments` when the site and post switches are on, or when approved comments exist. #}
 {%- if comments %}
 <section class="comments" id="comments" aria-labelledby="comments_title">
   <h2 id="comments_title">{{ t("comments.title") }}{% if comments.items %} <span class="count">{{ comments.items | length }}</span>{% endif %}</h2>

@@ -78,7 +78,7 @@ describe("restore and the admin-drawn PNG icons", () => {
       seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, created_at, updated_at) VALUES
           (1, 'olga', 'olga', 'Olga', 'owner', NULL, ${T}, ${T});
         INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(OWNER))}, 1, ${T}, ${T + DAY});
-        INSERT INTO settings (key, value_json, updated_at) VALUES ('site_title', '"Plum"', ${T});`,
+        INSERT INTO settings (key, value_json, updated_at) VALUES ('site_title', '"Plum"', ${T}), ('site_icon', '"/media/1/icon.png"', ${T});`,
     });
   });
   after(async () => {

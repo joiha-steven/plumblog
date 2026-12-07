@@ -114,7 +114,7 @@ pub enum Route {
     Sitemap,
     Robots,
     Llms,
-    /// `/icon.svg` (the generated mark), `/manifest.webmanifest` and `/favicon.ico` (a redirect
+    /// `/icon.svg` (the plumblog mark), `/manifest.webmanifest` and `/favicon.ico` (a redirect
     /// to the site icon). The dots keep them out of the post slug space.
     Icon,
     /// `/icon-maskable.svg`: the mark on a plate with padding, for the manifest's maskable entry.

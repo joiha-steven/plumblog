@@ -20,7 +20,7 @@ pub(super) fn page(db: &MemoryStore, path: &str, q: &str) -> (u16, String, bool)
             ..
         } => (status, body, cacheable),
         Outcome::Redirect(to) | Outcome::Stored(to) => (301, to, true),
-        Outcome::TempRedirect(to) => (302, to, true),
+        Outcome::TempRedirect(to) | Outcome::ExternalRedirect(to) => (302, to, true),
     }
 }
 

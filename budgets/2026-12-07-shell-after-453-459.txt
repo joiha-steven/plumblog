@@ -1,0 +1,2 @@
+# why: main after #453 and #459 measured shell 26754 against a cap of 26750, while each PR passed alone: no code change here, only the 4 bytes the two make together, plus margin for how shared code bundles from build to build.
+shell 40

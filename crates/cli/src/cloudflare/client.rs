@@ -11,6 +11,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::fmt::{self, Write};
+use std::fs;
+use std::io::{Read, Write as IoWrite};
+use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -22,9 +25,14 @@ pub const BASE_ENV: &str = "PLUMBLOG_CF_API_BASE";
 /// Tries per GET (writes are tried once: a retried write could run twice).
 const GET_TRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// The longest `Retry-After` a retry waits for; a server asking for more is reported, not obeyed.
+pub(super) const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Whole call, body included; a Worker upload is about 1 MB.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// An object transfer has no whole-call limit (a file can be gigabytes); it fails when no
+/// bytes move for this long.
+pub(super) const TRANSFER_STALL: Duration = Duration::from_secs(120);
 /// Cloudflare error codes that mean the token is wrong (wrangler treats 9106 the same way).
 const BAD_TOKEN_CODES: &[i64] = &[1000, 9106];
 /// Codes Cloudflare returns when a valid token lacks a permission or account access.
@@ -45,6 +53,11 @@ pub enum Body {
         content_type: String,
         bytes: Vec<u8>,
     },
+    /// A file sent as the body without reading it into memory (an R2 object write).
+    File {
+        content_type: String,
+        path: PathBuf,
+    },
 }
 
 impl fmt::Debug for Body {
@@ -57,6 +70,7 @@ impl fmt::Debug for Body {
                 content_type,
                 bytes,
             } => write!(f, "Raw({content_type}, {} bytes)", bytes.len()),
+            Self::File { content_type, .. } => write!(f, "File({content_type})"),
         }
     }
 }
@@ -126,6 +140,16 @@ impl Call {
         self.body = Body::Raw {
             content_type: content_type.into(),
             bytes,
+        };
+        self
+    }
+
+    /// The body is the file at `path`, streamed with its size as `Content-Length`.
+    #[must_use]
+    pub fn raw_file(mut self, content_type: impl Into<String>, path: PathBuf) -> Self {
+        self.body = Body::File {
+            content_type: content_type.into(),
+            path,
         };
         self
     }
@@ -209,7 +233,7 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn usage(endpoint: Option<Endpoint>, detail: impl Into<String>) -> Self {
+    pub(super) fn usage(endpoint: Option<Endpoint>, detail: impl Into<String>) -> Self {
         Self {
             kind: ApiErrorKind::Usage,
             endpoint,
@@ -340,6 +364,10 @@ pub struct Client {
     token: ApiToken,
     account_id: Option<String>,
     retry_delay: Duration,
+    /// Largest object sent in one REST PUT; a bigger one goes up in parts (see [`super::s3`]).
+    r2_put_max: u64,
+    /// Part size of such an upload.
+    r2_part: u64,
 }
 
 impl Client {
@@ -352,6 +380,8 @@ impl Client {
             token: ApiToken::new(self.token.expose()).ok()?,
             account_id: self.account_id.clone(),
             retry_delay: self.retry_delay,
+            r2_put_max: self.r2_put_max,
+            r2_part: self.r2_part,
         })
     }
 }
@@ -419,19 +449,38 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
-/// An R2 object read through the API.
+/// A failed object read: the API said no, or the local sink (a file) could not take the bytes.
 #[derive(Debug)]
-pub struct Object {
-    pub bytes: Vec<u8>,
-    /// The `ETag` header without quotes, if the reply had one.
-    pub etag: Option<String>,
+pub enum ObjectError {
+    Api(ApiError),
+    /// Opening or writing the destination failed; not retried, and not the API's fault.
+    Sink(std::io::Error),
+}
+
+impl ObjectError {
+    /// As an [`ApiError`], for a caller whose sink cannot fail.
+    #[must_use]
+    pub fn api(self) -> ApiError {
+        match self {
+            Self::Api(e) => e,
+            Self::Sink(e) => ApiError::usage(None, format!("writing an object: {e}")),
+        }
+    }
+}
+
+impl From<ApiError> for ObjectError {
+    fn from(e: ApiError) -> Self {
+        Self::Api(e)
+    }
 }
 
 /// What one object-read attempt produced.
-enum ObjectAttempt {
-    Reply(u16, Vec<u8>, Option<String>),
+enum ObjectAttempt<W> {
+    /// Status, error text or etag, `Retry-After`; the body went to the sink on a 200.
+    Reply(u16, String, Option<String>, Option<W>, Option<Duration>),
     Failed(String),
     TooBig,
+    Sink(std::io::Error),
 }
 
 /// Cloudflare's R2 error code for a bucket that does not exist (a 404 that is not a missing object).
@@ -439,7 +488,8 @@ const NO_SUCH_BUCKET: i64 = 10006;
 
 /// What one attempt produced, before deciding on a retry.
 enum Attempt {
-    Reply(u16, String),
+    /// Status, body, `Retry-After`.
+    Reply(u16, String, Option<Duration>),
     Failed(String),
 }
 
@@ -481,6 +531,8 @@ impl Client {
             token,
             account_id: None,
             retry_delay: RETRY_DELAY,
+            r2_put_max: super::s3::REST_PUT_MAX,
+            r2_part: super::s3::PART_SIZE,
         })
     }
 
@@ -522,6 +574,45 @@ impl Client {
     /// First wait between GET tries (doubles each time). Tests set zero.
     pub fn set_retry_delay(&mut self, delay: Duration) {
         self.retry_delay = delay;
+    }
+
+    /// Where R2 object writes switch from one REST PUT to an upload in parts, and the part
+    /// size. Tests set small sizes so a few bytes take the multipart path.
+    pub fn set_r2_parts(&mut self, put_max: u64, part: u64) {
+        self.r2_put_max = put_max;
+        self.r2_part = part.max(1);
+    }
+
+    /// `(put_max, part)`, as [`Client::set_r2_parts`] sets them.
+    #[must_use]
+    pub fn r2_parts(&self) -> (u64, u64) {
+        (self.r2_put_max, self.r2_part)
+    }
+
+    pub(super) fn agent(&self) -> &ureq::Agent {
+        &self.agent
+    }
+
+    pub(super) fn token(&self) -> &ApiToken {
+        &self.token
+    }
+
+    /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
+    /// the loopback test base, so a test never sends anything to Cloudflare.
+    pub(super) fn retry_delay(&self) -> Duration {
+        self.retry_delay
+    }
+
+    pub(super) fn s3_base(&self) -> Result<String, ApiError> {
+        let account = self
+            .account_id
+            .as_deref()
+            .ok_or_else(|| ApiError::usage(None, "no account chosen before an S3 call"))?;
+        Ok(if self.is_local() {
+            format!("{}{}", self.base, super::s3::LOCAL_PREFIX)
+        } else {
+            format!("https://{account}.r2.cloudflarestorage.com")
+        })
     }
 
     /// Whether `other` is this client's own API token (a token meant to be narrower must
@@ -653,14 +744,27 @@ impl Client {
                         content_type,
                         bytes,
                     } => req.content_type(content_type.as_str()).send(bytes),
+                    Body::File { content_type, path } => match fs::File::open(path) {
+                        // The file's size is the Content-Length; no whole-call limit, only a stall.
+                        Ok(file) => req
+                            .content_type(content_type.as_str())
+                            .config()
+                            .timeout_global(None)
+                            .timeout_per_read(Some(TRANSFER_STALL))
+                            .timeout_per_write(Some(TRANSFER_STALL))
+                            .build()
+                            .send(&file),
+                        Err(e) => return Attempt::Failed(format!("reading the file to send: {e}")),
+                    },
                 }
             }
         };
         match sent {
             Ok(resp) => {
                 let status = resp.status().as_u16();
+                let after = retry_after(resp.headers());
                 match resp.into_body().read_to_string() {
-                    Ok(text) => Attempt::Reply(status, text),
+                    Ok(text) => Attempt::Reply(status, text, after),
                     Err(e) => Attempt::Failed(format!("reading the reply: {e}")),
                 }
             }
@@ -718,7 +822,12 @@ impl Client {
     /// # Errors
     /// As [`Client::call_page`]; `Usage` for a call that is not a GET; `Malformed` for a
     /// body over `max_bytes`.
-    pub fn get_object(&self, call: &Call, max_bytes: usize) -> Result<Option<Object>, ApiError> {
+    pub fn get_object_into<W: IoWrite>(
+        &self,
+        call: &Call,
+        max_bytes: u64,
+        open: &dyn Fn() -> std::io::Result<W>,
+    ) -> Result<Option<(W, Option<String>)>, ObjectError> {
         let endpoint = call.endpoint;
         let spec = endpoint.spec();
         if spec.method != Method::Get
@@ -728,39 +837,46 @@ impl Client {
             return Err(ApiError::usage(
                 Some(endpoint),
                 format!("{} is not a plain GET", spec.path),
-            ));
+            )
+            .into());
         }
         let url = self.url(call, &[])?;
         let mut tries = 0;
         loop {
             tries += 1;
-            let outcome = self.attempt_object(&url, max_bytes);
-            let retryable = match &outcome {
-                ObjectAttempt::Reply(status, _, _) => *status >= 500,
-                ObjectAttempt::Failed(_) => true,
-                ObjectAttempt::TooBig => false,
+            let outcome = self.attempt_object(&url, max_bytes, open);
+            let wait = match &outcome {
+                ObjectAttempt::Reply(status, _, _, _, after) => {
+                    retry_wait(*status, *after, backoff(self.retry_delay, tries))
+                }
+                ObjectAttempt::Failed(_) => Some(backoff(self.retry_delay, tries)),
+                ObjectAttempt::TooBig | ObjectAttempt::Sink(_) => None,
             };
-            if retryable && tries < GET_TRIES {
-                sleep(self.retry_delay * 2u32.pow(tries - 1));
+            if tries < GET_TRIES
+                && let Some(wait) = wait
+            {
+                sleep(wait);
                 continue;
             }
             return match outcome {
-                ObjectAttempt::Reply(200, body, etag) => Ok(Some(Object { bytes: body, etag })),
-                ObjectAttempt::Reply(status, body, _) => {
-                    let text = String::from_utf8_lossy(&body);
+                ObjectAttempt::Reply(200, _, etag, Some(sink), _) => Ok(Some((sink, etag))),
+                ObjectAttempt::Reply(status, text, ..) => {
                     match self.envelope(call, status, &text, tries) {
                         Err(e) if status == 404 && !e.has_code(NO_SUCH_BUCKET) => Ok(None),
-                        Err(e) => Err(e),
+                        Err(e) => Err(e.into()),
                         Ok(_) => Err(Self::malformed(
                             call,
                             "an unexpected reply to an object read",
-                        )),
+                        )
+                        .into()),
                     }
                 }
                 ObjectAttempt::TooBig => Err(Self::malformed(
                     call,
                     &format!("the object is larger than {max_bytes} bytes"),
-                )),
+                )
+                .into()),
+                ObjectAttempt::Sink(e) => Err(ObjectError::Sink(e)),
                 ObjectAttempt::Failed(detail) => Err(ApiError {
                     kind: ApiErrorKind::Network,
                     endpoint: Some(endpoint),
@@ -768,7 +884,8 @@ impl Client {
                     errors: Vec::new(),
                     detail: self.scrub(&detail, &call.secret_refs()),
                     tries,
-                }),
+                }
+                .into()),
             };
         }
     }
@@ -783,7 +900,7 @@ impl Client {
         let spec = endpoint.spec();
         if spec.method != Method::Put
             || spec.auth != Auth::ApiToken
-            || !matches!(call.body, Body::Raw { .. })
+            || !matches!(call.body, Body::Raw { .. } | Body::File { .. })
         {
             return Err(ApiError::usage(
                 Some(endpoint),
@@ -792,9 +909,9 @@ impl Client {
         }
         let url = self.url(call, &[])?;
         match self.attempt(call, &url, self.token.expose()) {
-            Attempt::Reply(status, _) if (200..300).contains(&status) => Ok(()),
+            Attempt::Reply(status, ..) if (200..300).contains(&status) => Ok(()),
             // Never a success outside 2xx, so this is always the classified error.
-            Attempt::Reply(status, text) => self.envelope(call, status, &text, 1).map(|_| ()),
+            Attempt::Reply(status, text, _) => self.envelope(call, status, &text, 1).map(|_| ()),
             Attempt::Failed(detail) => Err(ApiError {
                 kind: ApiErrorKind::Network,
                 endpoint: Some(endpoint),
@@ -833,9 +950,9 @@ impl Client {
         }
         let url = self.url(call, &[])?;
         match self.attempt(call, &url, bearer) {
-            Attempt::Reply(status, _) if (200..300).contains(&status) => Ok(()),
+            Attempt::Reply(status, ..) if (200..300).contains(&status) => Ok(()),
             // Never a success outside 2xx, so this is always the classified error.
-            Attempt::Reply(status, text) => self.envelope(call, status, &text, 1).map(|_| ()),
+            Attempt::Reply(status, text, _) => self.envelope(call, status, &text, 1).map(|_| ()),
             Attempt::Failed(detail) => Err(ApiError {
                 kind: ApiErrorKind::Network,
                 endpoint: Some(endpoint),
@@ -847,10 +964,19 @@ impl Client {
         }
     }
 
-    fn attempt_object(&self, url: &str, max_bytes: usize) -> ObjectAttempt {
+    fn attempt_object<W: IoWrite>(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        open: &dyn Fn() -> std::io::Result<W>,
+    ) -> ObjectAttempt<W> {
         let sent = self
             .agent
             .get(url)
+            .config()
+            .timeout_global(None)
+            .timeout_per_read(Some(TRANSFER_STALL))
+            .build()
             .header("Authorization", &format!("Bearer {}", self.token.expose()))
             .call();
         let resp = match sent {
@@ -863,20 +989,48 @@ impl Client {
             .get("etag")
             .and_then(|v| v.to_str().ok())
             .map(|v| v.trim_start_matches("W/").trim_matches('"').to_string());
-        // Error replies are small envelopes; a good one is capped by the caller.
-        let cap = if status == 200 { max_bytes } else { 64 * 1024 };
-        match resp
-            .into_body()
-            .with_config()
-            .limit(cap as u64 + 1)
-            .read_to_vec()
-        {
-            Ok(b) if b.len() > cap && status == 200 => ObjectAttempt::TooBig,
-            Ok(b) => ObjectAttempt::Reply(status, b, etag),
-            // Past the cap: a retry would only read the same too-big body again.
-            Err(ureq::Error::BodyExceedsLimit(_)) if status == 200 => ObjectAttempt::TooBig,
-            Err(e) => ObjectAttempt::Failed(format!("reading the reply: {e}")),
+        let after = retry_after(resp.headers());
+        if status != 200 {
+            // Error replies are small envelopes.
+            return match resp
+                .into_body()
+                .with_config()
+                .limit(64 * 1024)
+                .read_to_string()
+            {
+                Ok(text) => ObjectAttempt::Reply(status, text, etag, None, after),
+                Err(e) => ObjectAttempt::Failed(format!("reading the reply: {e}")),
+            };
         }
+        let mut sink = match open() {
+            Ok(w) => w,
+            Err(e) => return ObjectAttempt::Sink(e),
+        };
+        let mut body = resp.into_body();
+        let mut reader = body
+            .with_config()
+            .limit(max_bytes.saturating_add(1))
+            .reader();
+        let mut chunk = vec![0u8; 256 * 1024];
+        let mut total: u64 = 0;
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    total += n as u64;
+                    // Past the cap: a retry would only read the same too-big body again.
+                    if total > max_bytes {
+                        return ObjectAttempt::TooBig;
+                    }
+                    if let Err(e) = sink.write_all(&chunk[..n]) {
+                        return ObjectAttempt::Sink(e);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return ObjectAttempt::Failed(format!("reading the reply: {e}")),
+            }
+        }
+        ObjectAttempt::Reply(status, String::new(), etag, Some(sink), None)
     }
 
     /// Every item of a paged GET list, following `cursor` or `page` until the last page
@@ -1008,16 +1162,20 @@ impl Client {
         loop {
             tries += 1;
             let outcome = self.attempt(call, &url, bearer);
-            let retryable = match &outcome {
-                Attempt::Reply(status, _) => *status >= 500,
-                Attempt::Failed(_) => true,
+            let wait = match &outcome {
+                Attempt::Reply(status, _, after) => {
+                    retry_wait(*status, *after, backoff(self.retry_delay, tries))
+                }
+                Attempt::Failed(_) => Some(backoff(self.retry_delay, tries)),
             };
-            if retryable && tries < max {
-                sleep(self.retry_delay * 2u32.pow(tries - 1));
+            if tries < max
+                && let Some(wait) = wait
+            {
+                sleep(wait);
                 continue;
             }
             return match outcome {
-                Attempt::Reply(status, text) => self.envelope(call, status, &text, tries),
+                Attempt::Reply(status, text, _) => self.envelope(call, status, &text, tries),
                 Attempt::Failed(detail) => Err(ApiError {
                     kind: ApiErrorKind::Network,
                     endpoint: Some(endpoint),
@@ -1234,5 +1392,58 @@ mod tests {
         );
         let raw = Call::new(Endpoint::VersionUpload).raw("multipart/form-data", secret.into());
         assert!(!format!("{raw:?}").contains(secret));
+    }
+}
+
+/// The pause before try `tries + 1`: the base delay doubled per try.
+pub(super) fn backoff(base: Duration, tries: u32) -> Duration {
+    base * 2u32.pow(tries - 1)
+}
+
+/// `Retry-After` in its seconds form; a date or junk is ignored (the backoff applies).
+pub(super) fn retry_after(headers: &ureq::http::HeaderMap) -> Option<Duration> {
+    let secs = headers
+        .get("retry-after")?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some(Duration::from_secs(secs))
+}
+
+/// How long to wait before retrying a reply, or `None` when it is not worth retrying: 5xx
+/// and 429 are, but a 429 asking for more than [`MAX_RETRY_AFTER`] is reported instead.
+pub(super) fn retry_wait(
+    status: u16,
+    after: Option<Duration>,
+    backoff: Duration,
+) -> Option<Duration> {
+    if status == 429 {
+        return match after {
+            Some(a) if a > MAX_RETRY_AFTER => None,
+            Some(a) => Some(a.max(backoff)),
+            None => Some(backoff),
+        };
+    }
+    (status >= 500).then_some(backoff)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    const B: Duration = Duration::from_millis(500);
+
+    #[test]
+    fn retry_after_sets_the_wait_and_is_capped() {
+        let s = Duration::from_secs;
+        assert_eq!(retry_wait(429, Some(s(2)), B), Some(s(2)));
+        assert_eq!(retry_wait(429, Some(s(0)), B), Some(B));
+        assert_eq!(retry_wait(429, None, B), Some(B));
+        assert_eq!(retry_wait(429, Some(s(60)), B), Some(s(60)));
+        assert_eq!(retry_wait(429, Some(s(61)), B), None);
+        assert_eq!(retry_wait(503, Some(s(1000)), B), Some(B));
+        assert_eq!(retry_wait(404, None, B), None);
     }
 }

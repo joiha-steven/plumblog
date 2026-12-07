@@ -10,7 +10,7 @@ use plumblog_syslog::EventKind;
 use plumblog_webhook::{Policy, WebhookEvent, create_webhook, rotate_secret, ssrf};
 
 use super::Input;
-use super::export::invalid;
+use super::invalid;
 use crate::api::body::{Out, object, quote};
 use crate::api::{Ctx, Principal, Reply};
 use crate::webhooks::{WebCrypto, policy, raw_key};

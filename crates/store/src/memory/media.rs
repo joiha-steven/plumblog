@@ -202,6 +202,8 @@ impl MediaStore for MemoryStore {
             if !users.is_empty() {
                 return Err(media_in_use(id, &users));
             }
+            // media_uploads.media_id is ON DELETE CASCADE.
+            s.drop_media_uploads(|u| u.media_id == Some(id));
             Ok(s.media
                 .remove(&id)
                 .map(|m| m.variants_json)

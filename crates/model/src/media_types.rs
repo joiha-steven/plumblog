@@ -114,6 +114,10 @@ const fn t(
 
 pub const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 pub const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+/// The stored type of a picture over the single upload's cap, uploaded in parts (decision
+/// 2026-12-07-chunked-upload): a file with no sizes, served as a download. No upload may declare
+/// it: no sniffer returns it, so the declared type never matches.
+pub const OCTET_STREAM: &str = "application/octet-stream";
 pub const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 /// Every type an upload may be, in sniff order of nothing: the sniffers decide.
@@ -171,7 +175,14 @@ pub const TYPES: &[MediaType] = &[
         true,
     ),
     t("text/csv", "csv", Kind::File, "text", Some(TEXT_MAX), true),
+    t(OCTET_STREAM, "bin", Kind::File, "picture", None, false),
 ];
+
+/// Bytes of a file's start that [`sniff_edges`] reads.
+pub const SNIFF_HEAD: usize = 64 * 1024;
+/// Bytes of a file's end that [`sniff_edges`] reads: a ZIP's end-of-central-directory record
+/// (22 bytes) with the longest comment it may carry (65,535).
+pub const SNIFF_TAIL: usize = 22 + 65_535;
 
 #[must_use]
 pub fn find(mime: &str) -> Option<&'static MediaType> {
@@ -232,7 +243,24 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
     None
 }
 
-/// Whether bytes sniffed as `found` may be stored under the declared `mime`. Text is one sniff
+/// The type of a file too large to hold, from its first [`SNIFF_HEAD`] bytes and, for a ZIP,
+/// its last [`SNIFF_TAIL`] (`tail`, empty when not read) out of `total` bytes. Office files are
+/// told from a plain ZIP by the central directory, which sits at the end; one that starts before
+/// the tail (a huge archive) is called a plain ZIP, never Office. Text is never answered: it has
+/// its own cap, far below a file sent in parts.
+#[must_use]
+pub fn sniff_edges(head: &[u8], tail: &[u8], total: u64) -> Option<&'static str> {
+    if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+        let base = usize::try_from(total.checked_sub(tail.len() as u64)?).ok()?;
+        return zip_kind_in(tail, base);
+    }
+    match sniff(head) {
+        Some("text/plain") => None,
+        found => found,
+    }
+}
+
+/// Whether the bytes sniffed as `found` may be stored under the declared `mime`. Text is one sniff
 /// for two types, so a text body may declare either.
 #[must_use]
 pub fn matches(found: &str, declared: &str) -> bool {
@@ -314,8 +342,14 @@ fn is_mp4(b: &[u8]) -> bool {
 /// Office, or a plain ZIP, from the names in the central directory (read from the end: the
 /// end-of-central-directory record is in the last 64 KiB plus its own 22 bytes).
 fn zip_kind(b: &[u8]) -> Option<&'static str> {
+    zip_kind_in(b, 0)
+}
+
+/// [`zip_kind`] on the bytes from offset `base` of the file to its end (the directory's offset
+/// is from the file's start).
+fn zip_kind_in(b: &[u8], base: usize) -> Option<&'static str> {
     const END: &[u8] = b"PK\x05\x06";
-    let from = b.len().saturating_sub(22 + 65535);
+    let from = b.len().saturating_sub(SNIFF_TAIL);
     let eocd = b[from..].windows(4).rposition(|w| w == END)? + from;
     let rec = b.get(eocd..eocd + 22)?;
     let count = usize::from(u16::from_le_bytes([rec[10], rec[11]]));
@@ -325,6 +359,11 @@ fn zip_kind(b: &[u8]) -> Option<&'static str> {
         return Some("application/zip");
     }
     let end = off.checked_add(size)?;
+    let Some(off) = off.checked_sub(base) else {
+        // The directory starts before the bytes read: an archive, but which is unknown.
+        return (end <= base + eocd).then_some("application/zip");
+    };
+    let end = end - base;
     let dir = b.get(off..end).filter(|_| end <= eocd)?;
     let (mut at, mut types, mut word, mut sheet, mut slide) = (0usize, false, false, false, false);
     for _ in 0..count.min(20_000) {

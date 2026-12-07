@@ -974,7 +974,12 @@ fn a_dump_never_carries_sessions_or_limiter_rows_and_still_restores() {
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) \
            VALUES ('session-hash-marker', 1, 1, 9999999999999); \
          INSERT INTO login_failures (key_hash, count, window_start) \
-           VALUES ('address-hash-marker', 3, 1);",
+           VALUES ('address-hash-marker', 3, 1); \
+         INSERT INTO media_uploads (id, user_id, r2_key, r2_upload_id, mime, stored_mime, name, \
+           bytes, part_bytes, parts, day, created_at) \
+           VALUES (7, 1, 'media/u/upload-key-marker/a.mp4', 'r2-upload-marker', 'video/mp4', \
+           'video/mp4', 'a.mp4', 20971520, 10485760, 2, 1, 1); \
+         INSERT INTO media_upload_parts (upload_id, n, etag, bytes) VALUES (7, 1, 'part-etag-marker', 10485760);",
     );
     let text = dumped(&fake, &dir);
     assert!(
@@ -985,9 +990,13 @@ fn a_dump_never_carries_sessions_or_limiter_rows_and_still_restores() {
         !text.contains("address-hash-marker"),
         "a limiter row in the dump"
     );
+    for marker in ["r2-upload-marker", "part-etag-marker"] {
+        assert!(!text.contains(marker), "an upload in progress in the dump");
+    }
     // The schema is whole: both tables exist, empty, in the restored database.
     let restored = snapshot(&import_into_empty(&text));
     assert!(restored["sessions"].is_empty() && restored["login_failures"].is_empty());
+    assert!(restored["media_uploads"].is_empty() && restored["media_upload_parts"].is_empty());
     assert!(!restored["posts"].is_empty() && !restored["users"].is_empty());
     // blog restore puts it back and its per-table row check passes.
     let out = restore_file(&fake, &dir)
@@ -996,5 +1005,7 @@ fn a_dump_never_carries_sessions_or_limiter_rows_and_still_restores() {
     let rows = |sql: &str| fake.sql(DB, sql)[0]["n"].as_i64().unwrap();
     assert_eq!(rows("SELECT count(*) AS n FROM sessions"), 0);
     assert_eq!(rows("SELECT count(*) AS n FROM login_failures"), 0);
+    assert_eq!(rows("SELECT count(*) AS n FROM media_uploads"), 0);
+    assert_eq!(rows("SELECT count(*) AS n FROM media_upload_parts"), 0);
     assert_eq!(rows("SELECT count(*) AS n FROM posts"), 3);
 }

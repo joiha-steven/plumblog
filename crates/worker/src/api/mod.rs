@@ -302,6 +302,8 @@ async fn v1_reply(
 ) -> Result<Reply> {
     let reply = if scrubbed_upload(req, method, path, raw)? {
         scrubbed_v1(ctx, principal, method, path, req, max).await?
+    } else if raw && v1::part_body(method, path) {
+        part_v1(ctx, principal, method, path, req, max).await?
     } else {
         let body = if raw {
             raw_v1_body(ctx, principal, method, path, req, max).await?
@@ -362,6 +364,35 @@ async fn scrubbed_v1(
         .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "an upload needs a body"))?;
     let query = query_of(req)?;
     v1::dispatch_scrubbed(ctx, principal, path, &query, stream, len).await
+}
+
+/// A part of an upload in parts: the access and limit checks of a raw body, then the request
+/// body goes to R2 as a stream (see `media_upload::part`, which checks its exact length first).
+async fn part_v1(
+    ctx: &Ctx,
+    principal: &Principal,
+    method: &Method,
+    path: &str,
+    req: &mut Request,
+    max: usize,
+) -> Result<Reply> {
+    v1::check_before_body(ctx, principal, method, path, None).await?;
+    // The length must be declared (and is within `max`): R2 takes a stream of known length only.
+    if !declared_length(req, max)? {
+        return Err(Error::new(ErrorCode::LengthRequired, "a part needs a body"));
+    }
+    let len: usize = req
+        .headers()
+        .get("content-length")
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse().ok())
+        .ok_or_else(|| Error::new(ErrorCode::LengthRequired, "body without Content-Length"))?;
+    let stream = req
+        .inner()
+        .body()
+        .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "a part needs a body"))?;
+    v1::dispatch_part(ctx, principal, path, stream, len).await
 }
 
 /// The request's query pairs.

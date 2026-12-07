@@ -16,6 +16,7 @@ pub mod source;
 
 use crate::d1::D1Store;
 use crate::keys;
+use crate::mark;
 use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
@@ -64,6 +65,9 @@ pub enum Outcome {
     /// `/favicon.ico` only: a 302 browsers may keep for an hour, since the target follows the
     /// `site_icon` setting and a permanent redirect would pin the old icon.
     TempRedirect(String),
+    /// The favicon's 302 to the owner's off-site `site_icon`, the only redirect that leaves the
+    /// site. Built by [`favicon`] alone: never from anything in the request.
+    ExternalRedirect(String),
 }
 
 /// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
@@ -87,10 +91,22 @@ fn redirect_target(to: &str, query: Option<&str>) -> String {
     }
 }
 
-/// The answer to a redirect outcome and whether the edge may keep it. The target is a
-/// `/`-rooted path without `//`, from `routes::` builders, a stored row or a validated
-/// `site_icon`; it is appended to our own origin, never resolved against the request, so it
-/// cannot leave the site. The request's query string goes along (a utm tag must survive a
+/// Whether a redirect outcome may name its target. All stay on this site (a `/`-rooted path
+/// without `//`), except [`Outcome::ExternalRedirect`], which must be https.
+fn redirect_allowed(outcome: &Outcome) -> bool {
+    match outcome {
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            to.starts_with('/') && !to.starts_with("//")
+        }
+        Outcome::ExternalRedirect(to) => to.starts_with("https://"),
+        Outcome::Page { .. } => false,
+    }
+}
+
+/// The answer to a redirect outcome and whether the edge may keep it. A same-site target (from
+/// `routes::` builders, a stored row or a validated `site_icon`) is appended to our own origin,
+/// never resolved against the request; the one off-site target is the favicon's
+/// ([`redirect_allowed`]). The request's query string goes along (a utm tag must survive a
 /// rename), except on the favicon, whose target is the icon file. A stored row is never kept,
 /// and a request with a query string neither reads nor fills the cache (the key has no
 /// query, and the Location carries it).
@@ -100,17 +116,22 @@ fn redirect_answer(
     outcome: &Outcome,
     lookup: &cache::Lookup,
 ) -> Result<(Response, bool)> {
-    let (Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to)) = outcome else {
+    let (Outcome::Redirect(to)
+    | Outcome::Stored(to)
+    | Outcome::TempRedirect(to)
+    | Outcome::ExternalRedirect(to)) = outcome
+    else {
         return Err("not a redirect".into());
     };
-    if !to.starts_with('/') || to.starts_with("//") {
+    if !redirect_allowed(outcome) {
         return Err(format!("refused redirect target {to:?}").into());
     }
+    let external = matches!(outcome, Outcome::ExternalRedirect(_));
+    let temporary = external || matches!(outcome, Outcome::TempRedirect(_));
     let stored = matches!(outcome, Outcome::Stored(_));
-    let temporary = matches!(outcome, Outcome::TempRedirect(_));
     let target = redirect_target(to, url.query().filter(|_| !temporary));
     let mut resp = moved(
-        origin,
+        if external { "" } else { origin },
         &target,
         if temporary { 302 } else { 301 },
         stored || temporary,
@@ -340,18 +361,6 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     let render_ms = worker::Date::now().as_millis().saturating_sub(started);
 
     match outcome {
-        Outcome::Redirect(_) | Outcome::Stored(_) | Outcome::TempRedirect(_) => {
-            let (mut resp, keep) = match redirect_answer(&url, &origin, &outcome, &lookup) {
-                Ok(r) => r,
-                Err(e) => return Ok(failure(&e.to_string())),
-            };
-            // The one edge-cache path of redirects, the favicon's too: kept under the
-            // versioned page key, so entry.mjs answers repeats without wasm.
-            if keep && target_kept(src, &db, &outcome).await {
-                cache::put_later(ctx, env, key, resp.cloned()?, None);
-            }
-            Ok(resp)
-        }
         Outcome::Page {
             status,
             content_type,
@@ -400,11 +409,24 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             }
             Ok(resp)
         }
+        // Every other outcome is a redirect.
+        redirect => {
+            let (mut resp, keep) = match redirect_answer(&url, &origin, &redirect, &lookup) {
+                Ok(r) => r,
+                Err(e) => return Ok(failure(&e.to_string())),
+            };
+            // The one edge-cache path of redirects, the favicon's too: kept under the
+            // versioned page key, so entry.mjs answers repeats without wasm.
+            if keep && target_kept(src, &db, &redirect).await {
+                cache::put_later(ctx, env, key, resp.cloned()?, None);
+            }
+            Ok(resp)
+        }
     }
 }
 
-/// A rendered page's response, and whether the edge may keep it; a PNG icon's comes from R2
-/// ([`icon_answer`]).
+/// A rendered page's response, and whether the edge may keep it; a PNG icon's comes from the
+/// static assets or R2 ([`icon_answer`]).
 async fn answer(
     env: &Env,
     path: &str,
@@ -417,7 +439,7 @@ async fn answer(
         // An R2 failure is a logged 500 like any render failure, never kept.
         return Ok(icon_answer(env, path, &body, status, h)
             .await
-            .unwrap_or_else(|e| (failure(&format!("icon {path}: R2: {e}")), false)));
+            .unwrap_or_else(|e| (failure(&format!("icon {path}: {e}")), false)));
     }
     Ok((
         Response::ok(body)?.with_status(status).with_headers(h),
@@ -428,7 +450,7 @@ async fn answer(
 /// Where the admin's PNG icon of `size` is kept (bucket `MEDIA`). One fixed key per size, so a
 /// re-upload replaces it. `blog backup` copies only what the `media` table lists, so it has no
 /// copy of these; `blog restore` removes the hash rows with them, and the site serves its SVG
-/// icons until the owner next opens Settings, which draws them again.
+/// owner's icon without PNGs until the owner next opens Settings, which draws them again.
 #[must_use]
 pub fn icon_png_key(size: u16) -> String {
     format!("site/icon-{size}.png")
@@ -473,6 +495,19 @@ async fn icon_answer(
             ));
         }
     };
+    // No hash: the plumblog mark (no `site_icon`), a static asset of this deploy.
+    if hash.is_empty() {
+        crate::subrequests::count();
+        // The host is ignored by the assets binding; only the path picks the file.
+        let url = format!("https://assets.invalid/_icon/site-{size}.png");
+        let mut file = env.assets("ASSETS")?.fetch(url, None).await?;
+        if file.status_code() != 200 {
+            let why = format!("icon {path}: asset: HTTP {}", file.status_code());
+            return Ok((failure(&why), false));
+        }
+        let png = file.bytes().await?;
+        return Ok((Response::from_bytes(png)?.with_headers(h), true));
+    }
     let key = icon_png_key(size);
     let object = env.bucket("MEDIA")?.get(&key).execute().await?;
     let found = match &object {
@@ -675,7 +710,10 @@ async fn live<S: ExtSource + SearchSource>(
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+        Outcome::Redirect(to)
+        | Outcome::Stored(to)
+        | Outcome::TempRedirect(to)
+        | Outcome::ExternalRedirect(to) => {
             return Ok(failure(&format!("live page redirected to {to:?}")));
         }
     };
@@ -1037,8 +1075,10 @@ async fn route(
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
-        Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
-        Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
+        Route::Icon => return Ok(doc(docs::SVG, mark::plum_icon(mark::SITE_PLATE, false))),
+        Route::IconMaskable => {
+            return Ok(doc(docs::SVG, mark::plum_icon(mark::SITE_PLATE, true)));
+        }
         // Stale or never drawn: a 404 like any other, so nothing keeps it and the admin's next
         // upload shows at once.
         Route::IconPng(size) => {
@@ -1154,11 +1194,22 @@ fn lang_choice(s: &Settings, lang: Option<&str>) -> Choice {
 
 const HTML: &str = "text/html; charset=utf-8";
 
-/// `/favicon.ico`: only a site-relative icon can be a redirect (see `serve`); an off-site icon
-/// is linked from the page and the manifest, and a bare /favicon.ico gets the mark.
+/// `/favicon.ico`: the owner's icon wherever it is (services that fetch only this file must see
+/// it), else the mark. An https value that is no URL (`https://[`) passes the setting's rule but
+/// cannot be a `Location`: the mark answers, and it is logged.
 fn favicon(settings: &Settings) -> Outcome {
-    let to = settings.icon.as_deref().filter(|i| i.starts_with('/'));
-    Outcome::TempRedirect(to.unwrap_or(routes::ICON).to_owned())
+    let mark = || Outcome::TempRedirect(routes::ICON.to_owned());
+    match settings.icon.as_deref() {
+        Some(path) if path.starts_with('/') => Outcome::TempRedirect(path.to_owned()),
+        Some(url) => match worker::Url::parse(url) {
+            Ok(url) => Outcome::ExternalRedirect(url.into()),
+            Err(e) => {
+                warn(&format!("settings.bad_value key=site_icon detail={e}"));
+                mark()
+            }
+        },
+        None => mark(),
+    }
 }
 
 /// `/search` with the query kept, for the default language's `/<lang>/search`.

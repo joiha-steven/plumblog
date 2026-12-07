@@ -794,33 +794,46 @@ test("pasting a picture uploads it, but a paste into the description field stays
   }
 });
 
-test("a type the library does not take and a file over 20 MiB are refused in the browser: no request", async () => {
+// A file over 20 MiB no longer is refused as such: it goes up in parts (decision
+// 2026-12-07-chunked-upload). What the browser still refuses unsent: a type the library does not
+// take, text over its own 5 MB cap, and a file over the largest file (`media_file_max_bytes`).
+test("a type the library does not take, text over its cap and a file over the largest file are refused in the browser: no request", async () => {
+  const MAX = 21 * 1024 * 1024;
+  w3.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('media_file_max_bytes', '${MAX}', 0)`);
   const { context, page, problems } = await open(w3, "will", "/admin/media", UP);
   try {
     await tilesAre(page, 4);
     const sent = posts3(page);
+    const parts = [];
+    page.on("request", (r) => r.method() !== "GET" && /\/api\/v1\/media\/uploads/.test(r.url()) && parts.push(r.url()));
+    const pdf = Buffer.alloc(MAX + 1);
+    pdf.write("%PDF-1.7\n");
     await page.locator(".up-add input[type=file]").setInputFiles([
       { name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("MZ") },
       { name: "page.html", mimeType: "text/html", buffer: Buffer.from("<html></html>") },
-      { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(20 * 1024 * 1024 + 1) },
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.alloc(5 * 1024 * 1024 + 1, "a") },
+      { name: "huge.pdf", mimeType: "application/pdf", buffer: pdf },
     ]);
-    await page.locator(".up-row.is-err").nth(2).waitFor();
+    await page.locator(".up-row.is-err").nth(3).waitFor();
     assert.deepEqual(await page.locator(".up-row.is-err .up-msg").allInnerTexts(), [
       fill(tx("admin.media.up_type"), { name: "setup.exe" }),
       fill(tx("admin.media.up_type"), { name: "page.html" }),
-      fill(tx("admin.media.up_size"), { name: "huge.png", max: 20 }),
+      fill(tx("admin.media.up_size"), { name: "notes.txt", max: 5 }),
+      fill(tx("admin.media.up_size_max"), { name: "huge.pdf", max: 21 }),
     ]);
     // Rows are not live regions (a long batch would talk over the writer); the tray's summary is, and it counts the failures.
     assert.equal(await page.locator(".up-row [role=alert], .up-row [role=status]").count(), 0);
-    assert.equal(await page.locator(".tray [aria-live=polite]").innerText(), fill(tx("admin.media.tray_sum_failed"), { done: 0, total: 3, failed: 3 }), "the summary announces the failures");
+    assert.equal(await page.locator(".tray [aria-live=polite]").innerText(), fill(tx("admin.media.tray_sum_failed"), { done: 0, total: 4, failed: 4 }), "the summary announces the failures");
     await page.waitForTimeout(300);
     assert.equal(sent.length, 0, "nothing was sent");
+    assert.deepEqual(parts, [], "no upload in parts was started");
     assert.equal(media3().length, 4);
     await page.locator(".up-row.is-err").first().getByRole("button", { name: tx("admin.media.up_dismiss") }).click();
-    assert.equal(await page.locator(".up-row.is-err").count(), 2);
+    assert.equal(await page.locator(".up-row.is-err").count(), 3);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
+    w3.exec("DELETE FROM settings WHERE key = 'media_file_max_bytes'");
   }
 });
 
