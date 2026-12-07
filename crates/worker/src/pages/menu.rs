@@ -52,7 +52,13 @@ fn item(v: Value) -> Option<MenuItem> {
     let Value::Obj(mut fields) = v else {
         return None;
     };
-    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    // Key order is free in JSON; two fields at most, so a swap orders them (a slice sort here
+    // cost ~5 KB of gzip-sized wasm for one call site).
+    if let [a, b] = fields.as_mut_slice()
+        && a.0 > b.0
+    {
+        std::mem::swap(a, b);
+    }
     match fields.as_slice() {
         [(k, Value::Int(n))] if k == "tag" && *n > 0 => Some(MenuItem::Tag(TagId(*n))),
         [(k, Value::Int(n))] if k == "page" && *n > 0 => Some(MenuItem::Page(PostId(*n))),
@@ -82,8 +88,12 @@ fn url_ok(url: &str) -> bool {
     if url.len() > MAX_MENU_URL || url.chars().any(unsafe_char) {
         return false;
     }
-    let lower = url.to_ascii_lowercase();
-    let after = |scheme: &str| lower.strip_prefix(scheme).map(str::to_owned);
+    // The scheme is case-insensitive; compared in place, no lowercased copy.
+    let after = |scheme: &str| {
+        url.get(..scheme.len())
+            .filter(|head| head.eq_ignore_ascii_case(scheme))
+            .map(|_| &url[scheme.len()..])
+    };
     if let Some(rest) = after("https://").or_else(|| after("http://")) {
         return rest
             .chars()
@@ -301,6 +311,15 @@ mod tests {
                 link("Old", "/2019/old"),
             ])
         );
+        assert_eq!(
+            parse_menu(
+                r#"[{"label":"Up","url":"HTTPS://Example.com/"},{"label":"M","url":"MailTo:a@b.c"}]"#
+            ),
+            Some(vec![
+                link("Up", "HTTPS://Example.com/"),
+                link("M", "MailTo:a@b.c")
+            ])
+        );
         let full: Vec<String> = (1..=8).map(|i| format!(r#"{{"tag":{i}}}"#)).collect();
         assert!(parse_menu(&format!("[{}]", full.join(","))).is_some());
     }
@@ -336,6 +355,10 @@ mod tests {
             format!(r#"[{{"label":"x","url":"/{}"}}]"#, "a".repeat(500)),
             r#"[{"label":"x"}]"#.to_owned(),
             r#"[{"label":"x","url":"/a","tag":1}]"#.to_owned(),
+            r#"[{"label":"x","label":"y"}]"#.to_owned(),
+            r#"[{"url":"/a","url":"/b"}]"#.to_owned(),
+            "[{\"label\":\"x\",\"url\":\"\u{e9}\u{e9}\u{e9}\u{e9}\"}]".to_owned(),
+            r#"[{"label":"x","url":"HTTPS:///path"}]"#.to_owned(),
         ];
         for b in &bad {
             assert_eq!(parse_menu(b), None, "{b}");
