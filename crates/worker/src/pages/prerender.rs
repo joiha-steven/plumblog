@@ -53,6 +53,8 @@ pub const CLEANUP_DELETES: usize = 1000;
 const INSPECT_MAX: usize = 12;
 
 /// Every run: `content_version`, the theme fetch (`theme_runtime::prepare`), the done head.
+/// A fresh isolate also fetches the reader locale asset first: one more, taken when
+/// `reader_locales::fetch_pending`.
 const FIXED: u32 = 3;
 /// One system log write per part, kept back so a failure is always logged.
 const LOG_RESERVE: u32 = 2;
@@ -203,7 +205,17 @@ pub async fn cron(env: &Env, store: &D1Store, scope: &Scope, budget: u32) -> u32
         console_log!("{prefix} job.run {PRERENDER_JOB} skipped: {budget} subrequests left");
         return 0;
     }
+    if crate::reader_locales::fetch_pending() && !b.take(1) {
+        console_log!("{prefix} job.run {PRERENDER_JOB} skipped: {budget} subrequests left");
+        return budget + b.1 - b.0;
+    }
     crate::theme_runtime::prepare(env).await;
+    // Pages built without every language's text are not cacheable: marking them handled (or the
+    // version done) would leave this version without a pre-render. The next run tries again.
+    if !crate::reader_locales::locales_ready() {
+        console_log!("{prefix} job.run {PRERENDER_JOB} skipped: reader locales not loaded");
+        return budget + b.1 - b.0;
+    }
     let mut pre = Report::default();
     let mut clean = Report::default();
     run(env, store, &prefix, &id, &mut b, &mut pre, &mut clean).await;

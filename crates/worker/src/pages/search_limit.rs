@@ -22,8 +22,8 @@ use plumblog_model::{ErrorCode, RequestId};
 
 use worker::{Env, Headers, Request, Response, Result};
 
+use super::core_text;
 use super::routes::{self, Route};
-use super::{core_text, source};
 use crate::api::{Ctx, Principal, resolve_read_only};
 use crate::d1::D1Store;
 use crate::keys;
@@ -127,31 +127,34 @@ async fn signed_in(req: &Request, env: &Env, crypto: WebCrypto, id: &RequestId) 
 }
 
 /// The language of a refusal without reading the site's settings: the path's (`/vi/search`),
-/// else the first `Accept-Language` tag (or its primary subtag) the core locales have, else
-/// English.
+/// else the first `Accept-Language` tag the core locales have (nearest match, `zh-TW` is
+/// `zh-hant`), else English.
 fn refusal_lang(path_lang: Option<&str>, accept: Option<&str>) -> String {
-    let known = |l: &str| {
-        source::CORE_LOCALES
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(l))
-            .map(|(name, _)| (*name).to_owned())
+    refusal_lang_in(&crate::reader_locales::langs(), path_lang, accept)
+}
+
+fn refusal_lang_in(
+    available: &[&'static str],
+    path_lang: Option<&str>,
+    accept: Option<&str>,
+) -> String {
+    let known = |l: &str| plumblog_i18n::best_match(l, available);
+    let from_header = || {
+        accept
+            .unwrap_or_default()
+            .split(',')
+            .find_map(|tag| known(tag.split(';').next().unwrap_or_default().trim()))
     };
-    if let Some(l) = path_lang.and_then(known) {
-        return l;
-    }
-    for tag in accept.unwrap_or_default().split(',') {
-        let tag = tag.split(';').next().unwrap_or_default().trim();
-        let primary = tag.split('-').next().unwrap_or_default();
-        if let Some(l) = known(tag).or_else(|| known(primary)) {
-            return l;
-        }
-    }
-    "en".to_owned()
+    path_lang
+        .and_then(known)
+        .or_else(from_header)
+        .unwrap_or("en")
+        .to_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::refusal_lang;
+    use super::{refusal_lang, refusal_lang_in};
 
     #[test]
     fn refusal_language_path_then_header_then_english() {
@@ -161,5 +164,24 @@ mod tests {
         assert_eq!(refusal_lang(Some("xx"), Some("fr")), "en");
         assert_eq!(refusal_lang(None, None), "en");
         assert_eq!(refusal_lang(None, Some("")), "en");
+    }
+
+    #[test]
+    fn refusal_language_matches_regions_and_chinese_scripts() {
+        let all = ["en", "es", "vi", "zh-hans", "zh-hant"];
+        assert_eq!(
+            refusal_lang_in(&all, None, Some("zh-TW,zh;q=0.9")),
+            "zh-hant"
+        );
+        assert_eq!(refusal_lang_in(&all, None, Some("zh-CN")), "zh-hans");
+        assert_eq!(refusal_lang_in(&all, None, Some("es-419")), "es");
+        assert_eq!(
+            refusal_lang_in(&all, Some("zh-hant"), Some("vi")),
+            "zh-hant"
+        );
+        assert_eq!(
+            refusal_lang_in(&["en", "zh-hans"], None, Some("zh-TW")),
+            "en"
+        );
     }
 }

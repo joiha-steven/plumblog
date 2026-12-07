@@ -15,6 +15,7 @@ pub mod sample;
 mod search;
 mod search_limit;
 pub mod source;
+mod stored;
 mod stored_toc;
 
 use crate::d1::D1Store;
@@ -37,6 +38,7 @@ use routes::Route;
 use search::SearchSource;
 use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost};
 use std::cell::{Cell, RefCell};
+use stored::{render_stored, stored_copy};
 use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
@@ -159,7 +161,7 @@ async fn target_renders<S: ExtSource + SearchSource>(
     to: &str,
 ) -> bool {
     matches!(
-        render_or_default(src, db, to, "").await,
+        render_or_default(&crate::theme_runtime::choose(), src, db, to, "").await,
         Ok((Outcome::Page { status: 200, .. }, _))
     )
 }
@@ -278,11 +280,14 @@ fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'stat
 
 /// Same content version, theme and engine build means the same bytes, so browsers may
 /// revalidate.
-fn etag(version: u64) -> String {
-    format!(
-        "\"{version}{}-{VERSION}\"",
-        crate::theme_runtime::cache_tag()
-    )
+fn etag(version: u64, tag: &str) -> String {
+    format!("\"{version}{tag}-{VERSION}\"")
+}
+
+/// The request's theme snapshot and the `ETag` of its pages.
+fn choose_with_etag(version: u64) -> (crate::theme_runtime::Choice, String) {
+    let choice = crate::theme_runtime::choose();
+    (choice, etag(version, choice.tag))
 }
 
 /// The 301 for a reader path spelled other than our links spell it ([`routes::canonical`]),
@@ -327,14 +332,15 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         Ok(v) => v,
         Err(e) => return Ok(failure(&format!("content version: {e}"))),
     };
-    let etag = etag(version);
+    // One snapshot for the key, the ETag, the render and the stored copy (no await since).
+    let (choice, etag) = choose_with_etag(version);
     if req.headers().get("if-none-match")?.as_deref() == Some(etag.as_str()) {
         let h = Headers::new();
         h.set("etag", &etag)?;
         return Ok(Response::empty()?.with_status(304).with_headers(h));
     }
 
-    let key = cache::key_for(env, &origin, version, &path);
+    let key = cache::key_for(env, &origin, version, choice.tag, &path);
     // A cached redirect has no query in its Location: a request that carries one is answered
     // afresh, and fills nothing.
     let lookup = match cache::get(&key).await {
@@ -348,7 +354,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
 
     let started = worker::Date::now().as_millis();
-    let (outcome, tag) = match render_or_default(src, &db, &path, "").await {
+    let (outcome, tag) = match render_or_default(&choice, src, &db, &path, "").await {
         Ok(o) => o,
         Err(e) => return Ok(failure(e.detail())),
     };
@@ -390,7 +396,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
                     content_type,
                     &etag,
                     cache_control,
-                    tag,
+                    &choice,
                 )?
             } else {
                 None
@@ -567,96 +573,6 @@ pub async fn icon_status(
     Ok((docs::icon_pngs(&theme, &settings), settings))
 }
 
-/// The R2 copy of a page the Cache API is about to keep, or `None` when the guards
-/// ([`cache::may_store`]) or a missing version id keep it local.
-#[expect(clippy::too_many_arguments, reason = "the parts of one rendered page")]
-fn stored_copy(
-    req: &Request,
-    env: &Env,
-    version: u64,
-    path: &str,
-    body: &str,
-    content_type: &'static str,
-    etag: &str,
-    cache_control: &'static str,
-    theme: Option<&'static str>,
-) -> Result<Option<cache::Stored>> {
-    // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
-    let Some(id) = crate::version_id(env).filter(|_| content_type != docs::PNG) else {
-        return Ok(None);
-    };
-    let headers = req.headers();
-    let credentials = headers.has("cookie")? || headers.has("authorization")?;
-    let key = cache::store_key(&id, version, crate::theme_runtime::cache_tag(), path);
-    let get = req.method() == worker::Method::Get;
-    if !cache::may_store(get, credentials, body.len(), &key, cache::store_limit(env)) {
-        return Ok(None);
-    }
-    Ok(Some(cache::Stored {
-        key,
-        version_id: id,
-        body: body.as_bytes().to_vec(),
-        content_type,
-        etag: etag.to_owned(),
-        cache_control,
-        theme,
-        path: path.to_owned(),
-        cf_ray: headers.get("cf-ray")?,
-    }))
-}
-
-/// `path` as a reader miss renders it, for the cron to store in R2 under version id `id`:
-/// the same render, cache policy and store guards (an anonymous GET), so the object is the
-/// one a miss would have put. `None` when a miss would not store it either: a redirect, a
-/// page the Cache API would not keep, or one the active theme's templates fail on (readers
-/// get the default theme's uncached fallback, which never goes to R2).
-///
-/// # Errors
-/// A storage failure, as a detail for the log.
-async fn render_stored(
-    env: &Env,
-    d1: &D1Store,
-    id: &str,
-    version: u64,
-    path: &str,
-) -> std::result::Result<Option<cache::Stored>, String> {
-    let db = Db(d1);
-    let outcome = match render(&db, &db, &db, path, "").await {
-        Ok(o) => o,
-        Err(RenderError::Theme(_)) => return Ok(None),
-        Err(RenderError::Other(d)) => return Err(d),
-    };
-    let Outcome::Page {
-        status,
-        content_type,
-        body,
-        cacheable,
-    } = outcome
-    else {
-        return Ok(None);
-    };
-    let (store, cache_control) = policy_for(content_type, status, cacheable);
-    // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
-    if content_type == docs::PNG {
-        return Ok(None);
-    }
-    let key = cache::store_key(id, version, crate::theme_runtime::cache_tag(), path);
-    if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
-        return Ok(None);
-    }
-    Ok(Some(cache::Stored {
-        key,
-        version_id: id.to_owned(),
-        body: body.into_bytes(),
-        content_type,
-        etag: etag(version),
-        cache_control,
-        theme: crate::theme_runtime::served_tag(),
-        path: path.to_owned(),
-        cf_ray: None,
-    }))
-}
-
 /// The `q` of a request the search page answers live (never cached by wasm; entry.mjs may keep
 /// it under the query's key, see `live`), else `None`: `/search` always, `/<lang>/search` only
 /// with a `q` parameter, so one without it can still serve a post stored with the slug `search`. `?q=` is a search even when empty; a blank keeps `route` from
@@ -688,10 +604,11 @@ async fn live<S: ExtSource + SearchSource>(
     path: &str,
     query: &str,
 ) -> Result<Response> {
-    let (outcome, tag) = match render_or_default(src, db, path, query).await {
-        Ok(o) => o,
-        Err(e) => return Ok(failure(e.detail())),
-    };
+    let (outcome, tag) =
+        match render_or_default(&crate::theme_runtime::choose(), src, db, path, query).await {
+            Ok(o) => o,
+            Err(e) => return Ok(failure(e.detail())),
+        };
     let (status, content_type, body, cacheable) = match outcome {
         Outcome::Page {
             status,
@@ -739,20 +656,21 @@ async fn live<S: ExtSource + SearchSource>(
 /// it is. `.1` is the `x-plumblog-theme` value: the pushed theme's tag when it rendered the
 /// page, else `None`.
 async fn render_or_default<S: ExtSource + SearchSource>(
+    choice: &crate::theme_runtime::Choice,
     src: &impl ReaderSource,
     db: &S,
     path: &str,
     query: &str,
 ) -> std::result::Result<(Outcome, Option<&'static str>), RenderError> {
-    let detail = match render(src, db, db, path, query).await {
-        Ok(o) => return Ok((o, crate::theme_runtime::served_tag())),
+    let detail = match render_in(choice, src, db, db, path, query).await {
+        Ok(o) => return Ok((o, choice.served())),
         Err(RenderError::Theme(d)) => d,
         Err(e) => return Err(e),
     };
     let Some(base) = crate::theme_runtime::fallback(path, &detail) else {
         return Err(RenderError::Theme(detail));
     };
-    let mut out = render_with(base, src, db, db, path, query).await?;
+    let mut out = render_with_ready(base, choice.ready, src, db, db, path, query).await?;
     if let Outcome::Page { cacheable, .. } = &mut out {
         *cacheable = false;
     }
@@ -767,14 +685,8 @@ fn failure(detail: &str) -> Response {
 }
 
 pub(crate) fn core_text(lang: &str, key: Key) -> String {
-    let strings = |l: &str| {
-        source::CORE_LOCALES
-            .iter()
-            .find(|(name, _)| *name == l)
-            .and_then(|(_, src)| plumblog_i18n::parse(src).ok())
-            .unwrap_or_default()
-    };
-    Catalog::new(strings(lang), strings("en"))
+    use crate::reader_locales::core_strings;
+    Catalog::new(core_strings(lang), core_strings("en"))
         .with_lang(lang)
         .t(key, &[])
 }
@@ -789,6 +701,7 @@ pub(crate) fn core_text(lang: &str, key: Key) -> String {
 /// `ext` gives the theme its stored options and post pages their comments; `query` is the
 /// `q` parameter, read only by the search route, which `search` serves. The comment form's
 /// `?comment=` result is shown by theme JS, so it never changes the page or its cache key.
+#[cfg(test)]
 pub async fn render(
     src: &impl ReaderSource,
     ext: &impl ExtSource,
@@ -796,16 +709,60 @@ pub async fn render(
     path: &str,
     query: &str,
 ) -> std::result::Result<Outcome, RenderError> {
-    let base = theme().map_err(|e| RenderError::Other(format!("theme: {e}")))?;
-    render_with(base, src, ext, search, path, query).await
+    render_in(
+        &crate::theme_runtime::choose(),
+        src,
+        ext,
+        search,
+        path,
+        query,
+    )
+    .await
+}
+
+/// [`render`] with the theme and readiness a request already chose.
+///
+/// # Errors
+/// A storage or template failure, as a detail for the log.
+pub async fn render_in(
+    choice: &crate::theme_runtime::Choice,
+    src: &impl ReaderSource,
+    ext: &impl ExtSource,
+    search: &impl SearchSource,
+    path: &str,
+    query: &str,
+) -> std::result::Result<Outcome, RenderError> {
+    let base = choice
+        .theme
+        .map_err(|e| RenderError::Other(format!("theme: {e}")))?;
+    render_with_ready(base, choice.ready, src, ext, search, path, query).await
 }
 
 /// [`render`] with `base` instead of the active theme.
 ///
 /// # Errors
 /// A storage or template failure, as a detail for the log.
+#[cfg(test)]
 pub async fn render_with(
     base: &Theme,
+    src: &impl ReaderSource,
+    ext: &impl ExtSource,
+    search: &impl SearchSource,
+    path: &str,
+    query: &str,
+) -> std::result::Result<Outcome, RenderError> {
+    let ready = crate::reader_locales::locales_ready();
+    render_with_ready(base, ready, src, ext, search, path, query).await
+}
+
+/// [`render_with`] for a `base` chosen when `ready` was read (`theme_runtime::choose`): the
+/// asset may have loaded since, which does not make a page built without it cacheable.
+///
+/// # Errors
+/// A storage or template failure, as a detail for the log.
+pub async fn render_with_ready(
+    base: &Theme,
+    ready: bool,
     src: &impl ReaderSource,
     ext: &impl ExtSource,
     search: &impl SearchSource,
@@ -824,7 +781,8 @@ pub async fn render_with(
             }
         })?;
     if let Outcome::Page { cacheable, .. } = &mut out {
-        *cacheable &= complete;
+        // A page built before the reader locale asset loaded may lack its language's text.
+        *cacheable &= complete && ready;
     }
     Ok(out)
 }
@@ -2764,6 +2722,8 @@ mod docs_tests;
 mod folder_tests;
 #[cfg(test)]
 mod index_tests;
+#[cfg(test)]
+mod locales_tests;
 #[cfg(test)]
 mod menu_items_tests;
 #[cfg(test)]

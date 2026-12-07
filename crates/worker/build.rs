@@ -9,6 +9,9 @@ use std::{env, fs};
 // Shared with the `blog` CLI's build script: MCP resources are the same guides as `blog guide`.
 #[path = "../guides_embed.rs"]
 mod guides_embed;
+// Shared with the `reader_locales` example, which writes the languages left out here.
+#[path = "../locales_embed.rs"]
+mod locales_embed;
 
 fn main() {
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -18,6 +21,7 @@ fn main() {
     for dir in [&theme, &sample, &root.join("locales")] {
         println!("cargo:rerun-if-changed={}", dir.display());
     }
+    println!("cargo:rerun-if-changed=../locales_embed.rs");
 
     let mut out = String::new();
 
@@ -30,6 +34,7 @@ fn main() {
             Some("html" | "toml" | "css")
         );
         text && (!rel.starts_with("assets/") || rel == "assets/fonts/faces.css")
+            && !locales_embed::is_extra(&rel, locales_embed::EMBEDDED_LANGS)
     });
     files.sort();
     out.push_str("pub static THEME_FILES: &[(&str, &str)] = &[\n");
@@ -163,6 +168,9 @@ fn embed_plugins(plugins_dir: &Path, out: &mut String) {
             if rel == "README.md" {
                 continue; // docs for people, no wasm bytes
             }
+            if locales_embed::is_extra(&rel, locales_embed::EMBEDDED_LANGS) {
+                continue; // in the static asset (`/_i18n/reader.json`), not the wasm
+            }
             let embed = !rel.starts_with("assets/") || p.extension().is_some_and(|e| e == "css");
             if embed {
                 writeln!(out, "        {},", entry(&rel, p)).unwrap();
@@ -207,42 +215,29 @@ fn rel(root: &Path, p: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// A locale file without its `[admin.<name>]` sections (each runs to the next `[` header).
-/// The bare `[admin]` section stays: the Worker's shell uses its title and noscript text.
-/// The `blog` CLI's `[cli]` tables are left out too: the CLI embeds its own copy.
-fn without_admin_client_text(src: &str) -> String {
-    let mut keep = true;
-    let mut out = String::with_capacity(src.len());
-    for line in src.lines() {
-        if line.starts_with('[') {
-            keep = !(line.starts_with("[admin.")
-                || line.starts_with("[cli]")
-                || line.starts_with("[cli."));
-        }
-        if keep {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out
-}
-
+/// Core UI text, for the few strings shown when the theme itself cannot render, for the
+/// embedded languages; the others are in the static asset (`locales_embed`). `ALL_LANGS` lists
+/// every language, the admin's included.
 fn embed_locales(dir: &Path, out: &mut String) {
-    // Core UI text, for the few strings shown when the theme itself cannot render. The admin
-    // client's text (`[admin.*]` subsections) is built into its bundle by scripts/admin-build,
-    // so it is left out here: it would only grow the wasm.
-    let mut locales = Vec::new();
-    walk(dir, &mut locales);
-    locales.sort();
+    let all = locales_embed::langs_in(dir);
     out.push_str("pub static CORE_LOCALES: &[(&str, &str)] = &[\n");
-    for p in &locales {
-        let lang = p.file_stem().unwrap().to_string_lossy();
-        let text = without_admin_client_text(&fs::read_to_string(p).unwrap());
-        let json = plumblog_render::convert::file(&format!("locales/{lang}.toml"), &text)
+    for lang in all
+        .iter()
+        .filter(|l| locales_embed::EMBEDDED_LANGS.contains(&l.as_str()))
+    {
+        let p = dir.join(format!("{lang}.toml"));
+        let json = locales_embed::core_json(lang, &fs::read_to_string(&p).unwrap())
             .unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         writeln!(out, "    ({lang:?}, {json:?}),").unwrap();
     }
     out.push_str("];\n");
+    writeln!(out, "pub static ALL_LANGS: &[&str] = &{all:?};").unwrap();
+    writeln!(
+        out,
+        "pub static EMBEDDED_LANGS: &[&str] = &{:?};",
+        locales_embed::EMBEDDED_LANGS
+    )
+    .unwrap();
 }
 
 /// The admin shell's static chunks (scripts/admin-build writes `<build>.preload`, one URL per

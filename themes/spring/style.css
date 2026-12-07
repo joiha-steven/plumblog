@@ -178,6 +178,8 @@ h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
 :is(:lang(ja), :lang(zh)), :is(h1, .prose h2, .prose h3, .standfirst, .site-name, .feature-title, .entry-title, .entry > .entry-title, .pager a, .related-list a, blockquote, .intro, .year-label):is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
 .prose :is(pre, code, kbd) { text-autospace: no-autospace; }
 :is(h1, h2, h3):lang(ja) { word-break: auto-phrase; }
+/* Korean breaks between words (spaces), not inside them; a very long word still wraps. */
+:is(.prose, h1, h2, h3):lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
 p, li, dd, blockquote, figcaption, .excerpt { text-wrap: pretty; }
 strong, b { font-weight: var(--w-strong); }

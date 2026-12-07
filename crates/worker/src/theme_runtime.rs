@@ -8,6 +8,7 @@
 
 use crate::pages::source;
 use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
+use crate::reader_locales::{self, ReaderLocales};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError, core_css_names};
 use std::cell::RefCell;
@@ -29,25 +30,53 @@ struct Pushed {
 /// Set once per isolate by [`prepare`]: `None` means the embedded default.
 static PUSHED: OnceLock<Option<Pushed>> = OnceLock::new();
 
-fn plugins() -> Vec<Plugin> {
+/// The bundled plugins that loaded, with their locale files of the languages beyond the
+/// embedded ones when `extra` (the reader asset) is in.
+fn plugins(extra: Option<&'static ReaderLocales>) -> Vec<Plugin> {
     source::PLUGIN_FILES
         .iter()
         .filter_map(|(name, files)| {
             let url = format!("{PLUGIN_ASSETS_URL}/{name}");
-            Plugin::load(name, files, &url)
+            let mut all = files.to_vec();
+            if let Some(r) = extra {
+                r.add_files(&format!("plugin/{name}/"), &mut all);
+            }
+            Plugin::load(name, &all.as_slice(), &url)
                 .map_err(|e| log(&format!("plugin.broken name={name} detail={e}")))
                 .ok()
         })
         .collect()
 }
 
+/// The default theme's files: the embedded ones plus `extra`'s locale files.
+pub(crate) fn default_files(
+    extra: Option<&'static ReaderLocales>,
+) -> Vec<(&'static str, &'static str)> {
+    let mut all = source::THEME_FILES.to_vec();
+    if let Some(r) = extra {
+        r.add_files("theme/", &mut all);
+    }
+    all
+}
+
+/// The default theme with the bundled plugins that loaded, in the languages `extra` adds.
+pub(crate) fn build(extra: Option<&'static ReaderLocales>) -> Result<Theme, ThemeError> {
+    let files = default_files(extra);
+    Theme::load(&files.as_slice(), None, plugins(extra), THEME_ASSETS_URL)
+}
+
 /// The embedded default theme with the bundled plugins that loaded. Parsing manifests,
-/// locales and templates costs more than rendering a page, so it happens once per isolate.
+/// locales and templates costs more than rendering a page, so it happens once per isolate:
+/// the full one (every language) once [`reader_locales::load`] has the reader asset, the
+/// embedded languages' only until then (pages must not be cached then, `locales_ready`).
 pub fn embedded() -> Result<&'static Theme, &'static ThemeError> {
-    static THEME: OnceLock<Result<Theme, ThemeError>> = OnceLock::new();
-    THEME
-        .get_or_init(|| Theme::load(&source::THEME_FILES, None, plugins(), THEME_ASSETS_URL))
-        .as_ref()
+    static BASE: OnceLock<Result<Theme, ThemeError>> = OnceLock::new();
+    static FULL: OnceLock<Result<Theme, ThemeError>> = OnceLock::new();
+    match reader_locales::loaded() {
+        Some(extra) => FULL.get_or_init(|| build(Some(extra))),
+        None => BASE.get_or_init(|| build(None)),
+    }
+    .as_ref()
 }
 
 /// The theme pages render with: the pushed one when [`prepare`] loaded it, else the default.
@@ -55,6 +84,44 @@ pub fn current() -> Result<&'static Theme, &'static ThemeError> {
     match PUSHED.get() {
         Some(Some(p)) => Ok(&p.theme),
         _ => embedded(),
+    }
+}
+
+/// What one request renders with, read at one moment (no await between the reads), so the
+/// theme, the page key and whether the page may be cached all describe the same render. A
+/// request that picked the English-only base theme must never cache under a later request's
+/// loaded asset or pushed theme.
+#[derive(Clone, Copy)]
+pub struct Choice {
+    pub theme: Result<&'static Theme, &'static ThemeError>,
+    /// Every language's text was in the theme (`reader_locales::locales_ready`).
+    pub ready: bool,
+    /// [`cache_tag`] of the theme.
+    pub tag: &'static str,
+}
+
+impl Choice {
+    /// `x-plumblog-theme` for a page the pushed theme rendered (`None` for the default).
+    pub fn served(&self) -> Option<&'static str> {
+        self.tag.strip_prefix("-t")
+    }
+}
+
+/// The theme, readiness and tag for a request. Readiness is read first: the asset only ever
+/// gets loaded, so a theme read after a true `ready` has every language.
+pub fn choose() -> Choice {
+    let ready = reader_locales::locales_ready();
+    match PUSHED.get() {
+        Some(Some(p)) => Choice {
+            theme: Ok(&p.theme),
+            ready,
+            tag: &p.tag,
+        },
+        _ => Choice {
+            theme: embedded(),
+            ready,
+            tag: "",
+        },
     }
 }
 
@@ -89,11 +156,6 @@ pub fn unavailable(env: &Env, name: &str) -> bool {
     bound(env) == name && pushed().is_none_or(|t| t.name() != name)
 }
 
-/// `x-plumblog-theme` for a page the pushed theme rendered (`None` for the default).
-pub fn served_tag() -> Option<&'static str> {
-    cache_tag().strip_prefix("-t")
-}
-
 /// What a pushed-theme log line is about. Each kind is logged once per isolate, so a page
 /// view never writes a log line per request, yet one kind never hides another.
 #[derive(Clone, Copy)]
@@ -104,6 +166,7 @@ pub(crate) enum LogKind {
     FetchFailed,
     RenderFailed,
     UnknownCoreCss,
+    ReaderLocales,
 }
 
 /// Logs `line` unless a line of `kind` was logged in this isolate; true when it logged.
@@ -144,7 +207,7 @@ pub(crate) fn fallback_from(name: &str, path: &str, detail: &str) -> Option<&'st
 }
 
 /// What fetching `theme.json` gave.
-enum Fetched {
+pub(crate) enum Fetched {
     Body(String),
     /// 404: the binding names a theme that was never pushed (or was removed).
     Missing,
@@ -200,11 +263,11 @@ fn load(name: &str, json: &str) -> Result<Pushed, String> {
 
 /// Loads a parsed push; templates it lacks come from the default theme.
 fn load_parsed(name: &str, pushed: &PushedTheme) -> Result<Pushed, String> {
-    let default: &[(&str, &str)] = source::THEME_FILES;
+    let default = default_files(reader_locales::loaded());
     let theme = Theme::load(
         pushed,
-        Some(&default),
-        plugins(),
+        Some(&default.as_slice()),
+        plugins(reader_locales::loaded()),
         &format!("/_theme/{name}/assets"),
     )
     .map_err(|e| e.detail)?;
@@ -239,11 +302,17 @@ fn plain_name(n: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-/// Chooses the theme for this isolate, fetching `theme.json` once (a single request, no
+/// Chooses the theme for this isolate, fetching the reader locale asset and `theme.json` once (a single request, no
 /// per-file fetches). Call before [`current`] or [`cache_tag`] on any request that renders
 /// or checks theme options; after the first success it costs nothing.
 pub async fn prepare(env: &Env) {
     ENV.with(|e| *e.borrow_mut() = Some(env.clone()));
+    // Before the theme is chosen: a pushed theme falls back to the default's locale files,
+    // which must then include the other languages'. Failing, this request renders the
+    // embedded default and the choice waits for a request that loads it.
+    if !reader_locales::load(env).await {
+        return;
+    }
     if PUSHED.get().is_some() {
         return;
     }
@@ -340,12 +409,18 @@ pub fn set_absent(names: &[&str]) {
 }
 
 async fn fetch(env: &Env, name: &str) -> Fetched {
+    fetch_asset(env, &format!("/_theme/{name}/theme.json")).await
+}
+
+/// One static asset's text through the ASSETS binding, one request, capped at
+/// [`MAX_DOCUMENT`].
+pub(crate) async fn fetch_asset(env: &Env, path: &str) -> Fetched {
     let assets = match env.assets(ASSETS_BINDING) {
         Ok(a) => a,
         Err(e) => return Fetched::Failed(format!("{ASSETS_BINDING} binding: {e}")),
     };
     // The host is ignored by the assets binding; only the path picks the file.
-    let url = format!("https://assets.invalid/_theme/{name}/theme.json");
+    let url = format!("https://assets.invalid{path}");
     crate::subrequests::count();
     let mut resp = match assets.fetch(url, None).await {
         Ok(r) => r,
@@ -389,14 +464,14 @@ async fn read_capped(resp: &mut worker::Response) -> Fetched {
         }
     }
     String::from_utf8(buf).map_or_else(
-        |_| Fetched::Failed("read: theme.json is not UTF-8".to_owned()),
+        |_| Fetched::Failed("read: the body is not UTF-8".to_owned()),
         Fetched::Body,
     )
 }
 
 /// A Worker log warning, as `plugin.broken` always was (`console_warn!` only exists in wasm;
 /// host tests print to stderr).
-fn log(line: &str) {
+pub(crate) fn log(line: &str) {
     #[cfg(target_arch = "wasm32")]
     worker::console_warn!("{line}");
     #[cfg(not(target_arch = "wasm32"))]

@@ -29,11 +29,17 @@ plumblog-webhook.workspace = true
 # Parses a post's tag-name list (json_group_array): any stored name round-trips. Already in the
 # wasm through plumblog-model and plumblog-render, so it adds no size.
 serde_json.workspace = true
+# Derives the reader locale asset's parser (`reader_locales`); already in the wasm through
+# plumblog-render.
+serde.workspace = true
 
 [build-dependencies]
 # Converts the embedded TOML to JSON at build time; the `toml` feature never reaches the wasm
 # (a build dependency runs on the build machine only).
 plumblog-render = { workspace = true, features = ["toml"] }
+# crates/locales_embed.rs, which this script includes, links it for the asset builder the
+# render example uses; the build script itself never calls that.
+serde_json.workspace = true
 
 [dev-dependencies]
 # The Rust reader tests seed rows an older build could have written (put_redirect_raw).

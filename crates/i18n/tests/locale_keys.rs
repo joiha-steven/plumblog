@@ -77,11 +77,18 @@ fn messages(flat: &BTreeMap<String, String>) -> Messages {
     out
 }
 
+/// Locale files are named by lowercase language tags (`zh-hant.toml`): site languages, URL
+/// prefixes and the reader asset's keys are all lowercase.
+fn lang_name_problem(file: &str, lang: &str) -> Option<String> {
+    (lang != lang.to_ascii_lowercase()).then(|| format!("{file}: file name must be lowercase"))
+}
+
 /// Loads one layer; returns lang -> messages, recording parse problems.
 fn layer(dir: &Path, problems: &mut Vec<String>) -> BTreeMap<String, Messages> {
     let mut langs = BTreeMap::new();
     for path in files(dir, "toml") {
         let lang = path.file_stem().unwrap().to_string_lossy().into_owned();
+        problems.extend(lang_name_problem(&rel(&path), &lang));
         let src = fs::read_to_string(&path).unwrap_or_default();
         match parse(&src) {
             Ok(flat) => {
@@ -952,6 +959,16 @@ fn admin_text_modules_have_every_key_once_in_the_right_forms() {
         problems.is_empty(),
         "admin text modules:\n  {}",
         problems.join("\n  ")
+    );
+}
+
+#[test]
+fn locale_file_names_must_be_lowercase() {
+    assert!(lang_name_problem("locales/zh-hant.toml", "zh-hant").is_none());
+    let got = lang_name_problem("locales/zh-Hant.toml", "zh-Hant").unwrap();
+    assert!(
+        got.contains("zh-Hant.toml") && got.contains("lowercase"),
+        "{got}"
     );
 }
 

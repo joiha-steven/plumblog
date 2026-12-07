@@ -44,15 +44,9 @@ pub fn key(
 }
 
 /// [`key`] for the running deployment: its version id and theme tag.
-pub fn key_for(env: &Env, origin: &str, version: u64, path: &str) -> String {
+pub fn key_for(env: &Env, origin: &str, version: u64, tag: &str, path: &str) -> String {
     let id = crate::version_id(env);
-    key(
-        origin,
-        id.as_deref(),
-        version,
-        crate::theme_runtime::cache_tag(),
-        path,
-    )
+    key(origin, id.as_deref(), version, tag, path)
 }
 
 /// Largest page body copied to R2. Reader pages are tens of KiB; one near 1 MiB is far past

@@ -6,6 +6,8 @@
 html, body, #app { height: 100%; }
 img { height: auto; }
 body { margin: 0; background: var(--surface); color: var(--text); font: var(--type-body); -webkit-font-smoothing: antialiased; overflow: hidden; }
+/* Korean breaks between words, not inside them; long words still wrap (overflow-wrap). */
+body:lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: var(--z-safe); background: var(--bg); }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
