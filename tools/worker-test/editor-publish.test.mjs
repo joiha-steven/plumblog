@@ -601,6 +601,8 @@ test("the settings panel draws a post's tag chips named at first paint: nothing 
     await page.goto(at(`/admin/posts/${made.json.id}`));
     await gear.click();
     await page.locator(".panel .tags input").waitFor();
+    // The panel slides in: that move is meant. What is measured is what moves once it has arrived.
+    await page.locator(".panel").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const first = await measure();
     for (const name of names) await page.locator(".panel .tags .tag > span", { hasText: name }).waitFor({ state: "visible" });
     await page.waitForTimeout(1000); // past the slow read a waiting chip would have made

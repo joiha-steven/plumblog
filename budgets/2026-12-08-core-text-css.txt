@@ -1,0 +1,2 @@
+# why: the core text sheet (decision 2026-12-08-core-text-css). Spring's inlined CSS goes from 42,598 B to 45,426 B (+2,828 B raw): math alignment and scrolling, table alignment, list indent, the --ty-* values a theme overrides and the text base a theme gets without writing it.
+theme-css 2816

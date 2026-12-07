@@ -35,17 +35,41 @@ fn headings_never_take_the_pages_own_anchors() {
 }
 
 #[test]
-fn excerpt_keeps_inline_math_as_its_source() {
-    // It was dropped, so "The rule: $a^2 + b^2 = c^2$." read "The rule: ." on cards and feeds.
+fn excerpt_reads_a_simple_formula_as_text() {
+    // Cards and feeds printed the TeX source ("90\,\mathrm{g/m^2}").
     let r = render(
-        "The rule: $a^2 + b^2 = c^2$. And $\\text{e\u{301}}$ too.\n\n## H $y$\n",
+        "On $90\\,\\mathrm{g/m^2}$ paper, $96 \\times 0.115 + s$ and $E = mc^2$, \
+         $-x < y$, $0{,}5\\%$, $f(x) \\le 2$. And $\\text{e\u{301}}$ too.\n\n## H $y$\n",
         Options::default(),
     );
     // Decomposed input is composed, as for prose.
     assert_eq!(
         r.excerpt,
-        "The rule: a^2 + b^2 = c^2. And \\text{\u{e9}} too."
+        "On 90 g/m\u{b2} paper, 96 \u{d7} 0.115 + s and E = mc\u{b2}, \
+         \u{2212}x < y, 0,5%, f(x) \u{2264} 2. And \u{e9} too."
     );
+}
+
+#[test]
+fn excerpt_writes_an_ellipsis_for_a_formula_text_cannot_hold() {
+    // Flattened, a fraction or an index would say something else ("ab", "ai").
+    let r = render(
+        "Take $\\frac{a}{b}$ and $a_i$ or $10^{-3}$, then $\\sqrt{x}$ and $\\notacommand$.\n",
+        Options::default(),
+    );
+    assert_eq!(
+        r.excerpt,
+        "Take \u{2026} and \u{2026} or \u{2026}, then \u{2026} and \u{2026}."
+    );
+}
+
+#[test]
+fn excerpt_decodes_what_the_sanitiser_escapes_and_leaves_prices_alone() {
+    let r = render(
+        "Say $\\text{\"x\" & <y>}$. It costs $5 and $10 today.\n",
+        Options::default(),
+    );
+    assert_eq!(r.excerpt, "Say \"x\" & <y>. It costs $5 and $10 today.");
 }
 
 #[test]

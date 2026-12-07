@@ -37,9 +37,10 @@ copied = "Copied"
 code_selected = "Selected"
 # A key on a long code block: wraps its lines instead of scrolling sideways, and back.
 wrap_code = "Wrap long lines"
-# Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "Code, scrolls sideways"
 scroll_table = "Table, scrolls sideways"
+scroll_math = "Formula, scrolls sideways"
 # {n} is filled in by the sidenote script, per note.
 show_note = "Show note {n}"
 # reader: author

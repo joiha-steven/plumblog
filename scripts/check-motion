@@ -1,11 +1,25 @@
 #!/usr/bin/env node
-// Motion rules for themes and plugins: scripts/check-motion [ROOT | THEME_DIR].
+// Motion rules for themes, plugins and the admin: scripts/check-motion [ROOT | THEME_DIR].
 // Why: every animation must feel like one product, so durations and easings are the tokens of the
 // core motion sheet (crates/render/core-css/motion.css). A hard-coded 180ms or ease-out is how one
 // panel starts to move unlike the rest. Stricter than `blog theme check`: the themes in themes/
 // may not even redeclare a token. tools/motion-cases.txt holds what both count as a literal.
+// The admin has its own token file (it never loads the reader's sheet), held to the same values.
 const { existsSync, readFileSync, readdirSync } = require("node:fs");
 const { join, resolve } = require("node:path");
+
+const CORE_SHEET = "crates/render/core-css/motion.css";
+const ADMIN_TOKENS = "web/admin/css/tokens.css";
+// Names both surfaces use. The admin zooms nothing, so it may leave --zoom out.
+const SHARED = ["--dur-1", "--dur-2", "--ease", "--lift", "--sink", "--zoom"];
+const OPTIONAL = new Set(["--zoom"]);
+// Declared in tokens.css only, so no other admin file can override a shared value unseen. The one
+// exception is the reduced-motion rule, which may still the movements.
+const ADMIN_OWNED = /^--((dur|ease)[\w-]*|lift|sink|squeeze)$/;
+const ADMIN_REDUCED = "web/admin/css/components.css";
+const STILL = { "--lift": "0px", "--sink": "0px", "--squeeze": "1" };
+const REDUCED_BLOCK = /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/;
+const KEEP_IN_TOKENS = `belongs to ${ADMIN_TOKENS} (use the token, or add a new name there)`;
 
 // To cover more of the product, add a directory here.
 // theme: motion tokens are the theme's business, not a literal (see OWNED below).
@@ -13,6 +27,8 @@ const { join, resolve } = require("node:path");
 const TARGETS = [
   { dir: "themes", theme: true, fallbacks: false },
   { dir: "plugins", theme: false, fallbacks: true },
+  { dir: "web/admin/css", theme: false, fallbacks: false },
+  { dir: "web/admin/src", theme: false, fallbacks: false },
 ];
 // What the core sheet owns. A theme that uses the sheet declares none of these; a theme folder
 // without it may declare its own tokens.
@@ -81,21 +97,33 @@ function dropFallbacks(value) {
   return out;
 }
 
+// The lines of the admin's reduced-motion rule, in the one file that holds it.
+function stillLines(css, firstLine, ctx) {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, blank);
+  const m = ctx.reducedFile ? code.match(REDUCED_BLOCK) : null;
+  if (!m) return () => false;
+  const from = firstLine + lineAt(code, m.index) - 1, to = from + m[0].split("\n").length - 1;
+  return (d) => d.line >= from && d.line <= to && STILL[d.prop] === d.value;
+}
+
 function checkCss(css, firstLine, ctx) {
+  const still = stillLines(css, firstLine, ctx);
   if (ctx.owned) {
     const code = css.replace(/\/\*[\s\S]*?\*\//g, blank);
     for (const m of code.matchAll(KEYFRAMES)) {
       ctx.report(firstLine + lineAt(code, m.index) - 1, "'@keyframes rise' comes from the core motion sheet (remove it)");
     }
   }
-  for (const { prop, value, line } of declarations(css, firstLine)) {
+  for (const d of declarations(css, firstLine)) {
+    const { prop, value, line } = d;
+    if (ctx.admin && !ctx.tokenFile && ADMIN_OWNED.test(prop) && !still(d)) ctx.report(line, `'${prop}' ${KEEP_IN_TOKENS}`);
     const custom = prop.startsWith("--");
     if (!custom && !MOTION_PROP.test(prop)) continue;
     if (ctx.owned && (TOKEN.test(prop) || MOVES.test(prop))) {
       ctx.report(line, `'${prop}' is a token of the core motion sheet (remove it and use the core value)`);
       continue;
     }
-    if (ctx.theme && TOKEN.test(prop)) continue;
+    if ((ctx.theme || ctx.tokenFile) && TOKEN.test(prop)) continue;
     const seen = (ctx.fallbacks ? dropFallbacks(value) : value).replace(/url\([^)]*\)/gi, "");
     const hint = (use) => (ctx.fallbacks ? `${use}, with the literal only as a var() fallback` : use);
     // Up to 1ms nothing is seen to move (zero, the .01ms of a common reduced-motion reset).
@@ -116,12 +144,20 @@ const JS_RULES = [
   [/\.animate\s*(\?\.)?\s*\(/g, "'.animate(' call"],
   [/\.style\s*(\??\.\s*|\[\s*["'`])(webkit|Webkit|moz|Moz)?-?([Tt]ransition|[Aa]nimation)[\w-]*(["'`]\s*\])?\s*\+?=(?!=)/g, "inline transition/animation style"],
   [/setProperty\s*\(\s*["'`](-(webkit|moz)-)?(transition|animation)/g, "transition/animation set with setProperty"],
+  // An object of styles: Object.assign(el.style, { ... }) or { style: { ... } }.
+  [/(\.style\s*,|\bstyle["'`]?\s*:)\s*\{(?:[^{}]*,)?\s*["'`]?(-?(webkit|Webkit|moz|Moz)-?)?([Tt]ransition|[Aa]nimation)[\w-]*["'`]?\s*[:,}]/g, "transition/animation in a style object"],
+  [/(\bstyle["'`]?\s*[:,=]|\bcssText\s*\+?=)\s*(["'`])(?:(?!\2)[^\n])*?(?<![\w])(transition|animation)[\w-]*\s*:/g, "transition/animation in a style string"],
 ];
 
 // scope is the whole file's code: the reduced-motion guard may live outside the inline script.
 function checkJs(code, firstLine, scope, ctx) {
   for (const [rule, what] of JS_RULES) {
     for (const m of code.matchAll(rule)) ctx.report(firstLine + lineAt(code, m.index) - 1, `${what} (${USE_CSS})`);
+  }
+  if (ctx.admin) {
+    for (const m of code.matchAll(/setProperty\s*\(\s*["'`](--[\w-]+)["'`]/g)) {
+      if (ADMIN_OWNED.test(m[1])) ctx.report(firstLine + lineAt(code, m.index) - 1, `'${m[1]}' ${KEEP_IN_TOKENS}`);
+    }
   }
   const smooth = code.match(/(["'`])smooth\1/);
   if (smooth && !scope.includes("prefers-reduced-motion")) {
@@ -150,7 +186,7 @@ function files(root, rel) {
   return readdirSync(join(root, rel), { withFileTypes: true }).flatMap((entry) => {
     const path = rel ? `${rel}/${entry.name}` : entry.name;
     if (entry.isDirectory()) return SKIP_DIRS.has(entry.name) ? [] : files(root, path);
-    return /\.(css|html|js)$/.test(entry.name) && !SKIP_FILES.test(entry.name) ? [path] : [];
+    return /\.(css|html|js|ts)$/.test(entry.name) && !SKIP_FILES.test(entry.name) ? [path] : [];
   });
 }
 
@@ -175,6 +211,26 @@ function checkFile(root, path, ctx) {
   }
 }
 
+const asMs = (value) => value.replace(/^(\d*\.?\d+)(ms|s)$/i, (_, n, unit) => `${Math.round(n * (unit.toLowerCase() === "s" ? 1000 : 1))}ms`);
+
+// The admin's tokens must hold the core sheet's values. The sheet's first declaration is the value
+// (the later one is its reduced-motion override).
+function checkParity(root, report) {
+  if (!existsSync(join(root, ADMIN_TOKENS))) return;
+  if (!existsSync(join(root, CORE_SHEET))) return report(ADMIN_TOKENS, 1, `cannot compare: ${CORE_SHEET} is missing`);
+  const read = (path) => declarations(readFileSync(join(root, path), "utf8"), 1);
+  const core = read(CORE_SHEET), admin = read(ADMIN_TOKENS);
+  for (const name of SHARED) {
+    const want = core.find((d) => d.prop === name)?.value;
+    const have = admin.filter((d) => d.prop === name);
+    if (want === undefined) report(CORE_SHEET, 1, `'${name}' is missing, so the admin cannot be compared with it`);
+    else if (!have.length && !OPTIONAL.has(name)) report(ADMIN_TOKENS, 1, `'${name}: ${want}' is missing (the core motion sheet declares it)`);
+    else for (const d of have) {
+      if (asMs(d.value) !== asMs(want)) report(ADMIN_TOKENS, d.line, `'${name}: ${d.value}' differs from the core motion sheet's '${want}'`);
+    }
+  }
+}
+
 function main() {
   const root = resolve(process.argv[2] ?? join(__dirname, ".."));
   // A mistyped ROOT must not look like a clean tree.
@@ -183,15 +239,18 @@ function main() {
     return 1;
   }
   let status = 0;
+  const fail = (path, line, message) => {
+    console.log(`  ${path}:${line}: ${message}`);
+    status = 1;
+  };
   for (const { dir, ...rules } of targets(root)) {
     for (const path of files(root, dir).sort()) {
-      const report = (line, message) => {
-        console.log(`  ${path}:${line}: ${message}`);
-        status = 1;
-      };
-      checkFile(root, path, { ...rules, report });
+      const report = (line, message) => fail(path, line, message);
+      const file = { admin: path.startsWith("web/admin/"), tokenFile: path === ADMIN_TOKENS, reducedFile: path === ADMIN_REDUCED };
+      checkFile(root, path, { ...rules, ...file, report });
     }
   }
+  checkParity(root, fail);
   return status;
 }
 

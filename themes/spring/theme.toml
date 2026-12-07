@@ -7,8 +7,8 @@ id = "plumblog/spring"
 api = { min = 1, max = 1 }
 font_license = "Inter: SIL Open Font License 1.1, see assets/fonts/license-inter.txt"
 # Motion tokens (--dur-1, --dur-2, --ease, --state, --lift, --sink, --zoom), @keyframes rise, the page
-# cross-fade and reduced motion come from the core sheet.
-core_css = ["motion"]
+# cross-fade and reduced motion come from the core sheet; `text` sets how post text reads.
+core_css = ["motion", "text"]
 
 # Plugin slots the templates fill with slot(); a plugin partial for any other slot is not shown.
 slots = ["head", "body_start", "body_end", "before_post", "after_post", "footer"]

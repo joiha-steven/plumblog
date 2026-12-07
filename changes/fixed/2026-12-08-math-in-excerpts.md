@@ -1,0 +1,1 @@
+- Post lists and feeds printed math as its source code. A simple formula now reads as text and a complex one as an ellipsis. Old posts update at their next save (#521).
