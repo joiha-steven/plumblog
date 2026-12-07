@@ -1691,6 +1691,37 @@ fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
     assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
 }
 
+/// `sel` without spaces around `>` or at either end.
+fn squash(sel: &str) -> String {
+    sel.split('>').map(str::trim).collect::<Vec<_>>().join(">")
+}
+
+/// Every selector in `css` whose rule sets a negative letter-spacing.
+fn tightened(css: &str) -> Vec<String> {
+    let mut text = String::new();
+    let mut rest = css;
+    while let Some((before, after)) = rest.split_once("/*") {
+        text.push_str(before);
+        rest = after.split_once("*/").map_or("", |(_, a)| a);
+    }
+    text.push_str(rest);
+    let mut out = Vec::new();
+    for chunk in text.split('}') {
+        let Some((head, body)) = chunk.rsplit_once('{') else {
+            continue;
+        };
+        let sel = head.rsplit(['{', ';']).next().unwrap_or_default();
+        let tight = body.split(';').any(|d| {
+            d.split_once(':')
+                .is_some_and(|(p, v)| p.trim() == "letter-spacing" && v.trim().starts_with('-'))
+        });
+        if tight {
+            out.extend(sel.split(',').map(squash));
+        }
+    }
+    out
+}
+
 #[test]
 fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     let css = load(&theme_files(), &BTreeMap::new()).css().to_owned();
@@ -1710,13 +1741,37 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     ] {
         assert!(cjk.contains(decl), "{decl} in {cjk}");
     }
-    // Titles and the standfirst sit outside .prose and carry their own tracking; code keeps its
-    // monospace columns (no autospace after a kanji run).
-    for rule in [
-        ":is(h1,h2,h3,.standfirst):is(:lang(ja),:lang(zh)){letter-spacing:0}",
-        ".prose :is(pre,code){text-autospace:no-autospace}",
-    ] {
-        assert!(css.contains(rule), "{rule} in {css}");
+    // Code keeps its monospace columns (no autospace after a kanji run).
+    assert!(css.contains(".prose :is(pre,code,kbd){text-autospace:no-autospace}"));
+    // No Latin tracking anywhere in CJK: every selector that tightens letter-spacing, in style.css
+    // and in every style option (writer, grid, book, magazine), is named in the reset, which
+    // outranks each of them; a list title (.entry > .entry-title, cards too) among them.
+    let reset = css
+        .split(":is(:lang(ja),:lang(zh)),:is(")
+        .nth(1)
+        .and_then(|r| {
+            r.split("):is(:lang(ja),:lang(zh)){letter-spacing:0}")
+                .next()
+        })
+        .expect("a CJK tracking reset");
+    let named: Vec<String> = reset.split(',').map(squash).collect();
+    let mut tight = Vec::new();
+    for (path, text) in theme_files() {
+        if Path::new(&path).extension().is_some_and(|e| e == "css") {
+            tight.extend(tightened(&text).into_iter().map(|sel| (path.clone(), sel)));
+        }
+    }
+    assert!(
+        tight
+            .iter()
+            .any(|(p, sel)| p == "styles/writer.css" && sel == ".entry>.entry-title"),
+        "the writer list title is found: {tight:?}"
+    );
+    for (path, sel) in &tight {
+        assert!(
+            named.contains(sel),
+            "{path}: `{sel}` tightens tracking but is not in the CJK reset {named:?}"
+        );
     }
     // Phones: list markers stay inside the column.
     assert!(

@@ -14,8 +14,10 @@ Changed:
   the owner chose this over a full line), h2 2 lines above and 0.5 below, h3 1.5 and 0.25, every
   heading line one body line high, so a heading groups with the text under it.
 - Japanese and Chinese: Inter's negative tracking squeezed CJK glyphs and loose line breaking let a
-  line start with a small kana. Now line height 1.8, no tracking (post title, headings and
-  standfirst too), `line-break: strict`, `text-autospace: normal` except in code (it added 2 px
+  line start with a small kana. Now line height 1.8, no tracking anywhere (post title,
+  headings, standfirst, list and card titles, pager, related posts, site name, in every style
+  option: one reset names each selector that tightens tracking, and a render test fails when a
+  new one is missing), `line-break: strict`, `text-autospace: normal` except in code and kbd (it added 2 px
   after a kanji run in a 16 px code line, shifting monospace columns); Japanese headings use
   `word-break: auto-phrase`.
 - Phones: list markers hung 4 px from the screen edge; lists are indented to keep them in the column.
