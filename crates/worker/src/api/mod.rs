@@ -222,7 +222,10 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::MediaCleanMissing
         | ErrorCode::PostMultilangOff
         | ErrorCode::UpdateNeedsDeploy
-        | ErrorCode::UpdateRunBusy => 409,
+        | ErrorCode::UpdateRunBusy
+        | ErrorCode::UpdateRunMissing
+        | ErrorCode::UpdateOlderRelease
+        | ErrorCode::UpdateMinFrom => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
@@ -246,7 +249,13 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateStateUnreadable => 500,
         ErrorCode::UpdateNotReady => 501,
         // The receiver (or the Cloudflare API) failed, not this server.
-        ErrorCode::WebhookDeliveryFailed | ErrorCode::UpdateCloudflareError => 502,
+        // A release that fails its checks came from GitHub as it is: not the caller's input.
+        ErrorCode::WebhookDeliveryFailed
+        | ErrorCode::UpdateCloudflareError
+        | ErrorCode::UpdateGithubUnreachable
+        | ErrorCode::UpdateSignatureInvalid
+        | ErrorCode::UpdateHashMismatch
+        | ErrorCode::UpdatePackInvalid => 502,
         // The site is not set up for this yet (no configured origin, no WEBHOOK_KEY): not the
         // client's fault.
         ErrorCode::OriginMissing

@@ -83,13 +83,14 @@ export function makePack(version, { minFrom = "0.1.0", migrations = { "0035_upda
  * `comment` replaces the trusted comment; `signWith` signs with another key; `tamper` changes
  * SHA256SUMS after signing.
  */
-export function makeRelease(key, version, { pack = true, minFrom, comment, signWith, tamper = false, body = "## New\n\n- Faster **pages**.\n\n<script>alert(1)</script>\n" } = {}) {
+export function makeRelease(key, version, { pack = true, minFrom, assets, comment, signWith, tamper = false, blobTamper = false, body = "## New\n\n- Faster **pages**.\n\n<script>alert(1)</script>\n" } = {}) {
   const files = {};
   const lines = [`${"0".repeat(64)}  blog-x86_64-unknown-linux-musl.tar.gz`];
   if (pack) {
-    const p = makePack(version, { minFrom });
+    const p = makePack(version, { minFrom, ...(assets ? { assets } : {}) });
     files[`plumblog-update-v${version}.json`] = p.index;
-    files[`plumblog-update-v${version}.blob`] = p.blob;
+    // `blobTamper`: GitHub serves other bytes of the same length than SHA256SUMS signed.
+    files[`plumblog-update-v${version}.blob`] = blobTamper ? Buffer.from(p.blob.map((b, i) => (i === 0 ? b ^ 1 : b))) : p.blob;
     lines.push(`${sha(p.index)}  plumblog-update-v${version}.json`, `${sha(p.blob)}  plumblog-update-v${version}.blob`);
   }
   const sums = Buffer.from(lines.join("\n") + "\n");
@@ -102,12 +103,32 @@ export function makeRelease(key, version, { pack = true, minFrom, comment, signW
 /**
  * Starts the fake. `state.release` is what /releases/latest answers (null: 404; "down": 503);
  * `state.cf` is the Cloudflare side: the token it accepts, the account and script that exist,
- * and the secrets stored. Every request is in `calls` (path, method, headers, body).
+ * the secrets stored and the assets upload side. Every request is in `calls` (path, query,
+ * method, headers, body).
  */
 export async function startFake() {
   const state = {
     release: null,
-    cf: { token: null, account: "00000000000000000000000000000000", script: "plumblog-dev", secrets: {} },
+    delay: 0,
+    cf: {
+      token: null,
+      account: "00000000000000000000000000000000",
+      script: "plumblog-dev",
+      secrets: {},
+      // The running version's bindings (`GET .../versions/<id>`), as Cloudflare lists them.
+      bindings: [
+        { type: "d1", name: "DB", id: "d1-id" },
+        { type: "r2_bucket", name: "MEDIA", bucket_name: "plumblog-dev" },
+        { type: "assets", name: "ASSETS" },
+        { type: "version_metadata", name: "CF_VERSION_METADATA" },
+        { type: "secret_text", name: "WEBHOOK_KEY" },
+      ],
+      // Assets upload: hashes Cloudflare already has, how it groups the rest, and what came.
+      known: [],
+      bucketSize: 7,
+      session: null,
+      uploads: [],
+    },
   };
   const calls = [];
   const server = createServer(async (req, res) => {
@@ -115,7 +136,9 @@ export async function startFake() {
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks).toString();
     const url = new URL(req.url, "http://x");
-    calls.push({ method: req.method, path: url.pathname, headers: req.headers, body });
+    calls.push({ method: req.method, path: url.pathname, query: url.search, headers: req.headers, body });
+    // `state.delay` ms before answering: long enough for two requests to overlap in a test.
+    if (state.delay) await new Promise((ok) => setTimeout(ok, state.delay));
     const json = (status, v) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(v));
@@ -139,12 +162,11 @@ export async function startFake() {
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": file.length });
       return res.end(file);
     }
+    if (assetsRoutes(state.cf, req, url, body, json)) return;
     m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/secrets(?:\/([^/]+))?$/);
     if (m) {
       const cf = state.cf;
-      if (req.headers.authorization !== `Bearer ${cf.token}`) return json(400, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] });
-      if (m[1] !== cf.account) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
-      if (m[2] !== cf.script) return json(404, { success: false, errors: [{ code: 10007, message: "workers.api.error.script_not_found" }] });
+      if (refused(cf, req, m[1], m[2], json)) return;
       if (req.method === "GET" && !m[3]) return json(200, { success: true, result: Object.keys(cf.secrets).map((name) => ({ name, type: "secret_text" })) });
       if (req.method === "PUT" && !m[3]) {
         const s = JSON.parse(body);
@@ -162,4 +184,63 @@ export async function startFake() {
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const url = `http://127.0.0.1:${server.address().port}`;
   return { url, state, calls, close: () => new Promise((ok) => server.close(ok)) };
+}
+
+// The owner's token, account and script as Cloudflare checks them; true when it answered a refusal.
+function refused(cf, req, account, script, json) {
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(400, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (account !== cf.account) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
+  if (script !== cf.script) return json(404, { success: false, errors: [{ code: 10007, message: "workers.api.error.script_not_found" }] }), true;
+  return false;
+}
+
+/** The parts of a multipart body: `[{ name, type, data }]` (text). */
+export function parts(contentType, body) {
+  const boundary = /boundary=([A-Za-z0-9]+)/.exec(contentType ?? "")?.[1];
+  if (!boundary) return null;
+  return body.split(`--${boundary}`).slice(1, -1).map((chunk) => {
+    const [head, ...rest] = chunk.slice(2).split("\r\n\r\n");
+    const data = rest.join("\r\n\r\n").replace(/\r\n$/, "");
+    return { name: /name="([^"]+)"/.exec(head)?.[1], type: /Content-Type: (.+)/.exec(head)?.[1], data };
+  });
+}
+
+/** `GET .../versions/<id>`, the assets upload session and `POST .../workers/assets/upload`; true when it answered. */
+function assetsRoutes(cf, req, url, body, json) {
+  const p = url.pathname;
+  let m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/versions\/([^/]+)$/);
+  if (m && req.method === "GET") {
+    if (!refused(cf, req, m[1], m[2], json)) json(200, { success: true, result: { id: m[3], resources: { bindings: cf.bindings } } });
+    return true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/assets-upload-session$/);
+  if (m && req.method === "POST") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const manifest = JSON.parse(body).manifest;
+    const missing = [...new Set(Object.values(manifest).map((f) => f.hash))].filter((h) => !cf.known.includes(h));
+    const buckets = [];
+    for (let i = 0; i < missing.length; i += cf.bucketSize) buckets.push(missing.slice(i, i + cf.bucketSize));
+    cf.session = { jwt: `session-${randomBytes(8).toString("hex")}`, missing, got: new Set() };
+    json(200, { success: true, result: { jwt: cf.session.jwt, buckets } });
+    return true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/assets\/upload$/);
+  if (m && req.method === "POST") {
+    const s = cf.session;
+    if (!s || req.headers.authorization !== `Bearer ${s.jwt}` || m[1] !== cf.account) {
+      json(401, { success: false, errors: [{ code: 10001, message: "Unauthorized" }] });
+      return true;
+    }
+    if (url.searchParams.get("base64") !== "true") {
+      json(400, { success: false, errors: [{ code: 10002, message: "must include ?base64=true" }] });
+      return true;
+    }
+    const got = parts(req.headers["content-type"], body) ?? [];
+    cf.uploads.push({ hashes: got.map((g) => g.name), length: Number(req.headers["content-length"]), parts: got });
+    for (const g of got) s.got.add(g.name);
+    const done = s.missing.every((h) => s.got.has(h));
+    json(done ? 201 : 202, { success: true, result: done ? { jwt: `completion-${randomBytes(8).toString("hex")}` } : {} });
+    return true;
+  }
+  return false;
 }

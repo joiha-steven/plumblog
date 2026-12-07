@@ -16,7 +16,7 @@ export const MINISIG_NAME = "SHA256SUMS.minisig";
 // The API's answer for one release: notes are a CHANGELOG section, far below this.
 const MAX_API_BYTES = 1024 * 1024;
 // A .minisig is four short lines.
-const MAX_MINISIG_BYTES = 4096;
+export const MAX_MINISIG_BYTES = 4096;
 const utf8 = new TextDecoder();
 
 /** GitHub gave no usable answer (the status page's `github_unreachable`). */
@@ -84,14 +84,26 @@ async function fetchLatest(b) {
   const version = tag.startsWith("v") ? parseVersion(tag) : null;
   if (!version) return null;
   const date = typeof doc.published_at === "string" ? Date.parse(doc.published_at) : NaN;
+  return {
+    version,
+    published_at: Number.isFinite(date) ? date : 0,
+    body: typeof doc.body === "string" ? doc.body : "",
+    ...(await releaseFiles(b, version)),
+  };
+}
+
+/**
+ * The files the gate reads for release `version` (`parseVersion` array): `{ sums, minisig }`
+ * (texts) and `index` (bytes, fetched only when SHA256SUMS lists it); a missing file is null.
+ * Throws `Unreachable`.
+ */
+export async function releaseFiles(b, version) {
+  const tag = `v${version.join(".")}`;
   const sums = await file(b, tag, SUMS_NAME, SUMS_MAX_BYTES);
   const minisig = await file(b, tag, MINISIG_NAME, MAX_MINISIG_BYTES);
   const name = indexName(version);
   const listed = sums !== null && sumsGet(parseSums(utf8.decode(sums)).ok ?? [], name) !== null;
   return {
-    version,
-    published_at: Number.isFinite(date) ? date : 0,
-    body: typeof doc.body === "string" ? doc.body : "",
     sums: sums && utf8.decode(sums),
     minisig: minisig && utf8.decode(minisig),
     index: listed ? await file(b, tag, name, MAX_INDEX_BYTES) : null,

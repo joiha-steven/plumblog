@@ -1825,7 +1825,8 @@ pub const ROUTES: &[Route] = &[
     },
     // One step of an update per call: `action` is `start` (with `version`), `next`,
     // `rollback` or `cancel`; `token` unless one is remembered, never echoed or logged.
-    // Answer: the run. Answers `update.not_ready` until the run steps land.
+    // Answer: the run. A step this build cannot run yet (bookmark onwards, rollback) answers
+    // `update.not_ready`.
     Route {
         session_only: true,
         ..route(

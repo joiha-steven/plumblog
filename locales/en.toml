@@ -2613,6 +2613,13 @@ update_needs_deploy = "Updates need a one-time `blog deploy` first"
 update_run_busy = "An update is already running"
 update_state_unreadable = "The updater's saved state couldn't be read"
 update_not_ready = "This version can't install updates from the admin yet"
+update_run_missing = "No update is running"
+update_older_release = "An update was refused: that release isn't newer than this version"
+update_min_from = "An update was refused: this version is too old to update to that release directly"
+update_signature_invalid = "An update was refused: the release's signature didn't check out"
+update_hash_mismatch = "An update was refused: a release file doesn't match its signed checksum"
+update_pack_invalid = "An update was refused: the release's update files are missing or broken"
+update_github_unreachable = "GitHub couldn't be reached for a release file"
 
 [admin.langs]
 language = "Language"

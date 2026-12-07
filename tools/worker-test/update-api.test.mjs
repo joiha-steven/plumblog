@@ -126,12 +126,6 @@ test("a write without this site's Origin is refused before the module runs (CSRF
   assert.deepEqual(fake.state.cf.secrets, {});
 });
 
-test("the run route exists and says it is not ready yet", async () => {
-  const r = await call("POST", "/update/run", { body: { action: "start", version: "9.9.9", token: CF_TOKEN } });
-  assert.deepEqual([r.status, r.json], [501, { error: "update.not_ready" }], r.text);
-  assert.ok(!w.log().includes(CF_TOKEN), "token in Worker output");
-});
-
 test("the module gets a plain object and four bindings: never the cookie or Authorization header", async () => {
   const from = w.log().length;
   await call("PUT", "/update/token", { body: { remember: false } });

@@ -214,8 +214,11 @@ stable_codes! {
         // Worker's account or script; `cloudflare_error`: the Cloudflare API failed otherwise
         // (the log has its scrubbed text); `needs_deploy`: the Worker lacks `CF_ACCOUNT_ID` /
         // `CF_SCRIPT_NAME`, run `blog deploy` once; `run_busy`: an update is running;
-        // `state_unreadable`: the updater's R2 state could not be read; `not_ready`: the route
-        // exists but this build cannot run updates yet.
+        // `state_unreadable`: the updater's R2 state could not be read; `not_ready`: this build
+        // cannot run that step yet. `run_missing`: no update is running; `older_release`,
+        // `min_from`, `signature_invalid`, `hash_mismatch`, `pack_invalid`: a start refused by
+        // the release gate; `github_unreachable`: a release file could not be fetched (the run
+        // is kept, `next` tries again).
         UpdateTokenMissing => "update.token_missing",
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
@@ -225,6 +228,13 @@ stable_codes! {
         UpdateRunBusy => "update.run_busy",
         UpdateStateUnreadable => "update.state_unreadable",
         UpdateNotReady => "update.not_ready",
+        UpdateRunMissing => "update.run_missing",
+        UpdateOlderRelease => "update.older_release",
+        UpdateMinFrom => "update.min_from",
+        UpdateSignatureInvalid => "update.signature_invalid",
+        UpdateHashMismatch => "update.hash_mismatch",
+        UpdatePackInvalid => "update.pack_invalid",
+        UpdateGithubUnreachable => "update.github_unreachable",
     }
 }
 
@@ -550,97 +560,109 @@ mod tests {
 
     use super::{ErrorCode, Permission, RequestId, Role};
 
-    /// Pins every shipped code: renaming one breaks API clients and stored log rows.
+    /// Every shipped code: renaming one breaks API clients and stored log rows.
+    const PINNED: &[(ErrorCode, &str)] = &[
+        (ErrorCode::PostNotFound, "post.not_found"),
+        (ErrorCode::UserNotFound, "user.not_found"),
+        (ErrorCode::Forbidden, "auth.forbidden"),
+        (ErrorCode::Unauthenticated, "auth.unauthenticated"),
+        (ErrorCode::InvalidInput, "input.invalid"),
+        (ErrorCode::Storage, "store.failed"),
+        (ErrorCode::Internal, "internal"),
+        (ErrorCode::NotFound, "store.not_found"),
+        (ErrorCode::Conflict, "store.conflict"),
+        (ErrorCode::InviteInvalid, "invite.invalid"),
+        (ErrorCode::InvalidCredentials, "auth.invalid_credentials"),
+        (ErrorCode::Locked, "auth.locked"),
+        (ErrorCode::TurnstileRequired, "auth.turnstile_required"),
+        (ErrorCode::PasskeyInvalid, "auth.passkey_invalid"),
+        (ErrorCode::SetupInvalid, "setup.invalid"),
+        (ErrorCode::RouteNotFound, "api.not_found"),
+        (ErrorCode::OriginMissing, "settings.origin_missing"),
+        (ErrorCode::ReauthRequired, "auth.reauth_required"),
+        (ErrorCode::BodyTooLarge, "api.body_too_large"),
+        (ErrorCode::LengthRequired, "api.length_required"),
+        (ErrorCode::WebhookKeyInvalid, "webhook.key_invalid"),
+        (ErrorCode::WebhookUrlBlocked, "webhook.url_blocked"),
+        (
+            ErrorCode::WebhookSecretUnreadable,
+            "webhook.secret_unreadable",
+        ),
+        (ErrorCode::WebhookDeliveryFailed, "webhook.delivery_failed"),
+        (ErrorCode::WebhookLimit, "webhook.limit_reached"),
+        (ErrorCode::TooComplex, "input.too_complex"),
+        (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
+        (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
+        (ErrorCode::RedirectFromLive, "redirect.from_live"),
+        (ErrorCode::RedirectLoop, "redirect.loop"),
+        (ErrorCode::CommentsUnavailable, "comments.unavailable"),
+        (ErrorCode::CommentsClosed, "comments.closed"),
+        (ErrorCode::CommentName, "comments.name_invalid"),
+        (ErrorCode::CommentBody, "comments.body_invalid"),
+        (ErrorCode::CommentLinks, "comments.too_many_links"),
+        (ErrorCode::CommentForm, "comments.form_invalid"),
+        (ErrorCode::CommentCheckFailed, "comments.check_failed"),
+        (ErrorCode::CommentRateLimited, "comments.rate_limited"),
+        (ErrorCode::ThemeUnavailable, "theme.unavailable"),
+        (ErrorCode::ResetExpired, "auth.reset_expired"),
+        (ErrorCode::LastOwner, "user.last_owner"),
+        (ErrorCode::PageStoreFailed, "pages.store_failed"),
+        (ErrorCode::PagePrerenderFailed, "pages.prerender_failed"),
+        (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
+        (ErrorCode::RateLimited, "api.rate_limited"),
+        (ErrorCode::UploadQuota, "media.daily_quota"),
+        (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
+        (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
+        (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
+        (ErrorCode::DailyLimit, "store.daily_limit"),
+        (
+            ErrorCode::LanguagesOverBudget,
+            "settings.languages_over_budget",
+        ),
+        (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
+        (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
+        (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
+        (ErrorCode::AnonymityOn, "settings.anonymity_on"),
+        (
+            ErrorCode::MultilangSlugClash,
+            "settings.multilang_slug_clash",
+        ),
+        (ErrorCode::PostMultilangOff, "post.multilang_off"),
+        (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
+        (ErrorCode::MediaTypeRefused, "media.type_refused"),
+        (ErrorCode::MediaAnonymityFiles, "media.anonymity_files"),
+        (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
+        (ErrorCode::MediaCleanMissing, "media.clean_missing"),
+        (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
+        (ErrorCode::DemoReadOnly, "demo.read_only"),
+        (ErrorCode::UpdateTokenMissing, "update.token_missing"),
+        (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),
+        (ErrorCode::UpdateTokenRejected, "update.token_rejected"),
+        (ErrorCode::UpdateAccountMismatch, "update.account_mismatch"),
+        (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
+        (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
+        (ErrorCode::UpdateRunBusy, "update.run_busy"),
+        (ErrorCode::UpdateStateUnreadable, "update.state_unreadable"),
+        (ErrorCode::UpdateNotReady, "update.not_ready"),
+        (ErrorCode::UpdateRunMissing, "update.run_missing"),
+        (ErrorCode::UpdateOlderRelease, "update.older_release"),
+        (ErrorCode::UpdateMinFrom, "update.min_from"),
+        (
+            ErrorCode::UpdateSignatureInvalid,
+            "update.signature_invalid",
+        ),
+        (ErrorCode::UpdateHashMismatch, "update.hash_mismatch"),
+        (ErrorCode::UpdatePackInvalid, "update.pack_invalid"),
+        (
+            ErrorCode::UpdateGithubUnreachable,
+            "update.github_unreachable",
+        ),
+    ];
+
     #[test]
     fn error_codes_are_pinned() {
         let table: Vec<_> = ErrorCode::ALL.iter().map(|c| (*c, c.as_str())).collect();
-        assert_eq!(
-            table,
-            [
-                (ErrorCode::PostNotFound, "post.not_found"),
-                (ErrorCode::UserNotFound, "user.not_found"),
-                (ErrorCode::Forbidden, "auth.forbidden"),
-                (ErrorCode::Unauthenticated, "auth.unauthenticated"),
-                (ErrorCode::InvalidInput, "input.invalid"),
-                (ErrorCode::Storage, "store.failed"),
-                (ErrorCode::Internal, "internal"),
-                (ErrorCode::NotFound, "store.not_found"),
-                (ErrorCode::Conflict, "store.conflict"),
-                (ErrorCode::InviteInvalid, "invite.invalid"),
-                (ErrorCode::InvalidCredentials, "auth.invalid_credentials"),
-                (ErrorCode::Locked, "auth.locked"),
-                (ErrorCode::TurnstileRequired, "auth.turnstile_required"),
-                (ErrorCode::PasskeyInvalid, "auth.passkey_invalid"),
-                (ErrorCode::SetupInvalid, "setup.invalid"),
-                (ErrorCode::RouteNotFound, "api.not_found"),
-                (ErrorCode::OriginMissing, "settings.origin_missing"),
-                (ErrorCode::ReauthRequired, "auth.reauth_required"),
-                (ErrorCode::BodyTooLarge, "api.body_too_large"),
-                (ErrorCode::LengthRequired, "api.length_required"),
-                (ErrorCode::WebhookKeyInvalid, "webhook.key_invalid"),
-                (ErrorCode::WebhookUrlBlocked, "webhook.url_blocked"),
-                (
-                    ErrorCode::WebhookSecretUnreadable,
-                    "webhook.secret_unreadable"
-                ),
-                (ErrorCode::WebhookDeliveryFailed, "webhook.delivery_failed"),
-                (ErrorCode::WebhookLimit, "webhook.limit_reached"),
-                (ErrorCode::TooComplex, "input.too_complex"),
-                (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
-                (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
-                (ErrorCode::RedirectFromLive, "redirect.from_live"),
-                (ErrorCode::RedirectLoop, "redirect.loop"),
-                (ErrorCode::CommentsUnavailable, "comments.unavailable"),
-                (ErrorCode::CommentsClosed, "comments.closed"),
-                (ErrorCode::CommentName, "comments.name_invalid"),
-                (ErrorCode::CommentBody, "comments.body_invalid"),
-                (ErrorCode::CommentLinks, "comments.too_many_links"),
-                (ErrorCode::CommentForm, "comments.form_invalid"),
-                (ErrorCode::CommentCheckFailed, "comments.check_failed"),
-                (ErrorCode::CommentRateLimited, "comments.rate_limited"),
-                (ErrorCode::ThemeUnavailable, "theme.unavailable"),
-                (ErrorCode::ResetExpired, "auth.reset_expired"),
-                (ErrorCode::LastOwner, "user.last_owner"),
-                (ErrorCode::PageStoreFailed, "pages.store_failed"),
-                (ErrorCode::PagePrerenderFailed, "pages.prerender_failed"),
-                (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
-                (ErrorCode::RateLimited, "api.rate_limited"),
-                (ErrorCode::UploadQuota, "media.daily_quota"),
-                (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
-                (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
-                (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
-                (ErrorCode::DailyLimit, "store.daily_limit"),
-                (
-                    ErrorCode::LanguagesOverBudget,
-                    "settings.languages_over_budget"
-                ),
-                (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
-                (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
-                (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
-                (ErrorCode::AnonymityOn, "settings.anonymity_on"),
-                (
-                    ErrorCode::MultilangSlugClash,
-                    "settings.multilang_slug_clash"
-                ),
-                (ErrorCode::PostMultilangOff, "post.multilang_off"),
-                (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
-                (ErrorCode::MediaTypeRefused, "media.type_refused"),
-                (ErrorCode::MediaAnonymityFiles, "media.anonymity_files"),
-                (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
-                (ErrorCode::MediaCleanMissing, "media.clean_missing"),
-                (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
-                (ErrorCode::DemoReadOnly, "demo.read_only"),
-                (ErrorCode::UpdateTokenMissing, "update.token_missing"),
-                (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),
-                (ErrorCode::UpdateTokenRejected, "update.token_rejected"),
-                (ErrorCode::UpdateAccountMismatch, "update.account_mismatch"),
-                (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
-                (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
-                (ErrorCode::UpdateRunBusy, "update.run_busy"),
-                (ErrorCode::UpdateStateUnreadable, "update.state_unreadable"),
-                (ErrorCode::UpdateNotReady, "update.not_ready"),
-            ]
-        );
+        assert_eq!(table, PINNED);
     }
 
     /// Role codes are stored in D1 rows.

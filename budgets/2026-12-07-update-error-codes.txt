@@ -1,2 +1,3 @@
-# why: the admin updater's nine `update.*` error codes join ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer; measured on the branch: shell 26847 (cap 26790).
-shell 60
+# why: the admin updater's sixteen `update.*` error codes join ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer (the editor load counts the shell too); measured on the branch: shell 26885 (cap 26850 before the run route's seven), editor load 187557 (cap 187527).
+shell 100
+editor-load 40

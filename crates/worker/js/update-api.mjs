@@ -9,6 +9,7 @@
 
 import { scrub } from "./update-cloudflare.mjs";
 import { bases } from "./update-fetch.mjs";
+import { run } from "./update-run.mjs";
 import { status } from "./update-status.mjs";
 import { token } from "./update-token.mjs";
 
@@ -18,18 +19,21 @@ const BINDINGS = ["MEDIA", "DB", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAM
 /**
  * The request context every route gets: `now` (ms), `log` (`[request id]`), `fields` (the
  * route's checked fields), `plan` ("free" | "paid"), `running` ({ version, version_id }),
- * `releaseKey` (minisign public key text), `bases` (update-fetch.mjs) and `env` (BINDINGS).
+ * `releaseKey` (minisign public key text), `bases` (update-fetch.mjs), `env` (BINDINGS),
+ * `requestId` (the run's lease holder) and `token` (pasted, else remembered; "" when neither).
  */
 export function context(input, env) {
   return {
     now: Date.now(),
     log: `[${input.request_id}]`,
+    requestId: String(input.request_id),
     fields: input.fields ?? {},
     plan: input.plan,
     running: input.running,
     releaseKey: input.release_key,
     bases: bases(input.test),
     env,
+    token: (typeof input.fields?.token === "string" ? input.fields.token.trim() : "") || String(env.UPDATE_TOKEN ?? "").trim(),
   };
 }
 
@@ -47,7 +51,7 @@ export async function handle(input, env) {
       case "token":
         return await token(c);
       case "run":
-        return { error: "update.not_ready", detail: "the run steps are not in this build" };
+        return await run(c);
       default:
         return { error: "internal", detail: `update: no route ${input.route}` };
     }

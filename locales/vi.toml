@@ -2569,6 +2569,13 @@ update_needs_deploy = "Cần chạy `blog deploy` một lần trước khi cập
 update_run_busy = "Đang có một lần cập nhật chạy"
 update_state_unreadable = "Không đọc được trạng thái đã lưu của trình cập nhật"
 update_not_ready = "Bản này chưa cài được bản cập nhật từ trang quản trị"
+update_run_missing = "Không có lần cập nhật nào đang chạy"
+update_older_release = "Cập nhật bị từ chối: bản phát hành đó không mới hơn bản đang chạy"
+update_min_from = "Cập nhật bị từ chối: bản đang chạy quá cũ để lên thẳng bản phát hành đó"
+update_signature_invalid = "Cập nhật bị từ chối: chữ ký của bản phát hành không đúng"
+update_hash_mismatch = "Cập nhật bị từ chối: một tệp của bản phát hành không khớp mã kiểm đã ký"
+update_pack_invalid = "Cập nhật bị từ chối: tệp cập nhật của bản phát hành bị thiếu hoặc hỏng"
+update_github_unreachable = "Không kết nối được GitHub để tải tệp của bản phát hành"
 
 [admin.langs]
 language = "Ngôn ngữ"

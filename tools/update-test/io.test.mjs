@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { handle } from "../../crates/worker/js/update-api.mjs";
 import { classify, scrub, site, tokenShaped } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
+import { CANCEL_BEFORE, record } from "../../crates/worker/js/update-run.mjs";
 import { busy, dropLease, LEASE_MS, loadRun, publicRun, saveRun, takeLease } from "../../crates/worker/js/update-state.mjs";
 
 test("production bases unless the wasm handed over a test origin", () => {
@@ -66,8 +67,8 @@ test("the module refuses any input or binding it is not listed for", async () =>
   assert.match(cookie.detail, /refused input cookie/);
   const env = await handle(input, { ASSETS: {} });
   assert.match(env.detail, /refused input ASSETS/);
-  const run = await handle({ ...input, route: "run" }, {});
-  assert.equal(run.error, "update.not_ready");
+  const run = await handle({ ...input, route: "run", fields: { action: "upgrade" } }, {});
+  assert.equal(run.error, "input.invalid", "an unknown action, refused before any state is read");
 });
 
 /** An R2 bucket with etags and `onlyIf` (etagMatches, or `if-none-match: *` Headers), as R2 answers: null when the condition fails. */
@@ -114,4 +115,17 @@ test("one lease at a time; a dead holder's lease frees itself; a stale run write
   assert.ok(busy(stored.run));
   assert.deepEqual(Object.keys(publicRun(stored.run)), ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "previous_version_id"]);
   assert.equal(publicRun(stored.run).index, 1);
+});
+
+test("the run route: run_missing without a run, the lease given back, the token in no answer or record", async () => {
+  const b = fakeBucket();
+  const token = `cfut_${"9".repeat(40)}`;
+  const input = { route: "run", request_id: "req-1", fields: { action: "next", token }, plan: "free", running: { version: "0.1.1", version_id: "v1" }, release_key: "x" };
+  const out = await handle(input, { MEDIA: b });
+  assert.equal(out.error, "update.run_missing");
+  assert.ok(!JSON.stringify(out).includes(token));
+  assert.ok(await takeLease(b, "req-2", Date.now()), "the lease was dropped after the refusal");
+  const failed = { id: "r", version: "0.2.0", from_version: "0.1.1", step: "fetch_blob", status: "failed", error: { code: "hash_mismatch", step: "fetch_blob" } };
+  assert.deepEqual(record("update.failed", failed).fields, [["action", "update.failed"], ["from", "0.1.1"], ["to", "0.2.0"], ["step", "fetch_blob"], ["error", "hash_mismatch"]]);
+  assert.equal(CANCEL_BEFORE, 8, "cancel only before deploy_canary");
 });

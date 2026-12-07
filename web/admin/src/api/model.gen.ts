@@ -75,6 +75,13 @@ export const ERROR_CODES = [
   "update.run_busy",
   "update.state_unreadable",
   "update.not_ready",
+  "update.run_missing",
+  "update.older_release",
+  "update.min_from",
+  "update.signature_invalid",
+  "update.hash_mismatch",
+  "update.pack_invalid",
+  "update.github_unreachable",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
