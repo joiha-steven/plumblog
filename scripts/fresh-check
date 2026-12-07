@@ -15,7 +15,10 @@ if ! tree=$(git merge-tree --write-tree --no-messages "$base" "$head"); then
   echo "fresh-check: ${head:0:8} does not merge cleanly with ${base:0:8}"
   exit 2
 fi
-merged=$(git commit-tree "$tree" -p "$base" -p "$head" -m "fresh-check: ${head:0:8} on ${base:0:8}")
+# A fixed identity: the workflow runs this under `env -i` with no git config (no user.name).
+merged=$(GIT_AUTHOR_NAME=fresh-check GIT_AUTHOR_EMAIL=fresh-check@localhost \
+  GIT_COMMITTER_NAME=fresh-check GIT_COMMITTER_EMAIL=fresh-check@localhost \
+  git commit-tree "$tree" -p "$base" -p "$head" -m "fresh-check: ${head:0:8} on ${base:0:8}")
 wt=$(mktemp -d "${TMPDIR:-/tmp}/fresh-check.XXXXXX")
 # Only this run's own throwaway worktree is removed.
 cleanup() { rm -rf "$wt"; git worktree prune; }
