@@ -25,8 +25,20 @@ pub enum Reason {
     Order,
     /// The url does not start with `https://`.
     Scheme,
-    /// The url has no host.
+    /// The url has no usable host (empty, or not a name or address).
     Host,
+    /// The port is empty, not a number, or outside 1 to 65535.
+    Port,
+    /// The host is `localhost` or a `.localhost` name.
+    Local,
+    /// The host is a loopback address (`127.0.0.0/8`, `::1`).
+    Loopback,
+    /// The host is in a private range (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`).
+    Private,
+    /// The host is a link-local address (`169.254/16`, `fe80::/10`).
+    LinkLocal,
+    /// The host is the unspecified address (`0.0.0.0`, `::`).
+    Unspecified,
     /// The url carries user info (`user@host`).
     Userinfo,
     /// The url has whitespace or a control character.
@@ -214,10 +226,7 @@ pub fn check_update_url(url: &str) -> Result<(), Reason> {
     if authority.contains('@') {
         return Err(Reason::Userinfo);
     }
-    if authority.is_empty() || authority.starts_with(':') {
-        return Err(Reason::Host);
-    }
-    Ok(())
+    crate::url_host::check_authority(authority)
 }
 
 #[cfg(test)]
@@ -365,6 +374,13 @@ mod tests {
             ("https://", Reason::Host),
             ("https:///path", Reason::Host),
             ("https://:443/x", Reason::Host),
+            ("https://localhost/x", Reason::Local),
+            ("https://127.0.0.1/x", Reason::Loopback),
+            ("https://10.0.0.1:8443/x", Reason::Private),
+            ("https://169.254.169.254/x", Reason::LinkLocal),
+            ("https://0.0.0.0/", Reason::Unspecified),
+            ("https://[::1]/x", Reason::Loopback),
+            ("https://example.com:99999/x", Reason::Port),
             ("https://user@example.com", Reason::Userinfo),
             ("https://user:pw@example.com/x", Reason::Userinfo),
             ("https://example.com/a b", Reason::Control),

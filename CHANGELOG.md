@@ -27,6 +27,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 ### Before you update
 
 - If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
+- If you made your own theme, `blog theme push` refuses it until its `theme.toml` has `id`, `version` and `api`. The theme already on your site keeps working. Run `blog theme check` on its folder and add what it names (#456).
 
 ### For theme and plugin authors
 

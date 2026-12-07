@@ -1,6 +1,7 @@
 //! The version of the whole theme and plugin contract, and the load-time check of a
 //! manifest's `api` range against it.
 
+use crate::theme::{MANIFEST, ThemeError, ThemeFiles};
 use plumblog_model::package::ApiRange;
 use serde_json::Value;
 
@@ -10,6 +11,16 @@ use serde_json::Value;
 /// declares the range it runs on as `api = { min, max }` in its manifest. ([`crate::THEME_API`]
 /// is only the shape of the pushed `theme.json` document.)
 pub const API: u32 = 1;
+
+/// The theme's manifest text (`theme.toml.json`), after its `api` range passed [`check_api`].
+pub(crate) fn read_manifest(theme: &dyn ThemeFiles) -> Result<&str, ThemeError> {
+    let src = theme
+        .read(MANIFEST)
+        .ok_or_else(|| ThemeError::new(format!("{MANIFEST} is missing")))?;
+    let manifest: Value = serde_json::from_str(src).unwrap_or(Value::Null);
+    check_api(manifest.get("api")).map_err(|e| ThemeError::new(format!("theme.toml: {e}")))?;
+    Ok(src)
+}
 
 /// Refuses a manifest whose `api` is present but malformed or leaves out [`API`]. A missing
 /// `api` passes: themes were pushed before the contract existed.

@@ -1334,7 +1334,7 @@ fix = "Set api = { min = N, max = N } with whole numbers from 1, min not above m
 
 [cli.finding.package_update_url]
 what = "`update_url` is not valid."
-fix = "Use a plain https:// address (a host, no user name or password, no spaces, no #fragment, at most 512 characters), or remove the line: without it the package is never checked for updates."
+fix = "Use a plain https:// address (a public host, not localhost or a private address, no user name or password, no spaces, no #fragment, at most 512 characters), or remove the line: without it the package is never checked for updates."
 
 [cli.finding.package]
 id_missing = "`id` is missing."
@@ -1354,6 +1354,12 @@ api_range = "`api` covers {min} to {max} but this blog runs API {api}."
 update_url_type = "`update_url` must be text, got {got}."
 update_url_scheme = "`update_url` must start with https://, got \"{got}\"."
 update_url_host = "`update_url` has no host name: \"{got}\"."
+update_url_port = "`update_url` has a port that is not a number from 1 to 65535: \"{got}\"."
+update_url_local = "`update_url` points at localhost, which only this machine can reach: \"{got}\"."
+update_url_loopback = "`update_url` points at a loopback address (127.x.x.x or ::1): \"{got}\"."
+update_url_private = "`update_url` points at a private network address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7): \"{got}\"."
+update_url_link_local = "`update_url` points at a link-local address (169.254.x.x or fe80::/10): \"{got}\"."
+update_url_unspecified = "`update_url` points at an unspecified address (0.x.x.x or ::): \"{got}\"."
 update_url_userinfo = "`update_url` must not contain a user name or password: \"{got}\"."
 update_url_control = "`update_url` must not contain spaces or control characters: \"{got}\"."
 update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."

@@ -5,6 +5,7 @@
 use super::finding::{Finding, Kind, Level};
 use plumblog_i18n::{Key, key};
 use plumblog_model::package::{ApiRange, PackageId, Reason, Version, check_update_url};
+use plumblog_render::{API, ThemeFiles};
 
 /// The plain sentence for a refused value; `field` is the manifest key.
 fn sentence(field: &str, r: Reason) -> Key {
@@ -18,6 +19,12 @@ fn sentence(field: &str, r: Reason) -> Key {
         ("api", _) => key!("cli.finding.package.api_shape"),
         (_, Reason::Scheme) => key!("cli.finding.package.update_url_scheme"),
         (_, Reason::Host) => key!("cli.finding.package.update_url_host"),
+        (_, Reason::Port) => key!("cli.finding.package.update_url_port"),
+        (_, Reason::Local) => key!("cli.finding.package.update_url_local"),
+        (_, Reason::Loopback) => key!("cli.finding.package.update_url_loopback"),
+        (_, Reason::Private) => key!("cli.finding.package.update_url_private"),
+        (_, Reason::LinkLocal) => key!("cli.finding.package.update_url_link_local"),
+        (_, Reason::Unspecified) => key!("cli.finding.package.update_url_unspecified"),
         (_, Reason::Userinfo) => key!("cli.finding.package.update_url_userinfo"),
         (_, Reason::Control) => key!("cli.finding.package.update_url_control"),
         (_, Reason::Fragment) => key!("cli.finding.package.update_url_fragment"),
@@ -64,7 +71,7 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "update_url",
         Use::Optional,
         Use::Optional,
-        "Where a newer version is published: `https://`, a host, no user name, no spaces, no `#fragment`, at most 512 characters. Without it the package is never checked for updates.",
+        "Where a newer version is published: `https://`, a public host (not localhost or a private address), no user name, no spaces, no `#fragment`, at most 512 characters. Without it the package is never checked for updates.",
     ),
     (
         "author",
@@ -237,10 +244,26 @@ fn update_url_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding>
         .map(|r| at(sentence("update_url", r)).arg("got", text))
 }
 
+/// Package findings for the theme folder's `theme.toml` (none when it is hidden or unreadable).
+#[must_use]
+pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
+    files
+        .read("theme.toml")
+        .map_or_else(Vec::new, |src| check("theme.toml", src, API))
+}
+
+/// The same for the plugin folder's `plugin.toml`.
+#[must_use]
+pub fn check_plugin(files: &dyn ThemeFiles) -> Vec<Finding> {
+    files
+        .read("plugin.toml")
+        .map_or_else(Vec::new, |src| check("plugin.toml", src, API))
+}
+
 /// Findings for the four package fields of the manifest `src` (`file` is its name).
 /// `current_api` is this blog's API for the package kind.
 #[must_use]
-pub fn check(file: &str, src: &str, current_api: u32) -> Vec<Finding> {
+fn check(file: &str, src: &str, current_api: u32) -> Vec<Finding> {
     let Ok(m) = toml::from_str::<toml::Table>(src) else {
         return Vec::new();
     };

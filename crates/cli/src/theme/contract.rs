@@ -6,7 +6,7 @@ use super::files::{MAX_FILE, MAX_FILES, MAX_TEXT};
 use super::finding::{Kind, Level};
 use super::package::{FIELDS, Use};
 use crate::text::Text;
-use plumblog_i18n::key;
+use plumblog_i18n::{Key, key};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{API, SLOTS};
 use std::fmt::Write as _;
@@ -33,6 +33,9 @@ fn use_word(u: Use) -> &'static str {
         Use::Required => "required",
     }
 }
+
+/// The guide's one-line summary.
+pub const SUMMARY: Key = key!("cli.guide.contract_summary");
 
 /// The page, with each check's rule text in `text`'s language.
 #[must_use]
@@ -67,8 +70,8 @@ pub fn reference(text: &Text) -> String {
          them is coming to this page (#456).\n\n## Files and limits\n\n\
          - Theme folder: {}.\n- Plugin folder: {}.\n\
          - At most {MAX_FILES} files; a text file at most {} MB, any file at most {} MB.\n\
-         - Reader CSS at most {} KB and theme scripts at most {} KB, compressed; a plugin must \
-         not push the page CSS over that.\n\
+         - Reader CSS at most {} KB compressed (an error; a plugin must not push the page CSS \
+         over it). Theme scripts over {} KB compressed draw a warning.\n\
          - The pushed `theme.json` at most {} KB.\n\
          - No secrets or credentials, no symbolic links, nothing else at the top level.\n",
         names(SLOTS),
@@ -93,7 +96,7 @@ pub fn reference(text: &Text) -> String {
     );
     o.push_str(
         "\n## Versions and changes\n\n\
-         - `version` is semver and goes up on every change that ships.\n\
+         - `version` is semver.\n\
          - `api` says which core API numbers the package runs on; check reports a package whose \
          range leaves out this blog's API.\n\
          - A breaking change to the theme or plugin contract raises the API number. It is \
@@ -111,8 +114,34 @@ pub fn reference(text: &Text) -> String {
     o.push_str(
         "\n## Rules no tool can check\n\n\
          - What you declare is true: font licenses, authorship, the update address.\n\
+         - `version` goes up on every change that ships.\n\
          - The theme is readable and usable; the plugin does what its name says.\n\
          - A plugin loads nothing from outside domains.\n",
     );
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_lists_every_rule_slot_and_limit() {
+        let text = reference(&Text::new("en"));
+        for kind in Kind::ALL {
+            assert!(text.contains(&format!("`{}`", kind.id())), "{kind:?}");
+        }
+        for slot in SLOTS {
+            assert!(text.contains(&format!("`{slot}`")), "{slot}");
+        }
+        assert!(text.contains(&format!("Contract API: {API}.")));
+        // Levels in the limits match the kinds: the script budget only warns.
+        assert_eq!(Kind::ThemeJsSize.level(), Level::Warning);
+        assert!(text.contains("scripts over 5 KB compressed draw a warning"));
+        // Rules carry no unfilled `{arg}` from the fix sentences.
+        for arg in ["{file}", "{name}", "{api}", "{text}", "{fg}"] {
+            assert!(!text.contains(arg), "{arg}");
+        }
+        assert!(text.contains("covering API <api>"));
+    }
 }

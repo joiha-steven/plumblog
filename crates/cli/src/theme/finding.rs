@@ -410,3 +410,54 @@ pub fn report(text: &Text, dir: &str, findings: &[Finding]) -> Result<String, St
         Err(format!("{summary}\n{out}").trim_end().to_owned())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+
+    /// No wildcard: a new `Kind` variant does not compile until it is listed here, and the
+    /// test below then fails until it is in `Kind::ALL` too.
+    const fn position(k: Kind) -> usize {
+        match k {
+            Kind::ThemeLoad => 0,
+            Kind::ThemeTemplate => 1,
+            Kind::ThemeTemplateDefault => 2,
+            Kind::ThemeDarkToken => 3,
+            Kind::ThemeContrast => 4,
+            Kind::ThemeCssSize => 5,
+            Kind::ThemeJsSize => 6,
+            Kind::ThemeHardColor => 7,
+            Kind::ThemeIdName => 8,
+            Kind::ThemeLocaleKey => 9,
+            Kind::ThemePageProblem => 10,
+            Kind::ThemeAssetMissing => 11,
+            Kind::ThemeTooLarge => 12,
+            Kind::ThemePushed => 13,
+            Kind::FileSecretName => 14,
+            Kind::FileSecretContent => 15,
+            Kind::FileStray => 16,
+            Kind::FileSymlink => 17,
+            Kind::FileAdmin => 18,
+            Kind::FileTooMany => 19,
+            Kind::FileAssetName => 20,
+            Kind::FileTooLarge => 21,
+            Kind::FileNotText => 22,
+            Kind::TextHard => 23,
+            Kind::PluginLoad => 24,
+            Kind::PluginBroken => 25,
+            Kind::PluginCssSize => 26,
+            Kind::PackageId => 27,
+            Kind::PackageVersion => 28,
+            Kind::PackageApi => 29,
+            Kind::PackageUpdateUrl => 30,
+        }
+    }
+
+    #[test]
+    fn all_lists_every_kind_once_in_order() {
+        for (i, k) in Kind::ALL.into_iter().enumerate() {
+            assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
+        }
+        assert_eq!(Kind::ALL.len(), 31);
+    }
+}
