@@ -63,10 +63,9 @@ Don't poll CI: Auto-fix and the main session watch it.
 | `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.
-- A rerun re-tests the merge commit its run started with, not today's main (#498 and #501, each
-  green alone, broke main together). Rerun only if main has not moved since; else merge it, push.
-- Logs: `gh run view <run-id> --job <job-id> --log`.
-- Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
+- A rerun re-tests its run's old merge commit, not today's main (#498 and #501 broke main that
+  way): rerun only if main has not moved since; else merge main and push.
+- Logs: `gh run view <run-id> --job <job-id> --log`. Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
 
 A failure unrelated to the change (a flaky test also seen on main): rerun only the failed jobs with
 `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake.
