@@ -5,7 +5,7 @@
 use super::finding::{Finding, Kind, Level};
 use plumblog_i18n::{Key, key};
 use plumblog_model::package::{ApiRange, PackageId, Reason, Version, check_update_url};
-use plumblog_render::{API, ThemeFiles, core_css_names, unknown_core_css};
+use plumblog_render::{API, Theme, ThemeFiles, core_css_names};
 
 /// The plain sentence for a refused value; `field` is the manifest key.
 fn sentence(field: &str, r: Reason) -> Key {
@@ -253,17 +253,16 @@ fn update_url_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding>
 /// Package findings for the theme folder's `theme.toml` (none when it is hidden or unreadable).
 #[must_use]
 pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
-    files.read("theme.toml").map_or_else(Vec::new, |src| {
-        let mut out = check("theme.toml", src, API);
-        out.extend(core_css(files, src));
-        out
-    })
+    files
+        .read("theme.toml")
+        .map_or_else(Vec::new, |src| check("theme.toml", src, API))
 }
 
 /// The blog skips a sheet it does not ship, so only this check catches a mistyped name.
-fn core_css(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
+pub(super) fn core_css(theme: &Theme, src: &str) -> Vec<Finding> {
     let line = src.lines().position(|l| l.starts_with("core_css"));
-    unknown_core_css(files)
+    theme
+        .unknown_core_css()
         .into_iter()
         .map(|name| {
             let line = line.map(|n| n + 1);

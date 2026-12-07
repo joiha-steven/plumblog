@@ -91,8 +91,7 @@ pub(crate) struct Manifest {
     /// The `sizes` attribute of body images: how wide the theme draws them.
     #[serde(default)]
     image_sizes: Option<String>,
-    /// Core stylesheets to inline before `style.css` ([`crate::core_css`]); an older core
-    /// ignores the key, so the theme still loads there.
+    /// Sheets of [`crate::core_css`] to inline; an older core ignores the key and still loads.
     #[serde(default)]
     core_css: Vec<String>,
     #[serde(default)]
@@ -125,7 +124,7 @@ struct Colors {
 
 /// Everything loaded once per Worker isolate: parsing and compiling cost far more than a
 /// render, so per-request work is [`Theme::with_options`] (cheap) and the template render.
-struct Shared {
+pub(crate) struct Shared {
     name: String,
     version: Option<String>,
     author: Option<String>,
@@ -133,6 +132,7 @@ struct Shared {
     env: Environment<'static>,
     schema: Schema,
     slots: Vec<String>,
+    pub(crate) core_css: Vec<String>,
     image_sizes: String,
     colors: Colors,
     /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
@@ -196,7 +196,7 @@ struct ActivePlugin {
 /// [`Theme::with_options`] gives a copy with a site's stored values.
 #[derive(Clone)]
 pub struct Theme {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     look: Look,
 }
 
@@ -396,6 +396,7 @@ impl Theme {
             descriptions,
             schema,
             slots: manifest.slots,
+            core_css: manifest.core_css,
             image_sizes: manifest
                 .image_sizes
                 .filter(|s| !s.trim().is_empty())
