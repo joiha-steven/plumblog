@@ -485,9 +485,8 @@ fn inlined_css_fits_the_budget() {
     println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review. Raised 40_000 to 40_200 for the video rule
-    // (a post can now hold a player; media files, issue #286).
-    assert!(len < 40_200, "inlined css grew to {len} bytes");
+    // The raw cap keeps growth visible in review.
+    assert!(len < 40_000, "inlined css grew to {len} bytes");
 }
 
 #[test]

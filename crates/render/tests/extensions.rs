@@ -803,9 +803,8 @@ fn stored_theme_values_reach_templates_and_css() {
 
 /// Same raw cap as `inlined_css_fits_the_budget` in spring.rs: a bundled plugin's share is
 /// what the default theme leaves under it. An owner may still enable several plugins and go
-/// over (pages are served; the admin will warn), but no single bundled one may. `40_200`: the
-/// default theme grew by its video rule (media files, issue #286).
-const CSS_RAW_CAP: usize = 40_200;
+/// over (pages are served; the admin will warn), but no single bundled one may.
+const CSS_RAW_CAP: usize = 40_000;
 
 /// Bytes of CSS the spring theme inlines with plugin `name` enabled, or why it does not fit.
 fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
@@ -859,7 +858,7 @@ fn the_css_budget_check_counts_plugin_css_and_bites() {
         rules
     });
     let err = css_with("hello", &heavy).unwrap_err();
-    assert!(err.contains("bytes of CSS (cap 40200)"), "{err}");
+    assert!(err.contains("bytes of CSS (cap 40000)"), "{err}");
 }
 
 /// The options API refuses what a render would replace by the default, so an owner learns
