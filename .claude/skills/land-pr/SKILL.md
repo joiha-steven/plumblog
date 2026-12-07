@@ -57,14 +57,15 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/5` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
-| `check shard 2/5` to `5/5` | each builds and runs a quarter of the Worker test files, balanced on measured time | ~10 min |
+| `check shard 1/6` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
+| `check shard 2/6` to `6/6` | each builds and runs a fifth of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
 | `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.
-- Logs: `gh run view <run-id> --job <job-id> --log`.
-- Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
+- A rerun re-tests its run's old merge commit, not today's main (#498 and #501 broke main that
+  way): rerun only if main has not moved since; else merge main and push.
+- Logs: `gh run view <run-id> --job <job-id> --log`. Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
 
 A failure unrelated to the change (a flaky test also seen on main): rerun only the failed jobs with
 `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake.

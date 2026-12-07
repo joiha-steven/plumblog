@@ -5,13 +5,17 @@ cd "$(dirname "$0")/.."
 
 # --fast (the pre-commit hook): text and path rules always; on a code change also fmt, locale keys
 # when locales changed, and clippy + tests of only the crates touched (docs/decisions/2026-12-05-light-local-check.md).
+# --text (the `fresh` workflow, .github/workflows/fresh.yml): only the text and path rules, no
+# build; run on a PR merged with main's tip, so two PRs green alone cannot break main together.
 # No flag: the full suite, which CI runs.
 # shellcheck source=scripts/check-mode
 source scripts/check-mode
 fast=false
+text=false
 for a in "$@"; do
   case "$a" in
     --fast) fast=true ;;
+    --text) text=true ;;
     *) echo "check: FAIL: unknown argument $a" >&2; exit 1 ;;
   esac
 done
@@ -43,7 +47,11 @@ step() { echo "check: $1"; }
 mode=full
 crates=""
 locales_touched=true
-if $fast; then
+if $text; then
+  echo "check: text mode: text and path rules only (the full suite runs in the check workflow)"
+  mode=docs
+  locales_touched=false
+elif $fast; then
   echo "check: fast mode (full suite runs in CI)"
   changed=$(check_changed_paths) || fail "listing changed files"
   mode=$(printf '%s\n' "$changed" | check_mode_of)
@@ -311,6 +319,8 @@ step "theme script tests (node)"
 node --test "tools/theme-test/*.test.mjs" || fail "theme script tests (run: node --test 'tools/theme-test/*.test.mjs')"
 step "update rules: JS twin against the shared fixtures (node)"
 node --test "tools/update-test/*.test.mjs" || fail "update fixtures: JS and the Rust rules disagree (run: node --test 'tools/update-test/*.test.mjs'; the Rust side: cargo test -p plumblog-cli --test release_fixtures)"
+step "update counter worker (node)"
+node --test "tools/update-counter/*.test.mjs" || fail "update counter tests (run: node --test 'tools/update-counter/*.test.mjs')"
 fi
 
 # Files git would track: tracked + untracked, minus ignored, minus deleted.
@@ -344,6 +354,8 @@ for f in "${files[@]}"; do
     docs/worklog.md) ;;
     # The human install guide linked from the README (asked for by the owner 2026-12-07).
     docs/install.md) ;;
+    # What a site sends outside its owner's Cloudflare account (decision 2026-12-08-update-site-count).
+    docs/privacy.md) ;;
     # One file per decision, so parallel PRs never edit one shared log (step "decision files").
     docs/decisions/*.md) ;;
     # One release-note bullet per file, for the same reason (scripts/check-changelog).
