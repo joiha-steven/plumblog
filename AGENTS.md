@@ -36,9 +36,9 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 |---|---|
 | Types, ids, error codes, permissions | `crates/model` |
 | Markdown, i18n, auth, system log, outgoing webhooks, theme runtime (no I/O) | `crates/{markdown,i18n,auth,syslog,webhook,render}` |
-| The admin's browser copy of the photo scrub | `crates/strip-wasm` |
+| The admin's browser copy of the location scrub | `crates/strip-wasm` |
 | Storage trait or in-memory impl | `crates/store` |
-| Routes, D1/R2/fetch, MCP (only crate with I/O) | `crates/worker` |
+| Routes, D1/R2/fetch, MCP (the only server crate with I/O) | `crates/worker` |
 | A `blog` command | `crates/cli` |
 | Instructions for an AI running a blog | `guides/<topic>.md` |
 | UI text | `locales/<lang>.toml` |
