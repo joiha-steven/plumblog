@@ -11,6 +11,7 @@ mod lang_budget;
 mod log;
 mod media;
 mod media_clean;
+pub(crate) mod media_upload;
 pub(crate) mod post_body;
 mod posts;
 mod settings;
@@ -67,6 +68,35 @@ pub async fn dispatch_scrubbed(
     media::upload_scrubbed(ctx, p, &input, stream, len).await
 }
 
+/// `PUT /api/v1/media/uploads/{id}/parts/{n}`: the same checks as [`dispatch`], then the body,
+/// as a stream the Worker never reads, to [`media_upload::part`].
+///
+/// # Errors
+/// As [`dispatch`], and what `media_upload::part` refuses.
+pub async fn dispatch_part(
+    ctx: &Ctx,
+    p: &Principal,
+    path: &str,
+    stream: worker::web_sys::ReadableStream,
+    len: usize,
+) -> Result<Reply> {
+    let not_found = || Error::new(ErrorCode::RouteNotFound, format!("no route PUT {path}"));
+    let (route, path_values) = api::find(api::Method::Put, path).map_err(|_| not_found())?;
+    if route.id != RouteId::MediaUploadPart {
+        return Err(not_found());
+    }
+    access(p, route)?;
+    let input = Input::parse(route, &path_values, &[], &[])?;
+    media_upload::part(ctx, p, &input, stream, len).await
+}
+
+/// Whether this request is a part of an upload in parts, whose body goes to R2 as a stream.
+pub fn part_body(m: &Method, path: &str) -> bool {
+    method(m)
+        .and_then(|m| api::find(m, path).ok())
+        .is_some_and(|(r, _)| r.body == Body::Part)
+}
+
 /// The body cap for this request: its route's, else the default.
 pub fn max_body(m: &Method, path: &str) -> usize {
     method(m)
@@ -80,7 +110,7 @@ pub fn max_body(m: &Method, path: &str) -> usize {
 pub fn raw_body(m: &Method, path: &str) -> bool {
     method(m)
         .and_then(|m| api::find(m, path).ok())
-        .is_some_and(|(r, _)| r.body == Body::Original)
+        .is_some_and(|(r, _)| r.body != Body::Json)
 }
 
 pub(super) fn access(p: &Principal, route: &Route) -> Result<()> {
@@ -131,7 +161,7 @@ pub async fn check_before_body(
     // (`dispatch` skips raw routes for that reason).
     if let Some((route, _)) = method(m).and_then(|m| api::find(m, path).ok())
         && is_write(route)
-        && route.body == Body::Original
+        && route.body != Body::Json
     {
         write_limit(ctx, p).await?;
     }
@@ -405,19 +435,14 @@ pub async fn dispatch(
     query: &[(String, String)],
     body: Vec<u8>,
 ) -> Result<Reply> {
-    let not_found = || {
-        Error::new(
-            ErrorCode::RouteNotFound,
-            format!("no route {} {path}", m.as_ref()),
-        )
-    };
+    let not_found = || no_route(m, path);
     let (route, path_values) = method(m)
         .ok_or_else(not_found)
         .and_then(|m| api::find(m, path).map_err(|_| not_found()))?;
     // Access first: an anonymous or read-only caller learns nothing from input checks.
     access(p, route)?;
     // Before input checks and side effects; raw bodies were limited in `check_before_body`.
-    if is_write(route) && route.body != Body::Original {
+    if is_write(route) && route.body == Body::Json {
         write_limit(ctx, p).await?;
     }
     let input = Input::parse(route, &path_values, query, &body)?;
@@ -451,6 +476,11 @@ pub async fn dispatch(
         RouteId::MediaGet => media::get(ctx, &input).await,
         RouteId::MediaUsage => media::usage(ctx).await,
         RouteId::MediaUpload => media::upload(ctx, p, &input, body).await,
+        RouteId::MediaUploadStart
+        | RouteId::MediaUploadGet
+        | RouteId::MediaUploadPart
+        | RouteId::MediaUploadComplete
+        | RouteId::MediaUploadAbort => media_upload::route(ctx, p, route.id, &input).await,
         RouteId::MediaUpdate => media::update(ctx, p, &input).await,
         RouteId::MediaDelete => media::delete(ctx, p, &input).await,
         RouteId::MediaOriginal => media::original(ctx, &input).await,
@@ -501,6 +531,13 @@ pub async fn dispatch(
         RouteId::PluginOptionPut => settings::option_put(ctx, p, plugin, &input).await,
         RouteId::PluginOptionsDelete => settings::options_delete(ctx, p, plugin, &input).await,
     }
+}
+
+fn no_route(m: &Method, path: &str) -> Error {
+    Error::new(
+        ErrorCode::RouteNotFound,
+        format!("no route {} {path}", m.as_ref()),
+    )
 }
 
 pub(super) fn access_text(a: Access) -> &'static str {

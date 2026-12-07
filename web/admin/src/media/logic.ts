@@ -97,8 +97,8 @@ export async function sha256Of(file: Blob): Promise<string | undefined> {
 }
 
 /** How a failed upload reads to the writer; the screen turns each into its own words. */
-export type UploadFault = "type_refused" | "anonymity" | "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
-export function faultOf(e: { code: string; status: number }): UploadFault {
+export type UploadFault = "scrub" | "type_refused" | "anonymity" | "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
+export function faultOf(e: { code: string; status: number; field?: string }): UploadFault {
   if (e.code === "network") return "offline";
   if (e.code === "media.type_refused") return "type_refused";
   if (e.code === "media.anonymity_files") return "anonymity";
@@ -108,6 +108,8 @@ export function faultOf(e: { code: string; status: number }): UploadFault {
   if (e.code === "api.rate_limited") return "rate_limited";
   if (e.code === "api.body_too_large") return "too_big";
   if (e.code === "auth.forbidden") return "forbidden";
+  // The browser could not take the location off a big picture, and the server cannot either.
+  if (e.code === "input.invalid" && e.status === 0 && e.field === "scrub") return "scrub";
   // Status 0 is the client's own check: the browser could not read the picture.
   if (e.code === "input.invalid") return e.status === 0 ? "unreadable" : "refused";
   return "failed";
