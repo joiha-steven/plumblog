@@ -1466,7 +1466,7 @@ fn a_toggle_sheet_and_what_it_reads_are_checked() {
     };
     assert!(frame("", "").is_ok());
     let reads = "reads = [\"frame_width\", \"frame_color\"]";
-    let black = "default = { light = \"#000000\", dark = \"#000000\" }";
+    let default = "default = { light = \"#000000\", dark = \"#b8b2b7\" }";
     let cases = [
         (
             "css = \"styles/frame.css\"\n",
@@ -1481,8 +1481,8 @@ fn a_toggle_sheet_and_what_it_reads_are_checked() {
         ),
         (reads, "reads = [\"frame\"]".to_owned(), "no such option"),
         (
-            black,
-            format!("token = \"accent\"\n{black}"),
+            default,
+            format!("token = \"accent\"\n{default}"),
             "replaces no token",
         ),
         (

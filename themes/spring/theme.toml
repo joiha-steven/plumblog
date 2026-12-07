@@ -185,8 +185,10 @@ type = "color"
 group = "look"
 label = "options.frame_color"
 help = "options.frame_color_help"
-# Read only by the frame sheet: it replaces no palette token.
-default = { light = "#000000", dark = "#000000" }
+# Read only by the frame sheet: it replaces no palette token. Dark: the owner's call, the text
+# color a touch softer (85% of text over bg, mixed in oklab), 8.5:1 on the dark bg; black there
+# was 1.2:1 and read as a dark mat, not a frame.
+default = { light = "#000000", dark = "#b8b2b7" }
 
 [options.sidenotes]
 type = "toggle"
