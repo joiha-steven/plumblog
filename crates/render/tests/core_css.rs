@@ -74,6 +74,10 @@ fn the_text_sheet_styles_what_the_renderer_writes() {
         // aligned, cases and matrices.
         ".menv-alignlike mtd:nth-child(odd)",
         ".menv-cases mtd:first-child",
+        // A list number sits on its formula's baseline.
+        ".prose li > .math-scroll{display:inline-grid;width:100%;vertical-align:baseline}",
+        // Only a formula that fits a line reaches into the leading.
+        ":has(mfrac mfrac,munderover,mtable,[displaystyle=\"true\"])){margin-block:-.15em}",
         // Punctuation stays with inline math.
         ".nowrap{white-space:nowrap}",
     ] {

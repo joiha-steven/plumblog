@@ -25,6 +25,8 @@ const HOOK: &str = "__plumblogLazy";
 /// Each module and the bindings it may have. entry.mjs's `LAZY` lists the same names (a test
 /// pins the two).
 pub const MODULES: &[(&str, &[&str])] = &[
+    // The guides MCP serves (guides-api.mjs): text only, no binding.
+    ("guides", &[]),
     // The admin updater (update-api.mjs): its state and migrations, the remembered token, and
     // this Worker's account and script.
     (

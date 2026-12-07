@@ -1,0 +1,2 @@
+# why: the lazy guides module (#468) adds one LAZY entry and its test-only load mark; 3,768 -> 3,807 B, cap was 3,776
+entry 42

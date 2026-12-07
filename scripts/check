@@ -38,6 +38,8 @@ PACKAGES_GZIP_BUDGET_BYTES=5200 # base; growth goes in budgets/. History: 5,131 
 PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
 UPDATE_JS_GZIP_BUDGET_BYTES=12240 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
+# The guides MCP serves (guides-*.mjs, the sum): parsed only on an MCP resource call.
+GUIDES_JS_GZIP_BUDGET_BYTES=42000 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
@@ -227,6 +229,14 @@ done
 cap_txt=$(scripts/budget --show update-js "$UPDATE_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: update-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
 [ "$size" -le "${cap_txt%% *}" ] || fail "update-*.mjs gzip $size > budget ${cap_txt%% *}"
+size=0
+for f in target/worker-release/guides-*.mjs; do
+  node --check "$f" || fail "the shipped $(basename "$f") does not parse"
+  size=$((size + $(gz "$f")))
+done
+cap_txt=$(scripts/budget --show guides-js "$GUIDES_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: guides-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
+[ "$size" -le "${cap_txt%% *}" ] || fail "guides-*.mjs gzip $size > budget ${cap_txt%% *}"
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"

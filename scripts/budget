@@ -4,10 +4,10 @@
 #   scripts/budget <key> <base>          prints the cap
 #   scripts/budget --show <key> <base>   prints "24054 = 23885 + 169 (budgets/)", or just the cap when nothing was added
 #   scripts/budget --validate            checks every file, prints nothing when fine
-# Keys: shell css frame editor-load chunk auth encoder entry stats update-js packages pkg-assets wasm-gzip theme-css (spring's inlined CSS, raw). BUDGETS_DIR overrides the folder (tests).
+# Keys: shell css frame editor-load chunk auth encoder entry stats update-js guides-js packages pkg-assets wasm-gzip theme-css (spring's inlined CSS, raw). BUDGETS_DIR overrides the folder (tests).
 set -euo pipefail
 dir=${BUDGETS_DIR:-$(dirname "$0")/../budgets}
-keys=" shell css frame editor-load chunk auth encoder entry stats update-js packages pkg-assets wasm-gzip theme-css "
+keys=" shell css frame editor-load chunk auth encoder entry stats update-js guides-js packages pkg-assets wasm-gzip theme-css "
 
 bad() { echo "budget: FAIL: $1" >&2; exit 1; }
 

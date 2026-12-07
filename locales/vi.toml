@@ -553,7 +553,7 @@ verified = "Đã kiểm bản phát hành {version} trong {dir}: cả {files} fi
 verified_no_pack = "Đã kiểm bản phát hành {version} trong {dir}: cả {files} file khớp với SHA256SUMS đã ký. Bản này không có gói cập nhật."
 
 [cli.release_tool]
-usage = "Cách dùng: blog-release keygen <thư-mục> [--out <file>] | sign <file> | verify <file> <file khoá công khai> | pack <thư-mục bundle> <thư-mục ra> [--commit <mã>]"
+usage = "Cách dùng: blog-release keygen <thư-mục> [--out <file>] | sign <file> | verify <file> <file khoá công khai> | pack <thư-mục bundle> <thư-mục ra> [--commit <mã>] | guides-module <file>"
 key_exists = "{path} đã có khoá phát hành. Thay nó thì mọi bản phát hành đã ký sẽ không kiểm được nữa; chỉ tự xoá nếu bạn thật sự muốn đổi khoá."
 keygen_done = "Đã ghi khoá công khai: {path} (mã khoá {key_id}). Hãy commit file này."
 secret_once = "Khoá bí mật, chỉ hiện đúng một lần này. Lưu nó thành GitHub secret {var} (môi trường \"release\"), rồi xoá màn hình terminal:\n{secret}"

@@ -573,7 +573,7 @@ verified = "Release {version} in {dir} checked: all {files} files match the sign
 verified_no_pack = "Release {version} in {dir} checked: all {files} files match the signed SHA256SUMS. It has no update pack."
 
 [cli.release_tool]
-usage = "Usage: blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>]"
+usage = "Usage: blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>] | guides-module <file>"
 key_exists = "{path} already holds a release key. Replacing it would make every signed release unverifiable; remove it by hand only if you mean to rotate the key."
 keygen_done = "Public key written: {path} (key id {key_id}). Commit it."
 secret_once = "Secret key, shown only this once. Store it as the GitHub secret {var} (environment \"release\"), then clear this terminal:\n{secret}"

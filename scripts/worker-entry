@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the JS entry (crates/worker/js/entry.mjs, and the stats.mjs and update-*.mjs it imports) next to worker-build's index.js and makes it
+# Puts the JS entry (crates/worker/js/entry.mjs, and the stats.mjs, guides and update modules it imports) next to worker-build's index.js and makes it
 # the main module: `blog deploy` reads `main` from package.json, wrangler dev is pointed at
 # entry.mjs directly. Why the entry exists: docs/ARCHITECTURE.md, Page cache.
 #   scripts/worker-entry <worker-build-out-dir>
@@ -35,11 +35,14 @@ strip() { awk '
 for f in entry stats packages packages-api; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
 done
-for src in crates/worker/js/update-*.mjs; do
+# guides-*.mjs: the guides MCP serves, import()ed only for its resource calls; guides-text.mjs
+# is written from the same source `blog guide` prints.
+for src in crates/worker/js/guides-*.mjs crates/worker/js/update-*.mjs; do
   [ -f "$src" ] || continue
   f=$(basename "$src")
   strip "$src" > "$dir/$f" || fail "stripping comments from $src"
 done
+cargo run -q -p plumblog-cli --bin blog-release -- guides-module "$dir/guides-text.mjs" || fail "writing guides-text.mjs (above)"
 # Plain text edit: the file is worker-build's fixed shape and there is no jq/node requirement here.
 if ! grep -q '"main": "entry.mjs"' "$dir/package.json"; then
   grep -q '"main": "index.js"' "$dir/package.json" || fail "$dir/package.json has no \"main\": \"index.js\" to replace"
@@ -54,4 +57,5 @@ fi
 # Same for the analytics module: tests prove cache hits and /healthz never load it.
 if $mark; then
   printf '\nglobalThis.__plumblogStatsLoaded = true;\n' >> "$dir/stats.mjs"
+  printf '\nglobalThis.__plumblogGuidesLoaded = true;\n' >> "$dir/guides-api.mjs"
 fi

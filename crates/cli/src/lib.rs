@@ -10,6 +10,7 @@ pub mod deploy;
 mod domains;
 pub mod dump;
 pub mod excerpt_auto;
+pub mod guides;
 pub mod help;
 pub mod listing;
 mod lock;
