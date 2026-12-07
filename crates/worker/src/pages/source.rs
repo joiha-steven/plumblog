@@ -6,7 +6,7 @@ use plumblog_markdown::Rendered;
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 use plumblog_render::PostImage;
-use plumblog_store::RedirectHit;
+use plumblog_store::{Redirect, RedirectHit};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -168,9 +168,9 @@ pub struct Settings {
     /// The inputs hash each uploaded PNG icon was drawn from, in `ICON_PNG_SIZES` order; a size
     /// is served and linked only while its hash is the current one (`docs::icon_inputs_hash`).
     pub icon_png: [Option<String>; 3],
-    /// The main menu's tag ids in the owner's order (`api::SITE_MENU_TAGS_SETTING`); empty for
-    /// no menu or a bad value.
-    pub menu_tags: Vec<plumblog_model::TagId>,
+    /// The main menu in the owner's order (`api::SITE_MENU_SETTING`, else the deprecated
+    /// `site_menu_tags`); empty for no menu or a bad value.
+    pub menu: Vec<super::menu::MenuItem>,
 }
 
 impl Settings {
@@ -328,6 +328,12 @@ pub trait ReaderSource {
     async fn menu_tags(&self, _lang: &str, _ids: &[TagId], _reps: bool) -> Result<Vec<Tag>> {
         Ok(Vec::new())
     }
+    /// Every published version of each of `ids`' translation groups, as `(asked id, version)`:
+    /// the main menu's pages. 1 query; asked only while the menu has pages. The default has
+    /// none, for sources without a store.
+    async fn menu_pages(&self, _ids: &[PostId]) -> Result<Vec<(PostId, super::menu::PageLink)>> {
+        Ok(Vec::new())
+    }
     async fn series(&self, slug: &str) -> Result<Option<SeriesInfo>>;
     /// The author with page slug `slug`. 1 query.
     async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>>;
@@ -370,6 +376,13 @@ pub trait ReaderSource {
     /// The stored redirect of `path` or of its other spelling under `default_lang`. 1 query;
     /// asked only for a path that would otherwise be a 404.
     async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>>;
+    /// The folder rule of the first of `folders` (deepest first) that has one, its
+    /// `from_path` the folder. 1 query; asked only after [`Self::redirect`] missed. None
+    /// where a source keeps no rules (the CLI's sample site).
+    async fn folder_redirect(&self, folders: &[&str]) -> Result<Option<Redirect>> {
+        let _ = folders;
+        Ok(None)
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));

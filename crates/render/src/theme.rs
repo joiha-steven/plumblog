@@ -91,6 +91,10 @@ pub(crate) struct Manifest {
     /// The `sizes` attribute of body images: how wide the theme draws them.
     #[serde(default)]
     image_sizes: Option<String>,
+    /// Core stylesheets to inline before `style.css` ([`crate::core_css`]); an older core
+    /// ignores the key, so the theme still loads there.
+    #[serde(default)]
+    core_css: Vec<String>,
     #[serde(default)]
     groups: BTreeMap<String, Group>,
     #[serde(default)]
@@ -131,7 +135,8 @@ struct Shared {
     slots: Vec<String>,
     image_sizes: String,
     colors: Colors,
-    /// Minified `faces.css` (font URLs filled in) and `style.css`.
+    /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
+    /// theme's core sheets in front of it.
     faces_css: String,
     style_css: String,
     /// Minified stylesheet of each style choice, by path.
@@ -324,9 +329,7 @@ impl Theme {
         plugins: Vec<Plugin>,
         assets_url: &str,
     ) -> Result<Self, ThemeError> {
-        let manifest_src = theme
-            .read(MANIFEST)
-            .ok_or_else(|| ThemeError::new(format!("{MANIFEST} is missing")))?;
+        let manifest_src = crate::contract::read_manifest(theme)?;
         let manifest: Manifest = serde_json::from_str(manifest_src)
             .map_err(|e| ThemeError::new(format!("{MANIFEST}: {e}")))?;
         if manifest.colors.light.keys().ne(manifest.colors.dark.keys()) {
@@ -363,8 +366,10 @@ impl Theme {
             path.strip_prefix("assets/")
                 .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
-        let (faces_css, style_css, styles) =
+        let (faces_css, mut style_css, styles) =
             load_css(theme, manifest.fonts.faces.as_deref(), &schema, &asset)?;
+        // In front, so the theme's own rules and tokens win.
+        style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
         let mut env = Environment::new();
         env.set_formatter(html_formatter);
@@ -1379,13 +1384,6 @@ fn add_templates(
 /// What a number option's `css` and `sizes` use for the number.
 const VALUE: &str = crate::options::VALUE_PLACEHOLDER;
 
-/// `css::minify` that keeps `{value}` whole: its braces would lose the space before them
-/// (`0 {value}px` -> `0{value}px`).
-fn minify_with_value(src: &str) -> String {
-    const MARK: &str = "\u{1}";
-    css::minify(&src.replace(VALUE, MARK)).replace(MARK, VALUE)
-}
-
 /// Minified `faces.css` (font URLs filled in), `style.css` and each offered style's sheet.
 fn load_css(
     theme: &dyn ThemeFiles,
@@ -1416,14 +1414,14 @@ fn load_css(
             .filter(|c| !c.draft)
             .filter_map(|c| c.css.as_deref())
         {
-            styles.insert(path.to_owned(), minify_with_value(read(path)?));
+            styles.insert(path.to_owned(), css::minify_keeping(VALUE, read(path)?));
         }
         if let Some(path) = &decl.css {
             let sheet = read(path)?;
-            if !sheet.contains(VALUE) {
+            if decl.kind == FieldType::Number && !sheet.contains(VALUE) {
                 return Err(ThemeError::new(format!("{path} has no {VALUE} to fill in")));
             }
-            styles.insert(path.clone(), minify_with_value(sheet));
+            styles.insert(path.clone(), css::minify_keeping(VALUE, sheet));
         }
     }
 
@@ -1588,27 +1586,11 @@ fn add_functions(
             translate(state, &theme_catalogs, key, &kwargs)
         },
     );
+    env.add_filter("cloud", crate::cloud::cloud);
     env.add_filter("css_string", |s: &str| {
         Value::from_safe_string(css_string(s))
     });
-    // Templates link theme files that only some pages need (the code highlighter) by name.
-    let assets_base = assets_url.to_owned();
-    env.add_function(
-        "asset",
-        move |path: &str| -> Result<String, minijinja::Error> {
-            if path.is_empty()
-                || path.starts_with('/')
-                || path.contains("..")
-                || path.contains("//")
-            {
-                return Err(minijinja::Error::new(
-                    minijinja::ErrorKind::InvalidOperation,
-                    format!("asset({path:?}): give a path inside the theme's assets/ folder"),
-                ));
-            }
-            Ok(format!("{assets_base}/{path}"))
-        },
-    );
+    crate::asset::add(env, assets_url);
     env.add_function(
         "slot",
         move |state: &State, name: &str| -> Result<Value, minijinja::Error> {
@@ -1734,13 +1716,13 @@ fn look(
     let owner = format!("theme:{}", shared.name);
     let (values, mut problems) = shared.schema.resolve(&owner, stored);
 
-    let mut colors = shared.colors.clone();
+    let (mut colors, s, st) = (shared.colors.clone(), &shared.schema, &shared.styles);
     let mut styles = Vec::new();
     let mut sheets = Vec::new();
     let mut sizes = None;
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
-            FieldType::Color => {
+            FieldType::Color if !crate::option_sheet::reads(&s.decls, key) => {
                 let token = decl.token.as_deref().unwrap_or(key);
                 for (mode, map) in [("light", &mut colors.light), ("dark", &mut colors.dark)] {
                     if let Some(c) = values[key].get(mode).and_then(Json::as_str) {
@@ -1755,6 +1737,7 @@ fn look(
                     styles.push(path);
                 }
             }
+            FieldType::Toggle => sheets.extend(crate::option_sheet::sheet(s, key, &values, st)),
             FieldType::Number if decl.css.is_some() || decl.sizes.is_some() => {
                 // Only a changed value adds anything, so the default page is the theme as
                 // written. The value passed `check_value` and the load check required whole

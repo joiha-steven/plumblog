@@ -1,0 +1,108 @@
+//! Folder redirects on `/api/v1/redirects` (#450): a `from` ending in `/*` is a folder rule
+//! (`/category/*` -> `/tag/*`), stored apart from exact rows (`redirect_prefixes`). The
+//! routes, MCP tools and admin screen stay those of exact redirects.
+
+use plumblog_model::{Error, ErrorCode, Result};
+use plumblog_store::{
+    FolderRedirectStore, RedirectStore, folder_conflict, folder_rule, is_folder_rule,
+};
+
+use super::{Principal, changed, invalid};
+use crate::api::body::{Out, object};
+use crate::api::{Ctx, Reply};
+
+/// The stored folder of an owner's `from` (`/category/*` -> `/category/`), if it is one.
+fn folder_of(from: &str) -> Option<String> {
+    is_folder_rule(from)
+        .then(|| folder_rule(from, "/").map(|(f, _)| f))
+        .flatten()
+}
+
+/// `PUT` with a folder `from`, or an edit (`replaces`) of one. A target that would send every
+/// visitor of a rule into another rule's folder is refused like a loop. Exact rows and folder
+/// rules may replace each other: the new rule is written first, so a failure keeps the old.
+pub async fn put(
+    ctx: &Ctx,
+    p: &Principal,
+    from: &str,
+    to: &str,
+    replaces: Option<&str>,
+) -> Result<Reply> {
+    let folder = folder_of(from).ok_or_else(|| {
+        invalid(
+            "from",
+            "a folder below the root ending in /*, like /category/*, with no other *",
+        )
+    })?;
+    let (_, target) = folder_rule(from, to).ok_or_else(|| {
+        invalid(
+            "to",
+            "a path without *, or a folder ending in /* (no ? or # before it)",
+        )
+    })?;
+    let old = replaces.and_then(folder_of);
+    let mut rules: Vec<(String, String)> = ctx
+        .store
+        .list_folder_redirects()
+        .await?
+        .into_iter()
+        .filter(|r| r.from_path != folder && Some(&r.from_path) != old.as_ref())
+        .map(|r| (r.from_path, r.to_path))
+        .collect();
+    rules.push((folder.clone(), target.clone()));
+    if folder_conflict(&rules).is_some() {
+        let why = "to: every visitor of a folder rule would be sent into another folder rule";
+        return Err(Error::new(ErrorCode::RedirectLoop, why).at("to"));
+    }
+    ctx.store
+        .put_folder_redirect(old.as_deref(), &folder, &target, ctx.now)
+        .await?;
+    match replaces {
+        Some(exact) if !is_folder_rule(exact) => {
+            ctx.store.delete_redirect(exact).await?;
+            changed(ctx, p, "redirect.delete", exact).await;
+        }
+        Some(rule) if old.as_ref() != Some(&folder) => {
+            changed(ctx, p, "redirect.delete", rule).await;
+        }
+        _ => {}
+    }
+    changed(ctx, p, "redirect.put", from).await;
+    Ok(Reply::empty())
+}
+
+/// After an exact row replaced a folder rule (`replaces` ends in `/*`): the rule goes.
+pub async fn drop_replaced(ctx: &Ctx, p: &Principal, replaces: &str) -> Result<()> {
+    if let Some(folder) = folder_of(replaces) {
+        ctx.store.delete_folder_redirect(&folder).await?;
+        changed(ctx, p, "redirect.delete", replaces).await;
+    }
+    Ok(())
+}
+
+/// `DELETE` of a folder rule; absent is Ok, like an exact row.
+pub async fn delete(ctx: &Ctx, p: &Principal, from: &str) -> Result<Reply> {
+    let folder = folder_of(from).ok_or_else(|| invalid("from", "a folder like /category/*"))?;
+    ctx.store.delete_folder_redirect(&folder).await?;
+    changed(ctx, p, "redirect.delete", from).await;
+    Ok(Reply::empty())
+}
+
+/// The `folders` of the list's first page: every rule (at most `MAX_FOLDER_RULES`), each
+/// as the owner wrote it (`/category/*`).
+pub async fn list_json(ctx: &Ctx) -> Result<String> {
+    let items: Vec<String> = ctx
+        .store
+        .list_folder_redirects()
+        .await?
+        .iter()
+        .map(|r| {
+            object(&[
+                ("from", Out::Str(r.from_path.clone() + "*")),
+                ("to", Out::Str(r.to_path.clone())),
+                ("created_at", Out::Int(r.created_at)),
+            ])
+        })
+        .collect();
+    Ok(format!("[{}]", items.join(",")))
+}

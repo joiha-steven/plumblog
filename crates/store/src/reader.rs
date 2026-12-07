@@ -313,8 +313,10 @@ pub trait ReaderStore {
     /// Published posts and pages of a translation group, ordered by lang. 1 query.
     async fn reader_translations(&self, group: PostId) -> Result<Vec<ReaderLink>>;
     /// Every published version of each of `posts`' translation groups, itself included, as
-    /// `(post, version)` by post then lang: what a list's language labels show. Nothing for an
-    /// empty `posts` and no query. 1 query, by `posts_group_lang`.
+    /// `(post, version)` by post then lang: what a list's language labels show and what a menu
+    /// page links. A post that is not itself published gets none (a menu page taken down is
+    /// left out, even while a translation lives). Nothing for an empty `posts` and no query.
+    /// 1 query, by `posts_group_lang`.
     async fn reader_versions(&self, posts: &[PostId]) -> Result<Vec<(PostId, ReaderLink)>>;
     /// The published posts (kind `post`, same language) just before and after `post` by
     /// (`published_at`, id). Pinned posts are not special here: neighbours follow date only.

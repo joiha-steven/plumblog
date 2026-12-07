@@ -1,5 +1,7 @@
 name = "stats"
 version = "0.1.0"
+id = "plumblog/stats"
+api = { min = 1, max = 1 }
 author = "plumblog"
 slots = ["body_end"]
 # Without the Analytics Engine binding (`blog deploy` adds it) nothing could be counted, so the

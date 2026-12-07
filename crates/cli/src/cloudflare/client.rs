@@ -597,12 +597,12 @@ impl Client {
         &self.token
     }
 
-    /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
-    /// the loopback test base, so a test never sends anything to Cloudflare.
     pub(super) fn retry_delay(&self) -> Duration {
         self.retry_delay
     }
 
+    /// R2's S3 API for this account: `https://<account_id>.r2.cloudflarestorage.com`, or under
+    /// the loopback test base, so a test never sends anything to Cloudflare.
     pub(super) fn s3_base(&self) -> Result<String, ApiError> {
         let account = self
             .account_id

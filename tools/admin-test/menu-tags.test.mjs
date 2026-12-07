@@ -1,6 +1,7 @@
-// Settings > Appearance > Main menu (web/admin/src/options/menu.ts): the up-to-6 tags a theme
-// shows as its menu, stored as the setting `site_menu_tags`. In happy-dom against a fake Api,
-// with the real English text.
+// Settings > Appearance > Main menu (web/admin/src/options/menu.ts): the up-to-8 tags, pages and
+// links a theme shows as its menu, stored as the setting `site_menu` (a site with only the
+// deprecated `site_menu_tags` opens with those tags). In happy-dom against a fake Api, with the
+// real English text.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -37,7 +38,8 @@ const out = await build({
   stdin: {
     contents: `export { mountMenu } from ${JSON.stringify(src("options/menu.ts"))};
       export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
-      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { urlError } from ${JSON.stringify(src("options/menu-add.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -55,26 +57,40 @@ const settle = async () => {
 };
 const ok = (value) => ({ ok: true, value });
 const err = (code, status) => ({ ok: false, error: { code, status } });
-const NAMES = { 1: "Alpha", 2: "Beta", 3: "Gamma", 4: "Delta", 5: "Echo", 6: "Foxtrot", 7: "Coffee", 8: "Tea" };
+const NAMES = { 1: "Alpha", 2: "Beta", 3: "Gamma", 4: "Delta", 5: "Echo", 6: "Foxtrot", 7: "Coffee", 8: "Tea", 9: "Juliett" };
+/** Posts by id; the published pages are what the page list offers. */
+const POSTS = { 20: { title: "About", status: "published" }, 21: { title: "Now", status: "published" }, 22: { title: "Old page", status: "draft" } };
+/** Menu items of tag ids, as `site_menu` stores them. */
+const tags = (...ids) => ids.map((tag) => ({ tag }));
 
 /**
- * A fake Api: the setting `site_menu_tags` holds `stored`; tags are NAMES (any other id is 404).
- * `fail` maps "METHOD path" to an error result; `onPut` may answer a write itself.
+ * A fake Api: the setting `site_menu` holds `menu` (no row while undefined) and the deprecated
+ * `site_menu_tags` holds `stored`; tags are NAMES and posts POSTS (any other id is 404).
+ * `fail` maps "METHOD path" to an error result.
  */
-function fakeApi({ stored = [], fail = {}, offline = false } = {}) {
+function fakeApi({ stored = [], menu, fail = {}, offline = false } = {}) {
   const calls = [];
   const api = {
     calls,
-    state: { stored, offline },
+    state: { stored, menu, offline },
     call: async (method, path, body) => {
       calls.push({ method, path, body });
       const bad = fail[`${method} ${path.replace(/\?.*/, "")}`];
       if (bad) return bad;
-      if (method === "GET" && path === "/api/v1/settings") return ok({ settings: { site_menu_tags: api.state.stored }, plans: {} });
-      if (method === "PUT" && path === "/api/v1/settings/site_menu_tags") {
-        api.state.stored = body.value;
+      if (method === "GET" && path === "/api/v1/settings") {
+        const settings = { site_menu_tags: api.state.stored };
+        if (api.state.menu !== undefined) settings.site_menu = api.state.menu;
+        return ok({ settings, plans: {} });
+      }
+      if (method === "PUT" && path === "/api/v1/settings/site_menu") {
+        api.state.menu = body.value;
         return ok(undefined);
       }
+      if (method === "GET" && path === "/api/v1/posts?kind=page&status=published&limit=100") {
+        return ok({ posts: Object.entries(POSTS).filter(([, p]) => p.status === "published").map(([id, p]) => ({ id: Number(id), title: p.title })), next_cursor: null });
+      }
+      const post = /^\/api\/v1\/posts\/(\d+)$/.exec(path);
+      if (method === "GET" && post) return POSTS[post[1]] ? ok({ id: Number(post[1]), ...POSTS[post[1]] }) : err("store.post_not_found", 404);
       let hit = /^\/api\/v1\/tags\/(\d+)$/.exec(path);
       if (method === "GET" && hit) return NAMES[hit[1]] ? ok({ id: Number(hit[1]), slug: `t${hit[1]}`, name: NAMES[hit[1]] }) : err("store.not_found", 404);
       if (method === "GET" && path.startsWith("/api/v1/tags?")) {
@@ -113,7 +129,7 @@ test("the stored tags show as chips in the stored order, with a named list and k
   const box = await mount(api);
   assert.deepEqual(names(box), ["#Gamma", "#Alpha", "#Beta"]);
   assert.equal(box.querySelector(".chips").getAttribute("role"), "list");
-  assert.equal(box.querySelector(".chips").getAttribute("aria-label"), "Tags in the main menu");
+  assert.equal(box.querySelector(".chips").getAttribute("aria-label"), "Items in the main menu");
   assert.equal(api.calls.filter((c) => c.path === "/api/v1/settings").length, 1, "settings are read once");
   for (const label of ["Move #Alpha up", "Move #Alpha down", "Remove #Alpha from the menu"]) assert.ok(keyOf(box, label), label);
   assert.equal(keyOf(box, "Move #Gamma up").disabled, true, "the first cannot move up");
@@ -136,11 +152,11 @@ test("a tag that was deleted is dropped from view, said so, and the saved array 
   const api = fakeApi({ stored: [1, 99, 4] });
   const box = await mount(api);
   assert.deepEqual(names(box), ["#Alpha", "#Delta"]);
-  assert.match(box.textContent, /1 tag that no longer exists was removed from this list/);
+  assert.match(box.textContent, /1 item that no longer exists or is no longer published was removed from this list/);
   assert.equal(saveBtn(box).disabled, false, "the list differs from the stored one: Save is on");
   click(saveBtn(box));
   await settle();
-  assert.deepEqual(puts(api).map((c) => [c.path, c.body]), [["/api/v1/settings/site_menu_tags", { value: [1, 4] }]]);
+  assert.deepEqual(puts(api).map((c) => [c.path, c.body]), [["/api/v1/settings/site_menu", { value: tags(1, 4) }]]);
   assert.doesNotMatch(box.textContent, /no longer exists/);
   assert.equal(statusText(box), "Saved.");
   assert.equal(saveBtn(box).disabled, true);
@@ -181,7 +197,7 @@ test("remove, move up and move down change the saved order; Save sends exactly t
   assert.equal(puts(api).length, 0, "nothing is written before Save");
   click(saveBtn(box));
   await settle();
-  assert.deepEqual(puts(api).map((c) => c.body), [{ value: [3, 1, 4] }]);
+  assert.deepEqual(puts(api).map((c) => c.body), [{ value: tags(3, 1, 4) }]);
   assert.equal(statusText(box), "Saved.");
   assert.equal(saveBtn(box).disabled, true);
 });
@@ -218,7 +234,7 @@ test("a move is said in the status line (one live region), with the new position
   click(keyOf(box, "Move #Alpha down"));
   assert.equal(line.textContent, "#Alpha moved to position 3 of 3.");
   assert.equal(document.activeElement.getAttribute("data-act"), "up", "focus stays on the moved row's button (its Up key once Down is off)");
-  assert.equal(document.activeElement.closest("[data-id]").getAttribute("data-id"), "1");
+  assert.equal(document.activeElement.closest("[data-id]").getAttribute("data-id"), "tag:1");
 });
 
 test("every key is a real button, so Tab, Enter and Space operate it", async () => {
@@ -249,21 +265,24 @@ test("adding: type to search, Enter picks; the tag joins the end and the field i
   assert.deepEqual([...box.querySelectorAll("[role=option]")], [], "a tag already in the menu is not offered again");
   click(saveBtn(box));
   await settle();
-  assert.deepEqual(puts(api).map((c) => c.body), [{ value: [1, 7] }]);
+  assert.deepEqual(puts(api).map((c) => c.body), [{ value: tags(1, 7) }]);
 });
 
-test("six tags fill the menu: the field is disabled with a hint; removing one frees it", async () => {
-  const box = await mount(fakeApi({ stored: [1, 2, 3, 4, 5, 6] }));
+test("eight items fill the menu: every adder is disabled with a hint; removing one frees them", async () => {
+  const box = await mount(fakeApi({ menu: tags(1, 2, 3, 4, 5, 6, 7, 8) }));
   assert.equal(field(box).disabled, true);
-  const hint = [...box.querySelectorAll("p.hint")].find((p) => /menu is full \(6 tags\)/.test(p.textContent));
+  assert.equal(box.querySelector("#menu-page").disabled, true);
+  assert.equal(box.querySelector("#menu-link-url").disabled, true);
+  const hint = [...box.querySelectorAll("p.hint")].find((p) => /menu is full \(8 items\)/.test(p.textContent));
   assert.ok(hint && !hint.hidden, "the full hint shows");
   click(keyOf(box, "Remove #Echo from the menu"));
   assert.equal(field(box).disabled, false);
+  assert.equal(box.querySelector("#menu-link-url").disabled, false);
   assert.equal(hint.hidden, true);
 });
 
 test("a failed save keeps the edits, shows the error in the status line and allows another try", async () => {
-  const fail = { "PUT /api/v1/settings/site_menu_tags": err("internal", 500) };
+  const fail = { "PUT /api/v1/settings/site_menu": err("internal", 500) };
   const api = fakeApi({ stored: [1, 2], fail });
   const box = await mount(api);
   click(keyOf(box, "Move #Beta up"));
@@ -277,18 +296,18 @@ test("a failed save keeps the edits, shows the error in the status line and allo
   for (const k of Object.keys(fail)) delete fail[k];
   click(saveBtn(box));
   await settle();
-  assert.deepEqual(api.state.stored, [2, 1]);
+  assert.deepEqual(api.state.menu, tags(2, 1));
   assert.equal(statusText(box), "Saved.");
 });
 
 test("a refused value (400) and a network loss each say so plainly", async () => {
-  const fail = { "PUT /api/v1/settings/site_menu_tags": err("input.invalid", 400) };
+  const fail = { "PUT /api/v1/settings/site_menu": err("input.invalid", 400) };
   const box = await mount(fakeApi({ stored: [1, 2], fail }));
   click(keyOf(box, "Remove #Alpha from the menu"));
   click(saveBtn(box));
   await settle();
   assert.equal(statusText(box), en["admin.settings.err_invalid"]);
-  fail["PUT /api/v1/settings/site_menu_tags"] = err("network", 0);
+  fail["PUT /api/v1/settings/site_menu"] = err("network", 0);
   click(saveBtn(box));
   await settle();
   assert.equal(statusText(box), en["admin.settings.err_network"]);
@@ -373,4 +392,117 @@ test("writers: the Appearance link is not in their settings list, and a forbidde
   await settle();
   assert.equal(box.querySelector("#menu-title"), null);
   assert.equal(api.calls.some((c) => c.path === "/api/v1/settings"), false, "no read of the setting for a writer");
+});
+
+test("a site with only the old tag list opens with it; the first save writes site_menu", async () => {
+  const api = fakeApi({ stored: [2, 1] });
+  const box = await mount(api);
+  assert.deepEqual(names(box), ["#Beta", "#Alpha"]);
+  click(keyOf(box, "Move #Alpha up"));
+  click(saveBtn(box));
+  await settle();
+  assert.deepEqual(puts(api).map((c) => [c.path, c.body]), [["/api/v1/settings/site_menu", { value: tags(1, 2) }]]);
+});
+
+test("once site_menu is saved it alone counts, an empty one included", async () => {
+  const box = await mount(fakeApi({ stored: [2, 1], menu: [] }));
+  assert.deepEqual(names(box), []);
+});
+
+test("tags, pages and links show in the stored order; a draft or deleted page drops out and is counted", async () => {
+  const menu = [{ page: 20 }, { tag: 1 }, { label: "GitHub", url: "https://github.com/x" }, { page: 22 }, { page: 99 }];
+  const box = await mount(fakeApi({ menu }));
+  assert.deepEqual(names(box), ["About", "#Alpha", "GitHub"]);
+  assert.deepEqual([...box.querySelectorAll(".chips [data-kind]")].map((c) => c.dataset.kind), ["page", "tag", "link"]);
+  assert.equal(box.querySelector('[data-id="link:GitHub:https://github.com/x"] span').title, "https://github.com/x");
+  assert.match(box.textContent, /2 items that no longer exist or are no longer published were removed/);
+  assert.equal(saveBtn(box).disabled, false);
+});
+
+test("adding a page: the list offers published pages not yet in the menu; Add puts it last", async () => {
+  const api = fakeApi({ menu: [{ page: 20 }] });
+  const box = await mount(api);
+  const select = box.querySelector("#menu-page");
+  assert.deepEqual([...select.options].map((o) => o.textContent), [en["admin.options.menu_page_pick"], "Now"]);
+  const add = [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.menu_page_add"]);
+  assert.equal(add.disabled, true, "nothing chosen yet");
+  select.value = "21";
+  select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  assert.equal(add.disabled, false);
+  click(add);
+  assert.deepEqual(names(box), ["About", "Now"]);
+  assert.equal(select.disabled, true, "no page left to offer");
+  click(saveBtn(box));
+  await settle();
+  assert.deepEqual(puts(api).map((c) => c.body), [{ value: [{ page: 20 }, { page: 21 }] }]);
+});
+
+test("adding a link: a script or data address is refused under the field; a good one joins the end", async () => {
+  const api = fakeApi({ menu: tags(1) });
+  const box = await mount(api);
+  const label = box.querySelector("#menu-link-label");
+  const url = box.querySelector("#menu-link-url");
+  const add = [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.menu_link_add"]);
+  const err = box.querySelector("#menu-link-err");
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "//evil.test", "about"]) {
+    type(label, "Bad");
+    type(url, bad);
+    click(add);
+    assert.equal(err.textContent, en["admin.options.menu_link_bad_url"], bad);
+    assert.equal(url.getAttribute("aria-invalid"), "true");
+    assert.deepEqual(names(box), ["#Alpha"], `${bad} is not added`);
+  }
+  type(label, "");
+  type(url, "/about");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_label"].replace("{n}", "40"));
+  type(label, "  GitHub ");
+  type(url, "https://github.com/x");
+  click(add);
+  assert.equal(err.textContent, "");
+  assert.deepEqual(names(box), ["#Alpha", "GitHub"]);
+  assert.equal(label.value, "");
+  // The same label and address is the same link; another label on it is another, as on the Worker.
+  type(label, "GitHub");
+  type(url, "https://github.com/x");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_dup"]);
+  type(label, "Code");
+  type(url, "https://github.com/x");
+  click(add);
+  assert.equal(err.textContent, "");
+  // C1 controls are refused like the Worker's (char::is_control).
+  type(label, "Bad\u0085");
+  type(url, "/about");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_label"].replace("{n}", "40"));
+  type(label, "Bad");
+  type(url, "/ab\u0090out");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_url"]);
+  // The Worker counts the address in UTF-8 bytes (url.len() <= 500): 301 characters but 901 bytes.
+  assert.equal(m.urlError(`/${"a".repeat(499)}`), null, "500 bytes fit");
+  assert.equal(m.urlError(`/${"\u1ea1".repeat(166)}`), null, "499 bytes fit");
+  assert.notEqual(m.urlError(`/${"\u1ea1".repeat(167)}`), null, "502 bytes do not");
+  type(url, `/${"\u1ea1".repeat(300)}`);
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_url"]);
+  click(saveBtn(box));
+  await settle();
+  assert.deepEqual(puts(api).map((c) => c.body), [
+    { value: [{ tag: 1 }, { label: "GitHub", url: "https://github.com/x" }, { label: "Code", url: "https://github.com/x" }] },
+  ]);
+});
+
+test("the page picker follows next_cursor, so a blog with over a hundred pages can add any of them", async () => {
+  const api = fakeApi({ menu: tags(1) });
+  const inner = api.call;
+  api.call = async (method, path, body) => {
+    if (method === "GET" && path === "/api/v1/posts?kind=page&status=published&limit=100") return { ok: true, value: { posts: [{ id: 20, title: "About" }], next_cursor: "c2" } };
+    if (method === "GET" && path === "/api/v1/posts?kind=page&status=published&limit=100&cursor=c2") return { ok: true, value: { posts: [{ id: 21, title: "Now" }], next_cursor: null } };
+    return inner(method, path, body);
+  };
+  const box = await mount(api);
+  const options = [...box.querySelectorAll("#menu-page option")].map((o) => o.textContent).slice(1);
+  assert.deepEqual(options, ["About", "Now"]);
 });

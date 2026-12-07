@@ -234,7 +234,7 @@ impl ReaderSource for SampleSource {
             icon: None,
             image: None,
             icon_png: [None, None, None],
-            menu_tags: Vec::new(),
+            menu: Vec::new(),
         })
     }
 

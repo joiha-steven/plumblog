@@ -1,7 +1,7 @@
 use plumblog_model::{MediaId, Result};
 
 use super::{MemoryStore, State, conflict, invalid, next_seq};
-use crate::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
+use crate::{MediaStore, MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
 
 #[expect(
     clippy::unused_async_trait_impl,
@@ -93,6 +93,17 @@ impl MediaUploadStore for MemoryStore {
                 _ => Ok(false),
             }
         })
+    }
+
+    async fn delete_unmarked_media(&self, media: MediaId) -> Result<bool> {
+        let kept = self.write(|s| {
+            Ok(!s.media.contains_key(&media)
+                || s.media_uploads.values().any(|u| u.media_id == Some(media)))
+        })?;
+        if kept {
+            return Ok(false);
+        }
+        self.delete_media(media).await.map(|_| true)
     }
 
     async fn delete_media_upload(&self, id: i64) -> Result<Option<i64>> {

@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! README.md            for people; allowed, ignored by the loader, not embedded
-//! plugin.toml          name, version, slots, css, js, requires, [groups.*], [options.*]
+//! plugin.toml          name, version, id, api, slots, css, js, requires, [groups.*], [options.*]
 //! partials/<slot>.html one per declared slot
 //! assets/              served at <assets_url>/<path in assets/>
 //! locales/<lang>.toml  the plugin's own text; partials call t("section.key")
@@ -18,6 +18,7 @@ use crate::css;
 use crate::options::{Group, OptionDecl, Owner, Schema, safe_path};
 use crate::theme::{Catalogs, Descriptions, ThemeError, ThemeFiles, catalogs, locale_strings};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
@@ -31,6 +32,14 @@ pub(crate) const README: &str = "README.md";
 pub(crate) struct Manifest {
     name: String,
     version: String,
+    /// Package contract fields. The loader checks `api` only (a missing one passes, so plugins
+    /// from before the contract still load); `blog plugin check` enforces the rest.
+    #[serde(default, rename = "id")]
+    _id: Option<IgnoredAny>,
+    #[serde(default)]
+    api: Option<serde_json::Value>,
+    #[serde(default, rename = "update_url")]
+    _update_url: Option<IgnoredAny>,
     /// Who made the plugin; shown in the installed list.
     #[serde(default)]
     author: Option<String>,
@@ -101,6 +110,7 @@ impl Plugin {
             .read(MANIFEST)
             .ok_or_else(|| err(format!("{MANIFEST} is missing")))?;
         let m: Manifest = serde_json::from_str(src).map_err(|e| err(format!("{MANIFEST}: {e}")))?;
+        crate::contract::check_api(m.api.as_ref()).map_err(|e| err(format!("plugin.toml: {e}")))?;
         if m.name != folder {
             return Err(err(format!(
                 "plugin.toml: name {:?} must match the folder name",

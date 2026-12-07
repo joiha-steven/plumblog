@@ -1,5 +1,5 @@
 {
- "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally",
+ "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally; folder-redirects.test.mjs measured locally (9.5 s); domain-redirect.test.mjs from #479's CI at f07a8428",
  "times_s": {
   "admin-comments.test.mjs": 25.7,
   "admin-encode.test.mjs": 25.5,
@@ -44,6 +44,7 @@
   "d1-daily-limit.test.mjs": 14.2,
   "demo-content.test.mjs": 28.9,
   "demo-mode.test.mjs": 40,
+  "domain-redirect.test.mjs": 15.4,
   "edge.test.mjs": 13.1,
   "editor-frame.test.mjs": 82,
   "editor-insert-files.test.mjs": 30,
@@ -53,6 +54,7 @@
   "editor-sync.test.mjs": 171.6,
   "entry.test.mjs": 107.8,
   "feeds.test.mjs": 13.7,
+  "folder-redirects.test.mjs": 10,
   "globalcap.test.mjs": 29.4,
   "harness.test.mjs": 195.5,
   "health.test.mjs": 20.3,
@@ -234,6 +236,7 @@
    "unicode-slugs.test.mjs"
   ],
   "5": [
+   "domain-redirect.test.mjs",
    "admin-posts-strip.test.mjs",
    "admin-settings-upload.test.mjs",
    "admin.test.mjs",
@@ -268,7 +271,8 @@
    "taxonomy-sort.test.mjs",
    "tokens.test.mjs",
    "webhooks-api.test.mjs",
-   "media-chunked.test.mjs"
+   "media-chunked.test.mjs",
+   "folder-redirects.test.mjs"
   ]
  }
 }
