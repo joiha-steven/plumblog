@@ -3,10 +3,12 @@
 // conflicts), and the guides as resources.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { startWorker } from "./harness.mjs";
+import { ASSETS_DIR, startWorker } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -389,5 +391,54 @@ describe("mcp resources", () => {
     for (const r of routes) assert.ok(api.includes(`\n## ${r.method} ${r.path}\n`), `${r.method} ${r.path}`);
     assert.match(await text("options"), /^# Theme and plugin options\n[\s\S]*\n## Field types\n/);
     assert.match(await text("token"), /^# Cloudflare API token\n[\s\S]*\| Account \| D1 \| Edit \|/);
+  });
+});
+
+describe("mcp guides module that cannot load", () => {
+  let broken, dir;
+  before(async () => {
+    // The build as it is, with a guide text file that throws when imported.
+    dir = mkdtempSync(join(process.env.WORKER_TEST_RUN_DIR ?? tmpdir(), "plumblog-broken-guides-"));
+    cpSync(dirname(ASSETS_DIR), dir, { recursive: true, filter: (from) => basename(from) !== "assets" });
+    writeFileSync(join(dir, "guides-text.mjs"), 'export const GUIDES = [];\nthrow new Error("guides broken on purpose");\n');
+    broken = await startWorker({
+      main: join(dir, "entry.mjs"),
+      seedSql: `INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', ${T}, ${T});
+        INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (1, 'owner', ${sq(sha256hex(TOK.owner))}, 'owner', ${T});`,
+    });
+  });
+  after(async () => {
+    await broken?.stop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function call(method, params) {
+    const res = await fetch(`${broken.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOK.owner}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  }
+
+  // The Worker's output reaches the test a moment after the answer does.
+  async function logged(what) {
+    const lines = () => broken.log().split("\n").filter((l) => l.includes(what));
+    for (let i = 0; i < 100 && lines().length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    return lines();
+  }
+
+  test("is an internal error with one log line, never an empty or missing guide", async () => {
+    const list = await call("resources/list");
+    assert.equal(list.result, undefined, JSON.stringify(list));
+    assert.equal(list.error.code, -32603, JSON.stringify(list));
+    assert.equal(list.error.data.error, "internal");
+    const lines = await logged("/mcp resources/list");
+    assert.equal(lines.length, 1, broken.log());
+    assert.match(lines[0], /guides broken on purpose/);
+    // Not "no such guide" either: the client must not conclude the guide does not exist.
+    const read = await call("resources/read", { uri: "plumblog://guides/setup" });
+    assert.equal(read.error.code, -32603, JSON.stringify(read));
   });
 });
