@@ -29,6 +29,7 @@ use worker::Method;
 use super::body::{Out, object, quote};
 use super::{Ctx, Principal, Reply};
 use crate::limits;
+pub(crate) use input::invalid;
 pub use input::{Input, Nullable, write_json};
 
 pub const PREFIX: &str = "/api/v1/";

@@ -2,25 +2,12 @@
 //! status, and every user without any secret. Keyset-paged by the primary key.
 
 use plumblog_auth::base64url;
-use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
-use plumblog_model::{CommentId, Error, ErrorCode, Result, UserId};
+use plumblog_model::{CommentId, Result, UserId};
 use plumblog_store::{Comment, CommentStore, User, UserStore};
 
-use super::Input;
+use super::{Input, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
-
-pub(super) fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
-}
-
-pub(super) fn limit(input: &Input) -> Result<u32> {
-    let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
-    u32::try_from(limit)
-        .ok()
-        .filter(|l| (1..=MAX_LIMIT).contains(l))
-        .ok_or_else(|| invalid("limit", "1-100"))
-}
 
 /// The last id of the previous page, from `cursor`.
 fn after(input: &Input) -> Result<Option<i64>> {
@@ -89,7 +76,7 @@ pub(super) fn user_json(u: &User) -> String {
 
 /// `GET /api/v1/comments`: every comment by id, any status.
 pub async fn comments(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let n = limit(input)?;
+    let n = input.limit()?;
     let after = after(input)?.map(CommentId);
     let (rows, more) = ctx.store.comments_by_id(after, n).await?;
     let items: Vec<String> = rows.iter().map(comment_json).collect();
@@ -98,7 +85,7 @@ pub async fn comments(ctx: &Ctx, input: &Input) -> Result<Reply> {
 
 /// `GET /api/v1/users`: every user by id, disabled ones included.
 pub async fn users(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let n = limit(input)?;
+    let n = input.limit()?;
     let after = after(input)?.map(UserId);
     let (rows, more) = ctx.store.users_by_id(after, n).await?;
     let items: Vec<String> = rows.iter().map(user_json).collect();
