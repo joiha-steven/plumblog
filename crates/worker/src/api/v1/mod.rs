@@ -15,7 +15,6 @@ mod media_clean;
 pub(crate) mod media_upload;
 pub(crate) mod post_body;
 mod posts;
-mod redirect_cycle;
 mod redirects;
 mod settings;
 mod stats;

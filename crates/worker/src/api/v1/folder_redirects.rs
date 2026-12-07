@@ -8,7 +8,7 @@ use plumblog_store::{
     folders_of, is_folder_rule,
 };
 
-use super::{Principal, changed, invalid, redirect_cycle};
+use super::{Principal, changed, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
 
@@ -61,7 +61,7 @@ pub async fn put(
         let lang = default_lang(ctx.store.get_setting("site_lang").await?.as_deref());
         let exact = replaces.filter(|r| !is_folder_rule(r));
         let under = |p: &str| folders_of(p).contains(&folder.as_str());
-        redirect_cycle::refuse(ctx, &lang, &target, exact, &rules, under).await?;
+        super::redirects::refuse_loop(ctx, &lang, &target, exact, &rules, &under).await?;
     }
     ctx.store
         .put_folder_redirect(old.as_deref(), &folder, &target, ctx.now)

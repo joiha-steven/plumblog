@@ -5,10 +5,12 @@ rules check other folder rules. A mix could still loop: `/c` -> `/a/x` with `/a/
 
 ## Decision
 
-- Both writes walk both kinds (`crates/worker/src/api/v1/redirect_cycle.rs`): from the new
-  target, an exact chain as the reader collapses it, else the deepest folder rule of that path
-  (`plumblog_store::folder_hop`), and refuse `redirect.loop` when the walk reaches the new
-  exact row's `from`, or a path under the new folder rule. 12 hops at most, then refused too.
+- Both writes walk both kinds in the exact-row check they already had (`refuse_loop`,
+  `crates/worker/src/api/v1/redirects.rs`): from the new target, an exact chain as the reader
+  collapses it, then the deepest folder rule of that end (`plumblog_store::folder_hop`), and
+  refuse `redirect.loop` when an end is the new exact row's `from`, or under the new folder
+  rule. `MAX_HOPS` (5) turns at most, then refused as too long. One function, not a second
+  walk: a separate one cost ~1.5 KB of worker wasm.
 - A folder rule with a kept rest (`/a/*` -> `/b/*`) is not walked: its targets depend on the
   path, `folder_conflict` already keeps it out of other rules' folders, and an exact row that
   closes a loop through it is refused when that row is written.

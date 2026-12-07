@@ -4,10 +4,11 @@
 use plumblog_auth::base64url;
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_store::{
-    RedirectStore, SettingsStore, default_lang, is_folder_rule, normalize_from, other_spelling,
+    MAX_HOPS, RedirectStore, SettingsStore, default_lang, folder_hop, is_folder_rule,
+    normalize_from, other_spelling,
 };
 
-use super::{Input, Principal, changed, folder_redirects, invalid, redirect_cycle};
+use super::{Input, Principal, changed, folder_redirects, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
 
@@ -68,42 +69,51 @@ pub async fn redirects(ctx: &Ctx, input: &Input) -> Result<Reply> {
     Ok(Reply::json(200, object(&fields)))
 }
 
-/// Refuses `from -> to` when the rows already stored lead from `to` back to `from` (either
-/// spelling), or into a loop or a chain the reader would not follow: the owner gets the
-/// refusal instead of the store silently dropping the row that closes the loop. An edit
-/// walks as if the row it `replaces` were gone, so reversing a row is not a loop.
-async fn refuse_loop(
+/// Refuses a new row whose target leads back where `back` says: the rows already stored lead
+/// from `to` back to `from` (either spelling), or into a loop or a chain the reader would not
+/// follow; or, through folder rules (`rules`, the set as it will be), a missing page's rule
+/// leads on and round (#502: `/c` -> `/a/x` beside `/a/*` -> `/c`). An edit walks as if the
+/// row it `replaces` were gone, so reversing a row is not a loop.
+pub(super) async fn refuse_loop(
     ctx: &Ctx,
     lang: &str,
-    from: &str,
     to: &str,
     replaces: Option<&str>,
+    rules: &[(String, String)],
+    back: &dyn Fn(&str) -> bool,
 ) -> Result<()> {
     // The reader looks up the path only, without a trailing slash.
     let path = |p: &str| normalize_from(p.split(['?', '#']).next().unwrap_or(p));
-    let hit = match replaces {
-        Some(old) => {
-            ctx.store
-                .find_redirect_hit_except(&path(to), lang, old)
-                .await?
-        }
-        None => ctx.store.find_redirect_hit(&path(to), lang).await?,
-    };
-    let Some(hit) = hit else {
-        return Ok(());
-    };
-    let (end, from) = (path(&hit.to), normalize_from(from));
-    if hit.refused || end == from || other_spelling(lang, &end) == from {
-        // Refused too when the target's own chain is already broken (a cycle or too many hops,
-        // rows an older build left): the new row would end in a 404 as well. The log says which.
-        let why = if hit.refused {
-            format!("to: the redirects from {to:?} already go in a circle or run too long")
-        } else {
-            format!("to: following the redirects from {to:?} leads back to {from:?}")
+    let mut at = path(to);
+    // Each turn is one exact lookup and at most one folder hop; running out of turns is a ring.
+    let mut refused = true;
+    for _ in 0..MAX_HOPS {
+        let hit = match replaces {
+            Some(old) => ctx.store.find_redirect_hit_except(&at, lang, old).await?,
+            None => ctx.store.find_redirect_hit(&at, lang).await?,
         };
-        return Err(Error::new(ErrorCode::RedirectLoop, why).at("to"));
+        let end = match hit {
+            Some(h) if h.refused => break,
+            Some(h) => path(&h.to),
+            None => at,
+        };
+        if back(&end) || back(&other_spelling(lang, &end)) {
+            refused = false;
+            break;
+        }
+        match folder_hop(rules, &end) {
+            Some(next) => at = path(&next),
+            None => return Ok(()),
+        }
     }
-    Ok(())
+    // Refused too when the target's own chain is already broken (a cycle or too many hops,
+    // rows an older build left): the new row would end in a 404 as well. The log says which.
+    let why = if refused {
+        format!("to: the redirects from {to:?} already go in a circle or run too long")
+    } else {
+        format!("to: following the redirects from {to:?} leads back here")
+    };
+    Err(Error::new(ErrorCode::RedirectLoop, why).at("to"))
 }
 
 /// `PUT /api/v1/redirects`: upsert; the store rewrites chains. A loop is refused. With
@@ -137,10 +147,9 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     let folder_old = replaces.filter(|r| is_folder_rule(r));
     let replaces = replaces.filter(|r| !is_folder_rule(r));
     let lang = default_lang(ctx.store.get_setting("site_lang").await?.as_deref());
-    refuse_loop(ctx, &lang, from, to, replaces).await?;
     let rules = folder_redirects::rules_except(ctx, folder_old).await?;
     let own = normalize_from(from);
-    redirect_cycle::refuse(ctx, &lang, to, replaces, &rules, |p| p == own).await?;
+    refuse_loop(ctx, &lang, to, replaces, &rules, &|p| p == own).await?;
     // The same row in another spelling (a trailing slash, an encoding, the language prefix)
     // is a plain upsert: the store keys rows that way.
     let same = |old: &str| {
