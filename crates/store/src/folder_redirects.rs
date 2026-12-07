@@ -87,6 +87,18 @@ pub fn folder_target(folder: &str, to: &str, path: &str) -> String {
     }
 }
 
+/// Where the reader's folder lookup sends `path` (stored spelling) under `rules` as stored:
+/// the deepest ruled folder it lies under. For write-side walks over exact rows and rules.
+#[must_use]
+pub fn folder_hop(rules: &[(String, String)], path: &str) -> Option<String> {
+    folders_of(path).into_iter().find_map(|f| {
+        rules
+            .iter()
+            .find(|(from, _)| from == f)
+            .map(|(_, to)| folder_target(f, to, path))
+    })
+}
+
 /// A pair of rules where every visitor of the first is sent into the second's folder (a loop
 /// or a chain the reader never follows): its target, or the base its kept rest follows, lies
 /// under that folder. `rules` are `(folder, to)` as stored; the first such pair, as folders.
@@ -162,6 +174,15 @@ mod tests {
             "/tag/news"
         );
         assert_eq!(folder_target("/shop/", "/", "/shop/cart"), "/");
+    }
+
+    #[test]
+    fn a_hop_takes_the_deepest_rule() {
+        let r = rules(&[("/a/*", "/c"), ("/a/b/*", "/d/*")]);
+        assert_eq!(folder_hop(&r, "/a/x").as_deref(), Some("/c"));
+        assert_eq!(folder_hop(&r, "/a/b/y").as_deref(), Some("/d/y"));
+        assert_eq!(folder_hop(&r, "/a"), None);
+        assert_eq!(folder_hop(&r, "/z/x"), None);
     }
 
     #[test]

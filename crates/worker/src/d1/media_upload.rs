@@ -127,6 +127,17 @@ impl MediaUploadStore for D1Store {
         Ok(Self::changes("complete_media_upload", &r)? > 0)
     }
 
+    async fn delete_unmarked_media(&self, media: MediaId) -> Result<bool> {
+        let s = self.stmt(
+            "delete_unmarked_media",
+            "DELETE FROM media WHERE id = ?1 \
+             AND NOT EXISTS (SELECT 1 FROM media_uploads WHERE media_id = ?1)",
+            &[bound(media.0)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("delete_unmarked_media", &r)? > 0)
+    }
+
     // 1 batch, one transaction: the sum is of the parts the delete removes (ON DELETE CASCADE).
     async fn delete_media_upload(&self, id: i64) -> Result<Option<i64>> {
         let sum = self.stmt(

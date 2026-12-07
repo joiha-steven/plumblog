@@ -720,6 +720,23 @@ clean_about = "Strip metadata and device file names from images uploaded before 
 yes_help = "Go ahead after the estimate (without it, blog shows the estimate and stops)"
 login_help = "The owner the run's one-hour token belongs to (needed when the site has several owners)"
 login_value = "LOGIN"
+orphans_help = "Instead, list files in R2 that nothing in the database names; with --yes, copy them to backups/ and delete them"
+
+[cli.media_orphans]
+none = "No stray files: everything under media/ that is over a day old is named by the database."
+young = { one = "{n} file nothing names is less than a day old and is left alone.", other = "{n} files nothing names are less than a day old and are left alone." }
+found = { one = "{n} file in R2 that nothing names ({size}):", other = "{n} files in R2 that nothing names ({size}):" }
+item = "  {key}  {size}  {date}"
+restored = "If the database was restored from an older backup lately, files uploaded after that backup are listed too: keep them."
+copying = "Copying each file to {dir}/ before deleting it."
+kept = "{key} stays in R2: {error}"
+done = { one = "Deleted {n} file. The copy is in {dir}/.", other = "Deleted {n} files. Copies are in {dir}/." }
+bad_name = "its name cannot be a file name here"
+short_copy = "the copy is not the size R2 lists"
+in_use = "{key} stays in R2: it is in use now."
+rewritten = "{key} stays in R2: it was written again while this ran."
+gone = "{key} is already gone."
+no_date = "{key} stays in R2: R2 gives no date for it."
 
 [cli.media_clean]
 nothing = "Nothing to clean: every image is already stripped."
@@ -1008,6 +1025,8 @@ token_unconfirmed = "Nothing was changed. If that is what you want, run the same
 token_not_shown = "Token {id} was created, but blog could not print it ({error}), so nobody has it. Revoke it with `blog token revoke {id} --yes`, then run blog token create again with the output going somewhere you can read."
 media_clean_revoke_failed = "Could not revoke this run's token {id} ({error}). It stops working by itself within the hour; to stop it now, run: {command}"
 media_clean_anonymity_off = "blog media clean works only while anonymity mode is on, and it is off. Nothing was changed. Turn it on in the admin (Settings), then run this again."
+media_orphans_unconfirmed = "Nothing was deleted. Show the list to the owner, then run blog media clean --orphans --yes."
+media_orphans_kept = { one = "{n} file could not be copied or deleted and stays in R2. Run it again.", other = "{n} files could not be copied or deleted and stay in R2. Run it again." }
 media_clean_unconfirmed = "Nothing was changed. To go ahead, run blog media clean --yes."
 media_clean_row_invalid = "Media row {id}: {reason}. Nothing was changed. Fix that row or delete the item, then run blog media clean again."
 media_clean_backup_mismatch = "Stopped before changing anything: the backup in {path} does not match what this run would clean ({found} of {total} files match): {list}. Run blog media clean again to take a fresh backup."
@@ -1281,6 +1300,10 @@ fix = "Fix what the message names; `blog theme check` loads the theme exactly as
 what = "Template error: {detail}"
 fix = "Fix the template at that line and run the check again."
 
+[cli.finding.theme_core_css]
+what = "`core_css` asks for `{name}`, which this core does not ship."
+fix = "Use only these: {known}. A theme that cannot work without a newer sheet raises `api.min`."
+
 [cli.finding.theme_dark_token]
 what = "Color `{name}` has a {have} value but no {missing} value."
 fix = "Add `{name}` to [colors.{missing}] in theme.toml; both modes define the same colors."
@@ -1304,6 +1327,10 @@ fix = "Trim the scripts, or load rare ones only on the pages that need them with
 [cli.finding.theme_hard_color]
 what = "Fixed color {text} in a stylesheet; styles use colors from theme.toml only."
 fix = "Define the color in [colors.light] and [colors.dark], and use var(--c-<name>) here."
+
+[cli.finding.theme_motion]
+what = "Fixed motion value {text} in a stylesheet; durations and easings come from --dur* and --ease* tokens."
+fix = "Add core_css = [\"motion\"] to theme.toml and use var(--dur-1), var(--dur-2), var(--ease) or var(--state), or declare your own --dur* or --ease* token and use it here."
 
 [cli.finding.theme_id_name]
 what = "Template id \"{text}\" has no underscore and is not a core anchor (comments, c<number>), so a post heading named like it would take its place."

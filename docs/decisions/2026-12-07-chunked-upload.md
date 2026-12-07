@@ -75,6 +75,13 @@ leave forever: the cron finds only rows. The upload's row goes first, then the k
 a completion running at the same moment never keeps an item without its object: if it writes its
 item before the check the object stays, and its mark then finds the row gone and removes both; if
 after, its mark fails the same way (`drop_upload` lists every order).
+A mark that fails while the upload is still open (a transient D1 error, #463) removes the item but
+keeps the merged object: R2 cannot merge the same parts twice, so calling `complete` again finds the
+object and finishes, with nothing sent again. `DELETE` and the cron still remove it with the upload.
+The item is taken back by one statement that refuses a marked item: another completion may have
+marked it, and deleting it would cascade to the upload and then the object under a caller already
+answered. If the upload then cannot be read twice, the object is kept and logged as a possible
+orphan; nothing sweeps such an object (the cron walks upload rows, `blog media clean` items).
 R2's own default bucket rule (abort incomplete multipart uploads after 7 days) is the backstop:
 it also covers the parts of an upload whose user was deleted (the rows go with the user, the
 reserved bytes stay counted). Tested in `tools/worker-test/media-chunked.test.mjs`.

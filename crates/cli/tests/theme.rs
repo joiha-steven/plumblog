@@ -1039,3 +1039,76 @@ fn check_fails_on_a_carried_file_that_is_not_utf8() {
         assert!(!hit.render(&text).is_empty());
     }
 }
+
+/// Rewrites the `core_css` line the copy of the default theme comes with.
+fn set_core_css(dir: &Path, value: &str) {
+    edit(dir, "theme.toml", |s| {
+        let line = "core_css = [\"motion\"]\n";
+        assert!(s.contains(line), "{s}");
+        s.replacen(line, &format!("core_css = {value}\n"), 1)
+    });
+}
+
+/// The blog skips the name; the check refuses it, so a typo never ships unnoticed.
+#[test]
+fn check_fails_on_an_unknown_core_sheet_and_names_the_known_ones() {
+    let (_t, dir) = fresh_theme("t");
+    set_core_css(&dir, "[\"motion\", \"nope\"]");
+    let f = findings(&dir);
+    let hit = f.iter().find(|x| x.kind == Kind::ThemeCoreCss);
+    let hit = hit.unwrap_or_else(|| panic!("{f:#?}"));
+    assert_eq!(hit.level, Level::Error);
+    let shown = hit.render(&en());
+    assert!(
+        shown.contains("`nope`") && shown.contains("motion"),
+        "{shown}"
+    );
+    assert!(!f.iter().any(|x| x.kind == Kind::ThemeLoad), "{f:#?}");
+}
+
+/// The sheet is added at load, so the pushed document only has to carry the manifest key.
+#[test]
+fn a_pushed_theme_that_asks_for_motion_gets_the_sheet() {
+    let (_t, dir) = fresh_theme("demo-theme");
+    set_core_css(&dir, "[\"motion\"]");
+    let built = theme::store::build(&dir).unwrap_or_else(|e| panic!("{e:?}"));
+    let parsed = plumblog_render::PushedTheme::parse(&built.doc.to_json(), "demo-theme").unwrap();
+    let default = plumblog_cli::theme::files::Embedded::default_theme();
+    let loaded = plumblog_render::Theme::load(&parsed, Some(&default), Vec::new(), "/_theme")
+        .unwrap_or_else(|e| panic!("{}", e.detail));
+    assert!(loaded.css().contains("--dur-1:120ms"), "{}", loaded.css());
+}
+
+#[test]
+fn literal_motion_is_an_error_only_for_a_theme_with_the_core_sheet() {
+    let (_t, dir) = fresh_theme("t");
+    // The copy of the default theme is clean as it comes.
+    let f = findings(&dir);
+    assert!(!f.iter().any(|x| x.kind == Kind::ThemeMotion), "{f:#?}");
+    std::fs::write(
+        dir.join("styles/zz.css"),
+        ":root { --dur-1: 90ms; --ease: linear; --state: 1s ease; }\na {\n  transition: color 1s;\n}\n",
+    )
+    .unwrap();
+    let only = |dir: &Path| {
+        let mut hits = findings(dir);
+        hits.retain(|x| x.kind == Kind::ThemeMotion);
+        assert_eq!(hits.len(), 1, "{hits:#?}");
+        assert_eq!(
+            (hits[0].file.as_str(), hits[0].line),
+            ("styles/zz.css", Some(3))
+        );
+        hits[0].level
+    };
+    assert_eq!(only(&dir), Level::Error);
+    let (code, out) = theme::check_theme(&en(), &dir).unwrap_err();
+    assert_eq!(code, Code::ThemeCheckFailed);
+    assert!(
+        out.contains("error [theme.motion] styles/zz.css:3: Fixed motion value 1s"),
+        "{out}"
+    );
+    edit(&dir, "theme.toml", |s| {
+        s.replace("core_css = [\"motion\"]\n", "")
+    });
+    assert_eq!(only(&dir), Level::Warning);
+}

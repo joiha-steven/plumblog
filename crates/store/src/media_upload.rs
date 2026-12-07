@@ -77,6 +77,10 @@ pub trait MediaUploadStore {
     /// Marks the upload completed by item `media`, only while it is not: `false` when it is
     /// gone or was completed already. Its part rows stay until the row goes. 1 statement.
     async fn complete_media_upload(&self, id: i64, media: MediaId) -> Result<bool>;
+    /// Deletes item `media` only while no upload is marked completed by it, checking and
+    /// deleting in one step: deleting a marked item would delete its upload with it. `false`,
+    /// nothing deleted, when one is (or there is no such item). 1 statement.
+    async fn delete_unmarked_media(&self, media: MediaId) -> Result<bool>;
     /// Deletes the upload and its parts in one batch; the bytes of its stored parts at that
     /// moment, or `None` when there was no such upload (another call deleted it first).
     async fn delete_media_upload(&self, id: i64) -> Result<Option<i64>>;
