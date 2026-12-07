@@ -123,3 +123,96 @@ test("at most 50 folder rules: one more is 409 redirect.limit_reached, an edit s
   assert.equal((await folders()).length, 50);
   for (const [from] of await folders()) await del(from);
 });
+
+const get = (path) => fetch(`${worker.url}${path}`, { redirect: "manual" });
+/** Every 301 hop from `path` (path and query, origin dropped) until an answer that is no 301. */
+const hops = async (path) => {
+  const seen = [];
+  for (let at = path; seen.length < 4; ) {
+    const res = await get(at);
+    const loc = res.headers.get("location");
+    await res.arrayBuffer();
+    if (res.status !== 301) return seen;
+    const u = new URL(loc);
+    at = u.pathname + u.search;
+    seen.push(at);
+  }
+  return seen;
+};
+
+test("a folder 301 keeps the query string and is kept an hour by browsers, never by the edge, like an exact row", async () => {
+  await put({ from: "/qf/*", to: "/tag/*" });
+  await put({ from: "/qx", to: "/tag/x" });
+  for (const [path, want] of [
+    ["/qf/a?utm=1", "/tag/a?utm=1"],
+    ["/qx?utm=1", "/tag/x?utm=1"],
+  ]) {
+    for (let i = 0; i < 2; i++) {
+      const res = await get(path);
+      const loc = new URL(res.headers.get("location"));
+      assert.deepEqual([res.status, loc.pathname + loc.search], [301, want], path);
+      assert.equal(res.headers.get("cache-control"), "public, max-age=3600", path);
+      assert.notEqual(res.headers.get("x-plumblog-cache"), "hit", `${path}: read each time`);
+      assert.equal(res.headers.get("x-plumblog-entry"), null, `${path}: wasm answered`);
+      await res.arrayBuffer();
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+  // A trailing slash is first the one canonical-URL 301 every path gets; the query rides both.
+  assert.deepEqual(await hops("/qf/a/?utm=1&b=2"), ["/qf/a?utm=1&b=2", "/tag/a?utm=1&b=2"]);
+  await del("/qf/*");
+  await del("/qx");
+});
+
+test("a trailing slash and any encoding of a path match a folder rule as they match an exact row", async () => {
+  await put({ from: "/category/*", to: "/tag/*" });
+  await put({ from: "/chuy\u00ean-m\u1ee5c/*", to: "/tag/*" });
+  await put({ from: "/one/T\u00e2m-l\u00fd", to: "/tag/one" });
+  const enc = "T%C3%A2m-l%C3%BD";
+  const lower = enc.replace(/%[0-9A-F]{2}/g, (h) => h.toLowerCase());
+  // Another spelling may first get the one canonical-URL 301 every path gets (no trailing
+  // slash), as it does for an exact row; then the rule answers. Same hops for both kinds.
+  const rest = (list, folder) => list.slice(0, -1).map((h) => h.replace(folder, "/"));
+  for (const spelling of [enc, `${enc}/`, lower, `${lower}/`]) {
+    const f = await hops(`/category/${spelling}`);
+    const e = await hops(`/one/${spelling}`);
+    assert.deepEqual([f.at(-1), e.at(-1)], [`/tag/${enc}`, "/tag/one"], spelling);
+    assert.deepEqual(rest(f, "/category/"), rest(e, "/one/"), `same hops: ${spelling}`);
+    assert.ok(f.length <= 2, `${spelling}: ${f}`);
+  }
+  const folder = "/chuy%C3%AAn-m%E1%BB%A5c";
+  for (const path of [`${folder}/abc`, `${folder}/abc/`, `${folder.toLowerCase()}/abc/`]) {
+    const f = await hops(path);
+    assert.equal(f.at(-1), "/tag/abc", path);
+    assert.ok(f.length <= 2, `${path}: ${f}`);
+  }
+  assert.deepEqual(await folders(), [["/category/*", "/tag/*"], [`${folder}/*`, "/tag/*"]]);
+  await del("/category/*");
+  await del("/chuy\u00ean-m\u1ee5c/*");
+  await del("/one/T\u00e2m-l\u00fd");
+});
+
+test("adding or deleting a folder rule moves the content version, as an exact row does", async () => {
+  const r = await api("POST", "/posts", { markdown: "Words.", status: "published", published_at: T - 86_400_000, lang: "en", slug: "fv-live", title: "V" });
+  assert.equal(r.status, 201, r.raw);
+  const cached = async () => {
+    for (let i = 0; i < 20; i++) {
+      const res = await get("/en/fv-live");
+      await res.arrayBuffer();
+      if (res.headers.get("x-plumblog-cache") === "hit") return true;
+      await new Promise((x) => setTimeout(x, 100));
+    }
+    return false;
+  };
+  const next = async () => {
+    const res = await get("/en/fv-live");
+    await res.arrayBuffer();
+    return res.headers.get("x-plumblog-cache");
+  };
+  assert.ok(await cached(), "never came from the cache");
+  await put({ from: "/fv/*", to: "/tag/*" });
+  assert.equal(await next(), "miss", "a new rule moved the version");
+  assert.ok(await cached());
+  await del("/fv/*");
+  assert.equal(await next(), "miss", "a deleted rule moved the version");
+});
