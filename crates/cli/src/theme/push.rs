@@ -133,6 +133,7 @@ fn ship(
         at,
         outcome: "started".into(),
         bundle_migrations: Some(b.migrations.iter().map(|m| m.name.clone()).collect()),
+        release: Some(crate::release::VERSION.into()),
         kind: Some(if theme.is_some() { PUSH } else { DEFAULT }.into()),
         theme,
         ..DeployRecord::default()

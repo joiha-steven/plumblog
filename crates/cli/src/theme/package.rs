@@ -108,7 +108,7 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "core_css",
         Use::Optional,
         Use::No,
-        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. The only one today is `motion`.",
+        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. Today: `motion` and `text`.",
     ),
     (
         "js",
@@ -253,9 +253,11 @@ fn update_url_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding>
 /// Package findings for the theme folder's `theme.toml` (none when it is hidden or unreadable).
 #[must_use]
 pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
-    files
-        .read("theme.toml")
-        .map_or_else(Vec::new, |src| check("theme.toml", src, API))
+    files.read("theme.toml").map_or_else(Vec::new, |src| {
+        let mut out = check("theme.toml", src, API);
+        out.extend(super::text::check(files, src));
+        out
+    })
 }
 
 /// The blog skips a sheet it does not ship, so only this check catches a mistyped name.

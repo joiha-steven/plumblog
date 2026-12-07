@@ -4,7 +4,10 @@
 use crate::css;
 use crate::theme::Theme;
 
-const SHEETS: &[(&str, &str)] = &[("motion", include_str!("../core-css/motion.css"))];
+const SHEETS: &[(&str, &str)] = &[
+    ("motion", include_str!("../core-css/motion.css")),
+    ("text", include_str!("../core-css/text.css")),
+];
 
 /// The named sheets, minified, in the order asked; a name listed twice is inlined once. A
 /// name this core does not ship is skipped: a theme written for a later core must still

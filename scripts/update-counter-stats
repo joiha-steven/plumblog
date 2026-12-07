@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Prints the release counter's numbers (tools/update-counter) per day and version:
+#   scripts/update-counter-stats [--days N]     (default 30)
+# sites(cron) is the daily checks: close to the blogs running that version that day.
+# Needs CLOUDFLARE_API_TOKEN (D1 read) and CLOUDFLARE_ACCOUNT_ID in the environment only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "update-counter-stats: FAIL: $1" >&2; exit 1; }
+days=30
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --days) [ $# -ge 2 ] || fail "--days needs a number"; days=$2; shift 2 ;;
+    *) fail "usage: scripts/update-counter-stats [--days N]" ;;
+  esac
+done
+[[ "$days" =~ ^[0-9]{1,4}$ ]] && [ "$days" -ge 1 ] || fail "--days must be a whole number from 1 to 9999"
+[ -n "${CLOUDFLARE_API_TOKEN:-}" ] || fail "CLOUDFLARE_API_TOKEN is not set in the environment"
+[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || fail "CLOUDFLARE_ACCOUNT_ID is not set in the environment"
+[[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || fail "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex id"
+
+api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
+# The token goes in through a curl config on stdin, so it is never in a process list or a log.
+cf() { printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN" | curl -sS --fail-with-body --max-time 30 --config - "$@"; }
+
+id=$(cf "$api?name=plumblog-update-counter" | node -e '
+  const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  const d = (r.result ?? []).find((x) => x.name === "plumblog-update-counter");
+  if (!d) process.exit(1);
+  console.log(d.uuid);') || fail "no D1 database plumblog-update-counter, or the token cannot read D1 (not deployed yet: scripts/update-counter-deploy)"
+
+sql="SELECT day, version,
+  SUM(CASE WHEN via = 'cron' THEN n ELSE 0 END) AS cron,
+  SUM(CASE WHEN via = 'admin' THEN n ELSE 0 END) AS admin,
+  SUM(CASE WHEN via = 'update' THEN n ELSE 0 END) AS started
+FROM hits WHERE day >= date('now', '-$days days') GROUP BY day, version ORDER BY day DESC, version DESC"
+body=$(node -e 'console.log(JSON.stringify({ sql: process.argv[1] }))' "$sql")
+
+cf -X POST -H "content-type: application/json" --data "$body" "$api/$id/query" | node -e '
+  const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  if (!r.success) { console.error("update-counter-stats: FAIL: " + (r.errors ?? []).map((e) => e.message).join("; ")); process.exit(1); }
+  const rows = r.result?.[0]?.results ?? [];
+  const head = ["day", "version", "sites(cron)", "admin checks", "updates started"];
+  const lines = rows.map((x) => [x.day, x.version, x.cron, x.admin, x.started].map(String));
+  const w = head.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));
+  for (const l of [head, ...lines]) console.log(l.map((c, i) => c.padEnd(w[i])).join("  ").trimEnd());
+  if (!rows.length) console.log("(no asks in this period)");
+' || fail "reading the answer"

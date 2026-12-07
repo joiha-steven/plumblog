@@ -9,6 +9,7 @@ use plumblog_cli::{help, help::leak, theme::contract, token as api_token_cmd};
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
 
+mod posts_cli;
 mod setup_cli;
 use setup_cli::setup_help;
 
@@ -274,6 +275,10 @@ enum Command {
     Media {
         #[command(subcommand)]
         action: MediaAction,
+    },
+    Posts {
+        #[command(subcommand)]
+        action: posts_cli::Action,
     },
 }
 
@@ -604,6 +609,7 @@ fn command(text: &Text) -> clap::Command {
         .mut_subcommand("token", |c| token_help(c, text))
         .mut_subcommand("stats", |c| stats_help(c, text))
         .mut_subcommand("media", |c| media_cmd::help(c, text))
+        .mut_subcommand("posts", |c| posts_cli::help(c, text))
         .mut_subcommand("rollback", |c| {
             c.about(t(key!("cli.rollback.about")))
                 .mut_arg("to", |a| {
@@ -1284,6 +1290,9 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Token { action }) => token_command(text, action),
         Some(Command::Stats { action }) => stats_command(text, action),
         Some(Command::Media { action }) => media_cmd::run(text, action),
+        Some(Command::Posts {
+            action: posts_cli::Action::Rerender { dry_run },
+        }) => posts_cli::rerender(text, dry_run),
         None => return Outcome::Help(help::render(&cmd, &[], text)),
     };
     match result {

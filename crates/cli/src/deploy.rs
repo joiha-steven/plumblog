@@ -1499,6 +1499,7 @@ pub fn run(
             at,
             outcome: "started".into(),
             bundle_migrations: Some(b.migrations.iter().map(|m| m.name.clone()).collect()),
+            release: Some(crate::release::VERSION.into()),
             ..DeployRecord::default()
         };
         let mark = migrations::bookmark(&db, run.client).map_err(|e| run.api(&e))?;

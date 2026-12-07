@@ -3,9 +3,10 @@
 // one JSON object in R2 for CACHE_MS so the status page does not ask GitHub on every visit.
 // Nothing here is trusted: update-status.mjs checks it all on every use.
 
-import { bytes, download, send, USER_AGENT } from "./update-fetch.mjs";
+import { askCounter, VIA } from "./update-counter.mjs";
+import { bytes, download, MAX_API_BYTES, send, USER_AGENT } from "./update-fetch.mjs";
 import { b64decode, b64encode } from "./update-minisign.mjs";
-import { indexName, MAX_INDEX_BYTES, parseSums, parseVersion, SUMS_MAX_BYTES, sumsGet } from "./update-pack.mjs";
+import { compareVersions, indexName, MAX_INDEX_BYTES, parseSums, parseVersion, SUMS_MAX_BYTES, sumsGet } from "./update-pack.mjs";
 import { STATE_PREFIX } from "./update-plan.mjs";
 
 /** How long a fetched answer is reused (the contract's 15 minutes; pinned by the wasm's test). */
@@ -13,8 +14,6 @@ export const CACHE_MS = 15 * 60 * 1000;
 export const CACHE_KEY = `${STATE_PREFIX}latest.json`;
 export const SUMS_NAME = "SHA256SUMS";
 export const MINISIG_NAME = "SHA256SUMS.minisig";
-// The API's answer for one release: notes are a CHANGELOG section, far below this.
-const MAX_API_BYTES = 1024 * 1024;
 // A .minisig is four short lines.
 export const MAX_MINISIG_BYTES = 4096;
 const utf8 = new TextDecoder();
@@ -33,7 +32,7 @@ export async function latest(c, refresh) {
     const cached = await readCache(c);
     if (cached !== undefined) return cached;
   }
-  const fresh = await fetchLatest(c.bases);
+  const fresh = await fetchLatest(c);
   const doc = { fetched_at: c.now, release: fresh && toJson(fresh) };
   try {
     await c.env.MEDIA.put(CACHE_KEY, JSON.stringify(doc));
@@ -69,15 +68,24 @@ function fromJson(v) {
   return { version, published_at: v.published_at, body: v.body, sums: text(v.sums), minisig: text(v.minisig), index };
 }
 
-async function fetchLatest(b) {
-  const res = await guard(send("GET", `${b.githubApi}/releases/latest`, { "user-agent": USER_AGENT, accept: "application/vnd.github+json" }));
-  if (res.status === 404) return null;
-  if (res.status !== 200) throw new Unreachable(`releases/latest: HTTP ${res.status}`);
+/**
+ * The newest release: the counter's answer when it gives a usable one (update-counter.mjs),
+ * else GitHub's. An owner's visit (via=admin) asks both at once and takes the newer, so a
+ * counter stuck on an old tag cannot hide a release from the one person who can act on it;
+ * if GitHub fails then, the counter's answer stands. The cron stays counter-first. Either way
+ * only the tag, date and notes are read: the files come from GitHub's release URLs built
+ * here from the tag, never from an address in the answer.
+ */
+async function fetchLatest(c) {
+  const b = c.bases;
   let doc;
-  try {
-    doc = JSON.parse(utf8.decode(await guard(bytes(res, MAX_API_BYTES))));
-  } catch (e) {
-    throw e instanceof Unreachable ? e : new Unreachable(`releases/latest: ${e.name}`);
+  if (c.via === VIA.status) {
+    const [counter, github] = await Promise.allSettled([askCounter(c, c.via), githubDoc(b)]);
+    if (github.status === "rejected" && !counter.value) throw github.reason;
+    doc = github.status === "rejected" ? counter.value : newer(counter.value, github.value);
+  } else {
+    doc = c.via ? await askCounter(c, c.via) : null;
+    if (!doc) doc = await githubDoc(b);
   }
   const tag = typeof doc?.tag_name === "string" ? doc.tag_name : "";
   // A tag that is not vX.Y.Z is not a plumblog release: nothing to offer.
@@ -90,6 +98,26 @@ async function fetchLatest(b) {
     body: typeof doc.body === "string" ? doc.body : "",
     ...(await releaseFiles(b, version)),
   };
+}
+
+/** GitHub's latest release as the API gives it; null when there is none. Throws `Unreachable`. */
+async function githubDoc(b) {
+  const res = await guard(send("GET", `${b.githubApi}/releases/latest`, { "user-agent": USER_AGENT, accept: "application/vnd.github+json" }));
+  if (res.status === 404) return null;
+  if (res.status !== 200) throw new Unreachable(`releases/latest: HTTP ${res.status}`);
+  try {
+    return JSON.parse(utf8.decode(await guard(bytes(res, MAX_API_BYTES))));
+  } catch (e) {
+    throw e instanceof Unreachable ? e : new Unreachable(`releases/latest: ${e.name}`);
+  }
+}
+
+/** The answer with the higher version (GitHub's on a tie or when either tag is unreadable). */
+function newer(counter, github) {
+  if (!counter) return github;
+  const tag = (d) => (typeof d?.tag_name === "string" && d.tag_name.startsWith("v") ? parseVersion(d.tag_name) : null);
+  const [cv, gv] = [tag(counter), tag(github)];
+  return cv && (!gv || compareVersions(cv, gv) > 0) ? counter : github;
 }
 
 /**

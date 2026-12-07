@@ -1,5 +1,5 @@
 {
- "source": "CI run 47916583791 (main 87ff0b8a, 2026-12-07), shard job logs; files added since keep their earlier times",
+ "source": "CI run 47916583791 (main 87ff0b8a, 2026-12-07), shard job logs; files added since keep their earlier times; update-counter.test.mjs from #528's CI (41.9 s)",
  "times_s": {
   "admin-comments.test.mjs": 23.4,
   "admin-encode.test.mjs": 28.2,
@@ -136,7 +136,8 @@
   "update-deploy.test.mjs": 45,
   "update-run.test.mjs": 17,
   "webhooks-api.test.mjs": 28,
-  "webhooks.test.mjs": 36.3
+  "webhooks.test.mjs": 36.3,
+  "update-counter.test.mjs": 42
  },
  "shards": {
   "1": [],
@@ -167,7 +168,8 @@
    "passkey.test.mjs",
    "redirect-cache.test.mjs",
    "stretch.test.mjs",
-   "switcher.test.mjs"
+   "switcher.test.mjs",
+   "update-counter.test.mjs"
   ],
   "3": [
    "admin-icons.test.mjs",

@@ -1,0 +1,1 @@
+- Safari left root signs, integral signs and tall brackets out of formulas. They show now (#521).

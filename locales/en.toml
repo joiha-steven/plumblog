@@ -714,6 +714,21 @@ show_post_head = "Post {id} \"{title}\", {from} to {to}: {views} views, {visitor
 show_day_row = "  {day}: {views} views, {visitors} visitors"
 show_depth = "Read through (of {measured} views measured): 25% {p25}, 50% {p50}, 75% {p75}, 100% {p100}."
 
+[cli.posts]
+about = "Post tools"
+rerender_about = "Render every post again from its Markdown with this release's renderer, after an update that changed how posts look. Writes only the posts whose page would change; edit dates, history, feeds and webhooks stay as they are. Safe to stop and run again"
+dry_run_help = "Count the posts that would change, and write nothing"
+
+[cli.posts_rerender]
+batch = "{read} posts read, {changed} to update in this batch."
+dry_run = "Dry run: {count} of {read} posts would change. Nothing was written."
+estimate = { one = "That is about {rows} database rows written. A run spends at most {budget} (half of this site's daily D1 writes), so it fits in {count} run.", other = "That is about {rows} database rows written. A run spends at most {budget} (half of this site's daily D1 writes), so it takes {count} runs, one a day: each stops at its budget and the next carries on." }
+stopped = "Stopped after {count} posts at this run's budget of {budget} database rows (half of this site's daily D1 writes), so comments and saves keep the rest. Run it again after 00:00 UTC, when D1's daily count resets: it carries on where it stopped."
+done = "Done: {count} of {read} posts updated."
+unknown_release = "a release it did not record"
+edited_meanwhile = { one = "{count} post was edited while this ran, so it was left alone: that save rendered it already.", other = "{count} posts were edited while this ran, so they were left alone: those saves rendered them already." }
+media_changed = { one = "{count} post was left as it is, because its new rendering would use different images or files: {ids}. Open it in the admin and save it to update it.", other = "{count} posts were left as they are, because their new rendering would use different images or files: {ids}. Open each in the admin and save it to update it." }
+
 [cli.media]
 about = "Media tools"
 clean_about = "Strip metadata and device file names from images uploaded before anonymity mode was on: shows what it will cost, backs everything up, then cleans in batches. Safe to stop and run again"
@@ -927,6 +942,7 @@ turnstile_list = "list Turnstile widgets"
 turnstile_get = "read the Turnstile widget"
 
 [cli.error]
+rerender_release_mismatch = "Nothing was changed. This blog is {release}, but this folder records the site as serving {serving}, so posts rendered here could differ from what the site renders on save. If the site is on a newer release, run `blog update` first. Then run `blog deploy` (it puts the site on the same release as blog) and run this again."
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
 token_missing = "No Cloudflare API token. Set {token_var} in the environment or in .env in this folder. Run `blog guide token` to see how to create one."
 token_has_label = "The value in {token_var} looks like it includes a label (such as name= or {token_var}=). Paste only the token itself after {token_var}=, nothing in front of it. Copy it again from {page}."
@@ -1359,6 +1375,10 @@ fix = "Fix what the message names; `blog theme check` loads the theme exactly as
 [cli.finding.theme_template]
 what = "Template error: {detail}"
 fix = "Fix the template at that line and run the check again."
+
+[cli.finding.theme_text_metric]
+what = "`{selector}` sets `{property}`, which the core `text` sheet owns."
+fix = "Set a `--ty-*` value in `:root` instead, or leave the property out. A theme without `core_css = [\"text\"]` only gets this as a pointer."
 
 [cli.finding.theme_core_css]
 what = "`core_css` asks for `{name}`, which this core does not ship."

@@ -1,0 +1,51 @@
+# What your blog sends out
+
+A plumblog blog runs in your own Cloudflare account. This page lists every time it talks to
+someone outside that account, what it sends, and why. If a call is not listed here, the blog does
+not make it.
+
+## Asking which release is newest
+
+Once a day, and when you open Settings > Update, your blog asks `updates-plumblog.stevensdesk.com`
+which release is the newest. The request comes from Cloudflare's network, not your computer. The
+blog puts only two things in it: your plumblog version, and whether the daily check, the Update
+page or an update start asked. Cloudflare adds one thing of its own to every request a Worker
+sends: a `CF-Worker` header naming your blog's domain. We can't turn that off. We count requests
+per day and version, so we know roughly how many blogs run plumblog. The counter stores no IP
+address, domain, header or anything else about who asked. If that address doesn't
+answer within five seconds, your blog asks GitHub directly, and updates work the same.
+
+The counter's code is in `tools/update-counter/`. Its answer is checked like any other: a release
+is installed only if its signed checksum list and files verify, whoever relayed the news of it.
+
+## Downloading a release
+
+When you update from the admin, your blog downloads the release's signed checksum list and update
+files from GitHub (`api.github.com`, `github.com`, and the file hosts GitHub redirects to). GitHub
+sees a request from Cloudflare's network, as it would for anyone downloading a release.
+
+## Cloudflare, for your own account
+
+- **Updating**: the update uses a Cloudflare API token that you paste in (or choose to keep). The
+  blog sends it only to `api.cloudflare.com`, to upload the new version and run database changes in
+  your account.
+- **Visitor statistics**: if you connect them, the admin reads your numbers back from your
+  account's own Analytics Engine through `api.cloudflare.com`, with the token you gave it.
+
+## Turnstile, only if you turn it on
+
+Turnstile is Cloudflare's bot check. When you set it up, the sign-in and comment forms load
+Cloudflare's script from `challenges.cloudflare.com`, and the blog sends each solved check to
+Cloudflare to verify it. For comments, that includes the commenter's IP address, which Turnstile
+uses to judge the check. Sign-in leaves the address out.
+
+## Webhooks you set up
+
+A webhook sends a post's details to the address you choose, when you publish. Nothing is sent until
+you create one, and only to the addresses you entered.
+
+## What your blog never sends
+
+No visitor data, post content or settings go to the plumblog project. Reader pages load no
+outside fonts, scripts or trackers from the blog itself; a theme or plugin you install, or HTML
+you paste in, can add its own, and that is on whoever wrote it.
