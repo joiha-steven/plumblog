@@ -37,14 +37,12 @@ to it with a Cloudflare Redirect Rule. Ask the owner first; they can click throu
    status 301, Preserve query string on. Deploy.
 3. Check: `curl -sI https://www.example.com/a-post` answers 301 to `https://example.com/a-post`.
 
-For the opposite direction swap the two hosts. Never point both at the Worker without a redirect:
-two addresses for the same pages split search ranking.
+Opposite direction: swap the hosts. Never serve both without a redirect: it splits search ranking.
 
 ## Change the address later
 
-- From workers.dev to a domain: `--domain`, as above.
-- To another custom domain: `site.local.toml` keeps the first one, so `--domain <other>` is refused
-  (`setup.state_mismatch`). Move the site instead (`blog guide move`).
+- From workers.dev to a domain: `--domain`, as above. To another custom domain: refused
+  (`setup.state_mismatch`: `site.local.toml` keeps the first one), so move the site (`blog guide move`).
 - `setup.origin_change_unconfirmed`: the database already stores another address than this run
   would use (a lost `site.local.toml`, another folder, a backup from another site). Keep the old
   one with `--domain <its host>`; to really move, add `--change-origin`.
@@ -54,7 +52,9 @@ two addresses for the same pages split search ranking.
 - Domain property (covers every host): Search Console gives a TXT value
   `google-site-verification=...`. In Cloudflare, DNS > Records > Add: type TXT, name `@`, content
   that value. Then press Verify. Keep the record: Google checks it again later.
-- URL-prefix property, HTML tag method: read `GET /api/v1/plugins/custom-html/options`, append the
-  `<meta name="google-site-verification" content="...">` tag to `head` and `PUT` it back, then
-  enable `custom-html` (`blog guide plugin`). A `PUT` replaces the whole option, so keep what was there.
+- URL-prefix property, HTML tag method: read the current `head` with
+  `GET /api/v1/plugins/custom-html/options`, add the tag to it, and write it back with
+  `PUT /api/v1/plugins/custom-html/options/head`
+  `{"value": "<old head><meta name=\"google-site-verification\" content=\"...\">"}` (the value
+  replaces the whole option). Then `PUT /api/v1/plugins/custom-html` `{"enabled": true}`.
 - Then submit `<origin>/sitemap.xml`. Bing Webmaster Tools can import the Search Console site.

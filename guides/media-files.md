@@ -3,7 +3,7 @@
 Upload a PDF, Office file, archive, video, design file or text to the media library, and link it from a post.
 
 `POST /api/v1/media?name=guide.pdf&mime=application/pdf&sha256=...&alt=...` with the file as the raw body, like
-a picture but with no `width` or `height`. Always send `sha256` (see `blog guide write`, Media).
+a picture but with no `width` or `height`. Always send `sha256` (see `blog guide media`).
 
 ```sh
 blog guide media-files

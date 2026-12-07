@@ -21,8 +21,8 @@ what to do; follow that first, and report code and message to the owner when you
 2. 503 `store.daily_limit`: D1's free daily rows are used up; every query, pages too, fails until
    00:00 UTC (`resets_at`). Find what used them in the log (an import, a dump) and pace it.
 3. Pages fail after a deploy: `blog rollback`, then read the log for the new version's errors.
-4. A page error with no log entry: the Worker failed before it could log. Open Workers Logs for the
-   Worker in the Cloudflare dashboard (off in anonymity mode).
+4. A page error with no log entry: the Worker failed before it could log. Read its Workers Logs
+   in the Cloudflare dashboard (off in anonymity mode).
 
 ## Deploy and setup errors
 
@@ -50,11 +50,9 @@ what to do; follow that first, and report code and message to the owner when you
 ## Theme or plugin broke the site
 
 A pushed theme: `blog theme rollback`, or `blog theme push --default` (`blog guide theme`). A
-plugin: the log names it (`plugin.broken`); switch it off with `PUT /api/v1/plugins/{name}`
-`{"enabled": false}` (`blog guide plugin`). The admin keeps working either way.
+plugin that fails is left out of the page and the blog keeps working; switch it off with
+`PUT /api/v1/plugins/{name}` `{"enabled": false}` (`blog guide plugin`). Why it failed is not in
+the system log: it is in the Worker's Workers Logs in the dashboard (off in anonymity mode), and
+`blog theme check <dir>` or `blog plugin check <dir>` names it (`plugin.load`, `plugin.broken`).
 
-## Lost owner access
-
-`blog admin reset [--login <owner>] --yes` ends that owner's sessions, passkeys, password, API tokens (`--keep-tokens` keeps them) and unused invites, makes every browser that signed in before count again for the site-wide sign-in limit, and prints a 1-hour code for `<origin>/admin/reset`.
-No `--yes`: plan only. Both list the other active owners: disable any you do not know. After: re-add passkeys, rotate webhook secrets and any other secret the admin shows, review users and invites.
-`admin.reset_unmarked`: `blog setup`, `blog deploy`, retry; `admin.reset_foreign`: `blog setup`, retry; `auth.reset_expired` on the page: run it again.
+The owner cannot sign in (lost password and passkeys): `blog guide owner-reset`.

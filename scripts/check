@@ -421,6 +421,15 @@ for f in "${files[@]}"; do
   if [ "$n" -gt "$max" ]; then bad+="$f "; echo "  $f: $n lines (max $max)"; fi
 done
 [ -z "$bad" ] || fail "docs over their line limit; cut repetition: $bad"
+# The line cap means nothing if one line holds a paragraph: guide prose lines stay <= 220
+# characters (code blocks and table rows excepted, where a break would change meaning).
+bad=""
+for f in "${files[@]}"; do
+  case "$f" in guides/*.md) ;; *) continue ;; esac
+  long=$(awk '/^(```|~~~)/ { fence = !fence; next } !fence && !/^\|/ && length($0) > 220 { print FILENAME ":" NR ": " length($0) " chars" }' "$f")
+  if [ -n "$long" ]; then bad+="$f "; echo "$long" | sed 's/^/  /'; fi
+done
+[ -z "$bad" ] || fail "guide lines over 220 characters; split the sentence or the guide: $bad"
 
 step "dependencies only via workspace"
 manifests=()

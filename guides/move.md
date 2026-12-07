@@ -22,14 +22,18 @@ blog deploy
 
 - Same account, new domain: add `--name <new>` to the first `blog setup`; the old Worker,
   database and bucket keep their names until you remove them.
-- Same domain, new account: the zone has to move first, and the site is down while it does. Do
-  every step above without `--domain` and skip `--change-origin`, check the site on its workers.dev
-  address, then the owner deletes the domain from the old account and adds it to the new one.
-  Once it is Active there: `blog setup --domain <host>`, `blog deploy` (`blog guide domain`).
+- Same domain, new account: the zone moves last, and the site is down while it moves. Do every
+  step above without `--domain` and skip `--change-origin`. The database still names the old
+  domain, so on workers.dev only public pages work, typed by path (links lead to the old site,
+  admin sign-in is refused); check those. Then the owner exports the zone's DNS records (DNS >
+  Records > Export), deletes the domain from the old account, adds it to the new one and imports
+  the file, so mail (MX, TXT) keeps working. Once it is Active: `blog setup --domain <host>`,
+  `blog deploy` (`blog guide domain`); the admin works again.
 - Ignore the setup code the first `blog setup` prints: the restore brings the owner back and
   signs everyone out. The owner signs in with the old password; passkeys work only if the domain
-  stayed the same. Webhook secrets and the stats connection belong to the old Worker: set them
-  again (`blog guide analytics`).
+  stayed the same. The restore revokes every API token, yours too: once the owner has signed in,
+  run `blog token create` (`blog guide write`). Webhook secrets and the stats connection belong to
+  the old Worker: set them again (`blog guide analytics`).
 - Check: posts, pages and images open on the new address; then add redirects from the old
   domain (a Redirect Rule on its zone, `blog guide domain`) before you remove the old site.
 
