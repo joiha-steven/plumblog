@@ -43,7 +43,8 @@ const HTML_ELEMENTS: &[&str] = &[
     "td",
     "sup",
     "section",
-    // Only as a code line (`<span class="ln">`): raw HTML never reaches the output.
+    // Only as a code line (`span.ln`) or punctuation kept with a formula (`span.nowrap`):
+    // raw HTML never reaches the output.
     "span",
 ];
 

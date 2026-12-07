@@ -22,6 +22,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### New
 
+- Redirect a whole old folder at once. In Settings > Redirects, an old address ending in `/*` covers every missing page under it. `/category/*` to `/tag/*` sends `/category/news` to `/tag/news`, and `/shop/*` to `/` sends the whole folder to your home page. Your pages and exact redirects still come first. A site can have 50 folder redirects (#450).
 - The main menu can hold pages and links, not just tags. Put About, a few tags and your GitHub in the order you want, up to 8 items, in Settings > Appearance. A page that you unpublish or delete drops out of the menu by itself (#449).
 - Show your tag, series and archive pages as a cloud: names are set larger the more posts they hold. Tags and series are mixed in an order that stays the same, and years stay newest first. It is off until you pick Cloud under Appearance, Options (#462).
 
@@ -32,6 +33,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### Fixed
 
+- Highlight and underline now work in Japanese, Chinese and Korean text. Before, the `==` and `++` marks showed on the page unless there was a space around them. A post you already published changes after your next edit to it (#490).
 - Long posts were refused once the whole request passed 160 KB. Import tools that escape every accented letter made a Vietnamese post hit that with far less text. Now the limit is 160 KB of the post's own text, however it is sent. A longer one gets a clear message in the editor with its size and the limit, and the editor stops sending it until you shorten it. Your text stays on your device (#447).
 
 ### Before you update

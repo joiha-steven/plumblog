@@ -18,7 +18,9 @@ blog guide api
    is null). Without `status` every post comes back, drafts and trash included: skip
    `status: trashed` unless the owner wants the trash. Read each in full with
    `GET /api/v1/posts/{id}`.
-2. Taxonomy and links: `GET /api/v1/tags`, `GET /api/v1/series` and `GET /api/v1/redirects` (page all three like posts: `limit=100`, follow `next_cursor` until it is null).
+2. Taxonomy and links: `GET /api/v1/tags`, `GET /api/v1/series` and `GET /api/v1/redirects` (page all three like posts: `limit=100`, follow `next_cursor` until it is null). The first
+   redirects page also has `folders`: the folder rules (`/category/*` -> `/tag/*`), kept apart
+   from the exact rows; save them too.
 3. Media: page through `GET /api/v1/media`, then save each original from
    `GET /api/v1/media/{id}/original` as `media/<id>/<file name of src>`: the bytes as
    uploaded, `Content-Type` its `mime`. A 404 there means the stored file is gone: list it
@@ -48,7 +50,7 @@ blog guide api
 
    Convert UTC milliseconds to ISO 8601, tag and series ids to slugs, and keep the original
    ids so links between files survive.
-8. Write `export.json` with tags, series, redirects, media metadata, comments, users, log,
+8. Write `export.json` with tags, series, redirects (folder rules included), media metadata, comments, users, log,
    settings and options as the API returned them, plus the export time and the site origin.
 9. Count the files you wrote against the posts the pages returned (the API gives no totals)
    and report any post you skipped and why.

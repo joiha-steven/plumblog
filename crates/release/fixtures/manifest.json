@@ -4179,6 +4179,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "913fa59aa356da836d779e09dd1dfeffb1a7bffc69dd5552880f9b1d794e16ad"
+      },
+      "input": {
+        "migration": "0034_redirect_prefixes.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0034_redirect_prefixes.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

@@ -7,6 +7,7 @@
 
 mod comment;
 mod html;
+mod keep;
 mod link;
 mod marks;
 mod mathml;
@@ -69,5 +70,9 @@ pub struct TocEntry {
 /// visible in place and is reported in `warnings`.
 #[must_use]
 pub fn render(src: &str, options: Options) -> Rendered {
-    html::render(src, options)
+    let mut rendered = html::render(src, options);
+    if rendered.has_math {
+        rendered.html = keep::punctuation(&rendered.html);
+    }
+    rendered
 }
