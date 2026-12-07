@@ -18,7 +18,7 @@ plumblog runs your whole blog on Cloudflare, in your own account. There's no oth
 
 **[Install in 10 minutes](#install)**, or follow [the step-by-step install guide](docs/install.md).
 
-**Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups.
+**Website:** https://plumblog.stevensdesk.com. **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups.
 
 ## All on Cloudflare
 
