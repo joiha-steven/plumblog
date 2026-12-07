@@ -117,3 +117,7 @@ Drill on a throwaway Cloudflare site (2026-12-07, free-plan limits on, version 5
 - `blog backup` copied 120 MB in 11 s at 17.6 MB peak memory; after deleting both objects,
   `blog restore` and `blog restore --media` put them back (25 s, 16.6 MB) through the REST API's
   single PUT, and both read back with the original SHA-256. Then the site was torn down.
+- A second drill (version ac998720, with the review fixes): a 419,430,416-byte file in 41 parts
+  in 69 s through the API; `blog backup` 23 s at 17.2 MB peak; after deleting the object,
+  `blog restore --media` sent it through R2's S3 API in 7 parts of 64 MiB with keys derived from
+  the deploy token, 40 s at 17.8 MB peak; it read back with the original SHA-256. Torn down.
