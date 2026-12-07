@@ -57,8 +57,8 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/5` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
-| `check shard 2/5` to `5/5` | each builds and runs a quarter of the Worker test files, balanced on measured time | ~10 min |
+| `check shard 1/6` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
+| `check shard 2/6` to `6/6` | each builds and runs a fifth of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
 | `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
 
