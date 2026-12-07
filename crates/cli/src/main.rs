@@ -5,7 +5,8 @@ use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_cli::token as api_token_cmd;
 use plumblog_cli::{
-    admin, backup, deploy, media_clean, media_clean_run, migrations, restore, setup, stats, theme,
+    admin, backup, deploy, media_clean, media_clean_run, migrations, region, restore, setup, state,
+    stats, theme,
 };
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
@@ -147,12 +148,14 @@ enum Command {
         topic: Option<String>,
     },
     Setup {
-        #[arg(long, conflicts_with_all = ["name", "domain", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
+        #[arg(long, conflicts_with_all = ["name", "domain", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         domain: Option<String>,
+        #[arg(long)]
+        region: Option<String>,
         #[arg(long)]
         no_turnstile: bool,
         #[arg(long, requires = "no_turnstile")]
@@ -566,6 +569,10 @@ fn setup_help(c: clap::Command, text: &Text) -> clap::Command {
             a.help(t(key!("cli.setup.domain_help")))
                 .value_name(leak(t(key!("cli.setup.domain_value"))))
         })
+        .mut_arg("region", |a| {
+            a.help(text.t(key!("cli.setup.region_help"), &[("names", region::names())]))
+                .value_name(leak(t(key!("cli.setup.region_value"))))
+        })
         .mut_arg("no_turnstile", |a| {
             a.help(t(key!("cli.setup.no_turnstile_help")))
         })
@@ -695,7 +702,15 @@ fn guide_output(text: &Text, topic: Option<&str>) -> Result<String, (Code, Strin
         Some(t) => GUIDES
             .iter()
             .find(|(name, _, _)| *name == t)
-            .map(|(_, _, body)| (*body).to_string())
+            .map(|(name, _, body)| {
+                match (*name == "setup")
+                    .then(|| region_note(text, Path::new(".")))
+                    .flatten()
+                {
+                    Some(note) => format!("{body}\n{note}\n"),
+                    None => (*body).to_string(),
+                }
+            })
             .or_else(|| {
                 GENERATED
                     .iter()
@@ -736,6 +751,19 @@ fn check_token(text: &Text) -> Result<String, (Code, String)> {
         &[("name", name), ("id", v.account.id)],
     );
     Ok(format!("{ok}\n{account}\n"))
+}
+
+/// A person can answer a question: both ends are a terminal, so scripts and agents never hang.
+fn someone_is_there() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+/// `blog guide setup` ends with what this folder's site chose, when it chose.
+fn region_note(text: &Text, dir: &Path) -> Option<String> {
+    let region = state::load(dir).ok()??.region?;
+    let region = region::Region::parse(&region)?.name().to_string();
+    Some(text.t(key!("cli.region.guide_note"), &[("region", region)]))
 }
 
 /// `blog setup`: progress goes to stdout as each step finishes, so a failure shows what
@@ -1272,6 +1300,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Setup {
             name,
             domain,
+            region,
             no_turnstile,
             yes_i_understand,
             change_origin,
@@ -1287,6 +1316,8 @@ fn run(text: &Text, args: &[String]) -> Outcome {
                 change_origin,
                 clear_failed_migration,
                 rotate_limit_key,
+                region,
+                ask: someone_is_there().then_some(region::ask_stdin as region::Ask),
             },
         ),
         Some(c @ Command::Deploy { .. }) => deploy_command(text, c),

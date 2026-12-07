@@ -18,7 +18,7 @@ plumblog runs your whole blog on Cloudflare, in your own account. There's no oth
 
 **[Install in 10 minutes](#install)**, or follow [the step-by-step install guide](docs/install.md).
 
-**Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups.
+**Website:** https://plumblog.stevensdesk.com. **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups.
 
 ## All on Cloudflare
 
@@ -76,7 +76,7 @@ All you need is a Cloudflare account (the free plan is enough) and a terminal. R
    minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
    ```
 4. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
-5. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain.
+5. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain. It also asks where to keep your data (`--region asia`, for example); that can't be changed later.
 6. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account.
 
 To update, run `./blog update`, which downloads a signed release and checks it before it replaces `blog`, then `./blog deploy`. Every deploy backs up first. To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the code is small Rust crates, and only `worker` touches the network and the database. Build from source with [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and git: `git clone https://github.com/joiha-steven/plumblog.git && cd plumblog`, then `cargo install --path crates/cli --locked` and `blog deploy --build`. The one check is `scripts/check` (it also needs `jq`).

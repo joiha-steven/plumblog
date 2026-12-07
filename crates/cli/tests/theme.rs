@@ -311,8 +311,8 @@ fn check_flags_a_highlighter_color_text_cannot_be_read_on() {
         "{hit:?}"
     );
     assert_eq!(hit.line, Some(want));
-    // The accent on a highlighter color too: this yellow keeps text readable (6.98:1) but
-    // not the default dark accent (4.29:1).
+    // The accent on a highlighter color too: this yellow keeps text readable (5.78:1) but
+    // not the default dark accent (3.82:1).
     let (_t, dir) = fresh_theme("t");
     edit(&dir, "theme.toml", |s| {
         let (head, dark) = s.split_once("[colors.dark]").unwrap();

@@ -34,6 +34,7 @@ expect_ok shell 1000 1149
 expect_ok editor-load 500 669
 expect_ok css 77 77
 expect_ok frame 5 5
+expect_ok theme-css 40000 40000
 [ "$(scripts/budget --show shell 1000)" = "1149 = 1000 + 149 (budgets/)" ] || fail "--show text"
 [ "$(scripts/budget --show frame 5)" = "5" ] || fail "--show with nothing added"
 scripts/budget --validate || fail "--validate on good files"

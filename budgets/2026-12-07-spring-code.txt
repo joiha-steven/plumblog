@@ -1,0 +1,2 @@
+# why: code blocks pass (decision 2026-12-07-spring-code): hairline edge, header row only with a language, copy and wrap keys, scroll fades, tinted inline code, terminal prompts; +1.8 KB raw, so spring inlines ~41.1 KB plus ~1 KB for the demo-bar plugin (extensions.rs holds the pair), ~9 KB gzip of the 15 KB reader budget.
+theme-css 1500

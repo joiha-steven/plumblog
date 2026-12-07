@@ -168,7 +168,7 @@ on-accent = "#ffffff" # check marks and text on accent fills
 code = "#352f33"
 # Controls (one recipe with the admin): raised = border + top highlight + contact shadow;
 # inset = field background one step down + inner shadow.
-border = "#958b90"    # quote bars, table rows, control edges: >= 3:1
+border = "#8e8489"    # quote bars, table rows, control edges: >= 3:1 on page, surface and field
 field = "#f1edee"
 raise-hi = "#ffffffb3"
 raise-lo = "#0000000f"

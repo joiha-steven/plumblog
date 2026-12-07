@@ -3,8 +3,8 @@
 {%- block title %}{{ t("post.page_title", title=series.name, site=site.title) }}{% endblock %}
 {% block main %}
 <h1 class="list-title">{{ series.name }}</h1>
-{%- if description %}
-<p class="list-desc">{{ description }}</p>
+{%- if series_description %}
+<p class="list-desc">{{ series_description }}</p>
 {%- endif %}
 {%- set layout = theme.options.list_layout %}
 <ol class="posts{% if layout != "list" %} cards {{ layout }}{% endif %}">

@@ -40,4 +40,6 @@ Changed:
   reads a leading `$ ` as a prompt. A prompt is never selected, and the copy key copies the
   commands only. Syntax colors are unchanged from the contrast pass (each >= 5.3:1 on the block).
 
-The raw CSS tripwire goes 41000 -> 42000 for the keys and fades (~9 KB gzip, budget 15 KB).
+The raw CSS tripwire gains 1500 through `budgets/2026-12-07-spring-code.txt` for the keys and
+fades (~9 KB gzip, budget 15 KB). The keys live in highlight.js, which only posts with code load,
+so spring.js stays under the 5 KB theme script budget.

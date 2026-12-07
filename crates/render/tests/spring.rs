@@ -2,6 +2,7 @@
 //! breaks a page fails here before it reaches the Worker.
 
 mod common;
+mod css_cap;
 
 use common::runtime;
 use plumblog_markdown::Rendered;
@@ -485,9 +486,9 @@ fn inlined_css_fits_the_budget() {
     println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review. 42000 since the code block pass (decision
-    // 2026-12-07-spring-code: wrap key, edge fades): ~9 KB gzip then, well inside 15 KB.
-    assert!(len < 42_000, "inlined css grew to {len} bytes");
+    // The raw cap (base plus budgets/ files, see css_cap) keeps growth visible in review.
+    let cap = css_cap::css_raw_cap();
+    assert!(len < cap, "inlined css grew to {len} bytes (cap {cap})");
 }
 
 #[test]
@@ -1574,6 +1575,43 @@ fn a_missing_page_names_no_canonical_url() {
     assert!(home.contains("<link rel=\"canonical\" href=\"https://example.com/\">"));
 }
 
+#[test]
+fn a_series_prints_its_own_description_never_the_site_tagline() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let posts = [&a];
+    let series = Link {
+        name: "S".into(),
+        url: "/series/s".into(),
+    };
+    let render = |description: &str| {
+        theme
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Series {
+                    series: &series,
+                    description,
+                    posts: &posts,
+                    prev_url: None,
+                    next_url: None,
+                },
+            )
+            .unwrap()
+    };
+    let main = |html: &str| html[html.find("<main").expect("main")..].to_owned();
+    let none = render("");
+    assert!(!main(&none).contains("list-desc"), "{none}");
+    assert!(!main(&none).contains("A test blog."), "{none}");
+    // The meta description may still fall back to the tagline.
+    assert!(none.contains("<meta name=\"description\" content=\"A test blog.\">"));
+    let own = render("About <it>");
+    assert!(
+        main(&own).contains("<p class=\"list-desc\">About &lt;it&gt;</p>"),
+        "{own}"
+    );
+}
+
 fn render_with(chosen: &[(&str, serde_json::Value)], lang: &str, body: &Body) -> String {
     let chosen: BTreeMap<String, serde_json::Value> = chosen
         .iter()
@@ -1690,6 +1728,37 @@ fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
     assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
 }
 
+/// `sel` without spaces around `>` or at either end.
+fn squash(sel: &str) -> String {
+    sel.split('>').map(str::trim).collect::<Vec<_>>().join(">")
+}
+
+/// Every selector in `css` whose rule sets a negative letter-spacing.
+fn tightened(css: &str) -> Vec<String> {
+    let mut text = String::new();
+    let mut rest = css;
+    while let Some((before, after)) = rest.split_once("/*") {
+        text.push_str(before);
+        rest = after.split_once("*/").map_or("", |(_, a)| a);
+    }
+    text.push_str(rest);
+    let mut out = Vec::new();
+    for chunk in text.split('}') {
+        let Some((head, body)) = chunk.rsplit_once('{') else {
+            continue;
+        };
+        let sel = head.rsplit(['{', ';']).next().unwrap_or_default();
+        let tight = body.split(';').any(|d| {
+            d.split_once(':')
+                .is_some_and(|(p, v)| p.trim() == "letter-spacing" && v.trim().starts_with('-'))
+        });
+        if tight {
+            out.extend(sel.split(',').map(squash));
+        }
+    }
+    out
+}
+
 #[test]
 fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     let css = load(&theme_files(), &BTreeMap::new()).css().to_owned();
@@ -1708,6 +1777,38 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
         "text-autospace:normal",
     ] {
         assert!(cjk.contains(decl), "{decl} in {cjk}");
+    }
+    // Code keeps its monospace columns (no autospace after a kanji run).
+    assert!(css.contains(".prose :is(pre,code,kbd){text-autospace:no-autospace}"));
+    // No Latin tracking anywhere in CJK: every selector that tightens letter-spacing, in style.css
+    // and in every style option (writer, grid, book, magazine), is named in the reset, which
+    // outranks each of them; a list title (.entry > .entry-title, cards too) among them.
+    let reset = css
+        .split(":is(:lang(ja),:lang(zh)),:is(")
+        .nth(1)
+        .and_then(|r| {
+            r.split("):is(:lang(ja),:lang(zh)){letter-spacing:0}")
+                .next()
+        })
+        .expect("a CJK tracking reset");
+    let named: Vec<String> = reset.split(',').map(squash).collect();
+    let mut tight = Vec::new();
+    for (path, text) in theme_files() {
+        if Path::new(&path).extension().is_some_and(|e| e == "css") {
+            tight.extend(tightened(&text).into_iter().map(|sel| (path.clone(), sel)));
+        }
+    }
+    assert!(
+        tight
+            .iter()
+            .any(|(p, sel)| p == "styles/writer.css" && sel == ".entry>.entry-title"),
+        "the writer list title is found: {tight:?}"
+    );
+    for (path, sel) in &tight {
+        assert!(
+            named.contains(sel),
+            "{path}: `{sel}` tightens tracking but is not in the CJK reset {named:?}"
+        );
     }
     // Phones: list markers stay inside the column.
     assert!(

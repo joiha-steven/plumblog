@@ -155,6 +155,8 @@ pub struct State {
     pub d1: Vec<Value>,
     /// R2 bucket names; listed with a cursor, as R2 does.
     pub r2: Vec<String>,
+    /// Where each database id or bucket name was created; what has none is in `WNAM`.
+    pub locations: HashMap<String, String>,
     /// Every object `GET` answers only after this long (a slow R2 REST API).
     pub object_delay: std::time::Duration,
     /// Object `GET`s being answered right now, and the most that were ever at once.
@@ -780,6 +782,9 @@ fn route_d1(
             let id = format!("db-{}", st.d1.len() + 1);
             let db = json!({"uuid": id, "name": name});
             st.d1.push(db.clone());
+            if let Some(h) = body.get("primary_location_hint").and_then(Value::as_str) {
+                st.locations.insert(id.clone(), h.to_ascii_uppercase());
+            }
             let conn = Connection::open_in_memory().unwrap();
             conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
             st.sqlite.insert(id, conn);
@@ -803,6 +808,13 @@ fn route_d1(
             let b = format!("bm-{}-{}", id, st.bookmarks.len() + 1);
             st.bookmarks.push(b.clone());
             ok(&json!({"bookmark": b}))
+        }
+        ("GET", ["accounts", _, "d1", "database", id]) => {
+            if !st.sqlite.contains_key(*id) {
+                return err(404, 7404, "database not found");
+            }
+            let at = st.locations.get(*id).map_or("WNAM", String::as_str);
+            ok(&json!({"uuid": id, "running_in_region": at}))
         }
         ("POST", ["accounts", _, "d1", "database", id, "import"]) => d1_import(st, req, id),
         (
@@ -1158,6 +1170,13 @@ fn route_r2(
                    "result_info": {"cursor": cursor, "per_page": per}}),
             )
         }
+        ("GET", ["accounts", _, "r2", "buckets", name]) => {
+            if !st.r2.iter().any(|b| b == name) {
+                return err(404, 10006, "The specified bucket does not exist.");
+            }
+            let at = st.locations.get(*name).map_or("WNAM", String::as_str);
+            ok(&json!({"name": name, "location": at}))
+        }
         ("POST", ["accounts", _, "r2", "buckets"]) => {
             let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
             let Some(name) = body.get("name").and_then(Value::as_str) else {
@@ -1167,6 +1186,10 @@ fn route_r2(
                 return err(409, 10004, "The bucket you tried to create already exists");
             }
             st.r2.push(name.to_string());
+            if let Some(h) = body.get("locationHint").and_then(Value::as_str) {
+                st.locations
+                    .insert(name.to_string(), h.to_ascii_uppercase());
+            }
             ok(&json!({"name": name}))
         }
         _ => err(404, 7003, "Could not route to this path"),
