@@ -1,0 +1,61 @@
+# Code over a length limit when the limit came in (2026-12-07), checked by scripts/check-code-length:
+# an entry may shrink (lower it with --write) but never grow, and nothing new may pass a limit.
+# Growing one is a decision: a "# why" line above the entry, in the same PR.
+# "<lines> <path>" is a production file over 800 lines; "<lines> <path> <function>" a TS/JS function over 150.
+
+# Files
+909 crates/cli/src/backup.rs
+1273 crates/cli/src/cloudflare/client.rs
+2086 crates/cli/src/deploy.rs
+1280 crates/cli/src/dump.rs
+1389 crates/cli/src/main.rs
+1093 crates/cli/src/media_clean_run.rs
+1551 crates/cli/src/restore.rs
+1659 crates/cli/src/setup.rs
+870 crates/cli/src/theme/check.rs
+826 crates/markdown/src/html.rs
+1939 crates/model/src/api.rs
+919 crates/model/src/image_strip.rs
+980 crates/model/src/image_strip/all.rs
+1058 crates/model/src/shape.rs
+1851 crates/render/src/theme.rs
+936 crates/store/src/memory/reader.rs
+823 crates/worker/src/api/limit.rs
+859 crates/worker/src/api/mod.rs
+970 crates/worker/src/api/v1/lang_budget.rs
+1306 crates/worker/src/api/v1/media.rs
+1046 crates/worker/src/api/v1/media_clean.rs
+1465 crates/worker/src/api/v1/posts.rs
+1052 crates/worker/src/api/v1/settings.rs
+1003 crates/worker/src/d1/posts.rs
+950 crates/worker/src/d1/reader.rs
+2468 crates/worker/src/d1/reader_sql.rs
+2731 crates/worker/src/pages/mod.rs
+863 crates/worker/src/pages/reader_db.rs
+1076 web/admin/src/api/mock.ts
+1656 web/admin/src/editor/index.ts
+1065 web/admin/src/settings.ts
+
+# Functions
+157 themes/spring/assets/highlight.js arrow
+280 themes/spring/assets/spring.js arrow
+501 web/admin/src/api/mock.ts mockApi
+218 web/admin/src/auth/screens.ts mountAuth
+251 web/admin/src/auth/tokens.ts mountTokens
+243 web/admin/src/comments/screen.ts mountComments
+1502 web/admin/src/editor/index.ts mountEditor
+153 web/admin/src/editor/publish.ts draw
+331 web/admin/src/editor/sync.ts startSync
+157 web/admin/src/lists.ts postsList
+404 web/admin/src/media/index.ts mountMedia
+341 web/admin/src/media/upload.ts mountUpload
+232 web/admin/src/options/form.ts buildForm
+181 web/admin/src/options/menu.ts mountMenu
+157 web/admin/src/options/menu.ts mountMenu>form
+179 web/admin/src/redirects/index.ts mountRedirects
+651 web/admin/src/settings.ts generalForm
+260 web/admin/src/tags/pick.ts mountTagPicker
+232 web/admin/src/taxonomy/index.ts mountTaxonomy
+248 web/admin/src/tray.ts mountTray
+394 web/admin/src/users.ts mountUsers
+422 web/admin/src/webhooks/index.ts mountWebhooks

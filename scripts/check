@@ -398,9 +398,9 @@ scripts/check-admin-css web/admin/css || fail "admin CSS rules (see scripts/chec
 step "admin contrast: text 4.5:1, focus ring and field edges 3:1 on every surface"
 scripts/check-admin-contrast || fail "admin contrast: text, focus ring and field edges (see scripts/check-admin-contrast for why)"
 
-step "admin functions: none over 150 lines past the listed ones, none of those growing"
-scripts/check-admin-fn-length web/admin/src tools/admin-long-functions.txt \
-  || fail "admin function length (split the function; see scripts/check-admin-fn-length for why)"
+step "code length: files <= 800 lines, TS/JS functions <= 150, listed ones never growing"
+scripts/check-code-length \
+  || fail "code length (split the file or function; see scripts/check-code-length for why)"
 
 step "vi locales: one tone-mark placement (mark on the second vowel of oa, oe, uy)"
 scripts/check-vi-accents || fail "vi tone marks (run scripts/check-vi-accents)"
