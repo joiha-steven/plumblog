@@ -24,7 +24,8 @@ git worktree add -b claude/<topic> .claude/worktrees/<session>-<topic> origin/ma
 
 ## 2. Commit: the pre-commit hook runs the fast check
 
-`scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs
+A change an owner would notice adds its release note as one new file, `changes/<group>/YYYY-MM-DD-<slug>.md`
+(rules atop `CHANGELOG.md`, never edited by a PR). `scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs
 `scripts/check --fast`: the text and path rules always; on a code change also `cargo fmt`, locale
 keys when locales changed, and clippy plus tests of only the crates touched (the Worker crate:
 wasm clippy only). It prints `check: fast mode (full suite runs in CI)` and what it skipped (perf,
@@ -57,7 +58,7 @@ Don't poll CI: Auto-fix and the main session watch it.
 | job | runs | typical |
 |---|---|---|
 | `check shard 1/6` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
-| `check shard 2/6` to `6/6` | each builds and runs a fifth of the Worker test files, packed by measured wall time | ~10 min |
+| `check shard 2/6` to `6/6` | each builds and runs a fifth of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
 | `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
 

@@ -243,3 +243,12 @@ test("the sub-items are there before the counts and the same elements stay after
     assert.equal(after[3].querySelector(".count").textContent, String(trashed));
   }
 });
+
+test("the watched Api passes every argument of call through, headers included", async () => {
+  const m = await load();
+  const seen = [];
+  const fake = { ...fakeApi(), call: async (...args) => (seen.push(args), { ok: true, value: undefined }) };
+  const api = m.watch(fake);
+  await api.call("POST", "/api/v1/update/probe", { nonce: "n" }, true, { "Cloudflare-Workers-Version-Overrides": 'site="v2"' });
+  assert.deepEqual(seen, [["POST", "/api/v1/update/probe", { nonce: "n" }, true, { "Cloudflare-Workers-Version-Overrides": 'site="v2"' }]]);
+});

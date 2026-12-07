@@ -20,8 +20,8 @@ permissions:
 jobs:
   # Six jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
   # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
-  # then scripts/perf; shards 2 to 6 each build and run a fifth of the Worker test files, packed
-  # by wall time (shards.json, rebalance.mjs, #288). Every step runs in exactly one job. Three
+  # then scripts/perf; shards 2 to 6 each build and run a fifth of the Worker test files, balanced
+  # on measured time, each held under 75% of the cap (shards.json, rebalance.mjs, #288). Every step runs in exactly one job. Three
   # test shards ran ~570 s against the 600 s cap (2026-12-05); four reached 530 s on main and cut
   # PR runs at the cap (2026-12-07); five keep each under 75%.
   shard:
