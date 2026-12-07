@@ -11,6 +11,8 @@ use std::path::Path;
 
 pub const TOKEN_VAR: &str = "CLOUDFLARE_API_TOKEN";
 pub const ACCOUNT_VAR: &str = "CLOUDFLARE_ACCOUNT_ID";
+/// Cloudflare's "Invalid request headers": what a malformed Authorization value gets.
+const INVALID_HEADERS: i64 = 6003;
 
 /// A secret bearer value (API token or upload JWT). Debug and Display print `[hidden]`; only
 /// the client reads the value, to put it in the Authorization header.
@@ -121,7 +123,13 @@ impl Credentials {
                     .filter(|v| !v.trim().is_empty())
             })
         };
-        let token = ApiToken::new(get(TOKEN_VAR).ok_or(TokenError::Missing)?)?;
+        let raw = get(TOKEN_VAR).ok_or(TokenError::Missing)?;
+        // A real token has no `=` (other secrets, like Worker keys, may); people paste
+        // `name=...` or `CLOUDFLARE_API_TOKEN=...`.
+        if raw.contains('=') {
+            return Err(TokenError::HasLabel);
+        }
+        let token = ApiToken::new(raw)?;
         let account_id = get(ACCOUNT_VAR).map(|v| v.trim().to_string());
         if let Some(id) = &account_id {
             // A swapped .env puts the token here; never echo it back.
@@ -164,6 +172,10 @@ pub struct Verified {
 pub enum TokenError {
     Missing,
     Malformed,
+    /// The value holds `=`: a label was pasted along with the token.
+    HasLabel,
+    /// Cloudflare answered 6003 / "Invalid request headers" to the token.
+    BadFormat,
     BadAccountId(String),
     AccountIdIsToken,
     /// `(path, reason)`.
@@ -201,6 +213,8 @@ impl TokenError {
         match self {
             Self::Missing => Code::TokenMissing,
             Self::Malformed => Code::TokenMalformed,
+            Self::HasLabel => Code::TokenHasLabel,
+            Self::BadFormat => Code::TokenBadFormat,
             Self::BadAccountId(_) => Code::AccountIdInvalid,
             Self::AccountIdIsToken => Code::AccountIdIsToken,
             Self::DotEnvUnreadable(..) => Code::DotenvUnreadable,
@@ -240,6 +254,8 @@ impl TokenError {
         match self {
             Self::Missing => with(key!("cli.error.token_missing"), &[]),
             Self::Malformed => with(key!("cli.error.token_malformed"), &[]),
+            Self::HasLabel => with(key!("cli.error.token_has_label"), &[]),
+            Self::BadFormat => with(key!("cli.error.token_bad_format"), &[]),
             Self::BadAccountId(id) => {
                 with(key!("cli.error.account_id_invalid"), &[("id", id.clone())])
             }
@@ -301,6 +317,8 @@ impl From<ApiError> for TokenError {
     fn from(e: ApiError) -> Self {
         if e.kind == ApiErrorKind::InvalidToken {
             Self::Invalid
+        } else if e.has_code(INVALID_HEADERS) {
+            Self::BadFormat
         } else {
             Self::Api(e)
         }
@@ -338,7 +356,7 @@ pub fn verify(client: &mut Client, account_id: Option<&str>) -> Result<Verified,
     let (kind, mut expires_on) = match client.call(&Call::new(Endpoint::UserTokenVerify)) {
         Ok(result) => (TokenKind::User, Some(check_status(&result)?)),
         Err(e) if e.kind == ApiErrorKind::InvalidToken => (TokenKind::Account, None),
-        Err(e) => return Err(TokenError::Api(e)),
+        Err(e) => return Err(e.into()),
     };
     let verify_account = |client: &mut Client, id: &str| -> Result<Option<String>, TokenError> {
         client.set_account(id)?;
@@ -393,6 +411,41 @@ mod tests {
         assert!(ApiToken::new("a b").is_err());
         assert!(ApiToken::new("a\r\nX-Evil: 1").is_err());
         assert!(ApiToken::new("  ").is_err());
+    }
+
+    #[test]
+    fn a_pasted_label_is_refused_locally_without_echoing_the_token() {
+        for pasted in ["name=abcDEF123", "CLOUDFLARE_API_TOKEN=abcDEF123"] {
+            let env = |k: &str| (k == TOKEN_VAR).then(|| pasted.to_string());
+            let err = Credentials::from_sources(&env, None).unwrap_err();
+            assert!(matches!(err, TokenError::HasLabel));
+            assert_eq!(err.code(), Code::TokenHasLabel);
+            let msg = err.message(&crate::text::Text::new("en"));
+            assert!(msg.contains("name=") && !msg.contains("abcDEF123"), "{msg}");
+        }
+        let env = |k: &str| (k == TOKEN_VAR).then(|| "name=abcDEF123".to_string());
+        assert!(matches!(
+            Credentials::from_sources(&env, None),
+            Err(TokenError::HasLabel)
+        ));
+    }
+
+    #[test]
+    fn cloudflare_6003_means_a_token_in_the_wrong_format() {
+        let e = ApiError {
+            kind: ApiErrorKind::Http,
+            endpoint: None,
+            status: Some(400),
+            errors: vec![super::super::client::CloudflareMessage {
+                code: 6003,
+                message: "Invalid request headers".into(),
+            }],
+            detail: String::new(),
+            tries: 1,
+        };
+        let err = TokenError::from(e);
+        assert!(matches!(err, TokenError::BadFormat));
+        assert_eq!(err.code(), Code::TokenBadFormat);
     }
 
     #[test]

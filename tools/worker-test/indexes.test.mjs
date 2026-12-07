@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
-import { startWorker } from "./harness.mjs";
+import { chromium } from "playwright-core";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const T = Date.now();
 const DAY = 86_400_000;
@@ -238,6 +239,40 @@ test("a post stored at an index address wins: no footer link, no second sitemap 
   const map = (await text("/sitemap.xml")).body;
   assert.equal(map.split("<loc>https://blog.test/vi/tag</loc>").length - 1, 1, "the post only");
   assert.doesNotMatch((await text("/tag")).body, /<link rel="alternate" hreflang="vi"/, "the shadowed index is not an alternate");
+});
+
+test("the cloud layout: every index as words, each a finger-sized target that never collides", async () => {
+  const layout = async (value) => assert.equal((await api("PUT", "/themes/spring/options/index_layout", { value })).status, 204);
+  const browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
+  try {
+    await layout("cloud");
+    const paths = ["/tag", "/series", "/archive"];
+    for (const path of paths) {
+      const first = (await text(path)).body;
+      assert.match(first, /<ul class="cloud">/, path);
+      assert.equal((await text(path)).body, first, `${path}: the same order every time`);
+    }
+    // One context per width, not per page: this shard runs close to its time cap.
+    for (const width of [320, 1440]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(width < 768 ? { isMobile: true, hasTouch: true } : {}) });
+      const page = await ctx.newPage();
+      for (const path of paths) {
+        await page.goto(worker.url + path);
+        await page.evaluate(() => document.fonts.ready);
+        const m = await page.evaluate(() => {
+          const r = [...document.querySelectorAll(".cloud a")].map((a) => a.getBoundingClientRect());
+          const overlaps = r.flatMap((x, i) => r.slice(i + 1).filter((y) => x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5));
+          return { n: r.length, small: r.filter((x) => x.width < 43.5 || x.height < 43.5).length, overlaps: overlaps.length, over: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+        });
+        assert.ok(m.n > 0, `${path} ${width}: no words`);
+        assert.deepEqual([m.small, m.overlaps, m.over], [0, 0, 0], `${path} ${width}: small targets, overlaps, overflow`);
+      }
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+    await layout("list");
+  }
 });
 
 test("tag and series indexes render once per content version, not per request", async () => {

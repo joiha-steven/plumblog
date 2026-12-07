@@ -1,2 +1,2 @@
-# why: folder redirects (#450, decision 2026-12-07-folder-redirects): the rule parser, the loop check, the folder probe and its D1 store, and the API branch for /* rules. CI measured 1,580,709 B gzip at c377150f against the 1,573,888 budget main already filled (local worker-build said 1,580,244); +7,000 covers the 6,821 B with room for rounding.
-wasm-gzip 7000
+# why: folder redirects (#450, decision 2026-12-07-folder-redirects): the rule parser, the loop check, the folder probe and its D1 store, and the API branch for /* rules. CI measured 1,587,777 B gzip for 3ed11db0 merged into main 9ec12311, which measures 1,580,087 B alone: +7,690 B; 7,700 rounds it up.
+wasm-gzip 7700
