@@ -17,6 +17,7 @@ mod stats;
 mod subrequests;
 mod test_hooks;
 mod theme_runtime;
+mod update;
 mod webcrypto;
 pub mod webhooks;
 #[cfg(test)]

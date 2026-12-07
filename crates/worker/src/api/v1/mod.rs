@@ -17,6 +17,7 @@ mod posts;
 mod settings;
 mod stats;
 mod taxonomy;
+mod update;
 mod users;
 mod webhooks;
 
@@ -531,6 +532,8 @@ pub async fn dispatch(
         RouteId::PluginOptions => settings::options(ctx, p, plugin, &input).await,
         RouteId::PluginOptionPut => settings::option_put(ctx, p, plugin, &input).await,
         RouteId::PluginOptionsDelete => settings::options_delete(ctx, p, plugin, &input).await,
+        RouteId::UpdateStatus => update::get(ctx, &input).await,
+        RouteId::UpdateToken => update::put_token(ctx, p, &input).await,
     }
 }
 

@@ -273,6 +273,8 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         json!({"type": "assets", "name": "ASSETS"}),
         json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
         json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker}),
+        json!({"type": "plain_text", "name": "CF_ACCOUNT_ID", "text": "acc1"}),
+        json!({"type": "plain_text", "name": "CF_SCRIPT_NAME", "text": "plumblog"}),
     ];
     for l in plumblog_model::api::RateLimit::all(plumblog_model::plan::Plan::Free) {
         want.push(json!({"type": "ratelimit", "name": l.binding,

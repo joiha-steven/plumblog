@@ -1,0 +1,231 @@
+use super::*;
+use serde_json::{Value, json};
+
+#[test]
+fn step_and_code_names_are_the_contracts() {
+    let names: Vec<Value> = Step::ALL.iter().map(|s| json!(s)).collect();
+    assert_eq!(
+        Value::Array(names),
+        json!([
+            "verify_sums",
+            "fetch_index",
+            "fetch_blob",
+            "assets_session",
+            "upload_assets",
+            "bookmark",
+            "migrate",
+            "upload_version",
+            "deploy_canary",
+            "health",
+            "promote",
+            "cleanup"
+        ])
+    );
+    assert_eq!(Step::VerifySums.next(), Some(Step::FetchIndex));
+    assert_eq!(Step::Cleanup.next(), None);
+    let codes = [
+        Code::TokenMissing,
+        Code::TokenRejected,
+        Code::AccountMismatch,
+        Code::SignatureInvalid,
+        Code::HashMismatch,
+        Code::OlderRelease,
+        Code::MinFrom,
+        Code::PackInvalid,
+        Code::CloudflareError,
+        Code::MigrationFailed,
+        Code::HealthFailed,
+        Code::RunBusy,
+        Code::RunMissing,
+    ];
+    assert_eq!(
+        json!(codes),
+        json!([
+            "token_missing",
+            "token_rejected",
+            "account_mismatch",
+            "signature_invalid",
+            "hash_mismatch",
+            "older_release",
+            "min_from",
+            "pack_invalid",
+            "cloudflare_error",
+            "migration_failed",
+            "health_failed",
+            "run_busy",
+            "run_missing"
+        ])
+    );
+    assert_eq!(json!(Status::RolledBack), json!("rolled_back"));
+    assert_eq!(
+        json!(Blocked::GithubUnreachable),
+        json!("github_unreachable")
+    );
+}
+
+fn secret_run() -> Run {
+    let mut r = Run::new("r1".into(), "0.2.0".into(), "0.1.2".into(), "old-id".into());
+    r.assets_jwt = Some("SESSION-JWT".into());
+    r.completion_jwt = Some("COMPLETION-JWT".into());
+    r.sums = Some("SUMS".into());
+    r.buckets = vec![vec!["h".into()]];
+    r.step = Step::Migrate;
+    r.detail.migration = Some("0035_update.sql".into());
+    r.bookmark = Some("bm".into());
+    r
+}
+
+#[test]
+fn the_stored_run_round_trips_and_the_public_view_has_no_secret() {
+    let r = secret_run();
+    let stored = serde_json::to_string(&r).unwrap();
+    assert_eq!(serde_json::from_str::<Run>(&stored).unwrap(), r);
+    let public = serde_json::to_value(r.public()).unwrap();
+    let text = public.to_string();
+    for secret in ["SESSION-JWT", "COMPLETION-JWT", "SUMS", "buckets", "jwt"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    assert_eq!(
+        public,
+        json!({"id": "r1", "version": "0.2.0", "from_version": "0.1.2", "step": "migrate",
+               "index": 6, "total": 12, "status": "running",
+               "detail": {"migration": "0035_update.sql"}, "error": null, "bookmark": "bm",
+               "previous_version_id": "old-id"})
+    );
+}
+
+#[test]
+fn run_states_decide_cancel_and_rollback() {
+    let mut r = secret_run();
+    assert!(r.busy() && r.cancellable() && !r.deployed() && !r.can_roll_back());
+    r.step = Step::DeployCanary;
+    r.new_version_id = Some("new".into());
+    assert!(r.deployed() && !r.cancellable());
+    r.fail(Code::CloudflareError, Some("HTTP 500".into()));
+    assert!(!r.busy() && r.can_roll_back());
+    let e = r.public().error.unwrap().clone();
+    assert_eq!(
+        (e.code, e.step),
+        (Code::CloudflareError, Step::DeployCanary)
+    );
+}
+
+fn running_bindings() -> Vec<Value> {
+    vec![
+        json!({"type": "d1", "name": "DB", "id": "db-1"}),
+        json!({"type": "r2_bucket", "name": "MEDIA", "bucket_name": "m"}),
+        json!({"type": "assets", "name": "ASSETS"}),
+        json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
+        json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": "mk"}),
+        json!({"type": "plain_text", "name": "CF_ACCOUNT_ID", "text": "stale"}),
+        json!({"type": "ratelimit", "name": "WRITE_LIMIT", "namespace_id": "7",
+               "simple": {"limit": 300, "period": 60}}),
+        json!({"type": "secret_text", "name": "WEBHOOK_KEY"}),
+        json!({"type": "secret_key", "name": "K"}),
+    ]
+}
+
+#[test]
+fn metadata_keeps_every_binding_and_inherits_secrets() {
+    let (index, _) = pack();
+    let m = metadata(&index, &running_bindings(), "acc", "blog", "CJWT").unwrap();
+    let mut want = running_bindings();
+    want.remove(5);
+    want.truncate(6);
+    want.push(json!({"type": "inherit", "name": "WEBHOOK_KEY"}));
+    want.push(json!({"type": "inherit", "name": "K"}));
+    want.push(json!({"type": "plain_text", "name": "CF_ACCOUNT_ID", "text": "acc"}));
+    want.push(json!({"type": "plain_text", "name": "CF_SCRIPT_NAME", "text": "blog"}));
+    assert_eq!(
+        m,
+        json!({"main_module": "index.js", "compatibility_date": "2026-11-01",
+               "bindings": want, "keep_bindings": ["secret_text", "secret_key"],
+               "assets": {"jwt": "CJWT",
+                          "config": {"_headers": "/*\n  X-Frame-Options: DENY\n"}}})
+    );
+    assert_eq!(UPLOAD_QUERY, ("bindings_inherit", "strict"));
+}
+
+#[test]
+fn metadata_refuses_a_version_without_its_database_or_a_bad_binding() {
+    let (index, _) = pack();
+    let mut b = running_bindings();
+    b.remove(0);
+    assert_eq!(
+        metadata(&index, &b, "a", "s", "j"),
+        Err(MetaError::Missing("d1", "DB"))
+    );
+    let mut b = running_bindings();
+    b.push(json!({"type": "plain_text"}));
+    assert_eq!(
+        metadata(&index, &b, "a", "s", "j"),
+        Err(MetaError::Malformed)
+    );
+}
+
+#[test]
+fn multipart_plans_match_the_cli_layout_and_length() {
+    let (index, blob) = pack();
+    let meta = json!({"main_module": "index.js"});
+    let body = version_body(&index, &meta, "B0undary");
+    assert!(is_boundary("B0undary") && !is_boundary("a b") && !is_boundary(""));
+    assert_eq!(body.content_type, "multipart/form-data; boundary=B0undary");
+    let bytes = body.to_bytes(&blob);
+    assert_eq!(bytes.len() as u64, body.len());
+    let want = "--B0undary\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\
+                Content-Type: application/json\r\n\r\n{\"main_module\":\"index.js\"}\r\n\
+                --B0undary\r\nContent-Disposition: form-data; name=\"index.js\"; \
+                filename=\"index.js\"\r\nContent-Type: application/javascript+module\r\n\r\n\
+                export default {}\r\n\
+                --B0undary\r\nContent-Disposition: form-data; name=\"index_bg.wasm\"; \
+                filename=\"index_bg.wasm\"\r\nContent-Type: application/wasm\r\n\r\n\0asm\r\n\
+                --B0undary--\r\n";
+    assert_eq!(String::from_utf8(bytes).unwrap(), want);
+
+    let batch = plan_batch(&index, &[vec![index.assets.files[0].hash.clone()]], None).unwrap();
+    let a = batch.files[0];
+    let body = assets_body(&batch.files, "X");
+    let bytes = body.to_bytes(&blob);
+    assert_eq!(bytes.len() as u64, body.len());
+    let h = &a.hash;
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        format!(
+            "--X\r\nContent-Disposition: form-data; name=\"{h}\"; filename=\"{h}\"\r\n\
+             Content-Type: text/css\r\n\r\nYXt9\r\n--X--\r\n"
+        )
+    );
+    assert_eq!(ASSETS_QUERY, ("base64", "true"));
+}
+
+#[test]
+fn deployment_bodies_and_the_health_verdict() {
+    let d = |ids: Value| json!({"strategy": "percentage", "versions": ids});
+    assert_eq!(
+        canary_body("old", "new"),
+        d(json!([{"version_id": "old", "percentage": 100},
+                 {"version_id": "new", "percentage": 0}]))
+    );
+    assert_eq!(
+        promote_body("new"),
+        d(json!([{"version_id": "new", "percentage": 100}]))
+    );
+    assert_eq!(
+        rollback_body("old"),
+        d(json!([{"version_id": "old", "percentage": 100}]))
+    );
+    assert_eq!(override_value("blog", "v-1"), "blog=\"v-1\"");
+    assert_eq!(health(Some(200), Some("new"), "new", 0), Health::Healthy);
+    // The override has not reached the new version yet, or it answers an error.
+    assert_eq!(health(Some(200), Some("old"), "new", 0), Health::Retry);
+    assert_eq!(health(Some(500), Some("new"), "new", 3), Health::Retry);
+    assert_eq!(health(None, None, "new", 1), Health::Retry);
+    assert_eq!(
+        health(Some(200), Some("old"), "new", MAX_HEALTH_TRIES - 1),
+        Health::Failed
+    );
+    assert_eq!(
+        health(Some(200), Some("new"), "new", MAX_HEALTH_TRIES - 1),
+        Health::Healthy
+    );
+}

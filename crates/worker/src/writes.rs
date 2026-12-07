@@ -37,6 +37,7 @@ enum Guard {
     SessionRenewal,
     PageStore,
     OncePerSite,
+    UpdateCache,
     TestOnly,
 }
 
@@ -55,6 +56,7 @@ const ALL_GUARDS: &[Guard] = &[
     Guard::SessionRenewal,
     Guard::PageStore,
     Guard::OncePerSite,
+    Guard::UpdateCache,
     Guard::TestOnly,
 ];
 
@@ -152,6 +154,12 @@ const OTHER: &[Write] = &[
     w("GET", "/* (reader pages)", "anonymous", Guard::PageStore),
     w("GET", "/api/auth/params", "anonymous", Guard::OncePerSite),
     w(
+        "GET",
+        "/api/v1/update",
+        "session, `settings.manage`",
+        Guard::UpdateCache,
+    ),
+    w(
         "any",
         "/__contract, /__seed, /__option, /__moderate, /__preview, /__instance, /__webhooks/*, /__crypto, /api/__probe/*",
         "test builds",
@@ -175,6 +183,7 @@ fn label(g: Guard) -> &'static str {
         Guard::SessionRenewal => "session renewal",
         Guard::PageStore => "page store",
         Guard::OncePerSite => "once per site",
+        Guard::UpdateCache => "release cache",
         Guard::TestOnly => "test builds only",
     }
 }
@@ -264,6 +273,13 @@ fn describe(g: Guard) -> String {
         Guard::OncePerSite => "the first call creates the site id setting (`ensure_site_id`); \
                                every later one finds it and writes nothing"
             .to_owned(),
+        Guard::UpdateCache => format!(
+            "an owner session only; rewrites one R2 object (the latest release and its signed \
+             files, under `{}`) when it is older than {} minutes or the owner asks again \
+             (`refresh`)",
+            plumblog_release::update::STATE_PREFIX,
+            crate::update::github::CACHE_MS / 60_000
+        ),
         Guard::TestOnly => "compiled only with the `contract-tests` feature and enabled only \
                             by a variable tools/wrangler.dev.toml sets; never in a release"
             .to_owned(),

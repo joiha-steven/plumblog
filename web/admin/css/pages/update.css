@@ -1,0 +1,20 @@
+/* Settings > Update. The notes are the release's Markdown as the blog renders posts: headings sized down to sit under the section, lists and links as text. */
+.upd-latest, .upd-token, .upd-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); }
+.upd-notes { max-width: var(--measure); font: var(--type-body); overflow-wrap: anywhere; }
+.upd-notes > * { margin: 0; }
+.upd-notes > * + * { margin-top: var(--sp-8); }
+.upd-notes :is(h1, h2, h3, h4, h5, h6) { font: var(--type-item-strong); }
+.upd-notes :is(ul, ol) { padding-inline-start: var(--sp-24); }
+.upd-notes a { color: var(--text); text-decoration: underline; }
+.upd-notes :is(code, pre) { font: var(--type-mono); }
+.upd-notes pre { overflow-x: auto; }
+.upd-notes img { max-width: 100%; height: auto; }
+/* The token field keeps the page's field rhythm; the saved state is one line and its button. */
+.upd-saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-12); }
+.upd-saved[hidden] { display: none; }
+.upd-ok { color: var(--st-pub); }
+.upd-blocked { color: var(--st-sched); }
+/* Progress: a track and a bar that scales from the start. */
+.upd-bar { height: var(--st-track-h); border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
+.upd-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform var(--dur-2) linear; }
+.upd-step { font: var(--type-item); }

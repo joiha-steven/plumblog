@@ -4,11 +4,15 @@
 //! - [`minisign`] parses the release key and `.minisig` files; the caller's Ed25519 verifies.
 //! - [`sums`] parses `SHA256SUMS`.
 //! - [`pack`] builds and checks the update pack (`plumblog-update-vX.Y.Z.json` and `.blob`).
+//! - [`sql`] splits a migration file into statements for `D1.batch`.
+//! - [`update`] holds the admin updater's decisions; the Worker only does the I/O.
 
 pub mod base64;
 pub mod minisign;
 pub mod pack;
+pub mod sql;
 pub mod sums;
+pub mod update;
 
 use std::fmt;
 

@@ -753,6 +753,7 @@ dependencies = [
  "plumblog-i18n",
  "plumblog-markdown",
  "plumblog-model",
+ "plumblog-release",
  "plumblog-render",
  "plumblog-store",
  "plumblog-syslog",

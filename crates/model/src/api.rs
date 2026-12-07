@@ -578,6 +578,8 @@ pub enum RouteId {
     PluginOptions,
     PluginOptionPut,
     PluginOptionsDelete,
+    UpdateStatus,
+    UpdateToken,
 }
 
 /// What a request body is.
@@ -1790,6 +1792,36 @@ pub const ROUTES: &[Route] = &[
         204,
         "none",
     ),
+    // The admin updater (decision 2026-12-07-admin-update): owner and session only, so a leaked
+    // token can neither install a release nor read or store the Cloudflare token. `refresh`
+    // asks GitHub again instead of the 15-minute copy.
+    Route {
+        session_only: true,
+        ..route(
+            RouteId::UpdateStatus,
+            Method::Get,
+            "/api/v1/update",
+            SETTINGS,
+            &[query("refresh", Type::Bool)],
+            200,
+            "update_status",
+        )
+    },
+    // `remember: true` stores `token` as the Worker secret `UPDATE_TOKEN` (a new deployment of
+    // the running version); `false` deletes it, with `token` or the stored one. Refused while
+    // an update runs. Answer: `{"remember_token": bool}`.
+    Route {
+        session_only: true,
+        ..route(
+            RouteId::UpdateToken,
+            Method::Put,
+            "/api/v1/update/token",
+            SETTINGS,
+            &[opt("token", Type::Str), req("remember", Type::Bool)],
+            200,
+            "update_token",
+        )
+    },
 ];
 
 /// The MCP tool name of a route, or `None` when the route is not a tool (docs/ARCHITECTURE.md,
@@ -1804,7 +1836,8 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         // bytes in the body, like MediaUpload. SiteIconPut: a raw PNG body.
         // The upload in parts: a part's body is raw bytes, and a JSON-RPC message cannot carry
         // them, so the routes around it are no use to MCP either.
-        // User admin is session only, and MCP is token only: no tool could ever be allowed.
+        // User admin and the updater are session only, and MCP is token only: no tool could
+        // ever be allowed.
         RouteId::Reference
         | RouteId::MediaUpload
         | RouteId::MediaUploadStart
@@ -1820,7 +1853,9 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::UserDelete
         | RouteId::InviteList
         | RouteId::InviteCreate
-        | RouteId::InviteRevoke => None,
+        | RouteId::InviteRevoke
+        | RouteId::UpdateStatus
+        | RouteId::UpdateToken => None,
         RouteId::Me => Some("me"),
         RouteId::MediaCleanStage => Some("media_clean_stage"),
         RouteId::MediaCleanCommit => Some("media_clean_commit"),

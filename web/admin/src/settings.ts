@@ -30,6 +30,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
   { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
+  { key: "update", href: "/admin/settings/update", label: () => t("admin.update.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -69,6 +70,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
   else if (active === "redirects") redirectsSection(content, api, o);
+  else if (active === "update") updateSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active, o.role);
 }
 
@@ -92,6 +94,18 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
     Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
       ([m]) => m.mountWebhooks(content, api, { offline: o.offline, head: o.head }),
       (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Update: a chunk of its own too (the one-click self-update). */
+function updateSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    Promise.all([import("./update/index"), loadArea("update")]).then(
+      ([m]) => m.mountUpdate(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("update", e, load, o.offline)),
     );
   };
   load();

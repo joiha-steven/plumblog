@@ -15,6 +15,7 @@ use crate::text::{Code, Text};
 use crate::theme::store;
 use plumblog_i18n::key;
 use plumblog_model::RequestId;
+use plumblog_release::update::{ACCOUNT_BINDING, SCRIPT_BINDING};
 use plumblog_syslog::{Event, EventKind};
 use serde_json::{Value, json};
 use std::fs;
@@ -520,6 +521,9 @@ fn upload_version(
             {"type": "assets", "name": "ASSETS"},
             {"type": "version_metadata", "name": VERSION_BINDING},
             {"type": "plain_text", "name": setup::MARKER_BINDING, "text": marker},
+            // The admin updater calls the Cloudflare API about its own Worker with these.
+            {"type": "plain_text", "name": ACCOUNT_BINDING, "text": site.account},
+            {"type": "plain_text", "name": SCRIPT_BINDING, "text": site.worker},
         ],
         "keep_bindings": KEEP_BINDINGS,
         "assets": assets,
@@ -2252,6 +2256,13 @@ mod tests {
         assert!(dev.contains(&format!("compatibility_date = \"{COMPATIBILITY_DATE}\"")));
         assert!(dev.contains(&format!("crons = [\"{CRON}\"]")));
         assert!(dev.contains(&format!("binding = \"{VERSION_BINDING}\"")));
+        // The admin updater refuses a version without it (plumblog_release::update::REQUIRED).
+        assert!(
+            plumblog_release::update::REQUIRED.contains(&("version_metadata", VERSION_BINDING))
+        );
+        for name in [ACCOUNT_BINDING, SCRIPT_BINDING] {
+            assert!(dev.contains(&format!("\n{name} = \"")), "{name} in [vars]");
+        }
         let arch = fs::read_to_string(root.join("docs/ARCHITECTURE.md")).unwrap();
         assert!(
             arch.lines()

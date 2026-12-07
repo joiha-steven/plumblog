@@ -52,7 +52,7 @@
  * Tags (`/api/v1/tags`, `/api/v1/tags/top`, `/api/v1/tags/{id}`) from fixtures/tags.json, counted over the posts
  * like the server (kind post, not trashed, at most 8, `more` when the site has others): `?tags=none` (no tags),
  * `many` (60 more, some with long names), `error` (the top list fails); `?counts=cap` puts published at the cap.
- * Webhooks (`/api/v1/webhooks`): mock-webhooks.ts, its own chunk (flags in its header).
+ * Webhooks (`/api/v1/webhooks`): mock-webhooks.ts, its own chunk (flags in its header). Update (`/api/v1/update`): mock-update.ts, the same.
  * Stats (`/api/v1/stats`): mock-stats.ts, its own chunk (`?stats=off|unconnected|empty|approx|gaps|loading|error|offline`).
  *
  * Posts live in memory, from fixtures/posts.json, and reset on page load; the long post (id 1)
@@ -688,6 +688,7 @@ export function mockApi(params: URLSearchParams): Api {
     return { ok: true, value: { series: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
   };
   let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
+  let update: Promise<Awaited<typeof import("./mock-update")>["updateMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   // Its own chunk: the mock is part of the dev shell, which has a size budget too.
   let moderation: Promise<Awaited<typeof import("./mock-comments")>["commentsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   let stats: Promise<Awaited<typeof import("./mock-stats")>["statsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
@@ -920,6 +921,11 @@ export function mockApi(params: URLSearchParams): Api {
         webhooks ??= import("./mock-webhooks").then((m) => m.webhooksMock(params));
         const wm = await (await webhooks)<T>(method, path, body);
         if (wm) return wm;
+      }
+      if (path.startsWith("/api/v1/update")) {
+        update ??= import("./mock-update").then((m) => m.updateMock(params));
+        const um = await (await update)<T>(method, path, body);
+        if (um) return um;
       }
       if (path.startsWith("/api/v1/stats")) {
         stats ??= import("./mock-stats").then((m) => m.statsMock(params));
