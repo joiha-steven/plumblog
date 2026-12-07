@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+// Motion rules for themes and plugins: scripts/check-motion [ROOT].
+// Why: every animation must feel like one product, so durations and easings live in a theme's shared
+// tokens. A hard-coded 180ms or ease-out is how one panel starts to move unlike the rest.
+const { existsSync, readFileSync, readdirSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+
+// To cover more of the product, add a directory here and its token file below.
+// fallbacks: a literal may sit in var(--x, here), for code that must work on any theme.
+const TARGETS = [
+  { dir: "themes", fallbacks: false },
+  { dir: "plugins", fallbacks: true },
+];
+const TOKEN_FILES = [
+  { file: /^themes\/[^/]+\/style\.css$/, names: ["--dur-1", "--dur-2", "--dur-3", "--ease", "--ease-linear"] },
+];
+// Third-party and generated files are not ours to restyle.
+const SKIP_DIRS = new Set(["fonts", "vendor", "node_modules"]);
+const SKIP_FILES = /\.min\.(css|js)$/;
+
+const USE_DUR = "use var(--dur-1), var(--dur-2) or var(--dur-3)";
+const USE_EASE = "use var(--ease) or var(--ease-linear)";
+const USE_CSS = "move it to a CSS class that uses the --dur-* and --ease tokens";
+
+const MOTION_PROP = /^(-(webkit|moz|ms|o)-)?(transition|animation)/i;
+// The lookarounds keep names such as var(--ease-linear), ease-in-panel or linear-gradient( out.
+const TIME = /(?<![\w.])(?<!\w-)(\d*\.?\d+)(ms|s)(?![\w-])/gi;
+const EASING = /(?<![\w-])((cubic-bezier|steps|linear)\(|(ease-in-out|ease-in|ease-out|ease|linear|step-start|step-end)(?![\w(-]))/i;
+
+const blank = (text) => text.replace(/[^\n]/g, " ");
+const lineAt = (text, index) => text.slice(0, index).split("\n").length;
+
+// Splits CSS into declarations. Comments are dropped and string contents emptied, so neither can
+// trip a rule or unbalance the braces.
+function declarations(css, firstLine) {
+  const out = [];
+  let buf = "", line = firstLine, start = firstLine, depth = 0;
+  const flush = () => {
+    const m = buf.match(/^\s*([-\w]+)\s*:([\s\S]*)$/);
+    if (m) out.push({ prop: m[1], value: m[2].trim().replace(/\s+/g, " "), line: start });
+    buf = "";
+  };
+  const tokens = /\/\*[\s\S]*?(\*\/|$)|"(\\[\s\S]|[^"\\\n])*"?|'(\\[\s\S]|[^'\\\n])*'?|[\s\S]/g;
+  for (const [tok] of css.matchAll(tokens)) {
+    const newlines = tok.split("\n").length - 1;
+    if (tok.startsWith("/*")) buf += buf.trim() ? " " : "";
+    else if (tok === "{" && depth === 0) buf = "";
+    else if ((tok === ";" || tok === "}") && depth === 0) flush();
+    else {
+      if (!buf.trim()) start = line;
+      if (tok === "(") depth++;
+      if (tok === ")" && depth > 0) depth--;
+      buf += tok.length > 1 ? '""' : tok;
+    }
+    line += newlines;
+  }
+  flush();
+  return out;
+}
+
+// var(--x, 200ms) -> var(--x), nested fallbacks included.
+function dropFallbacks(value) {
+  let out = "", depth = 0, skipFrom = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "(") depth++;
+    if (ch === ")") {
+      if (depth === skipFrom) skipFrom = 0;
+      depth--;
+    }
+    if (ch === "," && !skipFrom && /var\(\s*--[\w-]+\s*$/i.test(value.slice(0, i))) skipFrom = depth;
+    if (!skipFrom) out += ch;
+  }
+  return out;
+}
+
+function checkCss(css, firstLine, ctx) {
+  for (const { prop, value, line } of declarations(css, firstLine)) {
+    const custom = prop.startsWith("--");
+    if (!custom && !MOTION_PROP.test(prop)) continue;
+    if (custom && ctx.tokens.includes(prop)) continue;
+    const seen = (ctx.fallbacks ? dropFallbacks(value) : value).replace(/url\([^)]*\)/gi, "");
+    const hint = (use) => (ctx.fallbacks ? `${use}, with the literal only as a var() fallback` : use);
+    const time = [...seen.matchAll(TIME)].find((m) => Number(m[1]) !== 0);
+    if (time) ctx.report(line, `literal time '${time[0]}' in '${prop}: ${value}' (${hint(USE_DUR)})`);
+    const easing = seen.match(EASING);
+    if (easing) ctx.report(line, `literal easing '${easing[1]}' in '${prop}: ${value}' (${hint(USE_EASE)})`);
+  }
+}
+
+// Blanks comments but keeps strings; regex literals are matched so a quote or // inside one is inert.
+function stripJsComments(js) {
+  const tokens = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:[=(,:;[!&|?{}+*%~^-]|=>|\breturn)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g;
+  return js.replace(tokens, (tok, comment) => (comment ? blank(tok) : tok));
+}
+
+const JS_RULES = [
+  [/\.animate\s*(\?\.)?\s*\(/g, "'.animate(' call"],
+  [/\.style\s*(\??\.\s*|\[\s*["'`])(webkit|Webkit|moz|Moz)?-?([Tt]ransition|[Aa]nimation)[\w-]*(["'`]\s*\])?\s*\+?=(?!=)/g, "inline transition/animation style"],
+  [/setProperty\s*\(\s*["'`](-(webkit|moz)-)?(transition|animation)/g, "transition/animation set with setProperty"],
+];
+
+// scope is the whole file's code: the reduced-motion guard may live outside the inline script.
+function checkJs(code, firstLine, scope, ctx) {
+  for (const [rule, what] of JS_RULES) {
+    for (const m of code.matchAll(rule)) ctx.report(firstLine + lineAt(code, m.index) - 1, `${what} (${USE_CSS})`);
+  }
+  const smooth = code.match(/(["'`])smooth\1/);
+  if (smooth && !scope.includes("prefers-reduced-motion")) {
+    ctx.report(firstLine + lineAt(code, smooth.index) - 1, `"smooth" without a prefers-reduced-motion check (use "auto" when the reader asks for reduced motion)`);
+  }
+}
+
+function checkHtml(source, ctx) {
+  // Template tags go first: their braces and quotes would break both the CSS and attribute parsing.
+  let html = source.replace(/<!--[\s\S]*?-->|\{#[\s\S]*?#\}/g, blank).replace(/\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g, (t) => `x${blank(t.slice(1))}`);
+  const scripts = [];
+  html = html.replace(/(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi, (all, open, tag, body, close, index) => {
+    const line = lineAt(source, index + open.length);
+    if (tag.toLowerCase() === "style") checkCss(body, line, ctx);
+    else scripts.push({ code: stripJsComments(body), line });
+    return open + blank(body) + close;
+  });
+  const scope = scripts.map((s) => s.code).join("\n");
+  for (const { code, line } of scripts) checkJs(code, line, scope, ctx);
+  for (const m of html.matchAll(/(?<![\w-])style\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+    checkCss(m[2] ?? m[3] ?? m[4], lineAt(html, m.index), ctx);
+  }
+}
+
+function files(root, rel) {
+  return readdirSync(join(root, rel), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${rel}/${entry.name}`;
+    if (entry.isDirectory()) return SKIP_DIRS.has(entry.name) ? [] : files(root, path);
+    return /\.(css|html|js)$/.test(entry.name) && !SKIP_FILES.test(entry.name) ? [path] : [];
+  });
+}
+
+function main() {
+  const root = resolve(process.argv[2] ?? join(__dirname, ".."));
+  // A mistyped ROOT must not look like a clean tree.
+  if (!existsSync(root)) {
+    console.log(`  ${root}: no such directory`);
+    return 1;
+  }
+  let status = 0;
+  for (const { dir, fallbacks } of TARGETS) {
+    if (!existsSync(join(root, dir))) continue;
+    for (const path of files(root, dir).sort()) {
+      const ctx = {
+        fallbacks,
+        tokens: TOKEN_FILES.filter((t) => t.file.test(path)).flatMap((t) => t.names),
+        report: (line, message) => {
+          console.log(`  ${path}:${line}: ${message}`);
+          status = 1;
+        },
+      };
+      const source = readFileSync(join(root, path), "utf8");
+      if (path.endsWith(".css")) checkCss(source, 1, ctx);
+      else if (path.endsWith(".html")) checkHtml(source, ctx);
+      else {
+        const code = stripJsComments(source);
+        checkJs(code, 1, code, ctx);
+      }
+    }
+  }
+  return status;
+}
+
+process.exitCode = main();

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Tests scripts/check-motion on a tiny fake themes/plugins tree.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "check-motion-test: FAIL: $1" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# expect PASS|FAIL PATH CONTENT [message]: a tree holding that one file.
+expect() {
+  rm -rf "$tmp/root"
+  mkdir -p "$tmp/root/$(dirname "$2")"
+  printf '%s\n' "$3" > "$tmp/root/$2"
+  out=$(scripts/check-motion "$tmp/root" 2>&1) && rc=0 || rc=$?
+  if [ "$1" = PASS ] && { [ "$rc" -ne 0 ] || [ -n "$out" ]; }; then fail "$2 '$3' should pass silently, got: $out"; fi
+  if [ "$1" = FAIL ] && [ "$rc" -ne 1 ]; then fail "$2 '$3' should fail, rc=$rc: $out"; fi
+  if [ -n "${4:-}" ] && ! grep -qF -- "$4" <<< "$out"; then fail "$2 '$3': expected '$4' in: $out"; fi
+  return 0
+}
+css=themes/t/styles/a.css
+tokens=themes/t/style.css
+plug=plugins/p/assets/a.css
+js=themes/t/assets/a.js
+html=themes/t/templates/a.html
+
+# Literal times and easings in motion declarations.
+expect PASS $css '.a { transition: color var(--dur-1) var(--ease); }'
+expect PASS $css '.a { transition: none; animation: none !important; }'
+expect PASS $css '.a { transition-delay: 0s; animation-delay: 0ms; transition-duration: 0.0s; }'
+expect FAIL $css '.a { transition: color 180ms var(--ease); }' "literal time '180ms'"
+expect FAIL $css '.a { transition: color .2s var(--ease); }' "literal time '.2s'"
+expect FAIL $css '.a { animation-delay: -200ms; }' "literal time '200ms'"
+expect FAIL $css '.a { -webkit-transition: color 1S; }' "literal time"
+expect FAIL $css '@keyframes k { from { animation-timing-function: ease; } }' "literal easing 'ease'"
+for e in ease ease-in ease-out ease-in-out linear step-start step-end 'cubic-bezier(0, 0, 1, 1)' 'steps(4)' 'linear(0, 1)'; do
+  expect FAIL $css ".a { transition: color var(--dur-1) $e; }" "literal easing '${e%%(*}"
+done
+expect FAIL $css "$(printf '.a {\n  color: red;\n  transition:\n    color 1s;\n}')" "  $css:3: "
+expect FAIL $css '.a { transition: color 1s }' 'use var(--dur-1)'
+expect FAIL $css '.a { animation: x var(--dur-1) ease-out }' 'use var(--ease) or var(--ease-linear)'
+
+# False-positive traps.
+expect PASS $css '.a { animation: ease-in-panel var(--dur-1) var(--ease-linear); }'
+expect PASS $css '.a { animation-name: linear-fade, slide-2s, step-end-x; }'
+expect PASS $css '.a { background: linear-gradient(red, blue); transition: background var(--dur-1); }'
+expect PASS $css ':root { --bg: linear-gradient(90deg, #000, #fff); --sh: 0 1px 2px rgb(0 0 0 / .2); --w: 17rem; --c: #2a5; }'
+expect PASS $css ':root { --icon: url("data:image/svg+xml;utf8,<svg dur=\"2s\" ease/>"); --label: "ease 2s"; }'
+expect PASS $css '/* transition: color 1s ease; */ .a { color: red; /* --d: 2s; */ }'
+expect PASS $css '.a:hover { color: red; } .ease { width: 2px; }'
+
+# Custom properties: only the five tokens, only in themes/<name>/style.css.
+expect PASS $tokens ':root { --dur-1: 120ms; --dur-2: 200ms; --dur-3: .3s; --ease: cubic-bezier(.2, .7, .2, 1); --ease-linear: linear; }'
+expect FAIL $tokens ':root { --dur: 200ms; }' "literal time '200ms' in '--dur: 200ms'"
+expect FAIL $tokens ':root { --dur-4: 200ms; }' 'literal time'
+expect FAIL $tokens ':root { --state: var(--dur-1) ease-out; }' "literal easing 'ease-out'"
+expect FAIL $tokens '.a { transition: color 1s; }' 'literal time'
+expect FAIL $css ':root { --dur-1: 120ms; }' 'literal time'
+expect FAIL themes/t/styles/style.css ':root { --dur-1: 120ms; }' 'literal time'
+expect FAIL $plug ':root { --ease: ease; }' 'literal easing'
+
+# var() fallbacks: plugins only.
+expect PASS $plug '.a { transition: color var(--dur-1, 120ms) var(--ease, cubic-bezier(.2, .7, .2, 1)); }'
+expect PASS $plug '.a { transition: color var(--dur-1, var(--dur, 120ms)); }'
+expect FAIL $plug '.a { transition: color var(--dur-1, 120ms) ease-out; }' "literal easing 'ease-out'"
+expect FAIL $plug '.a { transition: color var(--dur-1, 120ms) 1s; }' "literal time '1s'"
+expect FAIL $css '.a { transition: color var(--dur-1, 120ms); }' "literal time '120ms'"
+expect FAIL $css '.a { transition: color var(--dur-1) var(--ease, ease); }' 'literal easing'
+
+# HTML: style blocks, style attributes, template tags, inline scripts.
+expect PASS $html '<style>.a { transition: color var(--dur-1); }</style><p style="color: red">ease 2s</p>'
+expect PASS $html '<!-- <p style="transition: color 1s"> --><p data-style="transition: 1s">x</p>'
+expect FAIL $html "$(printf '<p>x</p>\n<style>\n.a { transition: color 1s; }\n</style>')" "  $html:3: literal time"
+expect FAIL $html "$(printf '<p>x</p>\n<p style="color: red; transition: color 1s">x</p>')" "  $html:2: literal time"
+expect FAIL $html "<p style='animation: x var(--dur-1) linear'>x</p>" 'literal easing'
+expect FAIL $html '<p style="transition: color {{ d }} ease">x</p>' "literal easing 'ease'"
+expect FAIL $html '<style>.a { transition: {% if x %}color{% endif %} 1s; }</style>' 'literal time'
+expect FAIL $html "$(printf '<script>\nel.animate([], 1);\n</script>')" "  $html:2: '.animate(' call"
+expect PASS $html '<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) scrollTo({ behavior: "smooth" });</script>'
+expect FAIL $html '<script>scrollTo({ behavior: "smooth" });</script>' 'prefers-reduced-motion'
+
+# JS.
+expect FAIL $js 'el.animate([{ opacity: 0 }], 200);' "'.animate(' call"
+expect FAIL $js 'el?.animate?.([], 200);' "'.animate(' call"
+expect FAIL $js 'el.style.transition = "none";' 'inline transition/animation style'
+expect FAIL $js 'el.style.transitionDuration = d;' 'inline transition/animation style'
+expect FAIL $js 'el.style.animation += x;' 'inline transition/animation style'
+expect FAIL $js 'el.style["animation-delay"] = x;' 'inline transition/animation style'
+expect FAIL $js 'el.style.setProperty("transition", x);' 'setProperty'
+expect FAIL $js "el.style.setProperty('animation-duration', x);" 'setProperty'
+expect FAIL $js 'scrollTo({ behavior: "smooth" });' 'prefers-reduced-motion'
+expect FAIL $js "$(printf '// prefers-reduced-motion\nscrollTo({ behavior: %s });' "'smooth'")" "  $js:2: "
+expect FAIL $js "$(printf 'const q = /[\\x22\\x27//*]/; el.animate([], 1);')" "'.animate(' call"
+expect PASS $js 'const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; scrollTo({ behavior: calm ? "auto" : "smooth" });'
+expect PASS $js '// el.animate() and el.style.transition = 1 and "smooth"'
+expect PASS $js 'if (el.style.transition === "") el.classList.add("animate"); el.style.setProperty("--x", 1); animate();'
+expect PASS $js 'const url = "https://example.com"; const font = "-webkit-font-smoothing";'
+
+# Skipped files and a bad ROOT.
+expect PASS themes/t/assets/fonts/faces.css '.a { transition: 1s; }'
+expect PASS themes/t/assets/vendor/v.js 'el.animate([], 1);'
+expect PASS plugins/p/assets/lib.min.js 'el.animate([], 1);'
+expect PASS docs/a.css '.a { transition: 1s; }'
+if scripts/check-motion "$tmp/missing" > /dev/null; then fail "a missing ROOT should fail"; fi
+
+echo "check-motion-test: ok"
