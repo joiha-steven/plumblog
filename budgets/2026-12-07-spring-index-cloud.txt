@@ -1,0 +1,4 @@
+# why: spring's index cloud (decision 2026-12-07-spring-index-cloud): the `cloud` template filter plus the embedded stylesheet, template, option and en/vi text. Main is within 235 B of the cap, so any growth fails. CI at 3f8f3ace measured 1575886 (3022 over); locally main ab04de1d 1572629 and with this change 1573358. Sized to the CI number. On 1cf89695 CI measured 1583593 against the cap 1583104 (489 over), so this line went from 3072 to 4096.
+wasm-gzip 4096
+# why: the cloud stylesheet adds 1098 B raw, only when the owner chooses the cloud; spring alone then inlines 40520 B and with the back-to-top plugin 41488 B (cap was 41000).
+theme-css 700

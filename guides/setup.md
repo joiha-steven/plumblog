@@ -15,7 +15,8 @@ blog deploy --bundle <dir>
 
 1. `blog guide token` says how to create the token; `--check-token` checks it.
 2. `blog setup` makes the database, media bucket, Worker, secrets, Turnstile and a one-time
-   setup code for the owner. Safe to run again. `--domain <host>` adds a custom domain. `--region`
+   setup code for the owner. Safe to run again. `--domain <host>` and `--alias <host>` serve the blog on the owner's
+   domain: read `blog guide domain` first (zone on Cloudflare; a zone Redirect Rule between the hosts can loop). `--region`
    (`auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east`, `america-west`) places a new database and
    bucket; ask the owner where readers are. Unset: a terminal is asked, a script gets `auto`. Never movable: new site + restore.
 3. `blog deploy` fetches its release bundle once, checked against a hash built into `blog`; a
@@ -28,6 +29,11 @@ blog deploy --bundle <dir>
    Steps: `deploys` in `site.local.toml`. Keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
 4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their
    account. The code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
+
+`--no-turnstile --yes-i-understand` turns Turnstile off (only when the owner asks: a flood of wrong
+sign-ins can then lock sign-in for everyone, and comments stay off); a run without it turns it on.
+`--rotate-limit-key` moves the sign-in limiter to a new key (counts carry over for 20 minutes): use
+it when someone else may have seen the database. Removing a site: `blog guide move`.
 
 ```sh
 blog rollback
@@ -46,15 +52,9 @@ change may already be applied: look before you retry.
 
 ## Updating
 
-Run `blog update` (`--check` only asks), then `git pull` for the guides, then `blog deploy`
-(built from source: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`).
-It installs a release only if its signed `SHA256SUMS` checks out; `--to vX.Y.Z` picks one; an
-older one is refused unless you add `--allow-older`. A `release.*` or `update.*` error about a
-hash or signature means a download was not the official file: follow the message, never work
-around it. Never edit tracked files for one site: a pull must not conflict. Admin Settings > Update: `update.rollback_first` (or Cloudflare error 10215 saving the token) means a failed or rolled back update holds its canary: roll back if offered, then dismiss. `health_timeout`: the new version didn't answer within 3 minutes, so the old one is back; database changes stay (the restore point undoes them); try later.
-
-## Lost owner access
-
-`blog admin reset [--login <owner>] --yes` ends that owner's sessions, passkeys, password, API tokens (`--keep-tokens` keeps them) and unused invites, makes every browser that signed in before count again for the site-wide sign-in limit, and prints a 1-hour code for `<origin>/admin/reset`.
-No `--yes`: plan only. Both list the other active owners: disable any you do not know. After: re-add passkeys, rotate webhook secrets and any other secret the admin shows, review users and invites.
-`admin.reset_unmarked`: `blog setup`, `blog deploy`, retry; `admin.reset_foreign`: `blog setup`, retry; `auth.reset_expired` on the page: run it again.
+From a release (the `blog` file, no git): `blog update --check`, `blog update`, then `blog deploy`.
+`blog update` installs a release only if its signed `SHA256SUMS` checks out; `--to vX.Y.Z` picks
+one, an older one is refused unless you add `--allow-older`. A `release.*` or `update.*` error
+about a hash or signature means a download was not the official file: follow the message, never
+work around it. Guides ship inside `blog`: read them again after. Built from source: `git pull`,
+`cargo install --path crates/cli --locked`, `blog deploy --build`; never edit tracked files.

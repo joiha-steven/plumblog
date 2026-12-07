@@ -131,3 +131,17 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Debug builds (tests, `cargo run`): the hand-written SHA-256 and the image scrub run per byte,
+# and unoptimized they took most of the CLI's 25 MiB file tests (16 s for one test); the bundled
+# SQLite (tests only) is C built at the profile's level, and the fake D1 and the listing tests
+# spend their time in it. Optimizing just these keeps every Rust check (overflow, debug
+# assertions) and the rest fast to compile.
+[profile.dev.package.plumblog-auth]
+opt-level = 2
+
+[profile.dev.package.plumblog-model]
+opt-level = 2
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2

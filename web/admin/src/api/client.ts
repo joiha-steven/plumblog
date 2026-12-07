@@ -53,6 +53,9 @@ export interface ApiError {
   clashes?: [number, number][];
   /** The posts named in `clashes`, with what a person needs to know them (hand-typed until model.gen.ts has it). */
   clash_posts?: { id: number; title: string; slug: string; lang: string }[];
+  /** 413 `api.body_too_large` on a post's `markdown`: its cap and its size, in UTF-8 bytes. */
+  max_bytes?: number;
+  bytes?: number;
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
   /** The Worker version that answered (`x-plumblog-version`), on answers that name it (the update probe's). */

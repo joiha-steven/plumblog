@@ -2,6 +2,7 @@
 //! breaks a page fails here before it reaches the Worker.
 
 mod common;
+mod css_cap;
 
 use common::runtime;
 use plumblog_markdown::Rendered;
@@ -137,7 +138,7 @@ fn every_page_kind_renders() {
     assert!(home.contains("href=\"/page/2\" rel=\"next\">Older posts"));
     assert!(home.contains("class=\"posts pinned\""));
     assert!(home.contains("/theme/assets/fonts/inter-latin.woff2"));
-    assert!(home.contains("--c-accent:light-dark(#8a2d6f,#e2a3d2)"));
+    assert!(home.contains("--c-accent:light-dark(#8a2d6f,#d898c8)"));
     assert!(!home.contains("{{"), "no unrendered template syntax");
 
     let html = theme
@@ -237,7 +238,7 @@ fn options_come_from_declarations_and_owner_values() {
     );
     assert_eq!(
         defaults.css(),
-        custom.css().replace("#123456,#abcdef", "#8a2d6f,#e2a3d2")
+        custom.css().replace("#123456,#abcdef", "#8a2d6f,#d898c8")
     );
 
     let a = post("first", "First", 0, false);
@@ -480,13 +481,20 @@ fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
 #[test]
 fn inlined_css_fits_the_budget() {
     let files = theme_files();
-    let theme = load(&files, &BTreeMap::new());
-    let len = theme.css().len();
-    println!("spring inlined css: {len} bytes");
-    assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review.
-    assert!(len < 40_000, "inlined css grew to {len} bytes");
+    // The raw cap (base plus budgets/ files, see css_cap) keeps growth visible in review.
+    let cap = css_cap::css_raw_cap();
+    for options in css_cap::CONFIGURATIONS {
+        let chosen = options.iter().map(|&(k, v)| (k.to_owned(), v.into()));
+        let theme = load(&files, &chosen.collect());
+        let len = theme.css().len();
+        println!("spring inlined css {options:?}: {len} bytes");
+        assert!(!theme.css().contains("/*"), "comments are stripped");
+        assert!(
+            len < cap,
+            "{options:?}: inlined css grew to {len} bytes (cap {cap})"
+        );
+    }
 }
 
 #[test]
@@ -502,6 +510,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/writer.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
+        ("styles/cloud.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/404.html",
@@ -528,6 +537,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/writer.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
+        ("styles/cloud.css", ""),
         ("assets/fonts/faces.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
@@ -627,6 +637,7 @@ fn post_flags_reach_templates() {
         ("styles/writer.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
+        ("styles/cloud.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/post.html",
@@ -1156,11 +1167,13 @@ fn related_posts_show_after_the_article_and_only_when_there_are_some() {
         plumblog_render::RelatedPost {
             title: "B <b>".into(),
             url: "/b".into(),
+            lang: "en".into(),
             published_at: 1_772_668_800,
         },
         plumblog_render::RelatedPost {
             title: long.into(),
             url: "/c".into(),
+            lang: "en".into(),
             published_at: 1_740_000_000,
         },
     ];
@@ -1173,6 +1186,47 @@ fn related_posts_show_after_the_article_and_only_when_there_are_some() {
     let art = html.find("</article>").unwrap();
     let rel = html.find("class=\"related\"").unwrap();
     assert!(art < rel, "after the article");
+}
+
+/// #461: a title in another language than the page carries its lang (CJK rules, screen
+/// readers' voice) in the pager and related posts; the label stays in the page's language.
+#[test]
+fn pager_and_related_titles_in_another_language_say_so() {
+    let mut a = post("a", "A", 0, false);
+    let mut ja = post("ja-post", "\u{65e5}\u{672c}", 0, false);
+    ja.lang = "ja".into();
+    let en = post("b", "B", 0, false);
+    let related = |lang: &str, url: &str| plumblog_render::RelatedPost {
+        title: "R".into(),
+        url: url.into(),
+        lang: lang.into(),
+        published_at: 0,
+    };
+    a.related = vec![related("ja", "/ja/r"), related("en", "/r")];
+    let html = load(&theme_files(), &BTreeMap::new())
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: &a,
+                prev: Some(&ja),
+                next: Some(&en),
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        html.contains(
+            "<a class=\"prev\" href=\"/ja-post\" rel=\"prev\" lang=\"ja\"><span lang=\"en\">Previous</span>"
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains("<a class=\"next\" href=\"/b\" rel=\"next\"><span>Next</span>B</a>"),
+        "same language: no lang"
+    );
+    assert!(html.contains("<a href=\"/ja/r\" lang=\"ja\">R</a>"));
+    assert!(html.contains("<a href=\"/r\">R</a>"));
 }
 
 #[test]
@@ -1363,6 +1417,7 @@ fn the_date_shown_is_the_site_zones_and_the_zone_itself_is_never_shown() {
         p.related = vec![plumblog_render::RelatedPost {
             title: "B".into(),
             url: "/b".into(),
+            lang: "en".into(),
             published_at: at,
         }];
         let mut s = site();
@@ -1724,4 +1779,209 @@ fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
     let off = render_with(&[("show_author", serde_json::json!(false))], "en", &body);
     assert!(!off.contains("class=\"byline\""));
     assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
+}
+
+/// `sel` without spaces around `>` or at either end.
+fn squash(sel: &str) -> String {
+    sel.split('>').map(str::trim).collect::<Vec<_>>().join(">")
+}
+
+/// Every rule in `css` as (selector list, declarations), comments dropped.
+fn rules(css: &str) -> Vec<(String, String)> {
+    let mut text = String::new();
+    let mut rest = css;
+    while let Some((before, after)) = rest.split_once("/*") {
+        text.push_str(before);
+        rest = after.split_once("*/").map_or("", |(_, a)| a);
+    }
+    text.push_str(rest);
+    let mut out = Vec::new();
+    for chunk in text.split('}') {
+        if let Some((head, body)) = chunk.rsplit_once('{') {
+            let sel = head.rsplit(['{', ';']).next().unwrap_or_default();
+            out.push((sel.to_owned(), body.to_owned()));
+        }
+    }
+    out
+}
+
+/// The letter-spacing a rule body sets, if any.
+fn tracking(body: &str) -> Option<&str> {
+    body.split(';').find_map(|d| {
+        d.split_once(':')
+            .filter(|(p, _)| p.trim() == "letter-spacing")
+            .map(|(_, v)| v.trim())
+    })
+}
+
+/// Selectors in `css` that tighten letter-spacing, less those the same file resets to 0 in CJK
+/// (`<sel>:is(:lang(ja), :lang(zh)) { letter-spacing: 0 }`).
+fn tightened(css: &str) -> Vec<String> {
+    let all = rules(css);
+    let reset: Vec<String> = all
+        .iter()
+        .filter(|(_, b)| tracking(b) == Some("0"))
+        .filter_map(|(s, _)| {
+            s.trim()
+                .strip_suffix(":is(:lang(ja), :lang(zh))")
+                .map(squash)
+        })
+        .collect();
+    all.iter()
+        .filter(|(_, b)| tracking(b).is_some_and(|v| v.starts_with('-')))
+        .flat_map(|(s, _)| s.split(',').map(squash).collect::<Vec<_>>())
+        .filter(|s| !reset.contains(s))
+        .collect()
+}
+
+#[test]
+fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
+    let css = load(&theme_files(), &BTreeMap::new()).css().to_owned();
+    // One unit for post spacing: the body line.
+    assert!(css.contains("--line:calc(var(--fs) * var(--lh))"), "{css}");
+    assert!(css.contains(".prose{--space:calc(var(--line) * .75)}"));
+    // CJK: no Latin tracking, kinsoku line breaks, a space beside Latin words.
+    let cjk = css
+        .split(".prose:is(:lang(ja),:lang(zh)){")
+        .nth(1)
+        .and_then(|r| r.split('}').next())
+        .expect("a CJK rule");
+    for decl in [
+        "letter-spacing:0",
+        "line-break:strict",
+        "text-autospace:normal",
+    ] {
+        assert!(cjk.contains(decl), "{decl} in {cjk}");
+    }
+    // Code keeps its monospace columns (no autospace after a kanji run).
+    assert!(css.contains(".prose :is(pre,code,kbd){text-autospace:no-autospace}"));
+    // No Latin tracking anywhere in CJK: every selector that tightens letter-spacing, in style.css
+    // and in every style option (writer, grid, book, magazine), is named in the reset, which
+    // outranks each of them; a list title (.entry > .entry-title) among them. A selector only a
+    // style option's markup has (grid cards) is reset in that option's file instead, so the
+    // default page names no option class (worker-test list-grid pins that).
+    let reset = css
+        .split(":is(:lang(ja),:lang(zh)),:is(")
+        .nth(1)
+        .and_then(|r| {
+            r.split("):is(:lang(ja),:lang(zh)){letter-spacing:0}")
+                .next()
+        })
+        .expect("a CJK tracking reset");
+    let named: Vec<String> = reset.split(',').map(squash).collect();
+    let mut tight = Vec::new();
+    for (path, text) in theme_files() {
+        if Path::new(&path).extension().is_some_and(|e| e == "css") {
+            tight.extend(tightened(&text).into_iter().map(|sel| (path.clone(), sel)));
+        }
+    }
+    assert!(
+        tight
+            .iter()
+            .any(|(p, sel)| p == "styles/writer.css" && sel == ".entry>.entry-title"),
+        "the writer list title is found: {tight:?}"
+    );
+    for (path, sel) in &tight {
+        assert!(
+            named.contains(sel),
+            "{path}: `{sel}` tightens tracking but is not in the CJK reset {named:?}"
+        );
+    }
+    // Phones: list markers stay inside the column.
+    assert!(
+        css.contains(".prose :is(ul,ol){padding-left:1.5em}"),
+        "{css}"
+    );
+}
+
+/// `(step, url, name, count, accessible name's count)` of each word of a cloud, in page order.
+fn cloud_words(html: &str) -> Vec<(String, String, String, String, String)> {
+    let between = |s: &str, a: &str, b: &str| {
+        let rest = &s[s.find(a).expect(a) + a.len()..];
+        rest[..rest.find(b).expect(b)].to_owned()
+    };
+    html.split("<li class=\"cloud-")
+        .skip(1)
+        .map(|li| {
+            (
+                li[..1].to_owned(),
+                between(li, "<a href=\"", "\""),
+                between(li, "<span dir=\"auto\">", "</span>"),
+                between(li, "class=\"cloud-n\" aria-hidden=\"true\">", "</span>"),
+                between(li, "<span class=\"cloud-sr\"> ", "</span>"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn index_cloud_steps_orders_and_names_every_item() {
+    let files = theme_files();
+    let chosen = BTreeMap::from([("index_layout".to_owned(), serde_json::json!("cloud"))]);
+    let cloud = load(&files, &chosen);
+    let list = load(&files, &BTreeMap::new());
+    let render = |theme: &Theme, body: &Body| theme.render(&site(), &page("en"), body).unwrap();
+    let items = [
+        item("One", "/tag/one", "", 1),
+        item("Two", "/tag/two", "", 2),
+        item("Three", "/tag/three", "", 3),
+        item("Six <b>", "/tag/six", "", 6),
+    ];
+    let reversed: Vec<_> = items.iter().rev().cloned().collect();
+
+    // The default is the list, with neither cloud markup nor its sheet.
+    let plain = render(&list, &Body::TagIndex { items: &items });
+    assert!(plain.contains("<ul class=\"index-list\">"));
+    assert!(
+        !plain.contains("cloud"),
+        "the list ships nothing of the cloud"
+    );
+
+    let html = render(&cloud, &Body::TagIndex { items: &items });
+    assert!(html.contains("<ul class=\"cloud\">") && html.contains(".cloud-4"));
+    assert!(!html.contains("<ul class=\"index-list\">"));
+    let words = cloud_words(&html);
+    let mut by_url: Vec<_> = words.clone();
+    by_url.sort_by(|a, b| a.3.cmp(&b.3));
+    let steps: Vec<_> = by_url.iter().map(|w| w.0.as_str()).collect();
+    assert_eq!(steps, ["1", "2", "3", "4"]);
+    assert_eq!(by_url[0].4, "1 post");
+    assert_eq!(
+        by_url[3].4, "6 posts",
+        "the count is part of the link's name"
+    );
+    assert_eq!(by_url[3].2, "Six &lt;b&gt;", "names are escaped");
+    // The same words in the same places, whatever order the store gave them.
+    let again = render(&cloud, &Body::TagIndex { items: &reversed });
+    assert_eq!(cloud_words(&again), words);
+    assert_ne!(
+        words.iter().map(|w| w.1.as_str()).collect::<Vec<_>>(),
+        ["/tag/one", "/tag/two", "/tag/three", "/tag/six"],
+        "mixed, not the order given"
+    );
+
+    // Series use the same cloud and leave their descriptions to the series page.
+    let series = [item("Alone", "/series/alone", "About it.", 7)];
+    let html = render(&cloud, &Body::SeriesIndex { items: &series });
+    let words = cloud_words(&html);
+    assert_eq!(words.len(), 1);
+    assert_eq!((words[0].0.as_str(), words[0].4.as_str()), ("2", "7 posts"));
+    assert!(!html.contains("About it."));
+
+    // Years keep their order, newest first.
+    let years: Vec<_> = [(2026, 26), (2025, 5), (2024, 14), (2023, 1)]
+        .into_iter()
+        .map(|(year, count)| plumblog_render::YearItem {
+            year,
+            url: format!("/archive/{year}"),
+            count,
+        })
+        .collect();
+    let words = cloud_words(&render(&cloud, &Body::ArchiveIndex { years: &years }));
+    let names: Vec<_> = words.iter().map(|w| w.2.as_str()).collect();
+    assert_eq!(names, ["2026", "2025", "2024", "2023"]);
+
+    // Nothing to list: an empty list, no error.
+    let empty = render(&cloud, &Body::TagIndex { items: &[] });
+    assert!(empty.contains("<ul class=\"cloud\">") && cloud_words(&empty).is_empty());
 }

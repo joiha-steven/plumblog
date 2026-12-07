@@ -7,15 +7,13 @@
 
 use crate::bundle::{self, Bundle, Part};
 use crate::cloudflare::{ApiError, ApiErrorKind, ApiToken, Call, Client, Endpoint, token};
-use crate::d1::Database;
-use crate::migrations;
 use crate::setup::{self, Context, Failure, Run, printable, same_or_mismatch, state_failure};
 use crate::state::{self, DeployRecord, RollbackRecord, SiteState, ThemeRecord, push_capped};
 use crate::text::{Code, Text};
 use crate::theme::store;
+use crate::{d1::Database, migrations};
 use plumblog_i18n::key;
 use plumblog_model::RequestId;
-use plumblog_release::update::{ACCOUNT_BINDING, SCRIPT_BINDING};
 use plumblog_syslog::{Event, EventKind};
 use serde_json::{Value, json};
 use std::fs;
@@ -521,9 +519,6 @@ fn upload_version(
             {"type": "assets", "name": "ASSETS"},
             {"type": "version_metadata", "name": VERSION_BINDING},
             {"type": "plain_text", "name": setup::MARKER_BINDING, "text": marker},
-            // The admin updater calls the Cloudflare API about its own Worker with these.
-            {"type": "plain_text", "name": ACCOUNT_BINDING, "text": site.account},
-            {"type": "plain_text", "name": SCRIPT_BINDING, "text": site.worker},
         ],
         "keep_bindings": KEEP_BINDINGS,
         "assets": assets,
@@ -547,6 +542,7 @@ fn upload_version(
                 "dataset": plumblog_model::stats_dataset(&marker),
             }));
         }
+        list.extend(crate::domains::site_bindings(site, &run.state));
         // The Worker renders this pushed theme (its files are among this version's assets).
         if let Some(t) = theme {
             list.push(json!({"type": "plain_text", "name": THEME_BINDING, "text": t.name}));
@@ -2260,7 +2256,10 @@ mod tests {
         assert!(
             plumblog_release::update::REQUIRED.contains(&("version_metadata", VERSION_BINDING))
         );
-        for name in [ACCOUNT_BINDING, SCRIPT_BINDING] {
+        for name in [
+            plumblog_release::update::ACCOUNT_BINDING,
+            plumblog_release::update::SCRIPT_BINDING,
+        ] {
             assert!(dev.contains(&format!("\n{name} = \"")), "{name} in [vars]");
         }
         let arch = fs::read_to_string(root.join("docs/ARCHITECTURE.md")).unwrap();

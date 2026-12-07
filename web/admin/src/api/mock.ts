@@ -32,7 +32,7 @@
  * `?plan=free|paid|unknown|override` sets the Cloudflare plan the account was detected on (and the site's choice): `free`
  * (detected free, Paid cannot be chosen), `paid`, `unknown` (nothing detected, the default), `override` (detected paid, the
  * owner chose free); a save of `paid` on a free account fails with 400 `input.invalid` as the Worker answers;
- * `?menu=empty|gone|full|long|fail` shapes the main menu (`site_menu_tags`, Appearance): none, an id with no tag, six tags, six with long names, a save that fails (500);
+ * `?menu=empty|gone|full|long|fail` shapes the main menu (the deprecated `site_menu_tags`, Appearance): none, an id with no tag, six tags, six with long names, a save that fails (500); `?menu=items` stores `site_menu` with a page, tags and a link, and `?menu=items-full` eight items;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`;
@@ -76,6 +76,8 @@ import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { TAXON_SLUG, isSlug } from "../editor/slug";
+import { lazyMocks } from "./mock-lazy";
+import { menuRefused, postCall, seedMenu } from "./mock-menu";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
 import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostRead, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
 
@@ -308,6 +310,7 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   // The main menu (Appearance): `?menu=empty` none, `gone` one id with no tag, `full` six, `long` six with very long names (with `?tags=many`), else three (a new page load resets it).
+  if (mode !== "empty") seedMenu(settings, params);
   if (settings["site_menu_tags"] === undefined && mode !== "empty") {
     const menu = params.get("menu");
     settings["site_menu_tags"] = menu === "empty" ? [] : menu === "gone" ? [1, 9999, 4] : menu === "full" ? [1, 2, 3, 4, 5, 6] : menu === "long" ? [100, 107, 114, 1, 4, 6] : [1, 4, 6];
@@ -372,6 +375,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
       if (!Array.isArray(v) || v.length > 6 || new Set(v).size !== v.length || !v.every((x) => typeof x === "number" && Number.isInteger(x) && x > 0)) return fail("input.invalid", 400, { field: "value" });
       if (params.get("menu") === "fail") return fail("internal", 500);
     }
+    const refused = key === "site_menu" ? menuRefused<T>(body, params) : undefined;
+    if (refused) return refused;
     settings[key] = body["value"];
     if (key === "anonymity" && body["value"] === true) sweep(params);
   } else if (method === "DELETE") {
@@ -687,11 +692,7 @@ export function mockApi(params: URLSearchParams): Api {
     const last = page[page.length - 1];
     return { ok: true, value: { series: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
   };
-  let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
-  let update: Promise<Awaited<typeof import("./mock-update")>["updateMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
-  // Its own chunk: the mock is part of the dev shell, which has a size budget too.
-  let moderation: Promise<Awaited<typeof import("./mock-comments")>["commentsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
-  let stats: Promise<Awaited<typeof import("./mock-stats")>["statsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
+  let lazy: ReturnType<typeof lazyMocks> | undefined;
   const down = <T>(): Result<T> | undefined => {
     if (mode === "error") return fail("internal", 500);
     if (mode === "offline") return fail("network", 0);
@@ -917,42 +918,15 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const pm = await people<T>(method, path, body);
       if (pm) return pm;
-      if (path.startsWith("/api/v1/webhooks")) {
-        webhooks ??= import("./mock-webhooks").then((m) => m.webhooksMock(params));
-        const wm = await (await webhooks)<T>(method, path, body);
-        if (wm) return wm;
-      }
-      if (path.startsWith("/api/v1/update")) {
-        update ??= import("./mock-update").then((m) => m.updateMock(params));
-        const um = await (await update)<T>(method, path, body);
-        if (um) return um;
-      }
-      if (path.startsWith("/api/v1/stats")) {
-        stats ??= import("./mock-stats").then((m) => m.statsMock(params));
-        const sm = await (await stats)<T>(method, path, body);
-        if (sm) return sm;
-      }
-      if (path.startsWith("/api/v1/comments/")) {
-        moderation ??= import("./mock-comments").then((m) => m.commentsMock(params));
-        const cm = await (await moderation)<T>(method, path, body);
-        if (cm) return cm;
-      }
+      lazy ??= lazyMocks(params);
+      const lm = await lazy<T>(method, path, body);
+      if (lm) return lm;
       const om = await optionsCall<T>(params, method, path, body);
       if (om) return om;
-      const m = /^\/api\/v1\/posts\/(\d+)\/(trash|restore)$/.exec(path);
-      if (method !== "POST" || !m) return auth<T>(params, method, path, body);
+      const post = postCall<T>(method, path, store, read, full);
+      if (!post) return auth<T>(params, method, path, body);
       await settle();
-      const bad = down<T>();
-      if (bad) return bad;
-      const p = store.find((x) => x.id === Number(m[1]));
-      if (!p) return fail("post.not_found", 404);
-      if (m[2] === "trash") {
-        p.trashed_from = p.status === "trashed" ? p.trashed_from : p.status;
-        p.status = "trashed";
-      } else p.status = p.trashed_from ?? "draft";
-      p.version += 1;
-      p.updated_at = Date.now();
-      return { ok: true, value: full(p) as T };
+      return down<T>() ?? post();
     },
     // The library lives in memory like the posts; `usage` is kept beside each item and sent only with one.
     async media(q) {

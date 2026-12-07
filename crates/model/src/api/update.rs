@@ -1,0 +1,76 @@
+//! The admin updater's routes, spliced into `ROUTES` by `crate::api`.
+
+use super::{Method, Route, RouteId, SETTINGS, Type, opt, query, req, route};
+
+/// The admin updater (decision 2026-12-07-admin-update): owner and session only, so a leaked
+/// token can neither install a release nor read or store the Cloudflare token. `refresh`
+/// asks GitHub again instead of the 15-minute copy.
+pub(super) const UPDATE_STATUS_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateStatus,
+        Method::Get,
+        "/api/v1/update",
+        SETTINGS,
+        &[query("refresh", Type::Bool)],
+        200,
+        "update_status",
+    )
+};
+
+/// `remember: true` stores `token` as the Worker secret `UPDATE_TOKEN` (a new deployment of
+/// the running version); `false` deletes it, with `token` or the stored one. Refused while
+/// an update runs. Answer: `{"remember_token": bool}`.
+pub(super) const UPDATE_TOKEN_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateToken,
+        Method::Put,
+        "/api/v1/update/token",
+        SETTINGS,
+        &[opt("token", Type::Str), req("remember", Type::Bool)],
+        200,
+        "update_token",
+    )
+};
+
+/// One step of an update per call: `action` is `start` (with `version`), `next`,
+/// `rollback`, `cancel` or `dismiss` (no token); `token` unless one is remembered, never echoed or logged.
+/// Answer: the run (at `health`, with `probe`: the path, header and value to call this
+/// route's sibling below with). `cancel` only while D1 is untouched (`update.cannot_cancel`);
+/// `rollback` needs a deployed canary (`update.cannot_rollback`). `seen`: at `health`, the
+/// status and version the admin's probe got back, trusted only to fail the run.
+pub(super) const UPDATE_RUN_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateRun,
+        Method::Post,
+        "/api/v1/update/run",
+        SETTINGS,
+        &[
+            req("action", Type::Str),
+            opt("version", Type::Str),
+            opt("token", Type::Str),
+            opt("seen", Type::Json),
+        ],
+        200,
+        "update_run",
+    )
+};
+
+/// The health probe: the admin calls it with the run's `probe` override header, so it runs
+/// on the new version at 0%. It records a proof (this version's id and the run's `nonce`)
+/// only when it is that version and the run waits at `health`; `next` promotes on the
+/// proof, never on the browser's word. Answer: `{"ok": true}`; else `update.probe_refused`.
+pub(super) const UPDATE_PROBE_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateProbe,
+        Method::Post,
+        "/api/v1/update/probe",
+        SETTINGS,
+        &[req("nonce", Type::Str)],
+        200,
+        "update_probe",
+    )
+};

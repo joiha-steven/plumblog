@@ -46,7 +46,7 @@ fn the_manifest_names_the_site_and_points_at_the_icon() {
     assert_eq!(m["start_url"], "/");
     assert_eq!(m["scope"], "/");
     assert_eq!(m["display"], "standalone");
-    assert_eq!(m["background_color"], "#ffffff");
+    assert_eq!(m["background_color"], "#fbf9f8");
     assert_eq!(m["icons"][0]["src"], "/icon.svg");
     assert_eq!(m["icons"][0]["sizes"], "any");
     assert_eq!(m["icons"][0]["type"], "image/svg+xml");

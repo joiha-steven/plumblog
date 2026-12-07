@@ -4,70 +4,8 @@
 //! The code lists mirror enums of crates that model cannot depend on; `crates/store` has a
 //! test that they stay equal.
 
-/// `PostStatus` in `crates/store`.
-pub const POST_STATUSES: &[&str] = &["draft", "scheduled", "published", "trashed"];
-/// `PostKind` in `crates/store`.
-pub const POST_KINDS: &[&str] = &["post", "page"];
-/// `CommentStatus` in `crates/store`.
-pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
-/// `WebhookEvent` in `crates/webhook`.
-pub const WEBHOOK_EVENTS: &[&str] = &["post.published", "post.updated", "post.deleted"];
-/// `DeliveryState` in `crates/store`.
-pub const DELIVERY_STATES: &[&str] = &["waiting", "retrying", "delivered", "failed"];
-/// `plumblog_markdown::WARNING_CODES`.
-pub const RENDER_WARNINGS: &[&str] = &["markdown.math_invalid"];
-/// Codes of the `notices` a saved post carries: things that did not stop the save but need a
-/// follow-up (`crate::sizes`).
-pub const NOTICE_CODES: &[&str] = &[crate::sizes::NOTICE_MISSING_SIZES];
-/// `plumblog_render::options::FieldType` names, the admin's fixed field set.
-pub const OPTION_TYPES: &[&str] = &[
-    "short_text",
-    "long_text",
-    "number",
-    "toggle",
-    "choice",
-    "color",
-    "image",
-    "list",
-];
-/// `plumblog_render::options::Format` names: a plugin `long_text` whose value reaches the page
-/// unescaped (docs/ARCHITECTURE.md, Plugins and options).
-pub const OPTION_FORMATS: &[&str] = &["css", "html"];
-/// Where an installed theme comes from: built into the Worker, or `blog theme push`.
-pub const THEME_SOURCES: &[&str] = &["embedded", "pushed"];
-/// `plumblog_syslog::EventKind::ALL`, in order.
-pub const LOG_KINDS: &[&str] = &[
-    "auth.sign_in",
-    "auth.sign_in_failed",
-    "auth.sign_in_locked",
-    "auth.global_cap",
-    "auth.password_changed",
-    "auth.owner_reset",
-    "auth.owner_reset_redeemed",
-    "auth.sign_out",
-    "auth.passkey_added",
-    "auth.passkey_removed",
-    "auth.token_created",
-    "auth.token_revoked",
-    "user.created",
-    "user.changed",
-    "content.changed",
-    "settings.changed",
-    "theme.changed",
-    "plugin.changed",
-    "plugin.disabled",
-    "system.deploy",
-    "system.migration",
-    "job.run",
-    "webhook.delivery",
-    "error",
-    "comment.created",
-    "comment.moderated",
-    "media.missing_sizes",
-    "api.limit_refused",
-];
-/// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
-pub const LOG_LEVELS: &[&str] = &["info", "warning", "error"];
+mod lists;
+pub use lists::*;
 
 /// A named list of string codes and the TypeScript names it is emitted under.
 #[derive(Clone, Copy, Debug)]
@@ -720,31 +658,7 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
-/// `GET /api/v1/update` (docs/decisions/2026-12-07-update-js.md): what runs, what GitHub
-/// offers and why it may not be installed. `blocked` and `error` are the updater's own codes
-/// (the admin's `update/types.ts` lists them); `run` is the contract's Run, whose `detail`
-/// keys depend on the step.
-const UPDATE_STATUS: &[Prop] = &[
-    p("running", Ty::Shape("update_running")),
-    nullable("latest", Ty::Shape("update_latest")),
-    p("available", Ty::Bool),
-    nullable("blocked", Ty::Str),
-    nullable("error", Ty::Str),
-    nullable("min_from", Ty::Str),
-    p("remember_token", Ty::Bool),
-    nullable("batch_files", Ty::Int),
-    nullable("run", Ty::Json),
-];
-const UPDATE_RUNNING: &[Prop] = &[p("version", Ty::Str), nullable("version_id", Ty::Str)];
-/// `notes_html`: the release notes rendered by the blog's own Markdown renderer.
-const UPDATE_LATEST: &[Prop] = &[
-    p("version", Ty::Str),
-    p("published_at", Ty::Int),
-    p("url", Ty::Str),
-    p("notes_html", Ty::Str),
-];
-/// `PUT /api/v1/update/token`.
-const UPDATE_TOKEN: &[Prop] = &[p("remember_token", Ty::Bool)];
+mod update;
 
 pub const SHAPES: &[Shape] = &[
     Shape {
@@ -1042,26 +956,10 @@ pub const SHAPES: &[Shape] = &[
         extends: None,
         props: OPTION_CHOICE,
     },
-    Shape {
-        name: "update_status",
-        extends: None,
-        props: UPDATE_STATUS,
-    },
-    Shape {
-        name: "update_running",
-        extends: None,
-        props: UPDATE_RUNNING,
-    },
-    Shape {
-        name: "update_latest",
-        extends: None,
-        props: UPDATE_LATEST,
-    },
-    Shape {
-        name: "update_token",
-        extends: None,
-        props: UPDATE_TOKEN,
-    },
+    update::STATUS,
+    update::RUNNING,
+    update::LATEST,
+    update::TOKEN,
 ];
 
 #[must_use]

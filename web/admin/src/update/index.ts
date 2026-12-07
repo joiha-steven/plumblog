@@ -8,12 +8,14 @@
 import type { Api, ApiError, JsonBody } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
-import { closePop, failed, loadingRows, openPop } from "../ui";
-import { canCancel, canRollback, canaryOnly, holdsRestorePoint, installable, isLive, blockKind, openRun, rollbackFirst, unsafe } from "./logic";
+import { failed, loadingRows } from "../ui";
+import { confirmDismiss } from "./dismiss";
+import { canCancel, canRollback, openRun } from "./logic";
 import { type End, RUN_PATH, drive, firstBody } from "./run";
+import { type Screen, idleView, runView } from "./screens";
 import { type TokenPanel, tokenPanel } from "./token";
 import type { Run, UpdateInfo } from "./types";
-import { TOOL_DOCS, callText, errorText, latestView, progressView, restoreView, rolledBackText, stepText, unsafeView } from "./view";
+import { callText, progressView } from "./view";
 
 export interface UpdateOptions {
   /** Read at each use: a page that goes offline keeps its state but cannot send anything. */
@@ -50,7 +52,13 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   const continueBtn = btn("btn primary", t("admin.update.continue"), () => begin("next"));
   const rollbackBtn = btn("btn danger", t("admin.update.rollback"), () => begin("rollback"));
   const cancelBtn = btn("btn", t("admin.update.cancel"), () => cancelRun());
-  const dismissBtn = btn("btn", t("admin.update.dismiss"), () => confirmDismiss());
+  const dismissBtn = btn("btn", t("admin.update.dismiss"), () =>
+    confirmDismiss(api, o.offline, dismissBtn, () => {
+      run = null;
+      heldToken = "";
+      void load();
+    }),
+  );
   const checkBtn = btn("btn", t("admin.update.check_again"), () => void load());
   const reloadBtn = btn("btn primary", t("admin.update.reload"), () => (o.reload ?? (() => location.reload()))());
 
@@ -111,30 +119,6 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     begin("cancel");
   }
 
-  /** Clearing a finished run drops its restore point from this page (the system log keeps it), so it asks first. */
-  function confirmDismiss(): void {
-    const stay = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
-    const go = h("button", { class: "btn danger", type: "button" }, t("admin.update.dismiss_confirm"));
-    const note = h("div", { class: "auth-alert", role: "alert" });
-    go.addEventListener("click", () => {
-      if (o.offline()) return;
-      go.disabled = true;
-      void api.call<Run>("POST", RUN_PATH, { action: "dismiss" }).then((r) => {
-        go.disabled = false;
-        if (!r.ok) {
-          console.error(`admin update: dismiss failed: ${r.error.code} (${r.error.status})`);
-          note.textContent = callText(r.error);
-          return;
-        }
-        closePop(false);
-        run = null;
-        heldToken = "";
-        void load();
-      });
-    });
-    openPop(dismissBtn, h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.update.dismiss_title")), h("p", { class: "hint" }, t("admin.update.dismiss_body"))), note, h("div", { class: "btn-row end" }, stay, go)), t("admin.update.dismiss_title"));
-  }
-
   async function go(first: JsonBody): Promise<void> {
     driving = true;
     lost = false;
@@ -174,73 +158,9 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     sync();
     if (loadError) return body.replaceChildren(failed(loadError, () => void load()));
     if (!info || !panel) return;
-    body.replaceChildren(...(run ? runView(run, info, panel) : idleView(info, panel)));
+    const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, dismissBtn, checkBtn, reloadBtn };
+    body.replaceChildren(...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));
     sync();
-  }
-
-  function idleView(i: UpdateInfo, p: TokenPanel): HTMLElement[] {
-    const out: HTMLElement[] = [];
-    const here = h("p", {}, t("admin.update.current", { version: i.running.version }));
-    const trouble = lost ? t("admin.update.lost_idle", { version: i.running.version }) : refused ? callText(refused) : null;
-    if (trouble) out.push(h("p", { class: "err", role: "alert" }, trouble));
-    const kind = blockKind(i.blocked);
-    // A release that failed its safety check is never offered, whatever else the status says.
-    if (unsafe(i)) return [...out, here, ...unsafeView(), h("div", { class: "btn-row" }, checkBtn)];
-    if (installable(i) && i.latest) {
-      startBtn.textContent = t("admin.update.start", { version: i.latest.version });
-      return [...out, here, latestView(i.latest), p.el, h("div", { class: "btn-row" }, startBtn)];
-    }
-    if (kind === "deploy") return [...out, here, h("p", { class: "upd-blocked", role: "status" }, t("admin.update.blocked_deploy")), h("div", { class: "btn-row" }, checkBtn)];
-    if (kind === "github") return [...out, here, h("p", { class: "hint" }, t("admin.update.blocked_github")), h("div", { class: "btn-row" }, checkBtn)];
-    if ((kind === "min_from" || kind === "tool") && i.latest) {
-      const why = kind === "min_from" ? t("admin.update.blocked_min_from") : t("admin.update.blocked_tool");
-      const how = h("a", { class: "linkbtn flush-start", href: TOOL_DOCS, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.blocked_how"));
-      return [...out, here, latestView(i.latest), h("p", { class: "upd-blocked", role: "status" }, why), h("p", {}, how)];
-    }
-    // Older, the same, or nothing newer at all: all one calm line.
-    return [...out, here, h("p", { class: "upd-ok", role: "status" }, t("admin.update.up_to_date"))];
-  }
-
-  /** The panel again where an action needs a token this page does not hold. */
-  const askToken = (p: TokenPanel): HTMLElement[] => (p.remembered() || heldToken !== "" || driving ? [] : [p.el]);
-
-  function runView(r: Run, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
-    cancelBtn.hidden = !canCancel(r);
-    switch (r.status) {
-      case "running": {
-        const tell = lost ? (isLive(r) ? t("admin.update.lost_live") : t("admin.update.lost_before", { version: r.from_version })) : refused ? callText(refused) : null;
-        const lead = driving ? t("admin.update.working", { version: r.version }) : t("admin.update.resume", { version: r.version });
-        return [
-          h("p", {}, lead),
-          progress.el,
-          tell ? h("p", { class: "err", role: "alert" }, tell) : null,
-          ...askToken(p),
-          h("div", { class: "btn-row" }, driving ? null : continueBtn, !driving && canRollback(r) ? rollbackBtn : null, cancelBtn),
-        ].filter((x): x is HTMLElement => x !== null);
-      }
-      case "done":
-        return [h("p", { class: "upd-ok", role: "status" }, t("admin.update.done", { version: r.version })), h("p", { class: "hint" }, t("admin.update.done_hint")), h("div", { class: "btn-row" }, reloadBtn)];
-      case "cancelled":
-        return [h("p", { role: "status" }, t("admin.update.cancelled", { version: r.from_version })), h("div", { class: "btn-row" }, checkBtn)];
-      case "rolled_back":
-        return [h("p", { role: "status" }, rolledBackText(r)), r.bookmark ? restoreView(r.bookmark) : null, h("div", { class: "btn-row" }, holdsRestorePoint(r) ? dismissBtn : checkBtn)].filter((x): x is HTMLElement => x !== null);
-      case "failed": {
-        const why = r.error ? errorText(r.error.code) : t("admin.update.err_other", { code: "unknown" });
-        if (r.error?.detail) console.error(`admin update: run ${r.id} failed at ${r.error.step}: ${r.error.code}: ${r.error.detail}`);
-        const out: (HTMLElement | null)[] = [
-          h("h3", { class: "grp" }, t("admin.update.failed_title")),
-          h("p", { class: "err", role: "alert" }, why),
-          r.error ? h("p", { class: "hint" }, t("admin.update.failed_at", { step: stepText(r.error.step, r.detail) })) : null,
-        ];
-        const restore = r.bookmark ? restoreView(r.bookmark) : null;
-        if (rollbackFirst(r)) {
-          const hint = canaryOnly(r) ? t("admin.update.rollback_hint_canary", { version: r.from_version }) : t("admin.update.rollback_hint", { version: r.from_version });
-          out.push(h("p", { class: "upd-blocked", role: "status" }, t("admin.update.rollback_first")), h("p", {}, hint), restore, ...askToken(p), h("div", { class: "btn-row" }, rollbackBtn));
-        } else if (holdsRestorePoint(r)) out.push(restore, h("div", { class: "btn-row" }, dismissBtn));
-        else out.push(restore, ...(installable(i) ? [...askToken(p), h("div", { class: "btn-row" }, tryBtn)] : []));
-        return out.filter((x): x is HTMLElement => x !== null);
-      }
-    }
   }
 
   addEventListener("online", sync);

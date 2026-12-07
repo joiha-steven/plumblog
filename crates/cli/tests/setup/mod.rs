@@ -605,6 +605,326 @@ fn a_domain_on_another_worker_is_not_taken_over() {
     assert_eq!(fake.state().domains[0]["service"], "other");
 }
 
+fn removing(aliases: &[&str]) -> Options {
+    Options {
+        remove_aliases: aliases.iter().map(|a| (*a).to_string()).collect(),
+        ..Options::default()
+    }
+}
+
+fn detaches(fake: &Fake) -> Vec<String> {
+    fake.requests()
+        .iter()
+        .filter(|q| q.method == "DELETE" && q.path.contains("/workers/domains/"))
+        .map(|q| q.path.clone())
+        .collect()
+}
+
+#[test]
+fn a_failed_alias_attach_is_not_stored_and_a_later_plain_setup_succeeds() {
+    let mut st = site(ALL);
+    st.domains.push(
+        json!({"id": "d1", "hostname": "www.example.com", "service": "other",
+               "zone_id": "zone-1"}),
+    );
+    let fake = Fake::start(st);
+    let dir = TempDir::new();
+    let r = run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["www.example.com"]),
+    );
+    assert_eq!(r.result.unwrap_err().code, Code::DomainTaken);
+    assert!(state::load(&dir.0).unwrap().unwrap().aliases.is_empty());
+    ok(&run(&fake, &dir, &Options::default()));
+}
+
+#[test]
+fn an_alias_is_stored_once_attached_and_a_stored_one_survives_a_later_failure() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["www.example.com"]),
+    ));
+    // A second alias is taken: the first stays stored, the failed one does not.
+    fake.state().domains.push(
+        json!({"id": "d9", "hostname": "blog.example.com", "service": "other",
+               "zone_id": "zone-1"}),
+    );
+    let r = run(&fake, &dir, &with_aliases(None, &["blog.example.com"]));
+    assert_eq!(r.result.unwrap_err().code, Code::DomainTaken);
+    let st = state::load(&dir.0).unwrap().unwrap();
+    assert_eq!(st.aliases, ["www.example.com"]);
+}
+
+#[test]
+fn remove_alias_detaches_it_and_drops_it_from_state() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(
+        &fake,
+        &dir,
+        &with_aliases(
+            Some("example.com"),
+            &["www.example.com", "blog.example.com"],
+        ),
+    ));
+    let r = run(&fake, &dir, &removing(&["WWW.example.com"]));
+    ok(&r);
+    assert_eq!(detaches(&fake).len(), 1);
+    let hosts: Vec<String> = (fake.state().domains.iter())
+        .map(|d| d["hostname"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(hosts, ["example.com", "blog.example.com"]);
+    let st = state::load(&dir.0).unwrap().unwrap();
+    assert_eq!(st.aliases, ["blog.example.com"]);
+    let line = en().t(
+        key!("cli.setup.alias_removed"),
+        &[
+            ("host", "www.example.com".to_string()),
+            ("status", en().t(key!("cli.setup.status_detached"), &[])),
+        ],
+    );
+    assert!(r.out.contains(&line), "{}", r.out);
+    // Removing it again: nothing attached, nothing detached, still fine.
+    ok(&run(&fake, &dir, &removing(&["www.example.com"])));
+    assert_eq!(detaches(&fake).len(), 1);
+}
+
+#[test]
+fn remove_alias_leaves_a_domain_of_another_worker_alone() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["www.example.com"]),
+    ));
+    fake.state().domains[1]["service"] = json!("other");
+    let r = run(&fake, &dir, &removing(&["www.example.com"]));
+    ok(&r);
+    assert!(detaches(&fake).is_empty());
+    assert!(r.out.contains("another Worker (other)"), "{}", r.out);
+    assert!(state::load(&dir.0).unwrap().unwrap().aliases.is_empty());
+}
+
+#[test]
+fn remove_alias_refuses_the_main_domain_and_a_host_also_added() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["www.example.com"]),
+    ));
+    let e = run(&fake, &dir, &removing(&["Example.com"]))
+        .result
+        .unwrap_err();
+    assert_eq!(e.code, Code::AliasRemoveMain);
+    let mut both = removing(&["www.example.com"]);
+    both.aliases = vec!["www.example.com".into()];
+    let e = run(&fake, &dir, &both).result.unwrap_err();
+    assert_eq!(e.code, Code::AliasAddAndRemove);
+    assert!(detaches(&fake).is_empty());
+    assert_eq!(
+        state::load(&dir.0).unwrap().unwrap().aliases,
+        ["www.example.com"]
+    );
+}
+
+fn with_aliases(domain: Option<&str>, aliases: &[&str]) -> Options {
+    Options {
+        domain: domain.map(str::to_string),
+        aliases: aliases.iter().map(|a| (*a).to_string()).collect(),
+        ..Options::default()
+    }
+}
+
+/// `(hostname, zone_id)` of every domain attach the fake received.
+fn attached(fake: &Fake) -> Vec<(String, String)> {
+    fake.requests()
+        .iter()
+        .filter(|q| q.method == "PUT" && q.path.ends_with("/workers/domains"))
+        .map(|q| {
+            let b: Value = serde_json::from_str(&q.body).unwrap();
+            (
+                b["hostname"].as_str().unwrap().to_string(),
+                b["zone_id"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_domain_and_its_alias_are_both_attached_in_either_direction() {
+    for (main, alias) in [
+        ("example.com", "www.example.com"),
+        ("www.example.com", "example.com"),
+    ] {
+        let fake = Fake::start(site(ALL));
+        let dir = TempDir::new();
+        let r = run(&fake, &dir, &with_aliases(Some(main), &[alias]));
+        ok(&r);
+        assert_eq!(
+            attached(&fake),
+            [
+                (main.to_string(), "zone-1".to_string()),
+                (alias.to_string(), "zone-1".to_string())
+            ]
+        );
+        assert_eq!(
+            setting(&fake, "origin").unwrap(),
+            format!("\"https://{main}\"")
+        );
+        let st = state::load(&dir.0).unwrap().unwrap();
+        assert_eq!(st.domain.as_deref(), Some(main));
+        assert_eq!(st.aliases, [alias]);
+    }
+}
+
+#[test]
+fn rerunning_setup_keeps_aliases_and_reuses_every_attachment() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["WWW.example.com"]),
+    ));
+    let again = run(&fake, &dir, &Options::default());
+    ok(&again);
+    let reused = en().t(key!("cli.setup.status_reused"), &[]);
+    let lines = |h: &str| {
+        again
+            .out
+            .lines()
+            .any(|l| l.contains(h) && l.contains(&reused))
+    };
+    assert!(
+        lines("example.com") && lines("www.example.com"),
+        "{}",
+        again.out
+    );
+    assert_eq!(
+        attached(&fake).len(),
+        2,
+        "the second run attached nothing new"
+    );
+    // Same alias given again, plus a new one: stored set is the sorted union.
+    ok(&run(
+        &fake,
+        &dir,
+        &with_aliases(None, &["www.example.com", "blog.example.com"]),
+    ));
+    let st = state::load(&dir.0).unwrap().unwrap();
+    assert_eq!(st.aliases, ["blog.example.com", "www.example.com"]);
+}
+
+#[test]
+fn an_alias_without_a_zone_stops_before_any_attach() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let r = run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["www.unknown.org"]),
+    );
+    let e = r.result.unwrap_err();
+    assert_eq!(e.code, Code::ZoneNotFound);
+    assert!(e.message.contains("www.unknown.org"), "{}", e.message);
+    assert_eq!(writes(&fake.requests()), Vec::<String>::new());
+    assert!(attached(&fake).is_empty());
+}
+
+#[test]
+fn an_alias_on_another_worker_is_not_taken_over() {
+    let mut st = site(ALL);
+    st.domains.push(
+        json!({"id": "d1", "hostname": "www.example.com", "service": "other",
+               "zone_id": "zone-1"}),
+    );
+    let fake = Fake::start(st);
+    let dir = TempDir::new();
+    let r = run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["www.example.com"]),
+    );
+    let e = r.result.unwrap_err();
+    assert_eq!(e.code, Code::DomainTaken);
+    assert!(e.message.contains("www.example.com") && e.message.contains("other"));
+    assert_eq!(fake.state().domains[0]["service"], "other");
+}
+
+#[test]
+fn a_bad_alias_is_refused_with_a_plain_message() {
+    // No domain, given or stored.
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let e = run(&fake, &dir, &with_aliases(None, &["www.example.com"]))
+        .result
+        .unwrap_err();
+    assert_eq!(e.code, Code::AliasNeedsDomain);
+    assert!(e.message.contains("--domain"), "{}", e.message);
+    assert!(writes(&fake.requests()).is_empty());
+    // Same as the domain, whatever its case.
+    let e = run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["Example.COM"]),
+    )
+    .result
+    .unwrap_err();
+    assert_eq!(e.code, Code::AliasSameAsDomain);
+    // Not a host.
+    let fake = Fake::start(site(ALL));
+    let e = run(
+        &fake,
+        &dir,
+        &with_aliases(Some("example.com"), &["https://www.example.com/"]),
+    )
+    .result
+    .unwrap_err();
+    assert_eq!(e.code, Code::DomainInvalid);
+    assert!(fake.requests().is_empty());
+}
+
+#[test]
+fn keep_workers_dev_is_stored_and_survives_a_later_run() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(
+        &fake,
+        &dir,
+        &Options {
+            workers_dev: setup::WorkersDev::Keep,
+            ..Options::default()
+        },
+    ));
+    assert!(state::load(&dir.0).unwrap().unwrap().keep_workers_dev);
+    ok(&run(&fake, &dir, &Options::default()));
+    assert!(state::load(&dir.0).unwrap().unwrap().keep_workers_dev);
+}
+
+#[test]
+fn a_zone_error_tells_a_wordpress_owner_to_move_dns_to_this_account() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let e = run(&fake, &dir, &with_aliases(Some("blog.unknown.org"), &[]))
+        .result
+        .unwrap_err();
+    for part in [
+        "nameservers",
+        "another Cloudflare account",
+        "Zone Resources",
+        "blog.unknown.org",
+    ] {
+        assert!(e.message.contains(part), "{part}: {}", e.message);
+    }
+}
+
 #[test]
 fn a_missing_permission_mid_setup_names_it() {
     let perms: Vec<&'static str> = ALL
