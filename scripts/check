@@ -5,13 +5,17 @@ cd "$(dirname "$0")/.."
 
 # --fast (the pre-commit hook): text and path rules always; on a code change also fmt, locale keys
 # when locales changed, and clippy + tests of only the crates touched (docs/decisions/2026-12-05-light-local-check.md).
+# --text (the `fresh` workflow, .github/workflows/fresh.yml): only the text and path rules, no
+# build; run on a PR merged with main's tip, so two PRs green alone cannot break main together.
 # No flag: the full suite, which CI runs.
 # shellcheck source=scripts/check-mode
 source scripts/check-mode
 fast=false
+text=false
 for a in "$@"; do
   case "$a" in
     --fast) fast=true ;;
+    --text) text=true ;;
     *) echo "check: FAIL: unknown argument $a" >&2; exit 1 ;;
   esac
 done
@@ -41,7 +45,11 @@ step() { echo "check: $1"; }
 mode=full
 crates=""
 locales_touched=true
-if $fast; then
+if $text; then
+  echo "check: text mode: text and path rules only (the full suite runs in the check workflow)"
+  mode=docs
+  locales_touched=false
+elif $fast; then
   echo "check: fast mode (full suite runs in CI)"
   changed=$(check_changed_paths) || fail "listing changed files"
   mode=$(printf '%s\n' "$changed" | check_mode_of)
