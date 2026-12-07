@@ -485,9 +485,9 @@ fn inlined_css_fits_the_budget() {
     println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review. 41000 since the reading typography pass
-    // (decision 2026-12-07-spring-typography): ~8.5 KB gzip then, well inside the 15 KB budget.
-    assert!(len < 41_000, "inlined css grew to {len} bytes");
+    // The raw cap keeps growth visible in review. 42000 since the code block pass (decision
+    // 2026-12-07-spring-code: wrap key, edge fades): ~9 KB gzip then, well inside 15 KB.
+    assert!(len < 42_000, "inlined css grew to {len} bytes");
 }
 
 #[test]

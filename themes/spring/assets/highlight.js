@@ -1,6 +1,6 @@
-// spring theme: code highlighting on the reader page. Loaded (deferred) only on posts with
-// code. It wraps tokens in tok-* spans that only set color, so nothing moves; if it fails or
-// does not run, the code stays as plain readable text.
+// spring theme: code highlighting and code-block keys on the reader page. Loaded (deferred) only
+// on posts with code. It wraps tokens in tok-* spans that only set color, so nothing moves; if
+// it fails or does not run, the code stays as plain readable text.
 //
 // Speed rules (tools/theme-test/highlight.test.mjs holds them): every pattern is linear.
 // Alternatives inside a repetition never start with the same character; anything with an
@@ -167,4 +167,75 @@
     // One bad block (or a browser without some regex feature) must not stop the others.
     try { paint(box); } catch (e) { console.warn("highlight: block left plain", e); }
   }
+})();
+
+// Keys on code blocks: copy, and for a block wider than the column a key that wraps its lines
+// instead of scrolling (shown only while it overflows or is wrapped). Here, not in spring.js, so
+// only posts with code pay for them. The code also fades out at a side where more is hidden
+// (.more-start/.more-end); without this file the block scrolls under CSS shades.
+(() => {
+  const d = document, prose = d.querySelector(".prose");
+  if (!prose) return;
+  const data = prose.dataset;
+  const key = (cls, text) => {
+    const b = d.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    if (data.uiLang) b.lang = data.uiLang; // not-translated page: keys speak the page language
+    if (text) b.textContent = text;
+    return b;
+  };
+  // Which sides of a block still hide code (RTL scrolls to negative offsets), and whether the
+  // wrap key is needed.
+  const fit = (pre) => {
+    const max = pre.scrollWidth - pre.clientWidth, x = Math.abs(pre.scrollLeft);
+    pre.classList.toggle("more-start", max > 1 && x > 1);
+    pre.classList.toggle("more-end", max > 1 && x < max - 1);
+    pre.parentNode.querySelector(".wrap-key").hidden = max <= 1 && !pre.classList.contains("is-wrapped");
+  };
+  const pres = [];
+  for (const box of prose.querySelectorAll(".code")) {
+    const pre = box.querySelector("pre");
+    if (!pre) continue;
+    const keys = d.createElement("div");
+    keys.className = "code-keys";
+    const wrap = key("wrap-key");
+    wrap.hidden = true;
+    wrap.setAttribute("aria-pressed", "false");
+    wrap.setAttribute("aria-label", data.wrap || "");
+    wrap.title = data.wrap || "";
+    wrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5h16M4 12h12.5a3 3 0 0 1 0 6H12m2-2-2 2 2 2M4 18h4"/></svg>';
+    wrap.addEventListener("click", () => {
+      wrap.setAttribute("aria-pressed", String(pre.classList.toggle("is-wrapped")));
+      fit(pre);
+    });
+    const copy = key("copy", data.copy || "");
+    copy.addEventListener("click", () => {
+      // A terminal block copies its commands only: no prompts, no output lines.
+      let text = pre.innerText;
+      if (pre.querySelector(".tok-prompt")) {
+        const c = pre.cloneNode(true);
+        c.querySelectorAll(".tok-prompt, .tok-output").forEach((t) => t.remove());
+        text = c.textContent.split("\n").filter((l) => l.trim()).join("\n");
+      }
+      navigator.clipboard.writeText(text).then(() => {
+        copy.textContent = data.copied || "";
+        setTimeout(() => (copy.textContent = data.copy || ""), 1500);
+      }, (err) => {
+        console.warn("copy failed, code selected instead:", err);
+        getSelection().selectAllChildren(pre);
+      });
+    });
+    keys.append(wrap, copy);
+    box.append(keys);
+    pre.addEventListener("scroll", () => fit(pre), { passive: true });
+    pres.push(pre);
+  }
+  // Rechecked on resize (a phone in portrait may scroll what landscape fits) and once the fonts
+  // are in (a late face changes the code's width, not the box's).
+  if (globalThis.ResizeObserver) {
+    const ro = new ResizeObserver((es) => es.forEach((e) => fit(e.target)));
+    pres.forEach((p) => ro.observe(p));
+  } else pres.forEach(fit);
+  if (d.fonts) d.fonts.ready.then(() => pres.forEach(fit));
 })();

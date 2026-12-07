@@ -228,13 +228,21 @@ code, kbd, pre { font-family: var(--mono); font-size: var(--t-sm); letter-spacin
    it keeps the paragraph's height; a wrapped piece repeats it. */
 :not(pre) > code { padding: .1em .32em; border-radius: var(--r-sm); background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-code); -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere; }
 /* A block: a surface a step off the page, edged by a hairline. A header row (language left, copy key
-   right) only when the block names its language; without one the key sits in the top-right corner. */
-.code { --bar: 2.25rem; position: relative; border: 1px solid var(--c-rule); border-radius: var(--r-item); background: var(--c-surface); }
+   right) only when the block names its language; without one the key sits in the top-right corner.
+   In light mode the rule alone is too faint to read as an edge, so it takes some of the border. */
+.code { --bar: 2.25rem; position: relative; border: 1px solid light-dark(color-mix(in srgb, var(--c-border) 45%, var(--c-rule)), var(--c-rule)); border-radius: var(--r-item); background: var(--c-surface); }
 .code[data-lang]::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--mono); color: var(--c-text-2); }
 pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.6; overflow-x: auto; tab-size: 4; }
 /* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with
-   the text, the shades stay with the box), so a cut line reads as "scrolls", never as cut. */
-.code pre { --shade: color-mix(in srgb, var(--c-text) 13%, transparent); margin: 0; border-radius: inherit; background: linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .5rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .5rem 100% scroll, var(--c-surface); background-repeat: no-repeat; }
+   the text, the shades stay with the box), so a cut line reads as "scrolls", never as cut. With JS
+   the code itself fades out at that side (spring.js sets .more-start/.more-end), so no letter ends
+   on a hard cut. Wrapped (the wrap key), a long line continues indented under itself. */
+.code pre { --shade: color-mix(in srgb, var(--c-text) 20%, transparent); --fade: 4.5rem; margin: 0; border-radius: inherit; background: linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface); background-repeat: no-repeat; }
+.code pre:is(.more-start, .more-end) { mask: linear-gradient(to right, transparent calc(var(--m0, 0px) / 4), var(--c-text) var(--m0, 0px), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4)); }
+.code pre.more-start { --m0: var(--fade); }
+.code pre.more-end { --m1: var(--fade); }
+.code pre:focus-visible { mask: none; } /* the fade would eat the focus ring */
+.code pre.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 2ch hanging each-line; }
 pre code { font-size: inherit; }
 .tok-keyword, .tok-tag { color: var(--c-syn-keyword); }
 .tok-string { color: var(--c-syn-string); }
@@ -247,13 +255,20 @@ pre code { font-size: inherit; }
 /* Terminal: the prompt and the output are quieter than the commands; a prompt is never selected. */
 .tok-prompt, .tok-output { color: var(--c-text-2); }
 .tok-prompt { -webkit-user-select: none; user-select: none; }
-/* The copy key: a small key centred in the header row; a block without one carries it on its top
-   edge, half above, so it never covers a line of code at any scroll position. */
-.copy { --h: 1.75rem; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
-.copy::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2) 0; } /* 44px finger target */
-.code:not([data-lang]) .copy { top: calc(var(--h) / -2); }
-.copy:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
-.copy:active { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
+/* The keys (wrap, copy): small keys centred in the header row; a block without one carries them on
+   its top edge, half above, so they never cover a line of code at any scroll position. The wrap
+   key shows only while the block is wider than the column (or wrapped); its 44px target ends where
+   the copy key begins. */
+.code-keys { --h: 1.75rem; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
+.code:not([data-lang]) .code-keys { top: calc(var(--h) / -2); }
+.copy, .wrap-key { position: relative; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
+.copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2) 0; } /* 44px finger target */
+.wrap-key { display: grid; place-items: center; width: var(--h); padding: 0; color: var(--c-text-2); }
+.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2); }
+.wrap-key[hidden] { display: none; }
+.wrap-key svg { width: 1rem; height: 1rem; }
+:is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
+:is(.copy, .wrap-key):active, .wrap-key[aria-pressed="true"] { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); color: var(--c-text); }
 kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width: 2px; border-radius: var(--r-sm); }
 
 /* Media */
@@ -465,7 +480,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 @media print {
   :root { --fs: 11pt; --lh: 1.55; --gutter: 0; color-scheme: light; }
   body { background: none; }
-  .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .copy { display: none !important; }
+  .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .code-keys { display: none !important; }
   .has-sidenotes .footnotes { display: block; }
   a { text-decoration: none; }
   .prose a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; overflow-wrap: anywhere; }

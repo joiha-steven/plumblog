@@ -33,6 +33,8 @@ previous = "Previous"
 next = "Next"
 copy_code = "Copy"
 copied = "Copied"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "Wrap long lines"
 # Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "Code, scrolls sideways"
 scroll_table = "Table, scrolls sideways"

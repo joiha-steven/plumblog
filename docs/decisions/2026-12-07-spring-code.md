@@ -13,14 +13,25 @@ shell blocks on the drill site, an English post with Rust on the demo), light an
 
 Changed:
 
-- A block keeps the surface and gains a hairline edge (`rule`, 1.5:1 light, 1.9:1 dark). A header
+- A block keeps the surface and gains a hairline edge: `rule` in dark (1.9:1); in light the rule
+  alone (1.5:1) did not read as an edge at 1440, so it takes 45% of `border` (2.0:1). A header
   row 36 px high, ruled off, only when the block names its language: the name left, the copy key
   right. Without a language there is no band; the copy key sits on the block's top edge, half
   above it, so it never covers a line at any scroll position (padding alone cannot do that: a
   long line runs under anything inside the scroller's box).
 - Copy key: 28 px high in the shared key recipe (raised, hairline), 44 px finger target kept.
-- Scroll edges: CSS-only covers and shades (`background-attachment: local` vs `scroll`), so a
-  shade shows at a side only while code is hidden past it. No script, no layout shift.
+- Scroll edges: with the script, the code itself fades out over 4.5rem at a side where code is
+  hidden (a mask set by `.more-start`/`.more-end` on scroll), clear over the last quarter, so no
+  letter ends on a hard cut that reads as a mistake (a background shade alone was too faint in
+  light mode). Without the script: CSS covers and shades (`background-attachment: local` vs
+  `scroll`), 20% over 0.75rem. The focus ring is never masked.
+- Wrap key (the owner's choice over always wrapping or never): a block wider than the column gets
+  an icon key left of the copy key that switches it to wrapped lines and back, per block
+  (`aria-pressed`, name from `post.wrap_code`). Scrolling stays the default because code is read
+  by its lines; a wrapped line continues indented by 2ch (`text-indent: hanging each-line`), so a
+  wrapped command never looks like two. The key shows only while the block overflows or is
+  wrapped; keys sit absolutely, so showing, hiding or pressing it moves nothing. Its 44px target
+  ends where the copy key starts. No script: the block scrolls, as before.
 - Code size stays 0.875 of the body; line height 1.65 -> 1.6; padding 1em -> 0.85em.
 - Inline code: accent 10% over the surface (1.28:1 light, 1.33:1 dark against the page; text
   9.8:1 and 8.4:1), inline padding only, so a paragraph line keeps its height.
@@ -28,3 +39,5 @@ Changed:
   a prompt and other lines as output, both in the secondary color (>= 5.7:1 on the block); `sh`
   reads a leading `$ ` as a prompt. A prompt is never selected, and the copy key copies the
   commands only. Syntax colors are unchanged from the contrast pass (each >= 5.3:1 on the block).
+
+The raw CSS tripwire goes 41000 -> 42000 for the keys and fades (~9 KB gzip, budget 15 KB).
