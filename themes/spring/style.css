@@ -244,6 +244,26 @@ code, kbd, pre { font-family: var(--mono); font-size: var(--t-sm); letter-spacin
 .code:not([data-lang]) .code-keys { top: calc(1px + 2.45 * var(--t-sm) - var(--h)); }
 .key-room { float: right; height: 1lh; }
 .key-room.is-full { display: block; float: none; }
+/* Line numbers: the renderer wraps each line of a 3+ line block in .ln and gives the last number's
+   digit count. A CSS counter in a sticky ::before draws them: never copied, alt text "" so screen
+   readers skip them, the gutter stays put while code scrolls under it, and a wrapped line shows
+   its number once. Terminal blocks get none: their prompts already mark the commands. */
+.code[data-digits] { --gw: 1ch; --gap: 1.5ch; --g: calc(1rem + var(--gw) + var(--gap)); }
+.code[data-digits="2"] { --gw: 2ch; }
+.code[data-digits="3"] { --gw: 3ch; }
+.code[data-digits="4"] { --gw: 4ch; }
+.code[data-digits="5"] { --gw: 5ch; }
+.code[data-digits] code { display: block; width: max-content; min-width: 100%; counter-reset: ln; }
+.code[data-digits] .is-wrapped code { width: auto; }
+.code[data-digits] .is-wrapped { text-indent: calc(var(--gw) + var(--gap) + 2ch) hanging each-line; }
+.code[data-digits] .ln::before { counter-increment: ln; content: counter(ln); content: counter(ln) / ""; display: inline-block; box-sizing: content-box; position: sticky; left: -1rem; width: var(--gw); margin-left: -1rem; padding: 0 var(--gap) 0 1rem; background: var(--c-surface); color: var(--c-text-2); text-align: right; font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
+.callout .code[data-digits] .ln::before { background: var(--c-bg); }
+/* The left scroll shades would show above and below the gutter: numbered code fades out at the
+   gutter instead (--g in the mask). */
+.code[data-digits] pre { background-size: 0 100%, 2rem 100%, 0 100%, .75rem 100%; }
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) { --gw: 0px; --gap: 0px; --g: 0px; }
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) .ln::before { content: none; }
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) pre { background-size: 2rem 100%, 2rem 100%, .75rem 100%, .75rem 100%; }
 .code[data-lang]::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--mono); color: var(--c-text-2); }
 pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.6; overflow-x: auto; tab-size: 4; }
 /* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with
@@ -251,7 +271,7 @@ pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-sur
    the code itself fades out at that side (spring.js sets .more-start/.more-end), so no letter ends
    on a hard cut. Wrapped (the wrap key), a long line continues indented under itself. */
 .code pre { --shade: color-mix(in srgb, var(--c-text) 20%, transparent); --fade: 4.5rem; margin: 0; border-radius: inherit; background: linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface); background-repeat: no-repeat; }
-.code pre:is(.more-start, .more-end) { mask: linear-gradient(to right, transparent calc(var(--m0, 0px) / 4), var(--c-text) var(--m0, 0px), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4)); }
+.code pre:is(.more-start, .more-end) { mask: linear-gradient(to right, var(--c-text) var(--g, 0px), transparent calc(var(--g, 0px) + var(--m0, 0px) / 4), var(--c-text) calc(var(--g, 0px) + var(--m0, 0px)), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4)); }
 .code pre.more-start { --m0: var(--fade); }
 .code pre.more-end { --m1: var(--fade); }
 .code pre:focus-visible { mask: none; } /* the fade would eat the focus ring */

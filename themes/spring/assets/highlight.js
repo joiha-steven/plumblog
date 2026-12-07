@@ -7,8 +7,9 @@
 // opener (strings, comments) also accepts the end of the line or text as its end, so an
 // unclosed opener matches once instead of being rescanned from every later position; and
 // plain text is skipped a word or a space run at a time, never one character inside a word.
-// The terminal rules and the matcher come from the functions passed in at the end of this block.
-((terminal, matcher) => {
+// The terminal rules, the matcher and the line re-cutter come from the functions passed in at the
+// end of this block.
+((terminal, matcher, lined) => {
   const kw = (words, flags = "") => new RegExp("\\b(?:" + words.replace(/ /g, "|") + ")\\b", flags);
   // Unclosed strings run to the end of the line.
   const q = (c) => c + "(?:\\\\[\\s\\S]|[^" + c + "\\\\\\n])*(?:" + c + "|(?=\\n)|$)";
@@ -125,7 +126,7 @@
   const paint = (box) => {
     const code = box.querySelector("pre > code");
     const name = (box.dataset.lang || "").toLowerCase();
-    if (!code || !langs.has(name) || code.querySelector("span")) return;
+    if (!code || !langs.has(name) || code.querySelector("[class^=tok-]")) return;
     const text = code.textContent;
     if (text.length > MAX) return;
     if (!compiled.has(name)) compiled.set(name, langs.get(name).map(([cls, p]) => [cls, matcher(p)]));
@@ -153,7 +154,7 @@
       i += len;
     }
     if (plain) out.append(plain);
-    code.replaceChildren(out);
+    code.replaceChildren(lined(out, code));
   };
 
   for (const box of document.querySelectorAll(".prose .code[data-lang]")) {
@@ -202,6 +203,26 @@
   if (typeof p === "function") return p;
   const re = new RegExp(p.source, p.flags.replace(/[gy]/g, "") + "y");
   return (text, i) => { re.lastIndex = i; const m = re.exec(text); return m ? m[0].length : 0; };
+}, (frag, code) => {
+  // A block of 3+ lines comes with one .ln span per line (the theme numbers them). Painting reads
+  // the text whole, so the tokens are cut again at each newline into fresh .ln spans: a token
+  // that spans lines (a block comment, a heredoc) becomes one piece per line, same class.
+  if (!code.querySelector(":scope > .ln")) return frag;
+  const out = document.createDocumentFragment();
+  let line = null;
+  for (const node of [...frag.childNodes]) {
+    for (const part of node.textContent.split(/(?<=\n)/)) {
+      if (!line) {
+        line = document.createElement("span");
+        line.className = "ln";
+        out.append(line);
+      }
+      const piece = node.nodeType === 3 ? part : Object.assign(node.cloneNode(false), { textContent: part });
+      line.append(piece);
+      if (part.endsWith("\n")) line = null;
+    }
+  }
+  return out;
 });
 
 // Keys on code blocks: copy, and for a block wider than the column a key that wraps its lines

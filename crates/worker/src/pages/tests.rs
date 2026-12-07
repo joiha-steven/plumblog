@@ -560,7 +560,9 @@ fn post_page_has_content_neighbours_and_tags() {
 fn sample_posts_go_through_the_markdown_renderer() {
     let (status, html) = get("/a-tiny-http-server");
     assert_eq!(status, 200);
-    assert!(html.contains("<div class=\"code\" data-lang=\"rust\">"));
+    // A block of 3+ lines carries its digit count and one span per line (line numbers).
+    assert!(html.contains("<div class=\"code\" data-lang=\"rust\" data-digits=\""));
+    assert!(html.contains("<span class=\"ln\">"));
     assert!(
         html.contains("1 min read"),
         "reading time comes from Rendered"

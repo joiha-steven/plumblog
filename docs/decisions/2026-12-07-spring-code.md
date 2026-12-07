@@ -26,6 +26,17 @@ Changed:
   every block (an empty band), and the keys simply over the code (hid the end of a long first
   line, the part of an error message a reader needs). Code is always left to right
   (`direction: ltr` on the block), so on an RTL page the label, keys and fades stay in place.
+- Line numbers (owner, PM review): a block of 3+ lines is numbered, 1-2 lines are not. The
+  renderer (`crates/markdown/src/code.rs`) wraps each line in `<span class="ln">` (its newline
+  inside, so the text, copy and highlighting are unchanged) and sets `data-digits`; the theme
+  draws the numbers with a CSS counter in a sticky `::before`, no script. Generated content is
+  never copied or selected, and its alt text `/ ""` keeps screen readers off it. The gutter is
+  text-2, right-aligned, as wide as the last number, and stays put while the code scrolls; the
+  scroll fade starts at its edge. Wrapped, a line shows its number once and continues indented
+  past the gutter. Cost: 24 B raw per numbered line, about +54 B gzip for a 120-line block and
+  +70 B on the demo's longest code post. highlight.js cuts its tokens again at each newline into
+  fresh line spans. Terminal blocks (`console`, `terminal`, `shell-session`) show no numbers:
+  the prompts already mark the commands and output lines are not code to point at.
 - Copy key: 28 px high in the shared key recipe (raised, hairline), 44 px finger target kept
   (measured from the border box). Without a clipboard (plain http, an old browser) or on a
   refusal it selects the code and says so on the key (`post.code_selected`).

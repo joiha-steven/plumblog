@@ -18,7 +18,7 @@ const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
 const WEBP = readFileSync(new URL("./fixtures/variant-480.webp", import.meta.url));
 const KINDS = ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];
 
-let worker, browser;
+let worker, browser, numbered;
 async function api(method, path, body, raw) {
   const res = await fetch(`${worker.url}/api/v1${path}`, {
     method,
@@ -58,6 +58,10 @@ before(async () => {
   // Code blocks with no language (no header row): a long first line, a short one and a one-liner.
   const fence = (t) => "```\n" + t + "\n```";
   await api("POST", "/posts", { lang: "en", slug: "codes", status: "published", published_at: T - 4000, title: "Codes", excerpt: "x", markdown: [fence("Unknown parameter: ----home\nInstall error: the installer stopped before it could finish writing its files\nexit 1"), fence("ok\nInstall error: the installer stopped before it could finish writing its files"), fence("ok")].join("\n\n") });
+  // Line numbers: a 2-line block (none), 12 lines of js (painted), 120 plain lines, a terminal (none shown).
+  const SRC = { two: "a\nb", js: Array.from({ length: 12 }, (_, i) => `const x${i} = ${i};`).join("\n"), plain: Array.from({ length: 120 }, (_, i) => `line ${i + 1}`).join("\n"), con: "$ npm ci\nadded 3 packages\n$ npm test\nok" };
+  await api("POST", "/posts", { lang: "en", slug: "numbered", status: "published", published_at: T - 5000, title: "Numbered", excerpt: "x", markdown: [fence(SRC.two), "```js\n" + SRC.js + "\n```", fence(SRC.plain), "```console\n" + SRC.con + "\n```"].join("\n\n") });
+  numbered = SRC;
   worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0);
     INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Ann', 'One.', '<p>One.</p>', 'approved', ${T - 9000} FROM posts WHERE slug = 'talk';
     INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Bob', 'Two.', '<p>Two.</p>', 'approved', ${T - 8000} FROM posts WHERE slug = 'talk';
@@ -193,6 +197,31 @@ test("code with no language: no header row, and no code text under the keys, wra
     }
     if (width === 375) assert.deepEqual(m.wrapShown, [true, true, false], "375: the two long blocks overflow and offer the wrap key");
   }
+});
+
+test("line numbers: three lines and up, never copied or selected, a gutter as wide as the last number", async () => {
+  const m = await at("/numbered", 375, async () => {
+    const copied = [];
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { copied.push(t); } } });
+    const blocks = [...document.querySelectorAll(".prose .code")];
+    for (const b of blocks) b.querySelector(".copy").click();
+    await new Promise((r) => setTimeout(r, 50));
+    const selected = blocks.map((b) => { getSelection().selectAllChildren(b.querySelector("pre > code")); return getSelection().toString(); });
+    const gutter = (b) => { const l = b.querySelector(".ln"); return l ? getComputedStyle(l, "::before") : null; };
+    return {
+      lines: blocks.map((b) => b.querySelectorAll(".ln").length), digits: blocks.map((b) => b.dataset.digits ?? "-"),
+      numbers: blocks.map((b) => gutter(b)?.content ?? "-"), widths: blocks.map((b) => parseFloat(gutter(b)?.width ?? 0)),
+      painted: !!blocks[1].querySelector(".ln > [class^=tok-]"), copied, selected,
+    };
+  });
+  assert.deepEqual(m.lines, [0, 12, 120, 4], "line spans from three lines, kept through highlighting");
+  assert.deepEqual(m.digits, ["-", "2", "3", "1"]);
+  assert.deepEqual(m.numbers.map((c) => c.startsWith("counter(ln)")), [false, true, true, false], `numbers drawn, none on a terminal: ${m.numbers}`);
+  assert.ok(m.widths[2] > m.widths[1], `a 3-digit gutter is wider than a 2-digit one: ${m.widths}`);
+  assert.ok(m.painted, "highlighted tokens sit inside the line spans");
+  const want = [numbered.two, numbered.js, numbered.plain, "npm ci\nnpm test"];
+  assert.deepEqual(m.copied.map((t) => t.trimEnd()), want, "the copy key gives the code alone, no numbers");
+  assert.deepEqual(m.selected.slice(0, 3).map((t) => t.trimEnd()), want.slice(0, 3), "a manual select gives the code alone, no numbers");
 });
 
 test("comments are closed: the notice keeps the gap between comments", async () => {
