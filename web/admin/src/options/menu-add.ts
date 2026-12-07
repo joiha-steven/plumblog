@@ -38,8 +38,9 @@ export function labelError(label: string): string | null {
 /** Why an address cannot be saved, or null: http(s) with a host, mailto, or a path on this site. */
 export function urlError(url: string): string | null {
   const bad = t("admin.options.menu_link_bad_url");
+  // In UTF-8 bytes, as the Worker's url.len() counts: a Vietnamese path is 3 bytes a letter.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
-  if (url.length > URL_MAX || /[\s\u0000-\u001f\u007f-\u009f"<>\\`]/.test(url)) return bad;
+  if (new TextEncoder().encode(url).length > URL_MAX || /[\s\u0000-\u001f\u007f-\u009f"<>\\`]/.test(url)) return bad;
   const lower = url.toLowerCase();
   const web = /^https?:\/\/(.)/.exec(lower);
   if (web) return web[1] && !"/?#".includes(web[1]) ? null : bad;

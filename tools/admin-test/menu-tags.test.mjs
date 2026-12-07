@@ -38,7 +38,8 @@ const out = await build({
   stdin: {
     contents: `export { mountMenu } from ${JSON.stringify(src("options/menu.ts"))};
       export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
-      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { urlError } from ${JSON.stringify(src("options/menu-add.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -477,6 +478,13 @@ test("adding a link: a script or data address is refused under the field; a good
   assert.equal(err.textContent, en["admin.options.menu_link_bad_label"].replace("{n}", "40"));
   type(label, "Bad");
   type(url, "/ab\u0090out");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_url"]);
+  // The Worker counts the address in UTF-8 bytes (url.len() <= 500): 301 characters but 901 bytes.
+  assert.equal(m.urlError(`/${"a".repeat(499)}`), null, "500 bytes fit");
+  assert.equal(m.urlError(`/${"\u1ea1".repeat(166)}`), null, "499 bytes fit");
+  assert.notEqual(m.urlError(`/${"\u1ea1".repeat(167)}`), null, "502 bytes do not");
+  type(url, `/${"\u1ea1".repeat(300)}`);
   click(add);
   assert.equal(err.textContent, en["admin.options.menu_link_bad_url"]);
   click(saveBtn(box));
