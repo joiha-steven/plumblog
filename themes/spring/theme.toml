@@ -101,6 +101,31 @@ label = "options.list_images"
 help = "options.list_images_help"
 default = false
 
+[options.show_description]
+type = "toggle"
+group = "look"
+label = "options.show_description"
+help = "options.show_description_help"
+default = true # the site description under the title on the home page; meta tags keep it either way
+
+[options.credit]
+type = "toggle"
+group = "look"
+label = "options.credit"
+help = "options.credit_help"
+default = true
+
+[options.credit_text]
+type = "short_text"
+group = "look"
+label = "options.credit_text"
+help = "options.credit_text_help"
+# Empty: the theme's own words in the page's language (locale key footer.credit). A literal default
+# here could not follow the reader's language, so hiding the line is the `credit` switch instead.
+# The link target is fixed: the line credits the project; any other link belongs in the footer text.
+max_len = 80
+default = ""
+
 [options.excerpt_words]
 type = "number"
 group = "reading"
@@ -110,6 +135,13 @@ min = 0
 max = 120
 step = 5
 default = 55 # core cuts the auto excerpt at a word boundary; 0 hides excerpts
+
+[options.show_author]
+type = "toggle"
+group = "reading"
+label = "options.show_author"
+help = "options.show_author_help"
+default = true # the byline on a post; JSON-LD still names the author for search engines
 
 [options.sidenotes]
 type = "toggle"
