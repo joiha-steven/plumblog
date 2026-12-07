@@ -1,10 +1,15 @@
 {% extends "base.html" %}
+{%- from "cloud.html" import cloud_list %}
 {%- block title %}{{ t("post.page_title", title=t("browse.tags"), site=site.title) }}{% endblock %}
 {% block main %}
 <h1 class="list-title">{{ t("browse.tags") }}</h1>
+{%- if theme.options.index_layout == "cloud" %}
+{{- cloud_list(items) }}
+{%- else %}
 <ul class="index-list">
   {%- for item in items %}
   <li><a href="{{ item.url }}" dir="auto">{{ item.name }}</a><span class="count">{{ t("browse.posts", count=item.count) }}</span></li>
   {%- endfor %}
 </ul>
+{%- endif %}
 {% endblock %}

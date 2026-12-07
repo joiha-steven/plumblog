@@ -1,0 +1,18 @@
+/* Index layout "cloud" (theme option index_layout): tags, series and years set by post count.
+   Shipped only when chosen. Four sizes from the type scale; the order comes from the template (years in order). */
+.cloud { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-6); margin: 0 0 var(--space); padding: 0; list-style: none; }
+.cloud li { min-width: 0; max-width: 100%; }
+/* The line is at least a finger tall, so every word is its own 44px target and rows never touch. */
+.cloud a { display: inline-block; min-width: var(--tap); line-height: max(var(--tap), 1.3em); overflow-wrap: anywhere; text-decoration: none; color: var(--c-text); text-wrap: balance; transition: color var(--dur-state) ease-out; }
+.cloud a:hover { color: var(--c-accent); }
+.cloud-1 { font-size: var(--t-sm); }
+.cloud-1 a { color: var(--c-text-2); }
+.cloud-2 { font-size: var(--t-md); }
+.cloud-3 { font-size: var(--t-lg); font-weight: var(--w-head); letter-spacing: -.015em; }
+.cloud-4 { font-size: var(--t-xl); font-weight: var(--w-head); letter-spacing: -.025em; font-family: var(--display); }
+/* No Latin tracking in CJK; reset here, so the default page names no cloud class. */
+.cloud-3:is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+.cloud-4:is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+.cloud-n { margin-inline-start: .35em; font: 400 var(--t-xs)/0 var(--mono); letter-spacing: 0; vertical-align: super; color: var(--c-text-2); }
+.cloud-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .cloud a { transition: none; } }

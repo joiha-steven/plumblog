@@ -18,7 +18,7 @@
 919 crates/model/src/image_strip.rs
 980 crates/model/src/image_strip/all.rs
 1058 crates/model/src/shape.rs
-1845 crates/render/src/theme.rs
+1829 crates/render/src/theme.rs
 936 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
