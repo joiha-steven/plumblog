@@ -578,7 +578,7 @@ verified = "{dir}のリリース{version}を確認しました。{files}個の�
 verified_no_pack = "{dir}のリリース{version}を確認しました。{files}個のファイルすべてが、署名済みのSHA256SUMSと一致しています。更新パックはありません。"
 
 [cli.release_tool]
-usage = "使い方：blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>]"
+usage = "使い方：blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>] | guides-module <file>"
 key_exists = "{path}にはすでにリリースキーがあります。置き換えると、署名済みのリリースがすべて検証できなくなります。キーを更新する場合に限り、手動で削除してください。"
 keygen_done = "公開鍵を書き出しました：{path}（キーID {key_id}）。コミットしてください。"
 secret_once = "秘密鍵は今回だけ表示されます。GitHubのシークレット{var}（環境「release」）として保存し、このターミナルを消去してください。\n{secret}"
@@ -718,6 +718,21 @@ show_no_post = "ID {id}の投稿はありません。"
 show_post_head = "投稿{id}「{title}」、{from}〜{to}：閲覧{views}件、訪問者{visitors}人。"
 show_day_row = "  {day}：閲覧{views}件、訪問者{visitors}人"
 show_depth = "読了の深さ（計測した閲覧{measured}件のうち）：25% {p25}、50% {p50}、75% {p75}、100% {p100}。"
+
+[cli.posts]
+about = "投稿のツール"
+rerender_about = "投稿の見た目が変わるアップデートの後に、このリリースのレンダラーで、すべての投稿をMarkdownからレンダリングし直します。ページが変わる投稿だけを書き込み、編集日時、履歴、フィード、Webhookはそのまま残ります。途中で止めても、もう一度実行して問題ありません"
+dry_run_help = "変わる投稿の数を数えるだけで、何も書き込みません"
+
+[cli.posts_rerender]
+batch = "{read}件の投稿を読み込みました。このバッチで{changed}件を更新します。"
+dry_run = "試し実行：{read}件中{count}件の投稿が変わります。何も書き込んでいません。"
+estimate = { other = "データベースへの書き込みは約{rows}行です。1回の実行で使うのは最大{budget}行（このサイトのD1の1日の書き込み上限の半分）なので、必要な実行は{count}回です。2回以上なら1日1回ずつ実行してください。各回は上限で止まり、次の回が続きから処理します。" }
+stopped = "この実行の上限であるデータベース{budget}行（このサイトのD1の1日の書き込み上限の半分）に達したので、{count}件の投稿を処理したところで止めました。残りはコメントや保存のために空けてあります。D1の1日のカウントがリセットされるUTCの00:00以降にもう一度実行すると、止まったところから続けます。"
+done = "完了：{read}件中{count}件の投稿を更新しました。"
+unknown_release = "記録されていないリリース"
+edited_meanwhile = { other = "実行中に{count}件の投稿が編集されたので、手を付けずに残しました。編集の保存で、すでにレンダリングされています。" }
+media_changed = { other = "{count}件の投稿は、レンダリングし直すと別の画像やファイルを使うことになるので、そのままにしました：{ids}。管理画面で開いて保存すると更新されます。" }
 
 [cli.media]
 about = "メディアのツール"
@@ -932,6 +947,7 @@ turnstile_list = "Turnstileウィジェットを一覧表示する"
 turnstile_get = "Turnstileウィジェットを読み取る"
 
 [cli.error]
+rerender_release_mismatch = "何も変更していません。このblogは{release}ですが、このフォルダーの記録ではサイトが配信しているのは{serving}です。そのため、ここでレンダリングした投稿が、サイトが保存時にレンダリングするものと異なる可能性があります。サイトのほうが新しいリリースなら、先に`blog update`を実行してください。そのあと`blog deploy`を実行し（サイトがblogと同じリリースになります）、もう一度これを実行してください。"
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
 token_missing = "Cloudflare APIトークンがありません。環境変数、またはこのフォルダーの.envに{token_var}を設定してください。作り方は`blog guide token`で確認できます。"
 token_has_label = "{token_var}の値にラベル（name=や{token_var}=など）が含まれているようです。{token_var}=の後ろには、前に何も付けずにトークンだけを貼り付けてください。{page}からもう一度コピーしてください。"
@@ -1304,6 +1320,10 @@ fix = "メッセージに示された箇所を修正してください。`blog t
 [cli.finding.theme_template]
 what = "テンプレートのエラー：{detail}"
 fix = "その行のテンプレートを修正して、もう一度チェックしてください。"
+
+[cli.finding.theme_text_metric]
+what = "`{selector}`が`{property}`を指定していますが、このプロパティはコアの`text`スタイルシートが管理しています。"
+fix = "代わりに`:root`で`--ty-*`の値を指定するか、このプロパティを外してください。`core_css = [\"text\"]`のないテーマでは、参考として表示されるだけです。"
 
 [cli.finding.theme_core_css]
 what = "`core_css`が`{name}`を要求していますが、このコアには含まれていません。"

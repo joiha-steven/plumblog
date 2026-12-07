@@ -37,9 +37,10 @@ copied = "복사됨"
 code_selected = "선택됨"
 # A key on a long code block: wraps its lines instead of scrolling sideways, and back.
 wrap_code = "긴 줄 바꿈"
-# Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "코드, 옆으로 스크롤"
 scroll_table = "표, 옆으로 스크롤"
+scroll_math = "수식, 옆으로 스크롤"
 # {n} is filled in by the sidenote script, per note.
 show_note = "주석 {n} 보기"
 # reader: author

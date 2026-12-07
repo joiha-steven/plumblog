@@ -578,7 +578,7 @@ verified = "已检查 {dir} 中的版本 {version}：全部 {files} 个文件都
 verified_no_pack = "已检查 {dir} 中的版本 {version}：全部 {files} 个文件都与已签名的 SHA256SUMS 一致。它没有更新包。"
 
 [cli.release_tool]
-usage = "用法：blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>]"
+usage = "用法：blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>] | guides-module <file>"
 key_exists = "{path} 中已有一个发布密钥。替换它会让所有已签名的发布无法验证；只有确实要轮换密钥时，才请手动删除。"
 keygen_done = "公钥已写入：{path}（密钥 ID {key_id}）。请提交它。"
 secret_once = "私钥只显示这一次。请把它存为 GitHub 密钥 {var}（环境 \"release\"），然后清空这个终端：\n{secret}"
@@ -718,6 +718,21 @@ show_no_post = "没有 ID 为 {id} 的文章。"
 show_post_head = "文章 {id}“{title}”，{from} 至 {to}：{views} 次浏览，{visitors} 位访客。"
 show_day_row = "  {day}：{views} 次浏览，{visitors} 位访客"
 show_depth = "阅读完成度（测量了 {measured} 次浏览）：25% {p25}，50% {p50}，75% {p75}，100% {p100}。"
+
+[cli.posts]
+about = "文章工具"
+rerender_about = "更新改变了文章的显示效果后，用这个版本的渲染器从 Markdown 重新渲染每篇文章。只写入页面会变化的文章；编辑时间、历史记录、订阅源和 Webhook 都保持不变。可以随时中止，之后再运行也没问题"
+dry_run_help = "只统计会变化的文章数，不写入任何内容"
+
+[cli.posts_rerender]
+batch = "已读取 {read} 篇文章，本批更新 {changed} 篇。"
+dry_run = "试运行：{read} 篇文章中有 {count} 篇会变化。没有写入任何内容。"
+estimate = { other = "预计写入约 {rows} 行数据库记录。每次运行最多使用 {budget} 行（本站每天 D1 写入额度的一半），所以需要运行 {count} 次。如果不止一次，请每天运行一次：每次用完额度就停下，下一次接着处理。" }
+stopped = "处理了 {count} 篇文章后，已达到本次运行的额度 {budget} 行数据库写入（本站每天 D1 写入额度的一半），所以先停下，把剩余额度留给评论和保存。请在 00:00 UTC D1 每日计数重置后再运行一次，它会从停下的地方继续。"
+done = "完成：{read} 篇文章中更新了 {count} 篇。"
+unknown_release = "未记录的版本"
+edited_meanwhile = { other = "运行期间有 {count} 篇文章被编辑，所以没有改动它们：保存时已经重新渲染过了。" }
+media_changed = { other = "有 {count} 篇文章保持原样，因为重新渲染后会用到不同的图片或文件：{ids}。请在管理后台打开并保存，即可更新。" }
 
 [cli.media]
 about = "媒体工具"
@@ -932,6 +947,7 @@ turnstile_list = "列出 Turnstile 小组件"
 turnstile_get = "读取 Turnstile 小组件"
 
 [cli.error]
+rerender_release_mismatch = "没有做任何更改。这个 blog 是 {release}，但这个文件夹记录的站点版本是 {serving}，所以在这里渲染的文章可能与站点保存时渲染的不一样。如果站点用的是更新的版本，请先运行 `blog update`。然后运行 `blog deploy`（让站点与 blog 使用同一版本），再重新运行这个命令。"
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
 token_missing = "没有 Cloudflare API 令牌。请在环境变量或当前文件夹的 .env 中设置 {token_var}。运行 `blog guide token` 查看创建方法。"
 token_has_label = "{token_var} 的值看起来带有标签（如 name= 或 {token_var}=）。请只在 {token_var}= 后面粘贴令牌本身，前面不要有任何内容。请从 {page} 重新复制。"
@@ -1304,6 +1320,10 @@ fix = "请修复提示中指出的问题；`blog theme check` 加载主题的方
 [cli.finding.theme_template]
 what = "模板错误：{detail}"
 fix = "请修复该行的模板，然后再次运行检查。"
+
+[cli.finding.theme_text_metric]
+what = "`{selector}` 设置了 `{property}`，而这个属性由核心的 `text` 样式表负责。"
+fix = "请改为在 `:root` 中设置 `--ty-*` 值，或者去掉这个属性。对于没有 `core_css = [\"text\"]` 的主题，这只是一条提示。"
 
 [cli.finding.theme_core_css]
 what = "`core_css` 要求使用 `{name}`，但当前核心没有提供它。"

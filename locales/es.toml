@@ -578,7 +578,7 @@ verified = "Versión {version} en {dir} comprobada: los {files} archivos coincid
 verified_no_pack = "Versión {version} en {dir} comprobada: los {files} archivos coinciden con SHA256SUMS firmado. No tiene paquete de actualización."
 
 [cli.release_tool]
-usage = "Uso: blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>]"
+usage = "Uso: blog-release keygen <dir> [--out <file>] | sign <file> | verify <file> <public key file> | pack <bundle dir> <out dir> [--commit <sha>] | guides-module <file>"
 key_exists = "{path} ya contiene una clave de versión. Reemplazarla dejaría sin verificación todas las versiones firmadas; bórrala a mano solo si de verdad quieres rotar la clave."
 keygen_done = "Clave pública escrita: {path} (id de clave {key_id}). Súbela al repositorio con un commit."
 secret_once = "Clave secreta, visible solo esta vez. Guárdala como el secreto de GitHub {var} (entorno “release”) y después limpia este terminal:\n{secret}"
@@ -718,6 +718,21 @@ show_no_post = "No hay ninguna entrada con el id {id}."
 show_post_head = "Entrada {id} “{title}”, del {from} al {to}: {views} visitas, {visitors} visitantes."
 show_day_row = "  {day}: {views} visitas, {visitors} visitantes"
 show_depth = "Lectura completada (de {measured} visitas medidas): 25 % {p25}, 50 % {p50}, 75 % {p75}, 100 % {p100}."
+
+[cli.posts]
+about = "Herramientas para entradas"
+rerender_about = "Vuelve a generar cada entrada desde su Markdown con el renderizador de esta versión, tras una actualización que cambió el aspecto de las entradas. Solo escribe las entradas cuya página cambiaría; las fechas de edición, el historial, los feeds y los webhooks quedan como están. Puedes detenerlo y volver a ejecutarlo sin riesgo"
+dry_run_help = "Cuenta las entradas que cambiarían, sin escribir nada"
+
+[cli.posts_rerender]
+batch = "{read} entradas leídas; en este lote se actualizan {changed}."
+dry_run = "Simulación: cambiarían {count} de {read} entradas. No se escribió nada."
+estimate = { one = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que basta con {count} ejecución.", many = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que hacen falta {count} ejecuciones, una al día: cada una se detiene al llegar a su límite y la siguiente continúa.", other = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que hacen falta {count} ejecuciones, una al día: cada una se detiene al llegar a su límite y la siguiente continúa." }
+stopped = "Se detuvo tras {count} entradas, al llegar al límite de esta ejecución: {budget} filas de la base de datos (la mitad de las escrituras diarias de D1 de este sitio), para que los comentarios y los guardados tengan el resto. Vuelve a ejecutarlo después de las 00:00 UTC, cuando se reinicia el recuento diario de D1: seguirá donde se quedó."
+done = "Listo: se actualizaron {count} de {read} entradas."
+unknown_release = "una versión que no quedó registrada"
+edited_meanwhile = { one = "{count} entrada se editó mientras esto se ejecutaba, así que no se tocó: ese guardado ya la generó.", many = "{count} entradas se editaron mientras esto se ejecutaba, así que no se tocaron: esos guardados ya las generaron.", other = "{count} entradas se editaron mientras esto se ejecutaba, así que no se tocaron: esos guardados ya las generaron." }
+media_changed = { one = "{count} entrada se dejó como estaba, porque al generarla de nuevo usaría otras imágenes o archivos: {ids}. Ábrela en la administración y guárdala para actualizarla.", many = "{count} entradas se dejaron como estaban, porque al generarlas de nuevo usarían otras imágenes o archivos: {ids}. Abre cada una en la administración y guárdala para actualizarla.", other = "{count} entradas se dejaron como estaban, porque al generarlas de nuevo usarían otras imágenes o archivos: {ids}. Abre cada una en la administración y guárdala para actualizarla." }
 
 [cli.media]
 about = "Herramientas de medios"
@@ -932,6 +947,7 @@ turnstile_list = "listar los widgets de Turnstile"
 turnstile_get = "leer el widget de Turnstile"
 
 [cli.error]
+rerender_release_mismatch = "No se cambió nada. Este blog es la versión {release}, pero según esta carpeta el sitio sirve {serving}, así que las entradas generadas aquí podrían no coincidir con lo que el sitio genera al guardar. Si el sitio tiene una versión más reciente, ejecuta primero `blog update`. Luego ejecuta `blog deploy` (deja el sitio en la misma versión que blog) y vuelve a ejecutar esto."
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
 token_missing = "Falta el token de API de Cloudflare. Define {token_var} en el entorno o en .env en esta carpeta. Ejecuta `blog guide token` para ver cómo crear uno."
 token_has_label = "El valor de {token_var} parece incluir una etiqueta (como name= o {token_var}=). Pega solo el token después de {token_var}=, sin nada delante. Vuelve a copiarlo desde {page}."
@@ -1304,6 +1320,10 @@ fix = "Corrige lo que indica el mensaje; `blog theme check` carga el tema exacta
 [cli.finding.theme_template]
 what = "Error de plantilla: {detail}"
 fix = "Corrige la plantilla en esa línea y vuelve a ejecutar la revisión."
+
+[cli.finding.theme_text_metric]
+what = "`{selector}` define `{property}`, que corresponde a la hoja `text` del núcleo."
+fix = "Define un valor `--ty-*` en `:root`, o quita la propiedad. En un tema sin `core_css = [\"text\"]`, esto es solo una indicación."
 
 [cli.finding.theme_core_css]
 what = "`core_css` pide `{name}`, que este núcleo no incluye."

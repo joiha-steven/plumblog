@@ -37,9 +37,10 @@ copied = "コピーしました"
 code_selected = "選択済み"
 # A key on a long code block: wraps its lines instead of scrolling sideways, and back.
 wrap_code = "長い行を折り返す"
-# Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "コード（横にスクロールできます）"
 scroll_table = "表（横にスクロールできます）"
+scroll_math = "数式（横にスクロールできます）"
 # {n} is filled in by the sidenote script, per note.
 show_note = "注{n}を表示"
 # reader: author

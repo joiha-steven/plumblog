@@ -37,9 +37,10 @@ copied = "已复制"
 code_selected = "已选中"
 # A key on a long code block: wraps its lines instead of scrolling sideways, and back.
 wrap_code = "自动换行"
-# Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
 scroll_code = "代码，可横向滚动"
 scroll_table = "表格，可横向滚动"
+scroll_math = "公式，可横向滚动"
 # {n} is filled in by the sidenote script, per note.
 show_note = "显示旁注 {n}"
 # reader: author
