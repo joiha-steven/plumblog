@@ -169,6 +169,10 @@ pub struct SiteState {
     /// Custom domain host, when the site has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<String>,
+    /// Where setup asked Cloudflare to create the database and bucket (`region::Region`
+    /// name); `None` for a site made before the choice existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     /// Public Turnstile site key (the secret is a Worker secret only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turnstile_site_key: Option<String>,

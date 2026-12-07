@@ -106,6 +106,8 @@ There are two ways. Pick one.
    ```
    This makes the database, the image bucket, the Worker, the secrets and the spam check. It prints your site address and a one-time **setup code**. Copy the code now. It is shown only once, works once and expires after 24 hours. It is safe to run `blog setup` again: it finds what already exists by name, and if no owner exists yet it prints a fresh code.
    Until the next step, your address answers with an error (503). That is normal.
+
+   The first time, it asks where your database and images should live. Press Enter to let Cloudflare choose (close to you), or pick the part of the world your readers are in. **This cannot be changed later.** To skip the question, name it: `./blog setup --region asia`. The names are `auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east` and `america-west`. Setup then prints where Cloudflare really put both, since a region is a wish rather than a promise. Moving a blog later means setting up a new one in a new folder under a new `--name` and restoring a backup into it.
 8. Put the blog itself online:
    ```sh
    ./blog deploy
@@ -125,7 +127,7 @@ An AI helper that can run commands on your computer (Claude Code, for example) c
 
 A prompt you can paste:
 
-> I want to install plumblog on my own Cloudflare account. The `blog` program is in this folder and my token is already in `.env`. Do not ask me for the token and never print it. Read `blog guide setup` first. Run `blog setup --check-token`, then `blog setup`, then `blog deploy`. Show me the site address and the one-time setup code when setup prints them, and tell me to open the address plus `/admin/setup`. If a command fails, show me the exact message and stop. Do not work around it.
+> I want to install plumblog on my own Cloudflare account. The `blog` program is in this folder and my token is already in `.env`. Do not ask me for the token and never print it. Read `blog guide setup` first. Ask me where my readers are, because the region cannot be changed later. Run `blog setup --check-token`, then `blog setup --region` with that region, then `blog deploy`. Show me the site address and the one-time setup code when setup prints them, and tell me to open the address plus `/admin/setup`. If a command fails, show me the exact message and stop. Do not work around it.
 
 After it finishes, check three things yourself:
 
