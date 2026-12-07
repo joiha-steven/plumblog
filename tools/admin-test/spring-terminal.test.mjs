@@ -32,7 +32,7 @@ test("console: prompts, commands and output lines", () => {
   const runs = paint("console", "$ ls /tmp\nfile.txt\n# reboot\n% echo hi\nhi");
   const of = (cls) => runs.filter(([c]) => c === cls).map(([, t]) => t);
   assert.deepEqual(of("prompt"), ["$ ", "# ", "% "]);
-  assert.deepEqual(of("output"), ["file.txt", "hi"]);
+  assert.deepEqual(of("output"), ["file.txt\n", "hi"], "an output line takes its newline");
   assert.ok(of("builtin").includes("ls") && of("builtin").includes("echo"), JSON.stringify(runs));
   assert.ok(!of("output").some((t) => t.includes("reboot")), "a root prompt line is a command");
 });
@@ -74,4 +74,53 @@ test("wrap key: only on an overflowing block, toggles wrapped lines and aria-pre
   key("long").click();
   assert.equal(key("long").getAttribute("aria-pressed"), "false");
   assert.ok(!long.classList.contains("is-wrapped") && long.classList.contains("more-end"));
+});
+
+/** The copy key's text for one `lang` block, with `clipboard` as navigator.clipboard. */
+async function copied(lang, text, clipboard) {
+  doc.body.innerHTML = '<div class="prose" data-copy="Copy" data-copied="Copied" data-selected="Selected"><div class="code"><pre><code></code></pre></div></div>';
+  const box = doc.querySelector(".code");
+  box.dataset.lang = lang;
+  box.querySelector("code").textContent = text;
+  let got = null, selected = false;
+  const nav = { clipboard: clipboard && { writeText: async (t) => { got = t; } } };
+  const sel = () => ({ selectAllChildren: () => { selected = true; } });
+  new Function("document", "console", "navigator", "getSelection", src)(doc, { warn() {} }, nav, sel);
+  // happy-dom has no layout, so innerText is the text content.
+  Object.defineProperty(doc.querySelector("pre"), "innerText", { get() { return this.textContent; } });
+  const key = doc.querySelector(".copy");
+  key.click();
+  await new Promise((r) => setTimeout(r, 0));
+  return { got, selected, label: key.textContent };
+}
+
+test("console: a command carried on after '\\' stays a command, output after it does not", async () => {
+  const text = "$ docker run \\\n  -p 80:80 \\\n  nginx\nabc123\n$ docker ps";
+  const runs = paint("console", text);
+  const of = (cls) => runs.filter(([c]) => c === cls).map(([, t]) => t);
+  assert.deepEqual(of("output"), ["abc123\n"]);
+  assert.deepEqual(of("prompt"), ["$ ", "$ "]);
+  assert.equal((await copied("console", text, true)).got, "docker run \\\n  -p 80:80 \\\n  nginx\ndocker ps");
+});
+
+test("console: a heredoc body is part of the command up to its terminator, blank lines kept", async () => {
+  const text = "$ cat <<'EOF' > notes.txt\nfirst\n\n# not a prompt\nEOF\n$ wc -l notes.txt\n3 notes.txt\n\n$ ls";
+  const runs = paint("console", text);
+  const of = (cls) => runs.filter(([c]) => c === cls).map(([, t]) => t);
+  assert.deepEqual(of("prompt"), ["$ ", "$ ", "$ "], "a '# ' line inside the heredoc is not a prompt");
+  assert.deepEqual(of("output"), ["3 notes.txt\n\n"], "output and the blank line after it");
+  assert.equal(
+    (await copied("console", text, true)).got,
+    "cat <<'EOF' > notes.txt\nfirst\n\n# not a prompt\nEOF\nwc -l notes.txt\nls",
+  );
+});
+
+test("copy without a clipboard (plain http): the code is selected and the key says so", async () => {
+  const r = await copied("sh", "$ echo hi", false);
+  assert.equal(r.got, null);
+  assert.ok(r.selected, "the code is selected for a manual copy");
+  assert.equal(r.label, "Selected");
+  const ok = await copied("sh", "$ echo hi", true);
+  assert.equal(ok.got, "echo hi");
+  assert.equal(ok.label, "Copied");
 });

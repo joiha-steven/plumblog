@@ -32,6 +32,8 @@ previous = "Bài trước"
 next = "Bài sau"
 copy_code = "Chép"
 copied = "Đã chép"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "Đã bôi đen"
 # A key on a long code block: wraps its lines instead of scrolling sideways, and back.
 wrap_code = "Ngắt dòng dài"
 # Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.

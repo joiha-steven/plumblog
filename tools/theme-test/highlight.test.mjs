@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const SRC = readFileSync(new URL("../../themes/spring/assets/highlight.js", import.meta.url), "utf8");
-const LANGS = ["sh", "js", "ts", "python", "rust", "go", "c", "html", "css", "json", "yaml", "toml", "sql", "markdown", "diff"];
+const LANGS = ["sh", "console", "js", "ts", "python", "rust", "go", "c", "html", "css", "json", "yaml", "toml", "sql", "markdown", "diff"];
 const SMALL = 6_000;
 const LARGE = 48_000; // under the script's 50,000 limit; 8x: linear work grows 8x, quadratic 64x
 const BACKSTOP_MS = 300; // laptop worst 23 ms, CI about 2.5x that: this is 5x CI-normal
@@ -51,6 +51,7 @@ function stubDom(blocks) {
     createDocumentFragment: frag,
     createElement: () => ({ className: "", textContent: "" }),
     querySelectorAll: () => blocks,
+    querySelector: () => null, // no .prose: the code-block keys (same file) stay out of the timing
   };
 }
 

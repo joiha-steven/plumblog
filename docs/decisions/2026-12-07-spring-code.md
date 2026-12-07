@@ -14,12 +14,15 @@ shell blocks on the drill site, an English post with Rust on the demo), light an
 Changed:
 
 - A block keeps the surface and gains a hairline edge: `rule` in dark (1.9:1); in light the rule
-  alone (1.5:1) did not read as an edge at 1440, so it takes 45% of `border` (2.0:1). A header
-  row 36 px high, ruled off, only when the block names its language: the name left, the copy key
-  right. Without a language there is no band; the copy key sits on the block's top edge, half
-  above it, so it never covers a line at any scroll position (padding alone cannot do that: a
-  long line runs under anything inside the scroller's box).
-- Copy key: 28 px high in the shared key recipe (raised, hairline), 44 px finger target kept.
+  alone (1.5:1) did not read as an edge at 1440, so it takes 45% of `border` (2.1:1 after the
+  border pass). Every block has a header row 36 px high, ruled off: the language left (or nothing),
+  the keys right. A first cut gave unlabelled blocks no row and set the keys half over the top
+  edge; that misaligned them against labelled blocks and covered text above a block that opens a
+  list item or quote (PM review), so the row is on every block. Code is always left to right
+  (`direction: ltr` on the block), so on an RTL page the label, keys and fades stay in place.
+- Copy key: 28 px high in the shared key recipe (raised, hairline), 44 px finger target kept
+  (measured from the border box). Without a clipboard (plain http, an old browser) or on a
+  refusal it selects the code and says so on the key (`post.code_selected`).
 - Scroll edges: with the script, the code itself fades out over 4.5rem at a side where code is
   hidden (a mask set by `.more-start`/`.more-end` on scroll), clear over the last quarter, so no
   letter ends on a hard cut that reads as a mistake (a background shade alone was too faint in
@@ -36,9 +39,10 @@ Changed:
 - Inline code: accent 10% over the surface (1.28:1 light, 1.33:1 dark against the page; text
   9.8:1 and 8.4:1), inline padding only, so a paragraph line keeps its height.
 - Terminal: `console` (also `terminal`, `shell-session`) reads `$ `, `# `, `% ` at a line start as
-  a prompt and other lines as output, both in the secondary color (>= 5.7:1 on the block); `sh`
+  a prompt; the lines a command carries on (after a trailing `\`) and a heredoc's body up to its
+  terminator stay command; other lines are output, both in the secondary color (>= 5.7:1 on the block); `sh`
   reads a leading `$ ` as a prompt. A prompt is never selected, and the copy key copies the
-  commands only. Syntax colors are unchanged from the contrast pass (each >= 5.3:1 on the block).
+  commands only, blank lines inside a command (a heredoc) kept. Syntax colors are unchanged from the contrast pass (each >= 5.3:1 on the block).
 
 The raw CSS tripwire gains 1500 through `budgets/2026-12-07-spring-code.txt` for the keys and
 fades (~9 KB gzip, budget 15 KB). The keys live in highlight.js, which only posts with code load,

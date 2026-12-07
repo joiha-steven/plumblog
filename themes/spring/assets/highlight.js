@@ -70,9 +70,42 @@
     ["builtin", kw("echo printf cd pwd ls cat grep sed awk cp mv rm mkdir chmod chown sudo source exit set unset read test eval exec curl git npm npx cargo docker make")],
     ["attr", /(?<!\S)--?[\w-]+/], ["number", /\b\d+\b/], ["operator", /[|&;<>]+|=/], ["punct", /[{}()[\]]/],
   ];
-  // A terminal session: a line starting with a prompt ($, # as root, % for zsh) is a command,
-  // read as shell; any other line is the program's output, shown quieter.
-  const console_ = [["prompt", /^[$#%] (?=\S)/m], ["output", /^(?![$#%] \S).+/m], ...shell.slice(1)];
+  // A terminal session: a line starting with a prompt ($, # as root, % for zsh) is a command, read
+  // as shell, and so are the lines it carries on (after a trailing "\") and a heredoc's body up to
+  // its terminator; any other line is the program's output, shown quieter. Output spans take their
+  // newline, so the copy key drops whole output lines and keeps a command's own blank lines.
+  let seen = "", kinds = new Map(); // line start -> "p" prompt, "c" carried command line, "o" output
+  const lines = (text) => {
+    if (text === seen) return kinds;
+    seen = text;
+    kinds = new Map();
+    let at = 0, more = false, until = null;
+    for (const line of text.split("\n")) {
+      let k;
+      if (until !== null) {
+        k = "c";
+        if (line.replace(/^\t+/, "") === until) until = null;
+      } else {
+        k = more ? "c" : /^[$#%] \S/.test(line) ? "p" : "o";
+        const doc = k === "o" ? null : /(?<!<)<<-?[ \t]*(['"]?)([\w.-]+)\1/.exec(line);
+        if (doc) until = doc[2];
+        more = k !== "o" && /\\$/.test(line);
+      }
+      kinds.set(at, k);
+      at += line.length + 1;
+    }
+    return kinds;
+  };
+  const lineKind = (text, i) => (i && text[i - 1] !== "\n" ? "" : lines(text).get(i));
+  const console_ = [
+    ["prompt", (text, i) => (lineKind(text, i) === "p" ? 2 : 0)],
+    ["output", (text, i) => {
+      if (lineKind(text, i) !== "o") return 0;
+      const end = text.indexOf("\n", i);
+      return (end < 0 ? text.length : end + 1) - i;
+    }],
+    ...shell.slice(1),
+  ];
   const html = [
     ["comment", /<!--[\s\S]*?(?:-->|$)/], ["keyword", /<![a-z][^>\n]*>?/i], ["tag", /<\/?[\w:-]+|\/?>/], ["attr", /(?<![\w:@.-])[\w:@.-]+(?=\s*=)/],
     ["string", str], ["constant", /&#?\w+;/], ["operator", /=/],
@@ -210,20 +243,25 @@
       fit(pre);
     });
     const copy = key("copy", data.copy || "");
+    copy.setAttribute("aria-live", "polite");
+    const say = (text) => {
+      copy.textContent = text;
+      setTimeout(() => (copy.textContent = data.copy || ""), 2000);
+    };
     copy.addEventListener("click", () => {
       // A terminal block copies its commands only: no prompts, no output lines.
       let text = pre.innerText;
-      if (pre.querySelector(".tok-prompt")) {
+      if (pre.querySelector(".tok-prompt, .tok-output")) {
         const c = pre.cloneNode(true);
         c.querySelectorAll(".tok-prompt, .tok-output").forEach((t) => t.remove());
-        text = c.textContent.split("\n").filter((l) => l.trim()).join("\n");
+        text = c.textContent.replace(/\n+$/, "");
       }
-      navigator.clipboard.writeText(text).then(() => {
-        copy.textContent = data.copied || "";
-        setTimeout(() => (copy.textContent = data.copy || ""), 1500);
-      }, (err) => {
+      // No clipboard (a plain http page, an old browser) or a refusal: select the code for a manual
+      // copy and say so on the key, instead of nothing happening.
+      Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => say(data.copied || ""), (err) => {
         console.warn("copy failed, code selected instead:", err);
-        getSelection().selectAllChildren(pre);
+        getSelection()?.selectAllChildren(pre);
+        say(data.selected || "");
       });
     });
     keys.append(wrap, copy);
