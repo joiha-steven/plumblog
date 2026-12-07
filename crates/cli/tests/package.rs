@@ -325,6 +325,9 @@ fn theme_fixtures() -> Vec<Fixture> {
         (Kind::ThemeLoad, Target::Theme, |d| {
             edit(d, "theme.toml", |s| format!("{s}\nbroken = =\n"));
         }),
+        (Kind::ThemeCoreCss, Target::Theme, |d| {
+            edit(d, "theme.toml", |s| format!("core_css = [\"nope\"]\n{s}"));
+        }),
         (Kind::ThemeTemplate, Target::Theme, |d| {
             edit(d, "templates/home.html", |s| {
                 format!("{s}\n{{% for x in %}}\n")
