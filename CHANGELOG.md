@@ -21,11 +21,11 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 ### Improved
 
-- A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins.
+- A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins (#459).
 
 ### Before you update
 
-- If you set your own site icon, open Settings once after the update so its home screen icons are drawn again.
+- If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
 
 ## 0.1.1 Alpha
 
