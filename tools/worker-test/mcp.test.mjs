@@ -15,8 +15,9 @@ const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
 const b64u = (buf) => Buffer.from(buf).toString("base64url");
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const newSecret = () => `plb_${b64u(randomBytes(32))}`;
-// crates/model MCP_MAX_BODY: MAX_CODE_OPTION_BODY (6 x 65,536 + 1 KiB) + 4 KiB.
-const MCP_MAX_BODY = 6 * 65_536 + 1024 + 4 * 1024;
+// crates/model MCP_MAX_BODY: the larger of MAX_POST_REQUEST (3 x 160 KiB) and
+// MAX_CODE_OPTION_BODY (6 x 65,536 + 1 KiB), + 4 KiB.
+const MCP_MAX_BODY = Math.max(3 * 160 * 1024, 6 * 65_536 + 1024) + 4 * 1024;
 
 const TOK = {
   owner: newSecret(),
@@ -178,11 +179,11 @@ describe("mcp transport", () => {
     // One character more: the field's own limit, not the transport.
     const long = result(await callTool("plugin_option_put", { name: "custom-css", key: "css", value: `${css}a` }));
     assert.deepEqual(long.structuredContent, { error: "input.invalid", field: "value" });
-    // A field without a format keeps 8 KB, and a post keeps the post cap.
+    // A field without a format keeps 8 KB, and a post's text keeps the post cap (#447).
     const plain = result(await callTool("plugin_option_put", { name: "back-to-top", key: "posts_only", value: "x".repeat(9000) }));
     assert.deepEqual(plain.structuredContent, { error: "api.body_too_large" });
     const huge = result(await callTool("post_create", { ...newPost("mcp-huge"), markdown: "x".repeat(170 * 1024) }));
-    assert.deepEqual(huge.structuredContent, { error: "api.body_too_large" });
+    assert.deepEqual([huge.structuredContent.error, huge.structuredContent.field], ["api.body_too_large", "markdown"]);
   });
 
   test("size and shape refusals", async () => {
@@ -216,6 +217,9 @@ describe("mcp tools", () => {
       .map((r) => `${r.method} ${r.path}`)
       .filter((k) => !["GET /api/v1/reference", "POST /api/v1/media", "GET /api/v1/media/{id}/original", "POST /api/v1/media/{id}/variants", "PUT /api/v1/site/icons/{size}"].includes(k))
       .filter((k) => !k.includes(" /api/v1/media/uploads"))
+      // Installing or switching a theme puts code on the site: the owner's call through the CLI
+      // or the admin, never an MCP tool (api.rs, mcp_tool); blob uploads are raw bytes too.
+      .filter((k) => !k.includes(" /api/v1/packages"))
       .sort();
     const r = await rpc("tools/list");
     const tools = r.json.result.tools;

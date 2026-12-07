@@ -92,18 +92,29 @@ test("the limit: 150 lines pass, 151 fail with the place and size", () => {
   assert.match(r.out, /a\.ts:1 big: function is 151 lines \(max 150\): split it/);
 });
 
-test("the ratchet: listed may stay, never grow; shrinking or passing needs the list lowered", () => {
+test("the ratchet: listed may stay or shrink (a note with the batch command), never grow", () => {
   const list = `# why\n200 ${A} big\n`;
-  assert.equal(run({ [A]: fn("big", 198) }, list).code, 0);
+  const same = run({ [A]: fn("big", 198) }, list);
+  assert.equal(same.code, 0);
+  assert.doesNotMatch(same.out, /NOTE/);
   const grew = run({ [A]: fn("big", 199) }, list);
   assert.equal(grew.code, 1);
   assert.match(grew.out, /big: function grew to 201 lines \(listed 200\)/);
   const shrank = run({ [A]: fn("big", 180) }, list);
-  assert.equal(shrank.code, 1);
+  assert.equal(shrank.code, 0, shrank.out);
+  assert.match(shrank.out, /NOTE stale list entries \(1\); .*scripts\/check-code-length --write/);
   assert.match(shrank.out, /shrank to 182 \(listed 200\)/);
+  assert.equal(shrank.list, list);
   const gone = run({ [A]: fn("big", 10) }, list);
-  assert.equal(gone.code, 1);
+  assert.equal(gone.code, 0, gone.out);
   assert.match(gone.out, /no longer over its limit/);
+  // The slack is bounded: a shrunk entry may regrow to its number, not past it.
+  assert.equal(run({ [A]: fn("big", 198) }, list).code, 0);
+  assert.equal(run({ [A]: fn("big", 199) }, list).code, 1);
+  // A stale entry does not hide a real failure next to it.
+  const both = run({ [A]: fn("big", 180), [C]: fn("fresh", 160) }, list);
+  assert.equal(both.code, 1);
+  assert.match(both.out, /fresh: function is 162 lines/);
 });
 
 test("--write lowers and drops entries, keeps comments, and never adds or raises", () => {

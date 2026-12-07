@@ -2,7 +2,7 @@
 //! options (docs/ARCHITECTURE.md, Editor, Preview). The editor posts its unsaved text as a form
 //! into a sandboxed frame, so nothing is saved and the answer is a page, not JSON.
 
-use plumblog_model::api::MAX_POST_BODY;
+use plumblog_model::api::{MAX_POST_BODY, MAX_POST_REQUEST};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId};
 use plumblog_store::{
     MediaStore, PostKind, PostStore, ReaderCover, TAGS_BY_IDS_MAX, TaxonomyStore, UserStore,
@@ -16,8 +16,8 @@ use super::{Ctx, Principal, Raw, Reply};
 pub const PATH: &str = "/api/preview";
 
 /// A form body percent-encodes every non-ASCII byte as three, so a post that fits
-/// [`MAX_POST_BODY`] as JSON (a Vietnamese one is mostly multi-byte letters) fits three times it.
-pub const MAX_BODY: usize = 3 * MAX_POST_BODY;
+/// [`MAX_POST_BODY`] (a Vietnamese one is mostly multi-byte letters) fits the save's request cap.
+pub const MAX_BODY: usize = MAX_POST_REQUEST;
 
 /// The preview page runs no script even if opened outside the editor's frame, and only the
 /// admin may frame it. `allow-same-origin` keeps the site's origin so the theme's fonts pass
@@ -59,6 +59,10 @@ pub async fn handle(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         return Err(Error::new(
             ErrorCode::BodyTooLarge,
             format!("preview text of {size} bytes > {MAX_POST_BODY}"),
+        )
+        .with_number(
+            "max_bytes",
+            i64::try_from(MAX_POST_BODY).unwrap_or(i64::MAX),
         ));
     }
     let draft = draft(ctx, me, f).await?;

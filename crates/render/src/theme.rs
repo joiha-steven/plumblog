@@ -930,8 +930,8 @@ impl Theme {
             tags: &post.tags,
             series: post.series.as_ref(),
             author: post.author.as_ref(),
-            prev: link(prev),
-            next: link(next),
+            prev: LinkData::of(prev),
+            next: LinkData::of(next),
             related: post
                 .related
                 .iter()
@@ -940,6 +940,7 @@ impl Theme {
                     RelatedData {
                         title: &r.title,
                         url: &r.url,
+                        lang: &r.lang,
                         date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
                         date_display: self.date_display(chrome, date),
                     }
@@ -1322,13 +1323,6 @@ fn plain(kind: PageKind, site: &Site, data: impl Serialize) -> (PageKind, String
     (kind, site.description.clone(), ser(data))
 }
 
-fn link(p: Option<&Post>) -> Option<LinkData<'_>> {
-    p.map(|p| LinkData {
-        title: &p.title,
-        url: &p.url,
-    })
-}
-
 fn ser<T: Serialize>(v: T) -> Value {
     Value::from(Serde(v))
 }
@@ -1592,27 +1586,11 @@ fn add_functions(
             translate(state, &theme_catalogs, key, &kwargs)
         },
     );
+    env.add_filter("cloud", crate::cloud::cloud);
     env.add_filter("css_string", |s: &str| {
         Value::from_safe_string(css_string(s))
     });
-    // Templates link theme files that only some pages need (the code highlighter) by name.
-    let assets_base = assets_url.to_owned();
-    env.add_function(
-        "asset",
-        move |path: &str| -> Result<String, minijinja::Error> {
-            if path.is_empty()
-                || path.starts_with('/')
-                || path.contains("..")
-                || path.contains("//")
-            {
-                return Err(minijinja::Error::new(
-                    minijinja::ErrorKind::InvalidOperation,
-                    format!("asset({path:?}): give a path inside the theme's assets/ folder"),
-                ));
-            }
-            Ok(format!("{assets_base}/{path}"))
-        },
-    );
+    crate::asset::add(env, assets_url);
     env.add_function(
         "slot",
         move |state: &State, name: &str| -> Result<Value, minijinja::Error> {

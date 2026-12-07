@@ -7,13 +7,12 @@
 
 use crate::bundle::{self, Bundle, Part};
 use crate::cloudflare::{ApiError, ApiErrorKind, ApiToken, Call, Client, Endpoint, token};
-use crate::d1::Database;
-use crate::migrations;
 use crate::setup::{self, Context, Failure, Run, printable, same_or_mismatch, state_failure};
 use crate::smoke_theme::ThemeWant;
 use crate::state::{self, DeployRecord, RollbackRecord, SiteState, ThemeRecord, push_capped};
 use crate::text::{Code, Text};
 use crate::theme::store;
+use crate::{d1::Database, migrations};
 use plumblog_i18n::key;
 use plumblog_model::RequestId;
 use plumblog_syslog::{Event, EventKind};
@@ -544,6 +543,7 @@ fn upload_version(
                 "dataset": plumblog_model::stats_dataset(&marker),
             }));
         }
+        list.extend(crate::domains::redirect_bindings(site, &run.state));
         // The Worker renders this pushed theme (its files are among this version's assets).
         if let Some(t) = theme {
             list.push(json!({"type": "plain_text", "name": THEME_BINDING, "text": t.name}));

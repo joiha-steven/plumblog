@@ -5,6 +5,7 @@ mod cache;
 mod cover;
 mod db;
 mod docs;
+pub(crate) mod menu;
 mod prerender;
 pub(crate) mod reader_db;
 pub(crate) mod routes;
@@ -13,10 +14,12 @@ pub mod sample;
 mod search;
 mod search_limit;
 pub mod source;
+mod stored_toc;
 
 use crate::d1::D1Store;
 use crate::keys;
 use crate::mark;
+use cache::redirect_cache_control;
 use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
@@ -30,7 +33,7 @@ use plumblog_store::{
 };
 use routes::Route;
 use search::SearchSource;
-use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost, Tag};
+use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost};
 use std::cell::{Cell, RefCell};
 use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 
@@ -68,17 +71,6 @@ pub enum Outcome {
     /// The favicon's 302 to the owner's off-site `site_icon`, the only redirect that leaves the
     /// site. Built by [`favicon`] alone: never from anything in the request.
     ExternalRedirect(String),
-}
-
-/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
-/// (browsers revalidate; the edge keeps it only if the target exists, see `serve`), an hour for a
-/// stored row's 301 and the favicon's 302.
-fn redirect_cache_control(short: bool) -> &'static str {
-    if short {
-        "public, max-age=3600"
-    } else {
-        cache_policy(200, true).1
-    }
 }
 
 /// `to` with the request's query string appended, so a utm tag survives a rename; `None` for
@@ -1335,8 +1327,8 @@ struct Pages<'a, S> {
     theme_failed: &'a Cell<bool>,
     /// Which index pages the page's language has, from the settings read (none in a preview).
     footer: Option<IndexPresence>,
-    /// The main menu's tags in the page's language, read when the menu is set (`None`: no menu).
-    menu: RefCell<Option<(String, Vec<Tag>)>>,
+    /// The main menu as read for the page's language, when the menu is set (`None`: no menu).
+    menu: RefCell<Option<menu::Read>>,
     /// Whether the menu was asked for in this request: it is read at most once, and only by a
     /// page that prints it (`ensure_menu`), so redirects, feeds and 404s pay nothing.
     menu_read: Cell<bool>,
@@ -1366,57 +1358,53 @@ impl<S: ReaderSource> Pages<'_, S> {
         found
     }
 
-    /// Reads the main menu's tags for the language the settings read answered the footer for
-    /// (the site language while in one language, where every address is unprefixed). One query,
-    /// only while the menu is set; a failed read is logged, leaves the menu out and keeps the
-    /// page out of the cache.
+    /// Reads the main menu for the language the settings read answered the footer for (the
+    /// site language while in one language, where every address is unprefixed). Only while the
+    /// menu is set: a query for its tags and one for its pages, each only when it has some. A
+    /// failed read is logged, leaves the menu out and keeps the page out of the cache.
     async fn ensure_menu(&self) {
         if self.menu_read.replace(true) {
             return;
         }
-        let (Some(footer), false) = (&self.footer, self.settings.menu_tags.is_empty()) else {
+        let (Some(footer), false) = (&self.footer, self.settings.menu.is_empty()) else {
             return;
         };
         let reps = self.settings.one_language();
         let lang = if reps {
-            self.settings.lang.clone()
+            self.settings.lang.as_str()
         } else {
-            footer.lang.clone()
+            footer.lang.as_str()
         };
-        match self
-            .src
-            .menu_tags(&lang, &self.settings.menu_tags, reps)
-            .await
+        match menu::read(
+            self.src,
+            &self.settings.menu,
+            lang,
+            &self.settings.lang,
+            reps,
+        )
+        .await
         {
-            Ok(tags) => *self.menu.borrow_mut() = Some((lang, tags)),
+            Ok(read) => *self.menu.borrow_mut() = Some(read),
             Err(e) => {
-                warn(&format!("menu.tags_failed detail={e}"));
+                warn(&format!("menu.read_failed detail={e}"));
                 self.complete.set(false);
             }
         }
     }
 
-    /// The header menu of a page in `lang`: the owner's tags, each marked current on its own
-    /// pages. Only for the language the tags were read for, like the footer's links.
+    /// The header menu of a page in `lang`, its own tag or post page marked current. Only for
+    /// the language the menu was read for, like the footer's links.
     fn nav(&self, lang: &str, body: &Body<'_>) -> Vec<NavItem> {
-        let menu = self.menu.borrow();
-        let Some((menu_lang, tags)) = menu.as_ref().filter(|(l, _)| l == lang) else {
+        let read = self.menu.borrow();
+        let Some(read) = read.as_ref().filter(|r| r.lang == lang) else {
             return Vec::new();
         };
         let here = match body {
             Body::Tag { tag, .. } => Some(tag.url.as_str()),
+            Body::Post { post, .. } => Some(post.url.as_str()),
             _ => None,
         };
-        tags.iter()
-            .map(|t| {
-                let url = routes::tag_in(menu_lang, &self.settings.lang, &t.slug, 1);
-                NavItem {
-                    label: t.name.clone(),
-                    current: here == Some(url.as_str()),
-                    url,
-                }
-            })
-            .collect()
+        menu::nav(read, self.settings, here)
     }
 
     /// The footer's links to the index pages of `lang` that have something to list. An
@@ -1853,6 +1841,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             .map(|r| RelatedPost {
                 title: r.title.clone(),
                 url: self.settings.post_url(&r.lang, &r.slug),
+                lang: r.lang.clone(),
                 published_at: r.published_at,
             })
             .collect();
@@ -2783,6 +2772,8 @@ mod author_tests;
 mod docs_tests;
 #[cfg(test)]
 mod index_tests;
+#[cfg(test)]
+mod menu_items_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]

@@ -595,6 +595,41 @@ test("a save refused on the daily database quota toasts the reset time, not the 
   }
 });
 
+test("a text over the post cap (413) says its size and the limit, and is not sent again until it shrinks (#447)", async () => {
+  reset();
+  const text = "{size}|{max}";
+  initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: { "admin.editor.sync.too_large": text }, fallback: {} });
+  const max = 2048;
+  const bytes = (s) => new TextEncoder().encode(s).length;
+  const api = fakeApi({
+    create: (input) =>
+      bytes(input.markdown) > max
+        ? { ok: false, error: { code: "api.body_too_large", status: 413, field: "markdown", max_bytes: max, bytes: bytes(input.markdown) } }
+        : { ok: true, value: post(9, input.title, input.markdown) },
+  });
+  const e = editor(api);
+  const err = console.error;
+  console.error = () => undefined;
+  try {
+    // 3 KiB of a two-byte letter: bytes, not letters, are what the cap counts.
+    await e.save("T", "\u00e9".repeat(1536));
+    await settle(80);
+    assert.equal(document.querySelector(".toast")?.textContent, "3|2");
+    assert.equal(e.said.at(-1), "admin.editor.not_saved");
+    const sent = api.calls.length;
+    await e.save("T", "\u00e9".repeat(1600));
+    await settle(80);
+    assert.equal(api.calls.length, sent, "still too large: nothing sent on the edit");
+    await e.save("T", "short now");
+    await settle();
+    assert.equal(api.calls.length, sent + 1, "shrunk: sent again");
+    assert.equal(e.said.at(-1), "admin.editor.saved");
+  } finally {
+    console.error = err;
+    initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: {}, fallback: {} });
+  }
+});
+
 test("a failed save keeps the local draft, says so once, and retries on the next change", async () => {
   reset();
   let down = true;

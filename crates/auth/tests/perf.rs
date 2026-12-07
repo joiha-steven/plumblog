@@ -1,7 +1,7 @@
-//! Cost of the strict JSON reader. A writer may POST 160 KiB to `/api/v1/posts`, and the
-//! Worker free plan allows 10 ms CPU per request; Wasm runs roughly 1.5-3x slower than native.
-//! Every 160 KiB document, accepted or refused, must parse natively in under 1 ms (about
-//! 0.25 ms on a laptop).
+//! Cost of the strict JSON reader. A writer may POST 480 KiB to `/api/v1/posts` (160 KiB of
+//! text, escaped as JSON may take three times it), and the Worker free plan allows 10 ms CPU per
+//! request; Wasm runs roughly 1.5-3x slower than native. Every 480 KiB document, accepted or
+//! refused, must parse natively in under 3 ms (about 0.75 ms on a laptop).
 //!
 //! Wall time on a shared CI runner is a poor clock, so `scripts/check` does not gate on that
 //! budget. It gates on how the best time grows with the input (a 4x smaller document must
@@ -17,13 +17,13 @@
 
 use plumblog_auth::json::{MAX_DEPTH, MAX_ITEMS, MAX_KEY, MAX_VALUES, parse_document};
 use plumblog_model::ErrorCode;
-use plumblog_model::api::MAX_POST_BODY;
+use plumblog_model::api::MAX_POST_REQUEST;
 use std::fmt::Write;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The real budget.
-const BUDGET: Duration = Duration::from_millis(1);
+const BUDGET: Duration = Duration::from_millis(3);
 /// A parse may cost at most this many times the reference (FNV-1a over the same bytes, see
 /// `measure`). Measured normal ratio: 1.1-1.4 (laptop, also under load); K = 8 is
 /// about 6x that, so a uniform 10x slowdown of the parser fails and a slow or throttled machine, which
@@ -48,8 +48,8 @@ fn name(mut n: usize) -> String {
     }
 }
 
-/// `{"o0":{"a":0,...},"o1":{...},...}`: as many 1000-key objects as fit the post cap, 22,000
-/// members in all. Per-key duplicate scans made this ~20 ms; it is now refused by the value cap.
+/// `{"o0":{"a":0,...},"o1":{...},...}`: as many 1000-key objects as fit the post request cap,
+/// about 66,000 members in all. Per-key duplicate scans made this ~20 ms; it is now refused by the value cap.
 fn wide_objects() -> String {
     let one = format!(
         "{{{}}}",
@@ -60,7 +60,7 @@ fn wide_objects() -> String {
     );
     let mut s = String::from("{");
     let mut i = 0;
-    while s.len() + one.len() + 16 < MAX_POST_BODY {
+    while s.len() + one.len() + 16 < MAX_POST_REQUEST {
         if i > 0 {
             s.push(',');
         }
@@ -71,11 +71,11 @@ fn wide_objects() -> String {
     s
 }
 
-/// The costliest documents still accepted, each close to 160 KiB with exactly `MAX_VALUES`
+/// The costliest documents still accepted, each close to 480 KiB with exactly `MAX_VALUES`
 /// values (or one long string), all at the deepest nesting allowed. `div` shrinks the size and
 /// the value count alike, to compare a document with a smaller one of the same shape.
 fn worst_accepted(div: usize) -> Vec<(&'static str, String)> {
-    let body = MAX_POST_BODY / div;
+    let body = MAX_POST_REQUEST / div;
     // Wraps `inner` so it sits at depth MAX_DEPTH; adds MAX_DEPTH - 2 values.
     let deep = |inner: &str| {
         let n = MAX_DEPTH - 2;
@@ -85,13 +85,19 @@ fn worst_accepted(div: usize) -> Vec<(&'static str, String)> {
     // Objects shrink with the document (width, not just count), so a scan that is quadratic in
     // one object's width costs 16x, not 4x, when the document is 4x.
     let width = MAX_ITEMS / div;
-    // Objects of `width` members with the longest distinct keys that fit: every member
-    // hashed for the duplicate check, a key allocation each.
-    let key_len = (body - 1024) / budget_values - 5;
-    assert!(key_len <= MAX_KEY);
+    // Objects of `width` members with the longest distinct keys that fit (at most `MAX_KEY`):
+    // every member hashed for the duplicate check, a key allocation each.
+    let key_len = ((body - 1024) / budget_values - 5).min(MAX_KEY);
+    // The rest of the request cap, as one plain string beside the costly part, so every
+    // document is close to the cap whatever its value count allows. One value: room for it is
+    // left in each count below.
+    let pad = |inner: String| {
+        let room = (body - 256).saturating_sub(deep(&inner).len() + 3);
+        deep(&format!("{inner},\"{}\"", "p".repeat(room)))
+    };
     let mut members = Vec::new();
     let mut objects = Vec::new();
-    for i in 0..budget_values - budget_values / width - 1 {
+    for i in 0..budget_values - budget_values / width - 2 {
         let k = name(i);
         // `_` ends the name, so padded keys stay distinct.
         members.push(format!("\"{k}_{}\":0", "x".repeat(key_len - k.len() - 1)));
@@ -101,15 +107,15 @@ fn worst_accepted(div: usize) -> Vec<(&'static str, String)> {
         }
     }
     objects.push(format!("{{{}}}", members.join(",")));
-    let keys = deep(&objects.join(","));
+    let keys = pad(objects.join(","));
     // Integers of 19 digits: the slowest number path.
     let int = "-9223372036854775807";
-    let all = vec![int; budget_values - budget_values / width - 1];
+    let all = vec![int; budget_values - budget_values / width - 2];
     let arrays: Vec<String> = all
         .chunks(width)
         .map(|c| format!("[{}]", c.join(",")))
         .collect();
-    let ints = deep(&arrays.join(","));
+    let ints = pad(arrays.join(","));
     // One string of escapes (surrogate pairs): the byte-at-a-time path.
     let esc = r"\ud83d\ude00";
     let escapes = deep(&format!("\"{}\"", esc.repeat((body - 256) / esc.len())));
@@ -137,7 +143,7 @@ fn measure(src: &str) -> (Duration, Duration) {
     let (mut parse, mut calibration) = (Duration::MAX, Duration::MAX);
     for _ in 0..50 {
         let t = Instant::now();
-        let r = parse_document(src.as_bytes(), MAX_POST_BODY);
+        let r = parse_document(src.as_bytes(), MAX_POST_REQUEST);
         parse = parse.min(t.elapsed());
         drop(r);
         let t = Instant::now();
@@ -178,8 +184,12 @@ const FLOOR: Duration = Duration::from_micros(30);
 #[test]
 fn many_wide_objects_are_refused_cheaply() {
     let src = wide_objects();
-    assert!(src.len() > MAX_POST_BODY - 16 * 1024, "{} bytes", src.len());
-    let err = match parse_document(src.as_bytes(), MAX_POST_BODY) {
+    assert!(
+        src.len() > MAX_POST_REQUEST - 16 * 1024,
+        "{} bytes",
+        src.len()
+    );
+    let err = match parse_document(src.as_bytes(), MAX_POST_REQUEST) {
         Ok(doc) => panic!(
             "accepted ({} members at the top); want the value cap",
             doc.len()
@@ -189,7 +199,7 @@ fn many_wide_objects_are_refused_cheaply() {
     assert_eq!(err.code, ErrorCode::TooComplex, "{}", err.detail);
     let measured = measure(&src);
     let refused = measured.0;
-    report("22 x 1000 keys, refused", src.len(), measured);
+    report("1000-key objects, refused", src.len(), measured);
     // Refusing at the value cap must cost about what parsing a full document does, measured
     // on the same machine in the same run.
     let baseline = worst_accepted(1)
@@ -206,14 +216,15 @@ fn many_wide_objects_are_refused_cheaply() {
 #[test]
 fn worst_accepted_documents_parse_in_linear_time() {
     for ((what, src), (_, quarter)) in worst_accepted(1).into_iter().zip(worst_accepted(4)) {
-        assert!(src.len() <= MAX_POST_BODY, "{what}: {} bytes", src.len());
+        assert!(src.len() <= MAX_POST_REQUEST, "{what}: {} bytes", src.len());
         assert!(
-            src.len() > MAX_POST_BODY / 2,
+            src.len() > MAX_POST_REQUEST / 2,
             "{what}: {} bytes is not a worst case",
             src.len()
         );
-        parse_document(src.as_bytes(), MAX_POST_BODY).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-        parse_document(quarter.as_bytes(), MAX_POST_BODY)
+        parse_document(src.as_bytes(), MAX_POST_REQUEST)
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        parse_document(quarter.as_bytes(), MAX_POST_REQUEST)
             .unwrap_or_else(|e| panic!("{what} (quarter): {e:?}"));
         let small = best(&quarter);
         let measured = measure(&src);

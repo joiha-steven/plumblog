@@ -1644,6 +1644,92 @@ fn a_new_custom_domain_is_checked_on_workers_dev_and_only_warned_about() {
     assert_eq!(code(&r), Code::SmokeFailed);
 }
 
+/// The `plain_text` binding `name` of the active version, if set. Tests spell binding names out:
+/// `crates/worker/js/entry.mjs` reads them by these literal names.
+fn active_binding(fake: &Fake, name: &str) -> Option<String> {
+    metadata(fake, &active(fake))["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == name)
+        .map(|b| b["text"].as_str().unwrap().to_string())
+}
+
+#[test]
+fn a_custom_domain_binds_its_host_and_workers_dev_redirects_only_once_it_served() {
+    let (fake, dir, bundle) = set_up_domain(true);
+    ok(&deploy(&fake, &dir, &bundle));
+    assert!(load(&dir).domain_smoke_passed);
+    // Aliases go to the domain from the first version; workers.dev was the smoke target.
+    assert_eq!(
+        active_binding(&fake, "PLUMBLOG_ORIGIN_HOST").as_deref(),
+        Some("blog.example.com")
+    );
+    assert_eq!(active_binding(&fake, "PLUMBLOG_DEV_NAME"), None);
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(
+        active_binding(&fake, "PLUMBLOG_DEV_NAME").as_deref(),
+        Some("plumblog")
+    );
+    // `blog setup --keep-workers-dev`: workers.dev serves the site again from the next version.
+    let mut st = load(&dir);
+    st.keep_workers_dev = true;
+    state::save(&dir.0, &st, &[]).unwrap();
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(active_binding(&fake, "PLUMBLOG_DEV_NAME"), None);
+    assert!(active_binding(&fake, "PLUMBLOG_ORIGIN_HOST").is_some());
+}
+
+#[test]
+fn a_dead_domain_is_recovered_with_keep_workers_dev() {
+    let (fake, dir, bundle) = set_up_domain(true);
+    ok(&deploy(&fake, &dir, &bundle));
+    ok(&deploy(&fake, &dir, &bundle));
+    assert!(load(&dir).domain_smoke_passed);
+    assert!(active_binding(&fake, "PLUMBLOG_DEV_NAME").is_some());
+    // The domain dies: workers.dev redirects to it, and deploys smoke only the domain.
+    fake.state().site.down_hosts = vec!["blog.example.com".into()];
+    assert_eq!(code(&deploy(&fake, &dir, &bundle)), Code::SmokeFailed);
+    // `setup --keep-workers-dev` makes the next deploy check workers.dev again.
+    let opts = SetupOptions {
+        workers_dev: plumblog_cli::setup::WorkersDev::Keep,
+        ..SetupOptions::default()
+    };
+    setup_ok(&setup_with(
+        &fake,
+        &dir,
+        &opts,
+        &migrations::bundled(),
+        &en(),
+    ));
+    assert!(!load(&dir).domain_smoke_passed);
+    let n = fake.state().site.hosts.len();
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(smoke_hosts(&fake, n)[0], "plumblog.steven.workers.dev");
+    assert_eq!(active_binding(&fake, "PLUMBLOG_DEV_NAME"), None);
+    // `--no-keep-workers-dev` only flips the flag.
+    let opts = SetupOptions {
+        workers_dev: plumblog_cli::setup::WorkersDev::Redirect,
+        ..SetupOptions::default()
+    };
+    setup_ok(&setup_with(
+        &fake,
+        &dir,
+        &opts,
+        &migrations::bundled(),
+        &en(),
+    ));
+    assert!(!load(&dir).keep_workers_dev);
+}
+
+#[test]
+fn a_site_without_a_custom_domain_has_no_redirect_bindings() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(active_binding(&fake, "PLUMBLOG_ORIGIN_HOST"), None);
+    assert_eq!(active_binding(&fake, "PLUMBLOG_DEV_NAME"), None);
+}
+
 #[test]
 fn without_workers_dev_a_new_domain_decides_with_a_warning() {
     let (fake, dir, bundle) = set_up_domain(false);
