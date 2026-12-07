@@ -51,7 +51,7 @@ export function percent(r: Run): number {
 }
 
 /** The CLI line that puts the database back to the run's restore point. */
-export const restoreCommand = (bookmark: string): string => `blog rollback --db ${bookmark}`;
+export const restoreCommand = (bookmark: string): string => `blog rollback --db ${bookmark} --yes`;
 
 export type BlockKind = "none" | "uptodate" | "tool" | "min_from" | "github" | "deploy";
 

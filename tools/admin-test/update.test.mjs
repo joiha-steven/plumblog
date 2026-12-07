@@ -180,10 +180,10 @@ test("a failure after the canary offers Roll back, the restore point and the com
   assert.match(s.box.textContent, new RegExp(T("err_health_failed")));
   assert.match(s.box.textContent, /It stopped at: Testing the new version/);
   assert.equal($(s.box, ".upd-bar"), null);
-  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123");
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
   btn(s.box, T("copy")).click();
   await settle();
-  assert.equal(clip.copied, "blog rollback --db bm-0123");
+  assert.equal(clip.copied, "blog rollback --db bm-0123 --yes");
   btn(s.box, T("rollback")).click();
   await settle();
   const last = s.runs().at(-1).body;

@@ -52,12 +52,12 @@ export async function migrate(c, run) {
   const obj = await c.env.MEDIA.get(stagedKey(run, BLOB_FILE), { range: { offset: m.offset, length: m.length } });
   if (!obj) throw new Halt("state_unreadable", "staged blob missing");
   const split = splitSql(await obj.text());
-  if (split.error) throw new Fail("migration_failed", `${m.name}: a quote opened on line ${split.line} never closes`);
+  if (split.error) throw new Fail("migration_failed", `${m.name}: a quote opened on line ${split.line} never closes`, { migration: m.name });
   try {
     await db.batch([...split.ok.map((q) => db.prepare(q)), db.prepare(RECORD_SQL).bind(m.name)]);
   } catch (e) {
     // Another request (a lease that expired mid-step) may have applied this file whole: its row says so.
-    if (!(await isApplied(db, m.name))) throw new Fail("migration_failed", `${m.name}: ${e?.message ?? e}`);
+    if (!(await isApplied(db, m.name))) throw new Fail("migration_failed", `${m.name}: ${e?.message ?? e}`, { migration: m.name });
     console.log(`${c.log} update: ${m.name} was applied by another request`);
   }
   const moved = { ...run, migrations_applied: [...done, m.name] };

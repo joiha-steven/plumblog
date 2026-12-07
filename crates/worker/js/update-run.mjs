@@ -153,7 +153,7 @@ async function next(c) {
   } catch (e) {
     if (e instanceof Halt && e.keep) await save(c, e.keep, stored.etag);
     if (!(e instanceof Fail)) throw e;
-    moved = { ...withoutSecrets(r), status: "failed", error: { code: e.code, step: r.step, detail: clean(c, e.message) } };
+    moved = { ...withoutSecrets(r), ...(e.more ? { detail: { ...r.detail, ...e.more } } : {}), status: "failed", error: { code: e.code, step: r.step, detail: clean(c, e.message) } };
     logs.push(record("update.failed", moved));
     console.error(`${c.log} update: run ${r.id} failed at ${r.step}: ${moved.error.code}: ${moved.error.detail}`);
   }

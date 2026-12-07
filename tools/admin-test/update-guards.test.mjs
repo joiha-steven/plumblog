@@ -103,7 +103,7 @@ test("a run that failed after the canary says to roll back first, with no Update
 test("a failed run with a restore point is shown on load with its command; clearing it asks, then dismisses and starts over", async () => {
   const early = runAt(4, { status: "failed", error: { code: "migration_failed", step: "migrate", detail: "x" } });
   const s = await ready({ i: info({ run: early }) });
-  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123");
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
   assert.equal(updateBtn(s), undefined, "no Update while the restore point is held");
   btn(s.box, T("dismiss")).click();
   await settle();

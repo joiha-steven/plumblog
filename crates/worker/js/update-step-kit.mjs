@@ -6,9 +6,11 @@ import { STATE_PREFIX } from "./update-plan.mjs";
 
 /** Ends the run: status `failed`, `error: { code, step, detail }` (`code` from update-plan.mjs CODES). */
 export class Fail extends Error {
-  constructor(code, detail) {
+  /** `more`: run detail to keep with the failure, so the page names what failed (the migration file). */
+  constructor(code, detail, more) {
     super(detail);
     this.code = code;
+    this.more = more;
   }
 }
 

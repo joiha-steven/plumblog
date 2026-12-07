@@ -208,6 +208,7 @@ test("a failing migration applies nothing of its file: failed migration_failed, 
   const r = ok(await step());
   assert.deepEqual([r.status, r.step, r.error.code, r.error.step, r.bookmark], ["failed", "migrate", "migration_failed", "migrate", fake.state.cf.bookmark]);
   assert.match(r.error.detail, /0038_upd_bad\.sql/);
+  assert.equal(r.detail.migration, "0038_upd_bad.sql", "the page names the file that failed");
   assert.ok(!tableExists("upd_half"), "no partial table");
   assert.ok(!applied().includes("0038_upd_bad.sql"));
   refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.cannot_rollback");
