@@ -1,0 +1,2 @@
+# why: a chunked upload whose mark fails stays retryable (#463): one more upload read on the error path and the lost-answer check. CI measured 1,584,183 B gzip on this branch vs 1,583,924 B on main at 2ae1264e, +259 B.
+wasm-gzip 262
