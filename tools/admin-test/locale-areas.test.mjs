@@ -34,6 +34,7 @@ const LOADS = {
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "api/media-client.ts": [], // shows no text
+  "api/media-parts.ts": [], // the upload in parts: shows no text
   "units.ts": [], // number and time formats, no text; loaded by Settings after its first paint
   "editor/drafts.ts": [], // the kept-drafts store, no text of its own: loaded by the posts list, sign-out and the editor
   "ui-extra.ts": [], // the toast and popover part: core keys only (loaded after the first paint)

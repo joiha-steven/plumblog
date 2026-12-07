@@ -424,7 +424,7 @@ pub fn date_from_name(name: &str) -> Option<String> {
 /// A quoted SQL name.
 /// Tables the Worker empties of expired or spent rows by itself, on its cron or on use
 /// (`crates/worker/src/d1`: `auth.rs` sessions, `signin.rs` challenges and login failures,
-/// `log.rs` retention and spent refusal-log claims, `webhooks.rs` delivered jobs), plus
+/// `log.rs` retention and spent refusal-log claims, `webhooks.rs` delivered jobs, `jobs.rs` expired uploads in parts), plus
 /// `rate_counts`, which is never pruned (one row per caller, reset in place, so its count only
 /// grows with new callers) and is listed only because it is live counter state, like the log
 /// claims, not content. Fewer rows in them after an import is
@@ -437,6 +437,10 @@ pub const SELF_PRUNING: &[&str] = &[
     "webhook_deliveries",
     "log_claims",
     "rate_counts",
+    // Uploads in progress: the dump carries no rows ([`crate::dump`]), and the Worker's cron
+    // aborts and deletes expired ones, so a live count is never a lost row.
+    "media_uploads",
+    "media_upload_parts",
 ];
 
 /// The command that finishes a restore whose credential reset failed (`blog restore

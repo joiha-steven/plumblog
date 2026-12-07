@@ -315,9 +315,13 @@ fn table() -> String {
         })
         .collect();
     for r in api::ROUTES.iter().filter(|r| r.method != Method::Get) {
-        // Only these two reserve upload bytes (`media::reserve`); another raw body, such as
-        // a site icon PNG at its fixed key, has the write counter alone.
-        let guard = if matches!(r.id, api::RouteId::MediaUpload | api::RouteId::MediaVariant) {
+        // Only these reserve upload bytes (`media::reserve`; the start of an upload in parts
+        // reserves the whole file, its parts nothing more); another raw body, such as a site icon
+        // PNG at its fixed key, has the write counter alone.
+        let guard = if matches!(
+            r.id,
+            api::RouteId::MediaUpload | api::RouteId::MediaVariant | api::RouteId::MediaUploadStart
+        ) {
             Guard::Upload
         } else {
             Guard::WriteCounter

@@ -759,6 +759,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tray-state { flex: none; width: calc(var(--sp-56) * 2 + var(--sp-32)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
 .tray-bar { grid-column: 1; height: var(--sp-4); border-radius: var(--r-4); background: var(--line); overflow: hidden; }
 .tray-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) linear; }
+/* A line kept under the bar while a job runs (a picture that goes up as a file). */
+.tray-hint { grid-column: 1; margin: var(--sp-4) 0 0; }
 .tray-acts { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; justify-content: flex-end; }
 /* Cancel (or the check) sits on the name's line, centred on it; the bar runs under the name alone. */
 .tray-row:not(.is-err, .is-dup, .is-note) { row-gap: 0; }

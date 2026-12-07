@@ -18,7 +18,7 @@ use plumblog_store::{anonymity, comment};
 use plumblog_syslog::EventKind;
 use std::fmt::Write as _;
 
-use super::{Input, Principal, changed, stored_json};
+use super::{Input, Principal, changed, invalid, stored_json};
 use crate::api::body::{Out, json_string, object};
 use crate::api::{Ctx, Reply, site};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
@@ -26,10 +26,6 @@ use crate::test_hooks::pause;
 
 /// Longest redirect path; real URLs are far shorter.
 const MAX_PATH: usize = 1000;
-
-fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
-}
 
 /// A setting or option key, a theme or a plugin name: 1-64 of `a-z`, `0-9`, `_`, `-`,
 /// starting with a letter (plugin folder names follow the same rule).
