@@ -11,7 +11,7 @@ use plumblog_store::{Actor, CommentStatus, CommentStore, Moderation, PostStatus,
 use plumblog_syslog::Scope;
 
 use super::Input;
-use super::export::{invalid, limit};
+use super::invalid;
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Principal, Reply};
 
@@ -69,7 +69,7 @@ fn item_json(q: &QueuedComment, url: Option<String>) -> String {
 /// joined) and the settings the public URLs need.
 pub async fn queue(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let status = status(input)?;
-    let n = limit(input)?;
+    let n = input.limit()?;
     let after = after(input)?;
     let (rows, more) = ctx.store.list_comments_by_status(status, after, n).await?;
     // A failed read fails the page: a moderator must never follow a placeholder link.

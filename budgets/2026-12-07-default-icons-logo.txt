@@ -1,0 +1,3 @@
+# why: the admin's mark is now the clean trace of the owner's logo (two mask paths of about 450 characters instead of 330), so the reader, the admin and the PNG icons are one drawing; path data written relative first (css 22488 -> 22460). Measured: css 22460 (cap 22364), editor load 187013 (cap 186916).
+css 110
+editor-load 110

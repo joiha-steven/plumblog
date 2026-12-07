@@ -581,12 +581,12 @@ test("an empty library says so", async () => {
   document.querySelector(".libpop")?.closest(".pop")?.remove();
 });
 
-test("an empty icon previews the generated mark on a light and a dark tile; the card says there is no image", async () => {
+test("an empty icon previews the plumblog logo on a light and a dark tile; the card says there is no image", async () => {
   const s = await mount();
   const tiles = [...s.box.querySelectorAll(".img-tile")];
   assert.deepEqual(tiles.map((t) => t.classList.contains("t-light") ? "light" : t.classList.contains("t-dark") ? "dark" : "?"), ["light", "dark"]);
   for (const t of tiles) assert.deepEqual([...t.querySelectorAll("img")].map((i) => [i.className, i.getAttribute("src")]), [["img-tab", "/icon.svg"], ["img-app", "/icon.svg"]]);
-  assert.match(s.$(".img-tiles + .hint").textContent, /generated mark/);
+  assert.equal(s.$(".img-tiles + .hint").textContent, en["admin.settings.preview_generated"]);
   assert.match(s.$(".img-card").textContent, /No image/);
 });
 
