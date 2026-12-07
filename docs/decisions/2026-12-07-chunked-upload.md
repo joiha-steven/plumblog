@@ -91,5 +91,16 @@ it could never finish. The user uploads again; the source's parts are aborted by
 
 ## What was measured
 
-The drill on a throwaway Cloudflare site (61 MB file, admin and API, sha256 compared, backup and
-restore) is in the PR.
+Drill on a throwaway Cloudflare site (2026-12-07, free-plan limits on, version 55bb9bed):
+- API: a 61,000,016-byte PDF in 6 parts, 15 s from start to complete; read back with the same
+  SHA-256. Admin (Chrome): a 59,308,372-byte JPEG with GPS, "Attach as a file", 6 parts, 12 s;
+  stored as `application/octet-stream`, served as an attachment, GPS gone, pixels identical.
+- Every request ended `ok` (no memory or CPU outcome). CPU per part 6-16 ms warm (32 ms on a
+  cold start), complete 22-52 ms; for comparison an alt-text edit on the same site took 9-42 ms.
+  The Worker never holds a part, so memory does not grow with the file.
+- Failure paths on real R2: missing part 409 `missing [[2,2]]`, GET shows `done`, wrong size and a
+  part past the end 400 with a log line, a part sent twice harmless, a token sending a picture 403.
+  The daily cap counted exactly the three files' bytes.
+- `blog backup` copied 120 MB in 11 s at 17.6 MB peak memory; after deleting both objects,
+  `blog restore` and `blog restore --media` put them back (25 s, 16.6 MB) through the REST API's
+  single PUT, and both read back with the original SHA-256. Then the site was torn down.
