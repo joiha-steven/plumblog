@@ -7,6 +7,7 @@
 
 pub mod client;
 pub mod endpoint;
+mod paging;
 pub mod s3;
 pub mod token;
 

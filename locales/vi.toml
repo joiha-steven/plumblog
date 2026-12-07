@@ -700,6 +700,23 @@ clean_about = "Xoá siêu dữ liệu và tên tệp gốc trên máy khỏi nh�
 yes_help = "Làm tiếp sau phần ước tính (không có cờ này, blog chỉ in ước tính rồi dừng)"
 login_help = "Chủ trang sở hữu mã một giờ của lần chạy (cần khi trang có nhiều chủ)"
 login_value = "LOGIN"
+orphans_help = "Thay vào đó, liệt kê các tệp trong R2 mà cơ sở dữ liệu không nhắc tới; thêm --yes thì chép vào backups/ rồi xoá"
+
+[cli.media_orphans]
+none = "Không có tệp lạc: mọi tệp trong media/ cũ hơn một ngày đều có trong cơ sở dữ liệu."
+young = { other = "{n} tệp không được nhắc tới còn mới dưới một ngày nên được giữ nguyên." }
+found = { other = "{n} tệp trong R2 không được nhắc tới ({size}):" }
+item = "  {key}  {size}  {date}"
+restored = "Nếu vừa khôi phục cơ sở dữ liệu từ bản sao lưu cũ, các tệp tải lên sau bản đó cũng nằm trong danh sách: hãy giữ lại."
+copying = "Chép từng tệp vào {dir}/ trước khi xoá."
+kept = "{key} vẫn còn trong R2: {error}"
+done = { other = "Đã xoá {n} tệp. Bản chép nằm trong {dir}/." }
+bad_name = "tên tệp này không đặt được trên máy"
+short_copy = "bản chép không đúng cỡ mà R2 ghi"
+in_use = "{key} vẫn còn trong R2: giờ nó đang được dùng."
+rewritten = "{key} vẫn còn trong R2: nó vừa được ghi lại trong lúc lệnh đang chạy."
+gone = "{key} đã không còn trong R2."
+no_date = "{key} vẫn còn trong R2: R2 không ghi ngày của nó."
 
 [cli.media_clean]
 nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."
@@ -983,6 +1000,8 @@ token_unconfirmed = "Chưa có gì thay đổi. Nếu đúng ý bạn, chạy l�
 token_not_shown = "Đã tạo mã {id} nhưng blog không in được nó ({error}), nên không ai có mã này. Hãy thu hồi bằng `blog token revoke {id} --yes`, rồi chạy lại blog token create sao cho bạn đọc được kết quả."
 media_clean_revoke_failed = "Không thu hồi được mã {id} của lần chạy này ({error}). Mã tự hết hiệu lực trong vòng một giờ; muốn dừng ngay, hãy chạy: {command}"
 media_clean_anonymity_off = "blog media clean chỉ chạy khi chế độ ẩn danh đang bật, mà hiện nó đang tắt. Chưa có gì thay đổi. Hãy bật nó trong trang quản trị (Cài đặt), rồi chạy lại lệnh này."
+media_orphans_unconfirmed = "Chưa xoá gì. Đưa danh sách cho chủ trang xem, rồi chạy blog media clean --orphans --yes."
+media_orphans_kept = { other = "{n} tệp không chép hoặc xoá được nên vẫn còn trong R2. Hãy chạy lại." }
 media_clean_unconfirmed = "Chưa có gì thay đổi. Muốn làm tiếp, chạy blog media clean --yes."
 media_clean_row_invalid = "Dòng media {id}: {reason}. Chưa có gì thay đổi. Hãy sửa dòng đó hoặc xoá tệp đó, rồi chạy lại blog media clean."
 media_clean_backup_mismatch = "Đã dừng trước khi đổi bất cứ gì: bản sao lưu trong {path} không khớp với những gì lần chạy này sẽ làm sạch ({found} trên {total} tệp khớp): {list}. Chạy lại blog media clean để sao lưu mới."
