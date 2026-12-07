@@ -1,0 +1,2 @@
+# why: post saves hold the decoded markdown to 160 KiB and name the cap in the 413 (decision 2026-12-07-post-request-cap): a check and its error in post_body.rs. CI measured 1,573,901 B gzip at 0295405c against the 1,573,888 budget that main already filled; +256 covers the 13 B with room for rounding.
+wasm-gzip 256
