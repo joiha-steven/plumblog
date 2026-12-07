@@ -2,7 +2,7 @@
 //! restore and delete. Markdown is rendered here on save; the store keeps the result.
 
 use plumblog_auth::base64url;
-use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT, MAX_POST_SEARCH};
+use plumblog_model::api::MAX_POST_SEARCH;
 use plumblog_model::sizes;
 use plumblog_model::{
     Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId, UserId,
@@ -14,7 +14,7 @@ use plumblog_store::{
 };
 use plumblog_syslog::EventKind;
 
-use super::{Input, Nullable, Principal};
+use super::{Input, Nullable, Principal, invalid};
 use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
@@ -28,10 +28,6 @@ use plumblog_webhook::PostInfo;
 const MAX_TITLE: usize = 300;
 const MAX_EXCERPT: usize = 1000;
 const MAX_LANG: usize = 16;
-
-fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
-}
 
 fn plain(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
     if v.chars().count() > max {
@@ -495,11 +491,7 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
         "series" => PostOrder::SeriesAsc,
         _ => return Err(invalid("order", "updated, published or series")),
     };
-    let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
-    let limit = u32::try_from(limit)
-        .ok()
-        .filter(|l| (1..=MAX_LIMIT).contains(l))
-        .ok_or_else(|| invalid("limit", "1-100"))?;
+    let limit = input.limit()?;
     // One more row than asked says whether another page exists without an empty last page.
     let mut q = PostQuery::new(order, limit + 1);
     // One row per translation group (the trash one per version): `langs` names the rest.

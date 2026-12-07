@@ -13,17 +13,13 @@ use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use plumblog_store::{Admin, Invite, InviteStore, NewInvite, UserStore};
 use plumblog_syslog::EventKind;
 
-use super::Input;
 use super::export::user_json;
+use super::{Input, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Principal, Reply};
 
 /// Random bytes in an invite code: as many as a session or API token.
 const INVITE_CODE_BYTES: usize = 32;
-
-fn invalid(field: &str, why: &str) -> Error {
-    Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
-}
 
 /// The caller as the acting owner: the store re-checks, inside the write, that this session
 /// still exists and its user is still an active owner.
