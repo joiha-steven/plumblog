@@ -15,7 +15,7 @@ pub(crate) fn plain(mathml: &str) -> Option<String> {
     let mut element = "";
     let mut rest = mathml.as_str();
     while let Some(open) = rest.find('<') {
-        push(&mut out, element, &rest[..open]);
+        push(&mut out, element, &decode(&rest[..open])?);
         let close = open + rest[open..].find('>')?;
         let tag = &rest[open + 1..close];
         let name = tag.split([' ', '/']).find(|p| !p.is_empty())?;
@@ -37,10 +37,6 @@ pub(crate) fn plain(mathml: &str) -> Option<String> {
 
 /// One token's text. An operator between two operands is spaced as a writer types it.
 fn push(out: &mut String, element: &str, text: &str) {
-    let text = text
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&");
     // The invisible operators (function application and friends) have no text.
     let text = text.trim_matches(|c| ('\u{2061}'..='\u{2064}').contains(&c));
     let binary = element == "mo"
@@ -55,4 +51,35 @@ fn push(out: &mut String, element: &str, text: &str) {
     } else {
         out.push_str(text);
     }
+}
+
+/// The text of a node as the sanitiser wrote it: its own escapes, and any entity it let through.
+/// A named one this does not know has no text here, so the formula becomes an ellipsis.
+fn decode(text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let end = at + rest[at..].find(';')?;
+        let name = &rest[at + 1..end];
+        out.push(match name {
+            "lt" => '<',
+            "gt" => '>',
+            "amp" => '&',
+            "quot" => '"',
+            "apos" => '\'',
+            "nbsp" => ' ',
+            _ => {
+                let number = name.strip_prefix('#')?;
+                let code = number.strip_prefix('x').map_or_else(
+                    || number.parse().ok(),
+                    |hex| u32::from_str_radix(hex, 16).ok(),
+                )?;
+                char::from_u32(code)?
+            }
+        });
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    Some(out)
 }

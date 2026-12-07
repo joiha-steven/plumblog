@@ -64,6 +64,15 @@ fn excerpt_writes_an_ellipsis_for_a_formula_text_cannot_hold() {
 }
 
 #[test]
+fn excerpt_decodes_what_the_sanitiser_escapes_and_leaves_prices_alone() {
+    let r = render(
+        "Say $\\text{\"x\" & <y>}$. It costs $5 and $10 today.\n",
+        Options::default(),
+    );
+    assert_eq!(r.excerpt, "Say \"x\" & <y>. It costs $5 and $10 today.");
+}
+
+#[test]
 fn excerpt_leaves_display_math_out() {
     // A post opening with an aligned block: no `\\` or `&` in descriptions and feeds.
     let r = render(

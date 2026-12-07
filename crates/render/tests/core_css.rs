@@ -68,7 +68,7 @@ fn the_text_sheet_styles_what_the_renderer_writes() {
     let out = css("core_css = [\"text\"]").unwrap();
     for part in [
         // A long formula scrolls instead of widening a phone.
-        ":has(> math[display=\"block\"]){overflow-x:auto",
+        ".math-scroll{--bg:var(--ty-scroll-bg,var(--c-bg));",
         // Column alignment is written as data-align, never align.
         "[data-align=\"right\"]{text-align:right}",
         // aligned, cases and matrices.
@@ -88,5 +88,5 @@ fn the_text_sheet_styles_what_the_renderer_writes() {
 fn the_text_sheet_stays_small() {
     let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
     println!("text sheet inlined: {added} bytes");
-    assert!(added < 5000, "{added}");
+    assert!(added < 5600, "{added}");
 }

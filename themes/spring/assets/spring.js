@@ -175,16 +175,16 @@
   const prose = d.querySelector(".prose");
   if (!prose) return;
 
-  // A code block or table wider than the column scrolls inside its box. Chrome lets the keyboard
+  // A code block, table or formula wider than the column scrolls inside its box. Chrome lets the keyboard
   // into such a box on its own; Safari does not, so a box that overflows takes focus itself and
   // is named for the screen reader that lands on it. Rechecked on resize: a phone in portrait
   // may scroll what landscape fits.
-  const scrollers = [...prose.querySelectorAll("pre, .table")];
+  const scrollers = [...prose.querySelectorAll("pre, .table, .math-scroll")];
   const fit = (el) => {
     if (el.scrollWidth > el.clientWidth + 1) {
       el.tabIndex = 0;
       el.setAttribute("role", "region");
-      el.setAttribute("aria-label", (el.matches("pre") ? prose.dataset.scrollCode : prose.dataset.scrollTable) || "");
+      el.setAttribute("aria-label", prose.dataset[el.matches("pre") ? "scrollCode" : el.matches(".table") ? "scrollTable" : "scrollMath"] || "");
     } else if (el.hasAttribute("role")) {
       el.removeAttribute("tabindex");
       el.removeAttribute("role");

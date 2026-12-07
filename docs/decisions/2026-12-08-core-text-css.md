@@ -19,4 +19,9 @@ The core now ships `core-css/text.css`, named as `core_css = ["text"]`. Spring u
   Draft styles are not read, as they are never offered or shipped.
 - A text font on every number in a formula is out: WebKit then loses glyphs. Only words and a
   formula that is just a number use the text font.
-- Cost: Spring's inlined CSS grows by 2.8 KB raw, about 0.6 KB gzip.
+- A display formula scrolls in a box of its own, `span.math-scroll`, added when the post page is
+  built, so stored posts get it without a re-render. `overflow` on `math` does nothing in WebKit,
+  and a scrolling paragraph or list item clips its marker, focus rings and highlights. Spring names
+  an overflowing box for the keyboard, as it does code and tables. CSS shades show there is more.
+- A formula in a sentence may reach .15em into the leading, so a fraction does not push lines apart.
+- Cost: Spring's inlined CSS grows by 3 KB raw, under 0.8 KB gzip.

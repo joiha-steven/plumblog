@@ -69,8 +69,16 @@ blockquote > :last-child { margin-bottom: 0; }
 .fnref a { padding: 0 .1em; color: var(--c-accent); font-weight: var(--ty-strong); text-decoration: none; }
 .footnotes { font-size: var(--ty-sm); line-height: 1.6; color: var(--c-text-2); }
 
-/* Math. A long formula scrolls in its own line instead of widening the page. */
-.prose :is(p, li):has(> math[display="block"]) { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+/* Math. A long display formula scrolls in its own box (.math-scroll, added when the page is
+   built); a shade shows at a side only while more is hidden past it. */
+.math-scroll { --bg: var(--ty-scroll-bg, var(--c-bg)); --shade: color-mix(in srgb, var(--c-text) 24%, transparent); display: block; direction: ltr; overflow-x: auto; overflow-y: hidden; padding-block: .15em; scrollbar-width: thin; background: linear-gradient(to right, var(--bg) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--bg) 40%, transparent) right / 2rem 100% local, radial-gradient(farthest-side at left, var(--shade), transparent) left / .9rem 100% scroll, radial-gradient(farthest-side at right, var(--shade), transparent) right / .9rem 100% scroll; background-repeat: no-repeat; }
+/* In a list item: WebKit would hang the number beside the centred formula, not at the margin. */
+.prose li > .math-scroll { display: inline-block; width: 100%; vertical-align: middle; }
+.callout .math-scroll { --ty-scroll-bg: var(--c-surface); }
+@media print { .math-scroll { overflow: visible; background: none; } }
+/* A formula in a sentence (the browser's compact style) may reach into the leading, so a
+   fraction does not push its line apart. */
+math:not([display="block"]) { margin-block: -.15em; }
 math { font-size: 1.1em; }
 /* Words, and a formula that is only a number, read as the sentence around them. No other mn:
    with a text font on every number WebKit drops root, integral and bracket glyphs. */

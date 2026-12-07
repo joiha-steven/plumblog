@@ -1,7 +1,8 @@
 /* spring theme. Colors come only from --c-* tokens (theme.toml); everything else is here. */
 
 /* Type. How post text is set lives in the core `text` sheet (theme.toml, core_css): this theme gives
-   it fonts and tracking, and names its values for the chrome. The admin editor reuses these. */
+   it fonts and tracking, and names its values for the chrome. The fallbacks keep that chrome whole on
+   an older core, which has no such sheet. The admin editor reuses these. */
 :root {
   --font: Inter, Inter-fallback, system-ui, sans-serif;
   --display: "Inter Display", Inter, Inter-fallback, system-ui, sans-serif; /* titles only */
@@ -12,18 +13,18 @@
   --ty-track: -.011em; /* Inter's text cut reads slightly loose at 17-19px */
   --ty-h2-track: -.02em;
   --ty-h3-track: -.012em;
-  --fs: var(--ty-size);
-  --lh: var(--ty-lh);
+  --fs: var(--ty-size, clamp(1.0625rem, .95rem + .45vw, 1.1875rem));
+  --lh: var(--ty-lh, 1.7);
   /* One type scale, in steps of the body size (not em, so nesting never compounds). Mono sits one
      step below the Inter beside it: same x-height, but wider letters read a size larger. */
   --t-xs: calc(var(--fs) * .8125); /* labels on controls, mono beside small text */
-  --t-sm: var(--ty-sm); /* meta, nav, captions, notes, tables, code */
-  --t-md: var(--ty-md); /* list titles, standfirst */
-  --t-lg: var(--ty-lg);
+  --t-sm: var(--ty-sm, calc(var(--fs) * .875)); /* meta, nav, captions, notes, tables, code */
+  --t-md: var(--ty-md, calc(var(--fs) * 1.125)); /* list titles, standfirst */
+  --t-lg: var(--ty-lg, calc(var(--fs) * 1.375));
   --t-xl: clamp(2rem, 1.3rem + 2.8vw, 3rem); /* h1; a style may set its own */
-  --measure: var(--ty-measure);
-  --w-strong: var(--ty-strong);
-  --w-head: var(--ty-head); /* matches the static Inter Display cut */
+  --measure: var(--ty-measure, calc(32 * var(--fs)));
+  --w-strong: var(--ty-strong, 600);
+  --w-head: var(--ty-head, 650); /* matches the static Inter Display cut */
   --space: 1.1em;      /* block gap outside posts */
   --line: calc(var(--fs) * var(--lh)); /* one body line: post spacing is counted in it, so text keeps one rhythm */
   --gutter: clamp(1rem, 4vw, 2rem);
@@ -166,7 +167,7 @@ main { padding-block: clamp(2.5rem, 7vw, 5rem) 4rem; }
 h1, h2, h3, h4 { font-weight: var(--w-head); line-height: 1.25; text-wrap: balance; margin: 0; }
 h1, .feature-title, .entry-title { font-family: var(--display); }
 h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
-.prose { --space: var(--ty-gap); }
+.prose { --space: var(--ty-gap, calc(var(--fs) * 1.275)); }
 /* CJK: no Latin tracking anywhere. The second list names every selector here and in styles/ that
    tightens it, so the reset outranks each; a selector that only a style option's markup has is
    reset in that option's file, so the default page names no option class (the render test holds
