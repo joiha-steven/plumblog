@@ -25,7 +25,7 @@ test("an option change reaches the cached page", async () => {
   const first = await get("/");
   const before = await first.text();
   assert.equal((await get("/")).headers.get("x-plumblog-cache"), "hit", "cached before the change");
-  assert.match(before, /--c-accent:light-dark\(#8a2d6f,#e2a3d2\)/);
+  assert.match(before, /--c-accent:light-dark\(#8a2d6f,#d898c8\)/);
 
   await put("accent", '{"light":"#123456","dark":"#abcdef"}');
   await put("excerpt_words", "0");
@@ -44,7 +44,7 @@ test("a stored value that does not fit falls back to the default", async () => {
   const res = await get("/");
   assert.equal(res.status, 200);
   const html = await res.text();
-  assert.match(html, /--c-accent:light-dark\(#8a2d6f,#e2a3d2\)/);
+  assert.match(html, /--c-accent:light-dark\(#8a2d6f,#d898c8\)/);
   assert.ok(!html.includes("red}body{display:none"), "the injected value never reaches the CSS");
 });
 
