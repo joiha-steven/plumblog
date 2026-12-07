@@ -1856,6 +1856,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             .map(|r| RelatedPost {
                 title: r.title.clone(),
                 url: self.settings.post_url(&r.lang, &r.slug),
+                lang: r.lang.clone(),
                 published_at: r.published_at,
             })
             .collect();

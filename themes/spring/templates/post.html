@@ -101,7 +101,7 @@
   <h2 id="related_title">{{ t("related.title") }}</h2>
   <ul class="related-list">
     {%- for r in post.related %}
-    <li><a href="{{ r.url }}">{{ r.title }}</a><time datetime="{{ r.date_iso }}">{{ r.date_display }}</time></li>
+    <li><a href="{{ r.url }}"{% if r.lang != page.lang %} lang="{{ r.lang }}"{% endif %}>{{ r.title }}</a><time datetime="{{ r.date_iso }}">{{ r.date_display }}</time></li>
     {%- endfor %}
   </ul>
 </section>
@@ -166,9 +166,11 @@
 </section>
 {%- endif %}
 {%- if post.prev or post.next %}
+    {#- A title in another language than the page takes its lang (CJK line rules, the reader's voice); the label keeps the page's. #}
     <nav class="pager" aria-label="{{ t("post.posts") }}">
-      {%- if post.prev %}<a class="prev" href="{{ post.prev.url }}" rel="prev"><span>{{ t("post.previous") }}</span>{{ post.prev.title }}</a>{% endif %}
-      {%- if post.next %}<a class="next" href="{{ post.next.url }}" rel="next"><span>{{ t("post.next") }}</span>{{ post.next.title }}</a>{% endif %}
+      {%- for l, rel, word in [(post.prev, "prev", "post.previous"), (post.next, "next", "post.next")] if l %}
+      {%- set other = l.lang != page.lang %}<a class="{{ rel }}" href="{{ l.url }}" rel="{{ rel }}"{% if other %} lang="{{ l.lang }}"{% endif %}><span{% if other %} lang="{{ page.lang }}"{% endif %}>{{ t(word) }}</span>{{ l.title }}</a>
+      {%- endfor %}
     </nav>
     {%- endif %}
 {% endblock %}
