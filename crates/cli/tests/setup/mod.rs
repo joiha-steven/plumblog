@@ -3,6 +3,7 @@
 use super::{GOOD, TempDir, client, en};
 use crate::fake_cf::{Failure, Fake, Recorded, State, Token};
 use plumblog_cli::migrations::{self, Migration};
+use plumblog_cli::region::Region;
 use plumblog_cli::setup::{self, Context, Failure as SetupFailure, Options, Turnstile, code_hash};
 use plumblog_cli::state;
 use plumblog_cli::text::{Code, Text};
@@ -1574,4 +1575,211 @@ fn a_token_without_billing_says_so_and_keeps_the_plan() {
     assert!(r.out.contains("free limits"), "{}", r.out);
     assert_eq!(setting(&fake, "cloudflare_plan"), None);
     assert_eq!(setting(&fake, "cloudflare_plan_detected"), None);
+}
+
+fn in_region(region: &str) -> Options {
+    Options {
+        region: Some(region.into()),
+        ..Options::default()
+    }
+}
+
+/// The JSON body of the one create call on `path`.
+fn created_with(fake: &Fake, path: &str) -> Value {
+    let reqs = fake.requests();
+    let mut made = reqs.iter().filter(|r| r.method == "POST" && r.path == path);
+    let body = serde_json::from_str(&made.next().unwrap().body).unwrap();
+    assert!(made.next().is_none());
+    body
+}
+
+const D1_PATH: &str = "/accounts/acc1/d1/database";
+const R2_PATH: &str = "/accounts/acc1/r2/buckets";
+
+fn saved_region(dir: &TempDir) -> Option<String> {
+    plumblog_cli::state::load(&dir.0).unwrap().unwrap().region
+}
+
+#[test]
+fn a_region_goes_into_both_create_calls_is_saved_and_read_back() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let r = run(&fake, &dir, &in_region("asia"));
+    ok(&r);
+    assert_eq!(
+        created_with(&fake, D1_PATH),
+        json!({"name": "plumblog", "primary_location_hint": "apac"})
+    );
+    assert_eq!(
+        created_with(&fake, R2_PATH),
+        json!({"name": "plumblog-media", "locationHint": "apac"})
+    );
+    assert_eq!(saved_region(&dir).as_deref(), Some("asia"));
+    for line in [
+        "D1 database plumblog is in asia (APAC).",
+        "R2 bucket plumblog-media is in asia (APAC).",
+    ] {
+        assert!(r.out.contains(line), "{line}\n{}", r.out);
+    }
+    assert!(!r.out.contains("Warning: D1") && !r.out.contains("never moves"));
+}
+
+#[test]
+fn an_existing_site_is_never_moved_only_reported() {
+    let (fake, dir, _) = fresh();
+    let before = fake.requests().len();
+    let r = run(&fake, &dir, &in_region("asia"));
+    ok(&r);
+    let again = fake.requests().split_off(before);
+    assert!(
+        !writes(&again)
+            .iter()
+            .any(|w| w == &format!("POST {D1_PATH}") || w == &format!("POST {R2_PATH}"))
+    );
+    for line in [
+        "D1 database plumblog is in america-west (WNAM).",
+        "Warning: D1 database plumblog is in america-west (WNAM), not asia.",
+        "Warning: R2 bucket plumblog-media is in america-west (WNAM), not asia.",
+        "Setup never moves",
+    ] {
+        assert!(r.out.contains(line), "{line}\n{}", r.out);
+    }
+    // What the folder records stays what was used to create it.
+    assert_eq!(saved_region(&dir).as_deref(), Some("auto"));
+}
+
+#[test]
+fn a_bad_region_lists_the_names_and_calls_nothing() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let r = run(&fake, &dir, &in_region("apac"));
+    let e = r.result.unwrap_err();
+    assert_eq!(e.code, Code::RegionInvalid);
+    assert!(
+        e.message
+            .contains("auto, asia, oceania, europe-west, europe-east, america-east, america-west")
+    );
+    assert!(fake.requests().is_empty());
+}
+
+#[test]
+fn the_person_is_asked_once_and_a_rerun_after_a_failure_keeps_the_answer() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    fake.fail_on("POST /accounts/acc1/r2/buckets", Failure::Status(400));
+    let asked = Options {
+        ask: Some(|_, _| Some(Region::Asia)),
+        ..Options::default()
+    };
+    let r = run(&fake, &dir, &asked);
+    // Cloudflare's refusal is what the owner reads.
+    assert!(r.result.unwrap_err().message.contains("400"));
+    assert_eq!(saved_region(&dir).as_deref(), Some("asia"));
+    // Even a different --region now: the bucket stays with its database.
+    let again = Options {
+        ask: Some(|_, _| panic!("asked twice")),
+        ..in_region("europe-west")
+    };
+    let r = run(&fake, &dir, &again);
+    ok(&r);
+    let bodies: Vec<String> = fake
+        .requests()
+        .iter()
+        .filter(|r| r.method == "POST" && r.path == R2_PATH)
+        .map(|r| r.body.clone())
+        .collect();
+    // The screen says why, and blames Cloudflare for nothing.
+    for line in [
+        "--region europe-west is not used for the bucket: the database already exists, so the \
+         bucket goes to asia",
+        "R2 bucket plumblog-media is in asia (APAC).",
+        "Warning: D1 database plumblog is in asia (APAC), not europe-west. It stays there.",
+    ] {
+        assert!(r.out.contains(line), "{line}\n{}", r.out);
+    }
+    assert!(!r.out.contains("Warning: R2") && !r.out.contains("Cloudflare put it"));
+    assert_eq!(bodies.len(), 2);
+    assert!(
+        bodies
+            .iter()
+            .all(|b| b.contains("\"locationHint\":\"apac\""))
+    );
+    assert_eq!(saved_region(&dir).as_deref(), Some("asia"));
+}
+
+#[test]
+fn no_answer_creates_nothing() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let opts = Options {
+        ask: Some(|_, _| None),
+        ..Options::default()
+    };
+    let r = run(&fake, &dir, &opts);
+    assert_eq!(r.result.unwrap_err().code, Code::RegionInvalid);
+    assert!(writes(&fake.requests()).is_empty());
+}
+
+/// A folder whose database was made in Asia and whose bucket was not.
+fn database_without_bucket() -> (Fake, TempDir) {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    fake.fail_on("POST /accounts/acc1/r2/buckets", Failure::Status(400));
+    assert!(run(&fake, &dir, &in_region("asia")).result.is_err());
+    (fake, dir)
+}
+
+/// Replaces the saved region line, as a person editing the file would.
+fn edit_region(dir: &TempDir, line: &str) {
+    let path = plumblog_cli::state::path(&dir.0);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("region = "));
+    let edited: Vec<&str> = text
+        .lines()
+        .map(|l| if l.starts_with("region = ") { line } else { l })
+        .collect();
+    std::fs::write(&path, edited.join("\n")).unwrap();
+}
+
+#[test]
+fn without_a_saved_region_the_bucket_follows_the_database() {
+    let (fake, dir) = database_without_bucket();
+    edit_region(&dir, "");
+    let opts = Options {
+        ask: Some(|_, _| panic!("asked although the database says where")),
+        ..Options::default()
+    };
+    ok(&run(&fake, &dir, &opts));
+    let last = fake
+        .requests()
+        .iter()
+        .rfind(|r| r.method == "POST" && r.path == R2_PATH)
+        .map(|r| r.body.clone())
+        .unwrap();
+    assert!(last.contains("\"locationHint\":\"apac\""), "{last}");
+}
+
+#[test]
+fn a_bad_saved_region_names_the_file_and_stops_only_a_create() {
+    // Needed for the missing bucket: stop, and say where the value is.
+    let (fake, dir) = database_without_bucket();
+    edit_region(&dir, "region = \"apac\"");
+    let e = run(&fake, &dir, &Options::default()).result.unwrap_err();
+    assert_eq!(e.code, Code::RegionInvalid);
+    assert!(
+        e.message.contains("site.local.toml") && e.message.contains("region = \"apac\""),
+        "{}",
+        e.message
+    );
+
+    // Nothing to create: setup finishes and only warns.
+    let (fake, dir, _) = fresh();
+    edit_region(&dir, "region = \"apac\"");
+    let r = run(&fake, &dir, &Options::default());
+    ok(&r);
+    assert!(
+        r.out.contains("site.local.toml says region = \"apac\""),
+        "{}",
+        r.out
+    );
 }

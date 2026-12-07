@@ -52,6 +52,7 @@ codes! {
     NoTurnstileUnconfirmed => "setup.no_turnstile_unconfirmed",
     NameInvalid => "setup.name_invalid",
     DomainInvalid => "setup.domain_invalid",
+    RegionInvalid => "setup.region_invalid",
     ZoneNotFound => "setup.zone_not_found",
     DomainTaken => "setup.domain_taken",
     WorkersDevMissing => "setup.workers_dev_missing",

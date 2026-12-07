@@ -1,9 +1,8 @@
 # Setup
 
-Put a blog on Cloudflare, deploy new versions, roll back, and create the first owner.
-
-Run these in the site's folder (built from source: the plumblog checkout). `blog` reads the
-token and account id from the environment or `.env`; it keeps what it made in `site.local.toml`.
+Put a blog on Cloudflare, deploy new versions, roll back, and create the first owner. Run these in
+the site's folder (built from source: the plumblog checkout). `blog` reads the token and account id
+from the environment or `.env`; it keeps what it made in `site.local.toml`.
 
 ```sh
 blog guide token
@@ -16,7 +15,9 @@ blog deploy --bundle <dir>
 
 1. `blog guide token` says how to create the token; `--check-token` checks it.
 2. `blog setup` makes the database, media bucket, Worker, secrets, Turnstile and a one-time
-   setup code for the owner. Safe to run again. `--domain <host>` adds a custom domain.
+   setup code for the owner. Safe to run again. `--domain <host>` adds a custom domain. `--region`
+   (`auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east`, `america-west`) places a new database and
+   bucket; ask the owner where readers are. Unset: a terminal is asked, a script gets `auto`. Never movable: new site + restore.
 3. `blog deploy` fetches its release bundle once, checked against a hash built into `blog`; a
    build from source needs `--build` (builds in the plumblog checkout) or `--bundle <dir>`.
    Order: token; a Time Travel bookmark and, if migrations are pending or with `--export`, a SQL
@@ -25,9 +26,8 @@ blog deploy --bundle <dir>
    to 60 s, else the previous version returns (`deploy.smoke_failed`). Anonymity mode on: Logs and
    Logpush off, workers.dev too once the domain serves (failed: `deploy.anonymity_incomplete`, rerun).
    Steps: `deploys` in `site.local.toml`. Keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
-4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and
-   create their account. The code works once, for 24 hours; `blog setup` again prints a new
-   one while no owner exists. Never store or log the code.
+4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their
+   account. The code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
 
 ```sh
 blog rollback
