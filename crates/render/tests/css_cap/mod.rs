@@ -7,9 +7,13 @@ use std::path::Path;
 
 const BASE: i64 = 40_000;
 
-/// The theme options measured against the cap: the defaults, and each choice that ships its
-/// own stylesheet on every page.
-pub const CONFIGURATIONS: [&[(&str, &str)]; 2] = [&[], &[("index_layout", "cloud")]];
+/// The theme options measured against the cap, values as stored JSON: the defaults, and each
+/// choice or toggle that ships its own stylesheet on every page (all of them together).
+pub const CONFIGURATIONS: [&[(&str, &str)]; 3] = [
+    &[],
+    &[("index_layout", "\"cloud\"")],
+    &[("index_layout", "\"cloud\""), ("frame", "true")],
+];
 
 /// Base plus every `theme-css` line under `budgets/`.
 pub fn css_raw_cap() -> usize {

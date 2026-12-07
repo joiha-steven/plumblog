@@ -1271,6 +1271,10 @@ fix = "Sửa chỗ thông báo nêu; `blog theme check` nạp giao diện đúng
 what = "Lỗi mẫu trang: {detail}"
 fix = "Sửa mẫu trang ở dòng đó rồi chạy kiểm tra lại."
 
+[cli.finding.theme_core_css]
+what = "`core_css` yêu cầu `{name}`, mà bản lõi này không có."
+fix = "Chỉ dùng các tên: {known}. Giao diện không chạy được nếu thiếu một bộ mới hơn thì nâng `api.min`."
+
 [cli.finding.theme_dark_token]
 what = "Màu `{name}` có giá trị {have} nhưng thiếu giá trị {missing}."
 fix = "Thêm `{name}` vào [colors.{missing}] trong theme.toml; hai chế độ phải có cùng các màu."

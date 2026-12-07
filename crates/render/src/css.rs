@@ -57,6 +57,13 @@ pub fn minify(src: &str) -> String {
     out
 }
 
+/// [`minify`] that keeps `keep` (`{value}`) whole: its braces would lose the space before
+/// them (`0 {value}px` -> `0{value}px`).
+pub fn minify_keeping(keep: &str, src: &str) -> String {
+    const MARK: &str = "\u{1}";
+    minify(&src.replace(keep, MARK)).replace(MARK, keep)
+}
+
 fn flush_space(out: &mut String, pending: &mut bool) {
     // After `:` a space never matters (`color: red`, `(min-width: 1px)`); before it, it does
     // (`a :hover`), and that case is not touched.
