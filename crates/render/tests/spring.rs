@@ -1624,6 +1624,15 @@ fn the_credit_line_is_on_by_default_translated_editable_and_can_be_hidden() {
     // An empty text is the theme's words, not a hidden line.
     let empty = render_with(&[("credit_text", serde_json::json!(""))], "en", &home);
     assert!(foot(&empty).contains("Powered by plumblog"));
+    // Only spaces counts as empty: never a blank link with no name; the owner's words are trimmed.
+    let blank = render_with(&[("credit_text", serde_json::json!("   "))], "en", &home);
+    assert!(foot(&blank).contains(&format!("{link}Powered by plumblog</a></p>")));
+    let padded = render_with(
+        &[("credit_text", serde_json::json!("  Mine  "))],
+        "en",
+        &home,
+    );
+    assert!(foot(&padded).contains(&format!("{link}Mine</a></p>")));
     // Off: no line, whatever the text.
     let off = render_with(
         &[

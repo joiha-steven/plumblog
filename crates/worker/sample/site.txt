@@ -1,6 +1,6 @@
 title: Plum Notes
 description: Short notes on writing, reading and small tools.
-footer: Written with plumblog
+footer: Notes are free to quote with a link back.
 lang: en
 languages: en, vi
 per_page: 5
