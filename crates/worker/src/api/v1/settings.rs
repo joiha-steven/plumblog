@@ -250,18 +250,6 @@ pub fn timezones(input: &Input) -> Result<Reply> {
     ))
 }
 
-/// The reader ignores a bad menu (an empty one); refuse it, so a typo never reads as saved.
-fn menu_value(key: &str, value: &str) -> Result<()> {
-    use crate::pages::{menu, reader_db};
-    if key == api::SITE_MENU_TAGS_SETTING && reader_db::parse_menu_tags(value).is_none() {
-        return Err(invalid("value", reader_db::MENU_TAGS_EXPECTED));
-    }
-    if key == api::SITE_MENU_SETTING && menu::parse_menu(value).is_none() {
-        return Err(invalid("value", menu::MENU_EXPECTED));
-    }
-    Ok(())
-}
-
 pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
     let key = input.str("key").unwrap_or_default();
@@ -273,7 +261,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if key == api::ANONYMITY_SETTING && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));
     }
-    menu_value(key, &value)?;
+    crate::pages::menu::bad_value(key, &value).map_or(Ok(()), |why| Err(invalid("value", why)))?;
     if key == plumblog_model::zone::SETTING {
         // While anonymity mode is on the write itself is refused (migration 0027's trigger):
         // the site runs on UTC, as a stored zone says where the owner lives.

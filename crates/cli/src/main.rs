@@ -11,6 +11,9 @@ use plumblog_cli::{
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
 
+mod setup_cli;
+use setup_cli::setup_help;
+
 include!(concat!(env!("OUT_DIR"), "/guides.rs"));
 
 /// `(topic, summary key, build)`.
@@ -148,12 +151,20 @@ enum Command {
         topic: Option<String>,
     },
     Setup {
-        #[arg(long, conflicts_with_all = ["name", "domain", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
+        #[arg(long, conflicts_with_all = ["name", "domain", "alias", "remove_alias", "keep_workers_dev", "no_keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         domain: Option<String>,
+        #[arg(long = "alias", action = clap::ArgAction::Append)]
+        alias: Vec<String>,
+        #[arg(long = "remove-alias", action = clap::ArgAction::Append)]
+        remove_alias: Vec<String>,
+        #[arg(long)]
+        keep_workers_dev: bool,
+        #[arg(long, conflicts_with = "keep_workers_dev")]
+        no_keep_workers_dev: bool,
         #[arg(long)]
         region: Option<String>,
         #[arg(long)]
@@ -223,6 +234,8 @@ enum Command {
         check: bool,
         #[arg(long)]
         allow_older: bool,
+        #[arg(long, conflicts_with_all = ["to", "check", "allow_older"])]
+        verify: Option<std::path::PathBuf>,
     },
     Rollback {
         #[arg(long, conflicts_with = "db")]
@@ -554,42 +567,6 @@ fn plugin_help(c: clap::Command, text: &Text) -> clap::Command {
         })
 }
 
-/// `blog setup`'s help texts in `text`'s language.
-fn setup_help(c: clap::Command, text: &Text) -> clap::Command {
-    let t = |k: Key| text.t(k, &[]);
-    c.about(t(key!("cli.setup.about")))
-        .mut_arg("check_token", |a| {
-            a.help(t(key!("cli.setup.check_token_help")))
-        })
-        .mut_arg("name", |a| {
-            a.help(t(key!("cli.setup.name_help")))
-                .value_name(leak(t(key!("cli.setup.name_value"))))
-        })
-        .mut_arg("domain", |a| {
-            a.help(t(key!("cli.setup.domain_help")))
-                .value_name(leak(t(key!("cli.setup.domain_value"))))
-        })
-        .mut_arg("region", |a| {
-            a.help(text.t(key!("cli.setup.region_help"), &[("names", region::names())]))
-                .value_name(leak(t(key!("cli.setup.region_value"))))
-        })
-        .mut_arg("no_turnstile", |a| {
-            a.help(t(key!("cli.setup.no_turnstile_help")))
-        })
-        .mut_arg("yes_i_understand", |a| {
-            a.help(t(key!("cli.setup.yes_help")))
-        })
-        .mut_arg("change_origin", |a| {
-            a.help(t(key!("cli.setup.change_origin_help")))
-        })
-        .mut_arg("clear_failed_migration", |a| {
-            a.help(t(key!("cli.setup.clear_failed_migration_help")))
-        })
-        .mut_arg("rotate_limit_key", |a| {
-            a.help(t(key!("cli.setup.rotate_limit_key_help")))
-        })
-}
-
 /// The clap command with every help text in `text`'s language.
 fn command(text: &Text) -> clap::Command {
     let t = |k: Key| text.t(k, &[]);
@@ -641,6 +618,10 @@ fn command(text: &Text) -> clap::Command {
                 .mut_arg("check", |a| a.help(t(key!("cli.update.check_help"))))
                 .mut_arg("allow_older", |a| {
                     a.help(t(key!("cli.update.allow_older_help")))
+                })
+                .mut_arg("verify", |a| {
+                    a.help(t(key!("cli.update.verify_help")))
+                        .value_name(leak(t(key!("cli.update.verify_value"))))
                 })
         })
         .mut_subcommand("theme", |c| theme_help(c, text))
@@ -1300,6 +1281,10 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Setup {
             name,
             domain,
+            alias,
+            remove_alias,
+            keep_workers_dev,
+            no_keep_workers_dev,
             region,
             no_turnstile,
             yes_i_understand,
@@ -1312,6 +1297,9 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             &setup::Options {
                 name,
                 domain,
+                aliases: alias,
+                remove_aliases: remove_alias,
+                workers_dev: setup_cli::workers_dev(keep_workers_dev, no_keep_workers_dev),
                 turnstile: setup::Turnstile::from_flags(no_turnstile, yes_i_understand),
                 change_origin,
                 clear_failed_migration,
@@ -1324,9 +1312,13 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Backup { no_media, out }) => backup(text, &backup::Options { no_media, out }),
         Some(c @ Command::Restore { .. }) => restore_command(text, c),
         Some(Command::Update {
+            verify: Some(dir), ..
+        }) => release::verify::command(text, dir),
+        Some(Command::Update {
             to,
             check,
             allow_older,
+            verify: None,
         }) => update(text, to.as_deref(), check, allow_older),
         Some(Command::Rollback {
             to,

@@ -8,11 +8,12 @@ use super::source::{
     RELATED_POSTS, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
     TaxonPage, YearCount,
 };
+use super::stored_toc::toc_from_json;
 use super::{core_text, warn};
 use crate::api::body::json_string;
 use crate::keys;
 use crate::media;
-use plumblog_markdown::{Rendered, TocEntry};
+use plumblog_markdown::Rendered;
 use plumblog_model::api::Multilang;
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
@@ -312,46 +313,6 @@ fn from_full(r: ReaderPost) -> StoredPost {
                 name: a.display_name,
             }),
     }
-}
-
-/// The headings stored with a post (`[{"level":2,"id":"..","text":".."}]`). A value that does
-/// not parse costs the post its contents list, not the page.
-fn toc_from_json(json: &str, slug: &str) -> Vec<TocEntry> {
-    use plumblog_auth::json::{Value, parse_document};
-    // The strict parser reads an object; the stored text becomes its one member.
-    let doc = format!("{{\"toc\":{json}}}");
-    let items = match parse_document(doc.as_bytes(), doc.len()) {
-        Ok(mut members) => match members.pop() {
-            Some((_, Value::Arr(items))) => items,
-            _ => Vec::new(),
-        },
-        Err(e) => {
-            warn(&format!("post.toc_unreadable slug={slug} detail={e}"));
-            return Vec::new();
-        }
-    };
-    let field = |members: &[(String, Value)], key: &str| {
-        members
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
-    };
-    items
-        .iter()
-        .filter_map(|item| {
-            let Value::Obj(m) = item else { return None };
-            let (Some(Value::Int(level)), Some(Value::Str(id)), Some(Value::Str(text))) =
-                (field(m, "level"), field(m, "id"), field(m, "text"))
-            else {
-                return None;
-            };
-            Some(TocEntry {
-                level: u8::try_from(level).ok()?,
-                id,
-                text,
-            })
-        })
-        .collect()
 }
 
 /// A neighbour: pages show only its title and link.

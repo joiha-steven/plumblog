@@ -1,0 +1,10 @@
+{#- The index pages as a cloud (theme option index_layout). Still a list; the count is part of
+    each link's name, so size never carries meaning alone. #}
+{%- macro cloud_list(items, ordered=false) %}
+<ul class="cloud">
+  {%- for c in items | cloud(ordered) %}
+  {%- set item = c.item %}
+  <li class="cloud-{{ c.step }}"><a href="{{ item.url }}"><span dir="auto">{{ item.name if item.name is defined else item.year }}</span><span class="cloud-n" aria-hidden="true">{{ item.count }}</span><span class="cloud-sr"> {{ t("browse.posts", count=item.count) }}</span></a></li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}

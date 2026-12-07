@@ -106,6 +106,18 @@ fn url_ok(url: &str) -> bool {
     url.starts_with('/') && !url.starts_with("//")
 }
 
+/// What a menu setting must be, when `value` breaks it: the reader would read it as no menu, so
+/// the API refuses it and a typo never reads as saved. `None` for a good value or another key.
+#[must_use]
+pub fn bad_value(key: &str, value: &str) -> Option<&'static str> {
+    use super::reader_db::{MENU_TAGS_EXPECTED, parse_menu_tags};
+    use plumblog_model::api::{SITE_MENU_SETTING, SITE_MENU_TAGS_SETTING};
+    if key == SITE_MENU_TAGS_SETTING && parse_menu_tags(value).is_none() {
+        return Some(MENU_TAGS_EXPECTED);
+    }
+    (key == SITE_MENU_SETTING && parse_menu(value).is_none()).then_some(MENU_EXPECTED)
+}
+
 /// The deprecated `site_menu_tags` as menu items: the owner's tags, nothing else.
 #[must_use]
 pub fn from_tags(ids: Vec<TagId>) -> Vec<MenuItem> {

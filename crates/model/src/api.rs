@@ -4,68 +4,11 @@
 
 use crate::Permission;
 
-/// Request body cap for most routes; auth and taxonomy bodies are a few hundred bytes.
-pub const MAX_BODY: usize = 8 * 1024;
-/// Request body cap for post routes: room for a ~20k-word post with code, math and images
-/// (docs/ARCHITECTURE.md, Budgets).
-pub const MAX_POST_BODY: usize = 160 * 1024;
-/// Request body cap for a media upload (the original image bytes), the largest any plan takes
-/// (`plan::PAID`); the Worker narrows it to the site's plan (`Limits::media_body_max`) before it
-/// reads the body. Under the Workers request-body limit of every plan (100 MB on Free) and
-/// well inside the 128 MB isolate memory, since the Worker holds the whole body to check its
-/// header (docs/ARCHITECTURE.md, Budgets).
-pub const MAX_MEDIA_BODY: usize = crate::plan::PAID.media_body_max;
+mod caps;
+mod menu;
+pub use caps::*;
+pub use menu::*;
 
-/// Staged files (originals and sizes, over all items) one media clean commit may name. The
-/// Worker HEADs each before its D1 batch and again after it, and the Free plan allows a request
-/// 50 subrequests: 18 files are 36 HEADs, plus about 10 more (principal, write counter, the
-/// mode, row and in-use reads, the batch, the log entry, a possible undo batch). Worst case,
-/// items with an original and all 8 sizes, that is 2 items a commit; originals alone are held
-/// to [`MAX_CLEAN_COMMIT_ITEMS`].
-pub const MAX_CLEAN_COMMIT_OBJECTS: usize = 18;
-/// Items one media clean commit may name. Each item adds one `instr`/REPLACE per text in every
-/// full scan, so time grows with items while rows read do not: 18 originals at 15k posts of 6 KB
-/// took 25 s natively, next to D1's 30 s query limit. 6 leaves the margin.
-pub const MAX_CLEAN_COMMIT_ITEMS: usize = 6;
-/// Where cleaned copies of media live, and stay (R2 cannot rename): the Worker writes under it,
-/// `blog media clean` lists it for leftover copies to discard.
-pub const MEDIA_CLEAN_PREFIX: &str = "media-clean/";
-/// Keys one media clean discard may name: the Worker HEADs each (its upload time), so 30 keep
-/// the request near 36 subrequests with the principal, under the Free plan's 50.
-pub const MAX_CLEAN_DISCARD_KEYS: usize = 30;
-/// HEADs one media clean trash call may make before deleting: the current files of the items it
-/// deletes old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's
-/// 50. `blog media clean` uses it to estimate how many trash calls a run makes.
-pub const MAX_CLEAN_TRASH_HEADS: usize = 36;
-/// A media clean discard keeps copies younger than this (ms). A commit sees its copies before
-/// its batch and again after it (undoing itself when one went), so a discard racing it cannot
-/// break the item; this only keeps a run's copies safe while that run is plausibly still going
-/// (a commit takes seconds; five minutes leaves room for a slow client between its stages).
-pub const CLEAN_DISCARD_MIN_AGE_MS: u64 = 5 * 60 * 1000;
-/// The media clean trash keeps old keys queued less than this ago (ms, the unit of
-/// `media_trash.at`). A discard that read the references before a commit's batch may delete
-/// that commit's new copies after it; the commit's own HEADs after the batch catch that and undo
-/// it, but only while it still runs. Trash HEADs the current files and then deletes the old
-/// ones, so if it ran inside that window both could go. Waiting longer than a commit or discard
-/// request can live (a D1 query stops at 30 s; each has a few dozen subrequests more) means the
-/// discard's delete has landed and the commit has looked again before trash looks, so trash sees
-/// a missing file and keeps the old one.
-pub const CLEAN_TRASH_MIN_AGE_MS: i64 = 2 * 60 * 1000;
-/// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
-/// WebP of at most 2400 px wide, or the original's width, stays far under it. The largest any
-/// plan takes; narrowed to the site's plan like [`MAX_MEDIA_BODY`].
-pub const MAX_VARIANT_BODY: usize = crate::plan::PAID.variant_body_max;
-/// `PUT /api/v1/plugins/{name}/options/{key}`: a code option holds up to 65,536 characters
-/// (`plumblog_render::options::CODE_MAX`), and JSON may spend up to six bytes on one (`\u001f`),
-/// so any value its field accepts fits. Every other option is held to [`MAX_BODY`] by the
-/// handler once it knows the field.
-pub const MAX_CODE_OPTION_BODY: usize = 6 * 65_536 + 1024;
-/// Request body cap for `POST /mcp`: the largest JSON route body (a code plugin option,
-/// [`MAX_CODE_OPTION_BODY`]) plus the JSON-RPC envelope around it (`jsonrpc`, `id`, `method`,
-/// `params.name`, `_meta`), about 150 bytes from real clients; 4 KiB leaves room for any sane id
-/// or progress token. The tool's own body is checked again against its route's cap once it is
-/// split out of the message, so every other tool keeps its own limit.
-pub const MCP_MAX_BODY: usize = MAX_CODE_OPTION_BODY + 4 * 1024;
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
     "image/avif",
@@ -183,24 +126,6 @@ pub const MULTILANG_SETTING: &str = "multilang";
 pub const ANONYMITY_SETTING: &str = "anonymity";
 /// Days of system log kept while anonymity mode is on (90 otherwise).
 pub const ANONYMITY_LOG_DAYS: u32 = 7;
-
-/// Deprecated setting, read while [`SITE_MENU_SETTING`] has no row: the reader's main menu as a
-/// JSON array of distinct positive tag ids in menu order, at most [`MAX_MENU_TAGS`]
-/// (docs/decisions/2026-12-07-menu-tags.md).
-pub const SITE_MENU_TAGS_SETTING: &str = "site_menu_tags";
-/// Most tags [`SITE_MENU_TAGS_SETTING`] holds.
-pub const MAX_MENU_TAGS: usize = 6;
-/// Setting: the reader's main menu (docs/decisions/2026-12-07-menu-items.md), a JSON array of at
-/// most [`MAX_MENU_ITEMS`] items in menu order, each `{"tag": id}`, `{"page": id}` or
-/// `{"label": "...", "url": "..."}`; `[]` is no menu. Once it has a row, `site_menu_tags` is
-/// ignored.
-pub const SITE_MENU_SETTING: &str = "site_menu";
-/// Most items the main menu holds: more would not fit a reader's header.
-pub const MAX_MENU_ITEMS: usize = 8;
-/// Most characters of a link's label in the main menu.
-pub const MAX_MENU_LABEL: usize = 40;
-/// Most bytes of a link's URL in the main menu.
-pub const MAX_MENU_URL: usize = 500;
 
 /// The two values of [`MULTILANG_SETTING`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -706,9 +631,9 @@ const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of 
 
 /// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
 /// posts"): what an AI client must know before it picks `lang`.
-const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`";
+const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
-const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`";
+const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
@@ -978,7 +903,7 @@ pub const ROUTES: &[Route] = &[
     ),
     Route {
         also: PUBLISH_OR_ANY,
-        max_body: MAX_POST_BODY,
+        max_body: MAX_POST_REQUEST,
         note: POST_CREATE_NOTE,
         ..route(
             RouteId::PostCreate,
@@ -992,7 +917,7 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         also: PUBLISH_OR_ANY,
-        max_body: MAX_POST_BODY,
+        max_body: MAX_POST_REQUEST,
         note: POST_UPDATE_NOTE,
         ..route(
             RouteId::PostUpdate,
@@ -2042,13 +1967,16 @@ mod tests {
                 // A raw body carries no JSON fields; its metadata is in the query.
                 assert!(r.fields.iter().all(|f| f.at != In::Body), "{}", r.path);
             }
-            // Only media bytes (upload, variants) take more than the post cap, and only raw; and
-            // the plugin option write, whose code fields hold 65,536 characters of any kind (its
-            // handler keeps every other field at `MAX_BODY`).
+            // Only media bytes (upload, variants) take more than the post cap, and only raw; the
+            // post saves, whose handler holds the decoded text to `MAX_POST_BODY`; and the plugin
+            // option write, whose code fields hold 65,536 characters of any kind (its handler
+            // keeps every other field at `MAX_BODY`).
             assert!(
                 r.max_body <= MAX_POST_BODY
                     || r.body == Body::Original
                     || r.body == Body::Part
+                    || (matches!(r.id, RouteId::PostCreate | RouteId::PostUpdate)
+                        && r.max_body == super::MAX_POST_REQUEST)
                     || (r.id == RouteId::PluginOptionPut
                         && r.max_body == super::MAX_CODE_OPTION_BODY),
                 "{}",

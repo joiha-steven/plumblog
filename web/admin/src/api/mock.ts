@@ -76,6 +76,7 @@ import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { TAXON_SLUG, isSlug } from "../editor/slug";
+import { menuRefused, postCall, seedMenu } from "./mock-menu";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
 import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostRead, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
 
@@ -308,11 +309,7 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   // The main menu (Appearance): `?menu=empty` none, `gone` one id with no tag, `full` six, `long` six with very long names (with `?tags=many`), else three (a new page load resets it).
-  const menuMode = params.get("menu");
-  if (settings["site_menu"] === undefined && mode !== "empty" && menuMode?.startsWith("items")) {
-    const link = { label: "GitHub", url: "https://github.com/plumblog" };
-    settings["site_menu"] = menuMode === "items-full" ? [{ page: 4 }, { tag: 1 }, { tag: 4 }, { tag: 6 }, { page: 32 }, link, { label: "Newsletter", url: "/newsletter" }, { label: "Mail", url: "mailto:me@example.com" }] : [{ page: 4 }, { tag: 1 }, { tag: 4 }, link];
-  }
+  if (mode !== "empty") seedMenu(settings, params);
   if (settings["site_menu_tags"] === undefined && mode !== "empty") {
     const menu = params.get("menu");
     settings["site_menu_tags"] = menu === "empty" ? [] : menu === "gone" ? [1, 9999, 4] : menu === "full" ? [1, 2, 3, 4, 5, 6] : menu === "long" ? [100, 107, 114, 1, 4, 6] : [1, 4, 6];
@@ -377,12 +374,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
       if (!Array.isArray(v) || v.length > 6 || new Set(v).size !== v.length || !v.every((x) => typeof x === "number" && Number.isInteger(x) && x > 0)) return fail("input.invalid", 400, { field: "value" });
       if (params.get("menu") === "fail") return fail("internal", 500);
     }
-    // The Worker's rule for `site_menu`, roughly: at most eight items (each fully checked there).
-    if (key === "site_menu") {
-      const v = body["value"];
-      if (!Array.isArray(v) || v.length > 8) return fail("input.invalid", 400, { field: "value" });
-      if (params.get("menu") === "fail") return fail("internal", 500);
-    }
+    const refused = key === "site_menu" ? menuRefused<T>(body, params) : undefined;
+    if (refused) return refused;
     settings[key] = body["value"];
     if (key === "anonymity" && body["value"] === true) sweep(params);
   } else if (method === "DELETE") {
@@ -944,34 +937,10 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const om = await optionsCall<T>(params, method, path, body);
       if (om) return om;
-      // The main menu's reads (Appearance): one post by id, and the published pages.
-      const one = /^\/api\/v1\/posts\/(\d+)$/.exec(path);
-      if (method === "GET" && (one || path.startsWith("/api/v1/posts?"))) {
-        await settle();
-        const bad = down<T>();
-        if (bad) return bad;
-        if (one) {
-          const p = store.find((x) => x.id === Number(one[1]));
-          return p ? { ok: true, value: read(p) as T } : fail("post.not_found", 404);
-        }
-        const q = new URLSearchParams(path.split("?")[1]);
-        const rows = store.filter((x) => (!q.get("kind") || x.kind === q.get("kind")) && (!q.get("status") || x.status === q.get("status")));
-        return { ok: true, value: { posts: rows.map((x) => ({ id: x.id, title: x.title, status: x.status, kind: x.kind })), next_cursor: null } as T };
-      }
-      const m = /^\/api\/v1\/posts\/(\d+)\/(trash|restore)$/.exec(path);
-      if (method !== "POST" || !m) return auth<T>(params, method, path, body);
+      const post = postCall<T>(method, path, store, read, full);
+      if (!post) return auth<T>(params, method, path, body);
       await settle();
-      const bad = down<T>();
-      if (bad) return bad;
-      const p = store.find((x) => x.id === Number(m[1]));
-      if (!p) return fail("post.not_found", 404);
-      if (m[2] === "trash") {
-        p.trashed_from = p.status === "trashed" ? p.trashed_from : p.status;
-        p.status = "trashed";
-      } else p.status = p.trashed_from ?? "draft";
-      p.version += 1;
-      p.updated_at = Date.now();
-      return { ok: true, value: full(p) as T };
+      return down<T>() ?? post();
     },
     // The library lives in memory like the posts; `usage` is kept beside each item and sent only with one.
     async media(q) {

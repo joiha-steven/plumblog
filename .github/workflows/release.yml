@@ -90,6 +90,16 @@ jobs:
           sha=$(sha256sum "$file" | cut -d' ' -f1)
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
           echo "$sha  $(basename "$file")" >> "$GITHUB_STEP_SUMMARY"
+      # The update pack the admin's one-click update installs (docs/ARCHITECTURE.md, Release):
+      # built from the same bundle dir, and checked by `pack` itself before it is uploaded.
+      - name: Update pack
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          cargo build -p plumblog-cli --bin blog-release --locked
+          bundle=$(find dist -maxdepth 1 -name 'plumblog-bundle-v*.tar.gz')
+          [ -n "$bundle" ] || { echo "::error::no bundle archive in dist"; exit 1; }
+          target/debug/blog-release pack "$RUNNER_TEMP/bundle" dist --commit "$COMMIT" --bundle "$bundle"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bundle
@@ -189,6 +199,8 @@ jobs:
         run: |
           want=$({
             echo "plumblog-bundle-v$VERSION.tar.gz"
+            echo "plumblog-update-v$VERSION.blob"
+            echo "plumblog-update-v$VERSION.json"
             for t in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
               echo "blog-v$VERSION-$t.tar.gz"
             done
@@ -202,7 +214,7 @@ jobs:
           cat dist/SHA256SUMS
       # Built before the secret is in any step's environment.
       - name: Build the signing tool
-        run: cargo build -p plumblog-cli --bin blog-release --locked
+        run: cargo build -p plumblog-cli --bin blog-release --bin blog --locked
       - name: Sign SHA256SUMS
         env:
           PLUMBLOG_RELEASE_KEY: ${{ secrets.PLUMBLOG_RELEASE_KEY }}
@@ -224,6 +236,10 @@ jobs:
           "$RUNNER_TEMP/minisign-linux/x86_64/minisign" -V -p release/minisign.pub \
             -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig
           (cd dist && sha256sum -c SHA256SUMS)
+      # Our own verifier over the signed folder, as an owner's `blog` and the Worker will see it:
+      # signature, every hash, and the update pack against the bundle.
+      - name: Verify the release folder with blog
+        run: target/debug/blog update --verify dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
