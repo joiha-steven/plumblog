@@ -8,6 +8,7 @@
 // request never both move the run. The token is never stored, answered or logged.
 
 import { api, CfError, scrub, site, tokenShaped } from "./update-cloudflare.mjs";
+import { askCounter, VIA } from "./update-counter.mjs";
 import { releaseFiles, Unreachable } from "./update-github.mjs";
 import { compareVersions, parseVersion, versionString } from "./update-pack.mjs";
 import { STEPS } from "./update-plan.mjs";
@@ -114,6 +115,8 @@ async function start(c) {
   if (compareVersions(version, parseVersion(c.running.version)) <= 0) throw new Halt("older_release", `${versionString(version)} <= ${c.running.version}`);
   needToken(c);
   await api(c.bases.cloudflare, s, c.token).check();
+  // Counts this start (via=update); the answer is not used: the version to install is the one the owner saw.
+  await askCounter(c, VIA.run);
   let files;
   try {
     files = await releaseFiles(c.bases, version);
