@@ -1,0 +1,168 @@
+/**
+ * The main menu's items (Settings > Appearance > Main menu): their stored shape, how a link is
+ * checked (the Worker's rule, `crates/worker/src/pages/menu.rs`, so a refusal is said before
+ * Save), and the two adders beside the tag picker: a published page, and a link.
+ */
+
+import type { Api, Json } from "../api/client";
+import { h } from "../dom";
+import { t } from "../i18n";
+
+/** One menu item as the form holds it; `name` is what its chip says. */
+export type Item =
+  | { kind: "tag"; id: number; name: string }
+  | { kind: "page"; id: number; name: string }
+  | { kind: "link"; name: string; url: string };
+
+/** Most characters of a link's label (`MAX_MENU_LABEL`). */
+export const LABEL_MAX = 40;
+const URL_MAX = 500;
+
+/** A stable key per item: the chip's `data-id`, and how two lists are compared. */
+export const keyOf = (x: Item): string => (x.kind === "link" ? `link:${x.url}` : `${x.kind}:${x.id}`);
+
+/** The stored form of the items (`site_menu`). */
+export const stored = (items: readonly Item[]): Json =>
+  items.map((x) => (x.kind === "tag" ? { tag: x.id } : x.kind === "page" ? { page: x.id } : { label: x.name, url: x.url }));
+
+/** Why a label cannot be saved, or null. */
+export function labelError(label: string): string | null {
+  const n = [...label].length;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
+  return n >= 1 && n <= LABEL_MAX && !/[\u0000-\u001f\u007f]/.test(label) ? null : t("admin.options.menu_link_bad_label", { n: String(LABEL_MAX) });
+}
+
+/** Why an address cannot be saved, or null: http(s) with a host, mailto, or a path on this site. */
+export function urlError(url: string): string | null {
+  const bad = t("admin.options.menu_link_bad_url");
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
+  if (url.length > URL_MAX || /[\s\u0000-\u001f\u007f"<>\\`]/.test(url)) return bad;
+  const lower = url.toLowerCase();
+  const web = /^https?:\/\/(.)/.exec(lower);
+  if (web) return web[1] && !"/?#".includes(web[1]) ? null : bad;
+  if (lower.startsWith("mailto:")) return url.includes("@") ? null : bad;
+  return url.startsWith("/") && !url.startsWith("//") ? null : bad;
+}
+
+type Page = { id: number; title: string };
+
+/**
+ * The page adder: a list of published pages (read once, on first open of the section) and an
+ * Add button. `has` says which are already in the menu; `add` takes the choice.
+ */
+export function pageAdder(api: Api, has: (key: string) => boolean, add: (x: Item) => void): { el: HTMLElement; refresh: (off: boolean) => void } {
+  const select = h("select", { class: "select fill", id: "menu-page" }, h("option", { value: "" }, t("admin.options.menu_page_pick")));
+  const btn = h("button", { class: "btn", type: "button" }, t("admin.options.menu_page_add"));
+  const note = h("p", { class: "hint", hidden: true }, t("admin.options.menu_page_none"));
+  const err = h("span", { class: "err", "aria-live": "polite", hidden: true });
+  let pages: Page[] | undefined;
+  let off = false;
+
+  const draw = (): void => {
+    const want = select.value;
+    const free = (pages ?? []).filter((p) => !has(`page:${p.id}`));
+    select.replaceChildren(h("option", { value: "" }, t("admin.options.menu_page_pick")), ...free.map((p) => h("option", { value: String(p.id) }, p.title)));
+    select.value = free.some((p) => String(p.id) === want) ? want : "";
+    note.hidden = pages === undefined || pages.length > 0;
+    select.disabled = off || free.length === 0;
+    btn.disabled = off || select.value === "";
+  };
+  select.addEventListener("change", draw);
+  btn.addEventListener("click", () => {
+    const p = pages?.find((x) => String(x.id) === select.value);
+    if (!p || off) return;
+    select.value = "";
+    add({ kind: "page", id: p.id, name: p.title });
+    select.focus();
+  });
+
+  void api
+    .call<{ posts: { id: number; title: string }[] }>("GET", "/api/v1/posts?kind=page&status=published&limit=100")
+    .then(
+      (r) => {
+        if (r.ok) pages = r.value.posts.map((p) => ({ id: p.id, title: p.title }));
+        else {
+          console.error("admin: the page list failed to load", r.error);
+          err.textContent = t("admin.settings.err_other", { code: r.error.code });
+          err.hidden = false;
+        }
+        draw();
+      },
+      (e: unknown) => console.error("admin: the page list failed to load", e),
+    );
+
+  const el = h("div", { class: "field" }, h("label", { for: "menu-page" }, t("admin.options.menu_page")), h("div", { class: "btn-row" }, select, btn), note, err);
+  return {
+    el,
+    refresh: (o) => {
+      off = o;
+      draw();
+    },
+  };
+}
+
+/** The link adder: label, address and an Add button; a refused value is said under its field. */
+export function linkAdder(has: (key: string) => boolean, add: (x: Item) => void): { el: HTMLElement; refresh: (off: boolean) => void } {
+  const label = h("input", { class: "input", id: "menu-link-label", maxlength: String(LABEL_MAX), autocomplete: "off" });
+  const url = h("input", { class: "input", id: "menu-link-url", type: "url", inputmode: "url", autocomplete: "off", "aria-describedby": "menu-link-url-hint" });
+  const btn = h("button", { class: "btn", type: "button" }, t("admin.options.menu_link_add"));
+  const err = h("span", { class: "err", id: "menu-link-err", "aria-live": "polite", hidden: true });
+  let off = false;
+
+  const invalid = (input: HTMLInputElement, why: string): void => {
+    err.textContent = why;
+    err.hidden = false;
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", input === url ? "menu-link-url-hint menu-link-err" : "menu-link-err");
+    input.focus();
+  };
+  const clear = (): void => {
+    err.textContent = "";
+    err.hidden = true;
+    label.removeAttribute("aria-invalid");
+    url.removeAttribute("aria-invalid");
+    label.removeAttribute("aria-describedby");
+    url.setAttribute("aria-describedby", "menu-link-url-hint");
+  };
+  for (const i of [label, url]) i.addEventListener("input", clear);
+  btn.addEventListener("click", () => {
+    if (off) return;
+    clear();
+    const name = label.value.trim();
+    const href = url.value.trim();
+    const badLabel = labelError(name);
+    if (badLabel) return invalid(label, badLabel);
+    const badUrl = urlError(href);
+    if (badUrl) return invalid(url, badUrl);
+    if (has(`link:${href}`)) return invalid(url, t("admin.options.menu_link_dup"));
+    label.value = "";
+    url.value = "";
+    add({ kind: "link", name, url: href });
+    label.focus();
+  });
+
+  // Label and address side by side from 768 px (`.two`), each a field of its own.
+  const el = h(
+    "div",
+    { class: "field", role: "group", "aria-labelledby": "menu-link-title" },
+    h("span", { class: "label", id: "menu-link-title" }, t("admin.options.menu_link")),
+    h(
+      "div",
+      { class: "two" },
+      h("div", { class: "field" }, h("label", { for: "menu-link-label" }, t("admin.options.menu_link_label")), label),
+      h("div", { class: "field" }, h("label", { for: "menu-link-url" }, t("admin.options.menu_link_url")), url),
+    ),
+    h("p", { class: "hint", id: "menu-link-url-hint" }, t("admin.options.menu_link_url_hint")),
+    h("div", { class: "btn-row" }, btn),
+    err,
+  );
+  return {
+    el,
+    refresh: (o) => {
+      off = o;
+      label.disabled = o;
+      url.disabled = o;
+      btn.disabled = o;
+    },
+  };
+}

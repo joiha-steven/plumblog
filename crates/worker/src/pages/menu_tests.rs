@@ -237,7 +237,9 @@ fn in_one_language_every_address_is_unprefixed() {
 fn only_a_page_that_prints_the_menu_reads_it() {
     use super::tests::{Fixture, get_from};
     let with = |ids: &[u32]| {
-        Fixture::new(|_, s| s.menu_tags = ids.iter().map(|i| TagId(i64::from(*i))).collect())
+        Fixture::new(|_, s| {
+            s.menu = super::menu::from_tags(ids.iter().map(|i| TagId(i64::from(*i))).collect());
+        })
     };
     let f = with(&[1]);
     assert_eq!(get_from(&f, "/").0, 200);

@@ -32,7 +32,7 @@
  * `?plan=free|paid|unknown|override` sets the Cloudflare plan the account was detected on (and the site's choice): `free`
  * (detected free, Paid cannot be chosen), `paid`, `unknown` (nothing detected, the default), `override` (detected paid, the
  * owner chose free); a save of `paid` on a free account fails with 400 `input.invalid` as the Worker answers;
- * `?menu=empty|gone|full|long|fail` shapes the main menu (`site_menu_tags`, Appearance): none, an id with no tag, six tags, six with long names, a save that fails (500);
+ * `?menu=empty|gone|full|long|fail` shapes the main menu (the deprecated `site_menu_tags`, Appearance): none, an id with no tag, six tags, six with long names, a save that fails (500); `?menu=items` stores `site_menu` with a page, tags and a link, and `?menu=items-full` eight items;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`;
@@ -308,6 +308,11 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   // The main menu (Appearance): `?menu=empty` none, `gone` one id with no tag, `full` six, `long` six with very long names (with `?tags=many`), else three (a new page load resets it).
+  const menuMode = params.get("menu");
+  if (settings["site_menu"] === undefined && mode !== "empty" && menuMode?.startsWith("items")) {
+    const link = { label: "GitHub", url: "https://github.com/plumblog" };
+    settings["site_menu"] = menuMode === "items-full" ? [{ page: 4 }, { tag: 1 }, { tag: 4 }, { tag: 6 }, { page: 32 }, link, { label: "Newsletter", url: "/newsletter" }, { label: "Mail", url: "mailto:me@example.com" }] : [{ page: 4 }, { tag: 1 }, { tag: 4 }, link];
+  }
   if (settings["site_menu_tags"] === undefined && mode !== "empty") {
     const menu = params.get("menu");
     settings["site_menu_tags"] = menu === "empty" ? [] : menu === "gone" ? [1, 9999, 4] : menu === "full" ? [1, 2, 3, 4, 5, 6] : menu === "long" ? [100, 107, 114, 1, 4, 6] : [1, 4, 6];
@@ -370,6 +375,12 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (key === "site_menu_tags") {
       const v = body["value"];
       if (!Array.isArray(v) || v.length > 6 || new Set(v).size !== v.length || !v.every((x) => typeof x === "number" && Number.isInteger(x) && x > 0)) return fail("input.invalid", 400, { field: "value" });
+      if (params.get("menu") === "fail") return fail("internal", 500);
+    }
+    // The Worker's rule for `site_menu`, roughly: at most eight items (each fully checked there).
+    if (key === "site_menu") {
+      const v = body["value"];
+      if (!Array.isArray(v) || v.length > 8) return fail("input.invalid", 400, { field: "value" });
       if (params.get("menu") === "fail") return fail("internal", 500);
     }
     settings[key] = body["value"];
@@ -933,6 +944,20 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const om = await optionsCall<T>(params, method, path, body);
       if (om) return om;
+      // The main menu's reads (Appearance): one post by id, and the published pages.
+      const one = /^\/api\/v1\/posts\/(\d+)$/.exec(path);
+      if (method === "GET" && (one || path.startsWith("/api/v1/posts?"))) {
+        await settle();
+        const bad = down<T>();
+        if (bad) return bad;
+        if (one) {
+          const p = store.find((x) => x.id === Number(one[1]));
+          return p ? { ok: true, value: read(p) as T } : fail("post.not_found", 404);
+        }
+        const q = new URLSearchParams(path.split("?")[1]);
+        const rows = store.filter((x) => (!q.get("kind") || x.kind === q.get("kind")) && (!q.get("status") || x.status === q.get("status")));
+        return { ok: true, value: { posts: rows.map((x) => ({ id: x.id, title: x.title, status: x.status, kind: x.kind })), next_cursor: null } as T };
+      }
       const m = /^\/api\/v1\/posts\/(\d+)\/(trash|restore)$/.exec(path);
       if (method !== "POST" || !m) return auth<T>(params, method, path, body);
       await settle();

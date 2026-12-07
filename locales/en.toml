@@ -1550,20 +1550,34 @@ customize = "Customize the active theme"
 theme_unloaded = "Did not load"
 active = "Active"
 by = "by {author}"
-# The main menu: the tags the reader theme shows at the top of every page (Settings > Appearance).
+# The main menu: the tags, pages and links the reader theme shows at the top of every page (Settings > Appearance).
 menu_title = "Main menu"
-menu_hint = "The tags your theme shows at the top of every page, in this order. Pick up to {n}."
-menu_list = "Tags in the main menu"
-menu_empty = "No tags in the menu yet. Add one below."
+menu_hint = "The tags, pages and links your theme shows at the top of every page, in this order. Up to {n}."
+menu_list = "Items in the main menu"
+menu_empty = "Nothing in the menu yet. Add a tag, a page or a link below."
 menu_add = "Add a tag to the menu"
 menu_add_ph = "Type to find a tag"
-menu_full = "The menu is full ({n} tags). Remove one to add another."
+menu_full = "The menu is full ({n} items). Remove one to add another."
 menu_remove = "Remove {name} from the menu"
 menu_up = "Move {name} up"
 menu_down = "Move {name} down"
 menu_moved = "{name} moved to position {pos} of {total}."
-menu_gone = { one = "{count} tag that no longer exists was removed from this list. Save to leave it out of the menu.", other = "{count} tags that no longer exist were removed from this list. Save to leave them out of the menu." }
+menu_gone = { one = "{count} item that no longer exists or is no longer published was removed from this list. Save to leave it out of the menu.", other = "{count} items that no longer exist or are no longer published were removed from this list. Save to leave them out of the menu." }
 menu_save = "Save menu"
+# Adding a published page (or post) to the main menu: a list of pages and a button.
+menu_page = "Add a page to the menu"
+menu_page_pick = "Choose a page"
+menu_page_none = "No published pages yet. Publish one (for example About) to add it here."
+menu_page_add = "Add page"
+# Adding a link: its label and address, and the plain reason when the address is refused.
+menu_link = "Add a link to the menu"
+menu_link_label = "Label"
+menu_link_url = "Address"
+menu_link_url_hint = "A full address (https://…), an email (mailto:…) or a path on this blog (/about)."
+menu_link_add = "Add link"
+menu_link_bad_label = "Write a label of 1 to {n} characters."
+menu_link_bad_url = "That address can't go in the menu. Use https://…, mailto:… or a path that starts with /."
+menu_link_dup = "That link is already in the menu."
 
 [admin.status]
 draft = "Draft"
