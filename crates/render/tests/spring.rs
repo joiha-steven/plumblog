@@ -1575,6 +1575,43 @@ fn a_missing_page_names_no_canonical_url() {
     assert!(home.contains("<link rel=\"canonical\" href=\"https://example.com/\">"));
 }
 
+#[test]
+fn a_series_prints_its_own_description_never_the_site_tagline() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let posts = [&a];
+    let series = Link {
+        name: "S".into(),
+        url: "/series/s".into(),
+    };
+    let render = |description: &str| {
+        theme
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Series {
+                    series: &series,
+                    description,
+                    posts: &posts,
+                    prev_url: None,
+                    next_url: None,
+                },
+            )
+            .unwrap()
+    };
+    let main = |html: &str| html[html.find("<main").expect("main")..].to_owned();
+    let none = render("");
+    assert!(!main(&none).contains("list-desc"), "{none}");
+    assert!(!main(&none).contains("A test blog."), "{none}");
+    // The meta description may still fall back to the tagline.
+    assert!(none.contains("<meta name=\"description\" content=\"A test blog.\">"));
+    let own = render("About <it>");
+    assert!(
+        main(&own).contains("<p class=\"list-desc\">About &lt;it&gt;</p>"),
+        "{own}"
+    );
+}
+
 fn render_with(chosen: &[(&str, serde_json::Value)], lang: &str, body: &Body) -> String {
     let chosen: BTreeMap<String, serde_json::Value> = chosen
         .iter()
