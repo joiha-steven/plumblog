@@ -1,2 +1,3 @@
-# why: code blocks pass (decision 2026-12-07-spring-code): hairline edge, header row only with a language, copy and wrap keys, scroll fades, tinted inline code, terminal prompts; +1.8 KB raw, so spring inlines ~41.1 KB plus ~1 KB for the demo-bar plugin (extensions.rs holds the pair), ~9 KB gzip of the 15 KB reader budget.
+# why: code blocks pass (decision 2026-12-07-spring-code): hairline edge, header row only with a language, copy and wrap keys, scroll fades, tinted inline code, terminal prompts; +1.8 KB raw, so spring inlines ~41.1 KB plus ~1 KB for the demo-bar plugin (extensions.rs holds the pair), ~9 KB gzip of the 15 KB reader budget. The worker embeds the default theme: the changed theme files gzip ~2.4 KB larger one by one (highlight.js +1.5 KB with the keys, style.css +1.0 KB, spring.js -0.2 KB), so the wasm cap takes 2048.
 theme-css 1500
+wasm-gzip 2048
