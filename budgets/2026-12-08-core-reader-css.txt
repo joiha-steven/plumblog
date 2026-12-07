@@ -1,0 +1,2 @@
+# why: core reader stylesheets (decision 2026-12-07-core-reader-css, PR #498): the motion sheet embedded in the Worker, the `core_css` field and the log line for a name this core does not ship. CI measured worker.wasm gzip 1,595,790 B against the budget 1,594,692 (1,098 B over): 1152 covers it.
+wasm-gzip 1152
