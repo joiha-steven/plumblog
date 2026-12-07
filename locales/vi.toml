@@ -2260,9 +2260,9 @@ delete_hint = "Người vào {from} sẽ thấy “không tìm thấy”."
 deleted = "Đã xoá chuyển hướng."
 saved = "Đã lưu chuyển hướng."
 from = "Địa chỉ cũ"
-from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #."
+from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #. Thêm /* ở cuối để chuyển cả một thư mục, như /category/*."
 to_label = "Địa chỉ mới"
-to_hint = "Nơi người đọc được đưa tới, như /bai-moi."
+to_hint = "Nơi người đọc được đưa tới, như /bai-moi. Với thư mục, /tag/* giữ nguyên phần còn lại của địa chỉ."
 help_from = "Thêm mọi địa chỉ cũ mà người ta có thể còn dùng, kể cả link đã lưu và đã chia sẻ."
 help_to = "Trỏ tới một trang có thật, để người đọc không rơi vào “không tìm thấy”."
 # The second line of a row.
@@ -2271,6 +2271,7 @@ err_live = "Một bài đang đăng ở địa chỉ này. Hãy chọn địa ch
 err_loop = "Người đọc sẽ bị đưa đi vòng tròn: địa chỉ mới đã dẫn về địa chỉ cũ."
 err_query = "Địa chỉ cũ không được có ? hay #."
 err_path = "Bắt đầu bằng một dấu / và không có khoảng trắng, như /bai-cu."
+err_limit = "Trang đã có 50 chuyển hướng thư mục, mức tối đa. Hãy xoá bớt một cái trước."
 
 [admin.stats]
 title = "Thống kê"
@@ -2483,6 +2484,7 @@ post_published_in_future = "Bài đã đăng không thể có ngày ở tương 
 redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
 redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
 redirect_loop = "Một chuyển hướng sẽ đưa người đọc đi vòng tròn"
+redirect_limit_reached = "Trang đã có số chuyển hướng thư mục tối đa; hãy xoá bớt một cái trước"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

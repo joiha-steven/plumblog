@@ -6,7 +6,7 @@ use plumblog_markdown::Rendered;
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 use plumblog_render::PostImage;
-use plumblog_store::RedirectHit;
+use plumblog_store::{Redirect, RedirectHit};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -370,6 +370,13 @@ pub trait ReaderSource {
     /// The stored redirect of `path` or of its other spelling under `default_lang`. 1 query;
     /// asked only for a path that would otherwise be a 404.
     async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>>;
+    /// The folder rule of the first of `folders` (deepest first) that has one, its
+    /// `from_path` the folder. 1 query; asked only after [`Self::redirect`] missed. None
+    /// where a source keeps no rules (the CLI's sample site).
+    async fn folder_redirect(&self, folders: &[&str]) -> Result<Option<Redirect>> {
+        let _ = folders;
+        Ok(None)
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));

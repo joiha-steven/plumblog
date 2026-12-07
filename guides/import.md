@@ -37,7 +37,7 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    `kind`, and status: published posts as `published` with the original
    `published_at` (UTC ms), drafts as `draft`. Keep a log: old id, new id, outcome.
 5. Old URLs: for each post whose old path differs from `/<slug>`, an owner token adds
-   `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`.
+   `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`. A whole old folder takes one rule (at most 50; it answers only where no page or exact row does): `{"from": "/category/*", "to": "/tag/*"}` keeps the rest (`/category/news` -> `/tag/news`), `"to": "/"` sends the folder to one page. Old image URLs need one exact row each, old URL -> the upload's `src`: media paths carry ids, so no folder rule fits them.
 6. Check: counts match the dry run, `GET /api/v1/media?missing_alt=true` is empty or reported,
    `GET /api/v1/media?missing_sizes=true` is empty (follow `next_cursor` to the end; else tell
    the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice

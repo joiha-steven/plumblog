@@ -11,14 +11,14 @@ use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
-    SettingsStore, default_lang, is_internal_setting, normalize_from, other_spelling,
-    public_settings,
+    SettingsStore, default_lang, is_folder_rule, is_internal_setting, normalize_from,
+    other_spelling, public_settings,
 };
 use plumblog_store::{anonymity, comment};
 use plumblog_syslog::EventKind;
 use std::fmt::Write as _;
 
-use super::{Input, Principal, changed, invalid, stored_json};
+use super::{Input, Principal, changed, folder_redirects, invalid, stored_json};
 use crate::api::body::{Out, json_string, object};
 use crate::api::{Ctx, Reply, site};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
@@ -68,7 +68,8 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
 
 /// `GET /api/v1/redirects`: keyset pages by `from_path`, `limit` 1-100 (default 20) like
 /// every other list, so one request never reads the whole table (a site that moved from
-/// another platform can hold thousands of rows). Callers follow `next_cursor`.
+/// another platform can hold thousands of rows). Callers follow `next_cursor`. The first
+/// page also carries every folder rule (`folders`, at most 50, #450).
 pub async fn redirects(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let (limit, after) = super::taxonomy::page_args(input)?;
     // Only a stored path (it starts with `/`) is a cursor this list handed out.
@@ -93,13 +94,14 @@ pub async fn redirects(ctx: &Ctx, input: &Input) -> Result<Reply> {
             ])
         })
         .collect();
-    Ok(Reply::json(
-        200,
-        object(&[
-            ("redirects", Out::Raw(format!("[{}]", items.join(",")))),
-            ("next_cursor", next.map_or(Out::Null, Out::Str)),
-        ]),
-    ))
+    let mut fields = vec![
+        ("redirects", Out::Raw(format!("[{}]", items.join(",")))),
+        ("next_cursor", next.map_or(Out::Null, Out::Str)),
+    ];
+    if after.is_none() {
+        fields.push(("folders", Out::Raw(folder_redirects::list_json(ctx).await?)));
+    }
+    Ok(Reply::json(200, object(&fields)))
 }
 
 /// Refuses `from -> to` when the rows already stored lead from `to` back to `from` (either
@@ -164,6 +166,12 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     if from == to {
         return Err(invalid("to", "same as from"));
     }
+    if is_folder_rule(from) {
+        return folder_redirects::put(ctx, p, from, to, replaces).await;
+    }
+    // An exact row may replace a folder rule: written first, then the rule goes.
+    let folder_old = replaces.filter(|r| is_folder_rule(r));
+    let replaces = replaces.filter(|r| !is_folder_rule(r));
     let lang = default_lang(ctx.store.get_setting("site_lang").await?.as_deref());
     refuse_loop(ctx, &lang, from, to, replaces).await?;
     // The same row in another spelling (a trailing slash, an encoding, the language prefix)
@@ -179,6 +187,9 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
         }
         _ => ctx.store.put_redirect(from, to, ctx.now).await?,
     }
+    if let Some(old) = folder_old {
+        folder_redirects::drop_replaced(ctx, p, old).await?;
+    }
     changed(ctx, p, "redirect.put", from).await;
     Ok(Reply::empty())
 }
@@ -187,6 +198,9 @@ pub async fn redirect_delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<
     p.require(Permission::ManageSettings)?;
     let from = input.str("from").unwrap_or_default();
     site_path("from", from)?;
+    if is_folder_rule(from) {
+        return folder_redirects::delete(ctx, p, from).await;
+    }
     ctx.store.delete_redirect(from).await?;
     changed(ctx, p, "redirect.delete", from).await;
     Ok(Reply::empty())

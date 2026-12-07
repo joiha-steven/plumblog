@@ -5,6 +5,7 @@
 
 mod comments;
 mod export;
+mod folder_redirects;
 mod icons;
 mod input;
 mod lang_budget;

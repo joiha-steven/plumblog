@@ -5,6 +5,7 @@ mod cache;
 mod cover;
 mod db;
 mod docs;
+mod folders;
 mod prerender;
 pub(crate) mod reader_db;
 pub(crate) mod routes;
@@ -2479,9 +2480,12 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 
     /// The one place a reader 404 is decided (the feed's included): a stored redirect
-    /// answers first, else the theme's 404 page.
+    /// answers first, then a folder rule ([`Self::folder_redirect`]), else the theme's 404 page.
     async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
-        match self.redirect(path).await? {
+        if let Some(to) = self.redirect(path).await? {
+            return Ok(Outcome::Stored(to));
+        }
+        match self.folder_redirect(path).await? {
             Some(to) => Ok(Outcome::Stored(to)),
             None => self.not_found_page(self.path_lang(path)).await,
         }
@@ -2784,6 +2788,8 @@ fn to_render(p: &StoredPost, settings: &Settings) -> Post {
 mod author_tests;
 #[cfg(test)]
 mod docs_tests;
+#[cfg(test)]
+mod folder_tests;
 #[cfg(test)]
 mod index_tests;
 #[cfg(test)]

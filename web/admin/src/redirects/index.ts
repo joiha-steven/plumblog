@@ -1,8 +1,10 @@
 /**
  * Settings > Redirects: old address -> new address, the owner's rows and the ones slug changes
- * wrote. List (a page at a time), add, edit, delete over `/api/v1/redirects`. The server refuses
- * a redirect away from a live post (`redirect.from_live`) or one that would loop
- * (`redirect.loop`); this screen says why in words. Its own chunk, loaded by settings.ts.
+ * wrote. List (a page at a time), add, edit, delete over `/api/v1/redirects`. An old address
+ * ending in `/*` is a folder rule (#450): the first page carries them all (`folders`), listed
+ * first. The server refuses a redirect away from a live post (`redirect.from_live`), one that
+ * would loop (`redirect.loop`) and a 51st folder rule (`redirect.limit_reached`); this screen
+ * says why in words. Its own chunk, loaded by settings.ts.
  */
 
 import type { Api, ApiError } from "../api/client";
@@ -37,6 +39,8 @@ export function explain(e: ApiError): { field: "from" | "to" | null; text: strin
       return { field: "to", text: t("admin.redirects.err_loop") };
     case "redirect.from_invalid":
       return { field: "from", text: t("admin.redirects.err_query") };
+    case "redirect.limit_reached":
+      return { field: null, text: t("admin.redirects.err_limit") };
     case "input.invalid":
       return e.field === "from" || e.field === "to" ? { field: e.field, text: t("admin.redirects.err_path") } : { field: null, text: errorHint(e) };
     case "network":
@@ -52,16 +56,18 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
   const addBox = h("div", { class: "rd-add" });
   const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => edit(null, addBtn) }, icon("plus"), t("admin.redirects.add"));
   let items: Redirect[] = [];
+  let folders: Redirect[] = [];
   let cursor: string | null = null;
   let busy = false;
 
   const draw = (): void => {
-    list.replaceChildren(items.length ? h("div", { class: "rows flush inset" }, ...items.map(row)) : empty({ icon: "link", title: t("admin.redirects.empty"), hint: t("admin.redirects.empty_hint") }));
+    const all = [...folders, ...items];
+    list.replaceChildren(all.length ? h("div", { class: "rows flush inset" }, ...all.map(row)) : empty({ icon: "link", title: t("admin.redirects.empty"), hint: t("admin.redirects.empty_hint") }));
   };
 
   const load = async (append: boolean): Promise<void> => {
     if (!append) list.replaceChildren(loadingRows(3));
-    type Page = { redirects: Redirect[]; next_cursor: string | null };
+    type Page = { redirects: Redirect[]; next_cursor: string | null; folders?: Redirect[] };
     // The first page may already be on its way (started at boot, early.ts).
     const r = append && cursor ? await api.call<Page>("GET", `/api/v1/redirects?${new URLSearchParams({ limit: String(PAGE), cursor })}`) : await getOnce<Page>(api, REDIRECTS_FIRST);
     if (!r.ok) {
@@ -70,6 +76,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
       return;
     }
     items = [...(append ? items : []), ...r.value.redirects];
+    if (!append) folders = r.value.folders ?? [];
     cursor = r.value.next_cursor;
     draw();
     tail.replaceChildren(...(cursor ? [h("button", { class: "btn", type: "button", onclick: () => void load(true) }, t("admin.list.more"))] : []));
@@ -202,6 +209,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         }
         closePop(false);
         items = items.filter((i) => i.from !== r.from);
+        folders = folders.filter((i) => i.from !== r.from);
         draw();
         toast(t("admin.redirects.deleted"));
         addBtn.focus();

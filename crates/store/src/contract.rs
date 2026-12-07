@@ -9,6 +9,7 @@ mod counts;
 mod deliveries;
 mod export;
 mod find;
+mod folders;
 mod groups;
 mod kit;
 mod library;
@@ -199,6 +200,7 @@ cases! {
     find::redirect_chains_and_loops,
     find::redirect_paths_are_canonical,
     find::redirect_owner_row_rename_trash_no_loop,
+    folders::folder_redirects_round_trip,
     find::redirect_rows_survive_a_site_language_change,
     find::redirect_lookup_follows_chains,
     find::redirect_post_and_author_rows_are_independent,

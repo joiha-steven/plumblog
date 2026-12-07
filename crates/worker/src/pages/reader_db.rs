@@ -18,9 +18,10 @@ use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
-    Media, ORIGIN_KEY, PostKind, PostSummary, ReaderCover, ReaderFilter, ReaderLink, ReaderPost,
-    ReaderRelated, ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
-    RedirectHit, RedirectStore, SettingsStore, TaxonomyStore,
+    FolderRedirectStore, Media, ORIGIN_KEY, PostKind, PostSummary, ReaderCover, ReaderFilter,
+    ReaderLink, ReaderPost, ReaderRelated, ReaderSitemapRow, ReaderStore, ReaderTag,
+    ReaderTaxonCount, ReaderTaxonPage, Redirect, RedirectHit, RedirectStore, SettingsStore,
+    TaxonomyStore,
 };
 use std::collections::BTreeMap;
 
@@ -543,12 +544,21 @@ fn clamp(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSource for Db<'_, S> {
+impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore + FolderRedirectStore>
+    ReaderSource for Db<'_, S>
+{
     // 1 query.
     async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>> {
         #[cfg(test)]
         REDIRECT_LOOKUPS.with(|c| c.set(c.get() + 1));
         self.0.find_redirect_hit(path, default_lang).await
+    }
+
+    // 1 query.
+    async fn folder_redirect(&self, folders: &[&str]) -> Result<Option<Redirect>> {
+        #[cfg(test)]
+        REDIRECT_LOOKUPS.with(|c| c.set(c.get() + 1));
+        self.0.find_folder_redirect(folders).await
     }
 
     // 1 query.

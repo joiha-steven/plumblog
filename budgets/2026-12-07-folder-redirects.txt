@@ -1,0 +1,2 @@
+# why: folder redirects (#450, decision 2026-12-07-folder-redirects): the rule parser, the loop check, the folder probe and its D1 store, and the API branch for /* rules. Measured locally with the deploy's worker-build: 1,580,244 B gzip against the 1,573,888 budget main already filled; +6,600 covers the 6,356 B with room for rounding.
+wasm-gzip 6600
