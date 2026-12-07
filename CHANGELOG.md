@@ -6,6 +6,20 @@ into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
 ## Unreleased
 
+## 0.1.1 Alpha
+
+New in this release:
+
+- Files beyond pictures (#286: #431, #438, #442, #440). The media library now takes PDFs, Word, Excel and PowerPoint files, ZIP, 7z and RAR archives, MP4 and WebM videos, PSD and SVG, and plain text or CSV. Text is capped at 5 MB, everything else at 20 MB. Every file is checked by its content, not its name: a file that is not what it claims, or any HTML, script or program, is refused. Files download as attachments and never run on your site. In a post, a file shows as a link with its type and size, and a video plays in a player that loads nothing until the reader presses play. Under anonymity mode only pictures and text can be uploaded, because the other types can carry a name or a place that can't be removed. `blog backup` and `blog restore` copy files like any image, and `blog media clean` leaves them alone and counts them as kept.
+- Photos are cleaned in your browser before upload (#435). The admin strips location data from a picture on your own device, then sends it straight to storage. Uploads cost the Worker about the same whatever the photo's size. If the browser can't do it, the upload goes the old way and the server cleans it.
+- Tags and Series have their own places in the admin's sidebar, and Posts has a tag filter, with counts and sorting (#429).
+- You can put tags you pick in the reader's main menu, from Settings > Appearance (#434).
+- New owners see a short first-run checklist on Posts (#425).
+- The admin loads faster on a phone. Its first screen comes in one wave (#432), and Settings now scores 100 on Lighthouse mobile (#436).
+- A step-by-step install guide for people, from making a Cloudflare account to your own domain, with or without an AI helping: [docs/install.md](docs/install.md) (#427).
+
+- Update note: migration 0031 adds a `kind` column to the media table. Every existing item becomes a picture, and nothing else changes.
+
 - Update note: migration 0028 rewrites the post-list rows once. On a large multilingual site (several thousand posts in three languages) on the free plan, that can take more than one day of D1 writes, so it may finish on the next day's retry. After it, publishing a post in a multilingual site writes fewer rows, and turning "one language" off or on is checked against the day's write limit before anything changes.
 
 - The login `demo` is now reserved for demo sites. If any user on your site (writer or owner) is named `demo`, rename them before updating. A writer named `demo` cannot sign in after the update and its API tokens are refused; an owner named `demo` cannot finish an owner reset under that name. Nobody can take or change to that name.
@@ -23,7 +37,12 @@ into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 - Admin fixes: Settings no longer sits on its loading skeleton in Safari, which rejected time zones such as `CST6CDT` (#403). No other screen stays loading when a call fails: people, posts lists, the side navigation and early settings now show an error or a fallback (#408). Hover styles apply only where a pointer can hover, so buttons no longer look stuck after a tap on a phone (#410). In the posts list the date no longer runs under the language chips (#411).
 - The `demo-bar` sentence now shows whole or not at all, instead of being cut off at some widths (#413).
 
-For contributors: size caps now grow by adding one file in `budgets/` (#420), and the admin is tested in WebKit in CI (#412, #421).
+Known missing or limited:
+
+- Files over 20 MB, and videos longer than that allows. There is no multipart upload yet, so host long videos elsewhere and paste the link.
+- The Editor screen scores 99 on Lighthouse mobile, held back by font loading (#229).
+
+For contributors: size caps now grow by adding one file in `budgets/` (#420), and the admin is tested in WebKit in CI (#412, #421). Two timing tests no longer fail when CI is busy (#439).
 
 ## 0.1.0 Alpha
 
