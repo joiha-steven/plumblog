@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const SRC = readFileSync(new URL("../../themes/spring/assets/highlight.js", import.meta.url), "utf8");
-const LANGS = ["sh", "js", "ts", "python", "rust", "go", "c", "html", "css", "json", "yaml", "toml", "sql", "markdown", "diff"];
+const LANGS = ["sh", "console", "js", "ts", "python", "rust", "go", "c", "html", "css", "json", "yaml", "toml", "sql", "markdown", "diff"];
 const SMALL = 6_000;
 const LARGE = 48_000; // under the script's 50,000 limit; 8x: linear work grows 8x, quadratic 64x
 const BACKSTOP_MS = 300; // laptop worst 23 ms, CI about 2.5x that: this is 5x CI-normal
@@ -42,26 +42,42 @@ const CORPUS = (n) => ({
   "lifetimes": big("'a ", n),
 });
 
-function stubDom(blocks) {
-  const frag = () => {
-    const parts = [];
-    return { parts, append: (...n) => parts.push(...n) };
-  };
+// Strings appended become text nodes, as in a real DOM; an element's text grows with what is
+// appended to it (a line span holding its tokens).
+const node = (n) => (typeof n === "string" ? { nodeType: 3, textContent: n } : n);
+function element() {
   return {
-    createDocumentFragment: frag,
-    createElement: () => ({ className: "", textContent: "" }),
-    querySelectorAll: () => blocks,
+    nodeType: 1, className: "", textContent: "", childNodes: [],
+    append(...n) { for (const c of n.map(node)) { this.childNodes.push(c); this.textContent += c.textContent; } },
+    cloneNode() { return Object.assign(element(), { className: this.className }); },
   };
 }
 
-function block(lang, text) {
+function stubDom(blocks) {
+  const frag = () => {
+    const parts = [];
+    return { parts, childNodes: parts, append: (...n) => parts.push(...n.map(node)) };
+  };
+  return {
+    createDocumentFragment: frag,
+    createElement: element,
+    querySelectorAll: () => blocks,
+    querySelector: () => null, // no .prose: the code-block keys (same file) stay out of the timing
+  };
+}
+
+// `lined`: the renderer gave the block one .ln span per line (3+ lines), so painting re-cuts its
+// tokens into fresh line spans.
+function block(lang, text, lined = false) {
+  const flat = (ps) => ps.flatMap((p) => (p.className === "ln" ? flat(p.childNodes) : [p]));
   const code = {
     textContent: text,
     out: null,
-    querySelector: () => null,
+    querySelector: (sel) => (lined && sel === ":scope > .ln" ? {} : null),
     replaceChildren(f) {
-      this.out = f.parts.map((p) => (typeof p === "string" ? p : p.textContent)).join("");
-      this.tokens = f.parts.filter((p) => typeof p !== "string").map((p) => [p.className.slice(4), p.textContent]);
+      this.out = f.parts.map((p) => p.textContent).join("");
+      this.lines = f.parts.filter((p) => p.className === "ln").map((p) => p.textContent);
+      this.tokens = flat(f.parts).filter((p) => p.nodeType !== 3).map((p) => [p.className.slice(4), p.textContent]);
     },
   };
   return { dataset: { lang }, querySelector: () => code, code };
@@ -93,11 +109,11 @@ function run(blocks, count) {
 
 // Counts come from one run (they are the same every run); time is the best of seven, the
 // minimum being the least noisy estimate.
-function measure(lang, text) {
-  const b = block(lang, text);
+function measure(lang, text, lined = false) {
+  const b = block(lang, text, lined);
   const { calls, matched } = run([b], true);
   let ms = Infinity;
-  for (let k = 0; k < 7; k++) ms = Math.min(ms, run([block(lang, text)]).ms);
+  for (let k = 0; k < 7; k++) ms = Math.min(ms, run([block(lang, text, lined)]).ms);
   return { ms, calls, matched, b };
 }
 
@@ -146,4 +162,29 @@ test("Rust block comments nest", () => {
   run([b]);
   assert.deepEqual(b.code.tokens[0], ["comment", "/* a /* b */ still comment */"]);
   assert.deepEqual(b.code.tokens[1], ["keyword", "let"]);
+});
+
+// Numbered blocks: painting cuts the tokens again at every newline into line spans. A 2,000-line
+// block (tokens that span lines included: block comments, heredocs, output) costs 8x a 250-line one
+// and keeps every line, text unchanged.
+test("line spans: a 2,000-line block is re-cut in linear time, one span per line, text unchanged", () => {
+  const unit = {
+    js: "const x = `a ${b}`; /* two\n lines */ f(1);\n",
+    console: "$ cat <<EOF > f\nbody\nEOF\nok\n",
+    python: "def f(x):\n    return \"\"\"doc\n  more\"\"\"\n",
+    diff: "@@ -1 +1 @@\n-old\n+new\n",
+  };
+  for (const [lang, u] of Object.entries(unit)) {
+    const per = u.split("\n").length - 1;
+    const text = (lines) => u.repeat(Math.ceil(lines / per)).split("\n").slice(0, lines).join("\n") + "\n";
+    const s = measure(lang, text(250), true);
+    const l = measure(lang, text(2000), true);
+    assert.equal(l.b.code.out, text(2000), `${lang}: text changed`);
+    assert.equal(l.b.code.lines.length, 2000, `${lang}: one span per line`);
+    assert.ok(l.b.code.lines.every((t) => t.endsWith("\n") && t.indexOf("\n") === t.length - 1), `${lang}: a span holds exactly one line`);
+    assert.ok(l.b.code.tokens.length > 0, `${lang}: tokens kept inside the lines`);
+    const ratio = l.ms / Math.max(s.ms, 2);
+    assert.ok(ratio < 32, `${lang}: ${s.ms.toFixed(1)} ms -> ${l.ms.toFixed(1)} ms (x${ratio.toFixed(1)})`);
+    assert.ok(l.ms < BACKSTOP_MS, `${lang}: ${l.ms.toFixed(0)} ms`);
+  }
 });
