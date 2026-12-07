@@ -182,7 +182,20 @@ pub async fn media_uploads_complete_and_stale<S: Store>(db: &S) -> Check {
         "a part after completion is not written",
         !ok("put", put(3, "e3", 5).await)?,
     )?;
+    that(
+        "a marked item is not taken back",
+        !ok("unmarked", db.delete_unmarked_media(mid).await)?,
+    )?;
+    eq!(
+        "and its upload stays",
+        ok("get", db.media_upload(id).await)?.and_then(|x| x.media_id),
+        Some(mid),
+    )?;
     ok("delete_media", db.delete_media(mid).await)?;
+    that(
+        "no item to take back",
+        !ok("unmarked", db.delete_unmarked_media(mid).await)?,
+    )?;
     eq!(
         "the item's upload goes with it",
         ok("get", db.media_upload(id).await)?,

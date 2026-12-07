@@ -1,0 +1,2 @@
+# why: a chunked upload whose mark fails stays retryable (#463): one statement that takes an item back only while unmarked, its error path and the retried read. CI measured 1,594,766 B gzip on 85583f68 against a cap of 1,594,442; raised with headroom (PM).
+wasm-gzip 1024
