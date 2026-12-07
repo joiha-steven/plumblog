@@ -29,7 +29,7 @@
 1048 crates/worker/src/api/v1/settings.rs
 1003 crates/worker/src/d1/posts.rs
 950 crates/worker/src/d1/reader.rs
-2468 crates/worker/src/d1/reader_sql.rs
+893 crates/worker/src/d1/reader_sql.rs
 2812 crates/worker/src/pages/mod.rs
 863 crates/worker/src/pages/reader_db.rs
 1076 web/admin/src/api/mock.ts

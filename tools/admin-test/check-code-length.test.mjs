@@ -131,6 +131,8 @@ test("files: production Rust and TS over 800 lines fail; tests and generated fil
   const notCounted = {
     "crates/x/src/inline.rs": rs(700, tests),
     "crates/x/tests/t.rs": rs(900),
+    // Test-named files count as tests when their module is declared for tests (issue #478).
+    "crates/x/src/lib.rs": "#[cfg(test)]\nmod a_tests;\n#[cfg(test)]\nmod reader_tests;\n",
     "crates/x/src/a_tests.rs": rs(900),
     "crates/x/src/reader_tests/b.rs": rs(900),
     "crates/store/src/contract/c.rs": rs(900),
@@ -200,4 +202,61 @@ test("fails closed: an unreadable --base, or no origin/main in CI", () => {
   const local = runEnv({ ...process.env, CI: "" }, files, list);
   assert.equal(local.code, 0, local.out);
   assert.match(local.out, /note: no origin\/main here/);
+});
+
+// Issue #478: forms the first scanner missed.
+test("functions: decorated, computed and string-named methods; regex after `)` and `}`", () => {
+  const b = body(10);
+  assert.deepEqual(found(`class A {\n  @dec({ a: 1 })\n  m() {\n${b}\n  }\n}`), ["m:13"]);
+  assert.deepEqual(found(`class A {\n  [Symbol.iterator]() {\n${b}\n  }\n}`), ["[Symbol.iterator]:12"]);
+  assert.deepEqual(found(`const o = {\n  "foo-bar"() {\n${b}\n  },\n};`), ["foo-bar:12"]);
+  // A brace inside a regex must not end the function.
+  assert.deepEqual(found(`function r() {\n  if (a) /}/.test(x);\n${b}\n}`), ["r:13"]);
+  assert.deepEqual(found(`function r() {\n  if (a) {\n  }\n  /}/.test(x);\n${b}\n}`), ["r:15"]);
+  // Division after a value's `)` stays division.
+  assert.deepEqual(found(`function d() {\n  const z = (a + b) / 2 / c;\n${b}\n}`), ["d:13"]);
+});
+
+test("functions: typed and curried arrows count once; names from assignments", () => {
+  const b = body(10);
+  assert.deepEqual(found(`const f: (x: number) => void = (x) => {\n${b}\n};`), ["f:12"]);
+  assert.deepEqual(found(`const f = (a) => (b) => {\n${b}\n};`), ["f:12"]);
+  assert.deepEqual(found(`const o = {\n  foo: function () {\n${b}\n  },\n};`), ["foo:12"]);
+  assert.deepEqual(found(`export const g = async function* () {\n${b}\n};`), ["g:12"]);
+  assert.deepEqual(found(`const h = ok ? () => {\n${b}\n} : null;`), ["h:12"]);
+});
+
+test("rust test modules: all(test, ..), same line, brace on the next line, raw C strings, pub(in ..)", () => {
+  const cases = {
+    "all.rs": `#[cfg(all(test, feature = "x"))]\nmod t {\n${body(900)}\n}\n`,
+    "same.rs": `#[cfg(test)] mod t {\n${body(900)}\n}\n`,
+    "next.rs": `#[cfg(test)]\nmod t\n{\n${body(900)}\n}\n`,
+    "cstr.rs": `#[cfg(test)]\nmod t {\n    const B: &CStr = cr#"a"b}"#;\n${body(900)}\n}\n`,
+    "pubin.rs": `#[cfg(test)]\npub(in crate::d1) mod plans {\n${body(900)}\n}\n`,
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const r = run({ [`crates/x/src/${name}`]: rs(700, text) }, "");
+    assert.equal(r.code, 0, `${name}: ${r.out}`);
+  }
+  // Not test-only: `not(test)`, `any(test, ..)`, and code after the closing brace on its line.
+  assert.equal(run({ "crates/x/src/not.rs": rs(700, `#[cfg(not(test))]\nmod t {\n${body(200)}\n}\n`) }, "").code, 1);
+  assert.equal(run({ "crates/x/src/any.rs": rs(700, `#[cfg(any(test, feature = "x"))]\nmod t {\n${body(200)}\n}\n`) }, "").code, 1);
+  const after = `${rs(795)}#[cfg(test)]\nmod t {\n${body(50)}\n} fn sneaky() {}\n${rs(5)}`;
+  assert.match(run({ "crates/x/src/after.rs": after }, "").out, /after\.rs: file is 801 lines/);
+});
+
+test("rust test files: left out only when their module is declared for tests", () => {
+  const big = rs(900);
+  const lib = (decl) => ({ "crates/x/src/lib.rs": `${decl}\n`, "crates/x/src/foo_tests.rs": big });
+  assert.match(run(lib("mod foo_tests;"), "").out, /foo_tests\.rs: file is 900 lines/);
+  assert.equal(run(lib("#[cfg(test)]\nmod foo_tests;"), "").code, 0);
+  assert.equal(run(lib('#[cfg(feature = "contract-tests")]\nmod foo_tests;'), "").code, 0);
+  // A folder of tests, declared in the parent's mod.rs.
+  const dir = {
+    "crates/x/src/pages/mod.rs": "#[cfg(test)]\nmod page_tests;\n",
+    "crates/x/src/pages/page_tests/a.rs": big,
+  };
+  assert.equal(run(dir, "").code, 0);
+  dir["crates/x/src/pages/mod.rs"] = "mod page_tests;\n";
+  assert.match(run(dir, "").out, /page_tests\/a\.rs: file is 900 lines/);
 });
