@@ -67,11 +67,18 @@ enum Kind {
     /// Thai, Lao, Khmer, Myanmar: no spaces between words and no dictionary here, so each
     /// character (with its marks) counts as a unit; excerpts are cut by characters.
     SouthEastAsian,
+    /// CJK and full-width punctuation: part of the text, never a word.
+    Punct,
 }
 
 fn kind(c: char) -> Kind {
     match c as u32 {
+        0x3005..=0x3007 => Kind::Cjk,       // iteration mark, closing mark, ideographic zero
+        0x3000..=0x303F | 0x30FB | 0x2026           // CJK symbols and punctuation, katakana middle dot, ellipsis
+        | 0xFF01..=0xFF0F | 0xFF1A..=0xFF20 | 0xFF3B..=0xFF40 | 0xFF5B..=0xFF65 | 0xFFE0..=0xFFEF
+        => Kind::Punct,
         0x3040..=0x3098 | 0x309B..=0x30FF   // Hiragana, Katakana (not the voicing marks)
+        | 0xFF66..=0xFF9F                   // halfwidth Katakana
         | 0x3400..=0x4DBF                   // CJK Extension A
         | 0x4E00..=0x9FFF                   // CJK Unified Ideographs
         | 0xF900..=0xFAFF                   // CJK Compatibility Ideographs
@@ -94,7 +101,8 @@ pub(crate) fn is_cjk(c: char) -> bool {
 }
 
 /// Byte ranges of words in `s`: whitespace-separated runs, with each unspaced-script
-/// character (plus its marks) its own word.
+/// character (plus its marks and the punctuation after it) its own word. Punctuation that
+/// starts a run is a `Kind::Punct` unit: kept in the text, counted as nothing.
 fn words(s: &str) -> impl Iterator<Item = (usize, usize, Kind)> + '_ {
     let mut chars = s.char_indices().peekable();
     std::iter::from_fn(move || {
@@ -105,10 +113,11 @@ fn words(s: &str) -> impl Iterator<Item = (usize, usize, Kind)> + '_ {
         let k = kind(c);
         let mut end = start + c.len_utf8();
         while let Some(&(i, c)) = chars.peek() {
-            let joins = if k == Kind::Spaced {
-                !c.is_whitespace() && kind(c) == Kind::Spaced
-            } else {
-                is_mark(c)
+            let ck = kind(c);
+            let joins = match k {
+                Kind::Punct => false,
+                Kind::Spaced => !c.is_whitespace() && matches!(ck, Kind::Spaced | Kind::Punct),
+                _ => is_mark(c) || (ck == Kind::Punct && !c.is_whitespace()),
             };
             if !joins {
                 break;
@@ -123,7 +132,7 @@ fn words(s: &str) -> impl Iterator<Item = (usize, usize, Kind)> + '_ {
 /// Words in `s` as reading time counts them: each CJK or Thai-like character is one.
 #[must_use]
 pub fn word_count(s: &str) -> usize {
-    words(s).count()
+    words(s).filter(|w| w.2 != Kind::Punct).count()
 }
 
 /// Common adult silent-reading rates: words per minute for spaced scripts, characters per
@@ -146,6 +155,7 @@ impl Counter {
                 Kind::Spaced => self.spaced += 1,
                 Kind::Cjk => self.cjk += 1,
                 Kind::SouthEastAsian => self.sea += 1,
+                Kind::Punct => {}
             }
         }
     }
@@ -163,26 +173,61 @@ impl Counter {
     }
 }
 
-/// First `max` words of `s` with whitespace collapsed, plus an ellipsis when cut.
+/// Excerpt budget in half-words: a spaced word costs 2, a CJK character 1. Reading speed says
+/// the same (230 words/min vs 500 characters/min is 2.2 characters per word), so `max` words
+/// of Chinese or Japanese show about as much text as `max` English ones.
+const HALF: usize = 2;
+
+fn ends_sentence(w: &str) -> bool {
+    w.ends_with(['\u{3002}', '\u{ff01}', '\u{ff1f}'])
+}
+
+/// First `max` words of `s` with whitespace collapsed, plus an ellipsis when cut. CJK
+/// characters count half a word each; a cut in CJK text falls back to the last sentence end
+/// (U+3002, U+FF01, U+FF1F) when one lies in the final quarter of the budget.
+#[must_use]
 pub fn excerpt(s: &str, max: usize) -> String {
-    let mut out = String::new();
+    if max == 0 {
+        return String::new();
+    }
+    let budget = max * HALF;
+    let (mut out, mut used) = (String::new(), 0);
     let mut prev_end: Option<usize> = None;
-    for (taken, (start, end, _)) in words(s).enumerate() {
-        if taken == max {
+    // Output length after the last whole unit, and (length, cost) after the last sentence end.
+    let (mut kept, mut sentence) = (0, None::<(usize, usize)>);
+    for (start, end, k) in words(s) {
+        let cost = match k {
+            Kind::Cjk => 1,
+            Kind::Punct => 0,
+            _ => HALF,
+        };
+        if cost > 0 && used + cost > budget {
+            let cut = match sentence {
+                Some((len, at)) if at * 4 >= budget * 3 => len,
+                _ => kept,
+            };
+            out.truncate(cut);
             // Trailing separators read badly before an ellipsis ("word,...").
-            let trimmed = out.trim_end_matches([',', ';', ':', '-']).len();
+            let trimmed = out
+                .trim_end_matches([',', ';', ':', '-', '.', '\u{3001}', '\u{ff0c}'])
+                .len();
             out.truncate(trimmed);
             out.push('\u{2026}');
             return out;
         }
-        if let Some(p) = prev_end {
-            // Keep "no space" between adjacent unspaced characters; collapse other gaps.
-            if p != start {
-                out.push(' ');
-            }
+        // Keep "no space" between adjacent unspaced characters; collapse other gaps.
+        if prev_end.is_some_and(|p| p != start) {
+            out.push(' ');
         }
         out.push_str(&s[start..end]);
         prev_end = Some(end);
+        used += cost;
+        if cost > 0 {
+            kept = out.len();
+            if k == Kind::Cjk && ends_sentence(&s[start..end]) {
+                sentence = Some((kept, used));
+            }
+        }
     }
     out
 }
@@ -221,9 +266,9 @@ mod tests {
             excerpt("Vi\u{1ec7}t Nam \u{111}\u{1eb9}p l\u{1eaf}m", 2),
             "Vi\u{1ec7}t Nam\u{2026}"
         );
-        // Chinese: one character per word, no spaces inserted.
+        // Chinese: two characters per word, no spaces inserted.
         assert_eq!(
-            excerpt("\u{4e2d}\u{6587}\u{535a}\u{5ba2}", 2),
+            excerpt("\u{4e2d}\u{6587}\u{535a}\u{5ba2}", 1),
             "\u{4e2d}\u{6587}\u{2026}"
         );
         assert_eq!(excerpt("", 5), "");
@@ -242,8 +287,8 @@ mod tests {
         );
         // Decomposed kana voicing (macOS NFD) stays on its letter.
         assert_eq!(
-            excerpt("\u{304b}\u{3099}\u{304d}", 1),
-            "\u{304b}\u{3099}\u{2026}"
+            excerpt("\u{304b}\u{3099}\u{304d}\u{304f}", 1),
+            "\u{304b}\u{3099}\u{304d}\u{2026}"
         );
     }
 

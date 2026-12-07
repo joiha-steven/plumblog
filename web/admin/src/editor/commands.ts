@@ -390,14 +390,6 @@ export function link(view: EditorView, from: number, to: number, url: string, fa
   view.focus();
 }
 
-/** Words for the counter: Markdown syntax and URLs do not count. */
-export function countWords(text: string): number {
-  return text
-    .replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[#>*_`~|[\]^:$=+-]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean).length;
-}
-
 /**
  * The editor's Backspace: on an empty pair it added, both halves go; at the start of a list item
  * or quote, the mark goes. Never during IME composition, like every key in keys.ts.

@@ -263,6 +263,7 @@ worker   serde_json             # tests only: edits the JSON form of the embedde
 model    jiff                   # tests only: the zone table is checked against jiff on real instants (tests/zone_table.rs)
 model    jiff-tzdb              # tests only: the tz database the zone table is generated from
 model    serde_json             # tests only: reads tests/sizes-cases.json and site-image-cases.json, the cases the admin node tests run too
+markdown serde_json             # tests only: reads tests/word-cases.json, the cases the admin node tests run too
 cli      clap                   # argument parsing for the `blog` binary
 cli      ureq                   # blocking HTTPS to the Cloudflare REST API (setup, deploy)
 cli      serde                  # typed Cloudflare API responses

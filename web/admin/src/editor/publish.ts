@@ -18,7 +18,7 @@ import { icon } from "../icons";
 import { lang, loadArea, num, t } from "../i18n";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, toast } from "../ui";
-import { countWords } from "./commands";
+import { countText } from "./words";
 import type { EdState } from "./drafts";
 import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
 import { fieldSaveError, slugTakenLink } from "./fields-logic";
@@ -294,7 +294,7 @@ export function publishClick(host: PubHost, anchor: HTMLElement): void {
   const [title, markdown] = host.text();
   // Decided once: the address shown here is the slug sent.
   const plan = slugPlan(pub, title);
-  const words = countWords(`${title} ${markdown}`);
+  const { words, minutes } = countText(`${title} ${markdown}`);
   const question = pub.later ? t("admin.editor.pub.q_schedule") : pub.status === "published" ? t("admin.editor.pub.q_update") : t("admin.editor.pub.q_publish");
   const yes = h(
     "button",
@@ -319,7 +319,7 @@ export function publishClick(host: PubHost, anchor: HTMLElement): void {
         { class: "kv" },
         row(t("admin.editor.pub.address"), address(host, host.lang, plan.slug)),
         row(t("admin.editor.pub.when"), pub.later ? whenIn(atMs(pub.at)) : t("admin.editor.pub.now")),
-        row(t("admin.editor.pub.length"), t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) })),
+        row(t("admin.editor.pub.length"), t("admin.editor.words", { count: words, minutes: num(minutes) })),
       ),
       h("div", { class: "btn-row end" }, cancelBtn(), yes),
     ),

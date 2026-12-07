@@ -670,6 +670,7 @@ dependencies = [
  "plumblog-model",
  "pulldown-cmark",
  "pulldown-latex",
+ "serde_json",
  "unicode-normalization",
 ]
 

@@ -23,6 +23,7 @@ import { HREF } from "../router";
 import { chunkFailed, failed } from "../ui";
 import type { EditorOptions } from "./index";
 
+
 /** What main.ts hands the editor's load: the editor's options but the post, and the screen's hooks. */
 export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
   /** The post to open; undefined for a new one. */
@@ -206,12 +207,17 @@ const TOOLS: [IconName, string][][] = [
 ];
 const SHOW: Record<string, string> = { "": "", w: " wide-only", m: " wide-only mid", "-": " menu-only" };
 
-/** commands.ts countWords (that module carries CodeMirror). */
-const countWords = (text: string): number =>
-  text
-    .replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[#>*_`~|[\]^:$=+-]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean).length;
+/**
+ * words.ts `countText`, repeated: the frame imports nothing from the editor (a shared module would be a
+ * chunk outside the shell). tools/admin-test/word-count.test.mjs runs both on the same cases.
+ */
+export const countText = (text: string): { words: number; minutes: number } => {
+  const plain = text.replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[#>*_`~|[\]^:$=+-]+/g, " ").replace(/[\u3001-\u3004\u3008-\u303F\u30FB\u2026\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65\uFFE0-\uFFEF]/g, "");
+  const cjk = /[\u3005-\u3007\u3040-\u3098\u309B-\u30FA\u30FC-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F]|[\u{20000}-\u{2FFFF}]/gu;
+  const han = plain.match(cjk)?.length ?? 0;
+  const spaced = plain.replace(cjk, " ").split(/\s+/).filter(Boolean).length;
+  return { words: spaced + han, minutes: spaced + han ? Math.max(1, Math.ceil((spaced * 500 + han * 230) / 115000)) : 0 };
+};
 
 /** cm.ts `decorate`, line by line: the classes that change a line's box (headings, quotes, code, math). */
 function lineClasses(lines: string[]): string[] {
@@ -269,8 +275,8 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
   const status = post?.status ?? "draft";
   // i18n: admin.status.draft admin.status.scheduled admin.status.published admin.status.trashed
   const statusName = t(`admin.status.${status}`);
-  const words = countWords(`${title} ${body}`);
-  const wcText = words ? t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) }) : t("admin.editor.words_none");
+  const { words, minutes } = countText(`${title} ${body}`);
+  const wcText = words ? t("admin.editor.words", { count: words, minutes: num(minutes) }) : t("admin.editor.words_none");
   const pubText = status === "scheduled" ? t("admin.editor.pub.schedule") : status === "published" ? t("admin.editor.pub.update") : t("admin.editor.pub.publish");
 
   const modes: [IconName, string][] = [["pen", t("admin.editor.mode.write")], ...(width >= 900 ? [["split", t("admin.editor.mode.split")] as [IconName, string]] : []), ["eye", t("admin.editor.mode.preview")]];
