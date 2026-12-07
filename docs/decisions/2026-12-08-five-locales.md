@@ -16,8 +16,11 @@ language costs about 5 KB gzip and five would add about 25 KB.
 - Until it has loaded (first request, a failed fetch, or never: missing, oversized or invalid
   is final for the isolate, a network failure retried), pages in `en` and `vi` cache as usual;
   a page in another language renders from the `en`/`vi` theme and is not cacheable. The pushed
-  theme does not wait for the asset. The pre-render job waits (unfinished, nothing marked)
-  only when the site has a language that needs the asset. A build with only embedded
+  theme does not wait for the asset; one built without it is not cacheable in the other
+  languages either, and is rebuilt once from its kept parse when the asset comes in, so a
+  page is never cached with another language's fallback text. Concurrent cold requests share
+  one fetch. The pre-render job waits (unfinished, nothing marked) only when the site has a
+  language that needs the asset, and logs why. A build with only embedded
   languages never fetches.
 - Language matching is `plumblog_i18n::best_match`, used by the admin, the search refusal,
   theme catalogs and the CLI.

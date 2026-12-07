@@ -289,6 +289,10 @@ async fn prerender(
         // pages left unstored are marked handled: wait (unfinished, nothing marked) rather than
         // lose the version's pre-render. A site in embedded languages only never waits.
         Ok(s) if crate::reader_locales::waits_for(&s.languages) => {
+            console_log!(
+                "job.run {PRERENDER_JOB} waiting: {}",
+                crate::reader_locales::why_waiting(&s.languages)
+            );
             report.unfinished = true;
             return 0;
         }
