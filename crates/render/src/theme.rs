@@ -1598,24 +1598,7 @@ fn add_functions(
     env.add_filter("css_string", |s: &str| {
         Value::from_safe_string(css_string(s))
     });
-    // Templates link theme files that only some pages need (the code highlighter) by name.
-    let assets_base = assets_url.to_owned();
-    env.add_function(
-        "asset",
-        move |path: &str| -> Result<String, minijinja::Error> {
-            if path.is_empty()
-                || path.starts_with('/')
-                || path.contains("..")
-                || path.contains("//")
-            {
-                return Err(minijinja::Error::new(
-                    minijinja::ErrorKind::InvalidOperation,
-                    format!("asset({path:?}): give a path inside the theme's assets/ folder"),
-                ));
-            }
-            Ok(format!("{assets_base}/{path}"))
-        },
-    );
+    crate::asset::add(env, assets_url);
     env.add_function(
         "slot",
         move |state: &State, name: &str| -> Result<Value, minijinja::Error> {

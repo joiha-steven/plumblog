@@ -35,12 +35,17 @@ fn seed(name: &str) -> u64 {
 pub(crate) fn cloud(items: &Value, ordered: Option<bool>) -> Result<Vec<Value>, minijinja::Error> {
     let mut rows = Vec::new();
     for item in items.try_iter()? {
-        let count = u32::try_from(item.get_attr("count")?).unwrap_or(0);
         let mut name = item.get_attr("name")?;
         if name.is_undefined() {
             name = item.get_attr("year")?;
         }
-        rows.push((seed(&name.to_string()), name.to_string(), count, item));
+        let name = name.to_string();
+        // A theme passing the wrong list must fail loudly, not draw every word at one size.
+        let count = u32::try_from(item.get_attr("count")?).map_err(|e| {
+            let what = format!("cloud: `{name}` has no post count: {e}");
+            minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, what)
+        })?;
+        rows.push((seed(&name), name, count, item));
     }
     if ordered != Some(true) {
         rows.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
@@ -57,7 +62,8 @@ pub(crate) fn cloud(items: &Value, ordered: Option<bool>) -> Result<Vec<Value>, 
 
 #[cfg(test)]
 mod tests {
-    use super::step;
+    use super::{cloud, step};
+    use minijinja::Value;
 
     #[test]
     fn steps() {
@@ -70,5 +76,12 @@ mod tests {
         assert_eq!(of(&[1, 2, 3, 6]), [1, 2, 3, 4]);
         assert_eq!(of(&[1, 2, 5, 10, 20]), [1, 2, 3, 3, 4]);
         assert_eq!(of(&[1, 2, 3, 500]), [1, 1, 2, 4]);
+    }
+
+    #[test]
+    fn an_item_without_a_post_count_is_an_error() {
+        let items = Value::from(vec![minijinja::context! { name => "rust" }]);
+        let err = cloud(&items, None).unwrap_err().to_string();
+        assert!(err.contains("`rust` has no post count"), "{err}");
     }
 }

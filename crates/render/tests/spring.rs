@@ -481,14 +481,20 @@ fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
 #[test]
 fn inlined_css_fits_the_budget() {
     let files = theme_files();
-    let theme = load(&files, &BTreeMap::new());
-    let len = theme.css().len();
-    println!("spring inlined css: {len} bytes");
-    assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
     // The raw cap (base plus budgets/ files, see css_cap) keeps growth visible in review.
     let cap = css_cap::css_raw_cap();
-    assert!(len < cap, "inlined css grew to {len} bytes (cap {cap})");
+    for options in css_cap::CONFIGURATIONS {
+        let chosen = options.iter().map(|&(k, v)| (k.to_owned(), v.into()));
+        let theme = load(&files, &chosen.collect());
+        let len = theme.css().len();
+        println!("spring inlined css {options:?}: {len} bytes");
+        assert!(!theme.css().contains("/*"), "comments are stripped");
+        assert!(
+            len < cap,
+            "{options:?}: inlined css grew to {len} bytes (cap {cap})"
+        );
+    }
 }
 
 #[test]
