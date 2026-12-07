@@ -421,6 +421,15 @@ scripts/check-admin-css web/admin/css || fail "admin CSS rules (see scripts/chec
 step "admin contrast: text 4.5:1, focus ring and field edges 3:1 on every surface"
 scripts/check-admin-contrast || fail "admin contrast: text, focus ring and field edges (see scripts/check-admin-contrast for why)"
 
+step "code length: files <= 800 lines, TS/JS functions <= 150, listed ones never growing"
+# Raises are judged against main's list; CI checks out one commit, so fetch main's tip if needed.
+git rev-parse -q --verify refs/remotes/origin/main > /dev/null \
+  || git fetch -q --depth=1 origin main:refs/remotes/origin/main \
+  || if [ -n "${CI:-}" ]; then fail "could not fetch origin/main for the code-length list"; \
+     else echo "check: note: could not fetch origin/main; code-length raises not checked"; fi
+scripts/check-code-length \
+  || fail "code length (split the file or function; see scripts/check-code-length for why)"
+
 step "vi locales: one tone-mark placement (mark on the second vowel of oa, oe, uy)"
 scripts/check-vi-accents || fail "vi tone marks (run scripts/check-vi-accents)"
 
@@ -444,6 +453,15 @@ for f in "${files[@]}"; do
   if [ "$n" -gt "$max" ]; then bad+="$f "; echo "  $f: $n lines (max $max)"; fi
 done
 [ -z "$bad" ] || fail "docs over their line limit; cut repetition: $bad"
+# The line cap means nothing if one line holds a paragraph: guide prose lines stay <= 220
+# characters (code blocks and table rows excepted, where a break would change meaning).
+bad=""
+for f in "${files[@]}"; do
+  case "$f" in guides/*.md) ;; *) continue ;; esac
+  long=$(awk '/^(```|~~~)/ { fence = !fence; next } !fence && !/^\|/ && length($0) > 220 { print FILENAME ":" NR ": " length($0) " chars" }' "$f")
+  if [ -n "$long" ]; then bad+="$f "; echo "$long" | sed 's/^/  /'; fi
+done
+[ -z "$bad" ] || fail "guide lines over 220 characters; split the sentence or the guide: $bad"
 
 step "dependencies only via workspace"
 manifests=()
