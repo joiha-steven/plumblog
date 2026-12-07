@@ -19,7 +19,12 @@ each part to the Worker, which streams it into R2.
   links, serving as an attachment, no `<picture>`, no sizes) treats it as a file with no new code;
   its stored name keeps the sniffed type's extension (`painting.jpg`). The admin says so before
   the upload: it will be attached as a file, and a version under 20 MB is needed to show it in a
-  post. Video over 20 MiB keeps its video type and plays in `<video>` (range requests already work).
+  post. Location is still always removed (decision 2026-12-05-strip-gps-from-uploads): the
+  Worker cannot read a file this size, so the admin removes it in the browser before splitting,
+  and only a signed-in browser session saying `scrubbed: true` may start a picture this large
+  (the trust model of the scrubbed single upload, decision 2026-12-07-upload-stream). A token,
+  `blog` or MCP is refused for a picture over 20 MiB; it can send a smaller version or a file
+  type instead. Video over 20 MiB keeps its video type and plays in `<video>` (range requests already work).
 - **Largest file**: the setting `media_file_max_bytes`, default 500 MiB on both plans (the plan
   limits table, `file_upload_max`), range 20 MiB (no file over the picture cap) to 5 GiB. Owner
   sets it in Settings > Media. The daily upload cap still bounds it.
@@ -55,15 +60,31 @@ a multipart object's whole hash, so a row never carries a hash its bytes were no
 
 ## Cleanup
 
-An upload not completed within 24 hours is aborted by the cron (`jobs`, every 10 minutes, a
-bounded number per run): the R2 parts are removed, the bytes of parts never stored are given back,
-the rows deleted. R2's own default bucket rule (abort incomplete multipart uploads after 7 days)
-stays as the backstop if the cron is ever off.
+An upload not completed within 24 hours (`api::UPLOAD_PARTS_TTL_MS`) is aborted by the daily
+cron run (03:10 UTC, `jobs`, at most 8 uploads a run so the run stays under the Free plan's 50
+subrequests): the R2 parts are removed, the bytes of parts never stored are given back, the rows
+deleted; finished uploads' rows go after the same 24 hours. So an abandoned upload is gone 24 to
+48 hours after it started. The daily run was chosen over the 10-minute one because the JS gate
+in `entry.mjs` loads the Worker only when a job is due, and the daily run always passes it.
+R2's own default bucket rule (abort incomplete multipart uploads after 7 days) is the backstop:
+it also covers the parts of an upload whose user was deleted (the rows go with the user, the
+reserved bytes stay counted). Tested in `tools/worker-test/media-chunked.test.mjs`.
+
+Edge cases, as built: the same part sent twice at the same moment may keep the older etag;
+`complete` then fails and the client sends that part again. Bytes of an object refused at
+`complete` (wrong type, wrong size) stay counted for the day, as for any stored-then-removed
+object. Error answers carry `error` and `field` (and `missing` ranges at `complete`); the detail
+(the expected part size, "use POST /api/v1/media") is in the Worker log and the API reference.
 
 ## MCP, backup
 
 MCP has no upload tool (a JSON-RPC message cannot carry file bytes), so it refuses every upload,
-large or not, as before. `blog backup` and restore copy big files by row as they copy small ones.
+large or not, as before. `blog backup` and restore copy big files by row as they copy small ones,
+streaming through a file (never whole in memory) up to the 5 GiB stored-object cap; the Cloudflare
+REST API's own limit for one object request is measured in the drill. A dump carries no rows of
+`media_uploads` and `media_upload_parts` (`NO_ROWS`, also `SELF_PRUNING` on restore): an upload in
+progress names an R2 multipart upload that exists only in the source bucket, so on another bucket
+it could never finish. The user uploads again; the source's parts are aborted by its own cron.
 
 ## What was measured
 

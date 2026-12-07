@@ -42,6 +42,7 @@ impl MediaUploadStore for MemoryStore {
                     parts: new.parts,
                     day: new.day,
                     created_at: new.created_at,
+                    scrubbed: new.scrubbed,
                     media_id: None,
                 },
             );

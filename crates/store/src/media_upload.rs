@@ -26,6 +26,9 @@ pub struct MediaUpload {
     /// UTC day the bytes were reserved on.
     pub day: i64,
     pub created_at: i64,
+    /// The browser said it removed the location before splitting the file (a picture, from the
+    /// admin only); the Worker never reads the bytes, so it is the client's word.
+    pub scrubbed: bool,
     /// The item, once completed. Deleting the item deletes the row.
     pub media_id: Option<MediaId>,
 }
@@ -45,6 +48,7 @@ pub struct NewMediaUpload {
     pub parts: i64,
     pub day: i64,
     pub created_at: i64,
+    pub scrubbed: bool,
 }
 
 /// A stored part (`media_upload_parts`).

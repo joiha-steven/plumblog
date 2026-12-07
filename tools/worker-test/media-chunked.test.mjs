@@ -89,14 +89,22 @@ const today = () => Math.floor(Date.now() / DAY);
 const usedToday = () => Number(w.query(`SELECT bytes FROM upload_usage WHERE day = ${today()}`)[0]?.bytes ?? 0);
 
 /** Starts and sends every part of `bytes`; the started upload. */
-async function sendAll(mime, name, bytes, opts) {
-  const s = await start({ mime, name, bytes: bytes.length }, opts);
+async function sendAll(mime, name, bytes, opts = {}) {
+  const { fields = {}, ...as } = opts;
+  opts = as;
+  const s = await start({ mime, name, bytes: bytes.length, ...fields }, opts);
   assert.equal(s.status, 201, s.text);
   for (let n = 1; n <= s.json.parts; n++) {
     const r = await putPart(s.json.id, n, slice(bytes, n), opts);
     assert.equal(r.status, 200, r.text);
   }
   return s.json;
+}
+
+/** Waits for a Worker log line matching `re` (log lines arrive a moment after the answer). */
+async function logged(re) {
+  for (let i = 0; i < 50 && !re.test(w.log()); i++) await new Promise((ok) => setTimeout(ok, 100));
+  assert.match(w.log(), re);
 }
 
 /** Parts R2 still holds for the upload of `id` (miniflare's own tables). */
@@ -141,14 +149,26 @@ describe("upload in parts", () => {
     assert.equal((await putPart(s.id, 3, slice(pdf, 3))).status, 409);
   });
 
+  test("a picture over 20 MiB goes in parts only from a browser session that removed its location", async () => {
+    const tok = await start({ mime: "image/jpeg", name: "p.jpg", bytes: 21 * MIB, scrubbed: true });
+    assert.deepEqual([tok.status, tok.json.error, tok.json.field], [403, "auth.forbidden", "mime"], "a token, even saying scrubbed");
+    await logged(/a picture over the single upload's cap can only be uploaded from the admin/);
+    const bare = await start({ mime: "image/png", name: "p.png", bytes: 21 * MIB }, owner);
+    assert.deepEqual([bare.status, bare.json.error, bare.json.field], [400, "input.invalid", "scrubbed"], "a session without the flag");
+    const no = await start({ mime: "image/png", name: "p.png", bytes: 21 * MIB, scrubbed: false }, owner);
+    assert.equal(no.status, 400);
+    assert.equal(w.query("SELECT COUNT(*) AS n FROM media_uploads WHERE name LIKE 'p.%'")[0].n, 0, "nothing started");
+  });
+
   test("a 21 MiB JPEG is stored as a file (application/octet-stream), no sizes, served as an attachment", async () => {
     const jpg = JPEG(21 * MIB);
-    const s = await sendAll("image/jpeg", "Painting.JPEG", jpg);
-    const c = await complete(s.id);
+    const s = await sendAll("image/jpeg", "Painting.JPEG", jpg, { ...owner, fields: { scrubbed: true } });
+    assert.equal(w.query(`SELECT scrubbed FROM media_uploads WHERE id = ${s.id}`)[0].scrubbed, 1);
+    const c = await complete(s.id, owner);
     assert.equal(c.status, 201, c.text);
     assert.deepEqual([c.json.mime, c.json.kind, c.json.width, c.json.variants], ["application/octet-stream", "file", null, []]);
     assert.match(w.query(`SELECT r2_key FROM media WHERE id = ${c.json.id}`)[0].r2_key, /\/painting\.jpg$/);
-    const back = await api("GET", `/api/v1/media/${c.json.id}/original`);
+    const back = await api("GET", `/api/v1/media/${c.json.id}/original`, owner);
     assert.equal(back.headers.get("content-type"), "application/octet-stream");
     assert.match(back.headers.get("content-disposition") ?? "", /^attachment/);
     assert.equal(sha256hex(back.buf), sha256hex(jpg));
@@ -191,13 +211,13 @@ describe("upload in parts", () => {
     const last = await putPart(id, 3, Buffer.alloc(1000));
     assert.equal(last.status, 400);
     // The expected size is in the Worker log (an error's detail is not in the answer).
-    assert.match(w.log(), new RegExp(`media upload ${id}: part 3 is 1000 bytes, must be ${MIB}`), "the last part is the rest");
+    await logged(new RegExp(`media upload ${id}: part 3 is 1000 bytes, must be ${MIB}`));
     const past = await putPart(id, 4, Buffer.alloc(10));
     assert.equal(past.status, 400, past.text);
     assert.equal(past.json.field, "n");
     assert.equal((await putPart(id, 0, Buffer.alloc(10))).status, 404, "0 is no part number");
     assert.equal((await putPart(id, 1, Buffer.alloc(PART + 1))).status, 413, "over a part's cap");
-    assert.match(w.log(), /media upload \d+: part 1 is 1000 bytes, must be 10485760/);
+    await logged(/media upload \d+: part 1 is 1000 bytes, must be 10485760/);
     assert.deepEqual((await api("GET", `/api/v1/media/uploads/${id}`)).json.done, []);
     assert.equal((await api("DELETE", `/api/v1/media/uploads/${id}`)).status, 204);
   });
@@ -206,7 +226,7 @@ describe("upload in parts", () => {
     const small = await start({ mime: "application/pdf", name: "s.pdf", bytes: 20 * MIB });
     assert.equal(small.status, 400, small.text);
     assert.deepEqual(small.json, { error: "input.invalid", field: "bytes" });
-    assert.match(w.log(), /media upload in parts: 20971520 bytes fit one request/);
+    await logged(/media upload in parts: 20971520 bytes fit one request/);
     const big = await start({ mime: "application/pdf", name: "b.pdf", bytes: 500 * MIB + 1 });
     assert.equal(big.status, 413, big.text);
     assert.deepEqual([big.json.error, big.json.limit_bytes], ["api.body_too_large", 500 * MIB]);
@@ -290,6 +310,73 @@ describe("upload in parts", () => {
     assert.equal((await api("DELETE", `/api/v1/media/uploads/${id}`)).status, 204);
   });
 
+  test("anonymity mode turned on after the start: complete aborts the upload, 409, nothing stored", async () => {
+    w.exec(`INSERT OR REPLACE INTO upload_usage (day, bytes) VALUES (${today()}, 0)`);
+    const s = await sendAll("application/pdf", "anon.pdf", PDF(21 * MIB));
+    const key = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${s.id}`)[0].r2_key;
+    const uploadId = r2Parts(s.id);
+    assert.equal((await setting("anonymity", true)).status, 204);
+    try {
+      const c = await complete(s.id);
+      assert.deepEqual([c.status, c.json.error], [409, "media.anonymity_files"]);
+      assert.equal((await api("GET", `/api/v1/media/uploads/${s.id}`)).status, 404, "aborted");
+      assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(key)}`)[0].n, 0);
+      assert.equal(w.r2Size(key), null);
+      assert.equal(r2PartsOf(uploadId).parts, 0, "R2 dropped the parts");
+      // A part is refused the same way.
+      const t = await start({ mime: "application/pdf", name: "anon2.pdf", bytes: 21 * MIB });
+      assert.equal(t.status, 409, "and no new one starts");
+    } finally {
+      assert.equal((await setting("anonymity", false)).status, 204);
+    }
+    const u = await start({ mime: "application/pdf", name: "anon3.pdf", bytes: 21 * MIB });
+    assert.equal((await setting("anonymity", true)).status, 204);
+    try {
+      const r = await putPart(u.json.id, 1, Buffer.alloc(PART));
+      assert.deepEqual([r.status, r.json.error], [409, "media.anonymity_files"]);
+      assert.equal((await api("GET", `/api/v1/media/uploads/${u.json.id}`)).status, 404, "aborted");
+    } finally {
+      assert.equal((await setting("anonymity", false)).status, 204);
+    }
+  });
+
+  test("past its 24 hours an upload takes no part and does not complete", async () => {
+    const s = await sendAll("application/pdf", "late.pdf", PDF(21 * MIB));
+    w.exec(`UPDATE media_uploads SET created_at = created_at - ${DAY} - 1000 WHERE id = ${s.id}`);
+    assert.equal((await putPart(s.id, 1, Buffer.alloc(PART))).status, 404);
+    assert.equal((await complete(s.id)).status, 404);
+    assert.equal(w.query(`SELECT media_id FROM media_uploads WHERE id = ${s.id}`)[0].media_id, null);
+    assert.equal((await api("DELETE", `/api/v1/media/uploads/${s.id}`)).status, 204);
+  });
+
+  test("an abort racing a completion: the abort never deletes a merged object, and the completion undoes its item", async () => {
+    // The abort lands after R2 merged the parts but before the item was written: R2 refuses the
+    // abort, and the object must stay for the completion about to write its item.
+    const a = await sendAll("application/pdf", "race-a.pdf", PDF(21 * MIB));
+    const made = await complete(a.id);
+    assert.equal(made.status, 201);
+    const keyA = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${a.id}`)[0].r2_key;
+    w.exec(`UPDATE media_uploads SET media_id = NULL WHERE id = ${a.id}; DELETE FROM media WHERE id = ${made.json.id};`);
+    assert.equal((await api("DELETE", `/api/v1/media/uploads/${a.id}`)).status, 204);
+    assert.equal(w.r2Size(keyA), 21 * MIB, "the merged object is kept");
+    // Local R2 accepts the abort of a merged upload silently (Cloudflare's refuses it): either
+    // way nothing here deletes the object.
+    assert.equal((await api("GET", `/api/v1/media/uploads/${a.id}`)).status, 404, "the upload row is gone");
+    // The abort lands between the item's insert and the upload's mark (a trigger plays it): the
+    // completion finds its upload gone and removes the item and the object it just wrote.
+    const b = await sendAll("application/pdf", "race-b.pdf", PDF(21 * MIB));
+    const keyB = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${b.id}`)[0].r2_key;
+    w.exec(`CREATE TRIGGER race_abort AFTER INSERT ON media WHEN NEW.r2_key = ${sq(keyB)} BEGIN DELETE FROM media_uploads WHERE r2_key = NEW.r2_key; END;`);
+    try {
+      const c = await complete(b.id);
+      assert.equal(c.status, 404, c.text);
+      assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(keyB)}`)[0].n, 0, "no item without its upload");
+      assert.equal(w.r2Size(keyB), null, "and no object without an item");
+    } finally {
+      w.exec("DROP TRIGGER race_abort");
+    }
+  });
+
   test("anonymity mode on refuses an upload in parts", async () => {
     assert.equal((await setting("anonymity", true)).status, 204);
     try {
@@ -327,6 +414,6 @@ describe("upload in parts", () => {
     assert.equal(r2PartsOf(uploadId).parts, 0, "R2 dropped the parts");
     assert.equal(usedToday(), used - (21 * MIB - PART), "the parts never sent are given back");
     assert.equal((await api("GET", `/api/v1/media/${made.json.id}`)).status, 200, "the finished item stays");
-    assert.match(w.log(), /job\.run media\.uploads aborted=1 completed_removed=1/);
+    await logged(/job\.run media\.uploads aborted=1 completed_removed=1/);
   });
 });

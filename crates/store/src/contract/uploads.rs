@@ -19,6 +19,7 @@ fn upload(user: UserId, key: &str, created_at: i64) -> NewMediaUpload {
         parts: 3,
         day: 7,
         created_at,
+        scrubbed: true,
     }
 }
 
@@ -54,6 +55,7 @@ pub async fn media_uploads_round_trip<S: Store>(db: &S) -> Check {
                 got.day,
                 got.created_at
             ),
+            got.scrubbed,
             got.media_id,
         ),
         (
@@ -65,6 +67,7 @@ pub async fn media_uploads_round_trip<S: Store>(db: &S) -> Check {
             "big.jpg",
             "A hill",
             (25, 10, 3, 7, T0),
+            true,
             None,
         ),
     )?;

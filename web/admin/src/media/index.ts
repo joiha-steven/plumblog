@@ -190,7 +190,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
           ? // `loading` before `src`: an image starts loading the moment it gets a source, detached or not.
             h("img", { ...(first ? { fetchpriority: "high" } : { loading: "lazy" }), ...(first || firstShown ? { src: sizedSrc(m, TILE_PX) } : { "data-src": sizedSrc(m, TILE_PX) }), width: m.width ?? 4, height: m.height ?? 3, alt: "" })
           : // A file or video has no picture: its type, drawn the same size as a picture so the grid keeps its rows.
-            h("span", { class: "tile-file" }, icon(iconOf(m.mime)), h("b", {}, kindOf(m.mime))),
+            h("span", { class: "tile-file" }, icon(iconOf(m.mime)), h("b", {}, kindOf(m.mime, nameOf(m.src)))),
         m.alt === "" && m.kind !== "file" ? lamp("badge-na") : null,
       ),
       h("span", { class: "tile-txt" }, h("span", { class: "fname" }, name), h("span", { class: "fmeta" }, metaOf(m))),

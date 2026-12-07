@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS media_uploads (
   parts        INTEGER NOT NULL CHECK (parts = (bytes + part_bytes - 1) / part_bytes),
   day          INTEGER NOT NULL,
   created_at   INTEGER NOT NULL,
+  scrubbed     INTEGER NOT NULL DEFAULT 0 CHECK (scrubbed IN (0, 1)), -- the browser removed location (pictures)
   media_id     INTEGER REFERENCES media (id) ON DELETE CASCADE
 );
 -- The cron's oldest-first scan.

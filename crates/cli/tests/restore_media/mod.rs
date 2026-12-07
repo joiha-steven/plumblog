@@ -3,7 +3,7 @@
 //! check that keeps a bad file out of R2.
 
 use super::{GOOD, TempDir, client};
-use crate::backup::{BUCKET, Ran, backup, media, ok, put_object, row, set_up};
+use crate::backup::{BUCKET, Ran, backup, media, ok, put_object, row, set_up, sha_hex};
 use crate::fake_cf::{Failure, Fake};
 use plumblog_cli::migrations;
 use plumblog_cli::restore::media::{Options, run};
@@ -593,4 +593,51 @@ fn a_pdf_and_an_mp4_survive_backup_and_restore_byte_for_byte() {
         .map(|r| r.header("content-type").unwrap_or("").to_string())
         .collect();
     assert_eq!(types, ["application/pdf", "video/mp4"]);
+}
+
+#[test]
+fn a_file_past_the_old_cap_goes_back_to_r2_byte_for_byte() {
+    let (fake, dir) = set_up();
+    let body = crate::backup::big_body(25 * 1024 * 1024);
+    row(&fake, 1, "media/v/big.mp4", body.len(), &[]);
+    put_object(&fake, "media/v/big.mp4", &body, None);
+    ok(&backup(&fake, &dir));
+    empty_r2(&fake);
+    let skip = fake.requests().len();
+    let r = restore(&fake, &dir, true);
+    ok(&r);
+    let back = r2(&fake, "media/v/big.mp4").unwrap();
+    assert_eq!(back.len(), body.len());
+    assert_eq!(sha_hex(back.as_bytes()), sha_hex(body.as_bytes()));
+    // The body went up with its size, not chunked.
+    let put = fake.requests()[skip..]
+        .iter()
+        .find(|q| q.method == "PUT" && q.path.contains("/objects/"))
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        put.header("content-length"),
+        Some(body.len().to_string().as_str())
+    );
+    // A re-run reads R2's copy back by hash and writes nothing.
+    let again = restore(&fake, &dir, true);
+    ok(&again);
+    assert!(again.out.contains("1 already in R2"), "{}", again.out);
+}
+
+#[test]
+fn an_api_refusal_of_a_big_put_names_the_object_and_the_status() {
+    let (fake, dir) = backed_up();
+    fake.fail_on(
+        "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/media/a/a.png",
+        Failure::Status(413),
+    );
+    let r = restore(&fake, &dir, true);
+    assert_eq!(code(&r), Code::RestoreMediaIncomplete);
+    let line = r
+        .out
+        .lines()
+        .find(|l| l.contains("restore.media_failed") && l.contains("media/a/a.png"))
+        .unwrap_or_else(|| panic!("{}", r.out));
+    assert!(line.contains("413"), "{line}");
 }

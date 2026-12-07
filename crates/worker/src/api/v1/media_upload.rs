@@ -141,6 +141,69 @@ async fn start_checks<'a>(
     Ok((ty, mime, bytes))
 }
 
+/// Whether a picture may go up in parts: location is always removed from pictures (the owner's
+/// rule), and the Worker cannot read a file this large, so only the admin in a signed-in browser
+/// may send one, having removed location before splitting it, and it must say so. The trust
+/// model of `media::upload_scrubbed`: the client's word, which a lying client spends only on its
+/// own uploader's metadata. A token (CLI, MCP, scripts) is 403: such a picture must be made
+/// smaller than 20 MiB, which the single upload scrubs itself.
+fn picture_scrubbed(ctx: &Ctx, p: &Principal, input: &Input) -> Result<bool> {
+    let rid = ctx.request_id.as_str();
+    if !matches!(p, Principal::Session { .. }) {
+        worker::console_log!(
+            "[{rid}] media upload in parts refused: a picture over the single upload's cap can \
+             only be uploaded from the admin, which removes its location first"
+        );
+        return Err(Error::new(
+            ErrorCode::Forbidden,
+            "mime: a picture this large can only be uploaded from the admin, which removes its location first",
+        )
+        .at("mime"));
+    }
+    if input.bool("scrubbed") != Some(true) {
+        worker::console_log!(
+            "[{rid}] media upload in parts refused: a picture without scrubbed=true (location \
+             must be removed in the browser first)"
+        );
+        return Err(invalid(
+            "scrubbed",
+            "a picture this large must have its location removed first",
+        ));
+    }
+    Ok(true)
+}
+
+/// Whether `u` is past its time: the cron would abort it, so nothing more is taken for it.
+fn expired(ctx: &Ctx, u: &MediaUpload) -> bool {
+    ctx.now >= u.created_at.saturating_add(UPLOAD_PARTS_TTL_MS)
+}
+
+/// Refuses an unfinished upload past its time (404, as the cron will make it), or once
+/// anonymity mode is on: nothing over the single upload's cap can be cleaned, so the upload is
+/// aborted then, as `DELETE` would (409 `media.anonymity_files`).
+async fn still_open(ctx: &Ctx, u: &MediaUpload) -> Result<()> {
+    let rid = ctx.request_id.as_str();
+    if expired(ctx, u) {
+        worker::console_log!("[{rid}] media upload {} refused: past its 24 hours", u.id);
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            format!("media upload {} expired", u.id),
+        ));
+    }
+    if strip_mode(ctx).await? == Mode::All {
+        drop_upload(&ctx.store, &bucket(ctx)?, rid, u).await;
+        worker::console_log!(
+            "[{rid}] media upload {} aborted: anonymity mode was turned on",
+            u.id
+        );
+        return Err(Error::new(
+            ErrorCode::MediaAnonymityFiles,
+            "anonymity mode is on: a file this large cannot be cleaned; the upload was aborted",
+        ));
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/media/uploads`: checks the file's declared type and size, reserves its bytes
 /// against today's cap, then creates the R2 multipart upload and its row (aborting the first and
 /// giving the bytes back when the row fails).
@@ -148,6 +211,7 @@ pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let rid = ctx.request_id.as_str();
     let (ty, mime, bytes) = start_checks(ctx, input).await?;
+    let scrubbed = ty.kind == Kind::Picture && picture_scrubbed(ctx, p, input)?;
     let alt_text = input.str("alt").unwrap_or_default();
     let name = key_name(input.str("name").unwrap_or_default())?;
     // A picture this large gets no sizes: stored as a plain file (served as a download), under
@@ -193,6 +257,7 @@ pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         parts: bytes.div_euclid(pb) + i64::from(bytes % pb != 0),
         day,
         created_at: ctx.now,
+        scrubbed,
     };
     let id = match ctx.store.create_media_upload(new.clone()).await {
         Ok(id) => id,
@@ -222,6 +287,7 @@ pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         parts: new.parts,
         day,
         created_at: new.created_at,
+        scrubbed,
         media_id: None,
     };
     Ok(Reply::json(201, upload_json(&u, &[])))
@@ -252,7 +318,8 @@ pub async fn get(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 /// `PUT /api/v1/media/uploads/{id}/parts/{n}`: the request body, of declared length `len`, goes
 /// to R2 as a stream once the upload, the part number and the length check out; a refusal
-/// never reads it.
+/// never reads it. Sending a part again costs no daily bytes (the whole file was reserved at the
+/// start); what bounds repeats is the caller's write counter (`v1::write_limit`).
 pub async fn part(
     ctx: &Ctx,
     p: &Principal,
@@ -271,6 +338,7 @@ pub async fn part(
             format!("media upload {} is already completed", u.id),
         ));
     }
+    still_open(ctx, &u).await?;
     if !(1..=u.parts).contains(&n) {
         worker::console_log!(
             "[{rid}] media upload {}: part {n} outside 1-{}",
@@ -442,6 +510,7 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     if let Some(id) = u.media_id {
         return existing(ctx, &ctx.store.get_media(id).await?).await;
     }
+    still_open(ctx, &u).await?;
     let parts = ctx.store.media_upload_parts(u.id).await?;
     let gaps = missing(u.parts, &parts);
     if !gaps.is_empty() {
@@ -510,6 +579,9 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     };
     if !ctx.store.complete_media_upload(u.id, id).await? {
         worker::console_log!("[{rid}] media upload {}: already marked or gone", u.id);
+        if fresh && ctx.store.media_upload(u.id).await?.is_none() {
+            return Err(undo_item(ctx, &r2, &u, id).await);
+        }
     }
     if !fresh {
         return existing(ctx, &ctx.store.get_media(id).await?).await;
@@ -533,10 +605,41 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     Ok(Reply::json(201, media_json(ctx, &m, Some(&[]))))
 }
 
+/// The upload was aborted (by its uploader or the cron) while this completion merged it: the item
+/// just written goes with its object, so no row names bytes the abort meant to drop and nothing is
+/// left without a row. The answer is 404, as for any upload that is gone.
+async fn undo_item(ctx: &Ctx, r2: &Bucket, u: &MediaUpload, id: plumblog_model::MediaId) -> Error {
+    let rid = ctx.request_id.as_str();
+    worker::console_warn!(
+        "[{rid}] media upload {} was aborted while it completed: media {} and {} removed",
+        u.id,
+        id.0,
+        u.r2_key
+    );
+    match ctx.store.delete_media(id).await {
+        Ok(_) => {
+            if let Err(e) = r2.delete(u.r2_key.clone()).await {
+                worker::console_error!(
+                    "[{rid}] media upload {}: R2 object {} is left behind: {e}",
+                    u.id,
+                    u.r2_key
+                );
+            }
+        }
+        // The row stays (and so must its bytes): it is logged for the next agent.
+        Err(e) => worker::console_error!("[{rid}] media upload {}: media {} kept: {e}", u.id, id.0),
+    }
+    Error::new(
+        ErrorCode::NotFound,
+        format!("media upload {} was aborted", u.id),
+    )
+}
+
 /// Aborts `u` in R2 and deletes its rows, giving back the reserved bytes of parts never stored;
-/// a completed upload loses only its row (the item stays). When R2 refuses the abort the object
-/// may already be merged with no item naming it (a completion that failed after R2): it is
-/// deleted then, unless an item names it. Returns the R2 and D1 calls made, for the cron.
+/// a completed upload loses only its row (the item stays). When R2 refuses the abort the upload
+/// was merged already: the object is never deleted here, since a completion running at the same
+/// moment may be about to write its item (that completion removes both when it finds the upload
+/// gone, `undo_item`). Returns the R2 and D1 calls made, for the cron.
 async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> u32 {
     let mut calls = 0;
     if u.media_id.is_none() {
@@ -547,23 +650,11 @@ async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -
             Err(e) => Err(e),
         };
         if let Err(e) = aborted {
-            worker::console_log!("[{rid}] media upload {}: R2 abort refused: {e}", u.id);
-            calls += 1;
-            match store.media_id_by_key(&u.r2_key).await {
-                Ok(None) => {
-                    calls += 1;
-                    crate::subrequests::count();
-                    if let Err(e) = r2.delete(u.r2_key.clone()).await {
-                        worker::console_error!(
-                            "[{rid}] media upload {}: R2 delete {}: {e}",
-                            u.id,
-                            u.r2_key
-                        );
-                    }
-                }
-                Ok(Some(_)) => {}
-                Err(e) => worker::console_error!("[{rid}] media upload {}: item lookup: {e}", u.id),
-            }
+            worker::console_warn!(
+                "[{rid}] media upload {}: R2 abort refused ({e}); object {} kept",
+                u.id,
+                u.r2_key
+            );
         }
     }
     calls += 1;
@@ -590,9 +681,8 @@ pub async fn abort(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 /// The cron job's name in its log lines.
 pub const UPLOADS_JOB: &str = "media.uploads";
-/// Most calls one upload's cleanup makes ([`drop_upload`]): abort, item lookup, delete, row
-/// batch, release.
-const PER_UPLOAD: u32 = 5;
+/// Most calls one upload's cleanup makes ([`drop_upload`]): abort, row batch, release.
+const PER_UPLOAD: u32 = 3;
 /// Most uploads one run cleans: the rest wait for the next run.
 const MAX_PER_RUN: u32 = 8;
 

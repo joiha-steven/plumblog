@@ -182,6 +182,11 @@ export interface Api {
   /** Stores a picture; `progress` follows the upload. `sha256` (lowercase hex of the file's bytes) makes a repeat of the same file answer with the stored item. */
   upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string, scrubbed?: boolean): Promise<Result<Media>>;
   /**
+   * Stores a file over 20 MiB in parts, one at a time, and resumes after a lost connection
+   * (`/api/v1/media/uploads`, decision 2026-12-07-chunked-upload). `progress` is the share of the whole file sent; `waiting` is true while it waits for the connection.
+   */
+  uploadParts(file: File, o: { progress: Progress; signal?: AbortSignal; scrubbed?: boolean; waiting?: (on: boolean) => void }): Promise<Result<Media>>;
+  /**
    * Stores one size of a picture (`POST /api/v1/media/{id}/variants`). 201 added, 200 the same bytes were there;
    * 409 `store.conflict` with `field` `width` (that slot holds other bytes) or `variants` (the list is full);
    * 403 `auth.forbidden` for an item that is not the caller's.
@@ -423,6 +428,7 @@ export function httpApi(ms = REQUEST_MS): Api {
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
     upload: (file, progress, signal, sha256, scrubbed) => media().then((m) => m.upload(file, progress, signal, sha256, scrubbed), lost(signal)),
+    uploadParts: (file, o) => import("./media-parts").then((m) => m.uploadParts(file, o, (method, path, body, once) => (once ? requestOnce(method, path, body, true, ms) : request(method, path, body, true, ms))), lost(o.signal)),
     addVariant: (id, v, signal) => media().then((m) => m.addVariant(id, v, signal, ms), lost(signal)),
     original: (id, signal) => media().then((m) => m.original(id, signal, ms), lost(signal)),
   };

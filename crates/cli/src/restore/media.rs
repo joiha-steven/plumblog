@@ -8,16 +8,16 @@
 //! folder is only read.
 
 use crate::backup::{
-    MANIFEST, MAX_OBJECT, MISSING_SHOWN, Manifest, ObjectKey, RowsStop, each_media_row, folder,
-    problem, row_invalid, row_keys, safe_key, stops_run,
+    HashSink, MANIFEST, MAX_OBJECT, MISSING_SHOWN, Manifest, ObjectKey, RowsStop, each_media_row,
+    folder, hash_file, problem, row_invalid, row_keys, safe_key, stops_run,
 };
-use crate::cloudflare::{ApiError, Call, Endpoint};
+use crate::cloudflare::{ApiError, Call, Endpoint, ObjectError};
 use crate::d1::Database;
 use crate::deploy::{Lock, Site, start};
 use crate::migrations;
 use crate::setup::{self, Context, Failure, Run};
 use crate::text::Code;
-use plumblog_auth::{base64url::hex, sha256::sha256};
+use plumblog_auth::base64url::hex;
 use plumblog_i18n::key;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -87,7 +87,7 @@ impl Media<'_, '_> {
 
     /// The backup's copy of `key`, only if it matches the manifest and the size D1 records;
     /// otherwise counted (missing or failed) and `None`.
-    fn local(&mut self, key: &str, want: u64, shown: &str) -> Option<Vec<u8>> {
+    fn local(&mut self, key: &str, want: u64, shown: &str) -> Option<(PathBuf, String)> {
         let path = self.root.join(key);
         let meta = match fs::metadata(&path) {
             Ok(m) => m,
@@ -118,7 +118,7 @@ impl Media<'_, '_> {
             self.corrupt(shown.to_string(), reason);
             return None;
         };
-        if usize::try_from(want).map_or(true, |w| w > MAX_OBJECT) {
+        if want > MAX_OBJECT {
             self.failed(
                 Code::RestoreMediaTooBig,
                 key!("cli.error.restore_media_too_big"),
@@ -129,7 +129,7 @@ impl Media<'_, '_> {
             );
             return None;
         }
-        // Checked before reading, so a wrong file is never pulled into memory whole.
+        // Checked before reading, so a wrong file is never read through.
         if meta.len() != want {
             let reason = self.run.t(
                 key!("cli.restore.corrupt_database"),
@@ -138,8 +138,8 @@ impl Media<'_, '_> {
             self.corrupt(shown.to_string(), reason);
             return None;
         }
-        let bytes = match fs::read(&path) {
-            Ok(b) => b,
+        let (len, sha) = match hash_file(&path) {
+            Ok(h) => h,
             Err(e) => {
                 let reason = self.run.t(
                     key!("cli.restore.corrupt_unreadable"),
@@ -149,12 +149,11 @@ impl Media<'_, '_> {
                 return None;
             }
         };
-        let sha = hex(&sha256(&bytes));
-        if bytes.len() as u64 != entry.bytes || sha != entry.sha256 {
+        if len != entry.bytes || sha != entry.sha256 {
             let reason = self.run.t(
                 key!("cli.restore.corrupt_manifest"),
                 &[
-                    ("got", bytes.len().to_string()),
+                    ("got", len.to_string()),
                     ("sha", short(&sha)),
                     ("want", entry.bytes.to_string()),
                     ("want_sha", short(&entry.sha256)),
@@ -163,7 +162,7 @@ impl Media<'_, '_> {
             self.corrupt(shown.to_string(), reason);
             return None;
         }
-        Some(bytes)
+        Some((path, sha))
     }
 
     fn call(&self, endpoint: Endpoint, key: &str) -> Call {
@@ -177,8 +176,11 @@ impl Media<'_, '_> {
         let got = self
             .run
             .client
-            .get_object(&self.call(Endpoint::R2ObjectGet, key), MAX_OBJECT)?;
-        Ok(got.map(|o| (hex(&sha256(&o.bytes)), o.bytes.len() as u64)))
+            .get_object_into(&self.call(Endpoint::R2ObjectGet, key), MAX_OBJECT, &|| {
+                Ok(HashSink::default())
+            })
+            .map_err(ObjectError::api)?;
+        Ok(got.map(|(h, _)| (hex(&h.sha.finalize()), h.len)))
     }
 
     /// A token problem stops the run; anything else counts against this object.
@@ -253,16 +255,15 @@ impl Media<'_, '_> {
             );
             return Ok(());
         };
-        let Some(bytes) = self.local(&k.key, k.bytes, &shown) else {
+        let Some((path, sha)) = self.local(&k.key, k.bytes, &shown) else {
             return Ok(());
         };
-        let size = bytes.len() as u64;
+        let size = k.bytes;
         if !self.yes {
             self.tally.ready += 1;
             self.tally.ready_bytes += size;
             return Ok(());
         }
-        let sha = hex(&sha256(&bytes));
         match self.remote(&k.key) {
             Ok(None) => {}
             Ok(Some((theirs, _))) if theirs == sha => {
@@ -294,7 +295,9 @@ impl Media<'_, '_> {
         // Worker names an original `media/<128 random bits>/<name>` and a variant after the
         // original plus the variant's SHA-256 (`crates/worker/src/api/v1/media.rs`), so no
         // other writer picks the same key, and the deploy lock keeps a second run out.
-        let put = self.call(Endpoint::R2ObjectPut, &k.key).raw(mime, bytes);
+        let put = self
+            .call(Endpoint::R2ObjectPut, &k.key)
+            .raw_file(mime, path);
         if let Err(e) = self.run.client.put_object(&put) {
             return self.api_failed(&e, shown);
         }

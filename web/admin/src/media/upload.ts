@@ -1,19 +1,21 @@
 /**
  * Adding pictures to the library: the Upload button, drag-and-drop onto the screen and paste.
  * Each file gets a row in the upload tray (fixed, so nothing on the page moves) with progress and
- * Cancel; two at a time go out, the rest wait. Every
- * file is hashed first, so a repeat of one the caller already stored answers with that item
+ * Cancel; two at a time go out, the rest wait. A file over 20 MB goes in parts (no hashing, scrubbing or sizes);
+ * a picture that big is stored as a file, which the owner is told before it goes. Every
+ * other file is hashed first, so a repeat of one the caller already stored answers with that item
  * (the API's `sha256` dedupe) and the screen says so instead of adding a second tile.
  */
 
 import type { Api, ApiError, MediaItem } from "../api/client";
+import type { UploadUsage } from "../api/model.gen";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { scrub } from "../scrub/index";
 import { limitText, toast } from "../ui";
 import type { Tray, TrayRow } from "../tray";
-import { isPictureFile, capMb, uploadMaxMb, mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote } from "./logic";
+import { isPictureFile, isLarge, mbText, capMb, uploadMaxMb, mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote } from "./logic";
 
 export interface UploadHost {
   api: Api;
@@ -60,7 +62,7 @@ export function mountUpload(host: UploadHost): Uploader {
   const hint = h("p", { class: "drop-hint hint" }, icon("upload"), t("admin.media.up_drop"));
 
   /** The words for a refused or failed file. */
-  const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: ApiError): string => {
+  const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: ApiError, big = false): string => {
     // The field name is for the log; the writer gets what it means.
     const refused = (): string => {
       if (field === "sha256") return t("admin.media.up_bad_hash", { name });
@@ -72,11 +74,12 @@ export function mountUpload(host: UploadHost): Uploader {
       case "type_refused":
         return t("admin.media.up_type_refused", { name });
       case "anonymity":
-        return t("admin.media.up_anonymity", { name });
+        return big ? t("admin.media.up_anonymity_big", { name }) : t("admin.media.up_anonymity", { name });
       case "unreadable":
         return t("admin.media.up_unreadable", { name });
       case "too_big":
-        return t("admin.media.up_size", { name, max: uploadMaxMb() });
+        // The server's own limit when it names one (a file in parts), else the single upload's.
+        return err?.limit_bytes ? t("admin.media.up_size_max", { name, max: mbText(err.limit_bytes) }) : t("admin.media.up_size", { name, max: uploadMaxMb() });
       case "offline":
         return t("admin.media.up_offline", { name });
       case "outdated":
@@ -100,6 +103,9 @@ export function mountUpload(host: UploadHost): Uploader {
     }
   };
 
+  /** A picture over 20 MB is stored as a file: the row says so while it goes up. */
+  const asFile = (file: File): boolean => isLarge(file) && isPictureFile(file);
+
   function send(file: File, row: TrayRow): void {
     const ctl = new AbortController();
     live++;
@@ -108,7 +114,7 @@ export function mountUpload(host: UploadHost): Uploader {
       if (!ended) live--;
       ended = true;
     };
-    row.run(file.name, () => (ctl.abort(), end(), row.remove()));
+    row.run(file.name, () => (ctl.abort(), end(), row.remove()), undefined, asFile(file) ? t("admin.media.up_big_row") : undefined);
     row.progress({ share: 0, status: t("admin.media.up_waiting") });
     const progress = (sent: number): void => row.progress({ share: sent, status: sent >= 1 ? t("admin.media.up_saving") : t("admin.media.up_sending", { percent: pct(sent) }) });
     pool.add(async () => {
@@ -141,9 +147,41 @@ export function mountUpload(host: UploadHost): Uploader {
       return host.api.upload(body, progress, ctl.signal, sha, scrubbed);
     }
 
+    /** The whole file in parts: no hash, scrub or sizes. A lost connection shows "Reconnecting" and resumes. */
+    async function parts(): Promise<Awaited<ReturnType<UploadHost["api"]["uploadParts"]>>> {
+      let body = file;
+      const picture = isPictureFile(file);
+      if (picture) {
+        // Location comes off in the browser before the file is split (owner rule), never on the server: it cannot hold 20 MB+ of picture.
+        const s = await scrub(file, ctl.signal).catch(() => ({ kind: "server" as const }));
+        if (ctl.signal.aborted) return { ok: false, error: { code: "cancelled", status: 0 } };
+        if (s.kind !== "ok") {
+          console.error(`admin media: ${file.name} could not be scrubbed here, and a picture this big cannot be scrubbed on the server: nothing is sent`);
+          return { ok: false, error: { code: "input.invalid", status: 0 } };
+        }
+        body = s.file;
+      }
+      const total = mbText(body.size);
+      let share = 0;
+      const sending = (): string => (share >= 1 ? t("admin.media.up_saving") : t("admin.media.up_sending_mb", { percent: pct(share), total }));
+      if (!isLarge(body)) {
+        // Scrubbing took it under 20 MB: it is an ordinary picture now, and goes the single way.
+        const sha = await sha256Of(body).catch(() => undefined);
+        if (sha === undefined) return { ok: false, error: { code: "input.invalid", status: 0 } };
+        return host.api.upload(body, (sent) => row.progress({ share: sent, status: t("admin.media.up_sending", { percent: pct(sent) }) }), ctl.signal, sha, true);
+      }
+      return host.api.uploadParts(body, {
+        scrubbed: picture,
+        signal: ctl.signal,
+        progress: (sent) => ((share = sent), row.progress({ share, status: sending() })),
+        waiting: (on) => row.progress({ status: on ? t("admin.media.up_reconnecting") : sending() }),
+      });
+    }
+
     async function run(): Promise<void> {
       if (ctl.signal.aborted) return;
       row.progress({ status: t("admin.media.up_preparing") });
+      if (isLarge(file)) return finish(await parts());
       // Location comes off here, so the Worker can store the body unread (decision 2026-12-07-upload-stream);
       // where this cannot (no worker, an unreadable file, anonymity mode on) the old path sends the original.
       // Only a picture is scrubbed: a PDF or video (up to 20 MB) goes as it is.
@@ -153,19 +191,24 @@ export function mountUpload(host: UploadHost): Uploader {
         scrubOff = true;
         r = await attempt(file, false);
       }
+      return finish(r);
+    }
+
+    async function finish(r: Awaited<ReturnType<UploadHost["api"]["upload"]>>): Promise<void> {
       if (ctl.signal.aborted || (!r.ok && r.error.code === "cancelled")) return row.remove();
       if (!r.ok) {
         if (r.error.code === "auth.unauthenticated") return row.remove();
         console.error(`admin media: uploading ${file.name} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` on ${r.error.field}` : ""}`);
         const fault = faultOf(r.error);
-        const text = faultText(fault, file.name, r.error.field, r.error);
+        const text = faultText(fault, file.name, r.error.field, r.error, isLarge(file));
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
         if (!row.el.isConnected) return toast(text, 8000);
         // Past the daily cap another try is refused until 00:00 UTC: no Retry button. The same for
         // D1's limit, but only when the text names its reset (no `resets_at`: the plain failure, with Retry).
         // After a deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
         if (fault === "outdated") return row.fail(text, () => location.reload());
-        const spent = fault === "daily_quota" || (fault === "db_limit" && limitText(r.error) !== undefined);
+        // Over the largest file: the same file fails the same way, so no Retry.
+        const spent = fault === "daily_quota" || fault === "too_big" || (fault === "db_limit" && limitText(r.error) !== undefined);
         return row.fail(text, spent ? undefined : () => send(file, row));
       }
       const item = r.value.item;
@@ -237,12 +280,30 @@ export function mountUpload(host: UploadHost): Uploader {
     row.note("note", text);
   }
 
+  /**
+   * A file over 20 MB: refused before anything is sent when it is over the largest file (the setting,
+   * read now; unreadable, the server decides), and a picture is first told it will be attached as a file.
+   */
+  async function gate(file: File, row: TrayRow): Promise<void> {
+    const ctl = new AbortController();
+    row.run(file.name, () => (ctl.abort(), row.remove()));
+    row.progress({ status: t("admin.media.up_preparing") });
+    const u = await host.api.call<UploadUsage>("GET", "/api/v1/media/usage");
+    if (ctl.signal.aborted) return;
+    if (!u.ok) console.warn(`admin media: the largest file could not be read (${u.error.code}); the server will decide`);
+    if (u.ok && file.size > u.value.file_max_bytes) return row.fail(t("admin.media.up_size_max", { name: file.name, max: mbText(u.value.file_max_bytes) }));
+    if (!isPictureFile(file)) return send(file, row);
+    const go = h("button", { type: "button", class: "btn", onclick: () => send(file, row) }, t("admin.media.up_big_go"));
+    row.note("note", t("admin.media.up_big", { name: file.name }), { actions: [go], dismissLabel: t("admin.media.cancel"), pending: true });
+  }
+
   /** Checks each file, then queues it; a refused one says why and nothing is sent. */
   function add(files: File[]): void {
     for (const file of files) {
       const row = host.tray.add();
       const no = refuseMedia(file);
       if (no) row.fail(no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name, max: capMb(mimeOf(file)) }));
+      else if (isLarge(file)) void gate(file, row);
       else send(file, row);
     }
   }

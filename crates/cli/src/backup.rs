@@ -7,16 +7,17 @@
 //! `<dir>/media/manifest.json` records what was verified (key, bytes, SHA-256), written
 //! after every object, so an interrupted run resumes and a finished one downloads nothing.
 
-use crate::cloudflare::{ApiError, ApiErrorKind, Call, Client, Endpoint, Object};
+use crate::cloudflare::{ApiError, ApiErrorKind, Call, Client, Endpoint, ObjectError};
 use crate::d1::{self, Database};
 use crate::deploy::{BACKUP_DIR, Lock, Purpose, Site, start, utc};
 use crate::migrations;
 use crate::setup::{Context, Failure, Run};
 use crate::state::{BackupMedia, BackupRecord};
 use crate::text::Code;
-use plumblog_auth::{base64url::hex, sha256::sha256};
+use md5::Digest;
+use plumblog_auth::{base64url::hex, sha256::Sha256};
 use plumblog_i18n::key;
-use plumblog_model::api::MAX_MEDIA_BODY;
+use plumblog_model::api::MAX_STORED_OBJECT;
 use plumblog_store::LAST_BACKUP_KEY;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,9 +30,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Media rows read per D1 query.
 const PAGE: u32 = 100;
-/// The largest object read: the upload cap, and a margin for a variant that is a little
-/// larger than its original. The body is held in memory (the client does not stream).
-pub(crate) const MAX_OBJECT: usize = MAX_MEDIA_BODY + 1024 * 1024;
+/// The largest object copied: the largest the library stores, and a margin for a variant
+/// that is a little larger than its original. Bodies stream through a file, never memory.
+#[allow(clippy::cast_sign_loss)] // a positive constant
+pub(crate) const MAX_OBJECT: u64 = MAX_STORED_OBJECT as u64 + 1024 * 1024;
 pub(crate) const MANIFEST: &str = "manifest.json";
 /// Temp files end with this; no media key may.
 const PART: &str = ".blog-part";
@@ -75,9 +77,8 @@ pub(crate) struct Entry {
     pub(crate) sha256: String,
 }
 
-/// Writes `bytes` to `path` through a temp file in the same folder and a rename, mode 0600
-/// (folders 0700): a reader never sees half a file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// The temp file beside `path` (folders made, mode 0600, folders 0700), opened for writing.
+fn create_part(path: &Path) -> std::io::Result<(fs::File, PathBuf)> {
     if let Some(dir) = path.parent() {
         let mut b = fs::DirBuilder::new();
         b.recursive(true);
@@ -98,15 +99,111 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let written = opts.open(&tmp).and_then(|mut f| {
-        f.write_all(bytes)?;
-        f.sync_all()
-    });
+    Ok((opts.open(&tmp)?, tmp))
+}
+
+/// Writes `bytes` to `path` through a temp file in the same folder and a rename, mode 0600
+/// (folders 0700): a reader never sees half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let (mut file, tmp) = create_part(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
     if let Err(e) = written.and_then(|()| fs::rename(&tmp, path)) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
     Ok(())
+}
+
+/// A downloaded object waiting beside its final path; the file goes away unless kept.
+struct Downloaded {
+    file: fs::File,
+    tmp: PathBuf,
+    kept: bool,
+    len: u64,
+    sha: Sha256,
+    md5: md5::Md5,
+}
+
+impl Downloaded {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        use md5::Digest;
+        let (file, tmp) = create_part(path)?;
+        Ok(Self {
+            file,
+            tmp,
+            kept: false,
+            len: 0,
+            sha: Sha256::new(),
+            md5: md5::Md5::new(),
+        })
+    }
+
+    /// Syncs the file and renames it to `path`.
+    fn persist(mut self, path: &Path) -> std::io::Result<()> {
+        self.file.sync_all()?;
+        fs::rename(&self.tmp, path)?;
+        self.kept = true;
+        Ok(())
+    }
+}
+
+impl Write for Downloaded {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        use md5::Digest;
+        let n = self.file.write(buf)?;
+        self.sha.update(&buf[..n]);
+        self.md5.update(&buf[..n]);
+        self.len += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Drop for Downloaded {
+    fn drop(&mut self) {
+        if !self.kept {
+            let _ = fs::remove_file(&self.tmp);
+        }
+    }
+}
+
+/// Counts and hashes what is written, keeping nothing (reads an object only to compare it).
+#[derive(Default)]
+pub(crate) struct HashSink {
+    pub(crate) len: u64,
+    pub(crate) sha: Sha256,
+}
+
+impl Write for HashSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.sha.update(buf);
+        self.len += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Size and SHA-256 of a file, read in chunks.
+pub(crate) fn hash_file(path: &Path) -> std::io::Result<(u64, String)> {
+    use std::io::Read;
+    let mut file = fs::File::open(path)?;
+    let mut sha = Sha256::new();
+    let mut chunk = vec![0u8; 256 * 1024];
+    let mut len = 0u64;
+    loop {
+        let n = file.read(&mut chunk)?;
+        if n == 0 {
+            return Ok((len, hex(&sha.finalize())));
+        }
+        sha.update(&chunk[..n]);
+        len += n as u64;
+    }
 }
 
 pub(crate) fn md5_hex(bytes: &[u8]) -> String {
@@ -315,13 +412,20 @@ enum Plan {
     },
 }
 
-type Got = Result<Option<Object>, ApiError>;
+/// Boxed: the hash states make a [`Downloaded`] large.
+type Got = Result<Option<(Box<Downloaded>, Option<String>)>, ObjectError>;
 
 /// The outcome of a [`Plan::Fetch`]'s GET.
 enum Fetched {
     Got(Got),
     /// No GET was started, because an earlier one stopped the run.
     NotStarted,
+}
+
+/// One GET straight into a temp file beside `path`, hashed as it arrives.
+fn fetch(client: &Client, call: &Call, limit: u64, path: &Path) -> Got {
+    let got = client.get_object_into(call, limit, &|| Downloaded::create(path).map(Box::new))?;
+    Ok(got)
 }
 
 impl Media<'_, '_> {
@@ -348,8 +452,7 @@ impl Media<'_, '_> {
         let Some(e) = self.manifest.objects.get(key) else {
             return false;
         };
-        e.bytes == want
-            && fs::read(path).is_ok_and(|b| b.len() as u64 == want && hex(&sha256(&b)) == e.sha256)
+        e.bytes == want && hash_file(path).is_ok_and(|(len, sha)| len == want && sha == e.sha256)
     }
 
     /// Decides what one object needs, with no request: the checks that need none.
@@ -364,7 +467,7 @@ impl Media<'_, '_> {
         if self.verified(key, want, &self.dir.join(key)) {
             return Plan::Kept(want);
         }
-        if usize::try_from(want).is_ok_and(|w| w > MAX_OBJECT) {
+        if want > MAX_OBJECT {
             return Plan::TooBig(shown);
         }
         Plan::Fetch {
@@ -433,12 +536,14 @@ impl Media<'_, '_> {
                 }
                 return Ok(());
             }
-            Fetched::Got(Err(e)) => return self.read_failed(&e, shown),
+            Fetched::Got(Err(ObjectError::Api(e))) => return self.read_failed(&e, shown),
+            Fetched::Got(Err(ObjectError::Sink(e))) => return Err(self.unwritable(&path, &e)),
             // Every taken index gets its GET, so this only follows a run-stopping error
             // earlier in order, which `apply` returned first.
             Fetched::NotStarted => return Ok(()),
         };
-        let got = object.bytes.len() as u64;
+        let (object, etag) = object;
+        let got = object.len;
         if got != want {
             self.tally.failed += 1;
             problem(
@@ -453,8 +558,8 @@ impl Media<'_, '_> {
             );
             return Ok(());
         }
-        if let Some(etag) = object.etag.as_deref().and_then(plain_md5)
-            && !etag.eq_ignore_ascii_case(&md5_hex(&object.bytes))
+        if let Some(etag) = etag.as_deref().and_then(plain_md5)
+            && !etag.eq_ignore_ascii_case(&hex(&object.md5.clone().finalize()))
         {
             self.tally.failed += 1;
             problem(
@@ -465,14 +570,13 @@ impl Media<'_, '_> {
             );
             return Ok(());
         }
-        write_atomic(&path, &object.bytes).map_err(|e| self.unwritable(&path, &e))?;
-        self.manifest.objects.insert(
-            key,
-            Entry {
-                bytes: got,
-                sha256: hex(&sha256(&object.bytes)),
-            },
-        );
+        let sha256 = hex(&object.sha.clone().finalize());
+        object
+            .persist(&path)
+            .map_err(|e| self.unwritable(&path, &e))?;
+        self.manifest
+            .objects
+            .insert(key, Entry { bytes: got, sha256 });
         self.save_manifest()?;
         self.tally.copied += 1;
         self.tally.bytes += got;
@@ -504,19 +608,17 @@ impl Media<'_, '_> {
         self.pending_bytes = 0;
         // One byte over D1's size is enough to see a mismatch, and bounds what a wrong row
         // can make the batch hold.
-        let jobs: Vec<(&str, usize)> = items
+        let jobs: Vec<(&str, u64)> = items
             .iter()
             .filter_map(|p| match p {
-                Plan::Fetch { key, want, .. } => Some((
-                    key.as_str(),
-                    usize::try_from(*want).map_or(MAX_OBJECT, |w| (w + 1).min(MAX_OBJECT)),
-                )),
+                Plan::Fetch { key, want, .. } => Some((key.as_str(), (*want + 1).min(MAX_OBJECT))),
                 _ => None,
             })
             .collect();
         let slots: Vec<Mutex<Option<Got>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
         let client: &Client = self.run.client;
         let bucket = &self.site.bucket;
+        let dir = &self.dir;
         let next = AtomicUsize::new(0);
         let stop = AtomicBool::new(false);
         std::thread::scope(|scope| {
@@ -535,8 +637,8 @@ impl Media<'_, '_> {
                         let call = Call::new(Endpoint::R2ObjectGet)
                             .param("bucket_name", bucket.clone())
                             .param("object_key", *key);
-                        let got = client.get_object(&call, *limit);
-                        if got.as_ref().is_err_and(stops_run) {
+                        let got = fetch(client, &call, *limit, &dir.join(key));
+                        if matches!(&got, Err(ObjectError::Api(e)) if stops_run(e)) {
                             stop.store(true, Ordering::SeqCst);
                         }
                         if let Ok(mut slot) = slots[n].lock() {
@@ -810,10 +912,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_object_cap_holds_a_file_at_the_upload_cap() {
-        // A 20 MiB video must not be refused; the margin is only for a larger variant.
-        assert_eq!(MAX_MEDIA_BODY, 20 * 1024 * 1024);
-        assert_eq!(MAX_OBJECT, MAX_MEDIA_BODY + 1024 * 1024);
+    fn the_object_cap_holds_a_file_at_the_largest_stored_object() {
+        // A file at the library's cap must not be refused; the margin is only for a larger variant.
+        assert_eq!(MAX_STORED_OBJECT, 5 * 1024 * 1024 * 1024);
+        assert_eq!(MAX_OBJECT, 5 * 1024 * 1024 * 1024 + 1024 * 1024);
     }
 
     #[test]

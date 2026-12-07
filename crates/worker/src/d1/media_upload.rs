@@ -1,10 +1,10 @@
 use plumblog_model::{Error, ErrorCode, MediaId, Result, UserId};
 use plumblog_store::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
 
-use super::{D1Store, Row, bound, int, storage, text};
+use super::{D1Store, Row, bound, flag, int, storage, text};
 
 const UPLOAD_COLS: &str = "id, user_id, r2_key, r2_upload_id, mime, stored_mime, name, alt, bytes, \
-     part_bytes, parts, day, created_at, media_id";
+     part_bytes, parts, day, created_at, scrubbed, media_id";
 
 fn read_upload(r: &mut Row) -> Result<MediaUpload> {
     Ok(MediaUpload {
@@ -21,6 +21,7 @@ fn read_upload(r: &mut Row) -> Result<MediaUpload> {
         parts: r.int()?,
         day: r.int()?,
         created_at: r.int()?,
+        scrubbed: r.int()? != 0,
         media_id: r.opt_int()?.map(MediaId),
     })
 }
@@ -40,8 +41,8 @@ impl MediaUploadStore for D1Store {
         let s = self.stmt(
             "create_media_upload",
             "INSERT INTO media_uploads (user_id, r2_key, r2_upload_id, mime, stored_mime, name, \
-             alt, bytes, part_bytes, parts, day, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             alt, bytes, part_bytes, parts, day, created_at, scrubbed) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             &[
                 bound(new.user.0),
                 text(&new.r2_key),
@@ -55,6 +56,7 @@ impl MediaUploadStore for D1Store {
                 int(new.parts)?,
                 int(new.day)?,
                 int(new.created_at)?,
+                flag(new.scrubbed),
             ],
         )?;
         let r = self.exec(s).await?;
