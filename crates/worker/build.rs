@@ -10,6 +10,37 @@ use std::{env, fs};
 #[path = "../guides_embed.rs"]
 mod guides_embed;
 
+// The references `blog guide` builds from code, built here too, so MCP serves the same text:
+// the list, the Cloudflare endpoint table the token guide comes from, and the English text
+// they ask `Text` for.
+#[path = "../guides_generated.rs"]
+mod guides_generated;
+// Only the token guide's part of the CLI's table is used here.
+#[allow(dead_code)]
+#[path = "../cli/src/cloudflare/endpoint.rs"]
+mod endpoint;
+mod text {
+    use plumblog_i18n::{Catalog, Key};
+
+    pub struct Text(Catalog);
+
+    impl Text {
+        pub fn english(locale: &std::path::Path) -> Self {
+            let src = std::fs::read_to_string(locale).unwrap();
+            let strings = || {
+                plumblog_i18n::parse_toml(&src)
+                    .unwrap_or_else(|e| panic!("{}: {e}", locale.display()))
+            };
+            Self(Catalog::new(strings(), strings()).with_lang("en"))
+        }
+
+        pub fn t(&self, key: Key, args: &[(&str, String)]) -> String {
+            self.0.t(key, args)
+        }
+    }
+}
+use text::Text;
+
 fn main() {
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = crate_dir.join("../..");
@@ -58,9 +89,19 @@ fn main() {
     .unwrap();
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("guides.rs"),
-        guides_embed::source(&root.join("guides")),
+        guides_source(&root),
     )
     .unwrap();
+}
+
+/// The file guides and the generated references, for MCP.
+fn guides_source(root: &Path) -> String {
+    let text = Text::english(&root.join("locales/en.toml"));
+    let generated: Vec<(&str, String, String)> = guides_generated::GENERATED
+        .iter()
+        .map(|(name, summary, build)| (*name, text.t(*summary, &[]), build(&text)))
+        .collect();
+    guides_embed::source(&root.join("guides"), &generated)
 }
 
 /// The sample posts and site as Rust statics (`pages/sample.rs` includes them; test builds

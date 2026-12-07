@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 
 /// `pub const GUIDES: &[(&str, &str, &str)]`, one `(name, summary, text)` per `root/*.md` in
 /// file-name order. Panics, failing the build, on a bad file name, a duplicate, or a guide
-/// without a `# <title>` first line and a summary line after it.
-pub fn source(root: &Path) -> String {
+/// without a `# <title>` first line and a summary line after it. `generated` are references the
+/// caller built from code, `(name, summary, text)`, embedded after the files under the same
+/// rules (the Worker's; `blog` builds its own when asked, in the owner's language).
+pub fn source(root: &Path, generated: &[(&str, String, String)]) -> String {
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files: Vec<PathBuf> = fs::read_dir(root)
         .expect("guides/ directory is missing")
@@ -49,6 +51,17 @@ pub fn source(root: &Path) -> String {
             abs.to_str().unwrap()
         )
         .unwrap();
+    }
+    for (name, summary, text) in generated {
+        assert!(
+            seen.insert((*name).to_owned()),
+            "duplicate guide topic {name}"
+        );
+        assert!(
+            text.starts_with("# "),
+            "guide {name}: first line must be `# <title>`"
+        );
+        writeln!(out, "    ({name:?}, {summary:?}, {text:?}),").unwrap();
     }
     out.push_str("];\n");
     out

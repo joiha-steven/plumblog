@@ -29,6 +29,12 @@ const INTERNAL_ERROR: i64 = -32603;
 
 const GUIDE_URI: &str = "plumblog://guides/";
 
+/// Sent by `initialize`, for clients whose model never opens a resource on its own. For the AI,
+/// like the guides, so English and not a locale key.
+const INSTRUCTIONS: &str = "Read plumblog://guides/getting-started before anything else. \
+    Where a guide says `blog guide <topic>`, that guide is plumblog://guides/<topic>. \
+    Ask the owner before you publish or delete anything.";
+
 /// A JSON-RPC error: its code and our error, whose stable code becomes `data.error`.
 #[derive(Debug)]
 struct RpcError {
@@ -335,6 +341,7 @@ fn initialize(version: &str) -> String {
                 ("version", Out::Str(env!("CARGO_PKG_VERSION").to_owned())),
             ])),
         ),
+        ("instructions", Out::Str(INSTRUCTIONS.to_owned())),
     ])
 }
 

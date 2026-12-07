@@ -3,7 +3,7 @@
 // conflicts), and the guides as resources.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
@@ -101,6 +101,9 @@ describe("mcp transport", () => {
     assert.equal(r.json.result.protocolVersion, "2025-06-18");
     assert.equal(r.json.result.serverInfo.name, "plumblog");
     assert.deepEqual(r.json.result.capabilities, { tools: { listChanged: false }, resources: { listChanged: false } });
+    // A client that never lists resources still learns where to start and what to ask about.
+    assert.match(r.json.result.instructions, /plumblog:\/\/guides\/getting-started/);
+    assert.match(r.json.result.instructions, /Ask the owner before you publish or delete/);
     const old = await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {} });
     assert.equal(old.json.result.protocolVersion, "2025-11-25");
     const bad = await rpc("ping", undefined, { headers: { "mcp-protocol-version": "1999-01-01" } });
@@ -351,5 +354,21 @@ describe("mcp resources", () => {
     const missing = await rpc("resources/read", { uri: "plumblog://guides/nope" });
     assert.equal(missing.json.error.code, -32602);
     assert.deepEqual(missing.json.error.data, { error: "store.not_found", field: "uri" });
+  });
+
+  test("every guide a guide points to is a resource, the generated ones included", async () => {
+    const list = (await rpc("resources/list")).json.result.resources;
+    const names = new Set(list.map((r) => r.name));
+    const dir = new URL("../../guides/", import.meta.url);
+    const pointed = readdirSync(dir).flatMap((f) => [...readFileSync(new URL(f, dir), "utf8").matchAll(/blog guide ([a-z0-9-]+)/g)].map((m) => m[1]));
+    assert.deepEqual([...new Set(pointed)].filter((n) => !names.has(n)), []);
+    const text = async (name) => (await rpc("resources/read", { uri: `plumblog://guides/${name}` }, { bearer: TOK.read })).json.result.contents[0].text;
+    // The API guide is the Worker's own route table: every route /api/v1/reference lists.
+    const api = await text("api");
+    const { routes } = await (await fetch(`${w.url}/api/v1/reference`, { headers: { authorization: `Bearer ${TOK.read}` } })).json();
+    assert.ok(routes.length > 20, JSON.stringify(routes));
+    for (const r of routes) assert.ok(api.includes(`\n## ${r.method} ${r.path}\n`), `${r.method} ${r.path}`);
+    assert.match(await text("options"), /^# Theme and plugin options\n[\s\S]*\n## Field types\n/);
+    assert.match(await text("token"), /^# Cloudflare API token\n[\s\S]*\| Account \| D1 \| Edit \|/);
   });
 });

@@ -3,6 +3,7 @@
 use std::fmt;
 
 pub mod api;
+pub mod api_reference;
 pub mod image;
 pub mod image_strip;
 pub mod media_types;

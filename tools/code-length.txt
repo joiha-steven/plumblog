@@ -8,7 +8,7 @@
 1308 crates/cli/src/cloudflare/client.rs
 2086 crates/cli/src/deploy.rs
 1280 crates/cli/src/dump.rs
-1381 crates/cli/src/main.rs
+1279 crates/cli/src/main.rs
 1093 crates/cli/src/media_clean_run.rs
 1551 crates/cli/src/restore.rs
 1589 crates/cli/src/setup.rs

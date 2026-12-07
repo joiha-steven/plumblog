@@ -11,7 +11,7 @@ fn main() {
     release_env();
     embed_theme();
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../guides");
-    let out = guides_embed::source(&root);
+    let out = guides_embed::source(&root, &[]);
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("guides.rs"),
         out,
