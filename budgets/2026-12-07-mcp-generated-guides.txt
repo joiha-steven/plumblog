@@ -1,0 +1,2 @@
+# why: the Worker embeds the generated guides (api, options, token) and the MCP instructions (#468), so an MCP-only AI can open what getting-started points to; the API reference alone is 26 KB of text. CI measured 1,590,393 B gzip on this branch vs 1,583,924 B on main at 2ae1264e, +6,469 B.
+wasm-gzip 6472
