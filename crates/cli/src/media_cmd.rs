@@ -35,6 +35,8 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
         })
 }
 
+/// `blog media clean`: progress to stdout as each step finishes. Ctrl-C during a clean of the
+/// items revokes the run's token and exits 130.
 pub fn run(text: &Text, action: MediaAction) -> Result<String, (Code, String)> {
     let MediaAction::Clean {
         yes,

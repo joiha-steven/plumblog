@@ -1004,8 +1004,6 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
     Ok(String::new())
 }
 
-/// `blog media clean`: progress to stdout as each step finishes. Ctrl-C revokes the run's
-/// token and exits 130.
 /// `blog backup`: progress to stdout as each step finishes.
 fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
     let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;

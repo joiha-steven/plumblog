@@ -28,12 +28,25 @@ const PREFIX: &str = "media/";
 /// An object is stored a moment before its row is written; a day is far past that.
 const MIN_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 const PAGE: usize = 100;
+/// Whether anything names one key now: [`named`] for a single file.
+const NAMED: &str = "SELECT 1 AS n WHERE \
+    EXISTS (SELECT 1 FROM media WHERE r2_key = ?1 OR EXISTS (SELECT 1 FROM \
+        json_each(media.variants_json) WHERE json_extract(value, '$.key') = ?1)) \
+    OR EXISTS (SELECT 1 FROM media_uploads WHERE r2_key = ?1) \
+    OR EXISTS (SELECT 1 FROM media_trash WHERE key = ?1)";
 
 struct Stray {
     key: String,
     bytes: u64,
     /// `YYYY-MM-DD`.
     date: String,
+}
+
+/// What became of one stray.
+enum Outcome {
+    Deleted,
+    InUse,
+    Rewritten,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -105,7 +118,7 @@ pub fn run(
             &[],
         ));
     }
-    sweep(&mut run, &site, &strays)
+    sweep(&mut run, &site, &db, &strays)
 }
 
 fn counted(run: &Run, n: usize) -> [(&'static str, String); 2] {
@@ -116,17 +129,8 @@ fn counted(run: &Run, n: usize) -> [(&'static str, String); 2] {
 /// Every object under [`PREFIX`] at least a day old, and the keys of the younger ones. An
 /// object whose age R2 does not say counts as young: never delete on a guess.
 fn list(run: &Run, site: &Site) -> Result<(Vec<Stray>, Vec<String>), Failure> {
-    let call = Call::new(Endpoint::R2ObjectList)
-        .param("bucket_name", site.bucket.clone())
-        .query("prefix", PREFIX);
-    let objects = run
-        .client
-        .call_all(&call, 1000, None)
-        .map_err(|e| run.api(&e))?;
-    // ISO 8601 UTC times of one shape compare as text, to the second.
-    let cutoff = deploy::utc(run.cx.now_ms - MIN_AGE_MS).0;
     let (mut old, mut young) = (Vec::new(), Vec::new());
-    for o in &objects {
+    for o in &objects(run, site, PREFIX)? {
         // R2 was asked for this prefix; a reply holding anything else is still not ours.
         let Some(key) = o
             .get("key")
@@ -135,22 +139,35 @@ fn list(run: &Run, site: &Site) -> Result<(Vec<Stray>, Vec<String>), Failure> {
         else {
             continue;
         };
-        let modified = o.get("last_modified").and_then(Value::as_str);
-        match (
-            modified.and_then(|m| m.get(..19)),
-            o.get("size").and_then(Value::as_u64),
-        ) {
-            (Some(at), Some(bytes)) if cutoff.get(..19).is_some_and(|c| at < c) => {
-                old.push(Stray {
-                    key: key.to_string(),
-                    bytes,
-                    date: at.chars().take(10).collect(),
-                });
-            }
-            _ => young.push(key.to_string()),
+        match aged(run, o) {
+            Some((bytes, date)) => old.push(Stray {
+                key: key.to_string(),
+                bytes,
+                date,
+            }),
+            None => young.push(key.to_string()),
         }
     }
     Ok((old, young))
+}
+
+fn objects(run: &Run, site: &Site, prefix: &str) -> Result<Vec<Value>, Failure> {
+    let call = Call::new(Endpoint::R2ObjectList)
+        .param("bucket_name", site.bucket.clone())
+        .query("prefix", prefix);
+    run.client
+        .call_all(&call, 1000, None)
+        .map_err(|e| run.api(&e))
+}
+
+/// Size and date (`YYYY-MM-DD`) of a listed object that is old enough; `None` for a younger
+/// one, and for one whose age or size R2 does not say.
+fn aged(run: &Run, object: &Value) -> Option<(u64, String)> {
+    // ISO 8601 UTC times of one shape compare as text, to the second.
+    let cutoff = deploy::utc(run.cx.now_ms - MIN_AGE_MS).0;
+    let at = object.get("last_modified")?.as_str()?.get(..19)?;
+    let bytes = object.get("size")?.as_u64()?;
+    (at < cutoff.get(..19)?).then(|| (bytes, at.chars().take(10).collect()))
 }
 
 /// Every key the database names: library items and their sizes, uploads in parts (open or
@@ -216,7 +233,7 @@ fn column(
 
 /// Copies each stray into `backups/orphans-<time>/`, then deletes it; one that cannot be
 /// copied whole is left in R2.
-fn sweep(run: &mut Run, site: &Site, strays: &[Stray]) -> Result<Summary, Failure> {
+fn sweep(run: &mut Run, site: &Site, db: &Database, strays: &[Stray]) -> Result<Summary, Failure> {
     let stamp = deploy::utc(run.cx.now_ms).1;
     let shown = format!("{}/orphans-{stamp}", backup::folder(None));
     let dir = run.cx.dir.join(&shown);
@@ -224,16 +241,19 @@ fn sweep(run: &mut Run, site: &Site, strays: &[Stray]) -> Result<Summary, Failur
     let mut deleted = 0;
     let mut kept = 0;
     for s in strays {
-        match remove(run, site, &dir, s) {
-            Ok(()) => deleted += 1,
+        let (line, why) = match remove(run, site, db, &dir, s) {
+            Ok(Outcome::Deleted) => {
+                deleted += 1;
+                continue;
+            }
+            Ok(Outcome::InUse) => (key!("cli.media_orphans.in_use"), String::new()),
+            Ok(Outcome::Rewritten) => (key!("cli.media_orphans.rewritten"), String::new()),
             Err(why) => {
                 kept += 1;
-                run.line(
-                    key!("cli.media_orphans.kept"),
-                    &[("key", printable(&s.key)), ("error", why)],
-                );
+                (key!("cli.media_orphans.kept"), why)
             }
-        }
+        };
+        run.line(line, &[("key", printable(&s.key)), ("error", why)]);
     }
     let mut args = counted(run, deleted).to_vec();
     args.push(("dir", shown));
@@ -252,7 +272,7 @@ fn sweep(run: &mut Run, site: &Site, strays: &[Stray]) -> Result<Summary, Failur
     })
 }
 
-fn remove(run: &Run, site: &Site, dir: &Path, s: &Stray) -> Result<(), String> {
+fn remove(run: &Run, site: &Site, db: &Database, dir: &Path, s: &Stray) -> Result<Outcome, String> {
     let text = run.cx.text;
     if !backup::safe_key(&s.key) {
         return Err(text.t(key!("cli.media_orphans.bad_name"), &[]));
@@ -278,14 +298,28 @@ fn remove(run: &Run, site: &Site, dir: &Path, s: &Stray) -> Result<(), String> {
         })?;
     let Some((file, _)) = got else {
         // Gone since the listing: nothing to delete.
-        return Ok(());
+        return Ok(Outcome::Deleted);
     };
     file.sync_all().map_err(disk)?;
     if fs::metadata(&path).map_err(disk)?.len() != s.bytes {
         return Err(text.t(key!("cli.media_orphans.short_copy"), &[]));
     }
+    // The list is old by now, and a size's key is the hash of its bytes: a retried upload
+    // writes this very object again and names it. So ask about this one key once more, the
+    // database first and R2's date last, which leaves one request between look and delete.
+    let rows = db.rows(NAMED, &[s.key.as_str()]);
+    if !rows.map_err(|e| e.message(text))?.is_empty() {
+        return Ok(Outcome::InUse);
+    }
+    let now = objects(run, site, &s.key).map_err(|f| f.message)?;
+    let this = |o: &&Value| o.get("key").and_then(Value::as_str) == Some(s.key.as_str());
+    match now.iter().find(this) {
+        None => return Ok(Outcome::Deleted),
+        Some(o) if aged(run, o).is_none() => return Ok(Outcome::Rewritten),
+        Some(_) => {}
+    }
     run.client
         .call(&object(Endpoint::R2ObjectDelete))
-        .map(drop)
+        .map(|_| Outcome::Deleted)
         .map_err(|e| e.message(text))
 }

@@ -4,7 +4,7 @@
 
 use super::{DB, NOW, TempDir, client, set_up, tokens};
 use crate::backup::{BUCKET, media as media_row, put_object};
-use crate::fake_cf::Fake;
+use crate::fake_cf::{Failure as Fault, Fake};
 use plumblog_cli::media_orphans::{self, Summary};
 use plumblog_cli::setup::{Context, Failure};
 use plumblog_cli::text::{Code, Text};
@@ -193,6 +193,127 @@ fn a_file_that_cannot_be_copied_stays_in_r2() {
     assert_eq!(r.unwrap_err().code, Code::MediaCleanStopped, "{out}");
     assert!(out.contains("stays in R2"), "{out}");
     assert!(has(&fake, STRAY));
+}
+
+#[test]
+fn a_file_written_again_after_the_listing_stays() {
+    let (fake, dir) = site_with_stray();
+    // A size's key is the hash of its bytes, so a retried upload writes the same object again.
+    fake.state()
+        .rewritten_on_get
+        .insert(format!("{BUCKET}/{STRAY}"), deploy::utc(NOW + 1000).0);
+    let (r, out) = go(&fake, &dir, true);
+    assert!(has(&fake, STRAY), "deleted a file just written: {out}");
+    assert_eq!(r.unwrap().deleted, 0, "{out}");
+    assert!(out.contains("written again"), "{out}");
+}
+
+#[test]
+fn a_file_the_database_names_after_the_listing_stays() {
+    let appears = [
+        format!(
+            "UPDATE media SET variants_json = json_insert(variants_json, '$[#]', \
+             json_object('key', '{STRAY}', 'bytes', 10)) WHERE id = 1"
+        ),
+        format!("UPDATE media SET r2_key = '{STRAY}' WHERE id = 1"),
+        format!("UPDATE media_uploads SET r2_key = '{STRAY}' WHERE id = 1"),
+        format!("INSERT INTO media_trash (key, media_id, at) VALUES ('{STRAY}', 1, 1)"),
+    ];
+    for sql in appears {
+        let (fake, dir) = site_with_stray();
+        // After the last read of the table the new name lands in, so the listing misses it.
+        // The queue is read twice; a trigger runs once, so the first one only waits.
+        let (table, waits) = if sql.contains("media_trash") {
+            ("SELECT key AS k FROM media_trash", true)
+        } else {
+            ("FROM media_uploads", false)
+        };
+        if waits {
+            fake.state()
+                .after_query
+                .push((table.to_string(), "SELECT 1".to_string()));
+        }
+        fake.state()
+            .after_query
+            .push((table.to_string(), sql.clone()));
+        let (r, out) = go(&fake, &dir, true);
+        assert!(has(&fake, STRAY), "{sql}: deleted a named file: {out}");
+        assert_eq!(r.unwrap().deleted, 0, "{sql}: {out}");
+        assert!(out.contains("is in use now"), "{sql}: {out}");
+    }
+}
+
+#[test]
+fn a_delete_that_fails_counts_the_file_as_kept() {
+    let (fake, dir) = site_with_stray();
+    fake.fail_on("DELETE /", Fault::Status(403));
+    let (r, out) = go(&fake, &dir, true);
+    assert_eq!(r.unwrap_err().code, Code::MediaCleanStopped, "{out}");
+    assert!(out.contains("stays in R2"), "{out}");
+    assert!(out.contains("Deleted 0 files"), "{out}");
+    assert!(has(&fake, STRAY));
+}
+
+/// 250 images, each with a size: three pages of the `media` table.
+fn many_images() -> (Fake, TempDir) {
+    let (fake, dir) = set_up();
+    for id in 1..=250_i64 {
+        let key = format!("media/i{id:05}/p.jpg");
+        let size = format!("media/i{id:05}/p-480.webp");
+        media_row(&fake, id, &key, "o", &[(size.as_str(), "s")]);
+    }
+    put_object(&fake, STRAY, "lost bytes", None);
+    (fake, dir)
+}
+
+#[test]
+fn every_page_of_the_items_is_read() {
+    let (fake, dir) = many_images();
+    let (r, out) = go(&fake, &dir, false);
+    assert_eq!(r.unwrap_err().code, Code::MediaCleanUnconfirmed);
+    assert!(out.contains("1 file in R2 that nothing names"), "{out}");
+}
+
+#[test]
+fn a_database_error_on_a_later_page_stops_the_run() {
+    // The items' second page.
+    let (fake, dir) = many_images();
+    fake.state()
+        .fail_body
+        .push(("FROM media WHERE id > 100 ".to_string(), Fault::Status(400)));
+    let (r, out) = go(&fake, &dir, true);
+    assert!(r.is_err() && has(&fake, STRAY), "{out}");
+    assert!(
+        !out.contains("nothing names"),
+        "judged on half a read: {out}"
+    );
+    // The uploads' second page: its parameter is the last key of the first.
+    let (fake, dir) = site_with_stray();
+    let mut sql = String::new();
+    for i in 0..150 {
+        write!(
+            sql,
+            "INSERT INTO media_uploads (user_id, r2_key, r2_upload_id, mime, stored_mime, name, \
+             bytes, part_bytes, parts, day, created_at) VALUES (1, 'media/p{i:04}', 'u', 'a', \
+             'a', 'f', 1, 1, 1, 1, 1);"
+        )
+        .unwrap();
+    }
+    fake.exec(DB, &sql);
+    // 151 rows: the first page ends at media/p0098 (the planted upload sorts first).
+    fake.state()
+        .fail_body
+        .push(("\"media/p0098\"".to_string(), Fault::Status(400)));
+    let (r, out) = go(&fake, &dir, true);
+    assert!(r.is_err() && has(&fake, STRAY), "{out}");
+    assert!(
+        !out.contains("nothing names"),
+        "judged on half a read: {out}"
+    );
+    assert!(
+        fake.state().fail_body.is_empty(),
+        "the page was never asked"
+    );
 }
 
 /// `cargo test --release -p plumblog-cli --test cloudflare ten_thousand -- --ignored --nocapture`:

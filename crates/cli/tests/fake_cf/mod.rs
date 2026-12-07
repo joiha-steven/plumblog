@@ -154,6 +154,9 @@ pub struct State {
     pub list_prefix: Option<String>,
     /// `<bucket>/<key>` -> `last_modified` of an object listed as newer than the default.
     pub modified: HashMap<String, String>,
+    /// `<bucket>/<key>` -> the `last_modified` it gets once read: written again by someone
+    /// else right after our `GET`.
+    pub rewritten_on_get: HashMap<String, String>,
     /// `(id, name)`; user tokens see them all.
     pub accounts: Vec<(String, String)>,
     pub tokens: HashMap<String, Token>,
@@ -1126,7 +1129,11 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
         );
         return json(ok(&json!({"key": key, "etag": etag})));
     }
-    match st.objects.get(&format!("{bucket}/{key}")) {
+    let whole = format!("{bucket}/{key}");
+    if let Some(at) = st.rewritten_on_get.remove(&whole) {
+        st.modified.insert(whole.clone(), at);
+    }
+    match st.objects.get(&whole) {
         Some(o) => {
             let etag = o
                 .etag

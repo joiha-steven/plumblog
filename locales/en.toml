@@ -733,6 +733,8 @@ kept = "{key} stays in R2: {error}"
 done = { one = "Deleted {n} file. The copy is in {dir}/.", other = "Deleted {n} files. Copies are in {dir}/." }
 bad_name = "its name cannot be a file name here"
 short_copy = "the copy is not the size R2 lists"
+in_use = "{key} stays in R2: it is in use now."
+rewritten = "{key} stays in R2: it was written again while this ran."
 
 [cli.media_clean]
 nothing = "Nothing to clean: every image is already stripped."

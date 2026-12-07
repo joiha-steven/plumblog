@@ -713,6 +713,8 @@ kept = "{key} vẫn còn trong R2: {error}"
 done = { other = "Đã xoá {n} tệp. Bản chép nằm trong {dir}/." }
 bad_name = "tên tệp này không đặt được trên máy"
 short_copy = "bản chép không đúng cỡ mà R2 ghi"
+in_use = "{key} vẫn còn trong R2: giờ nó đang được dùng."
+rewritten = "{key} vẫn còn trong R2: nó vừa được ghi lại trong lúc lệnh đang chạy."
 
 [cli.media_clean]
 nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."
