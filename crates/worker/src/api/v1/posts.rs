@@ -735,17 +735,30 @@ async fn save(ctx: &Ctx, mut post: SavePost, before: Option<&Post>) -> Result<Sa
             // The unique pair that failed: `lang` + `slug` (another post has this address) or
             // the group's `lang` (it already has a version in this language). Either way the
             // client learns which post is in the way.
-            let other = ctx.store.find_post(&lang_v, &slug_v).await.ok().flatten();
+            // A failed read only loses the `post_id` hint: the 409 still stands, but the log
+            // must say why the hint is missing.
+            let other = match ctx.store.find_post(&lang_v, &slug_v).await {
+                Ok(o) => o,
+                Err(read) => {
+                    conflict_read_failed(ctx, "find_post", &read);
+                    None
+                }
+            };
             if let Some(o) = other.filter(|o| Some(o.id) != id) {
                 return Err(e.at("slug").with_number("post_id", o.id.0));
             }
             let group = group_v.or_else(|| before.map(|b| b.translation_group));
             let taken = match group {
-                Some(g) => ctx.store.list_translations(g).await.ok().and_then(|v| {
-                    v.into_iter()
+                Some(g) => match ctx.store.list_translations(g).await {
+                    Ok(v) => v
+                        .into_iter()
                         .find(|t| t.lang == lang_v && Some(t.id) != id)
-                        .map(|t| t.id.0)
-                }),
+                        .map(|t| t.id.0),
+                    Err(read) => {
+                        conflict_read_failed(ctx, "list_translations", &read);
+                        None
+                    }
+                },
                 None => None,
             };
             let e = e.at("lang");
@@ -756,6 +769,14 @@ async fn save(ctx: &Ctx, mut post: SavePost, before: Option<&Post>) -> Result<Sa
         }
         r => r,
     }
+}
+
+/// A store read behind a 409's `post_id` hint failed; the 409 goes out without the hint.
+fn conflict_read_failed(ctx: &Ctx, what: &str, e: &Error) {
+    worker::console_error!(
+        "[{}] post save 409: {what} for the post_id hint failed: {e}",
+        ctx.request_id.as_str()
+    );
 }
 
 /// A cover has a size and sizes, so only a picture may be one (a file or video row holds 1 x 1).
