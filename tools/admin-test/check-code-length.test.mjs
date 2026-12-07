@@ -58,6 +58,11 @@ test("functions: declarations, arrows, methods and callbacks, with their lines",
  * Returns exit code, output and the list after.
  */
 function run(files, list, ...flags) {
+  return runEnv(process.env, files, list, ...flags);
+}
+
+/** `run` with its own environment for the script. */
+function runEnv(env, files, list, ...flags) {
   const dir = mkdtempSync(join(tmpdir(), "code-length-"));
   try {
     for (const [path, text] of Object.entries(files)) {
@@ -66,7 +71,7 @@ function run(files, list, ...flags) {
     }
     writeFileSync(join(dir, "list.txt"), list);
     const args = flags.map((f) => f.replace("{dir}", dir));
-    const r = spawnSync(script, ["--root", dir, "--list", join(dir, "list.txt"), ...args], { encoding: "utf8" });
+    const r = spawnSync(script, ["--root", dir, "--list", join(dir, "list.txt"), ...args], { encoding: "utf8", env });
     return { code: r.status, out: r.stdout + r.stderr, list: readFileSync(join(dir, "list.txt"), "utf8") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -169,11 +174,30 @@ test("a raise above main's list needs a `# why:` line right above it", () => {
   const base = ["--base", "{dir}/base.txt"];
   const raised = run(files, `210 ${A} big\n`, ...base);
   assert.equal(raised.code, 1);
-  assert.match(raised.out, /listed 210, above main's 200: put a "# why:" line directly above it/);
+  assert.match(raised.out, /listed 210, above main's 200: put a "# why: <reason>" line directly above it/);
   assert.equal(run(files, `# why: the new form needs it\n210 ${A} big\n`, ...base).code, 0);
   // A new entry is a raise from nothing.
   const fresh = { [A]: fn("big", 208), "base.txt": "" };
   assert.match(run(fresh, `210 ${A} big\n`, ...base).out, /above main's \(none\)/);
+  // An empty reason is no reason.
+  assert.equal(run(files, `# why:\n210 ${A} big\n`, ...base).code, 1);
+  assert.equal(run(files, `# why:   \n210 ${A} big\n`, ...base).code, 1);
   // Equal to main, or lowered: no reason needed.
   assert.equal(run({ [A]: fn("big", 208), "base.txt": `210 ${A} big\n` }, `210 ${A} big\n`, ...base).code, 0);
+});
+
+test("fails closed: an unreadable --base, or no origin/main in CI", () => {
+  const files = { "crates/x/src/new.rs": rs(900) };
+  const list = "# why: planted\n900 crates/x/src/new.rs\n";
+  const missing = run(files, list, "--base", "{dir}/nonexistent");
+  assert.equal(missing.code, 1);
+  assert.match(missing.out, /cannot read --base/);
+  // The planted repo is not a git repository, so it has no origin/main.
+  const env = { ...process.env, CI: "1" };
+  const ci = runEnv(env, files, list);
+  assert.equal(ci.code, 1);
+  assert.match(ci.out, /no origin\/main to compare the list with/);
+  const local = runEnv({ ...process.env, CI: "" }, files, list);
+  assert.equal(local.code, 0, local.out);
+  assert.match(local.out, /note: no origin\/main here/);
 });

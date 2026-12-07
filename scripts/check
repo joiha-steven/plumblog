@@ -406,7 +406,8 @@ step "code length: files <= 800 lines, TS/JS functions <= 150, listed ones never
 # Raises are judged against main's list; CI checks out one commit, so fetch main's tip if needed.
 git rev-parse -q --verify refs/remotes/origin/main > /dev/null \
   || git fetch -q --depth=1 origin main:refs/remotes/origin/main \
-  || echo "check: note: could not fetch origin/main; code-length raises not checked"
+  || if [ -n "${CI:-}" ]; then fail "could not fetch origin/main for the code-length list"; \
+     else echo "check: note: could not fetch origin/main; code-length raises not checked"; fi
 scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
 

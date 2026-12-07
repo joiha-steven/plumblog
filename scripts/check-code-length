@@ -436,13 +436,37 @@ function main(argv) {
     }
   }
   listPath ??= join(root, "tools/code-length.txt");
+  // Main's list, to judge raises. Fails closed: a `--base` that cannot be read, or no
+  // origin/main in CI, is an error; only a local run without origin/main, or a main that has no
+  // list yet (the PR that adds it), skips the comparison with a note.
   let baseText = null;
-  try {
-    baseText = basePath
-      ? readFileSync(basePath, "utf8")
-      : execFileSync("git", ["-C", root, "show", "origin/main:tools/code-length.txt"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    console.log("check-code-length: no list on origin/main to compare with; raises not checked");
+  const git = (...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  if (basePath) {
+    try {
+      baseText = readFileSync(basePath, "utf8");
+    } catch (e) {
+      console.error(`check-code-length: cannot read --base ${basePath}: ${e.message}`);
+      return 1;
+    }
+  } else {
+    let hasMain = true;
+    try {
+      git("rev-parse", "-q", "--verify", "refs/remotes/origin/main");
+    } catch {
+      hasMain = false;
+    }
+    if (!hasMain && process.env.CI) {
+      console.error("check-code-length: no origin/main to compare the list with (CI must fetch it; see scripts/check)");
+      return 1;
+    }
+    if (!hasMain) console.log("check-code-length: note: no origin/main here; raises not checked");
+    else {
+      try {
+        baseText = git("show", "origin/main:tools/code-length.txt");
+      } catch {
+        console.log("check-code-length: note: origin/main has no list yet; raises not checked");
+      }
+    }
   }
   const now = measure(root);
   const list = readList(listPath);
@@ -476,8 +500,8 @@ function main(argv) {
       if (!m) return;
       const key = m[3] ? `${m[2]} ${m[3]}` : m[2];
       const was = base.get(key);
-      if ((was === undefined || Number(m[1]) > was) && !/^#\s*why:/.test((raw[k - 1] ?? "").trim())) {
-        problems.push(`${key}: listed ${m[1]}, above main's ${was ?? "(none)"}: put a "# why:" line directly above it`);
+      if ((was === undefined || Number(m[1]) > was) && !/^#\s*why:\s*\S/.test((raw[k - 1] ?? "").trim())) {
+        problems.push(`${key}: listed ${m[1]}, above main's ${was ?? "(none)"}: put a "# why: <reason>" line directly above it`);
       }
     });
   }
