@@ -45,6 +45,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 - `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which versions of the theme and plugin rules it follows, like `api = { min = 1, max = 1 }`. Today's rules are version 1. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
 - A package can add `update_url`, an HTTPS address where it will announce new versions. Without one, your blog never checks that package for updates (#456).
+- `theme.toml` can name core stylesheets. `core_css = ["motion"]` gives your theme the same timings, page cross-fade and reduced motion support as every other theme that asks for it. It is optional, and the contract stays at version 1.
 
 ### For contributors
 

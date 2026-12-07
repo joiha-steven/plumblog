@@ -105,6 +105,12 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "The `sizes` attribute of body images and the post cover.",
     ),
     (
+        "core_css",
+        Use::Optional,
+        Use::No,
+        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. The only one today is `motion`.",
+    ),
+    (
         "js",
         Use::Optional,
         Use::Optional,

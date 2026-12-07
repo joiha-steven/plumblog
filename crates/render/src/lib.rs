@@ -7,6 +7,7 @@ mod cloud;
 pub mod contract;
 #[cfg(feature = "toml")]
 pub mod convert;
+mod core_css;
 mod css;
 mod data;
 pub mod feeds;

@@ -1039,3 +1039,36 @@ fn check_fails_on_a_carried_file_that_is_not_utf8() {
         assert!(!hit.render(&text).is_empty());
     }
 }
+
+/// Adds `core_css = <value>` above the first table of theme.toml.
+fn set_core_css(dir: &Path, value: &str) {
+    edit(dir, "theme.toml", |s| {
+        s.replacen("slots = [", &format!("core_css = {value}\nslots = ["), 1)
+    });
+}
+
+#[test]
+fn check_names_the_known_core_sheets_for_an_unknown_one() {
+    let (_t, dir) = fresh_theme("t");
+    set_core_css(&dir, "[\"sparkle\"]");
+    let f = findings(&dir);
+    assert!(
+        f.iter().any(|x| x.kind == Kind::ThemeLoad
+            && x.render(&en())
+                .contains("unknown core_css \"sparkle\"; known: motion")),
+        "{f:#?}"
+    );
+}
+
+/// The sheet is added at load, so the pushed document only has to carry the manifest key.
+#[test]
+fn a_pushed_theme_that_asks_for_motion_gets_the_sheet() {
+    let (_t, dir) = fresh_theme("demo-theme");
+    set_core_css(&dir, "[\"motion\"]");
+    let built = theme::store::build(&dir).unwrap_or_else(|e| panic!("{e:?}"));
+    let parsed = plumblog_render::PushedTheme::parse(&built.doc.to_json(), "demo-theme").unwrap();
+    let default = plumblog_cli::theme::files::Embedded::default_theme();
+    let loaded = plumblog_render::Theme::load(&parsed, Some(&default), Vec::new(), "/_theme")
+        .unwrap_or_else(|e| panic!("{}", e.detail));
+    assert!(loaded.css().contains("--dur-1:120ms"), "{}", loaded.css());
+}

@@ -9,8 +9,6 @@ with `theme.manage` (owner); see `blog guide write` for the token and request co
 blog guide options
 ```
 
-`blog guide options` gives every field type and the checks a value must pass.
-
 ## Change options
 
 | Do | Request |
@@ -28,9 +26,8 @@ option names; `toggle` `true`/`false`; `number` within its limits; `image` a med
 
 The API checks only the key's shape, not the declaration. A value that fails it is not refused:
 pages use the default and log `option.invalid`. So check each value against the declarations
-before writing, then load the home page and a post and confirm the change shows.
-
-Every option write bumps the content version, so cached pages refresh at once.
+before writing, then load the home page and a post and confirm the change shows. Every option
+write bumps the content version, so cached pages refresh at once. Field types: the command above.
 
 ## Making or changing a theme
 
@@ -58,3 +55,6 @@ Rules a theme must keep: colors only through tokens with light and dark values, 
 its `locales/`, PageSpeed 100 and no layout shift. Every file it uses (`asset()`, fonts, scripts,
 also from default templates it borrows) is in its `assets/`, named with `A-Z a-z 0-9 . _ -` only.
 Text files (all but `assets/`) stay under 256 KB in all, or the site shows the default theme.
+Motion: `core_css = ["motion"]` in `theme.toml`, above the first `[table]`, adds `--state`, `--dur-1`,
+`--dur-2`, `--ease`, `--lift`, `--sink`, `--zoom`, `@keyframes rise` and reduced motion support. Use
+them, not fixed timings; to change one, declare it again in `:root` in your `style.css`.
