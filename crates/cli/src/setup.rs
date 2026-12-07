@@ -77,11 +77,29 @@ impl Turnstile {
     }
 }
 
+/// What the owner said about the workers.dev address.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkersDev {
+    /// Nothing: the stored setting stays.
+    #[default]
+    AsStored,
+    /// `--keep-workers-dev`.
+    Keep,
+    /// `--no-keep-workers-dev`: workers.dev redirects to the domain again.
+    Redirect,
+}
+
 /// What the owner asked for on the command line.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub name: Option<String>,
     pub domain: Option<String>,
+    /// `--alias`: more hosts next to the domain; merged with the stored ones.
+    pub aliases: Vec<String>,
+    /// `--remove-alias`: hosts to drop from the stored aliases and detach from this Worker.
+    pub remove_aliases: Vec<String>,
+    /// `--keep-workers-dev` / `--no-keep-workers-dev`.
+    pub workers_dev: WorkersDev,
     pub turnstile: Turnstile,
     /// Allows replacing an origin already stored in the database with a computed one.
     pub change_origin: bool,
@@ -278,12 +296,6 @@ struct NamedBucket {
 }
 
 #[derive(Deserialize)]
-struct Zone {
-    id: String,
-    name: String,
-}
-
-#[derive(Deserialize)]
 struct SecretName {
     name: String,
 }
@@ -300,12 +312,6 @@ struct WidgetItem {
 struct WidgetSecret {
     sitekey: String,
     secret: String,
-}
-
-#[derive(Deserialize)]
-struct WorkerDomain {
-    hostname: String,
-    service: String,
 }
 
 /// One run: the API, the owner's language, the output and the state file.
@@ -539,6 +545,7 @@ pub fn check_options(opts: &Options, text: &Text) -> Result<(), Failure> {
             &[("domain", printable(d))],
         ));
     }
+    crate::domains::check_aliases(opts, text)?;
     region_of(opts.region.as_deref(), text)?;
     Ok(())
 }
@@ -602,6 +609,8 @@ pub fn run(
         .or_else(|| st.worker.clone())
         .unwrap_or_else(|| DEFAULT_NAME.to_string());
     let domain = domain.or_else(|| st.domain.clone());
+    let (removed, stored, aliases) =
+        crate::domains::plan_aliases(&st.aliases, opts, domain.as_deref(), text)?;
     // Older setups made the script without a marker; a recorded placeholder or deploy of this
     // very name says it is ours.
     let recorded = st.worker.as_deref() == Some(name.as_str())
@@ -625,12 +634,17 @@ pub fn run(
     let subdomain = workers_subdomain(client).map_err(|e| run.api(&e))?;
     let (origin, zone_id) = resolve_origin(&run, &name, domain.as_deref(), subdomain.as_deref())?;
     let host = origin.trim_start_matches("https://").to_string();
+    // Every alias zone is found now too, so a bad alias fails before anything changes.
+    let alias_zones = crate::domains::alias_zones(&run, &aliases)?;
     // 5 (looked up first). A script of that name must be ours before anything is created.
     let script = existing_script(&run, &name, recorded)?;
     run.update(|s| {
         s.account_id = Some(account);
         s.worker = Some(name.clone());
         s.domain.clone_from(&domain);
+        // New aliases are stored once attached, so a failed one is never kept.
+        s.aliases.clone_from(&stored);
+        crate::domains::apply_workers_dev(s, opts.workers_dev);
     })?;
 
     // 2. D1; an existing one must be ours and keep its origin unless told otherwise.
@@ -686,10 +700,9 @@ pub fn run(
         turnstile_off(&mut run, &name, &database, &secrets)?;
     }
 
-    // 8. Custom domain, its zone already found.
-    if let (Some(h), Some(zone)) = (&domain, &zone_id) {
-        attach_domain(&mut run, &name, h, zone)?;
-    }
+    // 8. Custom domain and aliases, their zones already found.
+    let main = domain.as_ref().zip(zone_id.as_ref());
+    crate::domains::attach_all(&mut run, &name, main, &alias_zones, &removed)?;
 
     // 9. Settings, then 10. the setup code.
     write_settings(&mut run, &database, &origin)?;
@@ -714,15 +727,7 @@ fn resolve_origin(
 ) -> Result<(String, Option<String>), Failure> {
     let text = run.cx.text;
     if let Some(host) = domain {
-        let Some(zone) = find_zone(run.client, host).map_err(|e| run.api(&e))? else {
-            let tried = zone_candidates(host).join(", ");
-            return Err(Failure::new(
-                Code::ZoneNotFound,
-                text,
-                key!("cli.error.zone_not_found"),
-                &[("domain", host.to_string()), ("tried", tried)],
-            ));
-        };
+        let zone = crate::domains::find_zone_or_fail(run, host)?;
         return Ok((format!("https://{host}"), Some(zone)));
     }
     let Some(sub) = subdomain else {
@@ -1029,32 +1034,6 @@ pub(crate) fn workers_subdomain(client: &Client) -> Result<Option<String>, ApiEr
 
 fn valid_label(s: &str) -> bool {
     normalize_domain(&format!("{s}.x")).is_some() && !s.contains('.')
-}
-
-/// The domain itself, then each parent with at least two labels (as wrangler's
-/// `resolveDomain` tries them).
-fn zone_candidates(host: &str) -> Vec<String> {
-    let labels: Vec<&str> = host.split('.').collect();
-    (0..labels.len().saturating_sub(1))
-        .map(|i| labels[i..].join("."))
-        .collect()
-}
-
-/// The zone holding `host` in this account. `GET /zones?name=&account.id=`, as wrangler's
-/// `getZoneIdByDomain` calls it. <https://developers.cloudflare.com/api/resources/zones/methods/list/>
-fn find_zone(client: &Client, host: &str) -> Result<Option<String>, ApiError> {
-    let account = client.account_id().unwrap_or_default().to_string();
-    for cand in zone_candidates(host) {
-        let zones: Vec<Zone> = client.call_as(
-            &Call::new(Endpoint::ZonesList)
-                .query("name", cand.clone())
-                .query("account.id", account.clone()),
-        )?;
-        if let Some(z) = zones.into_iter().find(|z| z.name == cand) {
-            return Ok(Some(z.id));
-        }
-    }
-    Ok(None)
 }
 
 /// Secret names of the script, or `None` if the script does not exist yet.
@@ -1485,55 +1464,6 @@ fn turnstile_off(
     Ok(())
 }
 
-/// `PUT /workers/domains {hostname, service, zone_id, environment}`; body as the Cloudflare
-/// SDK wrangler 4.160.0 bundles (`client.workers.domains.update`) shows it.
-fn attach_domain(run: &mut Run, worker: &str, host: &str, zone: &str) -> Result<(), Failure> {
-    // Every page, filtered here: a server that ignored a hostname filter must not make an
-    // attached domain look free.
-    let list: Vec<WorkerDomain> = run
-        .client
-        .call_all_as(&Call::new(Endpoint::DomainList), 100, None)
-        .map_err(|e| run.api(&e))?;
-    let attached = match list.into_iter().find(|d| d.hostname == host) {
-        Some(d) if d.service == worker => false,
-        Some(d) => {
-            return Err(Failure::new(
-                Code::DomainTaken,
-                run.cx.text,
-                key!("cli.error.domain_taken"),
-                &[
-                    ("host", host.to_string()),
-                    ("service", printable(&d.service)),
-                ],
-            ));
-        }
-        None => {
-            run.client
-                .call(&Call::new(Endpoint::DomainAttach).json(json!({
-                    "hostname": host,
-                    "service": worker,
-                    "zone_id": zone,
-                    "environment": "production",
-                })))
-                .map_err(|e| run.api(&e))?;
-            true
-        }
-    };
-    let s = run.t(
-        if attached {
-            key!("cli.setup.status_attached")
-        } else {
-            key!("cli.setup.status_reused")
-        },
-        &[],
-    );
-    run.line(
-        key!("cli.setup.domain"),
-        &[("host", host.to_string()), ("status", s)],
-    );
-    Ok(())
-}
-
 fn write_settings(run: &mut Run, db: &Database, origin: &str) -> Result<(), Failure> {
     let now = run.cx.now_ms;
     let current = d1::settings(
@@ -1685,10 +1615,6 @@ mod tests {
         ] {
             assert_eq!(normalize_domain(bad), None, "{bad}");
         }
-        assert_eq!(
-            zone_candidates("a.blog.example.co"),
-            ["a.blog.example.co", "blog.example.co", "example.co"]
-        );
     }
 
     #[test]

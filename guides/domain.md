@@ -7,7 +7,7 @@ attaches a custom domain to the Worker and makes it the site's address (`origin`
 feeds, the sitemap and passkeys use. Run it in the site's folder, then deploy:
 
 ```sh
-blog setup --domain blog.example.com
+blog setup --domain example.com --alias www.example.com
 blog deploy
 ```
 
@@ -21,23 +21,23 @@ blog deploy
 3. If the host still has a DNS record from the old blog, Cloudflare may refuse to attach over it.
    Ask the owner, delete that one record, run setup again. Mail (MX) and TXT records stay.
 4. Tell the owner: passkeys made on the old address stop working (sign in with the password and
-   add them again). The workers.dev address keeps answering unless anonymity mode is on.
+   add them again). Once a deploy has seen the domain serve, the workers.dev address answers a 301
+   to it (`/healthz`, `/api/` and `/mcp` excepted); `--keep-workers-dev` keeps it serving.
 
 `blog deploy` then checks the domain too. A new domain can take a few minutes to get its
 certificate: the deploy warns and stands, because the workers.dev address passed.
 
 ## www and the bare domain
 
-`blog` attaches one host. Pick the one readers should see (say `example.com`) and send the other
-to it with a Cloudflare Redirect Rule. Ask the owner first; they can click through it themselves:
+Pick the host readers should see (say `example.com`) as `--domain` and add the other with
+`--alias` (repeat it for more hosts). Each alias is attached too and answers a 301 to the same path
+and query on the domain. Rerunning keeps what is attached; `--remove-alias <host>` detaches one.
+Check: `curl -sI https://www.example.com/a-post` answers 301 to `https://example.com/a-post`.
+A zone Redirect Rule between these hosts answers before the Worker: delete it, or the two loop
+when it points away from `--domain`. Never serve both without a redirect: it splits search ranking.
 
-1. DNS > Records: if `www` has no record, add `AAAA`, name `www`, address `100::`, Proxied.
-2. Rules > Redirect Rules > Create rule. If incoming requests match: Hostname equals
-   `www.example.com`. Then: Dynamic, expression `concat("https://example.com", http.request.uri.path)`,
-   status 301, Preserve query string on. Deploy.
-3. Check: `curl -sI https://www.example.com/a-post` answers 301 to `https://example.com/a-post`.
-
-Opposite direction: swap the hosts. Never serve both without a redirect: it splits search ranking.
+If the domain stops serving after workers.dev began to redirect, `blog setup --keep-workers-dev`
+then `blog deploy` brings workers.dev back (admin there); `--no-keep-workers-dev` once fixed.
 
 ## Change the address later
 

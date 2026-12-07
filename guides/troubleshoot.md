@@ -31,6 +31,8 @@ what to do; follow that first, and report code and message to the owner when you
   going back failed too, run the `blog rollback --to <version-id>` it prints.
 - Certificate pending: `blog deploy` warns that a new custom domain does not serve yet; the
   workers.dev address passed, so the deploy stands. Wait a few minutes and open the domain.
+- The domain stopped serving and workers.dev redirects to it: `blog setup --keep-workers-dev`,
+  `blog deploy`, use the admin on workers.dev; fix the domain, then `--no-keep-workers-dev`.
 - `setup.migration_failed` or `setup.migration_restore_pending`: a migration failed and the
   database may be half migrated. Ask the owner, run the `blog rollback --db <bookmark> --yes` it
   prints (that exact bookmark; change nothing else first), then rerun the command that failed.
