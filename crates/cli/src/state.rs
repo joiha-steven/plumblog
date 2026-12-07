@@ -169,6 +169,12 @@ pub struct SiteState {
     /// Custom domain host, when the site has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<String>,
+    /// More hosts attached to the same Worker next to `domain` (sorted, no duplicates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// `--keep-workers-dev`: the workers.dev address stays on once the domain serves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_workers_dev: bool,
     /// Where setup asked Cloudflare to create the database and bucket (`region::Region`
     /// name); `None` for a site made before the choice existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -38,6 +38,11 @@ pub const VERSION_BINDING: &str = "CF_VERSION_METADATA";
 pub const THEME_BINDING: &str = "PLUMBLOG_THEME";
 /// `x-plumblog-theme` of the pushed theme, for the Worker's JS cache fast path.
 pub const THEME_TAG_BINDING: &str = "PLUMBLOG_THEME_TAG";
+/// The custom domain's host: the Worker's JS entry sends every other host (an alias) there.
+pub const ORIGIN_HOST_BINDING: &str = "PLUMBLOG_ORIGIN_HOST";
+/// The Worker's name, once its custom domain has served a version: the JS entry then sends
+/// `<name>.<sub>.workers.dev` to the origin too (docs/decisions/2026-12-07-domain-aliases.md).
+pub const DEV_NAME_BINDING: &str = "PLUMBLOG_DEV_NAME";
 /// Test-only smoke target instead of the site's origin; loopback only, like the API base.
 /// Requests go to `<base>/<host><path>`, so a test server tells the hosts apart.
 pub const SMOKE_BASE_ENV: &str = "PLUMBLOG_SMOKE_BASE";
@@ -542,6 +547,17 @@ fn upload_version(
                 "name": plumblog_model::STATS_BINDING,
                 "dataset": plumblog_model::stats_dataset(&marker),
             }));
+        }
+        // One address per site: aliases always go to the domain; workers.dev only once the
+        // domain served a version (until then it is the smoke target) and unless the owner
+        // kept it (`blog setup --keep-workers-dev`).
+        if let Some(host) = &site.domain {
+            list.push(json!({"type": "plain_text", "name": ORIGIN_HOST_BINDING, "text": host}));
+            if run.state.domain_smoke_passed && !run.state.keep_workers_dev {
+                list.push(
+                    json!({"type": "plain_text", "name": DEV_NAME_BINDING, "text": site.worker}),
+                );
+            }
         }
         // The Worker renders this pushed theme (its files are among this version's assets).
         if let Some(t) = theme {

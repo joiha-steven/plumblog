@@ -15,7 +15,7 @@ blog deploy --bundle <dir>
 
 1. `blog guide token` says how to create the token; `--check-token` checks it.
 2. `blog setup` makes the database, media bucket, Worker, secrets, Turnstile and a one-time
-   setup code for the owner. Safe to run again. `--domain <host>` adds a custom domain. `--region`
+   setup code for the owner. Safe to run again. `--domain example.com --alias www.example.com` (or the reverse, `--alias` repeats; never removed) attaches each host; DNS must be on Cloudflare in the token's account (`setup.zone_not_found`), with no old record on a host. Other hosts 301 to `--domain`, workers.dev too once it has served (`--keep-workers-dev`: not). `--region`
    (`auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east`, `america-west`) places a new database and
    bucket; ask the owner where readers are. Unset: a terminal is asked, a script gets `auto`. Never movable: new site + restore.
 3. `blog deploy` fetches its release bundle once, checked against a hash built into `blog`; a

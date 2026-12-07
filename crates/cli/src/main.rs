@@ -148,12 +148,16 @@ enum Command {
         topic: Option<String>,
     },
     Setup {
-        #[arg(long, conflicts_with_all = ["name", "domain", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
+        #[arg(long, conflicts_with_all = ["name", "domain", "alias", "keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         domain: Option<String>,
+        #[arg(long = "alias", action = clap::ArgAction::Append)]
+        alias: Vec<String>,
+        #[arg(long)]
+        keep_workers_dev: bool,
         #[arg(long)]
         region: Option<String>,
         #[arg(long)]
@@ -568,6 +572,13 @@ fn setup_help(c: clap::Command, text: &Text) -> clap::Command {
         .mut_arg("domain", |a| {
             a.help(t(key!("cli.setup.domain_help")))
                 .value_name(leak(t(key!("cli.setup.domain_value"))))
+        })
+        .mut_arg("alias", |a| {
+            a.help(t(key!("cli.setup.alias_help")))
+                .value_name(leak(t(key!("cli.setup.alias_value"))))
+        })
+        .mut_arg("keep_workers_dev", |a| {
+            a.help(t(key!("cli.setup.keep_workers_dev_help")))
         })
         .mut_arg("region", |a| {
             a.help(text.t(key!("cli.setup.region_help"), &[("names", region::names())]))
@@ -1300,6 +1311,8 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Setup {
             name,
             domain,
+            alias,
+            keep_workers_dev,
             region,
             no_turnstile,
             yes_i_understand,
@@ -1312,6 +1325,12 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             &setup::Options {
                 name,
                 domain,
+                aliases: alias,
+                workers_dev: if keep_workers_dev {
+                    setup::WorkersDev::Keep
+                } else {
+                    setup::WorkersDev::AsStored
+                },
                 turnstile: setup::Turnstile::from_flags(no_turnstile, yes_i_understand),
                 change_origin,
                 clear_failed_migration,

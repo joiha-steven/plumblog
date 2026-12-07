@@ -632,7 +632,9 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
             let auth = req.header("authorization").unwrap_or("").to_string();
             (
                 400,
-                err(400, 6003, &format!("Invalid request headers: {auth}"))
+                // Not 6003: `blog` answers that one with its own words (cf.token_bad_format),
+                // and this failure must reach the generic path that prints Cloudflare's text.
+                err(400, 7000, &format!("Invalid request headers: {auth}"))
                     .1
                     .to_string(),
             )
