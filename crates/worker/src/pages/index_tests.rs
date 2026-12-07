@@ -403,6 +403,27 @@ fn a_404_under_a_language_suggests_that_languages_posts() {
     assert!(en.contains("Title e1") && !en.contains("Title v1"));
 }
 
+/// `/ja/...` on a site without Japanese (the demo, #461): `ja` is no language here, so the 404
+/// is the default language's page, `<html lang="en">`, with its suggestions.
+#[test]
+fn a_404_under_a_prefix_that_is_no_site_language_is_in_the_default_language() {
+    let db = empty();
+    add(&db, post("en", "e1", T0));
+    add(&db, post("vi", "v1", T0));
+    for path in ["/ja/khong-co", "/ja/", "/ja/tag/x"] {
+        let (status, html) = get(&db, path);
+        assert_eq!(status, 404, "{path}");
+        assert!(
+            html.starts_with("<!doctype html>\n<html lang=\"en\""),
+            "{path}:\n{html}"
+        );
+        assert!(
+            html.contains("Title e1") && !html.contains("Title v1"),
+            "{path}"
+        );
+    }
+}
+
 #[test]
 fn an_archive_address_taken_by_a_post_is_not_listed_as_the_archive() {
     let db = empty();

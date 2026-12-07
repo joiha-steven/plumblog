@@ -3,7 +3,8 @@
  * `PATCH|DELETE /api/v1/{tags,series}/{id}`, `GET .../{id}/usage`, `POST .../{id}/merge`,
  * `GET /api/v1/series`, `GET|PUT|DELETE /api/v1/redirects` (`replaces` included). A rename that
  * moves the address and a merge add a redirect, as the server does. `?redirects=0` starts with none; a redirect from
- * `/live-post` is refused as live, one that comes back to its start as a loop. Tag reads stay in mock.ts.
+ * `/live-post` is refused as live, one that comes back to its start as a loop. Folder rules (`/x/*`) come as `folders`
+ * on the first page, at most 50 (`redirect.limit_reached`). Tag reads stay in mock.ts.
  */
 
 import seriesFixtures from "../../fixtures/series.json";
@@ -57,6 +58,7 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
           { from: "/2019/05/old-hanoi-post", to: "/a-slow-week-in-hanoi", created_at: Date.now() - 40 * DAY },
           { from: "/en/coffee-hoi-an", to: "/en/morning-coffee-in-hoi-an", created_at: Date.now() - 12 * DAY },
           { from: "/tag/food", to: "/tag/cooking", created_at: Date.now() - 3 * DAY },
+          { from: "/category/*", to: "/tag/*", created_at: Date.now() - 2 * DAY },
           { from: "/blog/archive/a-very-long-imported-address-from-the-old-wordpress-site-that-nobody-remembers", to: "/archive", created_at: Date.now() - 90 * DAY },
         ];
   const addRedirect = (from: string, to: string): void => {
@@ -83,10 +85,13 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
 
     if (rd) {
       if (method === "GET") {
-        const sorted = [...redirects].sort((a, c) => (a.from < c.from ? -1 : 1));
+        const byFrom = (a: Redirect, c: Redirect): number => (a.from < c.from ? -1 : 1);
+        const sorted = redirects.filter((r) => !r.from.endsWith("/*")).sort(byFrom);
+        const folders = redirects.filter((r) => r.from.endsWith("/*")).sort(byFrom);
         const from = Number(url.searchParams.get("cursor") ?? 0);
         const limit = Number(url.searchParams.get("limit") ?? 50);
-        return { ok: true, value: { redirects: sorted.slice(from, from + limit), next_cursor: sorted.length > from + limit ? String(from + limit) : null } as T };
+        const page = { redirects: sorted.slice(from, from + limit), next_cursor: sorted.length > from + limit ? String(from + limit) : null };
+        return { ok: true, value: (from === 0 ? { ...page, folders } : page) as T };
       }
       if (params.get("role") === "writer") return fail("auth.forbidden", 403);
       if (method === "DELETE") {
@@ -100,6 +105,8 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
       if (!to.startsWith("/") || to.startsWith("//")) return fail("input.invalid", 400, { field: "to" });
       if (/[?#]/.test(from)) return fail("redirect.from_invalid", 400, { field: "from" });
       if (from === "/live-post") return fail("redirect.from_live", 400, { field: "from" });
+      const isNewFolder = from.endsWith("/*") && !redirects.some((r) => r.from === from || r.from === b.replaces);
+      if (isNewFolder && redirects.filter((r) => r.from.endsWith("/*")).length >= 50) return fail("redirect.limit_reached", 409);
       // An edit names the row it replaces: the walk skips it and the swap is one write.
       // A trailing slash or another encoding is the same row, as on the server.
       const key = (p: string): string => {

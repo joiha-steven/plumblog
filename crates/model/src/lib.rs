@@ -105,6 +105,8 @@ stable_codes! {
         RedirectFromLive => "redirect.from_live",
         // A redirect whose target already leads back to its `from`: visitors would go in a circle.
         RedirectLoop => "redirect.loop",
+        // The site already has `plumblog_store::MAX_FOLDER_RULES` folder redirects.
+        RedirectLimit => "redirect.limit_reached",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -575,6 +577,7 @@ mod tests {
                 (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
                 (ErrorCode::RedirectFromLive, "redirect.from_live"),
                 (ErrorCode::RedirectLoop, "redirect.loop"),
+                (ErrorCode::RedirectLimit, "redirect.limit_reached"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),
