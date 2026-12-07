@@ -1,0 +1,2 @@
+# why: spring's index cloud (decision 2026-12-07-spring-index-cloud): the `cloud` template filter plus the embedded stylesheet, template, option and en/vi text. Main is within 235 B of the cap, so any growth fails. CI at 3f8f3ace measured 1575886 (3022 over); locally main cdbeaa0c 1572629 and with this change 1573358. Sized to the CI number.
+wasm-gzip 3072
