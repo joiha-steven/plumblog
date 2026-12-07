@@ -19,6 +19,7 @@ use plumblog_model::api::RouteId;
 use plumblog_model::shape;
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 mod orphans;
@@ -72,12 +73,18 @@ struct Ran {
     out: String,
 }
 
+/// One run at a time. The run's panic hook revokes every live run's token in the process (one
+/// run per process in real use), and these tests share one process: a test that panics on
+/// purpose revoked another test's token mid-run, which then read `Already` (#529).
+static ONE_RUN: Mutex<()> = Mutex::new(());
+
 fn run_opts(
     fake: &Fake,
     dir: &TempDir,
     opts: &Options,
     after_mint: &dyn Fn(&media_clean::Revoker),
 ) -> Ran {
+    let _turn = ONE_RUN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut c = client(fake, GOOD);
     let migs = migrations::bundled();
     let text = Text::new("en");
