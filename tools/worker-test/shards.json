@@ -1,5 +1,5 @@
 {
- "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally; folder-redirects.test.mjs measured locally (9.5 s); domain-redirect.test.mjs from #479's CI at f07a8428",
+ "source": "CI runs 47614089848 (later wins), 2026-12-06; media-scrubbed.test.mjs and media-chunked.test.mjs measured locally; folder-redirects.test.mjs measured locally (9.5 s); domain-redirect.test.mjs from #479's CI at f07a8428; update-api/update-deploy/update-run.test.mjs (#499): 2x their local time (22.8/22.3/8.3 s), local runs measured 0.8-1.9x of CI",
  "times_s": {
   "admin-comments.test.mjs": 25.7,
   "admin-encode.test.mjs": 25.5,
@@ -131,7 +131,10 @@
   "unicode-slugs.test.mjs": 22.9,
   "webhooks-api.test.mjs": 28,
   "webhooks.test.mjs": 37.9,
-  "media-chunked.test.mjs": 11.2
+  "media-chunked.test.mjs": 11.2,
+  "update-api.test.mjs": 46,
+  "update-deploy.test.mjs": 45,
+  "update-run.test.mjs": 17
  },
  "shards": {
   "1": [],
@@ -164,6 +167,7 @@
    "stats-rollup.test.mjs",
    "taxon-counts.test.mjs",
    "token-cache.test.mjs",
+   "update-run.test.mjs",
    "webhooks.test.mjs"
   ],
   "3": [
@@ -198,7 +202,8 @@
    "pages.test.mjs",
    "reader-cls.test.mjs",
    "search.test.mjs",
-   "site-timezone.test.mjs"
+   "site-timezone.test.mjs",
+   "update-api.test.mjs"
   ],
   "4": [
    "admin-comments.test.mjs",
@@ -233,7 +238,8 @@
    "stats.test.mjs",
    "syslog.test.mjs",
    "theme.test.mjs",
-   "unicode-slugs.test.mjs"
+   "unicode-slugs.test.mjs",
+   "update-deploy.test.mjs"
   ],
   "5": [
    "domain-redirect.test.mjs",

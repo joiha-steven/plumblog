@@ -6,6 +6,7 @@ use crate::setup::{Failure, Options, Run, WorkersDev, normalize_domain, printabl
 use crate::state::SiteState;
 use crate::text::{Code, Text};
 use plumblog_i18n::key;
+use plumblog_release::update;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -14,6 +15,17 @@ pub const ORIGIN_HOST_BINDING: &str = "PLUMBLOG_ORIGIN_HOST";
 /// The Worker's name, once its custom domain has served a version: the JS entry then sends
 /// `<name>.<sub>.workers.dev` to the origin too (docs/decisions/2026-12-07-domain-aliases.md).
 pub const DEV_NAME_BINDING: &str = "PLUMBLOG_DEV_NAME";
+
+/// The bindings a deploy adds beside the core ones: the admin updater calls the Cloudflare API
+/// about its own Worker with the first two; the rest redirect to the domain.
+pub(crate) fn site_bindings(site: &crate::deploy::Site, s: &SiteState) -> Vec<Value> {
+    let mut list = vec![
+        json!({"type": "plain_text", "name": update::ACCOUNT_BINDING, "text": site.account}),
+        json!({"type": "plain_text", "name": update::SCRIPT_BINDING, "text": site.worker}),
+    ];
+    list.extend(redirect_bindings(site, s));
+    list
+}
 
 /// The deploy's redirect bindings. One address per site: aliases always go to the domain;
 /// workers.dev only once the domain served a version (until then it is the smoke target) and
