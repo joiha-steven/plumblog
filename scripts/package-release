@@ -40,7 +40,6 @@ check_names() {
   [ -z "$other" ] || fail "symlinks or special files are not allowed in a release: $other"
 }
 
-# Fixed modes and times, so the archive depends only on names and bytes.
 # A wasm built with the `contract-tests` feature serves `/__contract`, which empties the
 # database. It is also locked by an env var, but a release must not carry it at all.
 check_no_test_routes() { # <worker dir>
@@ -53,6 +52,7 @@ check_no_test_routes() { # <worker dir>
   done
 }
 
+# Fixed modes and times, so the archive depends only on names and bytes.
 normalize() { # <dir> <file mode>
   find "$1" -type d -exec chmod 755 {} +
   find "$1" -type f -exec chmod "$2" {} +
