@@ -1,45 +1,164 @@
-//! The admin updater's routes (owner, session only: the route table says so). The work is in
-//! `crate::update`; here only input, answers and the system log.
+//! The admin updater's routes. Owner, session only and CSRF-checked before this runs (the
+//! route table and `api::handle` see to it, as for every owner-only session write). The work
+//! is the lazy JS module `update` (`crates/worker/js/update-*.mjs`, decision
+//! 2026-12-07-update-js; [`crate::lazy_js`]): this builds its input from scratch (never the
+//! request's headers), then renders the release notes with the blog's own Markdown renderer.
 
-use plumblog_model::Result;
-use plumblog_syslog::EventKind;
+use plumblog_model::plan::Plan;
+use plumblog_model::{Error, ErrorCode, Result};
+use worker::js_sys::{JSON, Object, Reflect};
+use worker::wasm_bindgen::{JsCast, JsValue};
 
 use super::Input;
-use crate::api::body::{Out, object};
 use crate::api::{Ctx, Principal, Reply};
-use crate::update::{status, token};
+use crate::lazy_js;
 
-pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let refresh = input.bool("refresh").unwrap_or(false);
-    Ok(Reply::json(200, status::status(ctx, refresh).await))
-}
+/// Where the updater keeps its R2 objects (`STATE_PREFIX` in update-plan.mjs; a test pins
+/// the two). No media listing or cleanup walks the whole bucket, so these are never media.
+/// Only the writes table (a test) names it here: the JS owns the objects.
+#[cfg(test)]
+pub const STATE_PREFIX: &str = "_plumblog/update/";
+/// How long the latest release is reused (`CACHE_MS` in update-github.mjs).
+#[cfg(test)]
+pub const CACHE_MINUTES: i64 = 15;
+/// The key `SHA256SUMS.minisig` must verify under, as `blog update` checks it. Passed in, so
+/// the JS has no second copy and only a `contract-tests` build can name another.
+const RELEASE_KEY: &str = include_str!("../../../../../release/minisign.pub");
 
-pub async fn put_token(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
-    let remember = input.bool("remember").unwrap_or(false);
-    match token::put(ctx, input.str("token"), remember).await {
-        Ok(on) => {
-            let action = if on {
-                "update.token_remember"
-            } else {
-                "update.token_forget"
-            };
-            ctx.syslog(
-                p.event(ctx, EventKind::SettingsChanged)
-                    .subject(crate::update::cloudflare::TOKEN_SECRET)
-                    .field("action", action),
-            )
-            .await;
-            Ok(Reply::json(
-                200,
-                object(&[("remember_token", Out::Bool(on))]),
-            ))
-        }
-        Err(r) => Ok(refused(ctx, &r)),
+/// Test builds only: the fake GitHub and Cloudflare origin (`http://127.0.0.1:<port>`); every
+/// production URL keeps its path on it.
+#[cfg(feature = "contract-tests")]
+const TEST_BASE_VAR: &str = "PLUMBLOG_TEST_UPDATE_BASE";
+/// Test builds only: the test release key's base64 line.
+#[cfg(feature = "contract-tests")]
+const TEST_KEY_VAR: &str = "PLUMBLOG_TEST_RELEASE_KEY";
+/// Test builds without [`TEST_BASE_VAR`]: a closed local port, so no test ever reaches the
+/// real GitHub or Cloudflare (`api.test.mjs` calls every route).
+#[cfg(feature = "contract-tests")]
+const TEST_NOWHERE: &str = "http://127.0.0.1:9";
+
+/// The release key and, in test builds only, the fake's origin. A release build never reads
+/// a variable, so no variable can point it elsewhere.
+fn trust(var: impl Fn(&str) -> Option<String>) -> (String, Option<String>) {
+    #[cfg(feature = "contract-tests")]
+    {
+        let key = var(TEST_KEY_VAR).unwrap_or_else(|| RELEASE_KEY.to_owned());
+        let base = var(TEST_BASE_VAR).unwrap_or_else(|| TEST_NOWHERE.to_owned());
+        (key, Some(base))
+    }
+    #[cfg(not(feature = "contract-tests"))]
+    {
+        let _ = var;
+        (RELEASE_KEY.to_owned(), None)
     }
 }
 
-/// `{"error": "update.<code>"}`, logged with its (token-free) detail.
-pub fn refused(ctx: &Ctx, r: &token::Refused) -> Reply {
-    worker::console_error!("[{}] {}: {}", ctx.request_id.as_str(), r.code, r.detail);
-    Reply::json(r.status, object(&[("error", Out::Str(r.code.clone()))]))
+fn set(o: &Object, key: &str, v: &JsValue) {
+    let _ = Reflect::set(o, &key.into(), v);
+}
+
+/// `GET /api/v1/update`, `PUT /api/v1/update/token` and `POST /api/v1/update/run`.
+///
+/// # Errors
+/// The module's refusal as its `update.*` code (detail logged, never answered), or
+/// `internal` when the module cannot be reached.
+pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Result<Reply> {
+    let var = |n: &str| {
+        ctx.env
+            .var(n)
+            .ok()
+            .map(|v| v.to_string())
+            .filter(|s| !s.is_empty())
+    };
+    // What the module is told, built from scratch: the route, its checked fields, the plan,
+    // what runs and the release key (`test` only in test builds). Nothing from the headers.
+    let names: &[&str] = match route {
+        "status" => &["refresh"],
+        "token" => &["token", "remember"],
+        _ => &["action", "version", "token"],
+    };
+    let fields = Object::new();
+    for name in names {
+        if let Some(v) = input.json(name).and_then(|j| JSON::parse(&j).ok()) {
+            set(&fields, name, &v);
+        }
+    }
+    let running = Object::new();
+    set(&running, "version", &plumblog_model::VERSION.into());
+    let id = crate::version_id(&ctx.env).map_or(JsValue::NULL, JsValue::from);
+    set(&running, "version_id", &id);
+    let plan = if ctx.plan().await == Plan::Free {
+        "free"
+    } else {
+        "paid"
+    };
+    let (key, test) = trust(var);
+    let handed = Object::new();
+    set(&handed, "route", &route.into());
+    set(&handed, "request_id", &ctx.request_id.as_str().into());
+    set(&handed, "fields", &fields);
+    set(&handed, "plan", &plan.into());
+    set(&handed, "running", &running);
+    set(&handed, "release_key", &key.into());
+    if let Some(base) = test {
+        let t = Object::new();
+        set(&t, "base", &base.into());
+        set(&handed, "test", &t);
+    }
+    let out = lazy_js::call(&ctx.env, "update", &handed, None)
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("update module: {e}")))?;
+    if let Some(md) = lazy_js::field(&out, "notes").as_string() {
+        let latest =
+            Reflect::get(&lazy_js::field(&out, "body"), &"latest".into()).unwrap_or(JsValue::NULL);
+        let html = plumblog_markdown::render(&md, plumblog_markdown::Options::default()).html;
+        if latest.is_object() {
+            set(latest.unchecked_ref(), "notes_html", &html.into());
+        }
+    }
+    let stored = ctx.env.secret("UPDATE_TOKEN").ok().map(|s| s.to_string());
+    let secrets: Vec<String> = [
+        input.str("token").map(str::to_owned),
+        stored.or_else(|| var("UPDATE_TOKEN")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|t| t.trim().to_owned())
+    .filter(|t| !t.is_empty())
+    .collect();
+    lazy_js::answer(ctx, p, &out, 200, &secrets).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The JS twin names the same prefix and cache time.
+    #[test]
+    fn constants_match_the_js() {
+        let plan = include_str!("../../../js/update-plan.mjs");
+        assert!(plan.contains(&format!("STATE_PREFIX = \"{STATE_PREFIX}\"")));
+        let github = include_str!("../../../js/update-github.mjs");
+        assert!(github.contains(&format!("CACHE_MS = {CACHE_MINUTES} * 60 * 1000")));
+        for other in [
+            plumblog_model::api::MEDIA_CLEAN_PREFIX,
+            plumblog_model::PLUGIN_ON_PREFIX,
+        ] {
+            assert!(!STATE_PREFIX.starts_with(other) && !other.starts_with(STATE_PREFIX));
+        }
+    }
+
+    /// A release build reads no variable: the test origin and key cannot exist in it.
+    #[cfg(not(feature = "contract-tests"))]
+    #[test]
+    fn release_builds_ignore_override_variables() {
+        let var = |_: &str| -> Option<String> { panic!("a release build read a variable") };
+        assert_eq!(trust(var), (RELEASE_KEY.to_owned(), None));
+    }
+
+    #[test]
+    fn the_built_in_key_is_a_minisign_key() {
+        let line = RELEASE_KEY.lines().nth(1).unwrap_or(RELEASE_KEY).trim();
+        assert_eq!(line.len(), 56, "{RELEASE_KEY}");
+    }
 }

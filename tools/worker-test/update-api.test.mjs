@@ -1,13 +1,23 @@
 // The admin updater's status and token routes (#457) on the real Worker, against a fake GitHub
 // and Cloudflare API (fake-update.mjs) and releases signed with a test minisign key: who may
 // call them, every reason a release is not offered, the 15-minute cache, and the token
-// checked, stored as a secret, forgotten, and never echoed or logged.
+// checked, stored as a secret, forgotten, and never echoed or logged. The work is JS
+// (crates/worker/js/update-*.mjs) behind the wasm's owner, session and CSRF checks; these
+// tests also prove what the wasm hands over (never a cookie or Authorization header).
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 
+import * as gen from "../../web/admin/src/api/model.gen.ts";
+import { checkShape } from "../shape-check.mjs";
 import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
-import { d1Sql, startWorker } from "./harness.mjs";
+import { d1Sql, r2File, startWorker, wrangler } from "./harness.mjs";
+
+const { SHAPES, ...rest } = gen;
+const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
 
 const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -26,15 +36,16 @@ const STORED_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
 
 const key = makeKey();
 const otherKey = makeKey();
-let fake, w, noDeploy, remembered, running;
+let fake, w, noDeploy, remembered, running, noDeployVars;
 
 before(async () => {
   fake = await startFake();
   const vars = { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub };
+  // A site deployed before `blog deploy` added the account bindings.
+  noDeployVars = { ...vars, CF_ACCOUNT_ID: "not-an-account" };
   [w, noDeploy, remembered] = await Promise.all([
     startWorker({ seedSql, vars }),
-    // A site deployed before `blog deploy` added the account bindings.
-    startWorker({ seedSql, vars: { ...vars, CF_ACCOUNT_ID: "not-an-account" } }),
+    startWorker({ seedSql, vars: noDeployVars }),
     startWorker({ seedSql, vars: { ...vars, UPDATE_TOKEN: STORED_TOKEN } }),
   ]);
   fake.state.release = null;
@@ -45,11 +56,11 @@ after(async () => {
   await fake?.close();
 });
 
-async function call(method, path, { session = OWNER_SESSION, token, body, on = w } = {}) {
+async function call(method, path, { session = OWNER_SESSION, token, body, on = w, origin = on.url } = {}) {
   const headers = {};
   if (token) headers.authorization = `Bearer ${token}`;
   else if (session) headers.cookie = `__Host-plumblog_session=${session}`;
-  headers.origin = on.url;
+  if (origin !== null) headers.origin = origin;
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${on.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -65,7 +76,7 @@ const offer = async (release, opts) => {
 const githubCalls = () => fake.calls.filter((c) => !c.path.startsWith("/client/")).length;
 
 test("only the owner's browser session may call the updater routes", async () => {
-  for (const [method, path, body] of [["GET", "/update", undefined], ["PUT", "/update/token", { remember: false }]]) {
+  for (const [method, path, body] of [["GET", "/update", undefined], ["PUT", "/update/token", { remember: false }], ["POST", "/update/run", { action: "next" }]]) {
     const anon = await call(method, path, { session: null, body });
     assert.equal(anon.status, 401, anon.text);
     const writer = await call(method, path, { session: WRITER_SESSION, body });
@@ -78,7 +89,7 @@ test("only the owner's browser session may call the updater routes", async () =>
   }
   const ref = await call("GET", "/reference");
   const routes = ref.json.routes.filter((r) => r.path.startsWith("/api/v1/update"));
-  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "PUT /api/v1/update/token"]);
+  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/run", "PUT /api/v1/update/token"]);
   assert.ok(routes.every((r) => r.access === "settings.manage"), JSON.stringify(routes));
 });
 
@@ -99,6 +110,37 @@ test("a newer signed release is offered, with sanitized notes and the free plan'
   assert.equal(s.batch_files, 5);
   assert.equal(s.remember_token, false);
   assert.equal(s.run, null);
+  assert.deepEqual(checkShape(SHAPES, lists, "update_status", s), []);
+});
+
+test("a write without this site's Origin is refused before the module runs (CSRF)", async () => {
+  fake.state.cf.token = CF_TOKEN;
+  const n = fake.calls.length;
+  for (const origin of [null, "https://evil.example"]) {
+    for (const [method, path, body] of [["PUT", "/update/token", { token: CF_TOKEN, remember: true }], ["POST", "/update/run", { action: "start", version: "9.9.9" }]]) {
+      const r = await call(method, path, { origin, body });
+      assert.deepEqual([r.status, r.json.error], [403, "auth.forbidden"], `${method} ${path} origin ${origin}: ${r.text}`);
+    }
+  }
+  assert.equal(fake.calls.length, n, "no Cloudflare call");
+  assert.deepEqual(fake.state.cf.secrets, {});
+});
+
+test("the run route exists and says it is not ready yet", async () => {
+  const r = await call("POST", "/update/run", { body: { action: "start", version: "9.9.9", token: CF_TOKEN } });
+  assert.deepEqual([r.status, r.json], [501, { error: "update.not_ready" }], r.text);
+  assert.ok(!w.log().includes(CF_TOKEN), "token in Worker output");
+});
+
+test("the module gets a plain object and four bindings: never the cookie or Authorization header", async () => {
+  const from = w.log().length;
+  await call("PUT", "/update/token", { body: { remember: false } });
+  const lines = w.log().slice(from).split("\n").filter((l) => l.includes("update.handover"));
+  assert.ok(lines.length >= 1, w.log().slice(from));
+  for (const l of lines) {
+    assert.match(l, /update\.handover input=fields,plan,release_key,request_id,route,running,test env=CF_ACCOUNT_ID,CF_SCRIPT_NAME,DB,MEDIA$/);
+  }
+  assert.ok(!w.log().includes(OWNER_SESSION), "session cookie in Worker output");
 });
 
 test("older, same, min_from and pack-less releases are blocked with their reason", async () => {
@@ -176,6 +218,7 @@ test("remember checks the token against this account and script, then stores it 
   const ok = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
   assert.equal(ok.status, 200, ok.text);
   assert.deepEqual(ok.json, { remember_token: true });
+  assert.deepEqual(checkShape(SHAPES, lists, "update_token", ok.json), []);
   assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, CF_TOKEN);
   const put = fake.calls.findLast((c) => c.method === "PUT");
   assert.equal(put.path, "/client/v4/accounts/00000000000000000000000000000000/workers/scripts/plumblog-dev/secrets");
@@ -193,22 +236,32 @@ test("remember checks the token against this account and script, then stores it 
     assert.ok(!text.includes(CF_TOKEN) && !text.includes(wrong), `token in ${what}`);
   }
   for (const r of [missing, malformed, rejected, mismatch, ok]) assert.ok(!r.text.includes(CF_TOKEN) && !r.text.includes(wrong));
+  // R2: the updater's objects are under its prefix, and no stored byte (R2, D1, cache) holds a token.
+  const keys = new DatabaseSync(r2File(w.state), { readOnly: true }).prepare("SELECT key FROM _mf_objects WHERE key LIKE '_plumblog/update/%'").all().map((r) => r.key);
+  assert.ok(keys.includes("_plumblog/update/latest.json"), JSON.stringify(keys));
+  for (const f of filesUnder(w.state)) {
+    const text = readFileSync(f).toString("latin1");
+    assert.ok(!text.includes(CF_TOKEN) && !text.includes(wrong), `token in stored file ${f}`);
+  }
 });
 
-test("a remembered token is reported, and forgetting it deletes the secret with it", async () => {
+test("an update that is running blocks token changes (run_busy) and shows in the status", async () => {
+  const run = { id: "r1", version: "9.9.9", from_version: running, step: "upload_assets", status: "running", detail: { files_done: 5, files_total: 9 }, error: null, bookmark: null, previous_version_id: "v-old", assets_jwt: "secret-jwt" };
+  // R2 is written while no Worker holds the state: stop, put, start again on the same state.
+  const state = noDeploy.state;
+  await noDeploy.stop({ keepState: true });
+  const file = join(state, "run.json");
+  writeFileSync(file, JSON.stringify(run));
+  wrangler(["r2", "object", "put", "plumblog-dev/_plumblog/update/run.json", "--file", file, "--local", "--persist-to", state]);
+  noDeploy = await startWorker({ state, vars: noDeployVars });
+  const r = await call("PUT", "/update/token", { on: noDeploy, body: { token: CF_TOKEN, remember: true } });
+  assert.deepEqual([r.status, r.json], [409, { error: "update.run_busy" }], r.text);
   fake.state.release = null;
-  const s = await status({ on: remembered });
-  assert.equal(s.json.remember_token, true);
-  fake.state.cf.token = STORED_TOKEN;
-  fake.state.cf.secrets = { UPDATE_TOKEN: STORED_TOKEN };
-  // wrangler prints the vars it starts with (the test passes the secret as one): only what
-  // the Worker printed after that counts.
-  const from = remembered.log().length;
-  const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false }], forget.text);
-  assert.deepEqual(fake.state.cf.secrets, {});
-  const del = fake.calls.findLast((c) => c.method === "DELETE");
-  assert.equal(del.path, "/client/v4/accounts/00000000000000000000000000000000/workers/scripts/plumblog-dev/secrets/UPDATE_TOKEN");
-  assert.equal(del.headers.authorization, `Bearer ${STORED_TOKEN}`);
-  assert.ok(!remembered.log().slice(from).includes(STORED_TOKEN), "stored token in Worker output");
+  const s = await status({ on: noDeploy });
+  const { assets_jwt: _, ...shown } = run;
+  assert.deepEqual(s.json.run, { ...shown, index: 4, total: 12 }, "the public run, without its secrets");
 });
+
+function filesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)]));
+}

@@ -1,4 +1,4 @@
-/** Shapes of `/api/v1/update` (docs/decisions: self-update, issue #457). Hand-typed until model.gen.ts has them. */
+/** Shapes of `/api/v1/update` (docs/decisions: self-update, issue #457). Narrower than model.gen.ts's UpdateStatus (code unions, the Run); the worker test checks the real answer against that shape. */
 
 export type StepName =
   | "verify_sums"
@@ -56,12 +56,15 @@ export interface Latest {
 }
 
 export interface UpdateInfo {
-  running: { version: string; version_id: string };
+  running: { version: string; version_id: string | null };
   latest: Latest | null;
   available: boolean;
   blocked: Blocked | null;
+  /** Why `latest` can never be installed: signature_invalid, hash_mismatch or pack_invalid. */
+  error: string | null;
   min_from: string | null;
   remember_token: boolean;
-  batch_files: number;
+  /** Asset files per upload step on the Free plan; null on a paid plan (the whole bucket). */
+  batch_files: number | null;
   run: Run | null;
 }

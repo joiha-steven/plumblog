@@ -2560,6 +2560,15 @@ media_clean_too_many = "Làm sạch ảnh bị từ chối: một yêu cầu nê
 media_type_refused = "Làm sạch một tệp bị từ chối: tệp PDF, Office hay video không làm sạch được"
 media_anonymity_files = "Một lần tải lên bị từ chối: chế độ ẩn danh đang bật, mà loại tệp này có thể mang tên hay vị trí không xoá được"
 demo_read_only = "Một thay đổi bị từ chối: đây là trang demo, không có gì được lưu"
+update_token_missing = "Lưu mã Cloudflare bị từ chối: chưa nhập mã"
+update_token_invalid = "Mã Cloudflare bị từ chối: không giống một mã thật"
+update_token_rejected = "Cloudflare từ chối mã: mã không hợp lệ"
+update_account_mismatch = "Mã Cloudflare dùng được, nhưng không cho tài khoản hay Worker của trang này"
+update_cloudflare_error = "API Cloudflare lỗi trong một bước cập nhật"
+update_needs_deploy = "Cần chạy `blog deploy` một lần trước khi cập nhật"
+update_run_busy = "Đang có một lần cập nhật chạy"
+update_state_unreadable = "Không đọc được trạng thái đã lưu của trình cập nhật"
+update_not_ready = "Bản này chưa cài được bản cập nhật từ trang quản trị"
 
 [admin.langs]
 language = "Ngôn ngữ"

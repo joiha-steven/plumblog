@@ -64,6 +64,7 @@ const info = (over = {}) => ({
   latest: { version: "0.1.2", published_at: Date.UTC(2026, 11, 8), url: "https://example.com/r", notes_html: NOTES },
   available: true,
   blocked: null,
+  error: null,
   min_from: null,
   remember_token: false,
   batch_files: 5,

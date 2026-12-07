@@ -2604,6 +2604,15 @@ media_clean_too_many = "Cleaning images was refused: one request named too many 
 media_type_refused = "Cleaning a file was refused: a PDF, Office file or video cannot be cleaned"
 media_anonymity_files = "An upload was refused: anonymity mode is on, and this file type can carry a name or location that cannot be removed"
 demo_read_only = "A change was refused: this is a demo site, nothing is saved"
+update_token_missing = "Remembering the Cloudflare token was refused: no token was given"
+update_token_invalid = "The Cloudflare token was refused: it doesn't look like a token"
+update_token_rejected = "Cloudflare rejected the token: it isn't valid"
+update_account_mismatch = "The Cloudflare token works, but not for this site's account or Worker"
+update_cloudflare_error = "The Cloudflare API failed during an update step"
+update_needs_deploy = "Updates need a one-time `blog deploy` first"
+update_run_busy = "An update is already running"
+update_state_unreadable = "The updater's saved state couldn't be read"
+update_not_ready = "This version can't install updates from the admin yet"
 
 [admin.langs]
 language = "Language"

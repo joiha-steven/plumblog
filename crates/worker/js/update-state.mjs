@@ -1,0 +1,69 @@
+// The updater's state in R2 under STATE_PREFIX (decision 2026-12-07-update-js): the run
+// (run.json) and the lease that lets one request at a time move it. Both are written with R2
+// conditional puts, so two tabs or a resent request can never both win: a put whose etag
+// condition fails stores nothing and returns null. The token is never written here.
+
+import { STATE_PREFIX, STEPS } from "./update-plan.mjs";
+
+export const RUN_KEY = `${STATE_PREFIX}run.json`;
+export const LEASE_KEY = `${STATE_PREFIX}lease.json`;
+/** A lease left by a request that died (timeout, lost isolate) frees itself after this. */
+export const LEASE_MS = 60_000;
+// R2 conditions: replace exactly the object read, or create one only where none is.
+const ifEtag = (etag) => (etag === null ? new Headers({ "if-none-match": "*" }) : { etagMatches: etag });
+
+/** The stored run and its etag, `{ run, etag }`, or null when there is none. Throws (R2, or a file this build cannot read). */
+export async function loadRun(bucket) {
+  const obj = await bucket.get(RUN_KEY);
+  if (!obj) return null;
+  const run = JSON.parse(await obj.text());
+  if (typeof run?.id !== "string" || !STEPS.includes(run.step) || typeof run.status !== "string") {
+    throw new Error("run.json: not a run");
+  }
+  return { run, etag: obj.etag };
+}
+
+/** Writes `run` if run.json is still the one read (`etag`; null: there was none). The new etag, or null when another request wrote first. */
+export async function saveRun(bucket, run, etag) {
+  const put = await bucket.put(RUN_KEY, JSON.stringify(run), { onlyIf: ifEtag(etag) });
+  return put?.etag ?? null;
+}
+
+/** An update is running: tokens are not changed and no second run starts. */
+export const busy = (run) => run?.status === "running";
+
+/** The contract's Run as the API answers it: secrets and working fields left out. */
+export const publicRun = (r) => ({
+  id: r.id,
+  version: r.version,
+  from_version: r.from_version,
+  step: r.step,
+  index: STEPS.indexOf(r.step),
+  total: STEPS.length,
+  status: r.status,
+  detail: r.detail ?? {},
+  error: r.error ?? null,
+  bookmark: r.bookmark ?? null,
+  previous_version_id: r.previous_version_id,
+});
+
+/**
+ * Takes the lease for `holder` (a request id) until `now + LEASE_MS`: `{ etag }`, or null when
+ * another holder has a live one or won the race. Throws on R2 failure.
+ */
+export async function takeLease(bucket, holder, now) {
+  const obj = await bucket.get(LEASE_KEY);
+  let etag = null;
+  if (obj) {
+    const lease = JSON.parse(await obj.text());
+    if (lease?.holder !== holder && Number.isFinite(lease?.expires_at) && lease.expires_at > now) return null;
+    etag = obj.etag;
+  }
+  const put = await bucket.put(LEASE_KEY, JSON.stringify({ holder, expires_at: now + LEASE_MS }), { onlyIf: ifEtag(etag) });
+  return put ? { etag: put.etag } : null;
+}
+
+/** Gives the lease back (expired at once) if it is still the one taken; a lost one is left to expire. */
+export async function dropLease(bucket, lease) {
+  await bucket.put(LEASE_KEY, JSON.stringify({ holder: null, expires_at: 0 }), { onlyIf: ifEtag(lease.etag) });
+}

@@ -720,6 +720,32 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
+/// `GET /api/v1/update` (docs/decisions/2026-12-07-update-js.md): what runs, what GitHub
+/// offers and why it may not be installed. `blocked` and `error` are the updater's own codes
+/// (the admin's `update/types.ts` lists them); `run` is the contract's Run, whose `detail`
+/// keys depend on the step.
+const UPDATE_STATUS: &[Prop] = &[
+    p("running", Ty::Shape("update_running")),
+    nullable("latest", Ty::Shape("update_latest")),
+    p("available", Ty::Bool),
+    nullable("blocked", Ty::Str),
+    nullable("error", Ty::Str),
+    nullable("min_from", Ty::Str),
+    p("remember_token", Ty::Bool),
+    nullable("batch_files", Ty::Int),
+    nullable("run", Ty::Json),
+];
+const UPDATE_RUNNING: &[Prop] = &[p("version", Ty::Str), nullable("version_id", Ty::Str)];
+/// `notes_html`: the release notes rendered by the blog's own Markdown renderer.
+const UPDATE_LATEST: &[Prop] = &[
+    p("version", Ty::Str),
+    p("published_at", Ty::Int),
+    p("url", Ty::Str),
+    p("notes_html", Ty::Str),
+];
+/// `PUT /api/v1/update/token`.
+const UPDATE_TOKEN: &[Prop] = &[p("remember_token", Ty::Bool)];
+
 pub const SHAPES: &[Shape] = &[
     Shape {
         name: "post_summary",
@@ -1015,6 +1041,26 @@ pub const SHAPES: &[Shape] = &[
         name: "option_choice",
         extends: None,
         props: OPTION_CHOICE,
+    },
+    Shape {
+        name: "update_status",
+        extends: None,
+        props: UPDATE_STATUS,
+    },
+    Shape {
+        name: "update_running",
+        extends: None,
+        props: UPDATE_RUNNING,
+    },
+    Shape {
+        name: "update_latest",
+        extends: None,
+        props: UPDATE_LATEST,
+    },
+    Shape {
+        name: "update_token",
+        extends: None,
+        props: UPDATE_TOKEN,
     },
 ];
 

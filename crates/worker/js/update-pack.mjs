@@ -174,7 +174,7 @@ const refuse = (refusal, detail) => ({
  * The release gate (crates/release `update::gate`), in its order. `g`: `{ running, release }`
  * (`parseVersion` arrays), `sums` (`parseSums` entries), `trustedComment` (already verified),
  * `index` (Uint8Array, or null to stop before it). `{ ok: index | null }`, or
- * `{ error: refusal, code, blocked, detail }`.
+ * `{ error: refusal, code, blocked, detail }` (and `min_from` for that refusal).
  */
 export async function gate(g) {
   const order = compareVersions(g.release, g.running);
@@ -197,7 +197,7 @@ export async function gate(g) {
   if (compareVersions(parseVersion(index.version), g.release) !== 0) {
     return refuse("pack", `index version ${index.version}`);
   }
-  if (compareVersions(g.running, parseVersion(index.min_from)) < 0) return refuse("min_from", `min_from ${index.min_from}`);
+  if (compareVersions(g.running, parseVersion(index.min_from)) < 0) return { ...refuse("min_from", `min_from ${index.min_from}`), min_from: index.min_from };
   if (index.blob.name !== blob || index.blob.sha256 !== blobSha) return refuse("blob_hash");
   return { ok: index };
 }

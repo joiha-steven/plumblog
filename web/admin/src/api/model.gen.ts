@@ -66,6 +66,15 @@ export const ERROR_CODES = [
   "media.clean_missing",
   "media.clean_too_many",
   "demo.read_only",
+  "update.token_missing",
+  "update.token_invalid",
+  "update.token_rejected",
+  "update.account_mismatch",
+  "update.cloudflare_error",
+  "update.needs_deploy",
+  "update.run_busy",
+  "update.state_unreadable",
+  "update.not_ready",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -650,6 +659,30 @@ export interface OptionChoice {
   label: string;
   value: string;
   label_key: string;
+}
+export interface UpdateStatus {
+  running: UpdateRunning;
+  latest: UpdateLatest | null;
+  available: boolean;
+  blocked: string | null;
+  error: string | null;
+  min_from: string | null;
+  remember_token: boolean;
+  batch_files: number | null;
+  run: unknown | null;
+}
+export interface UpdateRunning {
+  version: string;
+  version_id: string | null;
+}
+export interface UpdateLatest {
+  version: string;
+  published_at: number;
+  url: string;
+  notes_html: string;
+}
+export interface UpdateToken {
+  remember_token: boolean;
 }
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
@@ -1251,5 +1284,29 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "label": "string",
     "value": "string",
     "label_key": "string",
+  },
+  "update_status": {
+    "running": "shape:update_running",
+    "latest": "shape:update_latest|null",
+    "available": "boolean",
+    "blocked": "string|null",
+    "error": "string|null",
+    "min_from": "string|null",
+    "remember_token": "boolean",
+    "batch_files": "integer|null",
+    "run": "json|null",
+  },
+  "update_running": {
+    "version": "string",
+    "version_id": "string|null",
+  },
+  "update_latest": {
+    "version": "string",
+    "published_at": "integer",
+    "url": "string",
+    "notes_html": "string",
+  },
+  "update_token": {
+    "remember_token": "boolean",
   },
 };

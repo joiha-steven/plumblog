@@ -56,6 +56,7 @@ export function updateMock(params: URLSearchParams) {
       latest: flag === "github" ? null : latest,
       available: !same && flag !== "github",
       blocked: flag === "older" ? "older" : flag === "min_from" ? "min_from" : flag === "deploy" ? "needs_deploy" : flag === "tool" ? "no_pack" : flag === "github" ? "github_unreachable" : null,
+      error: null,
       min_from: flag === "min_from" ? "0.1.1" : null,
       remember_token: remembered,
       batch_files: 5,

@@ -103,6 +103,7 @@ const ROUTES = [
   "DELETE /api/v1/plugins/{name}/options",
   "GET /api/v1/update",
   "PUT /api/v1/update/token",
+  "POST /api/v1/update/run",
 ];
 
 /** One API call. `as` is {cookie} or {bearer}; `origin: null` omits the header. */

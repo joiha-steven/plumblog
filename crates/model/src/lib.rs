@@ -208,6 +208,23 @@ stable_codes! {
         // write: nothing was saved. Answered before any route runs, so the text is one
         // plain sentence the admin shows as a toast.
         DemoReadOnly => "demo.read_only",
+        // The admin updater (docs/decisions/2026-12-07-update-js.md). `token_missing`: remember
+        // asked without a token; `token_invalid`: not a token's shape; `token_rejected`:
+        // Cloudflare says the token is not valid; `account_mismatch`: valid, but not for this
+        // Worker's account or script; `cloudflare_error`: the Cloudflare API failed otherwise
+        // (the log has its scrubbed text); `needs_deploy`: the Worker lacks `CF_ACCOUNT_ID` /
+        // `CF_SCRIPT_NAME`, run `blog deploy` once; `run_busy`: an update is running;
+        // `state_unreadable`: the updater's R2 state could not be read; `not_ready`: the route
+        // exists but this build cannot run updates yet.
+        UpdateTokenMissing => "update.token_missing",
+        UpdateTokenInvalid => "update.token_invalid",
+        UpdateTokenRejected => "update.token_rejected",
+        UpdateAccountMismatch => "update.account_mismatch",
+        UpdateCloudflareError => "update.cloudflare_error",
+        UpdateNeedsDeploy => "update.needs_deploy",
+        UpdateRunBusy => "update.run_busy",
+        UpdateStateUnreadable => "update.state_unreadable",
+        UpdateNotReady => "update.not_ready",
     }
 }
 
@@ -613,6 +630,15 @@ mod tests {
                 (ErrorCode::MediaCleanMissing, "media.clean_missing"),
                 (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
                 (ErrorCode::DemoReadOnly, "demo.read_only"),
+                (ErrorCode::UpdateTokenMissing, "update.token_missing"),
+                (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),
+                (ErrorCode::UpdateTokenRejected, "update.token_rejected"),
+                (ErrorCode::UpdateAccountMismatch, "update.account_mismatch"),
+                (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
+                (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
+                (ErrorCode::UpdateRunBusy, "update.run_busy"),
+                (ErrorCode::UpdateStateUnreadable, "update.state_unreadable"),
+                (ErrorCode::UpdateNotReady, "update.not_ready"),
             ]
         );
     }

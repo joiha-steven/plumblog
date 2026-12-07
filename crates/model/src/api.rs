@@ -580,6 +580,7 @@ pub enum RouteId {
     PluginOptionsDelete,
     UpdateStatus,
     UpdateToken,
+    UpdateRun,
 }
 
 /// What a request body is.
@@ -1822,6 +1823,25 @@ pub const ROUTES: &[Route] = &[
             "update_token",
         )
     },
+    // One step of an update per call: `action` is `start` (with `version`), `next`,
+    // `rollback` or `cancel`; `token` unless one is remembered, never echoed or logged.
+    // Answer: the run. Answers `update.not_ready` until the run steps land.
+    Route {
+        session_only: true,
+        ..route(
+            RouteId::UpdateRun,
+            Method::Post,
+            "/api/v1/update/run",
+            SETTINGS,
+            &[
+                req("action", Type::Str),
+                opt("version", Type::Str),
+                opt("token", Type::Str),
+            ],
+            200,
+            "update_run",
+        )
+    },
 ];
 
 /// The MCP tool name of a route, or `None` when the route is not a tool (docs/ARCHITECTURE.md,
@@ -1855,7 +1875,8 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::InviteCreate
         | RouteId::InviteRevoke
         | RouteId::UpdateStatus
-        | RouteId::UpdateToken => None,
+        | RouteId::UpdateToken
+        | RouteId::UpdateRun => None,
         RouteId::Me => Some("me"),
         RouteId::MediaCleanStage => Some("media_clean_stage"),
         RouteId::MediaCleanCommit => Some("media_clean_commit"),

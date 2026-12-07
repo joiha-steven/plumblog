@@ -277,8 +277,8 @@ fn describe(g: Guard) -> String {
             "an owner session only; rewrites one R2 object (the latest release and its signed \
              files, under `{}`) when it is older than {} minutes or the owner asks again \
              (`refresh`)",
-            plumblog_release::update::STATE_PREFIX,
-            crate::update::github::CACHE_MS / 60_000
+            crate::api::v1::update::STATE_PREFIX,
+            crate::api::v1::update::CACHE_MINUTES
         ),
         Guard::TestOnly => "compiled only with the `contract-tests` feature and enabled only \
                             by a variable tools/wrangler.dev.toml sets; never in a release"

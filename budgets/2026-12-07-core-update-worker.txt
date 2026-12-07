@@ -1,2 +1,0 @@
-# why: the admin updater's status and token routes (#457) link plumblog-release into the Worker (minisign, SHA256SUMS, pack index and run parsing, gate) plus the GitHub/Cloudflare client; measured with scripts/check's build: wasm gzip 1622668 on the branch vs 1572629 at its base (+50039; cap 1572864).
-wasm-gzip 49900

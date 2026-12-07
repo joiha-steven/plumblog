@@ -8,6 +8,7 @@ mod crypto_test;
 pub mod d1;
 mod jobs;
 mod keys;
+mod lazy_js;
 mod limit_key;
 mod limits;
 mod mark;
@@ -17,7 +18,6 @@ mod stats;
 mod subrequests;
 mod test_hooks;
 mod theme_runtime;
-mod update;
 mod webcrypto;
 pub mod webhooks;
 #[cfg(test)]

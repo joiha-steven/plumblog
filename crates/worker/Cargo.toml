@@ -26,8 +26,6 @@ plumblog-i18n.workspace = true
 plumblog-store.workspace = true
 plumblog-syslog.workspace = true
 plumblog-webhook.workspace = true
-# The admin updater's decisions (gate, run, multipart plans); wasm-safe, no I/O.
-plumblog-release.workspace = true
 # Parses a post's tag-name list (json_group_array): any stored name round-trips. Already in the
 # wasm through plumblog-model and plumblog-render, so it adds no size.
 serde_json.workspace = true

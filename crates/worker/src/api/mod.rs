@@ -189,7 +189,12 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentBody
         | ErrorCode::CommentLinks
         | ErrorCode::CommentForm
-        | ErrorCode::MultilangInvalid => 400,
+        | ErrorCode::MultilangInvalid
+        | ErrorCode::UpdateTokenMissing
+        | ErrorCode::UpdateTokenInvalid
+        // Cloudflare refused the pasted token: the owner must paste another one.
+        | ErrorCode::UpdateTokenRejected
+        | ErrorCode::UpdateAccountMismatch => 400,
         ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials => 401,
         // A signed-in user must prove it again (adding or removing a passkey): not a dead
         // session, so not 401.
@@ -215,7 +220,9 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::MediaAnonymityFiles
         | ErrorCode::MediaCleanConflict
         | ErrorCode::MediaCleanMissing
-        | ErrorCode::PostMultilangOff => 409,
+        | ErrorCode::PostMultilangOff
+        | ErrorCode::UpdateNeedsDeploy
+        | ErrorCode::UpdateRunBusy => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
@@ -235,9 +242,11 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::WebhookSecretUnreadable
         | ErrorCode::PageStoreFailed
         | ErrorCode::PagePrerenderFailed
-        | ErrorCode::PageCleanupFailed => 500,
-        // The receiver failed, not this server.
-        ErrorCode::WebhookDeliveryFailed => 502,
+        | ErrorCode::PageCleanupFailed
+        | ErrorCode::UpdateStateUnreadable => 500,
+        ErrorCode::UpdateNotReady => 501,
+        // The receiver (or the Cloudflare API) failed, not this server.
+        ErrorCode::WebhookDeliveryFailed | ErrorCode::UpdateCloudflareError => 502,
         // The site is not set up for this yet (no configured origin, no WEBHOOK_KEY): not the
         // client's fault.
         ErrorCode::OriginMissing

@@ -1,0 +1,2 @@
+# why: the admin updater's nine `update.*` error codes join ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer; measured on the branch: shell 26847 (cap 26790).
+shell 60
