@@ -1592,6 +1592,7 @@ fn add_functions(
             translate(state, &theme_catalogs, key, &kwargs)
         },
     );
+    env.add_filter("cloud", crate::cloud::cloud);
     env.add_filter("css_string", |s: &str| {
         Value::from_safe_string(css_string(s))
     });

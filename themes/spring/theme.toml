@@ -94,6 +94,18 @@ choices = [
   { value = "grid-small", label = "options.list_layout_grid_small", css = "styles/grid.css" },
 ]
 
+[options.index_layout]
+type = "choice"
+group = "look"
+label = "options.index_layout"
+help = "options.index_layout_help"
+default = "list"
+# The tag, series and archive indexes. The list ships nothing.
+choices = [
+  { value = "list", label = "options.index_layout_list" },
+  { value = "cloud", label = "options.index_layout_cloud", css = "styles/cloud.css" },
+]
+
 [options.list_images]
 type = "toggle"
 group = "look"
