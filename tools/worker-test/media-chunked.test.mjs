@@ -424,6 +424,22 @@ describe("upload in parts", () => {
     }
   });
 
+  test("a completion whose mark fails in D1 undoes its item and object", async () => {
+    // The item is written, then the upload's mark fails (a trigger plays a D1 error). Left as is,
+    // a DELETE that looked the key up before the item existed would delete the object under it.
+    const m = await sendAll("application/pdf", "mark-fails.pdf", PDF(21 * MIB));
+    const keyM = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${m.id}`)[0].r2_key;
+    w.exec(`CREATE TRIGGER mark_fails BEFORE UPDATE ON media_uploads WHEN NEW.id = ${m.id} BEGIN SELECT RAISE(ABORT, 'mark failed'); END;`);
+    try {
+      const c = await complete(m.id);
+      assert.ok(c.status >= 400, c.text);
+      assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(keyM)}`)[0].n, 0, "no item left behind");
+      assert.equal(w.r2Size(keyM), null, "and no object without an item");
+    } finally {
+      w.exec("DROP TRIGGER mark_fails");
+    }
+  });
+
   test("anonymity mode on refuses an upload in parts", async () => {
     assert.equal((await setting("anonymity", true)).status, 204);
     try {

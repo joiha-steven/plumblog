@@ -309,10 +309,12 @@ pub async fn route(ctx: &Ctx, p: &Principal, id: RouteId, input: &Input) -> Resu
         RouteId::MediaUploadGet => get(ctx, p, input).await,
         RouteId::MediaUploadComplete => complete(ctx, p, input).await,
         RouteId::MediaUploadAbort => abort(ctx, p, input).await,
-        // A part's body is streamed (`v1::dispatch_part`); a buffered one never gets here.
+        // A part's body is streamed (`v1::dispatch_part`); a buffered one never gets here. Only
+        // the part route can reach this arm (v1's dispatch), so the text names it: formatting the
+        // id would link RouteId's Debug, every route's name, into the Worker for one log line.
         _ => Err(Error::new(
             ErrorCode::Internal,
-            format!("{id:?} is not an upload route with a JSON body"),
+            "media upload part: a buffered body reached the JSON upload route",
         )),
     }
 }
@@ -560,11 +562,24 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
         }
         Err(e) => return Err(e),
     };
-    if !ctx.store.complete_media_upload(u.id, id).await?
-        && fresh
-        && ctx.store.media_upload(u.id).await?.is_none()
-    {
-        return Err(undo_item(ctx, &r2, &u, id).await);
+    // Any failure after this call's item write undoes it: an item left without its mark lets a
+    // DELETE that looked the key up before the item existed delete the object under it.
+    let marked = match ctx.store.complete_media_upload(u.id, id).await {
+        Ok(false) if fresh => match ctx.store.media_upload(u.id).await {
+            Ok(None) => Err(Error::new(
+                ErrorCode::NotFound,
+                format!("media upload {} was aborted", u.id),
+            )),
+            r => r.map(drop),
+        },
+        r => r.map(drop),
+    };
+    if let Err(e) = marked {
+        return Err(if fresh {
+            undo_item(ctx, &r2, &u, id, e).await
+        } else {
+            e
+        });
     }
     if !fresh {
         return existing(ctx, &ctx.store.get_media(id).await?).await;
@@ -588,13 +603,20 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     Ok(Reply::json(201, media_json(ctx, &m, Some(&[]))))
 }
 
-/// The upload was aborted (by its uploader or the cron) while this completion merged it: the item
-/// just written goes with its object, so no row names bytes the abort meant to drop and nothing is
-/// left without a row. The answer is 404, as for any upload that is gone.
-async fn undo_item(ctx: &Ctx, r2: &Bucket, u: &MediaUpload, id: plumblog_model::MediaId) -> Error {
+/// The upload was aborted (by its uploader or the cron) while this completion merged it, or its
+/// mark failed: the item just written goes with its object, so no row names bytes an abort meant
+/// to drop and nothing is left without a row. Returns `e`: 404 for an aborted upload, as for any
+/// upload that is gone, or the mark's own error.
+async fn undo_item(
+    ctx: &Ctx,
+    r2: &Bucket,
+    u: &MediaUpload,
+    id: plumblog_model::MediaId,
+    e: Error,
+) -> Error {
     let rid = ctx.request_id.as_str();
     let gone = format_args!(
-        "aborted while it completed: media {} and {} removed",
+        "completion undone ({e}): media {} and {} removed",
         id.0, u.r2_key
     );
     warn(rid, u.id, gone);
@@ -603,12 +625,9 @@ async fn undo_item(ctx: &Ctx, r2: &Bucket, u: &MediaUpload, id: plumblog_model::
             delete_object(r2, rid, u).await;
         }
         // The row stays (and so must its bytes): it is logged for the next agent.
-        Err(e) => fail(rid, u.id, format_args!("media {} kept: {e}", id.0)),
+        Err(d) => fail(rid, u.id, format_args!("media {} kept: {d}", id.0)),
     }
-    Error::new(
-        ErrorCode::NotFound,
-        format!("media upload {} was aborted", u.id),
-    )
+    e
 }
 
 /// Aborts `u` in R2 and deletes its rows, giving back the reserved bytes of parts never stored;
