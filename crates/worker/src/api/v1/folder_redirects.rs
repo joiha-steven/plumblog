@@ -4,10 +4,11 @@
 
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{
-    FolderRedirectStore, RedirectStore, folder_conflict, folder_rule, is_folder_rule,
+    FolderRedirectStore, RedirectStore, SettingsStore, default_lang, folder_conflict, folder_rule,
+    folders_of, is_folder_rule,
 };
 
-use super::{Principal, changed, invalid};
+use super::{Principal, changed, invalid, redirect_cycle};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
 
@@ -54,6 +55,14 @@ pub async fn put(
         let why = "to: every visitor of a folder rule would be sent into another folder rule";
         return Err(Error::new(ErrorCode::RedirectLoop, why).at("to"));
     }
+    // A whole-folder target can come back through exact rows (#502); a kept rest goes into
+    // no rule's folder (above), and an exact row from one of its paths is checked when written.
+    if !target.ends_with('*') {
+        let lang = default_lang(ctx.store.get_setting("site_lang").await?.as_deref());
+        let exact = replaces.filter(|r| !is_folder_rule(r));
+        let under = |p: &str| folders_of(p).contains(&folder.as_str());
+        redirect_cycle::refuse(ctx, &lang, &target, exact, &rules, under).await?;
+    }
     ctx.store
         .put_folder_redirect(old.as_deref(), &folder, &target, ctx.now)
         .await?;
@@ -69,6 +78,19 @@ pub async fn put(
     }
     changed(ctx, p, "redirect.put", from).await;
     Ok(Reply::empty())
+}
+
+/// Every folder rule as stored, but the one an edit replaces (`replaces`, a folder `from`).
+pub async fn rules_except(ctx: &Ctx, replaces: Option<&str>) -> Result<Vec<(String, String)>> {
+    let old = replaces.and_then(folder_of);
+    Ok(ctx
+        .store
+        .list_folder_redirects()
+        .await?
+        .into_iter()
+        .filter(|r| Some(&r.from_path) != old.as_ref())
+        .map(|r| (r.from_path, r.to_path))
+        .collect())
 }
 
 /// After an exact row replaced a folder rule (`replaces` ends in `/*`): the rule goes.

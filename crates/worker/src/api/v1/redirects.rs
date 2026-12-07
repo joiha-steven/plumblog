@@ -7,7 +7,7 @@ use plumblog_store::{
     RedirectStore, SettingsStore, default_lang, is_folder_rule, normalize_from, other_spelling,
 };
 
-use super::{Input, Principal, changed, folder_redirects, invalid};
+use super::{Input, Principal, changed, folder_redirects, invalid, redirect_cycle};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
 
@@ -138,6 +138,9 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     let replaces = replaces.filter(|r| !is_folder_rule(r));
     let lang = default_lang(ctx.store.get_setting("site_lang").await?.as_deref());
     refuse_loop(ctx, &lang, from, to, replaces).await?;
+    let rules = folder_redirects::rules_except(ctx, folder_old).await?;
+    let own = normalize_from(from);
+    redirect_cycle::refuse(ctx, &lang, to, replaces, &rules, |p| p == own).await?;
     // The same row in another spelling (a trailing slash, an encoding, the language prefix)
     // is a plain upsert: the store keys rows that way.
     let same = |old: &str| {

@@ -100,6 +100,29 @@ test("a bad folder rule or one that sends every visitor into another rule is a c
   assert.deepEqual(await folders(), []);
 });
 
+test("an exact row and a folder rule that send a visitor round are refused, either order (#502)", async () => {
+  const refused = async (body) => {
+    const r = await api("PUT", "/redirects", body);
+    assert.deepEqual([r.status, r.json?.error, r.json?.field], [400, "redirect.loop", "to"], JSON.stringify(body));
+  };
+  // Exact row first: /c -> /a/x, then /a/* -> /c would send /c round.
+  await put({ from: "/c", to: "/a/x" });
+  await refused({ from: "/a/*", to: "/c" });
+  await put({ from: "/a/*", to: "/d" });
+  assert.deepEqual(await answer("/a/x"), [301, "/d"]);
+  await del("/a/*");
+  await del("/c");
+  // Folder rule first, then the exact row that closes the loop, directly or through another row.
+  await put({ from: "/a/*", to: "/c" });
+  await refused({ from: "/c", to: "/a/x" });
+  await put({ from: "/c", to: "/e" });
+  await refused({ from: "/e", to: "/a/y" });
+  assert.deepEqual(await answer("/c"), [301, "/e"]);
+  await del("/c");
+  await del("/a/*");
+  assert.deepEqual(await folders(), []);
+});
+
 test("an edit swaps an exact row and a folder rule, and a folder rule moves", async () => {
   await put({ from: "/x/one", to: "/" });
   await put({ from: "/x/*", to: "/tag/*", replaces: "/x/one" });
