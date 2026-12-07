@@ -103,7 +103,7 @@ pub fn manifest_json(
 
 /// Bumped when the admin draws the PNG icons differently (web/admin/src/settings-icons.ts), so
 /// every stored PNG goes stale and is drawn again.
-const ICON_PNG_FORMAT: &str = "1";
+const ICON_PNG_FORMAT: &str = "2";
 
 /// A color token of the theme's light palette, or [`FALLBACK_COLOR`] (logged when `log`).
 fn light<'t>(theme: &'t Theme, token: &str, log: bool) -> &'t str {
@@ -117,51 +117,27 @@ fn light<'t>(theme: &'t Theme, token: &str, log: bool) -> &'t str {
     })
 }
 
-/// The default site mark for tabs and `purpose: any`: the accent disc, no plate.
-fn tab_svg(theme: &Theme, s: &Settings, log: bool) -> String {
-    crate::mark::svg_tab(
-        &s.title,
-        light(theme, "accent", log),
-        light(theme, "on-accent", log),
-    )
-}
-
-/// The same mark on the theme's light plate, inside the maskable safe zone.
-fn maskable_svg(theme: &Theme, s: &Settings, log: bool) -> String {
-    crate::mark::svg(
-        &s.title,
-        light(theme, "bg", log),
-        light(theme, "accent", log),
-        light(theme, "on-accent", log),
-    )
-}
-
 /// What the admin draws the PNG icons from, and whether each stored size is current.
 pub struct IconPngs {
-    /// Hex SHA-256 of exactly what the PNGs depend on: both marks (they carry the letter and
-    /// the theme's colors), the owner's `site_icon`, the plate color and [`ICON_PNG_FORMAT`].
-    /// A PNG stored under another hash was drawn from other inputs and is never served.
+    /// Hex SHA-256 of exactly what the PNGs of an owner's icon depend on: `site_icon`, the plate
+    /// color and [`ICON_PNG_FORMAT`]. A PNG stored under another hash was drawn from other inputs
+    /// and is never served.
     pub hash: String,
-    /// The plate the 180 icon is drawn on (iOS fills transparency with black).
+    /// The plate the owner's 180 icon is drawn on (iOS fills transparency with black).
     pub plate: String,
-    /// Per size, in `ICON_PNG_SIZES` order: its stored hash is `hash`.
+    /// Per size, in `ICON_PNG_SIZES` order: its stored hash is `hash`. All true without a
+    /// `site_icon`: the plumblog mark's PNGs ship with the Worker.
     pub fresh: [bool; 3],
 }
 
 /// [`IconPngs`] for this theme and these settings. Runs on every page render (the
-/// `apple-touch-icon` link), so it stays a few format calls and a hash of under 2 KB
-/// (scripts/perf). Silent about missing colors: the icon routes log them.
+/// `apple-touch-icon` link), so it stays a hash of a few short strings (scripts/perf). Silent
+/// about a missing color: the manifest logs it.
 pub fn icon_pngs(theme: &Theme, s: &Settings) -> IconPngs {
     let plate = light(theme, "bg", false);
-    let mut input = Vec::with_capacity(2048);
+    let mut input = Vec::with_capacity(256);
     // Each part with its length first, so no two input sets hash the same bytes.
-    for part in [
-        ICON_PNG_FORMAT,
-        &tab_svg(theme, s, false),
-        &maskable_svg(theme, s, false),
-        s.icon.as_deref().unwrap_or(""),
-        plate,
-    ] {
+    for part in [ICON_PNG_FORMAT, s.icon.as_deref().unwrap_or(""), plate] {
         input.extend_from_slice(part.len().to_string().as_bytes());
         input.push(b':');
         input.extend_from_slice(part.as_bytes());
@@ -176,7 +152,7 @@ pub fn icon_pngs(theme: &Theme, s: &Settings) -> IconPngs {
     let fresh = s
         .icon_png
         .each_ref()
-        .map(|h| h.as_deref() == Some(hash.as_str()));
+        .map(|h| s.icon.is_none() || h.as_deref() == Some(hash.as_str()));
     IconPngs {
         hash,
         plate: plate.to_owned(),
@@ -185,23 +161,18 @@ pub fn icon_pngs(theme: &Theme, s: &Settings) -> IconPngs {
 }
 
 impl<S: ReaderSource> Pages<'_, S> {
-    pub(super) fn icon_svg(&self) -> String {
-        tab_svg(&self.theme, self.settings, true)
-    }
-
-    pub(super) fn icon_maskable_svg(&self) -> String {
-        maskable_svg(&self.theme, self.settings, true)
-    }
-
-    /// The `apple-touch-icon` link: only while the stored 180 PNG is current.
+    /// The `apple-touch-icon` link: only while there is a current 180 PNG.
     pub(super) fn touch_icon_url(&self) -> Option<String> {
         icon_pngs(&self.theme, self.settings).fresh[0].then(|| routes::ICON_PNGS[0].1.to_owned())
     }
 
-    /// `Some(hash)` when the PNG of `size` is current: `serve` sends the stored object only if
-    /// it carries that hash.
+    /// `Some` when there is a current PNG of `size`: empty for the plumblog mark's, which ships
+    /// with the Worker, else the hash the owner's stored object must carry.
     pub(super) fn icon_png(&self, size: u16) -> Option<String> {
         let i = routes::ICON_PNGS.iter().position(|(s, _)| *s == size)?;
+        if self.settings.icon.is_none() {
+            return Some(String::new());
+        }
         let pngs = icon_pngs(&self.theme, self.settings);
         pngs.fresh[i].then_some(pngs.hash)
     }

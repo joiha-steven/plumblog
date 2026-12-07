@@ -16,6 +16,7 @@ pub mod source;
 
 use crate::d1::D1Store;
 use crate::keys;
+use crate::mark;
 use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
@@ -403,8 +404,8 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     }
 }
 
-/// A rendered page's response, and whether the edge may keep it; a PNG icon's comes from R2
-/// ([`icon_answer`]).
+/// A rendered page's response, and whether the edge may keep it; a PNG icon's comes from the
+/// Worker or R2 ([`icon_answer`]).
 async fn answer(
     env: &Env,
     path: &str,
@@ -428,7 +429,7 @@ async fn answer(
 /// Where the admin's PNG icon of `size` is kept (bucket `MEDIA`). One fixed key per size, so a
 /// re-upload replaces it. `blog backup` copies only what the `media` table lists, so it has no
 /// copy of these; `blog restore` removes the hash rows with them, and the site serves its SVG
-/// icons until the owner next opens Settings, which draws them again.
+/// owner's icon without PNGs until the owner next opens Settings, which draws them again.
 #[must_use]
 pub fn icon_png_key(size: u16) -> String {
     format!("site/icon-{size}.png")
@@ -473,6 +474,13 @@ async fn icon_answer(
             ));
         }
     };
+    // No hash: the plumblog mark (no `site_icon`), in the Worker itself.
+    if hash.is_empty() {
+        let Some(png) = mark::site_png(size) else {
+            return Ok((failure(&format!("no default icon of size {size}")), false));
+        };
+        return Ok((Response::from_bytes(png.to_vec())?.with_headers(h), true));
+    }
     let key = icon_png_key(size);
     let object = env.bucket("MEDIA")?.get(&key).execute().await?;
     let found = match &object {
@@ -1037,8 +1045,10 @@ async fn route(
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
-        Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
-        Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
+        Route::Icon => return Ok(doc(docs::SVG, mark::plum_icon(mark::SITE_PLATE, false))),
+        Route::IconMaskable => {
+            return Ok(doc(docs::SVG, mark::plum_icon(mark::SITE_PLATE, true)));
+        }
         // Stale or never drawn: a 404 like any other, so nothing keeps it and the admin's next
         // upload shows at once.
         Route::IconPng(size) => {
