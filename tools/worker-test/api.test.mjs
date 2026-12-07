@@ -102,6 +102,10 @@ const ROUTES = [
   "GET /api/v1/plugins/{name}/options",
   "PUT /api/v1/plugins/{name}/options/{key}",
   "DELETE /api/v1/plugins/{name}/options",
+  "GET /api/v1/update",
+  "PUT /api/v1/update/token",
+  "POST /api/v1/update/run",
+  "POST /api/v1/update/probe",
 ];
 
 /** One API call. `as` is {cookie} or {bearer}; `origin: null` omits the header. */
@@ -211,9 +215,9 @@ describe("api v1", () => {
 
   // Reads a read token may not make: plugin options may hold a plugin's secrets; comments are
   // moderation data (writer and owner); users, invites and webhooks are owner only (invites
-  // session only); the icon status is the settings permission, upload usage and an upload in
+  // session only; the updater too); the icon status is the settings permission, upload usage and an upload in
   // parts need media.upload.
-  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/uploads/{id}", "GET /api/v1/media/clean/status"]);
+  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/uploads/{id}", "GET /api/v1/media/clean/status", "GET /api/v1/update"]);
 
   test("read token: every read answers (owner-only reads aside), every write is 403 and changes nothing", async () => {
     const made = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("read-target") });

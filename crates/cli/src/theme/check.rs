@@ -6,6 +6,7 @@ use super::contrast;
 use super::files::{DirFiles, Embedded, MAX_FILE, MAX_TEXT};
 use super::finding::{Finding, Kind, Level};
 use super::hardtext;
+use super::motion::{self, line_at};
 use super::sample::Sample;
 use super::secrets;
 use plumblog_render::pushed::MAX_DOCUMENT;
@@ -467,6 +468,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
             return out;
         }
     };
+    out.extend(super::package::core_css(&theme, src));
     // What a push carries must load on its own: the Worker never sees the folder.
     out.extend(push_document_finding(files, &default));
     if let Some(m) = &manifest {
@@ -481,6 +483,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     for (path, text) in files.iter() {
         if has_ext(path, "css") && !path.starts_with("assets/") {
             out.extend(hard_colors(path, text));
+            out.extend(motion::findings(path, text, manifest.as_ref()));
         }
         if path.starts_with("templates/") && has_ext(path, "html") {
             out.extend(hard_text(path, text, Level::Warning));
@@ -543,11 +546,6 @@ fn document_size_finding(files: &DirFiles) -> Option<Finding> {
             .arg("size", kb(size))
             .arg("max", (MAX_DOCUMENT / 1024).to_string())
     })
-}
-
-/// Line (1-based) of byte offset `at` in `src`.
-fn line_at(src: &str, at: usize) -> usize {
-    src[..at].matches('\n').count() + 1
 }
 
 /// `asset("x")` and `asset('x')` calls with a literal path, as `(line, x)`.

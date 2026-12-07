@@ -326,7 +326,14 @@ fn theme_fixtures() -> Vec<Fixture> {
             edit(d, "theme.toml", |s| format!("{s}\nbroken = =\n"));
         }),
         (Kind::ThemeCoreCss, Target::Theme, |d| {
-            edit(d, "theme.toml", |s| format!("core_css = [\"nope\"]\n{s}"));
+            edit(d, "theme.toml", |s| {
+                s.replace("core_css = [\"motion\"]", "core_css = [\"nope\"]")
+            });
+        }),
+        (Kind::ThemeMotion, Target::Theme, |d| {
+            edit(d, "style.css", |s| {
+                format!("{s}\na {{ transition: color 1s; }}\n")
+            });
         }),
         (Kind::ThemeTemplate, Target::Theme, |d| {
             edit(d, "templates/home.html", |s| {
