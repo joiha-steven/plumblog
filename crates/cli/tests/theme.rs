@@ -235,7 +235,7 @@ fn check_flags_low_contrast_in_either_mode() {
         let (head, dark) = s.split_once("[colors.dark]").unwrap();
         format!(
             "{head}[colors.dark]{}",
-            dark.replacen("text-2 = \"#a59aa2\"", "text-2 = \"#3a3338\"", 1)
+            dark.replacen("text-2 = \"#a3999f\"", "text-2 = \"#3a3338\"", 1)
         )
     });
     let f = findings(&dir);
@@ -311,14 +311,14 @@ fn check_flags_a_highlighter_color_text_cannot_be_read_on() {
         "{hit:?}"
     );
     assert_eq!(hit.line, Some(want));
-    // The accent on a highlighter color too: this yellow keeps text readable (6.98:1) but
-    // not the default dark accent (4.29:1).
+    // The accent on a highlighter color too: this yellow keeps text readable (5.78:1) but
+    // not the default dark accent (3.82:1).
     let (_t, dir) = fresh_theme("t");
     edit(&dir, "theme.toml", |s| {
         let (head, dark) = s.split_once("[colors.dark]").unwrap();
         format!(
             "{head}[colors.dark]{}",
-            dark.replacen("mark-yellow = \"#5c3f0c\"", "mark-yellow = \"#5a4a12\"", 1)
+            dark.replacen("mark-yellow = \"#4f3608\"", "mark-yellow = \"#5a4a12\"", 1)
         )
     });
     let f = findings(&dir);

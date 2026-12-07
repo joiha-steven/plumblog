@@ -223,6 +223,8 @@ enum Command {
         check: bool,
         #[arg(long)]
         allow_older: bool,
+        #[arg(long, conflicts_with_all = ["to", "check", "allow_older"])]
+        verify: Option<std::path::PathBuf>,
     },
     Rollback {
         #[arg(long, conflicts_with = "db")]
@@ -641,6 +643,10 @@ fn command(text: &Text) -> clap::Command {
                 .mut_arg("check", |a| a.help(t(key!("cli.update.check_help"))))
                 .mut_arg("allow_older", |a| {
                     a.help(t(key!("cli.update.allow_older_help")))
+                })
+                .mut_arg("verify", |a| {
+                    a.help(t(key!("cli.update.verify_help")))
+                        .value_name(leak(t(key!("cli.update.verify_value"))))
                 })
         })
         .mut_subcommand("theme", |c| theme_help(c, text))
@@ -1324,9 +1330,13 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Backup { no_media, out }) => backup(text, &backup::Options { no_media, out }),
         Some(c @ Command::Restore { .. }) => restore_command(text, c),
         Some(Command::Update {
+            verify: Some(dir), ..
+        }) => release::verify::command(text, dir),
+        Some(Command::Update {
             to,
             check,
             allow_older,
+            verify: None,
         }) => update(text, to.as_deref(), check, allow_older),
         Some(Command::Rollback {
             to,

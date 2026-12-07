@@ -132,7 +132,7 @@ test("before any upload: stale status, no PNG icons", async () => {
   assert.deepEqual(
     s.json.sizes.map((x) => [x.size, x.fresh, x.src, x.plate]),
     [
-      [180, false, "/media/x/icon.png", "#ffffff"],
+      [180, false, "/media/x/icon.png", "#fbf9f8"],
       [192, false, "/media/x/icon.png", null],
       [512, false, "/media/x/icon.png", null],
     ],

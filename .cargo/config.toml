@@ -1,0 +1,7 @@
+[env]
+# The bundled SQLite (tests only: the fake Cloudflare D1, the reader query plans) keeps memory
+# statistics behind one process-wide mutex by default. Every test thread allocates through it, so
+# parallel tests spent most of their CPU waiting in the kernel on that lock (CLI deploy tests:
+# 205 s system time on 16 threads for 46 s of work). SQLite recommends turning it off for speed;
+# nothing here reads those statistics.
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"
