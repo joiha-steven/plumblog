@@ -14,6 +14,17 @@ use worker::{
     console_warn,
 };
 
+/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
+/// (browsers revalidate; the edge keeps it only if the target exists, see `serve`), an hour for a
+/// stored row's 301 and the favicon's 302.
+pub(super) fn redirect_cache_control(short: bool) -> &'static str {
+    if short {
+        "public, max-age=3600"
+    } else {
+        super::cache_policy(200, true).1
+    }
+}
+
 /// Internal URL that names a cached page; never served. The query string is left out so
 /// `?x=1` variants cannot multiply entries. `version_id` (the deployed Worker version) is
 /// there because deploys do not bump the content version: without it every data centre kept

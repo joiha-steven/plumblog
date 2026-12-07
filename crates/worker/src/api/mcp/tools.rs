@@ -196,7 +196,7 @@ mod tests {
     use super::{Request, list, route, split};
     use plumblog_auth::json::{Value, parse_document};
     use plumblog_model::ErrorCode;
-    use plumblog_model::api::{MAX_POST_BODY, Method, ROUTES, tool_name};
+    use plumblog_model::api::{MAX_POST_REQUEST, Method, ROUTES, tool_name};
 
     fn args(json: &str) -> Vec<(String, Value)> {
         parse_document(json.as_bytes(), usize::MAX).unwrap()
@@ -275,7 +275,7 @@ mod tests {
         );
         let post = format!(
             r#"{{"lang":"en","slug":"s","title":"t","markdown":"{}"}}"#,
-            "x".repeat(MAX_POST_BODY)
+            "x".repeat(MAX_POST_REQUEST)
         );
         assert_eq!(
             call("post_create", &post).unwrap_err().0,
@@ -340,7 +340,10 @@ mod tests {
             r#"{"name":"post_update","description":"PATCH /api/v1/posts/{id}; needs post.write; may need post.publish, post.edit_any. Without `lang` the post keeps its language."#
         ));
         assert!(all.contains(
-            r#"refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
+            "refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. `markdown` holds at most 163,840 bytes"
+        ));
+        assert!(all.contains(
+            r#"a request over that is 413 `api.body_too_large` unread.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
         ));
         assert!(all.contains(r#""cover_media_id":{"type":["integer","null"]}"#));
         assert!(all.contains(r#""word_goal":{"type":["integer","null"]}"#));

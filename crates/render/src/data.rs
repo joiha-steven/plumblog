@@ -444,6 +444,17 @@ pub(crate) struct LinkData<'a> {
     pub lang: &'a str,
 }
 
+impl<'a> LinkData<'a> {
+    /// The pager's link to `p`, if there is one.
+    pub(crate) fn of(p: Option<&'a Post>) -> Option<Self> {
+        p.map(|p| LinkData {
+            title: &p.title,
+            url: &p.url,
+            lang: &p.lang,
+        })
+    }
+}
+
 /// Calendar date (UTC) of a unix timestamp. Hinnant's days-to-civil, so no date crate is needed.
 pub(crate) fn civil(unix: i64) -> (i32, u32, u32) {
     let z = unix.div_euclid(86_400) + 719_468;

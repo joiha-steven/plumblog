@@ -17,6 +17,7 @@ pub mod source;
 use crate::d1::D1Store;
 use crate::keys;
 use crate::mark;
+use cache::redirect_cache_control;
 use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
@@ -68,17 +69,6 @@ pub enum Outcome {
     /// The favicon's 302 to the owner's off-site `site_icon`, the only redirect that leaves the
     /// site. Built by [`favicon`] alone: never from anything in the request.
     ExternalRedirect(String),
-}
-
-/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
-/// (browsers revalidate; the edge keeps it only if the target exists, see `serve`), an hour for a
-/// stored row's 301 and the favicon's 302.
-fn redirect_cache_control(short: bool) -> &'static str {
-    if short {
-        "public, max-age=3600"
-    } else {
-        cache_policy(200, true).1
-    }
 }
 
 /// `to` with the request's query string appended, so a utm tag survives a rename; `None` for
