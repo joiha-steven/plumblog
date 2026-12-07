@@ -41,20 +41,20 @@ blog rollback --to <version-id>
 blog rollback --db <bookmark> --yes
 ```
 
-`blog rollback` returns to the version before the last deploy; `--to` picks a recent one. A
-version whose bundle lacked migrations the database has run, or that `blog` did not deploy from
-this folder, is refused (`rollback.older`) unless `--allow-older` is added. `--db` overwrites
-the whole database with its state at the bookmark and cancels running queries, so it needs
-`--yes`; it prints the bookmark that undoes it. After a failed migration every deploy refuses
-until `blog rollback --db` to that migration's own bookmark (printed with the failure) has run;
-another bookmark also needs `--clear-failed-migration`. `cf.network_write_uncertain` means the
-change may already be applied: look before you retry.
+`blog rollback` returns to the version before the last deploy; `--to` picks a recent one. A version whose bundle
+lacked migrations the database has run, or that `blog` did not deploy from this folder, is refused (`rollback.older`)
+unless `--allow-older` is added. `--db` overwrites the whole database with its state at the bookmark and cancels
+running queries, so it needs `--yes`; it prints the bookmark that undoes it. After a failed migration every deploy
+refuses until `blog rollback --db` to that migration's own bookmark (printed with the failure) has run; another
+bookmark also needs `--clear-failed-migration`. `cf.network_write_uncertain` means the change may already be applied:
+look before you retry.
 
 ## Updating
 
-From a release (the `blog` file, no git): `blog update --check`, `blog update`, then `blog deploy`.
-`blog update` installs a release only if its signed `SHA256SUMS` checks out; `--to vX.Y.Z` picks
-one, an older one is refused unless you add `--allow-older`. A `release.*` or `update.*` error
-about a hash or signature means a download was not the official file: follow the message, never
-work around it. Guides ship inside `blog`: read them again after. Built from source: `git pull`,
-`cargo install --path crates/cli --locked`, `blog deploy --build`; never edit tracked files.
+From a release (the `blog` file, no git): `blog update --check`, `blog update`, then `blog deploy`. `blog update`
+installs a release only if its signed `SHA256SUMS` checks out; `--to vX.Y.Z` picks one, an older one is refused unless
+you add `--allow-older`. A `release.*` or `update.*` error about a hash or signature means a download was not the
+official file: follow the message, never work around it. Guides ship inside `blog`: read them again after. Built from
+source: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`; never edit tracked files. Release
+notes say the renderer changed? After the deploy run `blog posts rerender` (`--dry-run` first), or saved posts keep the
+old look. A run stops at half the day's D1 writes; rerun it the next day.

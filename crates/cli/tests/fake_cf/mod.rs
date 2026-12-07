@@ -240,6 +240,9 @@ pub struct State {
     /// `(pattern, action)`: before answering the first request whose `METHOD /path` contains
     /// `pattern`, run `action` once (e.g. someone editing site.local.toml meanwhile).
     pub on_request: Vec<(String, Box<dyn FnOnce() + Send>)>,
+    /// `(pattern, database, sql)`: before answering the first request whose body contains
+    /// `pattern`, run `sql` in `database` once (an edit landing between a read and a write).
+    pub sql_on_body: Vec<(String, String, String)>,
     /// D1 import uploads by file name: `(database id, etag from init, bytes once PUT)`.
     pub uploads: HashMap<String, (String, String, Option<String>)>,
     /// Replaces the `ETag` an upload answers with (bytes damaged on the way).
@@ -356,6 +359,14 @@ impl Fake {
         self.state()
             .on_request
             .push((pattern.to_string(), Box::new(action)));
+    }
+
+    /// Runs `sql` in database `id` before answering the next request whose body contains
+    /// `pattern`.
+    pub fn sql_on_body(&self, pattern: &str, id: &str, sql: &str) {
+        self.state()
+            .sql_on_body
+            .push((pattern.to_string(), id.to_string(), sql.to_string()));
     }
 
     /// Rows of `sql` in database `id`, as JSON objects.
@@ -600,6 +611,18 @@ fn answer_slowly(mut st: std::sync::MutexGuard<'_, State>, state: &Mutex<State>,
 }
 
 /// Answers one request; `false` ends the connection (an injected drop).
+/// `Fake::sql_on_body`: the first hook whose pattern is in this request's body runs, once.
+fn sql_on_body(st: &mut State, req: &Recorded) {
+    if let Some(i) = st
+        .sql_on_body
+        .iter()
+        .position(|(p, _, _)| req.body.contains(p.as_str()))
+    {
+        let (_, db, sql) = st.sql_on_body.remove(i);
+        st.sqlite[&db].execute_batch(&sql).unwrap();
+    }
+}
+
 fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
     let mut st = state.lock().unwrap();
     st.requests.push(req.clone());
@@ -637,6 +660,7 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         let (_, action) = st.on_request.remove(i);
         action();
     }
+    sql_on_body(&mut st, req);
     if failure.is_none()
         && let Some(i) = st
             .fail_body

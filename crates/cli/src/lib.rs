@@ -21,6 +21,7 @@ pub mod migrations;
 pub(crate) mod plan;
 pub mod region;
 pub mod release;
+pub mod rerender;
 pub mod restore;
 pub mod setup;
 pub mod site_api;
