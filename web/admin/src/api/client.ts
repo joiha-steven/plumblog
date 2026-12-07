@@ -58,6 +58,8 @@ export interface ApiError {
   bytes?: number;
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
+  /** The Worker version that answered (`x-plumblog-version`), on answers that name it (the update probe's). */
+  served_by?: string;
 }
 type Extra = Omit<ApiError, "code" | "status">;
 
@@ -169,9 +171,9 @@ export interface Api {
    * Any API route: a flat JSON body (the Worker refuses unknown keys), a Result back. A 204
    * or empty answer resolves to `undefined`. `once`: a write answered 429 `api.rate_limited`
    * comes back at once instead of waiting to retry, for a form that says so and lets the person
-   * save again.
+   * save again. `headers`: extra request headers (the update probe's version override).
    */
-  call<T>(method: Method, path: string, body?: JsonBody, once?: boolean): Promise<Result<T>>;
+  call<T>(method: Method, path: string, body?: JsonBody, once?: boolean, headers?: Record<string, string>): Promise<Result<T>>;
   /** `PUT` of raw bytes (a site icon PNG the settings chunk drew), typed by the blob; empty answer. */
   putBlob(path: string, blob: Blob): Promise<Result<undefined>>;
   /** One page of the media library, newest first; `next_cursor` goes back in as `cursor`. */
@@ -301,8 +303,8 @@ export function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal
   );
 }
 
-function request<T>(method: Method, path: string, body: JsonBody | Blob | undefined, emptyOk: boolean, ms: number): Promise<Result<T>> {
-  const once = (): Promise<Result<T>> => requestOnce<T>(method, path, body, emptyOk, ms);
+function request<T>(method: Method, path: string, body: JsonBody | Blob | undefined, emptyOk: boolean, ms: number, extra?: Record<string, string>): Promise<Result<T>> {
+  const once = (): Promise<Result<T>> => requestOnce<T>(method, path, body, emptyOk, ms, extra);
   return method === "GET" ? once() : retrying(once);
 }
 
@@ -313,15 +315,21 @@ async function requestOnce<T>(
   emptyOk: boolean,
   /** The bound, or 0 for none. */
   ms: number,
+  extra?: Record<string, string>,
 ): Promise<Result<T>> {
   const stop = new AbortController();
   const timer = ms > 0 ? setTimeout(() => stop.abort(), ms) : undefined;
   try {
-    return await answer<T>(method, path, body, emptyOk, stop.signal, ms);
+    return await answer<T>(method, path, body, emptyOk, stop.signal, ms, extra);
   } finally {
     clearTimeout(timer);
   }
 }
+
+const servedBy = (res: Response): Extra => {
+  const v = res.headers.get("x-plumblog-version");
+  return v ? { served_by: v } : {};
+};
 
 async function answer<T>(
   method: Method,
@@ -330,8 +338,9 @@ async function answer<T>(
   emptyOk: boolean,
   signal: AbortSignal,
   ms: number,
+  extra?: Record<string, string>,
 ): Promise<Result<T>> {
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", ...extra };
   const init: RequestInit = { method, credentials: "same-origin", headers, signal };
   if (body instanceof Blob) {
     headers["content-type"] = body.type;
@@ -359,7 +368,7 @@ async function answer<T>(
       return fail("network", 0);
     }
     console.error(`api: ${method} ${path}: ${res.status}, body is not JSON`, e);
-    return fail("bad_response", res.status);
+    return fail("bad_response", res.status, servedBy(res));
   }
   if (!res.ok) {
     const err = parsed as { error?: unknown } | null;
@@ -372,7 +381,7 @@ async function answer<T>(
         console.error("api: session.expired hook failed", e);
       }
     }
-    return fail(isCode(code) ? code : "bad_response", res.status, extraOf(parsed, res.headers.get("retry-after")));
+    return fail(isCode(code) ? code : "bad_response", res.status, { ...extraOf(parsed, res.headers.get("retry-after")), ...servedBy(res) });
   }
   return { ok: true, value: parsed as T };
 }
@@ -424,7 +433,7 @@ export function httpApi(ms = REQUEST_MS): Api {
     createPost: (input) => request<Post>("POST", "/api/v1/posts", bodyOf(input), false, 0),
     updatePost: (id, input) => request<Post>("PATCH", `/api/v1/posts/${id}`, bodyOf(input), false, ms),
     previewUrl: "/api/preview",
-    call: (method, path, body, once) => (once ? requestOnce(method, path, body, true, ms) : request(method, path, body, true, ms)),
+    call: (method, path, body, once, headers) => (once ? requestOnce(method, path, body, true, ms, headers) : request(method, path, body, true, ms, headers)),
     putBlob: (path, blob) => request<undefined>("PUT", path, blob, true, ms),
     media: (q) => getJson<MediaPage>(`/api/v1/media${queryOf(q)}`),
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),

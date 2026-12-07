@@ -9,7 +9,7 @@
 use crate::pages::source;
 use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
 use plumblog_render::pushed::MAX_DOCUMENT;
-use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError, core_css_names, unknown_core_css};
+use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError, core_css_names};
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU8;
@@ -214,7 +214,7 @@ fn load_parsed(name: &str, pushed: &PushedTheme) -> Result<Pushed, String> {
             theme.name()
         ));
     }
-    let unknown = unknown_core_css(pushed);
+    let unknown = theme.unknown_core_css();
     if !unknown.is_empty() {
         log_once(
             LogKind::UnknownCoreCss,
