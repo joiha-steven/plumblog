@@ -80,11 +80,12 @@ const tagOf = (json) => JSON.parse(json).hash.slice(0, 16);
 // plumblog_render::pushed::MAX_DOCUMENT: the largest theme.json a Worker parses.
 const MAX_DOCUMENT = 256 * 1024;
 
-/** The pushed theme grown with CSS rules (minified at load, the costliest part) to `bytes` of theme.json. */
+/** The pushed theme grown with CSS rules (minified at load, the costliest part) to `bytes` of theme.json.
+    Counted in UTF-8 bytes, as the Worker counts: the locales hold non-ASCII text, so characters undercount. */
 function grown(bytes) {
   let n = 0;
   let rules = "";
-  const at = (r) => themeJson("paper", (f) => ({ ...f, "style.css": f["style.css"] + r })).length;
+  const at = (r) => Buffer.byteLength(themeJson("paper", (f) => ({ ...f, "style.css": f["style.css"] + r })));
   const base = at("");
   // Each "\n" is two characters in the JSON.
   while (base + rules.length + n < bytes - 64) rules += `.pad-${n++} > a:hover { margin: 0 ${n}px; }\n`;
@@ -255,7 +256,7 @@ describe("pushed theme", () => {
   });
 
   test("theme.json at the cap loads; over it the default renders and it is logged (cold wall time printed)", async () => {
-    assert.ok(AT_CAP.length <= MAX_DOCUMENT && OVER_CAP.length > MAX_DOCUMENT);
+    assert.ok(Buffer.byteLength(AT_CAP) <= MAX_DOCUMENT && Buffer.byteLength(OVER_CAP) > MAX_DOCUMENT);
     assert.equal(first.atcap.res.headers.get("x-plumblog-theme"), tagOf(AT_CAP), workers.atcap.log());
     assert.equal(first.overcap.res.status, 200);
     assert.match(first.overcap.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
@@ -264,7 +265,7 @@ describe("pushed theme", () => {
     assert.match(log, /theme\.pushed_invalid name=paper detail=theme\.json is \d+ bytes, over 262144/, log);
     const loaded = workers.atcap.log().match(/theme\.pushed_loaded .*fetch_ms=(\d+) load_ms=(\d+)/);
     console.log(
-      `cold first GET / with theme.json at the cap (${(AT_CAP.length / 1024).toFixed(0)} KB): wall ${first.atcap.wall.toFixed(1)} ms, ` +
+      `cold first GET / with theme.json at the cap (${(Buffer.byteLength(AT_CAP) / 1024).toFixed(0)} KB): wall ${first.atcap.wall.toFixed(1)} ms, ` +
         `${first.atcap.render}; in the Worker fetch ${loaded?.[1]} ms, parse+load ${loaded?.[2]} ms`,
     );
   });
