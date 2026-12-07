@@ -30,7 +30,7 @@ ENTRY_GZIP_BUDGET_BYTES=3440 # base; growth goes in budgets/. History: 3246 unti
 STATS_GZIP_BUDGET_BYTES=3580 # base; growth goes in budgets/. History: 3347 measured when it left entry.mjs, with the #233 review fixes, until the "stats on" check (R2 marker; its answer shares the salt's Cache API entry: +233 B measured; docs/ARCHITECTURE.md budgets)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
-WASM_GZIP_BUDGET_BYTES=$((1536 * 1024))
+WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
 WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024))
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
@@ -171,8 +171,9 @@ gz() { python3 -c 'import gzip, sys; print(len(gzip.compress(open(sys.argv[1], "
 WASM_FILE=target/worker-release/index_bg.wasm
 [ -s "$WASM_FILE" ] || fail "worker-build produced no $WASM_FILE"
 size=$(gz "$WASM_FILE")
-echo "check: worker.wasm gzip = $size bytes (budget $WASM_GZIP_BUDGET_BYTES; deployed form, after wasm-opt)"
-[ "$size" -le "$WASM_GZIP_BUDGET_BYTES" ] || fail "worker wasm gzip $size > budget $WASM_GZIP_BUDGET_BYTES"
+cap_txt=$(scripts/budget --show wasm-gzip "$WASM_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: worker.wasm gzip = $size bytes (budget $cap_txt; deployed form, after wasm-opt)"
+[ "$size" -le "${cap_txt%% *}" ] || fail "worker wasm gzip $size > budget ${cap_txt%% *}; to raise it, add budgets/<YYYY-MM-DD>-<slug>.txt with a '# why: ...' line and 'wasm-gzip <bytes>'"
 raw=$(wc -c < "$WASM_FILE" | tr -d ' ')
 echo "check: worker.wasm raw = $raw bytes (budget $WASM_RAW_BUDGET_BYTES)"
 [ "$raw" -le "$WASM_RAW_BUDGET_BYTES" ] || fail "worker wasm raw $raw > budget $WASM_RAW_BUDGET_BYTES"
