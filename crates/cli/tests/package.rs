@@ -333,6 +333,11 @@ fn theme_fixtures() -> Vec<Fixture> {
         (Kind::ThemeCoreCss, Target::Theme, |d| {
             edit(d, "theme.toml", |s| s.replace("\"text\"]", "\"nope\"]"));
         }),
+        (Kind::ThemeMotion, Target::Theme, |d| {
+            edit(d, "style.css", |s| {
+                format!("{s}\na {{ transition: color 1s; }}\n")
+            });
+        }),
         (Kind::ThemeTemplate, Target::Theme, |d| {
             edit(d, "templates/home.html", |s| {
                 format!("{s}\n{{% for x in %}}\n")

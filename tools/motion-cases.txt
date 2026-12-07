@@ -1,0 +1,46 @@
+# What counts as literal motion, for `blog theme check` (crates/cli/src/theme/motion.rs) and
+# scripts/check-motion (via scripts/check-motion-test), so the two cannot drift.
+# One case per line: ok or bad, a tab, one declaration.
+ok	transition: color var(--state);
+ok	transition: color var(--dur-1) var(--ease), transform var(--dur-2) var(--ease);
+ok	transition: none;
+ok	transition: opacity var(--dur-1) var(--ease-linear) 0s;
+ok	transition-duration: 0ms;
+ok	transition-delay: .0s;
+ok	transition-property: color, transform;
+ok	transition: display var(--dur-1) allow-discrete;
+ok	transition: background var(--dur-1, var(--dur-2)) var(--ease);
+ok	animation: rise var(--dur-2) var(--ease) both;
+ok	animation: ease-in-panel var(--dur-2) var(--ease);
+ok	animation-name: linear-gradient-shift, fade-2s;
+ok	animation-delay: calc(var(--dur-1) * 3);
+ok	animation-timeline: view();
+ok	animation: none !important;
+ok	transition: color var(--state) /* was 200ms ease */;
+ok	--bg: linear-gradient(red, blue);
+ok	--icon: url(img/ease.svg);
+bad	--fast: .3s;
+bad	--curve: cubic-bezier(.2, .7, .2, 1);
+bad	transition: color 200ms;
+bad	transition: color .2s var(--ease);
+bad	transition: color var(--dur-1) ease;
+bad	transition: color var(--dur-1) EASE-OUT;
+bad	transition-timing-function: ease-in-out;
+bad	transition-timing-function: cubic-bezier(.2, .7, .2, 1);
+bad	transition-timing-function: steps(4, end);
+bad	transition-timing-function: step-start;
+bad	transition: opacity var(--dur-1) linear(0, .5, 1);
+bad	transition: color var(--dur-1, 120ms) var(--ease);
+bad	transition: color var(--dur-1) var(--ease, ease-out);
+bad	transition-delay: -1.5s;
+bad	animation: spin 1S infinite;
+bad	animation-duration: calc(var(--dur-1) + 40ms);
+bad	animation-timing-function: step-end;
+bad	animation: fade var(--dur-2) ease-in forwards;
+bad	-webkit-transition: color 1s;
+bad	-ms-transition: color 1s;
+bad	transition: color 1e3ms;
+ok	animation-duration: .01ms !important;
+ok	transition-duration: 0.001s !important;
+ok	transition-delay: 1ms;
+bad	transition-duration: 2ms;

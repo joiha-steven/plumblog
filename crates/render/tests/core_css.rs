@@ -3,7 +3,7 @@
 mod common;
 
 use common::runtime;
-use plumblog_render::{Theme, core_css_names, unknown_core_css};
+use plumblog_render::{Theme, core_css_names};
 
 const MANIFEST: &str =
     "name = \"t\"\n[colors.light]\nbg = \"#fff\"\n[colors.dark]\nbg = \"#000\"\n";
@@ -49,7 +49,8 @@ fn an_unknown_name_is_skipped_and_reported() {
     assert_eq!(css(asked).unwrap(), css("core_css = [\"motion\"]").unwrap());
     let manifest = format!("{asked}\n{MANIFEST}");
     let files = runtime([("theme.toml", manifest.as_str()), ("style.css", STYLE)]);
-    assert_eq!(unknown_core_css(&files), ["nope"]);
+    let theme = Theme::load(&files, None, Vec::new(), "/_theme").map_err(|e| e.detail);
+    assert_eq!(theme.unwrap().unknown_core_css(), ["nope"]);
     assert_eq!(core_css_names(), ["motion", "text"]);
 }
 

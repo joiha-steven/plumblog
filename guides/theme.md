@@ -56,5 +56,5 @@ its `locales/`, PageSpeed 100 and no layout shift. Every file it uses (`asset()`
 also from default templates it borrows) is in its `assets/`, named with `A-Z a-z 0-9 . _ -` only.
 Text files (all but `assets/`) stay under 256 KB in all, or the site shows the default theme.
 `core_css = ["motion", "text"]` above the first `[table]` adds core sheets; override in `:root`.
-`motion`: `--state`, `--dur-1/2`, `--ease`, `--lift`, `--sink`, `--zoom`, `rise`. `text`: post type,
-`--ty-*`. Older cores skip a sheet they lack: if you need one, raise `api.min`.
+`motion`: `--state`, `--dur-1/2`, `--ease`, `--lift`, `--sink`, `--zoom`, `rise` (check flags fixed
+timings). `text`: post type, `--ty-*`. Older cores skip a sheet they lack: if needed, raise `api.min`.

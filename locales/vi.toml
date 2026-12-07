@@ -1287,6 +1287,10 @@ fix = "Cắt bớt mã, hoặc chỉ nạp phần ít dùng ở trang cần bằ
 what = "Màu cố định {text} trong CSS; CSS chỉ dùng màu khai báo trong theme.toml."
 fix = "Khai báo màu trong [colors.light] và [colors.dark], rồi dùng var(--c-<tên>) ở đây."
 
+[cli.finding.theme_motion]
+what = "Giá trị chuyển động cố định {text} trong CSS; thời lượng và đường cong lấy từ biến --dur* và --ease*."
+fix = "Thêm core_css = [\"motion\"] vào theme.toml rồi dùng var(--dur-1), var(--dur-2), var(--ease) hoặc var(--state), hoặc khai báo biến --dur* hay --ease* của riêng bạn và dùng ở đây."
+
 [cli.finding.theme_id_name]
 what = "Id \"{text}\" trong mẫu trang không có dấu gạch dưới và không phải anchor lõi (comments, c<số>), nên một đề mục bài viết trùng tên sẽ chiếm chỗ của nó."
 fix = "Đổi tên có gạch dưới, ví dụ \"{text}\" -> \"my_{text}\" (và mọi liên kết #, for= của nhãn, mã script đang dùng nó); id của đề mục không bao giờ có gạch dưới."

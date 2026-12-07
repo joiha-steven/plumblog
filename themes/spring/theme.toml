@@ -6,7 +6,8 @@ version = "0.2.0"
 id = "plumblog/spring"
 api = { min = 1, max = 1 }
 font_license = "Inter: SIL Open Font License 1.1, see assets/fonts/license-inter.txt"
-# Core stylesheets inlined before style.css: motion, and how post text is set.
+# Motion tokens (--dur-1, --dur-2, --ease, --state, --lift, --sink, --zoom), @keyframes rise, the page
+# cross-fade and reduced motion come from the core sheet; `text` sets how post text reads.
 core_css = ["motion", "text"]
 
 # Plugin slots the templates fill with slot(); a plugin partial for any other slot is not shown.
@@ -187,8 +188,10 @@ type = "color"
 group = "look"
 label = "options.frame_color"
 help = "options.frame_color_help"
-# Read only by the frame sheet: it replaces no palette token.
-default = { light = "#000000", dark = "#000000" }
+# Read only by the frame sheet: it replaces no palette token. Dark: the owner's call, the text
+# color a touch softer (85% of text over bg, mixed in oklab), 8.5:1 on the dark bg; black there
+# was 1.2:1 and read as a dark mat, not a frame.
+default = { light = "#000000", dark = "#b8b2b7" }
 
 [options.sidenotes]
 type = "toggle"

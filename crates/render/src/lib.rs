@@ -22,7 +22,7 @@ mod seo;
 mod theme;
 
 pub use contract::API;
-pub use core_css::{core_css_names, unknown_core_css};
+pub use core_css::core_css_names;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
     Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,

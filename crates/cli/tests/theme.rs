@@ -1040,14 +1040,12 @@ fn check_fails_on_a_carried_file_that_is_not_utf8() {
     }
 }
 
-/// Replaces the copied theme's `core_css` with `value`.
+/// Rewrites the `core_css` line the copy of the default theme comes with.
 fn set_core_css(dir: &Path, value: &str) {
     edit(dir, "theme.toml", |s| {
-        s.replacen(
-            "core_css = [\"motion\", \"text\"]",
-            &format!("core_css = {value}"),
-            1,
-        )
+        let line = "core_css = [\"motion\", \"text\"]\n";
+        assert!(s.contains(line), "{s}");
+        s.replacen(line, &format!("core_css = {value}\n"), 1)
     });
 }
 
@@ -1079,4 +1077,38 @@ fn a_pushed_theme_that_asks_for_motion_gets_the_sheet() {
     let loaded = plumblog_render::Theme::load(&parsed, Some(&default), Vec::new(), "/_theme")
         .unwrap_or_else(|e| panic!("{}", e.detail));
     assert!(loaded.css().contains("--dur-1:120ms"), "{}", loaded.css());
+}
+
+#[test]
+fn literal_motion_is_an_error_only_for_a_theme_with_the_core_sheet() {
+    let (_t, dir) = fresh_theme("t");
+    // The copy of the default theme is clean as it comes.
+    let f = findings(&dir);
+    assert!(!f.iter().any(|x| x.kind == Kind::ThemeMotion), "{f:#?}");
+    std::fs::write(
+        dir.join("styles/zz.css"),
+        ":root { --dur-1: 90ms; --ease: linear; --state: 1s ease; }\na {\n  transition: color 1s;\n}\n",
+    )
+    .unwrap();
+    let only = |dir: &Path| {
+        let mut hits = findings(dir);
+        hits.retain(|x| x.kind == Kind::ThemeMotion);
+        assert_eq!(hits.len(), 1, "{hits:#?}");
+        assert_eq!(
+            (hits[0].file.as_str(), hits[0].line),
+            ("styles/zz.css", Some(3))
+        );
+        hits[0].level
+    };
+    assert_eq!(only(&dir), Level::Error);
+    let (code, out) = theme::check_theme(&en(), &dir).unwrap_err();
+    assert_eq!(code, Code::ThemeCheckFailed);
+    assert!(
+        out.contains("error [theme.motion] styles/zz.css:3: Fixed motion value 1s"),
+        "{out}"
+    );
+    edit(&dir, "theme.toml", |s| {
+        s.replace("core_css = [\"motion\", \"text\"]\n", "")
+    });
+    assert_eq!(only(&dir), Level::Warning);
 }
