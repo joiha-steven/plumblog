@@ -256,7 +256,7 @@ describe("pushed theme", () => {
 
   test("theme.json at the cap loads; over it the default renders and it is logged (cold wall time printed)", async () => {
     assert.ok(AT_CAP.length <= MAX_DOCUMENT && OVER_CAP.length > MAX_DOCUMENT);
-    assert.equal(first.atcap.res.headers.get("x-plumblog-theme"), tagOf(AT_CAP));
+    assert.equal(first.atcap.res.headers.get("x-plumblog-theme"), tagOf(AT_CAP), workers.atcap.log());
     assert.equal(first.overcap.res.status, 200);
     assert.match(first.overcap.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
     assert.equal(first.overcap.res.headers.get("x-plumblog-theme"), null);
