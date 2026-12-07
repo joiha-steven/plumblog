@@ -13,7 +13,7 @@ import { canCancel, canRollback, canaryOnly, holdsRestorePoint, installable, isL
 import { type End, RUN_PATH, drive, firstBody } from "./run";
 import { type TokenPanel, tokenPanel } from "./token";
 import type { Run, UpdateInfo } from "./types";
-import { TOOL_DOCS, callText, errorText, latestView, progressView, restoreView, stepText, unsafeView } from "./view";
+import { TOOL_DOCS, callText, errorText, latestView, progressView, restoreView, rolledBackText, stepText, unsafeView } from "./view";
 
 export interface UpdateOptions {
   /** Read at each use: a page that goes offline keeps its state but cannot send anything. */
@@ -223,7 +223,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
       case "cancelled":
         return [h("p", { role: "status" }, t("admin.update.cancelled", { version: r.from_version })), h("div", { class: "btn-row" }, checkBtn)];
       case "rolled_back":
-        return [h("p", { role: "status" }, t("admin.update.rolled_back", { version: r.from_version })), r.bookmark ? restoreView(r.bookmark) : null, h("div", { class: "btn-row" }, holdsRestorePoint(r) ? dismissBtn : checkBtn)].filter((x): x is HTMLElement => x !== null);
+        return [h("p", { role: "status" }, rolledBackText(r)), r.bookmark ? restoreView(r.bookmark) : null, h("div", { class: "btn-row" }, holdsRestorePoint(r) ? dismissBtn : checkBtn)].filter((x): x is HTMLElement => x !== null);
       case "failed": {
         const why = r.error ? errorText(r.error.code) : t("admin.update.err_other", { code: "unknown" });
         if (r.error?.detail) console.error(`admin update: run ${r.id} failed at ${r.error.step}: ${r.error.code}: ${r.error.detail}`);

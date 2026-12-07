@@ -11,10 +11,15 @@ pub const VERSION_HEADER: &str = "x-plumblog-version";
 pub const OVERRIDE_HEADER: &str = "Cloudflare-Workers-Version-Overrides";
 /// What the health step requests.
 pub const HEALTH_PATH: &str = "/healthz";
-/// Health requests before `health_failed`. The drill saw the first 1-2 probes after a
-/// deployment still reach the old version; one probe per request, so this is about as many
-/// browser round trips.
-pub const MAX_HEALTH_TRIES: u32 = 10;
+/// How long the health step waits for the new version, from the canary deployment. Cloudflare
+/// routed override requests to the old version for 40-60 s on a real blog Worker (about 4 s on
+/// a tiny one, drill 2026-12-07); three minutes leaves room for a slow day.
+pub const HEALTH_WINDOW_MS: u64 = 180_000;
+/// Consecutive probes that must reach the new version (a valid proof each) before promoting.
+pub const HEALTH_PASSES: u32 = 3;
+/// A safety net under the window: health checks before giving up whatever the clock says
+/// (a clock that never moves, a run without `canary_at`). The admin probes every 3 s.
+pub const MAX_HEALTH_TRIES: u32 = 120;
 
 fn deployment(versions: &[(&str, u32)]) -> Value {
     let v: Vec<Value> = versions
@@ -50,25 +55,53 @@ pub fn override_value(script: &str, version: &str) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Health {
-    /// The new version answered: promote.
+    /// [`HEALTH_PASSES`] valid proofs in a row: promote.
     Healthy,
-    /// Not yet (old version, error, no answer): count the try, ask again.
+    /// A valid proof, not enough in a row yet: count it, probe again.
+    Pass,
+    /// No proof (the old version answered, or nothing did): the streak starts over, probe again.
     Retry,
-    /// [`MAX_HEALTH_TRIES`] reached: fail with `health_failed`.
-    Failed,
+    /// The new version itself answered with a server error: fail `health_failed` and roll back.
+    Unhealthy,
+    /// The window or the try cap ran out without a streak going: roll back, `health_timeout`.
+    Timeout,
 }
 
-/// One probe's verdict. `status` and `seen` are the response's status and
-/// [`VERSION_HEADER`] (`None` for both when the request failed); `tries` counts probes before
-/// this one. Healthy only on a 2xx from the new version itself.
+/// One health check, after one browser probe.
+#[derive(Clone, Copy, Debug)]
+pub struct HealthCheck<'a> {
+    /// The stored proof names the new version and this probe's nonce.
+    pub proof: bool,
+    /// What the browser saw: the probe's HTTP status and [`VERSION_HEADER`] (`None` when it
+    /// had no answer or did not say). Trusted only to fail the run, never to promote it.
+    pub status: Option<u16>,
+    pub seen: Option<&'a str>,
+    /// The run's new version id.
+    pub new: &'a str,
+    /// Valid proofs in a row before this check.
+    pub passes: u32,
+    /// Milliseconds since the canary deployment.
+    pub elapsed_ms: u64,
+    /// Checks before this one.
+    pub tries: u32,
+}
+
+/// The verdict. A server error from the new version fails at once; a proof counts toward the
+/// streak (one started inside the window may finish after it); anything else retries until
+/// [`HEALTH_WINDOW_MS`] or [`MAX_HEALTH_TRIES`], so a release that never answers is never
+/// promoted.
 #[must_use]
-pub fn health(status: Option<u16>, seen: Option<&str>, new: &str, tries: u32) -> Health {
-    let ok = matches!(status, Some(s) if (200..300).contains(&s));
-    if ok && seen == Some(new) {
+pub fn health(c: &HealthCheck<'_>) -> Health {
+    if c.seen == Some(c.new) && c.status.is_some_and(|s| s >= 500) {
+        return Health::Unhealthy;
+    }
+    let out = c.elapsed_ms >= HEALTH_WINDOW_MS || c.tries + 1 >= MAX_HEALTH_TRIES;
+    if !c.proof || (out && c.passes == 0) {
+        return if out { Health::Timeout } else { Health::Retry };
+    }
+    if c.passes + 1 >= HEALTH_PASSES {
         Health::Healthy
-    } else if tries + 1 >= MAX_HEALTH_TRIES {
-        Health::Failed
     } else {
-        Health::Retry
+        Health::Pass
     }
 }

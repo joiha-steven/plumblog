@@ -55,6 +55,8 @@ export interface ApiError {
   clash_posts?: { id: number; title: string; slug: string; lang: string }[];
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
+  /** The Worker version that answered (`x-plumblog-version`), on answers that name it (the update probe's). */
+  served_by?: string;
 }
 type Extra = Omit<ApiError, "code" | "status">;
 
@@ -321,6 +323,11 @@ async function requestOnce<T>(
   }
 }
 
+const servedBy = (res: Response): Extra => {
+  const v = res.headers.get("x-plumblog-version");
+  return v ? { served_by: v } : {};
+};
+
 async function answer<T>(
   method: Method,
   path: string,
@@ -358,7 +365,7 @@ async function answer<T>(
       return fail("network", 0);
     }
     console.error(`api: ${method} ${path}: ${res.status}, body is not JSON`, e);
-    return fail("bad_response", res.status);
+    return fail("bad_response", res.status, servedBy(res));
   }
   if (!res.ok) {
     const err = parsed as { error?: unknown } | null;
@@ -371,7 +378,7 @@ async function answer<T>(
         console.error("api: session.expired hook failed", e);
       }
     }
-    return fail(isCode(code) ? code : "bad_response", res.status, extraOf(parsed, res.headers.get("retry-after")));
+    return fail(isCode(code) ? code : "bad_response", res.status, { ...extraOf(parsed, res.headers.get("retry-after")), ...servedBy(res) });
   }
   return { ok: true, value: parsed as T };
 }

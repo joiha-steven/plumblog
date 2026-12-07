@@ -35,6 +35,7 @@ fn step_and_code_names_are_the_contracts() {
         Code::CloudflareError,
         Code::MigrationFailed,
         Code::HealthFailed,
+        Code::HealthTimeout,
         Code::RunBusy,
         Code::RunMissing,
     ];
@@ -52,6 +53,7 @@ fn step_and_code_names_are_the_contracts() {
             "cloudflare_error",
             "migration_failed",
             "health_failed",
+            "health_timeout",
             "run_busy",
             "run_missing"
         ])
@@ -215,17 +217,79 @@ fn deployment_bodies_and_the_health_verdict() {
         d(json!([{"version_id": "old", "percentage": 100}]))
     );
     assert_eq!(override_value("blog", "v-1"), "blog=\"v-1\"");
-    assert_eq!(health(Some(200), Some("new"), "new", 0), Health::Healthy);
-    // The override has not reached the new version yet, or it answers an error.
-    assert_eq!(health(Some(200), Some("old"), "new", 0), Health::Retry);
-    assert_eq!(health(Some(500), Some("new"), "new", 3), Health::Retry);
-    assert_eq!(health(None, None, "new", 1), Health::Retry);
+    let c = HealthCheck {
+        proof: true,
+        status: Some(200),
+        seen: Some("new"),
+        new: "new",
+        passes: 0,
+        elapsed_ms: 1_000,
+        tries: 0,
+    };
+    assert_eq!(health(&c), Health::Pass);
     assert_eq!(
-        health(Some(200), Some("old"), "new", MAX_HEALTH_TRIES - 1),
-        Health::Failed
+        health(&HealthCheck {
+            passes: HEALTH_PASSES - 1,
+            ..c
+        }),
+        Health::Healthy
+    );
+    // The override has not reached the new version yet: wait, the streak starts over.
+    let old = HealthCheck {
+        proof: false,
+        seen: Some("old"),
+        ..c
+    };
+    assert_eq!(health(&old), Health::Retry);
+    assert_eq!(
+        health(&HealthCheck {
+            status: None,
+            seen: None,
+            ..old
+        }),
+        Health::Retry
+    );
+    // The new version itself fails: at once, whatever the clock.
+    let broken = HealthCheck {
+        proof: false,
+        status: Some(500),
+        ..c
+    };
+    assert_eq!(health(&broken), Health::Unhealthy);
+    // The old version's 500 is not the new one's.
+    assert_eq!(
+        health(&HealthCheck {
+            seen: Some("old"),
+            ..broken
+        }),
+        Health::Retry
+    );
+    let late = HealthCheck {
+        elapsed_ms: HEALTH_WINDOW_MS,
+        ..old
+    };
+    assert_eq!(health(&late), Health::Timeout);
+    // A first proof after the window does not start a streak; one already going finishes.
+    assert_eq!(
+        health(&HealthCheck {
+            proof: true,
+            ..late
+        }),
+        Health::Timeout
     );
     assert_eq!(
-        health(Some(200), Some("new"), "new", MAX_HEALTH_TRIES - 1),
-        Health::Healthy
+        health(&HealthCheck {
+            proof: true,
+            passes: 1,
+            ..late
+        }),
+        Health::Pass
+    );
+    assert_eq!(
+        health(&HealthCheck {
+            tries: MAX_HEALTH_TRIES - 1,
+            ..old
+        }),
+        Health::Timeout
     );
 }

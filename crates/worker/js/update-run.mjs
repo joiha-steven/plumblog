@@ -106,7 +106,7 @@ async function start(c) {
   const stored = await load(c);
   if (busy(stored?.run)) throw new Halt("run_busy", "a run is going");
   // A failed run holds the rollback and the restore point: a new run would overwrite them until the owner rolls back or dismisses it.
-  if (holdsRestore(stored?.run)) throw new Halt("run_busy", `${stored.run.status} run at ${stored.run.step} holds a restore point: roll back or dismiss it first`);
+  if (holdsRestore(stored?.run)) throw new Halt("rollback_first", `${stored.run.status} run at ${stored.run.step} holds a restore point: roll back or dismiss it first`);
   const s = site(c.env);
   if (!s || !c.running.version_id) throw new Halt("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME or running version id");
   // Not newer than what runs (a replayed older release, signed or not): refused before any call.
@@ -160,6 +160,12 @@ async function next(c) {
   if (moved.status === "done") {
     moved = withoutSecrets(moved);
     logs.push(record("update.done", moved));
+  }
+  // `health` puts the previous version back itself when the new one fails or never answers.
+  if (moved.status === "rolled_back") {
+    moved = { ...withoutSecrets(moved), error: { ...moved.error, detail: clean(c, moved.error.detail) } };
+    logs.push(record("update.rolled_back", moved));
+    console.error(`${c.log} update: run ${r.id} rolled back at ${r.step}: ${moved.error.code}: ${moved.error.detail}`);
   }
   await save(c, moved, stored.etag);
   return { body: publicRun(moved), logs };

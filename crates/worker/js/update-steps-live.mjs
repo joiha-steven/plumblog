@@ -4,9 +4,9 @@
 // probe route, running on that version, writes a proof to D1, and `next` promotes only on a
 // proof naming the run's new version and nonce. The browser's own word is never taken.
 
-import { health, promoteBody, rollbackBody } from "./update-plan.mjs";
+import { health, HEALTH_WINDOW_MS, promoteBody, rollbackBody } from "./update-plan.mjs";
 import { loadRun } from "./update-state.mjs";
-import { advance, dropStaged, Fail } from "./update-step-kit.mjs";
+import { advance, dropStaged, freshNonce } from "./update-step-kit.mjs";
 import { cloudflare } from "./update-steps-assets.mjs";
 
 /** The internal setting holding the proof (crates/store `UPDATE_PROBE_KEY`; a test pins the two). */
@@ -53,22 +53,53 @@ export async function probe(c) {
   return { body: { ok: true } };
 }
 
+/** What the admin's probe got back (`seen` field), or nulls: trusted only to fail the run. */
+function seenOf(f) {
+  const status = Number.isInteger(f?.status) && f.status >= 100 && f.status <= 599 ? f.status : null;
+  const version = typeof f?.version === "string" && f.version.length <= 100 ? f.version : null;
+  return { status, version };
+}
+
 /**
- * `health`, repeated: promote on a proof for this run's version and nonce; otherwise one more
- * try, and `health_failed` after MAX_HEALTH_TRIES (the owner then rolls back).
+ * `health`, after each browser probe (update-plan.mjs `health`): HEALTH_PASSES proofs in a row
+ * promote; each check hands out a fresh nonce, so every pass is a new request that reached the
+ * new version. A 5xx from the new version fails at once (`health_failed`); no streak by the end
+ * of the window (`canary_at` + `c.healthWindowMs`) is `health_timeout`. Both put the previous
+ * version back at once and end the run `rolled_back` (the bookmark stays): a release that never
+ * answered is never promoted, and nobody but the probe ever reached it.
  */
 export async function healthCheck(c, run) {
   const db = c.env.DB;
   const proof = await readProof(db);
-  const ok = proof?.nonce === run.probe?.nonce && typeof proof?.version_id === "string";
+  const seen = seenOf(c.fields.seen);
   const tries = run.health_tries ?? 0;
-  const verdict = health(ok ? 200 : null, ok ? proof.version_id : null, run.new_version_id, tries);
+  const passes = run.health_passes ?? 0;
+  // A run without `canary_at` (stored before it existed) is held by the try cap alone.
+  const elapsedMs = Math.max(0, c.now - (run.canary_at ?? c.now));
+  // The window is a constant in release builds; a test build may shorten it (update-api.mjs).
+  const windowLeft = HEALTH_WINDOW_MS - c.healthWindowMs;
+  const verdict = health({
+    proof: Boolean(run.probe?.nonce) && proof?.nonce === run.probe.nonce && proof?.version_id === run.new_version_id,
+    status: seen.status,
+    seen: seen.version,
+    newId: run.new_version_id,
+    passes,
+    elapsedMs: elapsedMs + windowLeft,
+    tries,
+  });
+  const detail = { health_tries: tries + 1, health_passes: passes, health_ms: elapsedMs };
   if (verdict === "healthy") {
     await clearProof(db);
     return advance({ ...run, probe: null }, "promote");
   }
-  if (verdict === "failed") throw new Fail("health_failed", `no proof from version ${run.new_version_id} after ${tries + 1} checks`);
-  return { ...run, health_tries: tries + 1, detail: { health_tries: tries + 1 } };
+  if (verdict === "unhealthy" || verdict === "timeout") {
+    const code = verdict === "unhealthy" ? "health_failed" : "health_timeout";
+    const why = verdict === "unhealthy" ? `version ${run.new_version_id} answered the probe with ${seen.status}` : `no proof from version ${run.new_version_id} in ${Math.round(elapsedMs / 1000)} s (${tries + 1} checks)`;
+    await redeployPrevious(c, run);
+    return { ...run, detail, status: "rolled_back", error: { code, step: "health", detail: `${why}; rolled back to ${run.previous_version_id}` } };
+  }
+  const next = verdict === "pass" ? passes + 1 : 0;
+  return { ...run, probe: { ...run.probe, nonce: freshNonce() }, health_tries: tries + 1, health_passes: next, detail: { ...detail, health_passes: next } };
 }
 
 /** `promote`: the new version at 100% (sending it again is the same deployment). */

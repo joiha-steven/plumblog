@@ -1828,7 +1828,8 @@ pub const ROUTES: &[Route] = &[
     // `rollback`, `cancel` or `dismiss` (no token); `token` unless one is remembered, never echoed or logged.
     // Answer: the run (at `health`, with `probe`: the path, header and value to call this
     // route's sibling below with). `cancel` only while D1 is untouched (`update.cannot_cancel`);
-    // `rollback` needs a deployed canary (`update.cannot_rollback`).
+    // `rollback` needs a deployed canary (`update.cannot_rollback`). `seen`: at `health`, the
+    // status and version the admin's probe got back, trusted only to fail the run.
     Route {
         session_only: true,
         ..route(
@@ -1840,6 +1841,7 @@ pub const ROUTES: &[Route] = &[
                 req("action", Type::Str),
                 opt("version", Type::Str),
                 opt("token", Type::Str),
+                opt("seen", Type::Json),
             ],
             200,
             "update_run",

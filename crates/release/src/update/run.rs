@@ -18,7 +18,7 @@ pub enum Step {
     Migrate,
     UploadVersion,
     DeployCanary,
-    /// Repeats up to [`super::MAX_HEALTH_TRIES`].
+    /// Repeats until [`super::HEALTH_PASSES`] proofs in a row, or [`super::HEALTH_WINDOW_MS`].
     Health,
     Promote,
     Cleanup,
@@ -79,6 +79,8 @@ pub enum Code {
     CloudflareError,
     MigrationFailed,
     HealthFailed,
+    /// No probe reached the new version within [`super::HEALTH_WINDOW_MS`]: rolled back.
+    HealthTimeout,
     RunBusy,
     RunMissing,
 }
@@ -147,6 +149,12 @@ pub struct Run {
     pub migrations_applied: Vec<String>,
     #[serde(default)]
     pub health_tries: u32,
+    /// Valid proofs in a row at `health`.
+    #[serde(default)]
+    pub health_passes: u32,
+    /// When `deploy_canary` deployed (ms): the health window counts from here.
+    #[serde(default)]
+    pub canary_at: Option<u64>,
 }
 
 /// What `GET /api/v1/update` and `POST /api/v1/update/run` return: the contract's `Run`.
@@ -190,6 +198,8 @@ impl Run {
             new_version_id: None,
             migrations_applied: Vec::new(),
             health_tries: 0,
+            health_passes: 0,
+            canary_at: None,
         }
     }
 

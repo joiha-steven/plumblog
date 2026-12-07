@@ -20,7 +20,12 @@ export const REQUIRED = [
 export const VERSION_HEADER = "x-plumblog-version";
 export const OVERRIDE_HEADER = "Cloudflare-Workers-Version-Overrides";
 export const HEALTH_PATH = "/healthz";
-export const MAX_HEALTH_TRIES = 10;
+/** From the canary deployment; Cloudflare took 40-60 s to route override requests on a real blog Worker. */
+export const HEALTH_WINDOW_MS = 180_000;
+/** Valid proofs in a row before promoting. */
+export const HEALTH_PASSES = 3;
+/** A safety net under the window (a clock that never moves, a run without `canary_at`). */
+export const MAX_HEALTH_TRIES = 120;
 export const PART_END = "\r\n";
 
 // The API contract's names (crates/release `update::run`), in order.
@@ -32,7 +37,7 @@ export const STATUSES = ["running", "done", "failed", "rolled_back", "cancelled"
 export const CODES = [
   "token_missing", "token_rejected", "account_mismatch", "signature_invalid", "hash_mismatch",
   "older_release", "min_from", "pack_invalid", "cloudflare_error", "migration_failed",
-  "health_failed", "run_busy", "run_missing",
+  "health_failed", "health_timeout", "run_busy", "run_missing",
 ];
 export const BLOCKED = ["older", "same", "min_from", "no_pack", "format", "github_unreachable"];
 /** The step after `step`, or null after `cleanup`; repeats and skips are the caller's. */
@@ -205,10 +210,14 @@ export const rollbackBody = (oldId) => deployment([[oldId, 100]]);
 export const overrideValue = (script, version) => `${script}="${version}"`;
 
 /**
- * One health probe: `status` and `seen` (`VERSION_HEADER`) are null when the request failed;
- * `tries` counts earlier probes. "healthy" only on a 2xx from the new version itself.
+ * One health check (deploy.rs `health`, same cases): `proof` is a stored proof naming the new
+ * version and this probe's nonce; `status`/`seen` are what the browser saw (null when nothing),
+ * trusted only to fail. "unhealthy" (a 5xx from the new version) and "timeout" roll back;
+ * "healthy" promotes; "pass" counts a proof; "retry" starts the streak over.
  */
-export function health(status, seen, newId, tries) {
-  if (status !== null && status >= 200 && status < 300 && seen === newId) return "healthy";
-  return tries + 1 >= MAX_HEALTH_TRIES ? "failed" : "retry";
+export function health({ proof, status, seen, newId, passes, elapsedMs, tries }) {
+  if (seen === newId && status !== null && status >= 500) return "unhealthy";
+  const out = elapsedMs >= HEALTH_WINDOW_MS || tries + 1 >= MAX_HEALTH_TRIES;
+  if (!proof || (out && passes === 0)) return out ? "timeout" : "retry";
+  return passes + 1 >= HEALTH_PASSES ? "healthy" : "pass";
 }

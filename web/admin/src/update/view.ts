@@ -34,7 +34,8 @@ export function stepText(step: string, d: Run["detail"]): string {
     case "deploy_canary":
       return t("admin.update.step_deploy_canary");
     case "health":
-      return (d.health_tries ?? 0) > 0 ? t("admin.update.step_health_try", { n: (d.health_tries ?? 0) + 1 }) : t("admin.update.step_health");
+      // The seconds since the canary, as the server counted them at its last check.
+      return (d.health_tries ?? 0) > 0 ? t("admin.update.step_health_wait", { s: Math.round((d.health_ms ?? 0) / 1000) }) : t("admin.update.step_health");
     case "promote":
       return t("admin.update.step_promote");
     case "cleanup":
@@ -69,6 +70,8 @@ export function errorText(code: string): string {
       return t("admin.update.err_migration_failed");
     case "health_failed":
       return t("admin.update.err_health_failed");
+    case "health_timeout":
+      return t("admin.update.err_health_timeout");
     case "run_busy":
       return t("admin.update.err_run_busy");
     case "run_missing":
@@ -77,9 +80,19 @@ export function errorText(code: string): string {
       return t("admin.update.err_cannot_cancel");
     case "cannot_rollback":
       return t("admin.update.err_cannot_rollback");
+    case "rollback_first":
+      return t("admin.update.err_rollback_first");
     default:
       return t("admin.update.err_other", { code });
   }
+}
+
+/** A rolled back run: the owner's rollback, or the one the health step made by itself (why, then). */
+export function rolledBackText(r: Run): string {
+  const version = r.from_version;
+  if (r.error?.code === "health_timeout") return t("admin.update.rolled_back_timeout", { version });
+  if (r.error?.code === "health_failed") return t("admin.update.rolled_back_failed", { version });
+  return t("admin.update.rolled_back", { version });
 }
 
 /** A request the server refused outright (no run came of it): a known update code in words, else a generic line with the code. */

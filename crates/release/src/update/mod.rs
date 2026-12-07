@@ -28,8 +28,9 @@ mod run;
 mod version;
 
 pub use deploy::{
-    HEALTH_PATH, Health, MAX_HEALTH_TRIES, OVERRIDE_HEADER, VERSION_HEADER, canary_body, health,
-    override_value, promote_body, rollback_body,
+    HEALTH_PASSES, HEALTH_PATH, HEALTH_WINDOW_MS, Health, HealthCheck, MAX_HEALTH_TRIES,
+    OVERRIDE_HEADER, VERSION_HEADER, canary_body, health, override_value, promote_body,
+    rollback_body,
 };
 pub use gate::{Blocked, Gate, Refusal, gate};
 pub use multipart::{

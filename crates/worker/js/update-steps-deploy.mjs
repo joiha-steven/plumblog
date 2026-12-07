@@ -10,7 +10,7 @@ import {
   UPLOAD_QUERY, versionBody,
 } from "./update-plan.mjs";
 import { splitSql } from "./update-sql.mjs";
-import { advance, BLOB_FILE, Fail, Halt, loadIndex, stagedKey } from "./update-step-kit.mjs";
+import { advance, BLOB_FILE, Fail, freshNonce, Halt, loadIndex, stagedKey } from "./update-step-kit.mjs";
 import { cloudflare, writeBody } from "./update-steps-assets.mjs";
 
 /** The route the admin calls through the override header (crates/model api.rs `UpdateProbe`). */
@@ -141,12 +141,12 @@ async function streamJson(c, url, plan, blobKey) {
 /**
  * `deploy_canary`: the new version at 0% next to the old at 100% (sending it again is the same
  * deployment). Only requests with the override header reach the new version; the run then
- * waits at `health` with the probe the admin must make and a fresh nonce.
+ * waits at `health` with the probe the admin must make and a fresh nonce; `canary_at` starts the
+ * health window.
  */
 export async function deployCanary(c, run) {
   const { s, cf } = cloudflare(c);
   await cf.call("POST", cf.scriptUrl("/deployments"), canaryBody(run.previous_version_id, run.new_version_id));
-  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const probe = { path: PROBE_PATH, header: OVERRIDE_HEADER, value: overrideValue(s.script, run.new_version_id), nonce };
-  return advance({ ...run, probe, health_tries: 0 }, "health", { health_tries: 0 });
+  const probe = { path: PROBE_PATH, header: OVERRIDE_HEADER, value: overrideValue(s.script, run.new_version_id), nonce: freshNonce() };
+  return advance({ ...run, probe, health_tries: 0, health_passes: 0, canary_at: c.now }, "health", { health_tries: 0, health_ms: 0 });
 }

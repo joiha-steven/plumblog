@@ -29,6 +29,14 @@ export interface TokenOptions {
   offline: () => boolean;
 }
 
+/** Why a save or forget was refused, in words; the code is kept for whoever debugs it. */
+function refusal(code: string): string {
+  if (code === "auth.forbidden") return t("admin.update.err_forbidden");
+  // A failed or rolled back canary is the newest upload: Cloudflare would deploy it with the secret.
+  if (code === "update.rollback_first") return t("admin.update.token_rollback_first");
+  return t("admin.update.err_call", { code });
+}
+
 export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   let saved = o.remembered;
   let busy = false;
@@ -82,7 +90,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   /** One place for a failed save: said plainly, the code kept for whoever debugs it. */
   const fail = (what: string, code: string, status: number): void => {
     console.error(`admin update: ${what} failed: ${code} (${status})`);
-    msg.textContent = code === "auth.forbidden" ? t("admin.update.err_forbidden") : t("admin.update.err_call", { code });
+    msg.textContent = refusal(code);
   };
 
   function confirmRemember(): void {
@@ -102,7 +110,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
         go.textContent = t("admin.update.remember_confirm");
         if (!r.ok) {
           console.error(`admin update: saving the token failed: ${r.error.code} (${r.error.status})`);
-          note.textContent = r.error.code === "auth.forbidden" ? t("admin.update.err_forbidden") : t("admin.update.err_call", { code: r.error.code });
+          note.textContent = refusal(r.error.code);
           return;
         }
         closePop(false);

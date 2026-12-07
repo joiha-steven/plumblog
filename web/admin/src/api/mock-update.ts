@@ -67,7 +67,7 @@ export function updateMock(params: URLSearchParams) {
       min_from: flag === "min_from" ? "0.1.1" : null,
       remember_token: remembered,
       batch_files: 5,
-      run: cleared ? null : flag === "running" ? runAt(4) : flag === "health" ? runAt(9, { detail: { health_tries: tries } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : null,
+      run: cleared ? null : flag === "running" ? runAt(4) : flag === "health" ? runAt(9, { detail: { health_tries: tries, health_ms: tries * 3000 } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : null,
     };
   };
 
@@ -99,7 +99,7 @@ export function updateMock(params: URLSearchParams) {
         dropped = true;
         return fail("network", 0);
       }
-      if (at === 9 && !proofed) return { ok: true, value: runAt(9, { detail: { health_tries: ++tries } }) as T };
+      if (at === 9 && !proofed) return { ok: true, value: runAt(9, { detail: { health_tries: ++tries, health_ms: tries * 3000 } }) as T };
       at++;
     } else if (action === "cancel") return { ok: true, value: runAt(Math.max(at, 0), { status: "cancelled" }) as T };
     else if (action === "rollback") return { ok: true, value: runAt(Math.max(at, 0), { status: "rolled_back" }) as T };

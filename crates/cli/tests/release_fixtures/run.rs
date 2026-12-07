@@ -286,17 +286,22 @@ fn plan_case(c: &Ctx, kind: &str, input: &Value) -> Value {
 }
 
 fn health(input: &Value) -> Value {
-    let status = input["status"].as_u64().map(|s| u16::try_from(s).unwrap());
-    let h = update::health(
-        status,
-        input["seen"].as_str(),
-        str_of(input, "new"),
-        u32::try_from(input["tries"].as_u64().unwrap()).unwrap(),
-    );
+    let num = |k: &str| input[k].as_u64().unwrap_or_else(|| panic!("health: {k}"));
+    let h = update::health(&update::HealthCheck {
+        proof: input["proof"].as_bool().expect("health: proof"),
+        status: input["status"].as_u64().map(|s| u16::try_from(s).unwrap()),
+        seen: input["seen"].as_str(),
+        new: str_of(input, "new"),
+        passes: u32::try_from(num("passes")).unwrap(),
+        elapsed_ms: num("elapsed_ms"),
+        tries: u32::try_from(num("tries")).unwrap(),
+    });
     json!(match h {
         Health::Healthy => "healthy",
+        Health::Pass => "pass",
         Health::Retry => "retry",
-        Health::Failed => "failed",
+        Health::Unhealthy => "unhealthy",
+        Health::Timeout => "timeout",
     })
 }
 
@@ -315,6 +320,7 @@ fn constants() -> Value {
         Code::CloudflareError,
         Code::MigrationFailed,
         Code::HealthFailed,
+        Code::HealthTimeout,
         Code::RunBusy,
         Code::RunMissing,
     ];
@@ -342,6 +348,7 @@ fn constants() -> Value {
         "sums_max_bytes": plumblog_release::sums::MAX_BYTES,
         "free_batch_files": update::FREE_BATCH_FILES, "state_prefix": update::STATE_PREFIX,
         "max_health_tries": update::MAX_HEALTH_TRIES, "health_path": update::HEALTH_PATH,
+        "health_window_ms": update::HEALTH_WINDOW_MS, "health_passes": update::HEALTH_PASSES,
         "override_header": update::OVERRIDE_HEADER, "version_header": update::VERSION_HEADER,
         "record_sql": update::RECORD_SQL, "assets_query": update::ASSETS_QUERY,
         "upload_query": update::UPLOAD_QUERY, "keep_bindings": update::KEEP_BINDINGS,

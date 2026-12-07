@@ -222,7 +222,10 @@ stable_codes! {
         // dropping it could leave the database changed under the old code: continue or roll
         // back; `cannot_rollback`: no new version was deployed, so there is nothing to roll
         // back; `probe_refused`: the health probe reached a version or run it was not issued
-        // for (an old version still answering, a wrong nonce, no run at `health`).
+        // for (an old version still answering, a wrong nonce, no run at `health`);
+        // `rollback_first`: a finished run still holds its rollback or restore point, or the
+        // newest uploaded version is not the live one (a secret change would deploy it), so
+        // a start or token change waits until the owner rolls back or dismisses the run.
         UpdateTokenMissing => "update.token_missing",
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
@@ -242,6 +245,7 @@ stable_codes! {
         UpdateCannotCancel => "update.cannot_cancel",
         UpdateCannotRollback => "update.cannot_rollback",
         UpdateProbeRefused => "update.probe_refused",
+        UpdateRollbackFirst => "update.rollback_first",
     }
 }
 
@@ -683,6 +687,7 @@ mod tests {
         (ErrorCode::UpdateCannotCancel, "update.cannot_cancel"),
         (ErrorCode::UpdateCannotRollback, "update.cannot_rollback"),
         (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
+        (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
     ];
 
     #[test]

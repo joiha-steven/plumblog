@@ -104,9 +104,11 @@ const runAt = (i, over = {}) => ({
 
 /**
  * The server in a box. `failAt` fails that step index (the answer is a failed run); `dropAt` makes the call
- * for that step index fail with no answer, once; `hold` makes a call wait until released.
+ * for that step index fail with no answer, once; `hold` makes a call wait until released. `refuse`: the
+ * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
+ * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  */
-function setup({ i = info(), dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -128,12 +130,14 @@ function setup({ i = info(), dropStart = false, failAt = -1, failCode = "health_
       const key = `${method} ${path}`;
       if (key === "GET /api/v1/update") return { ok: true, value: { ...cur, remember_token: remembered } };
       if (key === "PUT /api/v1/update/token") {
+        if (refuse) return { ok: false, error: { code: refuse, status: 409 } };
         remembered = body.remember;
         return { ok: true, value: { remember_token: remembered } };
       }
       if (key === `POST ${PROBE.path}`) {
         if (probeLost) return { ok: false, error: { code: "network", status: 0 } };
-        if (refuseProbes > 0) return refuseProbes--, { ok: false, error: { code: "update.probe_refused", status: 409 } };
+        if (probeBroken) return { ok: false, error: { code: "internal", status: 500, served_by: "v-new" } };
+        if (refuseProbes > 0) return refuseProbes--, { ok: false, error: { code: "update.probe_refused", status: 409, served_by: "v-old" } };
         proofed = true;
         return { ok: true, value: { ok: true } };
       }
@@ -145,14 +149,18 @@ function setup({ i = info(), dropStart = false, failAt = -1, failCode = "health_
       if (!remembered && !body.token) return { ok: false, error: { code: "update.token_missing", status: 400 } };
       switch (body.action) {
         case "start":
+          if (refuse) return { ok: false, error: { code: refuse, status: 409 } };
           if (dropStart) return { ok: false, error: { code: "network", status: 0 } };
           at = 0;
           break;
         case "next":
-          // The server promotes only on the new version's proof; without one it counts a try.
+          // The server promotes only on the new version's proof. The new version's own 5xx rolls back at once;
+          // no proof by the end of the window (here the 5th check) rolls back too.
           if (FLOW[at]?.[0] === "health" && !proofed) {
-            if (++tries >= 5) return { ok: true, value: runAt(at, { status: "failed", error: { code: "health_failed", step: "health", detail: "x" } }) };
-            return { ok: true, value: runAt(at, { detail: { health_tries: tries } }) };
+            const back = (code) => ({ ok: true, value: runAt(at, { status: "rolled_back", error: { code, step: "health", detail: "x" } }) });
+            if (body.seen?.version === "v-new" && body.seen.status >= 500) return back("health_failed");
+            if (++tries >= 5) return back("health_timeout");
+            return { ok: true, value: runAt(at, { detail: { health_tries: tries, health_ms: tries * 3000 } }) };
           }
           if (dropAt === at + 1 && !dropped) {
             dropped = true;

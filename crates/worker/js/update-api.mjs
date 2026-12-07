@@ -9,6 +9,7 @@
 
 import { scrub } from "./update-cloudflare.mjs";
 import { bases } from "./update-fetch.mjs";
+import { HEALTH_WINDOW_MS } from "./update-plan.mjs";
 import { run } from "./update-run.mjs";
 import { probe } from "./update-steps-live.mjs";
 import { status } from "./update-status.mjs";
@@ -21,7 +22,8 @@ const BINDINGS = ["MEDIA", "DB", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAM
  * The request context every route gets: `now` (ms), `log` (`[request id]`), `fields` (the
  * route's checked fields), `plan` ("free" | "paid"), `running` ({ version, version_id }),
  * `releaseKey` (minisign public key text), `bases` (update-fetch.mjs), `env` (BINDINGS),
- * `requestId` (the run's lease holder) and `token` (pasted, else remembered; "" when neither).
+ * `requestId` (the run's lease holder), `token` (pasted, else remembered; "" when neither) and
+ * `healthWindowMs` (HEALTH_WINDOW_MS; only a contract-tests build hands over a shorter one).
  */
 export function context(input, env) {
   return {
@@ -33,6 +35,7 @@ export function context(input, env) {
     running: input.running,
     releaseKey: input.release_key,
     bases: bases(input.test),
+    healthWindowMs: Number.isInteger(input.test?.health_window_ms) ? input.test.health_window_ms : HEALTH_WINDOW_MS,
     env,
     token: (typeof input.fields?.token === "string" ? input.fields.token.trim() : "") || String(env.UPDATE_TOKEN ?? "").trim(),
   };

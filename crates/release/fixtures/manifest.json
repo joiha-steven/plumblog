@@ -5361,114 +5361,270 @@
       "name": "override_value"
     },
     {
-      "expect": "healthy",
+      "expect": "pass",
       "input": {
+        "elapsed_ms": 10000,
         "new": "n",
+        "passes": 0,
+        "proof": true,
         "seen": "n",
         "status": 200,
         "tries": 0
       },
       "kind": "health",
-      "name": "health healthy"
+      "name": "health first proof"
     },
     {
       "expect": "healthy",
       "input": {
+        "elapsed_ms": 10000,
         "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 5
+      },
+      "kind": "health",
+      "name": "health third proof in a row promotes"
+    },
+    {
+      "expect": "healthy",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
         "seen": "n",
         "status": 204,
-        "tries": 9
-      },
-      "kind": "health",
-      "name": "health healthy 204 last try"
-    },
-    {
-      "expect": "retry",
-      "input": {
-        "new": "n",
-        "seen": "o",
-        "status": 200,
         "tries": 0
       },
       "kind": "health",
-      "name": "health old version"
+      "name": "health third proof 204"
     },
     {
       "expect": "retry",
       "input": {
+        "elapsed_ms": 10000,
         "new": "n",
-        "seen": "n",
-        "status": 500,
+        "passes": 2,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 2
+      },
+      "kind": "health",
+      "name": "health two proofs then old version keeps waiting"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 179999,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 10
+      },
+      "kind": "health",
+      "name": "health old version only within window"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": null,
+        "status": null,
         "tries": 3
       },
       "kind": "health",
-      "name": "health error status"
+      "name": "health no answer within window"
     },
     {
       "expect": "retry",
       "input": {
+        "elapsed_ms": 10000,
         "new": "n",
-        "seen": null,
-        "status": null,
+        "passes": 1,
+        "proof": false,
+        "seen": "n",
+        "status": 409,
         "tries": 0
       },
       "kind": "health",
-      "name": "health no answer"
+      "name": "health refused by new version is not a fail"
+    },
+    {
+      "expect": "unhealthy",
+      "input": {
+        "elapsed_ms": 0,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "n",
+        "status": 500,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health new version 500 fails at once"
+    },
+    {
+      "expect": "unhealthy",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 2,
+        "proof": true,
+        "seen": "n",
+        "status": 503,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health new version 503 with proof still fails"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 500,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health old version 500 is not the new one"
+    },
+    {
+      "expect": "retry",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": null,
+        "status": 500,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health 500 without version header"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 180000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 59
+      },
+      "kind": "health",
+      "name": "health window over with no proof times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 185000,
+        "new": "n",
+        "passes": 0,
+        "proof": false,
+        "seen": null,
+        "status": null,
+        "tries": 3
+      },
+      "kind": "health",
+      "name": "health window over no answer times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 180000,
+        "new": "n",
+        "passes": 0,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health first proof after window does not promote"
+    },
+    {
+      "expect": "pass",
+      "input": {
+        "elapsed_ms": 181000,
+        "new": "n",
+        "passes": 1,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 0
+      },
+      "kind": "health",
+      "name": "health streak started in window finishes"
     },
     {
       "expect": "healthy",
       "input": {
+        "elapsed_ms": 182000,
         "new": "n",
+        "passes": 2,
+        "proof": true,
         "seen": "n",
-        "status": 299,
+        "status": 200,
         "tries": 0
       },
       "kind": "health",
-      "name": "health 299"
+      "name": "health streak started in window promotes"
     },
     {
-      "expect": "retry",
+      "expect": "timeout",
       "input": {
+        "elapsed_ms": 181000,
         "new": "n",
-        "seen": "n",
-        "status": 300,
-        "tries": 0
-      },
-      "kind": "health",
-      "name": "health 300"
-    },
-    {
-      "expect": "retry",
-      "input": {
-        "new": "n",
-        "seen": "n",
-        "status": 199,
-        "tries": 0
-      },
-      "kind": "health",
-      "name": "health 199"
-    },
-    {
-      "expect": "failed",
-      "input": {
-        "new": "n",
+        "passes": 2,
+        "proof": false,
         "seen": "o",
         "status": 200,
-        "tries": 9
+        "tries": 0
       },
       "kind": "health",
-      "name": "health last try fails"
+      "name": "health streak broken after window times out"
     },
     {
-      "expect": "failed",
+      "expect": "timeout",
       "input": {
+        "elapsed_ms": 1000,
         "new": "n",
-        "seen": null,
-        "status": null,
-        "tries": 15
+        "passes": 0,
+        "proof": false,
+        "seen": "o",
+        "status": 200,
+        "tries": 119
       },
       "kind": "health",
-      "name": "health past max"
+      "name": "health try cap times out"
+    },
+    {
+      "expect": "timeout",
+      "input": {
+        "elapsed_ms": 10000,
+        "new": "n",
+        "passes": 0,
+        "proof": true,
+        "seen": "n",
+        "status": 200,
+        "tries": 119
+      },
+      "kind": "health",
+      "name": "health proof at try cap without streak times out"
     },
     {
       "expect": true,
@@ -5561,12 +5717,15 @@
           "cloudflare_error",
           "migration_failed",
           "health_failed",
+          "health_timeout",
           "run_busy",
           "run_missing"
         ],
         "format": 1,
         "free_batch_files": 5,
+        "health_passes": 3,
         "health_path": "/healthz",
+        "health_window_ms": 180000,
         "js_module": "application/javascript+module",
         "keep_bindings": [
           "secret_text",
@@ -5576,7 +5735,7 @@
         "max_assets": 100000,
         "max_blob_bytes": 1073741824,
         "max_headers_bytes": 262144,
-        "max_health_tries": 10,
+        "max_health_tries": 120,
         "max_index_bytes": 4194304,
         "max_migration_bytes": 4194304,
         "max_module_bytes": 67108864,

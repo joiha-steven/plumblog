@@ -136,8 +136,10 @@ export async function startFake() {
       versions: [],
       newVersionId: null,
       failUpload: false,
-      // Deployment bodies, in order, and Time Travel bookmarks handed out.
+      // Deployment bodies, in order, and Time Travel bookmarks handed out. Before any, the
+      // version `baseVersionId` (uploaded first) is live at 100%.
       deployments: [],
+      baseVersionId: "0ba5e000-0000-4000-8000-000000000001",
       bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adb71b934ebbf891683",
     },
   };
@@ -180,6 +182,10 @@ export async function startFake() {
       const cf = state.cf;
       if (refused(cf, req, m[1], m[2], json)) return;
       if (req.method === "GET" && !m[3]) return json(200, { success: true, result: Object.keys(cf.secrets).map((name) => ({ name, type: "secret_text" })) });
+      // As Cloudflare (drill 2026-12-07): no secret change while the newest upload is not deployed alone.
+      const live = [cf.baseVersionId, ...cf.deployments.map((d) => (d.versions.length === 1 ? d.versions[0].version_id : null))].at(-1);
+      const newest = [cf.baseVersionId, ...cf.versions.filter((v) => v.id).map((v) => v.id)].at(-1);
+      if (req.method !== "GET" && newest !== live) return json(400, { success: false, errors: [{ code: 10215, message: "Secret edit failed: the latest version isn't deployed" }] });
       if (req.method === "PUT" && !m[3]) {
         const s = JSON.parse(body);
         cf.secrets[s.name] = s.text;
@@ -280,13 +286,26 @@ function deployRoutes(cf, req, url, body, json) {
       return json(500, { success: false, errors: [{ code: 10013, message: "internal error" }] }), true;
     }
     const id = cf.newVersionId ?? crypto.randomUUID();
+    cf.versions.at(-1).id = id;
     return json(200, { success: true, result: { id, number: cf.versions.length } }), true;
+  }
+  // As Cloudflare lists them: versions newest first with a rising `number`, deployments newest first.
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const ids = [cf.baseVersionId, ...cf.versions.filter((v) => v.id).map((v) => v.id)];
+    return json(200, { success: true, result: { items: ids.map((id, i) => ({ id, number: i + 1 })).reverse() } }), true;
   }
   m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/deployments$/);
   if (m && req.method === "POST") {
     if (refused(cf, req, m[1], m[2], json)) return true;
     cf.deployments.push(JSON.parse(body));
     return json(200, { success: true, result: { id: crypto.randomUUID() } }), true;
+  }
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    const all = [{ strategy: "percentage", versions: [{ percentage: 100, version_id: cf.baseVersionId }] }, ...cf.deployments];
+    const listed = all.map((d, i) => ({ id: `dep-${i}`, created_on: new Date(Date.UTC(2026, 11, 7, 0, 0, i)).toISOString(), ...d })).reverse();
+    return json(200, { success: true, result: { deployments: listed } }), true;
   }
   m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/d1\/database\/([^/]+)\/time_travel\/bookmark$/);
   if (m && req.method === "GET") {

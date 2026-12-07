@@ -85,6 +85,7 @@ export const ERROR_CODES = [
   "update.cannot_cancel",
   "update.cannot_rollback",
   "update.probe_refused",
+  "update.rollback_first",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

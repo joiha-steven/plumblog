@@ -73,7 +73,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
 
 /// Version header name; `blog deploy` waits for the new version id here before it calls a
 /// deploy good (crates/cli deploy smoke check).
-const VERSION_HEADER: &str = "x-plumblog-version";
+pub(crate) const VERSION_HEADER: &str = "x-plumblog-version";
 
 /// `ok`, plus the running version's id from the `CF_VERSION_METADATA` binding. Without the
 /// binding (an older config) there is simply no header.

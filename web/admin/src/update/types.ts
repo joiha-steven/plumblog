@@ -22,8 +22,12 @@ export interface RunDetail {
   files_done?: number;
   files_total?: number;
   migration?: string;
-  /** Health probes tried so far. */
+  /** Health checks so far. */
   health_tries?: number;
+  /** Probes in a row that reached the new version. */
+  health_passes?: number;
+  /** Milliseconds since the canary went out, at the last check. */
+  health_ms?: number;
 }
 
 /** The call the browser makes at `health`: the new version answers it through the override header. */

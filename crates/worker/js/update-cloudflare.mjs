@@ -17,6 +17,9 @@ const DETAIL_MAX = 300;
 // missing or unusable credentials. 10000 ("Authentication error") is a valid token without
 // access here: a mismatch. From Cloudflare's docs and forum answers; confirm on a real account.
 const REJECTED_CODES = [1000, 6003, 6111, 9106, 9109];
+// The secrets API refusing because the newest upload is not the deployed version (a rolled back
+// canary, drill 2026-12-07): the owner must roll back and dismiss first.
+const NOT_DEPLOYED = 10215;
 
 /** This Worker's account and script, or null for a Worker deployed before `blog deploy` set them (or with values unfit for a URL). */
 export function site(env) {
@@ -34,7 +37,7 @@ export function scrub(text, token) {
   return [...clean].slice(0, DETAIL_MAX).join("");
 }
 
-/** A refused call. `code`: token_rejected, account_mismatch or cloudflare_error; `detail` is scrubbed. */
+/** A refused call. `code`: token_rejected, account_mismatch, rollback_first or cloudflare_error; `detail` is scrubbed. */
 export class CfError extends Error {
   constructor(code, detail, status = 0) {
     super(detail);
@@ -51,6 +54,7 @@ export function classify(status, doc, token) {
   const detail = scrub(`HTTP ${status}: ${errors.map(([c, m]) => `${c}: ${m}`).join("; ")}`, token);
   if (status === 401 || errors.some(([c]) => REJECTED_CODES.includes(c))) return new CfError("token_rejected", detail, status);
   if (status === 403 || status === 404) return new CfError("account_mismatch", detail, status);
+  if (status === 400 && errors.some(([c]) => c === NOT_DEPLOYED)) return new CfError("rollback_first", detail, status);
   return new CfError("cloudflare_error", detail, status);
 }
 
@@ -83,6 +87,24 @@ export function api(base, s, token) {
     call,
     scriptUrl,
     check,
+    /**
+     * `{ newest, live }`: the newest uploaded version's id and the version deployed alone at
+     * 100% (null when the deployment is split or unreadable). Cloudflare's secrets API makes a
+     * version from the newest upload and deploys it, and refuses (10215) when that upload is not
+     * the deployed one: after a failed or rolled back canary, the newest upload is the canary.
+     */
+    async versions() {
+      const listed = await call("GET", scriptUrl("/versions"));
+      const deployed = await call("GET", scriptUrl("/deployments"));
+      const items = Array.isArray(listed?.items) ? listed.items : [];
+      // The highest `number` is the newest, whatever the order of the page.
+      const newest = items.reduce((a, v) => (Number.isInteger(v?.number) && (!a || v.number > a.number) ? v : a), null);
+      const list = Array.isArray(deployed?.deployments) ? deployed.deployments : [];
+      const current = list.reduce((a, d) => (!a || String(d?.created_on ?? "") > String(a?.created_on ?? "") ? d : a), null);
+      const split = current?.versions;
+      const live = Array.isArray(split) && split.length === 1 && split[0]?.percentage === 100 ? (split[0].version_id ?? null) : null;
+      return { newest: typeof newest?.id === "string" ? newest.id : null, live };
+    },
     /** Stores `text` as secret `name` (Cloudflare deploys the running version again with it). */
     putSecret: (name, text) => call("PUT", scriptUrl("/secrets"), { name, text, type: "secret_text" }).then(() => undefined),
     /** Deletes secret `name`; one already gone counts as deleted. Checks the script first, so a 404 after it can only be the secret. */

@@ -228,7 +228,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateMinFrom
         | ErrorCode::UpdateCannotCancel
         | ErrorCode::UpdateCannotRollback
-        | ErrorCode::UpdateProbeRefused => 409,
+        | ErrorCode::UpdateProbeRefused
+        | ErrorCode::UpdateRollbackFirst => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
@@ -726,6 +727,13 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     }
     if let Some(secs) = retry_after {
         res.headers_mut().set("retry-after", &secs.to_string())?;
+    }
+    // The update probe names the version that answered, error or not: a 5xx from the new
+    // version fails the run (decision 2026-12-07-admin-update).
+    if path == v1::update::PROBE_PATH
+        && let Some(id) = crate::version_id(env)
+    {
+        res.headers_mut().set(crate::VERSION_HEADER, &id)?;
     }
     Ok(res)
 }

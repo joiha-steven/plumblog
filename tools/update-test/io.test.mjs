@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { handle } from "../../crates/worker/js/update-api.mjs";
+import { context, handle } from "../../crates/worker/js/update-api.mjs";
 import { classify, scrub, site, tokenShaped } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
 import { record } from "../../crates/worker/js/update-run.mjs";
@@ -18,6 +18,13 @@ test("production bases unless the wasm handed over a test origin", () => {
   const t = bases({ base: "http://127.0.0.1:5" });
   assert.equal(t.githubApi, "http://127.0.0.1:5/repos/joiha-steven/plumblog");
   assert.equal(t.cloudflare, "http://127.0.0.1:5/client/v4");
+});
+
+test("the health window is 3 minutes unless a test build hands over another", () => {
+  const input = { request_id: "r", fields: {}, running: {} };
+  assert.equal(context(input, {}).healthWindowMs, 180_000, "a release build hands over no `test`");
+  assert.equal(context({ ...input, test: { base: "http://127.0.0.1:9" } }, {}).healthWindowMs, 180_000);
+  assert.equal(context({ ...input, test: { base: "x", health_window_ms: 5000 } }, {}).healthWindowMs, 5000);
 });
 
 test("downloads and redirects only to GitHub's hosts over HTTPS", () => {
@@ -45,6 +52,10 @@ test("Cloudflare errors never carry the token, and are sorted", () => {
   assert.equal(classify(404, { errors: [{ code: 10007, message: "script_not_found" }] }, "x").code, "account_mismatch");
   assert.equal(classify(403, null, "x").code, "account_mismatch");
   assert.equal(classify(502, null, "x").code, "cloudflare_error");
+  // The secrets API after a rolled back canary (drill 2026-12-07): roll back and dismiss first.
+  const notDeployed = { success: false, errors: [{ code: 10215, message: "latest version isn't currently deployed" }] };
+  assert.equal(classify(400, notDeployed, "x").code, "rollback_first");
+  assert.equal(classify(500, notDeployed, "x").code, "cloudflare_error", "only Cloudflare's 400 means that");
   assert.equal(scrub("a".repeat(400), "").length, 300);
 });
 

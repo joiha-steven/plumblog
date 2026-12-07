@@ -8,6 +8,10 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   An owner-only switch, off by default, stores it as the Worker secret `UPDATE_TOKEN` instead.
   The token can change every Worker and database on the account (Cloudflare cannot scope it to
   one Worker), so a separate account for the blog is recommended either way.
+  Cloudflare's secrets API builds a version from the newest upload and deploys it; when that
+  upload is not the deployed version (a failed or rolled back canary, or a split deployment) it
+  refuses with error 10215 (drill on a throwaway Worker). The switch checks the same first and
+  answers `update.rollback_first`, a plain sentence instead of a Cloudflare error.
 - **One step per request, the browser driving.** The free plan gives a request about 10 ms of
   CPU; every step measured at or under 13 ms. The run lives in R2 between requests, so a lost
   connection resumes at the same step; one run at a time (`run_busy`).
@@ -32,11 +36,25 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   `CF_VERSION_METADATA` id is the run's new version and the nonce is the run's, then stores
   `{version_id, nonce, at}` as the internal setting `update_probe` (no migration; never
   answered or writable through the settings API). `next` promotes only on a proof matching
-  version and nonce, clears it, and otherwise counts a try (`health_failed` after
-  `MAX_HEALTH_TRIES`). A broken canary cannot write it, an old version still answering right
-  after the deployment is refused (probe again), and a client that only claims success
-  changes nothing. Rejected: trusting the browser's report of status and `x-plumblog-version`
-  (a taken-over admin, or a bug in the admin, could promote a broken version).
+  version and nonce, clears it, and otherwise counts a try. A broken canary cannot write it,
+  an old version still answering right after the deployment is refused (probe again), and a
+  client that only claims success changes nothing. Rejected: trusting the browser's report of
+  status and `x-plumblog-version` to promote (a taken-over admin, or a bug in the admin, could
+  promote a broken version).
+- **A time window, three passes, and rollback on its own.** The real-Cloudflare drill
+  (2026-12-07) showed override requests still reaching the old version 40-60 s after the canary
+  on a real blog Worker (about 4 s on a tiny one); 10 probes 2 s apart failed a good canary.
+  Now the admin probes every 3 s and shows the seconds; promote needs `HEALTH_PASSES` = 3
+  proofs in a row, each for a fresh nonce handed out by the check before; a probe that reached
+  the old version or nothing is neither pass nor fail and starts the streak over. The
+  browser's report (`seen`: status and `x-plumblog-version`, which every probe answer carries,
+  errors included) is trusted only to fail: a 5xx from the new version itself is
+  `health_failed`. No streak within `HEALTH_WINDOW_MS` = 180 s of `canary_at` (or 120 checks,
+  a net under a clock that never moves) is `health_timeout`. Both put the previous version back
+  at 100% at once and end the run `rolled_back`, bookmark kept: visitors never saw the canary,
+  and the database changes stay until the owner restores them. A streak already going at 180 s
+  may finish; a first proof after it never promotes. Only a `contract-tests` build can shorten
+  the window (`PLUMBLOG_TEST_HEALTH_WINDOW_MS`); a release build reads no variable.
 - **Cancel stops at the bookmark.** Up to `bookmark` nothing in D1 changed, so `cancel` drops
   the staged files and ends the run. From `migrate` on it is refused (`update.cannot_cancel`):
   the owner continues, or after a failure rolls back the code (once a canary was deployed) and

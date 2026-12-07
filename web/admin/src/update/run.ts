@@ -23,8 +23,8 @@ export interface Hooks {
   pause?: ((ms: number) => Promise<void>) | undefined;
 }
 
-/** Between two health probes: the new version needs a moment to answer. */
-const PROBE_PAUSE_MS = 2000;
+/** Between two health probes: Cloudflare can take minutes to route the override to the new version. */
+const PROBE_PAUSE_MS = 3000;
 
 export type End = { kind: "final"; run: Run } | { kind: "error"; error: ApiError } | { kind: "gone" };
 
@@ -32,12 +32,15 @@ const withToken = (body: JsonBody, token: string): JsonBody => (token === "" ? b
 
 /**
  * At `health` the browser reaches the new version itself (the Worker cannot): the probe's path with its
- * override header and nonce. The new version then records a proof that `next` checks. A refusal or a lost
- * connection is not fatal: the server counts the tries and ends the run after the last.
+ * override header and nonce. The new version then records a proof that `next` checks. What came back goes to
+ * `next` as `seen` ({status, version}): the server fails the run only on the new version's own server error,
+ * and promotes only on proofs, so a refusal or a lost connection just waits for the next probe.
  */
-async function probeOnce(api: Api, p: Probe): Promise<void> {
+async function probeOnce(api: Api, p: Probe): Promise<JsonBody> {
   const r = await api.call("POST", p.path, { nonce: p.nonce }, true, { [p.header]: p.value });
-  if (!r.ok) console.warn(`admin update: health probe not accepted: ${r.error.code} (${r.error.status})`);
+  if (r.ok) return { status: 200, version: null };
+  console.warn(`admin update: health probe not accepted: ${r.error.code} (${r.error.status}) from ${r.error.served_by ?? "an unnamed version"}`);
+  return { status: r.error.status === 0 ? null : r.error.status, version: r.error.served_by ?? null };
 }
 
 /** Sends `first`, then `next` until the run is not running any more. `from` is the run on screen, if any (a `next` at `health` probes first). */
@@ -48,7 +51,7 @@ export async function drive(api: Api, first: JsonBody, hooks: Hooks, from: Run |
     if (body["action"] === "next" && last?.status === "running" && last.step === "health" && last.probe) {
       if ((last.detail.health_tries ?? 0) > 0) await (hooks.pause ?? ((ms) => new Promise<void>((ok) => setTimeout(ok, ms))))(PROBE_PAUSE_MS);
       if (!hooks.alive()) return { kind: "gone" };
-      await probeOnce(api, last.probe);
+      body = { ...body, seen: await probeOnce(api, last.probe) };
     }
     const r = await api.call<Run>("POST", RUN_PATH, body);
     if (!hooks.alive()) return { kind: "gone" };

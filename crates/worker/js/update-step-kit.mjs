@@ -59,5 +59,8 @@ export async function loadIndex(bucket, run) {
   return parsed.ok;
 }
 
+/** 32 random hex digits: a health probe's nonce. */
+export const freshNonce = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 /** The step after `step` with its progress cleared. */
 export const advance = (run, step, detail = {}) => ({ ...run, step, detail });

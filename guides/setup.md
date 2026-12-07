@@ -51,7 +51,7 @@ Run `blog update` (`--check` only asks), then `git pull` for the guides, then `b
 It installs a release only if its signed `SHA256SUMS` checks out; `--to vX.Y.Z` picks one; an
 older one is refused unless you add `--allow-older`. A `release.*` or `update.*` error about a
 hash or signature means a download was not the official file: follow the message, never work
-around it. Never edit tracked files for one site: a pull must not conflict.
+around it. Never edit tracked files for one site: a pull must not conflict. Admin Settings > Update: `update.rollback_first` (or Cloudflare error 10215 saving the token) means a failed or rolled back update holds its canary: roll back if offered, then dismiss. `health_timeout`: the new version didn't answer within 3 minutes, so the old one is back; database changes stay (the restore point undoes them); try later.
 
 ## Lost owner access
 

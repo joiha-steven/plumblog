@@ -18,6 +18,10 @@ use crate::lazy_js;
 /// Only the writes table (a test) names it here: the JS owns the objects.
 #[cfg(test)]
 pub const STATE_PREFIX: &str = "_plumblog/update/";
+/// The health probe's path: its every answer carries the answering version
+/// ([`crate::VERSION_HEADER`], set in `api::handle`), errors included, so the admin can tell a
+/// new version that fails from an old one still answering. A test pins it to the route table.
+pub const PROBE_PATH: &str = "/api/v1/update/probe";
 /// How long the latest release is reused (`CACHE_MS` in update-github.mjs).
 #[cfg(test)]
 pub const CACHE_MINUTES: i64 = 15;
@@ -32,19 +36,27 @@ const TEST_BASE_VAR: &str = "PLUMBLOG_TEST_UPDATE_BASE";
 /// Test builds only: the test release key's base64 line.
 #[cfg(feature = "contract-tests")]
 const TEST_KEY_VAR: &str = "PLUMBLOG_TEST_RELEASE_KEY";
+/// Test builds only: a short health window (ms), so a broken canary's test does not wait the
+/// real three minutes.
+#[cfg(feature = "contract-tests")]
+const TEST_WINDOW_VAR: &str = "PLUMBLOG_TEST_HEALTH_WINDOW_MS";
 /// Test builds without [`TEST_BASE_VAR`]: a closed local port, so no test ever reaches the
 /// real GitHub or Cloudflare (`api.test.mjs` calls every route).
 #[cfg(feature = "contract-tests")]
 const TEST_NOWHERE: &str = "http://127.0.0.1:9";
 
-/// The release key and, in test builds only, the fake's origin. A release build never reads
-/// a variable, so no variable can point it elsewhere.
-fn trust(var: impl Fn(&str) -> Option<String>) -> (String, Option<String>) {
+/// What only a test build hands over: the fake's origin and, if set, a health window (ms).
+type TestOverrides = (String, Option<u32>);
+
+/// The release key and, in test builds only, the overrides. A release build never reads a
+/// variable, so no variable can point it elsewhere or shorten its health window.
+fn trust(var: impl Fn(&str) -> Option<String>) -> (String, Option<TestOverrides>) {
     #[cfg(feature = "contract-tests")]
     {
         let key = var(TEST_KEY_VAR).unwrap_or_else(|| RELEASE_KEY.to_owned());
         let base = var(TEST_BASE_VAR).unwrap_or_else(|| TEST_NOWHERE.to_owned());
-        (key, Some(base))
+        let window_ms = var(TEST_WINDOW_VAR).and_then(|v| v.parse().ok());
+        (key, Some((base, window_ms)))
     }
     #[cfg(not(feature = "contract-tests"))]
     {
@@ -79,7 +91,8 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
         // The probe's version is `running.version_id`: this Worker's own CF_VERSION_METADATA,
         // never a field the browser sends.
         "probe" => &["nonce"],
-        _ => &["action", "version", "token"],
+        // `seen`: what the admin's probe got back ({status, version}); trusted only to fail.
+        _ => &["action", "version", "token", "seen"],
     };
     let fields = Object::new();
     for name in names {
@@ -104,9 +117,12 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     set(&handed, "plan", &plan.into());
     set(&handed, "running", &running);
     set(&handed, "release_key", &key.into());
-    if let Some(base) = test {
+    if let Some((base, window_ms)) = test {
         let t = Object::new();
         set(&t, "base", &base.into());
+        if let Some(ms) = window_ms {
+            set(&t, "health_window_ms", &ms.into());
+        }
         set(&handed, "test", &t);
     }
     let out = lazy_js::call(&ctx.env, "update", &handed, None)
@@ -155,6 +171,7 @@ mod tests {
             .find(|r| r.id == plumblog_model::api::RouteId::UpdateProbe)
             .map(|r| r.path);
         assert!(probe.is_some_and(|p| deploy.contains(&format!("PROBE_PATH = \"{p}\""))));
+        assert_eq!(probe, Some(PROBE_PATH));
         for other in [
             plumblog_model::api::MEDIA_CLEAN_PREFIX,
             plumblog_model::PLUGIN_ON_PREFIX,

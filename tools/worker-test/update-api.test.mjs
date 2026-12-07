@@ -239,6 +239,38 @@ test("remember checks the token against this account and script, then stores it 
   }
 });
 
+test("a secret change is refused while the newest upload is not the version live at 100% (a rolled back canary)", async () => {
+  fake.state.cf.token = CF_TOKEN;
+  const secretWrites = () => fake.calls.filter((c) => c.path.includes("/secrets") && c.method !== "GET").length;
+  const before = { secrets: { ...fake.state.cf.secrets }, writes: secretWrites() };
+  // A canary uploaded after the live version, then rolled back: Cloudflare refuses a secret change (10215).
+  fake.state.cf.versions.push({ id: "0bad0bad-0000-4000-8000-0000000000aa" });
+  try {
+    const remember = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+    assert.deepEqual([remember.status, remember.json], [409, { error: "update.rollback_first" }], remember.text);
+    fake.state.cf.token = STORED_TOKEN;
+    const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
+    fake.state.cf.token = CF_TOKEN;
+    assert.deepEqual([forget.status, forget.json], [409, { error: "update.rollback_first" }], forget.text);
+    // A split deployment (a canary at 0% next to the live version) is refused the same way.
+    fake.state.cf.versions.pop();
+    fake.state.cf.deployments.push({ strategy: "percentage", versions: [{ percentage: 100, version_id: fake.state.cf.baseVersionId }, { percentage: 0, version_id: "c" }] });
+    const split = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+    assert.deepEqual([split.status, split.json], [409, { error: "update.rollback_first" }], split.text);
+    assert.equal(secretWrites(), before.writes, "no secret written or deleted");
+    assert.deepEqual(fake.state.cf.secrets, before.secrets);
+  } finally {
+    fake.state.cf.deployments.pop();
+  }
+  // The live version is the newest again: forgetting works.
+  fake.state.cf.secrets.UPDATE_TOKEN = STORED_TOKEN;
+  fake.state.cf.token = STORED_TOKEN;
+  const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false }], forget.text);
+  assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, undefined);
+  fake.state.cf.token = CF_TOKEN;
+});
+
 test("an update that is running blocks token changes (run_busy) and shows in the status", async () => {
   const run = { id: "r1", version: "9.9.9", from_version: running, step: "upload_assets", status: "running", detail: { files_done: 5, files_total: 9 }, error: null, bookmark: null, previous_version_id: "v-old", assets_jwt: "secret-jwt" };
   // R2 is written while no Worker holds the state: stop, put, start again on the same state.

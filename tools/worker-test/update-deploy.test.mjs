@@ -1,8 +1,10 @@
 // The admin updater's run from `bookmark` to `cleanup` (#457) on the real Worker (free plan)
 // against the fake GitHub and Cloudflare API: migrations one D1 batch per file, the version
 // upload with the running bindings, the canary at 0%, the health proof the probe route writes,
-// promote, cleanup, a failing migration, a broken canary rolled back, the cancel boundary, and
-// the token in no answer, log row, Worker output or stored file.
+// promote after HEALTH_PASSES proofs in a row, a failing migration, a broken canary rolled back
+// at once, a silent canary rolled back at the end of the window (shortened to WINDOW_MS through
+// the contract-tests-only PLUMBLOG_TEST_HEALTH_WINDOW_MS), and the token in no answer, log row,
+// Worker output or stored file.
 //
 // The canary in a test: `wrangler dev` runs one version, so the override header reaches the
 // same Worker. The fake hands out the dev Worker's own CF_VERSION_METADATA id as the "new"
@@ -28,7 +30,9 @@ const seedSql = [
 ].join("\n");
 // A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
 const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
-const MAX_HEALTH_TRIES = 10;
+// Long enough for the passing run's few requests after the canary, short enough to wait out once.
+const WINDOW_MS = 6000;
+const HEALTH_PASSES = 3;
 const OVERRIDE = "Cloudflare-Workers-Version-Overrides";
 
 const key = makeKey();
@@ -38,7 +42,7 @@ let maxExternal = 0;
 
 before(async () => {
   fake = await startFake();
-  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub } });
+  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub, PLUMBLOG_TEST_HEALTH_WINDOW_MS: String(WINDOW_MS) } });
   running = (await call("GET", "/update")).json.running;
   assert.ok(running.version_id, "the dev Worker reports a version id");
   next = bump(running.version, 1);
@@ -56,13 +60,13 @@ async function call(method, path, body, extra = {}) {
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
-  const r = { status: res.status, json: text ? JSON.parse(text) : null, text, external: fake.calls.length - n };
+  const r = { status: res.status, json: text ? JSON.parse(text) : null, text, external: fake.calls.length - n, version: res.headers.get("x-plumblog-version") };
   maxExternal = Math.max(maxExternal, r.external);
   answers.push(r);
   return r;
 }
 const run = (body) => call("POST", "/update/run", body);
-const step = () => run({ action: "next", token: CF_TOKEN });
+const step = (seen) => run({ action: "next", token: CF_TOKEN, ...(seen ? { seen } : {}) });
 /** The admin's probe: the run's path and override header, with `nonce`. */
 const probe = (p, nonce = p.nonce) => call("POST", "/update/probe", { nonce }, { [p.header]: p.value });
 const refused = (r, status, code) => assert.deepEqual([r.status, r.json?.error], [status, code], r.text);
@@ -144,22 +148,39 @@ test("free plan: bookmark, migrations, version upload, canary, health proof, pro
 
   // The browser says nothing or lies: no proof, no promote.
   r = ok(await step());
-  assert.deepEqual([r.step, r.detail.health_tries], ["health", 1]);
-  refused(await probe(p, "0".repeat(32)), 409, "update.probe_refused");
+  assert.deepEqual([r.step, r.detail.health_tries, r.detail.health_passes], ["health", 1, 0]);
+  assert.ok(r.detail.health_ms >= 0 && r.detail.health_ms < WINDOW_MS, `elapsed ${r.detail.health_ms}`);
+  assert.notEqual(r.probe.nonce, p.nonce, "every check hands out a fresh nonce");
+  const wrong = await probe(r.probe, "0".repeat(32));
+  refused(wrong, 409, "update.probe_refused");
+  assert.equal(wrong.version, running.version_id, "a refused probe still names the version that answered");
   assert.deepEqual(proofRow(), []);
-  r = ok(await step());
-  assert.deepEqual([r.step, r.detail.health_tries], ["health", 2]);
+  r = ok(await step({ status: 200, version: running.version_id }));
+  assert.deepEqual([r.step, r.detail.health_tries, r.detail.health_passes], ["health", 2, 0], "the browser's word promotes nothing");
   assert.equal(fake.state.cf.deployments.length, 1, "no promote without a proof");
   const anon = await fetch(`${w.url}/api/v1/update/probe`, { method: "POST", headers: { origin: w.url, "content-type": "application/json", [OVERRIDE]: p.value }, body: JSON.stringify({ nonce: p.nonce }) });
   assert.equal(anon.status, 401, "no session: no probe");
 
-  // The probe reaches the new version (here: the dev Worker's own id): proof, then promote.
-  assert.deepEqual(ok(await probe(p)), { ok: true });
-  const proof = JSON.parse(proofRow()[0].value_json);
-  assert.deepEqual([proof.version_id, proof.nonce], [running.version_id, p.nonce]);
-  const settings = await call("GET", "/settings");
-  assert.ok(!settings.text.includes("update_probe"), "the proof is internal");
+  // The probe reaches the new version (here: the dev Worker's own id): a proof per probe, each
+  // with that check's nonce; promote after HEALTH_PASSES in a row.
+  refused(await probe(r.probe, p.nonce), 409, "update.probe_refused"); // an earlier check's nonce
+  /** One probe that reaches the new version, then the check after it. */
+  const pass = async () => {
+    const now = r.probe;
+    const answered = await probe(now);
+    assert.deepEqual([ok(answered), answered.version], [{ ok: true }, running.version_id]);
+    const proof = JSON.parse(proofRow()[0].value_json);
+    assert.deepEqual([proof.version_id, proof.nonce], [running.version_id, now.nonce]);
+    return ok(await step({ status: 200, version: null }));
+  };
+  r = await pass();
+  assert.deepEqual([r.step, r.detail.health_passes], ["health", 1]);
+  assert.ok(!(await call("GET", "/settings")).text.includes("update_probe"), "the proof is internal");
+  // A proof is good for one check: without a new one the streak starts over.
   r = ok(await step());
+  assert.deepEqual([r.step, r.detail.health_passes], ["health", 0]);
+  for (let i = 1; i < HEALTH_PASSES; i++) assert.deepEqual([(r = await pass()).step, r.detail.health_passes], ["health", i]);
+  r = await pass();
   assert.deepEqual([r.step, r.probe], ["promote", null]);
   assert.deepEqual(proofRow(), [], "proof used once");
   r = ok(await step());
@@ -195,8 +216,8 @@ test("a failing migration applies nothing of its file: failed migration_failed, 
   // The failed run holds the restore point: no new start, no token change, until the owner dismisses it.
   const shown = ok(await call("GET", "/update")).run;
   assert.deepEqual([shown.status, shown.bookmark, shown.can_cancel, shown.can_roll_back, shown.can_dismiss], ["failed", fake.state.cf.bookmark, false, false, true]);
-  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.run_busy");
-  refused(await call("PUT", "/update/token", { remember: false }), 409, "update.run_busy");
+  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.rollback_first");
+  refused(await call("PUT", "/update/token", { remember: false }), 409, "update.rollback_first");
   assert.equal(storedRun().bookmark, fake.state.cf.bookmark, "the restore point is still stored");
   const dismissed = ok(await run({ action: "dismiss" }));
   assert.equal(dismissed.can_dismiss, false);
@@ -206,7 +227,7 @@ test("a failing migration applies nothing of its file: failed migration_failed, 
   refused(await run({ action: "dismiss" }), 409, "update.run_busy");
 });
 
-test("a spent completion JWT, then a broken canary: health_failed after max tries, rollback to the previous version", async () => {
+test("a spent completion JWT, then a canary that answers 5xx: health_failed and rolled back at once", async () => {
   const deployed = fake.state.cf.deployments.length;
   fake.state.cf.newVersionId = "0bad0bad-0000-4000-8000-00000000c0de";
   await runTo(makeRelease(key, next, { migrations: { "0039_upd_c.sql": "CREATE TABLE upd_c (id INTEGER);\n" } }), "upload_version");
@@ -218,34 +239,58 @@ test("a spent completion JWT, then a broken canary: health_failed after max trie
   const jwts = fake.state.cf.versions.slice(-2).map((v) => v.metadata.assets.jwt);
   assert.ok(jwts[0] !== jwts[1] && jwts[1].startsWith("session-"), `a fresh session's JWT: ${jwts}`);
 
-  const p = ok(await step()).probe;
+  r = ok(await step());
+  const p = r.probe;
   assert.equal(p.value, `${fake.state.cf.script}="${fake.state.cf.newVersionId}"`);
   // The probe reaches a version that is not the run's (an old one, or the canary never answers).
-  refused(await probe(p), 409, "update.probe_refused");
+  const old = await probe(p);
+  refused(old, 409, "update.probe_refused");
   // A proof for another version id, even with the right nonce, promotes nothing.
   d1Sql(w.state, `INSERT INTO settings (key, value_json, updated_at) VALUES ('update_probe', '${JSON.stringify({ version_id: running.version_id, nonce: p.nonce, at: T })}', ${T})`);
-  for (let i = 1; i < MAX_HEALTH_TRIES; i++) assert.deepEqual([(r = ok(await step())).step, r.detail.health_tries], ["health", i]);
-  r = ok(await step());
-  assert.deepEqual([r.status, r.step, r.error.code], ["failed", "health", "health_failed"]);
-  assert.equal(fake.state.cf.deployments.length, deployed + 1, "canary only, never promoted");
-  refused(await run({ action: "cancel" }), 409, "update.run_missing");
-  // The failed run holds the rollback: a new start must not overwrite it.
-  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.run_busy");
-  assert.equal(storedRun().status, "failed", "the failed run is untouched");
-  refused(await run({ action: "dismiss" }), 409, "update.run_busy"); // after the canary: roll back first
-  refused(await call("PUT", "/update/token", { remember: false }), 409, "update.run_busy");
-
-  r = ok(await run({ action: "rollback", token: CF_TOKEN }));
-  assert.deepEqual([r.status, r.bookmark, r.previous_version_id], ["rolled_back", fake.state.cf.bookmark, running.version_id]);
+  r = ok(await step({ status: old.status, version: old.version }));
+  assert.deepEqual([r.status, r.step, r.detail.health_passes], ["running", "health", 0]);
+  // The old version's 5xx, or one nobody names, is not the new version failing.
+  r = ok(await step({ status: 500, version: running.version_id }));
+  r = ok(await step({ status: 502, version: null }));
+  assert.deepEqual([r.status, r.step], ["running", "health"]);
+  // The new version itself answers 5xx: rolled back at once, the bookmark kept.
+  r = ok(await step({ status: 503, version: fake.state.cf.newVersionId }));
+  assert.deepEqual([r.status, r.step, r.error.code, r.bookmark, r.can_roll_back, r.can_dismiss], ["rolled_back", "health", "health_failed", fake.state.cf.bookmark, false, true]);
+  assert.equal(fake.state.cf.deployments.length, deployed + 2, "canary, then the rollback; never promoted");
   assert.deepEqual(fake.state.cf.deployments.at(-1), { strategy: "percentage", versions: [{ percentage: 100, version_id: running.version_id }] });
   assert.ok(tableExists("upd_c"), "D1 is never restored by the updater");
   assert.deepEqual(proofRow(), [], "proof cleared");
   assert.deepEqual(Object.keys(r2Keys()).filter((k) => k.includes("/staged/")), []);
+  assert.equal(storedRun().probe, undefined, "no working fields kept");
   const log = d1Sql(w.state, "SELECT detail FROM system_log WHERE kind = 'system.deploy'");
-  assert.ok(log.some((l) => l.detail.includes("update.rolled_back")), JSON.stringify(log));
+  assert.ok(log.some((l) => l.detail.includes("update.rolled_back") && l.detail.includes("health_failed") && l.detail.includes(fake.state.cf.bookmark)), JSON.stringify(log));
   refused(await run({ action: "rollback", token: CF_TOKEN }), 409, "update.run_missing");
+  refused(await run({ action: "cancel" }), 409, "update.run_missing");
   // Rolled back, the restore point still holds the run until it is dismissed.
-  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.run_busy");
+  refused(await run({ action: "start", version: next, token: CF_TOKEN }), 409, "update.rollback_first");
+  refused(await call("PUT", "/update/token", { remember: false }), 409, "update.rollback_first");
+  ok(await run({ action: "dismiss" }));
+  // Dismissed, but the rolled back canary is still Cloudflare's newest upload, so Cloudflare
+  // would refuse a secret change (10215): remembering the token is refused first, in words.
+  const secretWrites = () => fake.calls.filter((c) => c.path.endsWith("/secrets") && c.method === "PUT").length;
+  const writes = secretWrites();
+  refused(await call("PUT", "/update/token", { token: CF_TOKEN, remember: true }), 409, "update.rollback_first");
+  assert.equal(secretWrites(), writes, "no secret written over a broken newest upload");
+});
+
+test("a canary that never answers: health_timeout at the end of the window, rolled back, never promoted", async () => {
+  const deployed = fake.state.cf.deployments.length;
+  await runTo(makeRelease(key, next, { migrations: { "0040_upd_d.sql": "CREATE TABLE upd_d (id INTEGER);\n" } }), "health");
+  let r = ok(await step({ status: null, version: null }));
+  assert.deepEqual([r.status, r.step], ["running", "health"]);
+  // Wait out the (test) window once; the next check gives up.
+  await new Promise((done) => setTimeout(done, WINDOW_MS - r.detail.health_ms + 100));
+  r = ok(await step({ status: 409, version: running.version_id }));
+  assert.deepEqual([r.status, r.step, r.error.code, r.bookmark], ["rolled_back", "health", "health_timeout", fake.state.cf.bookmark]);
+  assert.match(r.error.detail, /no proof from version .* in \d+ s/);
+  assert.equal(fake.state.cf.deployments.length, deployed + 2, "canary, then the rollback");
+  assert.deepEqual(fake.state.cf.deployments.at(-1), { strategy: "percentage", versions: [{ percentage: 100, version_id: running.version_id }] });
+  assert.ok(tableExists("upd_d"), "the database changes stay");
   ok(await run({ action: "dismiss" }));
 });
 
