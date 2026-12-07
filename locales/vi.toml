@@ -1274,6 +1274,10 @@ fix = "Sửa chỗ thông báo nêu; `blog theme check` nạp giao diện đúng
 what = "Lỗi mẫu trang: {detail}"
 fix = "Sửa mẫu trang ở dòng đó rồi chạy kiểm tra lại."
 
+[cli.finding.theme_text_metric]
+what = "`{selector}` đặt `{property}`, phần này do bộ chữ `text` của lõi quản."
+fix = "Đổi giá trị `--ty-*` trong `:root`, hoặc bỏ thuộc tính này. Theme không dùng `core_css = [\"text\"]` chỉ được nhắc."
+
 [cli.finding.theme_core_css]
 what = "`core_css` yêu cầu `{name}`, mà bản lõi này không có."
 fix = "Chỉ dùng các tên: {known}. Giao diện không chạy được nếu thiếu một bộ mới hơn thì nâng `api.min`."

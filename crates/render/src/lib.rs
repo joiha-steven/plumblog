@@ -3,6 +3,7 @@
 //! feed embedded files today and R2 bundles later, and tests feed plain maps.
 
 mod asset;
+mod body;
 mod cloud;
 pub mod contract;
 #[cfg(feature = "toml")]
