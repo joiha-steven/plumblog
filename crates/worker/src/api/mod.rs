@@ -209,6 +209,7 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::ThemeUnavailable
         | ErrorCode::LastOwner
         | ErrorCode::WebhookLimit
+        | ErrorCode::RedirectLimit
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
         | ErrorCode::MediaAnonymityOff
@@ -411,7 +412,8 @@ fn retry_after(e: &Error) -> Option<i64> {
         // Until the next 00:00 UTC, when the Free plan's daily D1 limits start over.
         ErrorCode::DailyLimit => {
             let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
-            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now_ms()))
+            let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(0);
+            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now))
         }
         // The language refusals carry `resets_at` only when waiting for the day helps.
         ErrorCode::DailyWriteLimit
@@ -423,10 +425,6 @@ fn retry_after(e: &Error) -> Option<i64> {
         }
         _ => None,
     }
-}
-
-fn now_ms() -> i64 {
-    i64::try_from(worker::Date::now().as_millis()).unwrap_or(0)
 }
 
 /// Whole seconds from `now` to `at` (both ms), rounded up, within 1 s and one day.

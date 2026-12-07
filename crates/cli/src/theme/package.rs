@@ -5,7 +5,7 @@
 use super::finding::{Finding, Kind, Level};
 use plumblog_i18n::{Key, key};
 use plumblog_model::package::{ApiRange, PackageId, Reason, Version, check_update_url};
-use plumblog_render::{API, ThemeFiles};
+use plumblog_render::{API, ThemeFiles, core_css_names, unknown_core_css};
 
 /// The plain sentence for a refused value; `field` is the manifest key.
 fn sentence(field: &str, r: Reason) -> Key {
@@ -103,6 +103,12 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         Use::Optional,
         Use::No,
         "The `sizes` attribute of body images and the post cover.",
+    ),
+    (
+        "core_css",
+        Use::Optional,
+        Use::No,
+        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. The only one today is `motion`.",
     ),
     (
         "js",
@@ -247,9 +253,25 @@ fn update_url_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding>
 /// Package findings for the theme folder's `theme.toml` (none when it is hidden or unreadable).
 #[must_use]
 pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
-    files
-        .read("theme.toml")
-        .map_or_else(Vec::new, |src| check("theme.toml", src, API))
+    files.read("theme.toml").map_or_else(Vec::new, |src| {
+        let mut out = check("theme.toml", src, API);
+        out.extend(core_css(files, src));
+        out
+    })
+}
+
+/// The blog skips a sheet it does not ship, so only this check catches a mistyped name.
+fn core_css(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
+    let line = src.lines().position(|l| l.starts_with("core_css"));
+    unknown_core_css(files)
+        .into_iter()
+        .map(|name| {
+            let line = line.map(|n| n + 1);
+            Finding::new(Level::Error, Kind::ThemeCoreCss, "theme.toml", line)
+                .arg("name", name)
+                .arg("known", core_css_names().join(", "))
+        })
+        .collect()
 }
 
 /// The same for the plugin folder's `plugin.toml`.

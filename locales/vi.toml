@@ -1011,6 +1011,7 @@ site_api = "Trang không trả lời như blog cần: {detail}."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."
 restore_not_a_backup = "{path} không phải bản sao lưu cơ sở dữ liệu do blog tạo: {reason}. Chưa có gì thay đổi."
+restore_redirect_chain = "{path} có luật chuyển hướng thư mục {from} -> {to} đưa mọi người đọc vào thư mục của một luật khác, {into}. Trang không cho phép điều đó, nên bản sao lưu đã bị sửa tay: hãy sửa hoặc xoá một trong hai luật trong tệp rồi chạy khôi phục lại. Chưa có gì thay đổi."
 restore_other_site = "{path} là bản sao lưu của một trang khác (mã trang của nó là {theirs}, của trang này là {ours}). Chưa có gì thay đổi. Chỉ khi bạn muốn trang này thành bản sao của trang kia, chạy lại kèm --allow-other-site."
 restore_backup_newer = "{path} do mã mới hơn tạo: nó có migration mà blog này chưa biết ({list}). Chưa có gì thay đổi. Hãy cập nhật blog (blog update) trước rồi mới khôi phục."
 restore_upload_failed = "Tải tệp lên Cloudflare không được: {reason}. Cơ sở dữ liệu chưa bị thay đổi; hãy chạy lại lệnh khôi phục."
@@ -1272,6 +1273,10 @@ fix = "Sửa chỗ thông báo nêu; `blog theme check` nạp giao diện đúng
 [cli.finding.theme_template]
 what = "Lỗi mẫu trang: {detail}"
 fix = "Sửa mẫu trang ở dòng đó rồi chạy kiểm tra lại."
+
+[cli.finding.theme_core_css]
+what = "`core_css` yêu cầu `{name}`, mà bản lõi này không có."
+fix = "Chỉ dùng các tên: {known}. Giao diện không chạy được nếu thiếu một bộ mới hơn thì nâng `api.min`."
 
 [cli.finding.theme_dark_token]
 what = "Màu `{name}` có giá trị {have} nhưng thiếu giá trị {missing}."
@@ -2399,9 +2404,9 @@ delete_hint = "Người vào {from} sẽ thấy “không tìm thấy”."
 deleted = "Đã xoá chuyển hướng."
 saved = "Đã lưu chuyển hướng."
 from = "Địa chỉ cũ"
-from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #."
+from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #. Thêm /* ở cuối để chuyển cả một thư mục, như /category/*."
 to_label = "Địa chỉ mới"
-to_hint = "Nơi người đọc được đưa tới, như /bai-moi."
+to_hint = "Nơi người đọc được đưa tới, như /bai-moi. Với thư mục, /tag/* giữ nguyên phần còn lại của địa chỉ."
 help_from = "Thêm mọi địa chỉ cũ mà người ta có thể còn dùng, kể cả link đã lưu và đã chia sẻ."
 help_to = "Trỏ tới một trang có thật, để người đọc không rơi vào “không tìm thấy”."
 # The second line of a row.
@@ -2410,6 +2415,7 @@ err_live = "Một bài đang đăng ở địa chỉ này. Hãy chọn địa ch
 err_loop = "Người đọc sẽ bị đưa đi vòng tròn: địa chỉ mới đã dẫn về địa chỉ cũ."
 err_query = "Địa chỉ cũ không được có ? hay #."
 err_path = "Bắt đầu bằng một dấu / và không có khoảng trắng, như /bai-cu."
+err_limit = "Trang đã có 50 chuyển hướng thư mục, mức tối đa. Hãy xoá bớt một cái trước."
 
 [admin.stats]
 title = "Thống kê"
@@ -2622,6 +2628,7 @@ post_published_in_future = "Bài đã đăng không thể có ngày ở tương 
 redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
 redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
 redirect_loop = "Một chuyển hướng sẽ đưa người đọc đi vòng tròn"
+redirect_limit_reached = "Trang đã có số chuyển hướng thư mục tối đa; hãy xoá bớt một cái trước"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

@@ -4,6 +4,7 @@
 mod anonymity;
 mod auth;
 mod comments;
+mod folder_redirects;
 mod log;
 mod media;
 mod media_upload;
@@ -78,6 +79,8 @@ struct State {
     client_ids: BTreeMap<PostId, String>,
     revisions: BTreeMap<RevisionId, Revision>,
     redirects: BTreeMap<String, Redirect>,
+    /// `redirect_prefixes`, by folder (`from_path` is the folder).
+    folder_redirects: BTreeMap<String, Redirect>,
     comments: BTreeMap<CommentId, Comment>,
     /// key -> (`value_json`, `updated_at`)
     settings: BTreeMap<String, (String, i64)>,
@@ -125,6 +128,7 @@ impl Default for State {
             client_ids: BTreeMap::new(),
             revisions: BTreeMap::new(),
             redirects: BTreeMap::new(),
+            folder_redirects: BTreeMap::new(),
             comments: BTreeMap::new(),
             settings: BTreeMap::new(),
             options: BTreeMap::new(),

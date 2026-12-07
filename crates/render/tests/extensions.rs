@@ -845,7 +845,7 @@ fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
     for options in css_cap::CONFIGURATIONS {
         let stored: Vec<(String, String)> = options
             .iter()
-            .map(|&(k, v)| (k.to_owned(), format!("\"{v}\"")))
+            .map(|&(k, v)| (k.to_owned(), v.to_owned()))
             .collect();
         let (on, problems) = theme.with_options(&stored, &enabled);
         if !problems.is_empty() {
@@ -1454,4 +1454,51 @@ fn a_missing_api_still_loads() {
         t.replace("api = { min = 1, max = 1 }\n", "")
     });
     assert!(theme_with(&theme_files, Vec::new()).is_ok());
+}
+
+#[test]
+fn a_toggle_sheet_and_what_it_reads_are_checked() {
+    let frame = |from: &str, to: &str| {
+        theme_with(
+            &edit(&spring(), "theme.toml", |t| t.replacen(from, to, 1)),
+            Vec::new(),
+        )
+    };
+    assert!(frame("", "").is_ok());
+    let reads = "reads = [\"frame_width\", \"frame_color\"]";
+    let black = "default = { light = \"#000000\", dark = \"#000000\" }";
+    let cases = [
+        (
+            "css = \"styles/frame.css\"\n",
+            String::new(),
+            "reads needs css",
+        ),
+        (reads, "reads = [\"nope\"]".to_owned(), "no such option"),
+        (
+            reads,
+            "reads = [\"credit\"]".to_owned(),
+            "only numbers and colors",
+        ),
+        (reads, "reads = [\"frame\"]".to_owned(), "no such option"),
+        (
+            black,
+            format!("token = \"accent\"\n{black}"),
+            "replaces no token",
+        ),
+        (
+            "css = \"styles/frame.css\"",
+            "css = \"../frame.css\"".to_owned(),
+            "frame.css",
+        ),
+        // A number it reads must be bounded.
+        (
+            "min = 1\nmax = 60\n",
+            "min = 1\n".to_owned(),
+            "needs min and max",
+        ),
+    ];
+    for (from, to, want) in cases {
+        let err = frame(from, &to).err().unwrap_or_default();
+        assert!(err.contains(want), "{from:?}: want {want:?} in {err:?}");
+    }
 }
