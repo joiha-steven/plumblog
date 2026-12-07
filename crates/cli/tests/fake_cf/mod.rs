@@ -150,6 +150,8 @@ pub struct Widget {
 
 #[derive(Default)]
 pub struct State {
+    /// `<bucket>/<key>` -> `last_modified` of an object listed as newer than the default.
+    pub modified: HashMap<String, String>,
     /// `(id, name)`; user tokens see them all.
     pub accounts: Vec<(String, String)>,
     pub tokens: HashMap<String, Token>,
@@ -1075,7 +1077,11 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .objects
             .keys()
             .filter(|k| k.starts_with(&whole))
-            .map(|k| json!({"key": &k[bucket.len() + 1..]}))
+            .map(|k| {
+                let modified = st.modified.get(k.as_str());
+                json!({"key": &k[bucket.len() + 1..], "size": st.objects[k.as_str()].body.len(),
+                       "last_modified": modified.map_or("2020-01-01T00:00:00.000Z", String::as_str)})
+            })
             .collect();
         keys.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
         // Paged as the API documents it (at most 1000 a page; `is_truncated` says whether
