@@ -32,6 +32,7 @@ export const ERROR_CODES = [
   "redirect.from_invalid",
   "redirect.from_live",
   "redirect.loop",
+  "redirect.limit_reached",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",

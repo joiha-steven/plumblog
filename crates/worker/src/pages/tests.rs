@@ -8,8 +8,8 @@ use super::source::{
 use super::{Outcome, render};
 use plumblog_model::zone::Zone;
 use plumblog_model::{Result, TagId};
-use plumblog_store::RedirectHit;
 use plumblog_store::memory::MemoryStore;
+use plumblog_store::{Redirect, RedirectHit};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
@@ -223,6 +223,9 @@ impl ReaderSource for Fixture {
     }
     async fn redirect(&self, path: &str, lang: &str) -> Result<Option<RedirectHit>> {
         self.posts.redirect(path, lang).await
+    }
+    async fn folder_redirect(&self, folders: &[&str]) -> Result<Option<Redirect>> {
+        self.posts.folder_redirect(folders).await
     }
 }
 

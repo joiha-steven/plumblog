@@ -10,7 +10,8 @@
 1280 crates/cli/src/dump.rs
 1381 crates/cli/src/main.rs
 1093 crates/cli/src/media_clean_run.rs
-1551 crates/cli/src/restore.rs
+# why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
+1553 crates/cli/src/restore.rs
 1589 crates/cli/src/setup.rs
 870 crates/cli/src/theme/check.rs
 826 crates/markdown/src/html.rs
@@ -31,7 +32,8 @@
 950 crates/worker/src/d1/reader.rs
 893 crates/worker/src/d1/reader_sql.rs
 2803 crates/worker/src/pages/mod.rs
-843 crates/worker/src/pages/reader_db.rs
+# why: #450 adds the folder lookup, a ReaderSource method of Db that can only live in this impl (+10).
+853 crates/worker/src/pages/reader_db.rs
 1070 web/admin/src/api/mock.ts
 1656 web/admin/src/editor/index.ts
 1065 web/admin/src/settings.ts
