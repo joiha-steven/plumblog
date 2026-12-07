@@ -301,7 +301,8 @@ async function linkPost(it) {
   const markdown = `See [the original](/media/${it.id}/${it.name}) or ${w.url}/media/${it.id}/${it.name}\n`;
   const post = await call("POST", "/api/v1/posts", { body: { lang: "en", slug, title: `Links ${it.id}`, status: "published", markdown } });
   assert.equal(post.status, 201, post.text);
-  assert.deepEqual(w.query(`SELECT media_id FROM post_media WHERE post_id = ${post.json.id}`), [], "a link alone lists no media");
+  // Since media files (#286) a link to one of our items counts as the post using it; a clean renames the item's files, never its id, so the row stays right.
+  assert.deepEqual(w.query(`SELECT media_id FROM post_media WHERE post_id = ${post.json.id}`), [{ media_id: it.id }], "a link lists the item it links");
   w.exec(`INSERT INTO revisions (post_id, author_id, title, markdown, created_at) VALUES (${post.json.id}, 1, 'link rev', '${markdown}', 1)`);
   return { slug, id: post.json.id };
 }
@@ -323,6 +324,8 @@ test("a post that only links the original is renamed, and its links answer 200",
   const fts = w.query(`SELECT body FROM posts_fts WHERE rowid = ${link.id}`)[0].body;
   assert.ok(ftsBefore.includes(it.name), `the absolute URL is in the search text: ${ftsBefore}`);
   assert.ok(!fts.includes(it.name) && fts.includes(orig), `search text renamed: ${fts}`);
+  // The clean renames files, not ids: the link still holds the item, no row is left on another id.
+  assert.deepEqual(w.query(`SELECT media_id FROM post_media WHERE post_id = ${link.id}`), [{ media_id: it.id }]);
   await everythingRenders([link.slug, it.slug]);
 });
 

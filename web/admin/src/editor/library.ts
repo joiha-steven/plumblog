@@ -40,7 +40,7 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
   const tile = (m: MediaItem): HTMLElement => {
     const name = nameOf(m.src);
     const label = m.alt || name;
-    if (m.kind !== "picture") return h("button", { type: "button", "aria-label": t("admin.editor.pic.item_label", { name: label, type: labelOf(m.src) }), title: label, onclick: () => o.onPick(m) }, h("span", { class: "lib-file" }, icon(m.kind === "video" ? "video" : "posts"), h("b", {}, labelOf(m.src))));
+    if (m.kind === "file" || m.kind === "video") return h("button", { type: "button", "aria-label": t("admin.editor.pic.item_label", { name: label, type: labelOf(m.src) }), title: label, onclick: () => o.onPick(m) }, h("span", { class: "lib-file" }, icon(m.kind === "video" ? "video" : "posts"), h("b", {}, labelOf(m.src))));
     return h(
       "button",
       { type: "button", "aria-label": label, title: label, onclick: () => o.onPick(m) },
