@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 
 import { r2File, seedSample, startWorker } from "./harness.mjs";
-import { DAILY, cron } from "./subreq.mjs";
+import { DAILY, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
 
 const DAY = 86_400_000;
 const MIB = 2 ** 20;
@@ -441,5 +441,37 @@ describe("upload in parts", () => {
     assert.equal(w.r2Size(keptKey), 21 * MIB, "the item's object is kept");
     assert.equal((await api("GET", `/api/v1/media/${keptItem.json.id}/original`)).status, 200);
     assert.equal(w.query(`SELECT COUNT(*) AS n FROM media_uploads WHERE id IN (${lost.id}, ${kept.id})`)[0].n, 0, "both rows gone");
+  });
+
+  test("the cleanup holds to its subrequest budget with a backlog of stale uploads", async () => {
+    // The costliest kind (merged with no item: abort, lookup, head, delete, row, release) and
+    // plain unfinished ones with a part, more than one run may take.
+    const ids = [];
+    for (const name of ["b1.pdf", "b2.pdf"]) {
+      const u = await sendAll("application/pdf", name, PDF(21 * MIB));
+      const made = await complete(u.id);
+      assert.equal(made.status, 201);
+      w.exec(`UPDATE media_uploads SET media_id = NULL WHERE id = ${u.id}; DELETE FROM media WHERE id = ${made.json.id};`);
+      ids.push(u.id);
+    }
+    for (let i = 0; i < 8; i++) {
+      const u = await start({ mime: "application/pdf", name: `b-open-${i}.pdf`, bytes: 21 * MIB });
+      assert.equal(u.status, 201, u.text);
+      ids.push(u.json.id);
+    }
+    w.exec(`UPDATE media_uploads SET created_at = ${Date.now() - 2 * DAY} WHERE id IN (${ids.join(",")})`);
+    const before = jobRuns(w, "media.uploads").length;
+    await cron(w, DAILY);
+    for (let i = 0; i < 50 && jobRuns(w, "media.uploads").length === before; i++) await new Promise((ok) => setTimeout(ok, 100));
+    const runs = assertWithinBudget(jobRuns(w, "media.uploads"), "media.uploads");
+    const last = runs.at(-1);
+    assert.ok(last.counted > 6, `the run did work: ${JSON.stringify(last)}`);
+    const left = w.query(`SELECT COUNT(*) AS n FROM media_uploads WHERE id IN (${ids.join(",")})`)[0].n;
+    assert.ok(left < ids.length, "some were cleaned");
+    // The next runs take the rest, each within its budget.
+    for (let i = 0; i < 6 && w.query(`SELECT COUNT(*) AS n FROM media_uploads WHERE id IN (${ids.join(",")})`)[0].n > 0; i++) await cron(w, DAILY);
+    await new Promise((ok) => setTimeout(ok, 300));
+    assertWithinBudget(jobRuns(w, "media.uploads"), "media.uploads");
+    assert.equal(w.query(`SELECT COUNT(*) AS n FROM media_uploads WHERE id IN (${ids.join(",")})`)[0].n, 0, "all cleaned in a few runs");
   });
 });

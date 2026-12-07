@@ -187,14 +187,14 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
 | PATCH | `/api/v1/series/{id}` | token or session, `post.write` | write counter |
 | DELETE | `/api/v1/series/{id}` | token or session, `post.write` | write counter |
 | POST | `/api/v1/series/{id}/merge` | token or session, `post.write` | write counter |
+| POST | `/api/v1/media/uploads` | token or session, `media.upload` | write counter + upload cap |
+| PUT | `/api/v1/media/uploads/{id}/parts/{n}` | token or session, `media.upload` | write counter |
+| POST | `/api/v1/media/uploads/{id}/complete` | token or session, `media.upload` | write counter |
+| DELETE | `/api/v1/media/uploads/{id}` | token or session, `media.upload` | write counter |
 | POST | `/api/v1/media` | token or session, `media.upload` | write counter + upload cap |
 | PATCH | `/api/v1/media/{id}` | token or session, `media.upload` | write counter |
 | DELETE | `/api/v1/media/{id}` | token or session, `media.upload` | write counter |
 | POST | `/api/v1/media/{id}/variants` | token or session, `media.upload` | write counter + upload cap |
-| POST | `/api/v1/media/uploads` | token or session, `media.upload` | write counter + upload cap (whole file) |
-| PUT | `/api/v1/media/uploads/{id}/parts/{n}` | token or session, `media.upload`, own upload | write counter |
-| POST | `/api/v1/media/uploads/{id}/complete` | token or session, `media.upload`, own upload | write counter |
-| DELETE | `/api/v1/media/uploads/{id}` | token or session, `media.upload`, own upload | write counter |
 | POST | `/api/v1/media/{id}/clean/stage` | token or session, `settings.manage` | write counter |
 | POST | `/api/v1/media/clean/commit` | token or session, `settings.manage` | write counter |
 | POST | `/api/v1/media/clean/discard` | token or session, `settings.manage` | write counter |
