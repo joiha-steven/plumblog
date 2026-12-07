@@ -1,5 +1,5 @@
 // Site icon, web app manifest, favicon and the default social card image, through the real
-// Worker and local D1: the generated mark, `site_icon` / `site_image` settings, invalid values
+// Worker and local D1: the plumblog mark, `site_icon` / `site_image` settings, invalid values
 // falling back (and logged), HEAD, and no image tags on a site with no origin.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -110,14 +110,14 @@ test("the manifest is what an installable app needs", async () => {
   assert.match(home, /<link rel="manifest" href="\/manifest\.webmanifest">/);
 });
 
-test("the default PNG icons come from the Worker itself, linked on a new site", async () => {
+test("the default PNG icons come with the deploy, linked on a new site", async () => {
   for (const [path, size] of [["/apple-touch-icon.png", 180], ["/icon-192.png", 192], ["/icon-512.png", 512]]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get("content-type"), "image/png");
     assert.equal(res.headers.get("cache-control"), "public, max-age=300, s-maxage=31536000");
     const bytes = Buffer.from(await res.arrayBuffer());
-    assert.deepEqual(bytes, readFileSync(new URL(`../../crates/worker/src/icons/site-${size}.png`, import.meta.url)), path);
+    assert.deepEqual(bytes, readFileSync(new URL(`../../web/icons/site-${size}.png`, import.meta.url)), path);
     assert.equal((await get(path, "HEAD")).status, 200, path);
   }
   assert.match(await (await get("/")).text(), /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png">/);
@@ -173,6 +173,14 @@ test("site_icon replaces the mark in the page, the manifest and the favicon redi
   assert.equal(m.icons[0].src, "/media/3/icon.png");
   assert.deepEqual(m.icons.map((i) => i.purpose), ["any"]);
   assert.equal((await get("/favicon.ico")).headers.get("location"), `${worker.url}/media/3/icon.png`);
+});
+
+test("an off-site site_icon wins on /favicon.ico too", async () => {
+  await put("site_icon", "https://cdn.example/\u1EA3nh.png");
+  const res = await get("/favicon.ico");
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "https://cdn.example/%E1%BA%A3nh.png");
+  await clear("site_icon");
 });
 
 test("an invalid site_icon falls back to the mark and is logged", async () => {

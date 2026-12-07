@@ -1,7 +1,8 @@
 //! The plumblog mark: the default icon of a reader site (the owner's `site_icon` wins) and the
 //! admin's own. The two differ only in the plate colour, which tells the tabs and installed apps
-//! apart. The PNGs in `icons/` are drawn from these paths and colours by `scripts/icon-render.mjs`
-//! (the Worker has no rasterizer); `scripts/check` fails when they differ.
+//! apart. The PNGs in `web/icons/` are drawn from these paths and colours by `scripts/icon-render.mjs`
+//! (the Worker has no rasterizer) and ship as static assets, outside the wasm and its size budget;
+//! `scripts/check` fails when they differ.
 
 /// The mark (decision 2026-12-07-default-icons-logo): the fruit, one even-odd path with its slit
 /// and page curl, and the leaf, traced from the owner's artwork. The admin draws the same paths and
@@ -18,19 +19,14 @@ pub const BRAND_PLATE: &str = "#e6cedf";
 /// plum never sinks into a dark tab strip.
 pub const SITE_PLATE: &str = "#fbf9f8";
 
-/// The default site icon PNGs: 180 opaque for iOS, 192 and 512 as `/icon.svg` draws them.
-#[must_use]
-pub fn site_png(size: u16) -> Option<&'static [u8]> {
-    match size {
-        180 => Some(include_bytes!("icons/site-180.png")),
-        192 => Some(include_bytes!("icons/site-192.png")),
-        512 => Some(include_bytes!("icons/site-512.png")),
-        _ => None,
-    }
-}
-
-/// The admin's iOS home screen icon.
-pub const ADMIN_TOUCH_PNG: &[u8] = include_bytes!("icons/admin-180.png");
+/// Where the mark sits on the 512 square: large in a tab, inside the safe zone when the platform
+/// cuts the shape, and between the two on iOS, which cuts only the corners. With the corner radius,
+/// `scripts/icon-render.mjs` reads them here too.
+const PLACE_ANY: &str = "translate(53 28) scale(4.5)";
+const PLACE_MASKABLE: &str = "translate(93 74) scale(3.6)";
+#[cfg(test)]
+const PLACE_TOUCH: &str = "translate(80 59) scale(3.9)";
+const CORNER: &str = "96";
 
 /// A 512x512 SVG of the mark on `plate`. `maskable` fills the whole square and keeps the mark inside
 /// the safe zone (radius 204.8; the platform cuts its own shape); otherwise the plate is a rounded
@@ -38,9 +34,9 @@ pub const ADMIN_TOUCH_PNG: &[u8] = include_bytes!("icons/admin-180.png");
 #[must_use]
 pub fn plum_icon(plate: &str, maskable: bool) -> String {
     let (corner, transform) = if maskable {
-        ("", "translate(93 74) scale(3.6)")
+        (String::new(), PLACE_MASKABLE)
     } else {
-        (" rx=\"96\"", "translate(53 28) scale(4.5)")
+        (format!(" rx=\"{CORNER}\""), PLACE_ANY)
     };
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
@@ -112,8 +108,8 @@ pub fn take_clusters(s: &str, n: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::{
-        ADMIN_TOUCH_PNG, BRAND_LEAF, BRAND_PLATE, BRAND_PLUM, FRUIT, LEAF, SITE_PLATE, plum_icon,
-        site_png, take_clusters,
+        BRAND_LEAF, BRAND_PLATE, BRAND_PLUM, FRUIT, LEAF, PLACE_TOUCH, SITE_PLATE, plum_icon,
+        take_clusters,
     };
 
     #[test]
@@ -151,15 +147,24 @@ mod tests {
 
     #[test]
     fn the_default_pngs_have_their_sizes_and_stay_small() {
-        let admin = (180_u16, ADMIN_TOUCH_PNG);
-        let site = [180_u16, 192, 512].map(|n| (n, site_png(n).unwrap()));
-        for (size, png) in site.into_iter().chain([admin]) {
+        macro_rules! png {
+            ($name:literal) => {
+                include_bytes!(concat!("../../../web/icons/", $name, ".png")).as_slice()
+            };
+        }
+        let pngs = [
+            (180_u16, png!("site-180")),
+            (192, png!("site-192")),
+            (512, png!("site-512")),
+            (180, png!("admin-180")),
+        ];
+        for (size, png) in pngs {
             assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
             let wide = u32::from(size).to_be_bytes();
             assert_eq!((&png[16..20], &png[20..24]), (&wide[..], &wide[..]));
             assert!(png.len() < 12 * 1024, "{size}: {} bytes", png.len());
         }
-        assert!(site_png(64).is_none());
+        assert!(PLACE_TOUCH.starts_with("translate("));
     }
 
     #[test]

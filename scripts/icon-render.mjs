@@ -1,4 +1,4 @@
-// Draws the default icon PNGs (crates/worker/src/icons/) from the paths and colours in
+// Draws the default icon PNGs (web/icons/) from the paths and colours in
 // crates/worker/src/mark.rs: the Worker has no rasterizer, and no image tool is worth a dependency
 // for flat two-colour art. `node scripts/icon-render.mjs` writes them; `--check` (scripts/check)
 // fails when a committed PNG's pixels differ.
@@ -8,9 +8,15 @@ import { crc32, deflateSync, inflateSync } from "node:zlib";
 const root = new URL("..", import.meta.url);
 const mark = readFileSync(new URL("crates/worker/src/mark.rs", root), "utf8");
 const value = (name) => {
-  const m = mark.match(new RegExp(`pub const ${name}: &str = "([^"]+)";`));
+  const m = mark.match(new RegExp(`const ${name}: &str = "([^"]+)";`));
   if (!m) throw new Error(`icon-render: no ${name} in mark.rs`);
   return m[1];
+};
+/** `translate(x y) scale(s)` as [s, x, y]. */
+const placement = (name) => {
+  const m = value(name).match(/^translate\((\d+) (\d+)\) scale\(([\d.]+)\)$/);
+  if (!m) throw new Error(`icon-render: ${name} is not "translate(x y) scale(s)"`);
+  return [m[3], m[1], m[2]].map(Number);
 };
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -153,10 +159,8 @@ function pixels(file) {
   return Buffer.concat(["IHDR", "PLTE", "tRNS", "IDAT"].map((t) => parts[t] ?? Buffer.alloc(0)));
 }
 
-// `place` is [scale, x, y] on the 512 square, as in mark.rs `plum_icon`; iOS cuts only the
-// corners, so its mark is a little larger than the maskable one.
-const touch = { size: 180, radius: 0, place: [3.9, 80, 59] };
-const any = { color: "SITE_PLATE", radius: 96, place: [4.5, 53, 28] };
+const touch = { size: 180, radius: 0, place: placement("PLACE_TOUCH") };
+const any = { color: "SITE_PLATE", radius: Number(value("CORNER")), place: placement("PLACE_ANY") };
 const ICONS = {
   "site-180": { ...touch, color: "SITE_PLATE" },
   "site-192": { ...any, size: 192 },
@@ -167,7 +171,7 @@ const ICONS = {
 const check = process.argv.includes("--check");
 let stale = 0;
 for (const [name, icon] of Object.entries(ICONS)) {
-  const path = new URL(`crates/worker/src/icons/${name}.png`, root);
+  const path = new URL(`web/icons/${name}.png`, root);
   const file = png(icon.size, draw(icon));
   if (!check) writeFileSync(path, file);
   else if (!pixels(readFileSync(path)).equals(pixels(file))) {

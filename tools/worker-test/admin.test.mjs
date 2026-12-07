@@ -112,7 +112,7 @@ test("manifest and icon make an installable app scoped to /admin/", async () => 
   const touch = await fetch(`${worker.url}/admin/apple-touch-icon.png`);
   assert.equal(touch.status, 200);
   assert.equal(touch.headers.get("content-type"), "image/png");
-  assert.deepEqual(Buffer.from(await touch.arrayBuffer()), readFileSync(new URL("../../crates/worker/src/icons/admin-180.png", import.meta.url)));
+  assert.deepEqual(Buffer.from(await touch.arrayBuffer()), readFileSync(new URL("../../web/icons/admin-180.png", import.meta.url)));
 });
 
 test("the built client, its stylesheet and service worker are static assets", async () => {

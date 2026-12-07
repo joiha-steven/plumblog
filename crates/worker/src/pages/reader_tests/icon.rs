@@ -109,9 +109,12 @@ fn favicon_redirects_to_the_icon_never_a_404() {
         get(&db, "/favicon.ico"),
         (302, "/media/7/icon.png".to_owned())
     );
-    // An off-site icon cannot be a redirect target here: the mark answers.
+    // An off-site icon wins too: some services fetch only this file.
     set(&db, "site_icon", "\"https://cdn.example/i.png\"");
-    assert_eq!(get(&db, "/favicon.ico"), (302, "/icon.svg".to_owned()));
+    assert_eq!(
+        get(&db, "/favicon.ico"),
+        (302, "https://cdn.example/i.png".to_owned())
+    );
 }
 
 #[test]
@@ -241,7 +244,7 @@ fn without_a_site_icon_the_plum_pngs_are_linked_and_served_at_once() {
     for path in ["/", "/first-post", "/vi/bai-viet-dau-tien"] {
         assert!(body(&db, path).contains(TOUCH), "{path}");
     }
-    // An empty body tells `serve` to answer with the PNG inside the Worker, not from R2.
+    // An empty body tells `serve` to answer with the static asset, not from R2.
     for p in PNGS {
         assert_eq!(get(&db, p), (200, String::new()), "{p}");
     }

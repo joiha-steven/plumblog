@@ -121,7 +121,7 @@ pub const ICON_PNG_SETTINGS: [&str; 3] = [
     "site_icon_png_192",
     "site_icon_png_512",
 ];
-/// Body cap for one icon PNG. A 512x512 RGBA canvas export of a letter on a disc is tens of
+/// Body cap for one icon PNG. A 512x512 RGBA canvas export of a flat icon is tens of
 /// KiB, and of a photo-like owner icon a few hundred at most; 512 KiB keeps that and stays far
 /// below what a Worker can hold, so a wrong upload fails as 413 instead of filling R2.
 pub const MAX_ICON_PNG_BODY: usize = 512 * 1024;

@@ -54,7 +54,7 @@ pub async fn status(ctx: &Ctx, p: &Principal) -> Result<Reply> {
     let r2 = bucket(ctx)?;
     let mut sizes = Vec::new();
     for (i, size) in ICON_PNG_SIZES.into_iter().enumerate() {
-        // Without a `site_icon` the PNGs ship with the Worker: nothing to draw, no R2 read.
+        // Without a `site_icon` the PNGs ship with the deploy: nothing to draw, no R2 read.
         let fresh = settings.icon.is_none()
             || (pngs.fresh[i] && stored_hash(&r2, size).await?.as_deref() == Some(&pngs.hash));
         // 180 is opaque on the plate: iOS fills transparency with black. The others may keep

@@ -104,14 +104,16 @@ fn redirect_answer(
     let (Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to)) = outcome else {
         return Err("not a redirect".into());
     };
-    if !to.starts_with('/') || to.starts_with("//") {
+    let temporary = matches!(outcome, Outcome::TempRedirect(_));
+    // The one redirect that may leave the site: the favicon's, to the owner's https `site_icon`.
+    let off_site = temporary && to.starts_with("https://");
+    if !off_site && (!to.starts_with('/') || to.starts_with("//")) {
         return Err(format!("refused redirect target {to:?}").into());
     }
     let stored = matches!(outcome, Outcome::Stored(_));
-    let temporary = matches!(outcome, Outcome::TempRedirect(_));
     let target = redirect_target(to, url.query().filter(|_| !temporary));
     let mut resp = moved(
-        origin,
+        if off_site { "" } else { origin },
         &target,
         if temporary { 302 } else { 301 },
         stored || temporary,
@@ -405,7 +407,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
 }
 
 /// A rendered page's response, and whether the edge may keep it; a PNG icon's comes from the
-/// Worker or R2 ([`icon_answer`]).
+/// static assets or R2 ([`icon_answer`]).
 async fn answer(
     env: &Env,
     path: &str,
@@ -418,7 +420,7 @@ async fn answer(
         // An R2 failure is a logged 500 like any render failure, never kept.
         return Ok(icon_answer(env, path, &body, status, h)
             .await
-            .unwrap_or_else(|e| (failure(&format!("icon {path}: R2: {e}")), false)));
+            .unwrap_or_else(|e| (failure(&format!("icon {path}: {e}")), false)));
     }
     Ok((
         Response::ok(body)?.with_status(status).with_headers(h),
@@ -474,12 +476,18 @@ async fn icon_answer(
             ));
         }
     };
-    // No hash: the plumblog mark (no `site_icon`), in the Worker itself.
+    // No hash: the plumblog mark (no `site_icon`), a static asset of this deploy.
     if hash.is_empty() {
-        let Some(png) = mark::site_png(size) else {
-            return Ok((failure(&format!("no default icon of size {size}")), false));
-        };
-        return Ok((Response::from_bytes(png.to_vec())?.with_headers(h), true));
+        crate::subrequests::count();
+        // The host is ignored by the assets binding; only the path picks the file.
+        let url = format!("https://assets.invalid/_icon/site-{size}.png");
+        let mut file = env.assets("ASSETS")?.fetch(url, None).await?;
+        if file.status_code() != 200 {
+            let why = format!("icon {path}: asset: HTTP {}", file.status_code());
+            return Ok((failure(&why), false));
+        }
+        let png = file.bytes().await?;
+        return Ok((Response::from_bytes(png)?.with_headers(h), true));
     }
     let key = icon_png_key(size);
     let object = env.bucket("MEDIA")?.get(&key).execute().await?;
@@ -1164,11 +1172,11 @@ fn lang_choice(s: &Settings, lang: Option<&str>) -> Choice {
 
 const HTML: &str = "text/html; charset=utf-8";
 
-/// `/favicon.ico`: only a site-relative icon can be a redirect (see `serve`); an off-site icon
-/// is linked from the page and the manifest, and a bare /favicon.ico gets the mark.
+/// `/favicon.ico`: the owner's icon wherever it is (services that fetch only this file must see
+/// it), else the mark.
 fn favicon(settings: &Settings) -> Outcome {
-    let to = settings.icon.as_deref().filter(|i| i.starts_with('/'));
-    Outcome::TempRedirect(to.unwrap_or(routes::ICON).to_owned())
+    let to = settings.icon.as_deref().unwrap_or(routes::ICON);
+    Outcome::TempRedirect(to.to_owned())
 }
 
 /// `/search` with the query kept, for the default language's `/<lang>/search`.

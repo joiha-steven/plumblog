@@ -39,7 +39,7 @@ const FALLBACK_COLOR: &str = "#777777";
 const SHORT_NAME_CHARS: usize = 12;
 
 /// The web app manifest of the reader site (scope `/`); the admin has its own, told apart by
-/// color. `icon` is the owner's icon URL, or the generated mark.
+/// color. `icon` is the owner's icon URL, or the plumblog mark.
 /// `pngs`: the current PNG icons the manifest may list, as `(size, path)`.
 pub fn manifest_json(
     title: &str,
@@ -56,7 +56,7 @@ pub fn manifest_json(
     } else {
         ""
     };
-    // The generated mark has a padded variant for maskable use: two entries, as Chrome warns
+    // The plumblog mark has a padded variant for maskable use: two entries, as Chrome warns
     // against the combined "any maskable". An uploaded icon keeps only "any": its padding is
     // unknown.
     let entry = |icon: &str, purpose: &str| {
@@ -126,7 +126,7 @@ pub struct IconPngs {
     /// The plate the owner's 180 icon is drawn on (iOS fills transparency with black).
     pub plate: String,
     /// Per size, in `ICON_PNG_SIZES` order: its stored hash is `hash`. All true without a
-    /// `site_icon`: the plumblog mark's PNGs ship with the Worker.
+    /// `site_icon`: the plumblog mark's PNGs ship as static assets.
     pub fresh: [bool; 3],
 }
 
@@ -167,7 +167,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 
     /// `Some` when there is a current PNG of `size`: empty for the plumblog mark's, which ships
-    /// with the Worker, else the hash the owner's stored object must carry.
+    /// with the deploy, else the hash the owner's stored object must carry.
     pub(super) fn icon_png(&self, size: u16) -> Option<String> {
         let i = routes::ICON_PNGS.iter().position(|(s, _)| *s == size)?;
         if self.settings.icon.is_none() {

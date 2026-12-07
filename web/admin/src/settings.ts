@@ -126,8 +126,8 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
 }
 
 /**
- * Draws the reader's PNG home screen icons again when stale (they show the title's first letter
- * in the theme's colors), quietly: only a failure shows, in `status`, the form's status line.
+ * Draws the PNG home screen icons of the owner's `site_icon` again when stale (it sits on the
+ * theme's background), quietly: only a failure shows, in `status`, the form's status line.
  */
 function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined) => void): void {
   // Its own lazy chunk: it runs after the form is drawn, so it stays off the settings chunk that

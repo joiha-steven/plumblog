@@ -234,7 +234,7 @@ test("uploaded PNGs are linked, listed and served like /icon.svg; another icon m
   assert.equal((await manifestIcons()).length, 3);
   assert.equal((await get("/icon-512.png")).status, 200);
 
-  // Without a `site_icon` the plum mark answers from the Worker, whatever R2 holds.
+  // Without a `site_icon` the plum mark answers from the static assets, whatever R2 holds.
   assert.equal((await fetch(`${worker.url}/api/v1/settings/site_icon`, { method: "DELETE", headers: auth(OWNER) })).status, 204);
   const plain = (await status()).json;
   assert.deepEqual(
@@ -244,7 +244,7 @@ test("uploaded PNGs are linked, listed and served like /icon.svg; another icon m
   assert.ok((await home()).includes(TOUCH));
   assert.equal((await manifestIcons()).length, 4);
   for (const size of SIZES) {
-    const mark = readFileSync(new URL(`../../crates/worker/src/icons/site-${size}.png`, import.meta.url));
+    const mark = readFileSync(new URL(`../../web/icons/site-${size}.png`, import.meta.url));
     assert.deepEqual(Buffer.from(await (await get(PATHS[size])).arrayBuffer()), mark, PATHS[size]);
   }
   // And the owner's icon wins again as soon as it is back, with the PNGs drawn from it.

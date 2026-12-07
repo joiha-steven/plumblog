@@ -1,6 +1,6 @@
 // The admin draws the PNG icons of an owner's `site_icon` (web/admin/src/settings-icons.ts) in the system Chrome
 // against the real Worker: saving an icon uploads every stale size, the reader then links and
-// serves them; without one the plum mark ships with the Worker and nothing is drawn.
+// serves them; without one the plum mark ships with the deploy and nothing is drawn.
 // The upload API's refusals are in icon-png.test.mjs.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -85,7 +85,7 @@ async function touchIcon() {
   return Buffer.from(await res.arrayBuffer());
 }
 
-const PLUM_180 = readFileSync(new URL("../../crates/worker/src/icons/site-180.png", import.meta.url));
+const PLUM_180 = readFileSync(new URL("../../web/icons/site-180.png", import.meta.url));
 
 test("without a site icon Settings draws nothing: the plum mark is already there", async () => {
   assert.ok((await status()).sizes.every((x) => x.fresh));

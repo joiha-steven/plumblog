@@ -9,7 +9,7 @@
 
 use crate::d1::D1Store;
 use crate::keys;
-use crate::mark::{ADMIN_TOUCH_PNG, BRAND_PLATE, plum_icon};
+use crate::mark::{BRAND_PLATE, plum_icon};
 use crate::pages::core_text;
 use crate::pages::source::{ADMIN_PRELOAD, CORE_LOCALES, ReaderSource};
 use plumblog_i18n::{Catalog, Key};
@@ -114,10 +114,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     if is_file(&path)
         && !matches!(
             path.as_str(),
-            "/admin/manifest.webmanifest"
-                | "/admin/icon.svg"
-                | "/admin/icon-maskable.svg"
-                | TOUCH_ICON
+            "/admin/manifest.webmanifest" | "/admin/icon.svg" | "/admin/icon-maskable.svg"
         )
     {
         let h = Headers::new();
@@ -128,13 +125,6 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
                 .with_status(404)
                 .with_headers(h),
         );
-    }
-    if path == TOUCH_ICON {
-        let h = Headers::new();
-        h.set("content-type", "image/png")?;
-        h.set("cache-control", "no-cache")?;
-        h.set("x-content-type-options", "nosniff")?;
-        return Ok(Response::from_bytes(ADMIN_TOUCH_PNG.to_vec())?.with_headers(h));
     }
     let nonce = match nonce() {
         Ok(n) => n,
@@ -172,7 +162,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     Ok(Response::ok(body)?.with_headers(h))
 }
 
-/// iOS reads no manifest and no SVG for its home screen.
+/// iOS reads no manifest and no SVG for its home screen. A static asset (scripts/assemble-assets).
 const TOUCH_ICON: &str = "/admin/apple-touch-icon.png";
 
 /// Whether `path` names a file (its last segment has an extension, or it is under
