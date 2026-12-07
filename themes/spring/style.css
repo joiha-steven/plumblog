@@ -188,7 +188,7 @@ strong, b { font-weight: var(--w-strong); }
 sub, sup { line-height: 0; }
 
 /* Underline sits below Vietnamese dot-below marks and descenders, and skips ink. */
-a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 50%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--dur) var(--ease), text-decoration-color var(--dur) var(--ease); }
+a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--dur) var(--ease), text-decoration-color var(--dur) var(--ease); }
 a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
 
 /* Lists */
@@ -265,7 +265,7 @@ math mn, math mtext { font-family: var(--font); }
 .table { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); line-height: 1.55; font-feature-settings: var(--features), "tnum"; }
 .table table { margin: 0; }
-th, td { padding: .6em 1em .6em 0; border-bottom: 1px solid var(--c-rule); text-align: left; vertical-align: top; }
+th, td { padding: .6em 1em .6em 0; border-bottom: 1px solid var(--c-border); text-align: left; vertical-align: top; }
 th { font-weight: var(--w-strong); border-bottom-color: var(--c-text); white-space: nowrap; }
 /* A table whose head corner is empty labels its rows: the corner keeps the head's line, and
    row headers stay bold but sit on the body's rules and wrap like data. */

@@ -133,7 +133,7 @@ test("before any upload: stale status, today's SVG-only output", async () => {
     s.json.sizes.map((x) => [x.size, x.fresh, x.src, x.plate]),
     [
       // The hash as a query: the browser cache of /icon.svg must not hand back the old letter.
-      [180, false, `/icon-maskable.svg?v=${s.json.hash}`, "#ffffff"],
+      [180, false, `/icon-maskable.svg?v=${s.json.hash}`, "#fbf9f8"],
       [192, false, `/icon.svg?v=${s.json.hash}`, null],
       [512, false, `/icon.svg?v=${s.json.hash}`, null],
     ],
@@ -240,7 +240,7 @@ test("uploaded PNGs are linked, listed and served like /icon.svg; a new letter m
   assert.deepEqual(
     withIcon.sizes.map((x) => [x.size, x.fresh, x.src, x.plate]),
     [
-      [180, false, "/media/x/icon.png", "#ffffff"],
+      [180, false, "/media/x/icon.png", "#fbf9f8"],
       [192, false, "/media/x/icon.png", null],
       [512, false, "/media/x/icon.png", null],
     ],

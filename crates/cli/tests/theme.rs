@@ -235,7 +235,7 @@ fn check_flags_low_contrast_in_either_mode() {
         let (head, dark) = s.split_once("[colors.dark]").unwrap();
         format!(
             "{head}[colors.dark]{}",
-            dark.replacen("text-2 = \"#a59aa2\"", "text-2 = \"#3a3338\"", 1)
+            dark.replacen("text-2 = \"#a3999f\"", "text-2 = \"#3a3338\"", 1)
         )
     });
     let f = findings(&dir);
@@ -318,7 +318,7 @@ fn check_flags_a_highlighter_color_text_cannot_be_read_on() {
         let (head, dark) = s.split_once("[colors.dark]").unwrap();
         format!(
             "{head}[colors.dark]{}",
-            dark.replacen("mark-yellow = \"#5c3f0c\"", "mark-yellow = \"#5a4a12\"", 1)
+            dark.replacen("mark-yellow = \"#4f3608\"", "mark-yellow = \"#5a4a12\"", 1)
         )
     });
     let f = findings(&dir);

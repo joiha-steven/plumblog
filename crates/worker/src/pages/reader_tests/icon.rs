@@ -29,7 +29,7 @@ fn the_default_icon_is_the_first_letter_on_the_accent() {
     assert!(!svg.contains("#e0804b"), "not the admin's colors");
     // The maskable variant keeps the light plate and the padded disc.
     let mask = body(&db, "/icon-maskable.svg");
-    assert!(mask.contains("<rect width=\"512\" height=\"512\" fill=\"#ffffff\""));
+    assert!(mask.contains("<rect width=\"512\" height=\"512\" fill=\"#fbf9f8\""));
     assert!(mask.contains("r=\"150\" fill=\"#8a2d6f\""), "{mask}");
     assert!(mask.contains(">P</text>"));
     assert!(!mask.contains("#e0804b"));
@@ -49,7 +49,7 @@ fn the_manifest_names_the_site_and_points_at_the_icon() {
     assert_eq!(m["start_url"], "/");
     assert_eq!(m["scope"], "/");
     assert_eq!(m["display"], "standalone");
-    assert_eq!(m["background_color"], "#ffffff");
+    assert_eq!(m["background_color"], "#fbf9f8");
     assert_eq!(m["icons"][0]["src"], "/icon.svg");
     assert_eq!(m["icons"][0]["sizes"], "any");
     assert_eq!(m["icons"][0]["type"], "image/svg+xml");

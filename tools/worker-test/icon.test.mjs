@@ -71,7 +71,7 @@ test("the default icon is a cached SVG of the site's first letter", async () => 
   assert.equal(mask.status, 200);
   assert.equal(mask.headers.get("content-type"), "image/svg+xml");
   assert.equal(mask.headers.get("cache-control"), "public, max-age=300, s-maxage=31536000");
-  assert.match(await mask.text(), /<rect width="512" height="512" fill="#ffffff"\/><circle[^>]*r="150"/);
+  assert.match(await mask.text(), /<rect width="512" height="512" fill="#fbf9f8"\/><circle[^>]*r="150"/);
   assert.equal((await get("/icon-maskable.svg", "HEAD")).status, 200);
   const head = await get("/icon.svg", "HEAD");
   assert.equal(head.status, 200);

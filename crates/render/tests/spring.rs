@@ -137,7 +137,7 @@ fn every_page_kind_renders() {
     assert!(home.contains("href=\"/page/2\" rel=\"next\">Older posts"));
     assert!(home.contains("class=\"posts pinned\""));
     assert!(home.contains("/theme/assets/fonts/inter-latin.woff2"));
-    assert!(home.contains("--c-accent:light-dark(#8a2d6f,#e2a3d2)"));
+    assert!(home.contains("--c-accent:light-dark(#8a2d6f,#d898c8)"));
     assert!(!home.contains("{{"), "no unrendered template syntax");
 
     let html = theme
@@ -237,7 +237,7 @@ fn options_come_from_declarations_and_owner_values() {
     );
     assert_eq!(
         defaults.css(),
-        custom.css().replace("#123456,#abcdef", "#8a2d6f,#e2a3d2")
+        custom.css().replace("#123456,#abcdef", "#8a2d6f,#d898c8")
     );
 
     let a = post("first", "First", 0, false);
