@@ -16,7 +16,13 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   Measured on a real Cloudflare **paid** account (the #499 drill), CPU per step:
   `upload_version` 75-77 ms, `start` 22-27, `assets_session` 14-16, each asset batch 12-24,
   `migrate` 6-18, health checks 7-38, the rest 7-14. So most steps are over the free limit and
-  `upload_version` far over it. Unproven on a free account (issue #347). If free cuts a step,
+  `upload_version` far over it. On a real **free** account (drill 2026-12-08, three runs
+  0.1.2 to 0.1.3 to 0.1.4 to 0.1.5, 5-file asset batches): `upload_version` 53-94 ms, `start`
+  20-38, `assets_session` 10-17, each asset batch 12-26, `migrate` 8-15, health checks 4-35,
+  probes 3-36, the rest 5-40. Every request ended `ok` (no `exceededCpu`, no retry) and each run
+  promoted in about 50 s. Cloudflare did not cut a request at 10 ms, but how far it lets one go
+  over is not documented. So the `blog update` fallback below is a safety net for a release
+  whose steps grow, not a path any run needed. If free cuts a step,
   the request dies before it writes state. The run stays at that step with its lease, which
   frees after 180 s. A step cut before the bookmark can be cancelled. A step cut after
   migrations can be abandoned once it has made no progress for a while; the run then fails

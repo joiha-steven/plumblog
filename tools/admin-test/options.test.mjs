@@ -467,7 +467,7 @@ test("Appearance: a writer's 403 on the theme list is a plain no-permission mess
 
 test("Settings list shows Appearance and Plugins for the owner only", async () => {
   const s = await mount("appearance");
-  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "Redirects", "System log"]);
+  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "Redirects", "Update", "System log"]);
   assert.equal(s.$(".subnav a[aria-current=page]").textContent, "Appearance");
   const box = document.createElement("div");
   m.mountSettings(box, { call: async () => ({ ok: false, error: { code: "network", status: 0 } }) }, { role: "writer", offline: () => false });
