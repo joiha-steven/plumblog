@@ -27,6 +27,7 @@ are built into `blog`, so they always match the version you run; read them again
 |---|---|
 | Make the Cloudflare token | `token` (CLI) |
 | Set up a new blog, deploy, roll back, update `blog` | `setup` |
+| Update the blog from the admin | `update` |
 | Use the owner's domain, www, Search Console | `domain` |
 | Connect an AI client over MCP | `connect` |
 | Write, edit, publish; API conventions | `write` (every route: `api`, CLI) |

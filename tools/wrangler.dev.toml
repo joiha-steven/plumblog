@@ -60,6 +60,9 @@ simple = { limit = 300, period = 60 }
 # and /__webhooks/*.
 [vars]
 PLUMBLOG_CONTRACT_TESTS = "wipe-db"
+# Dummy (32 hex, as a real id): `blog deploy` sets the real account id and script name, for the admin updater.
+CF_ACCOUNT_ID = "00000000000000000000000000000000"
+CF_SCRIPT_NAME = "plumblog-dev"
 # Test builds only: webhooks may deliver to the local test receiver over http://127.0.0.1.
 PLUMBLOG_WEBHOOK_TEST_RECEIVER = "allow-loopback-http"
 # TEST-ONLY key (bytes 0..31), public on purpose. A real site gets a random one as a Worker

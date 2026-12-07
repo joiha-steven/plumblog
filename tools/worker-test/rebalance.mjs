@@ -1,9 +1,13 @@
 // Rewrites shards.json from measured CI times (issue #288): every Worker test file with its
-// time, and the shards filled longest file first into the lightest one, so their sums stay even
-// (shards.test.mjs fails past 10% apart, or when a file is missing).
+// time, and the shards filled longest file first into the lightest one, so their sums stay even.
+// shards.test.mjs holds each shard's wallTime() (how run.mjs runs it: longest first, SLOTS at a
+// time) under 75% of the 600 s cap, and fails when a file is missing. Packing by wall time instead
+// of sums was tried: within 6 s of this on the 2026-12-07 times, so the simpler rule stays.
 //
-//   node tools/worker-test/rebalance.mjs --run <id> [--run <id> ...]   # CI runs, via `gh`
-//   node tools/worker-test/rebalance.mjs <job log> [<job log> ...]       # saved job logs
+//   node tools/worker-test/rebalance.mjs [--shards <n>] --run <id> [--run <id> ...]  # CI runs
+//   node tools/worker-test/rebalance.mjs [--shards <n>] <job log> [<job log> ...]     # saved logs
+//
+// --shards sets the job count (check.yml's matrix, shard 1 included); default: shards.json's.
 //
 // Each shard job's log ends with run.mjs's table ("per-file wall time, slowest first"). Runs or
 // logs are read in the order given and a later one wins, so pass the newest last; a file none
@@ -39,6 +43,17 @@ export function parseTimes(log) {
   return times;
 }
 
+/** Files run at once in a CI shard: run.mjs's concurrency on the 4-core runners (cores - 1). */
+export const SLOTS = 3;
+
+/** A shard's wall time as run.mjs runs it: longest first, each file into the freest of `slots`;
+ * at least its longest file, about its sum / slots when no file dominates. */
+export function wallTime(files, timeOf, slots = SLOTS) {
+  const load = Array(slots).fill(0);
+  for (const s of files.map(timeOf).sort((a, b) => b - a)) load[load.indexOf(Math.min(...load))] += s;
+  return Math.max(...load);
+}
+
 /**
  * Files into shards 2..count, longest first, each into the lightest shard that holds none of its
  * KEEP_APART partners (ties: the lower shard). Returns { "1": [], "2": [...], ... }, names sorted.
@@ -72,8 +87,10 @@ function main(args) {
   const table = JSON.parse(readFileSync(path, "utf8"));
   const runs = [];
   const logs = [];
+  let count = Object.keys(table.shards).length;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--run") runs.push(args[++i]);
+    else if (args[i] === "--shards") count = Number(args[++i]);
     else logs.push(readFileSync(args[i], "utf8"));
   }
   if (!runs.length && !logs.length) throw new Error("rebalance: give --run <id> or job log files");
@@ -89,7 +106,7 @@ function main(args) {
     else times.set(f, s);
   }
   if (none.length) throw new Error(`rebalance: no time for ${none.join(", ")}: run them once on CI, or put a local time in times_s`);
-  const count = Object.keys(table.shards).length;
+  if (!Number.isInteger(count) || count < 2) throw new Error("rebalance: --shards needs a whole number of at least 2");
   const shards = assign(times, count);
   const out = {
     source: runs.length ? `CI runs ${runs.join(", ")} (later wins), ${new Date().toISOString().slice(0, 10)}` : `job logs, ${new Date().toISOString().slice(0, 10)}`,
@@ -99,7 +116,8 @@ function main(args) {
   writeFileSync(path, `${JSON.stringify(out, null, 1)}\n`);
   for (const [k, list] of Object.entries(shards)) {
     const sum = list.reduce((t, f) => t + times.get(f), 0);
-    console.log(`shard ${k}: ${list.length} files, ${sum.toFixed(1)} s`);
+    const wall = wallTime(list, (f) => times.get(f));
+    console.log(`shard ${k}: ${list.length} files, sum ${sum.toFixed(1)} s, wall ~${wall.toFixed(1)} s`);
   }
 }
 
