@@ -548,3 +548,49 @@ fn files_of_an_unreadable_row_are_not_called_unlisted() {
         r.out
     );
 }
+
+/// A file or video row with its object in R2; width and height hold the 1 x 1 sentinel.
+fn file_row(fake: &Fake, id: i64, key: &str, kind: &str, mime: &str, body: &str) {
+    fake.exec(
+        "db-1",
+        &format!(
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, kind, created_at) \
+             VALUES ({id}, '{key}', '{mime}', {}, 1, 1, '[]', '{kind}', 1)",
+            body.len()
+        ),
+    );
+    put_object(fake, key, body, None);
+}
+
+#[test]
+fn a_pdf_and_an_mp4_survive_backup_and_restore_byte_for_byte() {
+    let (fake, dir) = set_up();
+    // Bodies hold NULs, newlines and high-ish text so a text or size shortcut would show.
+    let pdf = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n\0\0end";
+    let mp4 = "\0\0\0\x18ftypisom\0\0\x02\0isomiso2mp41\0\0\0\x08free\0\0moov-data";
+    file_row(&fake, 1, "media/f/doc.pdf", "file", "application/pdf", pdf);
+    file_row(&fake, 2, "media/v/clip.mp4", "video", "video/mp4", mp4);
+    ok(&backup(&fake, &dir));
+    // The copy on disk is exactly what was in R2.
+    assert_eq!(
+        std::fs::read(media_file(&dir, "media/f/doc.pdf")).unwrap(),
+        pdf.as_bytes()
+    );
+    assert_eq!(
+        std::fs::read(media_file(&dir, "media/v/clip.mp4")).unwrap(),
+        mp4.as_bytes()
+    );
+    empty_r2(&fake);
+    let skip = fake.requests().len();
+    let r = restore(&fake, &dir, true);
+    ok(&r);
+    assert_eq!(r2(&fake, "media/f/doc.pdf").as_deref(), Some(pdf));
+    assert_eq!(r2(&fake, "media/v/clip.mp4").as_deref(), Some(mp4));
+    // Each is put back with the row's own content type, not an image one.
+    let types: Vec<String> = fake.requests()[skip..]
+        .iter()
+        .filter(|r| r.method == "PUT")
+        .map(|r| r.header("content-type").unwrap_or("").to_string())
+        .collect();
+    assert_eq!(types, ["application/pdf", "video/mp4"]);
+}

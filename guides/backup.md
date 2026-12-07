@@ -15,8 +15,8 @@ never backed up. Run commands in the site's folder; see `blog guide setup` for t
   row read counts against D1's daily read limit (5 million on the free plan). The copy is not
   one instant: its first lines name the bookmark taken just before, its last lines the rows
   per table. `blog deploy` writes one when migrations are pending, or always with `--export`.
-- **`blog backup`**: a dump without deploying, plus every media file (originals and resized
-  variants) from R2 to `backups/media/<r2 key>`. Long rows go in pieces under D1's limit of
+- **`blog backup`**: a dump without deploying, plus every media file (pictures with their resized
+  variants, and any PDF, Office file, ZIP, text file or video) from R2 to `backups/media/<r2 key>`. Long rows go in pieces under D1's limit of
   100,000 bytes per statement; a row added during the copy brings the rows it points to.
 
 ```sh

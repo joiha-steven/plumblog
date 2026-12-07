@@ -1,6 +1,6 @@
 # Media library accepts files beyond pictures (issue #286)
 
-Status: accepted 2026-12-07 (PM). Built so far: types, upload, serving, anonymity refusal (PR 1). `width`/`height` are optional query fields (pictures only; the handler requires them for a picture). The `kind` column is written from the mime (`media_types::kind_of`), so the struct carries no second copy of it.
+Status: accepted 2026-12-07 (PM). Built so far: types, upload, serving, anonymity refusal (PR 1); admin (PR 2); backup/restore round trip with a PDF and an mp4, and the `blog media clean` skip (`files_kept`, 415 on `stage`/`commit`) with their tests (PR 4). `width`/`height` are optional query fields (pictures only; the handler requires them for a picture). The `kind` column is written from the mime (`media_types::kind_of`), so the struct carries no second copy of it.
 
 ## Decision
 
@@ -121,7 +121,7 @@ A file or video row keeps width = height = 1 (the table is not rebuilt). Conditi
 the sizes route refuses non-pictures, the reader and the preview never size or wrap a non-picture in
 `<picture>` (`post_images`), a cover must be a picture (save and preview: 400 `cover_media_id`), and
 backup, restore and export read no pixel size. Still to do with its PR: the admin (PR 2: types and
-tiles read `kind`), video rendering (PR 3), `blog media clean` (PR 4). The pin test is
+tiles read `kind`), video rendering (PR 3), `blog media clean` (PR 4, done). The pin test is
 `tools/worker-test/media-files.test.mjs` ("a file never reaches a reader as 1x1").
 
 ## Out of scope

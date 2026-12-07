@@ -50,5 +50,7 @@ It is revoked when the run ends, even on Ctrl-C. If the run says revoking failed
 
 ## What it cannot do
 
+- Clean a file or video (PDF, Office file, ZIP, text, video). Their author names and places cannot be
+  removed, so the run leaves them untouched and says how many it kept. `blog backup` still copies them.
 - Recall copies already cached by browsers, CDNs, feed readers or web archives.
 - Keep the old image URLs working. They answer 404 once an image is cleaned.
