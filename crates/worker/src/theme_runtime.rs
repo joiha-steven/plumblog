@@ -307,15 +307,10 @@ fn plain_name(n: &str) -> bool {
 /// or checks theme options; after the first success it costs nothing.
 pub async fn prepare(env: &Env) {
     ENV.with(|e| *e.borrow_mut() = Some(env.clone()));
-    // Before the theme is chosen: a pushed theme falls back to the default's locale files,
-    // which must then include the other languages'. Failing, this request renders the
-    // embedded default and the choice waits for a request that loads it.
-    if !reader_locales::load(env).await {
-        return;
-    }
-    if PUSHED.get().is_some() {
-        return;
-    }
+    // The pushed theme never waits on the reader asset: a failed load only keeps the other
+    // languages' pages uncached (`Choice::ready`), and the theme's own locale files cover them.
+    // Its fallback files include the asset's only when it is in by now.
+    let _ = reader_locales::load(env).await;
     let name = env
         .var(THEME_VAR)
         .map(|v| v.to_string())
