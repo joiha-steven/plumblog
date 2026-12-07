@@ -36,6 +36,7 @@
   --ease: cubic-bezier(.2, .7, .2, 1);
   --dur: 200ms;       /* page and panel motion */
   --dur-state: 120ms; /* hover, press, focus (same as the admin) */
+  --state: var(--dur-state) ease-out; /* one transition timing for every state change; written once, as the inlined CSS is capped */
   /* One state system for every control: rest = raised key, hover = lifts, pressed = sinks,
      selected = latched (keys) or a raised key outlined on four edges (flat items). */
   --tint-hover: color-mix(in srgb, var(--c-text) 6%, transparent); /* flat items on hover */
@@ -113,7 +114,7 @@ img, video { max-width: 100%; height: auto; }
 /* A long name ends in an ellipsis; it never wraps or pushes the tools out. */
 .site-head .site-name { display: block; flex: 1 1 0; min-width: 0; line-height: var(--tap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tools { display: flex; align-items: center; gap: var(--s-1); flex: none; font-size: var(--t-sm); }
-.icon-btn { display: inline-grid; place-items: center; width: var(--ctl); height: var(--ctl); flex: none; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; font: inherit; color: var(--c-text-2); cursor: pointer; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.icon-btn { display: inline-grid; place-items: center; width: var(--ctl); height: var(--ctl); flex: none; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; font: inherit; color: var(--c-text-2); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), color var(--state), transform var(--state); }
 /* A 44px finger target around a smaller key with a mouse. */
 .icon-btn::after { content: ""; position: absolute; inset: calc((var(--ctl) - var(--tap)) / 2); border-radius: inherit; }
 .icon-btn { position: relative; }
@@ -146,14 +147,14 @@ img, video { max-width: 100%; height: auto; }
 .menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise 180ms ease-out, appear 100ms linear; }
 .menu-panel > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-rule); }
 .menu-panel nav { display: grid; gap: 2px; }
-.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; overflow-wrap: anywhere; }
+.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--state), box-shadow var(--state), transform var(--state); overflow-wrap: anywhere; }
 .menu-panel a:hover, .menu-sub > summary:hover { color: var(--c-text); background: var(--tint-hover); }
 .menu-panel a:active, .menu-sub > summary:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .menu-panel [aria-current] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
 /* Languages: a submenu row that shows the current language and opens in place. */
 .menu-sub > summary { list-style: none; cursor: pointer; }
 .menu-now { margin-left: auto; color: var(--c-text-2); }
-.menu-sub > summary::after { content: ""; flex: none; width: .45em; height: .45em; margin: 0 .15em 0 0; border: solid var(--c-text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--dur-state) ease-out; }
+.menu-sub > summary::after { content: ""; flex: none; width: .45em; height: .45em; margin: 0 .15em 0 0; border: solid var(--c-text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--state); }
 .menu-sub[open] > summary::after { transform: rotate(45deg); }
 /* Children keep the parent rows' box edges; only their text steps in, as admin nav children do. */
 .menu-sub .langs > a, .menu-sub .langs > span { padding-left: calc(var(--s-3) + var(--s-4)); }
@@ -191,7 +192,7 @@ a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
 /* Centre the box on the first line; flex baseline would sit it on the baseline instead. */
 .prose label:has(> input[type="checkbox"]) { display: inline-flex; gap: .65em; align-items: flex-start; }
 .prose input[type="checkbox"] { appearance: none; -webkit-appearance: none; font: inherit; flex: none; display: inline-grid; place-content: center; width: 1.25em; height: 1.25em; margin: calc((var(--lh) - 1.25) * .5em) 0 0; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-field); box-shadow: var(--inset); }
-.prose input[type="checkbox"]::before { content: ""; width: .55em; height: .3em; margin-top: -.12em; border: solid var(--c-bg); border-width: 0 0 2px 2px; transform: rotate(-45deg) scale(0); transition: transform var(--dur-state) ease-out; }
+.prose input[type="checkbox"]::before { content: ""; width: .55em; height: .3em; margin-top: -.12em; border: solid var(--c-bg); border-width: 0 0 2px 2px; transform: rotate(-45deg) scale(0); transition: transform var(--state); }
 .prose input[type="checkbox"]:checked { background: var(--c-text); border-color: var(--c-text); box-shadow: none; } /* ink, like every selected state */
 .prose input[type="checkbox"]:checked::before { transform: rotate(-45deg) scale(1); }
 .prose label:has(> input:checked) { color: var(--c-text-2); }
@@ -229,7 +230,7 @@ pre code { font-size: inherit; }
 .tok-punct, .tok-operator { color: var(--c-syn-punct); }
 .tok-comment { color: var(--c-syn-comment); }
 /* A key in the code block's label row, 8px from its top and right edges. */
-.copy { position: absolute; top: var(--s-2); right: var(--s-2); height: var(--ctl); padding: 0 var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.copy { position: absolute; top: var(--s-2); right: var(--s-2); height: var(--ctl); padding: 0 var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
 .copy::after { content: ""; position: absolute; inset: calc((var(--ctl) - var(--tap)) / 2) 0; } /* 44px finger target */
 .copy:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
 .copy:active { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
@@ -279,8 +280,8 @@ td[align="right"], th[align="right"] { text-align: right; }
    drawn inside it (::before, 2rem high, 1rem radius, so a name that wraps makes a rounded block):
    rows touch box to box, so the pills sit --tap - 2rem apart and every target is full size. */
 .tags { --pill-inset: calc((var(--tap) - 2rem) / 2); display: flex; flex-wrap: wrap; gap: 0 var(--s-2); padding: 0; margin: 0; list-style: none; font-size: var(--t-xs); line-height: 1.3; }
-.tags a, .tags span { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: calc(var(--pill-inset) + var(--s-1)) var(--s-3); color: var(--c-text-2); text-decoration: none; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
-.tags a::before, .tags span::before { content: ""; position: absolute; z-index: -1; inset: var(--pill-inset) 0; border-radius: 1rem; background-color: var(--c-surface); transition: background-image var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out; }
+.tags a, .tags span { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: calc(var(--pill-inset) + var(--s-1)) var(--s-3); color: var(--c-text-2); text-decoration: none; overflow-wrap: anywhere; transition: color var(--state), transform var(--state); }
+.tags a::before, .tags span::before { content: ""; position: absolute; z-index: -1; inset: var(--pill-inset) 0; border-radius: 1rem; background-color: var(--c-surface); transition: background-image var(--state), box-shadow var(--state); }
 .tags a:hover { color: var(--c-text); }
 .tags a:hover::before { background-image: linear-gradient(var(--tint-press), var(--tint-press)); }
 .tags a:active { transform: translateY(var(--sink)); }
@@ -290,7 +291,7 @@ td[align="right"], th[align="right"] { text-align: right; }
 /* Previous / next: titles set like the home list's, the label in the meta type with an arrow
    (decoration only: empty alt text, so screen readers hear the label alone). */
 .pager { margin-top: var(--gap-sec); display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-sub); padding-top: var(--gap-sub); border-top: 1px solid var(--c-rule); }
-.pager a { display: block; color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out; }
+.pager a { display: block; color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--state); }
 .pager a:hover, .pager span { display: block; margin-bottom: var(--s-1); font-size: var(--t-xs); font-weight: 400; letter-spacing: 0; color: var(--c-text-2); }
 .pager .prev span::before { content: "\2190\00a0" / ""; }
 .pager .next span::after { content: "\00a0\2192" / ""; }
@@ -312,7 +313,7 @@ td[align="right"], th[align="right"] { text-align: right; }
 .has-sidenotes .footnotes { display: none; }
 .fnref button { position: relative; font: inherit; font-weight: var(--w-strong); color: var(--c-accent); background: none; border: 0; padding: 0 .1em; cursor: pointer; line-height: 0; }
 .fnref button::after { content: ""; position: absolute; inset: -16px -14px; } /* finger-sized target */
-.fnref button { border-radius: var(--r-pill); transition: background-color var(--dur-state) ease-out; }
+.fnref button { border-radius: var(--r-pill); transition: background-color var(--state); }
 .fnref button:hover { background: var(--tint-hover); }
 .fnref button[aria-expanded="true"] { color: var(--c-text); background: var(--tint-press); }
 .sidenote { display: none; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); letter-spacing: 0; }
@@ -330,11 +331,11 @@ td[align="right"], th[align="right"] { text-align: right; }
 
 /* Home: shared pieces; each style lays out the list itself. */
 /* Form controls: the admin recipe. Inset field one step below the page, raised ink button. */
-.field { display: block; width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--c-field); box-shadow: var(--inset); font: inherit; color: var(--c-text); transition: border-color var(--dur-state) ease-out; }
+.field { display: block; width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--c-field); box-shadow: var(--inset); font: inherit; color: var(--c-text); transition: border-color var(--state); }
 .field:hover { border-color: color-mix(in srgb, var(--c-text) 30%, var(--c-border)); }
 .field:focus-visible { outline-offset: 2px; border-radius: var(--r-item); }
 textarea.field { resize: vertical; line-height: 1.55; }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--s-5); border: 1px solid var(--c-text); border-radius: var(--r-item); background: var(--c-text); box-shadow: var(--raised); font: 500 var(--t-sm) var(--font); color: var(--c-bg); cursor: pointer; white-space: nowrap; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--s-5); border: 1px solid var(--c-text); border-radius: var(--r-item); background: var(--c-text); box-shadow: var(--raised); font: 500 var(--t-sm) var(--font); color: var(--c-bg); cursor: pointer; white-space: nowrap; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
 .btn:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
 .btn:active { background: color-mix(in srgb, var(--c-text) 82%, var(--c-bg)); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .btn:disabled { opacity: .4; cursor: default; box-shadow: none; transform: none; }
@@ -353,7 +354,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .search-panel:focus-within { border-color: color-mix(in srgb, var(--c-accent) 60%, var(--c-border)); } /* the field's focus ring, drawn on the panel */
 .search-live:not(:empty) { border-top: 1px solid var(--c-rule); }
 .live-list { display: grid; gap: 2px; list-style: none; margin: 0; padding: 6px; }
-.live-list a { display: flex; align-items: baseline; gap: var(--s-4); min-height: var(--tap); padding: var(--s-2) var(--s-3); border-radius: var(--r-item); color: var(--c-text); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.live-list a { display: flex; align-items: baseline; gap: var(--s-4); min-height: var(--tap); padding: var(--s-2) var(--s-3); border-radius: var(--r-item); color: var(--c-text); text-decoration: none; transition: background-color var(--state), transform var(--state); }
 .live-list a:hover, .live-list a:focus-visible { background: var(--tint-hover); }
 .live-list a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .live-list a:focus-visible { outline-offset: -2px; }
@@ -466,9 +467,9 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .toc h2 { margin: 0 0 var(--s-2); font: inherit; color: var(--c-text); letter-spacing: 0; }
 .toc ol { margin: 0; padding: 0; list-style: none; }
 .toc > ol { border-left: 2px solid var(--c-rule); }
-.toc a { position: relative; display: flex; align-items: center; min-height: var(--ctl); padding: var(--s-1) var(--s-3); border-radius: 0 var(--r-item) var(--r-item) 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out, background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.toc a { position: relative; display: flex; align-items: center; min-height: var(--ctl); padding: var(--s-1) var(--s-3); border-radius: 0 var(--r-item) var(--r-item) 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; transition: color var(--state), background-color var(--state), box-shadow var(--state), transform var(--state); }
 .toc ol ol a { padding-left: calc(var(--s-3) + var(--s-4)); }
-.toc a::before { content: ""; position: absolute; left: -2px; top: var(--s-1); bottom: var(--s-1); width: 2px; border-radius: 1px; background: transparent; transition: background-color var(--dur-state) ease-out; }
+.toc a::before { content: ""; position: absolute; left: -2px; top: var(--s-1); bottom: var(--s-1); width: 2px; border-radius: 1px; background: transparent; transition: background-color var(--state); }
 .toc a:hover { color: var(--c-text); background: var(--tint-hover); }
 .toc a:hover::before, .toc a:focus-visible::before { background: var(--c-accent); }
 .toc a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
@@ -485,10 +486,15 @@ textarea.field { resize: vertical; line-height: 1.55; }
    font swap moves a word by a fraction of a pixel (#317). The negative margin puts the first text on the
    column's start edge and, from 640px, the last on its end edge. */
 .foot-links { --pad: .875rem; font: var(--t-xs) var(--mono); letter-spacing: 0; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--pad)); }
-.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--pad, var(--s-3)); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--pad, var(--s-3)); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--state), transform var(--state); }
 .foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
 .foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .foot-note { order: 3; flex: 1 0 100%; }
+/* The credit sits last, under the owner's note; its link is a full tap target like the links above,
+   with no side padding so its text starts on the column's edge. */
+.foot-credit { order: 4; flex: 1 0 100%; font-size: var(--t-xs); }
+.foot-credit a { display: inline-flex; align-items: center; min-height: var(--tap); text-decoration: none; }
+.foot-credit a:hover { color: var(--c-text); text-decoration: underline; }
 @media (min-width: 640px) {
   .foot-links { flex: 0 1 auto; justify-content: flex-end; }
 }
@@ -496,7 +502,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
    title's padding makes one line exactly --tap high, so every row has the same rhythm. */
 .related { margin-top: var(--gap-sec); }
 .related-list { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
-.related-list a { display: block; padding-block: calc((var(--tap) - 1.35em) / 2); color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out; }
+.related-list a { display: block; padding-block: calc((var(--tap) - 1.35em) / 2); color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--state); }
 .related-list a:hover { color: var(--c-accent); }
 .related-list time { display: block; font-size: var(--t-xs); color: var(--c-text-2); }
 

@@ -141,6 +141,14 @@ excerpt_words = "Độ dài đoạn trích (chữ)"
 excerpt_words_help = "Dùng khi bài chưa có đoạn trích riêng. 0 là ẩn đoạn trích."
 sidenotes = "Chú thích bên lề"
 sidenotes_help = "Tắt: chú thích nằm cuối bài."
+show_description = "Hiện mô tả của trang"
+show_description_help = "Dòng ngắn dưới tên trang ở trang chủ. Tắt thì dòng đó ẩn đi; công cụ tìm kiếm vẫn đọc được."
+credit = "Hiện \"Vận hành bởi plumblog\""
+credit_help = "Một dòng nhỏ cuối mỗi trang, dẫn về trang web của plumblog. Tắt thì dòng này ẩn đi."
+credit_text = "Chữ của dòng ghi công"
+credit_text_help = "Chữ bạn muốn thay cho dòng đó, vẫn dẫn về plumblog. Để trống thì hiện \"Vận hành bởi plumblog\" theo ngôn ngữ của người đọc."
+show_author = "Hiện tác giả trong bài"
+show_author_help = "Dòng tên tác giả dưới ngày đăng của bài. Tắt thì ẩn đi; công cụ tìm kiếm vẫn biết ai viết bài."
 
 # reader: index pages and related posts
 [browse]
@@ -192,3 +200,8 @@ not_translated = "Bài này chưa được dịch sang {language}. Đang hiển 
 # reader: table of contents
 [toc]
 title = "Mục lục"
+
+# reader: page footer
+[footer]
+# The credit line; the link always goes to the plumblog website.
+credit = "Vận hành bởi plumblog"
