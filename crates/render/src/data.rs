@@ -146,6 +146,10 @@ pub struct NavItem {
     pub label: String,
     pub url: String,
     pub current: bool,
+    /// `tag`, `page` or `link`: for styling only; every kind has the same fields.
+    pub kind: &'static str,
+    /// `noopener` on a link to another site, else empty.
+    pub rel: &'static str,
 }
 
 /// The origin a site without one configured uses: not a real site, so no page offers an

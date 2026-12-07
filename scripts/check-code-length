@@ -5,8 +5,9 @@
 // Limits: production files (Rust under crates/, TS/JS under web/, themes/, plugins/, crates/*/js/)
 // at most MAX_FILE lines, tests and generated files excluded; TS/JS functions at most MAX_FN lines
 // (Rust functions have clippy's too_many_lines). What was over a limit when it came in is listed
-// with its size in the list file: an entry may shrink (then lower its number), none may grow, and
-// nothing new may pass a limit.
+// with its size in the list file: an entry may shrink, none may grow past its number, and nothing
+// new may pass a limit. A shrink only prints a note: PRs never rewrite the list for it, so they do
+// not conflict there; the PM's daily PR lowers stale numbers in one `--write` batch.
 // Usage: check-code-length [--root <repo>] [--list <file>] [--base <file>] [--write]
 // --write only lowers or drops entries (never adds or raises): passing a limit is a decision,
 // made by hand in the list with a `# why:` line directly above the entry. Any entry above its
@@ -611,10 +612,17 @@ function main(argv) {
       }
     });
   }
+  const stale = [];
   for (const [key, was] of list) {
     const cur = now.get(key);
-    if (!cur) problems.push(`${key}: listed (${was}) but no longer over its limit: run with --write`);
-    else if (cur.lines < was) problems.push(`${key}: shrank to ${cur.lines} (listed ${was}): run with --write to lower it`);
+    if (!cur) stale.push(`${key}: listed (${was}) but no longer over its limit`);
+    else if (cur.lines < was) stale.push(`${key}: shrank to ${cur.lines} (listed ${was})`);
+  }
+  if (stale.length) {
+    // Not a failure: lowering in every PR made the list a merge-conflict hotspot.
+    const how = "lower in one batch (PM's daily PR): scripts/check-code-length --write";
+    if (process.env.GITHUB_ACTIONS) console.log(`::notice title=code-length list stale::${stale.length} entries; ${how}`);
+    console.log(`check-code-length: NOTE stale list entries (${stale.length}); ${how}\n  ${stale.join("\n  ")}`);
   }
   if (problems.length) {
     console.error(problems.join("\n"));

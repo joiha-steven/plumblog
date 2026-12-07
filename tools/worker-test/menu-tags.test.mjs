@@ -1,4 +1,4 @@
-// The owner's main menu (setting `site_menu_tags`): written through the settings API, shown by
+// The owner's main menu (setting `site_menu`, and the deprecated `site_menu_tags`): written through the settings API, shown by
 // the reader's header menu, through the real Worker and local D1. The same reader rules run
 // over the in-memory store in crates/worker/src/pages/menu_tests.rs.
 import assert from "node:assert/strict";
@@ -204,4 +204,51 @@ test("only the owner can set it", async () => {
   const writer = await api("PUT", "/settings/site_menu_tags", { value: [] }, { cookie: `__Host-plumblog_session=${WRITER}` });
   assert.equal(writer.status, 403, writer.raw);
   assert.deepEqual((await api("GET", "/settings")).json.settings.site_menu_tags, [1, 2, 3, 4, 5, 6], "unchanged");
+});
+
+// `site_menu` (tags, pages and links in one ordered list) wins over `site_menu_tags` once set.
+const setItems = (value) => api("PUT", "/settings/site_menu", { value });
+/** Each link of the header menu's site nav, as written from `href` to its label. */
+const anchors = (html) => {
+  const nav = html.split('<nav class="site-nav"')[1]?.split("</nav>")[0] ?? "";
+  return [...nav.matchAll(/<a (href="[^"]*"[^>]*)>([^<]*)<\/a>/g)].map((m) => `${m[1]}>${m[2]}`);
+};
+
+test("site_menu: pages, tags and links in the owner's order, in place of site_menu_tags", async () => {
+  const about = await create({ lang: "en", slug: "about", title: "About me", kind: "page" });
+  const r = await setItems([{ page: about.id }, { tag: ids.a }, { label: "GitHub", url: "https://github.com/x" }, { label: "Old", url: "/2019/old" }]);
+  assert.equal(r.status, 204, r.raw);
+  assert.deepEqual(anchors((await page("/")).body), ['href="/about">About me', 'href="/tag/alpha">Alpha', 'href="https://github.com/x" rel="noopener">GitHub', 'href="/2019/old">Old']);
+  // A language without its own version of the page links the site language's.
+  assert.deepEqual(anchors((await page("/vi/")).body).slice(0, 2), ['href="/about">About me', 'href="/vi/tag/alpha">Alpha']);
+  assert.deepEqual(anchors((await page("/about")).body)[0], 'href="/about" aria-current="page">About me');
+  // A page taken off the site drops out; the page still renders.
+  assert.equal((await api("POST", `/posts/${about.id}/trash`)).status, 200);
+  const home = await page("/");
+  assert.equal(home.status, 200);
+  assert.deepEqual(anchors(home.body), ['href="/tag/alpha">Alpha', 'href="https://github.com/x" rel="noopener">GitHub', 'href="/2019/old">Old']);
+});
+
+test("site_menu: script, data and other bad values are refused with 400 and change nothing", async () => {
+  const good = [{ tag: ids.a }];
+  assert.equal((await setItems(good)).status, 204);
+  const nine = Array.from({ length: 9 }, (_, i) => ({ label: `L${i}`, url: `/l${i}` }));
+  for (const value of [
+    [{ label: "x", url: "javascript:alert(1)" }],
+    [{ label: "x", url: "data:text/html,<b>x</b>" }],
+    [{ label: "x", url: "//evil.test/" }],
+    [{ label: "", url: "/a" }],
+    [{ tag: ids.a }, { tag: ids.a }],
+    [{ post: 1 }],
+    nine,
+    [ids.a],
+    {},
+  ]) {
+    const r = await setItems(value);
+    assert.equal(r.status, 400, JSON.stringify(value) + r.raw);
+    assert.deepEqual([r.json.error, r.json.field], ["input.invalid", "value"]);
+  }
+  assert.deepEqual((await api("GET", "/settings")).json.settings.site_menu, good, "the old menu stands");
+  const writer = await api("PUT", "/settings/site_menu", { value: [] }, { cookie: `__Host-plumblog_session=${WRITER}` });
+  assert.equal(writer.status, 403, writer.raw);
 });

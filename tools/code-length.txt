@@ -14,32 +14,32 @@
 1589 crates/cli/src/setup.rs
 870 crates/cli/src/theme/check.rs
 826 crates/markdown/src/html.rs
-1880 crates/model/src/api.rs
+1876 crates/model/src/api.rs
 919 crates/model/src/image_strip.rs
 980 crates/model/src/image_strip/all.rs
 1058 crates/model/src/shape.rs
 1829 crates/render/src/theme.rs
-936 crates/store/src/memory/reader.rs
+933 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
 970 crates/worker/src/api/v1/lang_budget.rs
 1307 crates/worker/src/api/v1/media.rs
 1046 crates/worker/src/api/v1/media_clean.rs
 1477 crates/worker/src/api/v1/posts.rs
-1048 crates/worker/src/api/v1/settings.rs
+1040 crates/worker/src/api/v1/settings.rs
 1003 crates/worker/src/d1/posts.rs
 950 crates/worker/src/d1/reader.rs
 893 crates/worker/src/d1/reader_sql.rs
 2803 crates/worker/src/pages/mod.rs
-863 crates/worker/src/pages/reader_db.rs
-1076 web/admin/src/api/mock.ts
+843 crates/worker/src/pages/reader_db.rs
+1070 web/admin/src/api/mock.ts
 1656 web/admin/src/editor/index.ts
 1065 web/admin/src/settings.ts
 
 # Functions
 157 themes/spring/assets/highlight.js arrow
 280 themes/spring/assets/spring.js arrow
-501 web/admin/src/api/mock.ts mockApi
+491 web/admin/src/api/mock.ts mockApi
 218 web/admin/src/auth/screens.ts mountAuth
 251 web/admin/src/auth/tokens.ts mountTokens
 243 web/admin/src/comments/screen.ts mountComments
@@ -50,8 +50,7 @@
 404 web/admin/src/media/index.ts mountMedia
 341 web/admin/src/media/upload.ts mountUpload
 232 web/admin/src/options/form.ts buildForm
-181 web/admin/src/options/menu.ts mountMenu
-157 web/admin/src/options/menu.ts mountMenu>form
+161 web/admin/src/options/menu.ts mountMenu
 179 web/admin/src/redirects/index.ts mountRedirects
 651 web/admin/src/settings.ts generalForm
 260 web/admin/src/tags/pick.ts mountTagPicker
