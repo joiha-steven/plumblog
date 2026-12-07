@@ -87,6 +87,11 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
             .latest_comments(post.id, CommentStatus::Approved, COMMENTS_SHOWN)
             .await
             .map_err(err)?;
+        // Closed with nothing approved: no section at all, so an empty "Comments" heading never
+        // reads as an open thread (#448).
+        if !switched_on && rows.is_empty() {
+            return Ok(None);
+        }
         // Settings only, never the Worker secret: settings writes bump the content version, so
         // cached pages follow them. A page with a widget but no secret says "unavailable" on
         // send, so the form shows only when the key (and origin) are set. Read only when both
