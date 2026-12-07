@@ -420,16 +420,13 @@ impl ReaderStore for MemoryStore {
     async fn reader_versions(&self, posts: &[PostId]) -> Result<Vec<(PostId, ReaderLink)>> {
         Ok(self.read(|s| {
             let mut out: Vec<(PostId, ReaderLink)> = Vec::new();
+            let live = |p: &&Post| p.status == PostStatus::Published;
             for id in posts {
-                let Some(me) = s.posts.get(id) else { continue };
-                let mut group: Vec<&Post> = s
-                    .posts
-                    .values()
-                    .filter(|p| {
-                        p.translation_group == me.translation_group
-                            && p.status == PostStatus::Published
-                    })
-                    .collect();
+                let Some(me) = s.posts.get(id).filter(live) else {
+                    continue;
+                };
+                let same = |p: &&Post| p.translation_group == me.translation_group && live(p);
+                let mut group: Vec<&Post> = s.posts.values().filter(same).collect();
                 group.sort_by(|a, b| a.lang.cmp(&b.lang));
                 out.extend(group.into_iter().map(|p| (*id, link(p))));
             }
