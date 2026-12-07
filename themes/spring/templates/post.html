@@ -169,6 +169,7 @@
     {#- A title in another language than the page takes its lang (CJK line rules, the reader's voice); the label keeps the page's. #}
     <nav class="pager" aria-label="{{ t("post.posts") }}">
       {%- for l, rel, word in [(post.prev, "prev", "post.previous"), (post.next, "next", "post.next")] if l %}
+      {#- i18n: post.previous post.next #}
       {%- set other = l.lang != page.lang %}<a class="{{ rel }}" href="{{ l.url }}" rel="{{ rel }}"{% if other %} lang="{{ l.lang }}"{% endif %}><span{% if other %} lang="{{ page.lang }}"{% endif %}>{{ t(word) }}</span>{{ l.title }}</a>
       {%- endfor %}
     </nav>
