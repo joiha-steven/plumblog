@@ -1,0 +1,19 @@
+/* Public names a theme may use or override (docs/ARCHITECTURE.md, Themes). */
+:root {
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --ease: ease-out;
+  --state: var(--dur-1) var(--ease);
+  --lift: -1px;
+  --sink: 1px;
+  --zoom: 1.02;
+}
+@keyframes rise { from { transform: translateY(4px); } }
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-2); animation-timing-function: var(--ease); }
+/* !important: the theme's :root comes later and must not bring movement back. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --lift: 0px !important; --sink: 0px !important; --zoom: 1 !important; }
+  @view-transition { navigation: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

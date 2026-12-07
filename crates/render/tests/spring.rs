@@ -485,7 +485,9 @@ fn inlined_css_fits_the_budget() {
     // The raw cap (base plus budgets/ files, see css_cap) keeps growth visible in review.
     let cap = css_cap::css_raw_cap();
     for options in css_cap::CONFIGURATIONS {
-        let chosen = options.iter().map(|&(k, v)| (k.to_owned(), v.into()));
+        let chosen = options
+            .iter()
+            .map(|&(k, v)| (k.to_owned(), serde_json::from_str(v).unwrap()));
         let theme = load(&files, &chosen.collect());
         let len = theme.css().len();
         println!("spring inlined css {options:?}: {len} bytes");
@@ -511,6 +513,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
+        ("styles/frame.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/404.html",
@@ -538,6 +541,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
+        ("styles/frame.css", ""),
         ("assets/fonts/faces.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
@@ -638,6 +642,7 @@ fn post_flags_reach_templates() {
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
+        ("styles/frame.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/post.html",
@@ -1984,4 +1989,105 @@ fn index_cloud_steps_orders_and_names_every_item() {
     // Nothing to list: an empty list, no error.
     let empty = render(&cloud, &Body::TagIndex { items: &[] });
     assert!(empty.contains("<ul class=\"cloud\">") && cloud_words(&empty).is_empty());
+}
+
+/// Spring with the owner's stored values (JSON text, as the store keeps them) and the problems.
+fn with_stored(stored: &[(&str, &str)]) -> (Theme, Vec<String>) {
+    let files = theme_files();
+    let theme = Theme::load(
+        &runtime(files.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/theme/assets",
+    )
+    .unwrap();
+    let stored: Vec<(String, String)> = stored
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    theme.with_options(&stored, &[])
+}
+
+const RED_GREEN: &str = r##"{"light":"#ff0000","dark":"#00ff00"}"##;
+
+#[test]
+fn frame_off_adds_no_css_whatever_its_width_and_color() {
+    let (bare, _) = with_stored(&[]);
+    assert!(
+        !bare.css().contains("--frame"),
+        "nothing of the frame ships by default"
+    );
+    for stored in [
+        vec![("frame", "false")],
+        vec![("frame_width", "40")],
+        vec![
+            ("frame", "false"),
+            ("frame_width", "3"),
+            ("frame_color", RED_GREEN),
+        ],
+    ] {
+        let (theme, problems) = with_stored(&stored);
+        assert!(problems.is_empty(), "{stored:?}: {problems:?}");
+        assert_eq!(theme.css(), bare.css(), "{stored:?}: off must cost no byte");
+    }
+}
+
+#[test]
+fn frame_on_ships_its_sheet_after_the_style_with_the_width_and_color() {
+    let (bare, _) = with_stored(&[]);
+    let (on, problems) = with_stored(&[("frame", "true")]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let css = on.css();
+    let vars = ":root{--frame-width:15;--frame-color:light-dark(#000000,#000000)}";
+    let at = css.find(vars).unwrap_or_else(|| {
+        panic!(
+            "the defaults go in front of the sheet: ...{}",
+            &css[css.len().saturating_sub(600)..]
+        )
+    });
+    assert!(css.find(".wrap").unwrap() < at, "after style.css");
+    assert!(css[at..].contains("var(--frame-width)") && css[at..].contains(".cover img"));
+    // The color only feeds the sheet: no palette token, and the bare page is a prefix-identical
+    // page without the sheet.
+    assert!(!css.contains("--c-frame"), "a read color replaces no token");
+    assert!(css.len() > bare.css().len());
+    let (custom, problems) = with_stored(&[
+        ("frame", "true"),
+        ("frame_width", "30"),
+        ("frame_color", RED_GREEN),
+    ]);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(
+        custom
+            .css()
+            .contains(":root{--frame-width:30;--frame-color:light-dark(#ff0000,#00ff00)}"),
+        "the owner's width and colors"
+    );
+}
+
+#[test]
+fn a_frame_width_or_color_that_does_not_fit_uses_the_default_and_is_reported() {
+    let (default_on, _) = with_stored(&[("frame", "true")]);
+    for (key, bad) in [
+        ("frame_width", "0"),
+        ("frame_width", "61"),
+        ("frame_width", "12.5"),
+        ("frame_width", "\"wide\""),
+        ("frame_color", "\"red\""),
+        ("frame_color", r##"{"light":"red","dark":"#000000"}"##),
+        (
+            "frame_color",
+            r##"{"light":"#000;}body{display:none","dark":"#000000"}"##,
+        ),
+        ("frame_color", r##"{"light":"#000000"}"##),
+    ] {
+        let (theme, problems) = with_stored(&[("frame", "true"), (key, bad)]);
+        assert_eq!(problems.len(), 1, "{key}={bad}: {problems:?}");
+        assert!(problems[0].contains(&format!("key={key}")), "{problems:?}");
+        assert_eq!(
+            theme.css(),
+            default_on.css(),
+            "{key}={bad}: the default is used"
+        );
+    }
 }

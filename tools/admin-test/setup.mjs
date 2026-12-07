@@ -58,3 +58,19 @@ for (const target of [assert, legacy]) {
     };
   }
 }
+
+// Why: tests import the bundled admin as a `data:text/javascript;base64,...` URL, so every stack
+// frame in it carried the whole bundle (about 2 MB). One logged error printed ~10 such lines, and
+// the CI log grew to 50 MB, which looked like a 20-minute hang in shard 1 (2026-12-07). Frames now
+// show `data:<N KB module>` instead; line and column stay, file:// frames are untouched.
+const DATA_URL = /data:text\/javascript;base64,[A-Za-z0-9+/=]+/g;
+const short = (s) => s.replace(DATA_URL, (u) => `data:<${Math.round(u.length / 1365)} KB module>`);
+Error.prepareStackTrace = (err, frames) => {
+  let head;
+  try {
+    head = String(err);
+  } catch {
+    head = "Error";
+  }
+  return short([head, ...frames.map((f) => `    at ${f}`)].join("\n"));
+};

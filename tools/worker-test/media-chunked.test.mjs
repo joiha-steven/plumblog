@@ -25,7 +25,8 @@ const OWNER = b64u(randomBytes(32));
 let w;
 
 before(async () => {
-  w = await startWorker();
+  // PLUMBLOG_TEST_PAUSES: a completion can be held or failed at a named step (test_hooks.rs).
+  w = await startWorker({ vars: { PLUMBLOG_TEST_PAUSES: "1" } });
   await seedSample(w);
   w.exec(
     [
@@ -424,20 +425,102 @@ describe("upload in parts", () => {
     }
   });
 
-  test("a completion whose mark fails in D1 undoes its item and object", async () => {
-    // The item is written, then the upload's mark fails (a trigger plays a D1 error). Left as is,
-    // a DELETE that looked the key up before the item existed would delete the object under it.
-    const m = await sendAll("application/pdf", "mark-fails.pdf", PDF(21 * MIB));
-    const keyM = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${m.id}`)[0].r2_key;
-    w.exec(`CREATE TRIGGER mark_fails BEFORE UPDATE ON media_uploads WHEN NEW.id = ${m.id} BEGIN SELECT RAISE(ABORT, 'mark failed'); END;`);
+  /** Sends every part, then completes while a trigger plays a D1 error at the upload's mark. */
+  async function markFails(name, bytes) {
+    const up = await sendAll("application/pdf", name, bytes);
+    const key = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${up.id}`)[0].r2_key;
+    w.exec(`CREATE TRIGGER mark_fails BEFORE UPDATE ON media_uploads WHEN NEW.id = ${up.id} BEGIN SELECT RAISE(ABORT, 'mark failed'); END;`);
     try {
-      const c = await complete(m.id);
-      assert.ok(c.status >= 400, c.text);
-      assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(keyM)}`)[0].n, 0, "no item left behind");
-      assert.equal(w.r2Size(keyM), null, "and no object without an item");
+      const c = await complete(up.id);
+      assert.equal(c.status, 500, c.text);
+      assert.equal(c.json.error, "store.failed", c.text);
     } finally {
       w.exec("DROP TRIGGER mark_fails");
     }
+    // The item is undone (left unmarked, a DELETE could delete the object under it), the upload
+    // stays open with every part, and its row still names the merged object.
+    assert.equal(w.query(`SELECT COUNT(*) AS n FROM media WHERE r2_key = ${sq(key)}`)[0].n, 0, "no item left behind");
+    assert.equal((await api("GET", `/api/v1/media/uploads/${up.id}`)).json.done.length, up.parts, "the upload is still open");
+    return { ...up, key };
+  }
+
+  test("a completion whose mark fails in D1 completes when asked again, with no part sent again", async () => {
+    const bytes = PDF(21 * MIB);
+    const up = await markFails("mark-fails.pdf", bytes);
+    const again = await complete(up.id);
+    assert.equal(again.status, 201, again.text);
+    const original = await api("GET", `/api/v1/media/${again.json.id}/original`);
+    assert.equal(original.status, 200);
+    assert.equal(w.r2Size(up.key), bytes.length);
+    assert.equal((await complete(up.id)).status, 200, "and again: the same item");
+  });
+
+  test("a DELETE after a failed mark removes the upload and its object", async () => {
+    const up = await markFails("mark-fails-dismissed.pdf", PDF(21 * MIB));
+    assert.equal((await api("DELETE", `/api/v1/media/uploads/${up.id}`)).status, 204);
+    assert.equal(w.r2Size(up.key), null, "no object without a row");
+    assert.equal((await complete(up.id)).status, 404);
+  });
+
+  /** Empties the test-only tables and arms the named failures (test_hooks.rs). */
+  function hooks(...fail) {
+    w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause; CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY); DELETE FROM test_fail;");
+    for (const point of fail) w.exec(`INSERT INTO test_fail (point) VALUES ('${point}')`);
+  }
+
+  /** The item, the upload's row naming it and the whole object are all there. */
+  async function assertKept(up, key, item, size) {
+    assert.equal((await api("GET", `/api/v1/media/${item}/original`)).status, 200, "the item");
+    assert.deepEqual(w.query(`SELECT media_id FROM media_uploads WHERE id = ${up}`).map((r) => Number(r.media_id)), [item], "its upload");
+    assert.equal(w.r2Size(key), size, "its object");
+  }
+
+  test("a completion whose mark failed never takes back an item another completion has just marked", async () => {
+    const bytes = PDF(21 * MIB);
+    const up = await sendAll("application/pdf", "two-completes.pdf", bytes);
+    const key = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${up.id}`)[0].r2_key;
+    // A fails its mark and is held just before taking its item back; B then runs from start to end.
+    hooks("upload:mark");
+    w.exec("INSERT INTO test_pause (point) VALUES ('upload:before_undo')");
+    const first = complete(up.id);
+    let second;
+    try {
+      for (let i = 0; i < 200 && !w.query("SELECT holder FROM test_pause")[0]?.holder; i++) await new Promise((ok) => setTimeout(ok, 25));
+      assert.ok(w.query("SELECT holder FROM test_pause")[0]?.holder, "A is held");
+      second = await complete(up.id);
+    } finally {
+      w.exec("UPDATE test_pause SET released = 1");
+    }
+    const a = await first;
+    hooks();
+    assert.equal(second.status, 200, second.text);
+    await assertKept(up.id, key, second.json.id, bytes.length);
+    assert.equal(a.status, 201, a.text);
+    assert.equal(a.json.id, second.json.id);
+  });
+
+  test("a mark that lands but loses its answer is a success, not undone", async () => {
+    const bytes = PDF(21 * MIB);
+    const up = await sendAll("application/pdf", "lost-answer.pdf", bytes);
+    const key = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${up.id}`)[0].r2_key;
+    hooks("upload:mark_answer");
+    const c = await complete(up.id);
+    hooks();
+    assert.equal(c.status, 201, c.text);
+    await assertKept(up.id, key, c.json.id, bytes.length);
+  });
+
+  test("when the upload cannot be read after the take-back, the object is kept and logged as a possible orphan", async () => {
+    const bytes = PDF(21 * MIB);
+    const up = await sendAll("application/pdf", "unread.pdf", bytes);
+    const key = w.query(`SELECT r2_key FROM media_uploads WHERE id = ${up.id}`)[0].r2_key;
+    hooks("upload:mark", "upload:undo_read");
+    const c = await complete(up.id);
+    hooks();
+    assert.equal(c.status, 500, c.text);
+    assert.equal(w.r2Size(key), bytes.length, "kept");
+    await logged(new RegExp(`media upload ${up.id}: possible orphan ${key.replaceAll("/", "\\/").replaceAll(".", "\\.")}`));
+    assert.equal((await complete(up.id)).status, 201, "and a retry still finishes");
   });
 
   test("anonymity mode on refuses an upload in parts", async () => {
