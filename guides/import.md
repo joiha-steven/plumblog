@@ -37,11 +37,10 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    `kind`, and status: published posts as `published` with the original
    `published_at` (UTC ms), drafts as `draft`. Keep a log: old id, new id, outcome.
 5. Old URLs: for each post whose old path differs from `/<slug>`, an owner token adds
-   `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`.
+   `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`. One row per path (a trailing slash and the query need none of their own; no wildcards). WordPress also needs `/feed` -> `/feed.xml`, `/category/<x>` -> `/tag/<its tag slug>` for each category, and each old image URL (`/wp-content/uploads/...`, sizes too) -> its new `src`, or image search traffic is lost. `?p=123` links are lost: a redirect matches the path only, so they land on the home page.
 6. Check: counts match the dry run, `GET /api/v1/media?missing_alt=true` is empty or reported,
    `GET /api/v1/media?missing_sizes=true` is empty (follow `next_cursor` to the end; else tell
-   the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice
-   on a post is a to-do, and every failure in the log is explained to the owner.
+   the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice on a post is a to-do, and every failure in the log is explained to the owner.
 
 Pace: a post save is ~40 of `write_daily_rows` (25 000 a day per user, all its tokens together; Free takes
 100 000 a site), so a big import spans days: on `api.daily_write_limit` stop, tell the owner, resume after `resets_at`.
@@ -53,6 +52,7 @@ Pace: a post save is ~40 of `write_daily_rows` (25 000 a day per user, all its t
 - WordPress blocks (`<!-- wp:... -->`) and shortcodes (`[caption]`, `[gallery]`): keep their
   content, drop the markers. Hugo `{{< figure >}}`, Jekyll `{% include %}`: same.
 - The title is the post's top heading: shift body headings so they start at `##`.
+- Each image alone in its own paragraph, blank lines around it, or it is not a figure and loses its caption. Body over 160 KiB (`api.body_too_large`): send raw UTF-8, not `\u`-escaped JSON (`blog guide write`); split a post still too long.
 - Comments, authors and users are not imported (no API route); say so in the report.
 
 Re-running is safe only if you skip posts whose `(lang, slug)` already exists (409 on `slug`).

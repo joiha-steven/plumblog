@@ -15,7 +15,7 @@ blog guide api
 the user's role; `--login <user>` with several owners; `--expires <days>`. Keep it in an environment
 variable, never in a file in git. `blog token list` shows tokens; `blog token revoke <id> --yes` ends one.
 
-- Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only.
+- Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only. A post body (create or edit) is at most 160 KiB (163,840 bytes), else 413 `api.body_too_large`: send text as raw UTF-8, never `\uXXXX` escapes (6 bytes a letter; Python: `json.dumps(..., ensure_ascii=False)`), which can push a long non-English post over; a post still too big must be split.
 - Times are UTC milliseconds. Lists: `limit` <= 100, then `cursor=<next_cursor>` until null. A 400 `input.invalid` on `cursor` means the cursor is stale (kept across an upgrade): start again without one.
 - `GET /api/v1/posts` also returns `counts` (posts per status) on the first page; `null` when `cursor` is set. Find posts by their words with `q=plum+jam` (title and body, every status, with any other filter; each word must start a word of the post).
 - Errors are `{"error": "<code>", "field": "<name>"}`: fix the named field, never retry blindly.
@@ -40,7 +40,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 
 CommonMark and GFM, footnotes, math (`$...$`, `$$...$$`), GitHub alerts (`> [!NOTE]`,
 `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`). No raw HTML: tags are dropped. An image alone in a
-paragraph is a figure; its title is the caption: `![alt](/media/12/heron.jpg "A heron")`.
+paragraph (blank lines around it) is a figure; its title is the caption: `![alt](/media/12/heron.jpg "A heron")`. With text on its line it is a small inline image with no caption.
 A YouTube or Vimeo URL alone on a line is an embed. Highlight sparingly: `==text==` (yellow),
 `=={green}text==`, `=={pink}text==` (any case); underline `++text++`. The title is the only top heading: start the body at `##`.
 

@@ -43,6 +43,7 @@ The owner sets `upload_daily_bytes` in the admin (Settings > General, "Daily upl
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.
 The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBLOG_LANG`, OS locale, else `en`); later runs never touch it.
+Search Console, Bing and other ownership checks: a DNS TXT record on Cloudflare, or a `<meta>` tag in the `custom-html` plugin's `head`; steps in `blog guide domain`. Then submit `/sitemap.xml`.
 
 ## Where a post is
 
