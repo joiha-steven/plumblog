@@ -40,6 +40,8 @@ and guess.
 - Real but out of scope: open an issue with the details and approve.
 - Before approving: if main moved after the green run started (`git log -1 --format=%cI origin/main`
   newer than the run's `createdAt`), the session merges main and pushes; a rerun keeps the old merge.
+  A push that is only that merge needs no re-review when `git merge-tree --write-tree <parents>`
+  equals `git rev-parse <merge>^{tree}` (a clean merge, nothing edited in it).
 - Approve:
   `gh pr merge <n> --auto --merge --match-head-commit <full sha>`
   Tell the session "approved at <sha>, push nothing".

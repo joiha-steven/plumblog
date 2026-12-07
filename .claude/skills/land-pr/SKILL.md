@@ -63,7 +63,7 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.
 - A rerun re-tests the merge commit its run started with, not today's main (#498 and #501, each
-  green alone, broke main together). To re-test against main, merge main and push; never rerun.
+  green alone, broke main together). Rerun only if main has not moved since; else merge it, push.
 - Logs: `gh run view <run-id> --job <job-id> --log`.
 - Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
 
