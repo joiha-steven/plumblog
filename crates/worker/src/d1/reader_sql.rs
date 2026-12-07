@@ -323,13 +323,16 @@ pub(super) const TRANSLATIONS: &str = "SELECT lang, slug, title FROM posts \
      ORDER BY lang";
 
 /// The published versions of the groups of `n` posts (`?` for each id): each post by primary
-/// key, its group by `posts_group_lang`. Unordered: the caller sorts the few rows.
+/// key, its group by `posts_group_lang`. Unordered: the caller sorts the few rows. A post that
+/// is not itself published has none. `+p.status` keeps that test out of index choice: with a
+/// plain term the D1 engine read `p` by `posts_admin` (every published row, 1030 of them in
+/// the contract's site) instead of the ids.
 pub(super) fn versions(n: usize) -> String {
     let marks = vec!["?"; n].join(", ");
     format!(
         "SELECT p.id, v.lang, v.slug, v.title FROM posts p JOIN posts v INDEXED BY posts_group_lang \
          ON v.translation_group = p.translation_group AND v.status = 'published' \
-         WHERE p.id IN ({marks}) AND p.status = 'published'"
+         WHERE p.id IN ({marks}) AND +p.status = 'published'"
     )
 }
 
@@ -1817,6 +1820,8 @@ pub(in crate::d1) mod plans {
             &["posts_group_lang"],
             false,
         );
+        // As above: D1 took `posts_admin` for a plain `p.status` term; the bundled SQLite does not.
+        assert!(versions(1).contains("+p.status = 'published'"));
         check(
             &c,
             "versions",
