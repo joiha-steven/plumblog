@@ -2,6 +2,7 @@
 //! breaks a page fails here before it reaches the Worker.
 
 mod common;
+mod css_cap;
 
 use common::runtime;
 use plumblog_markdown::Rendered;
@@ -137,7 +138,7 @@ fn every_page_kind_renders() {
     assert!(home.contains("href=\"/page/2\" rel=\"next\">Older posts"));
     assert!(home.contains("class=\"posts pinned\""));
     assert!(home.contains("/theme/assets/fonts/inter-latin.woff2"));
-    assert!(home.contains("--c-accent:light-dark(#8a2d6f,#e2a3d2)"));
+    assert!(home.contains("--c-accent:light-dark(#8a2d6f,#d898c8)"));
     assert!(!home.contains("{{"), "no unrendered template syntax");
 
     let html = theme
@@ -237,7 +238,7 @@ fn options_come_from_declarations_and_owner_values() {
     );
     assert_eq!(
         defaults.css(),
-        custom.css().replace("#123456,#abcdef", "#8a2d6f,#e2a3d2")
+        custom.css().replace("#123456,#abcdef", "#8a2d6f,#d898c8")
     );
 
     let a = post("first", "First", 0, false);
@@ -485,8 +486,9 @@ fn inlined_css_fits_the_budget() {
     println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
-    // The raw cap keeps growth visible in review.
-    assert!(len < 40_000, "inlined css grew to {len} bytes");
+    // The raw cap (base plus budgets/ files, see css_cap) keeps growth visible in review.
+    let cap = css_cap::css_raw_cap();
+    assert!(len < cap, "inlined css grew to {len} bytes (cap {cap})");
 }
 
 #[test]
@@ -1724,4 +1726,117 @@ fn the_byline_can_be_hidden_and_json_ld_keeps_the_author() {
     let off = render_with(&[("show_author", serde_json::json!(false))], "en", &body);
     assert!(!off.contains("class=\"byline\""));
     assert!(off.contains("\"author\":{\"@type\":\"Person\",\"name\":\"Mai\""));
+}
+
+/// `sel` without spaces around `>` or at either end.
+fn squash(sel: &str) -> String {
+    sel.split('>').map(str::trim).collect::<Vec<_>>().join(">")
+}
+
+/// Every rule in `css` as (selector list, declarations), comments dropped.
+fn rules(css: &str) -> Vec<(String, String)> {
+    let mut text = String::new();
+    let mut rest = css;
+    while let Some((before, after)) = rest.split_once("/*") {
+        text.push_str(before);
+        rest = after.split_once("*/").map_or("", |(_, a)| a);
+    }
+    text.push_str(rest);
+    let mut out = Vec::new();
+    for chunk in text.split('}') {
+        if let Some((head, body)) = chunk.rsplit_once('{') {
+            let sel = head.rsplit(['{', ';']).next().unwrap_or_default();
+            out.push((sel.to_owned(), body.to_owned()));
+        }
+    }
+    out
+}
+
+/// The letter-spacing a rule body sets, if any.
+fn tracking(body: &str) -> Option<&str> {
+    body.split(';').find_map(|d| {
+        d.split_once(':')
+            .filter(|(p, _)| p.trim() == "letter-spacing")
+            .map(|(_, v)| v.trim())
+    })
+}
+
+/// Selectors in `css` that tighten letter-spacing, less those the same file resets to 0 in CJK
+/// (`<sel>:is(:lang(ja), :lang(zh)) { letter-spacing: 0 }`).
+fn tightened(css: &str) -> Vec<String> {
+    let all = rules(css);
+    let reset: Vec<String> = all
+        .iter()
+        .filter(|(_, b)| tracking(b) == Some("0"))
+        .filter_map(|(s, _)| {
+            s.trim()
+                .strip_suffix(":is(:lang(ja), :lang(zh))")
+                .map(squash)
+        })
+        .collect();
+    all.iter()
+        .filter(|(_, b)| tracking(b).is_some_and(|v| v.starts_with('-')))
+        .flat_map(|(s, _)| s.split(',').map(squash).collect::<Vec<_>>())
+        .filter(|s| !reset.contains(s))
+        .collect()
+}
+
+#[test]
+fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
+    let css = load(&theme_files(), &BTreeMap::new()).css().to_owned();
+    // One unit for post spacing: the body line.
+    assert!(css.contains("--line:calc(var(--fs) * var(--lh))"), "{css}");
+    assert!(css.contains(".prose{--space:calc(var(--line) * .75)}"));
+    // CJK: no Latin tracking, kinsoku line breaks, a space beside Latin words.
+    let cjk = css
+        .split(".prose:is(:lang(ja),:lang(zh)){")
+        .nth(1)
+        .and_then(|r| r.split('}').next())
+        .expect("a CJK rule");
+    for decl in [
+        "letter-spacing:0",
+        "line-break:strict",
+        "text-autospace:normal",
+    ] {
+        assert!(cjk.contains(decl), "{decl} in {cjk}");
+    }
+    // Code keeps its monospace columns (no autospace after a kanji run).
+    assert!(css.contains(".prose :is(pre,code,kbd){text-autospace:no-autospace}"));
+    // No Latin tracking anywhere in CJK: every selector that tightens letter-spacing, in style.css
+    // and in every style option (writer, grid, book, magazine), is named in the reset, which
+    // outranks each of them; a list title (.entry > .entry-title) among them. A selector only a
+    // style option's markup has (grid cards) is reset in that option's file instead, so the
+    // default page names no option class (worker-test list-grid pins that).
+    let reset = css
+        .split(":is(:lang(ja),:lang(zh)),:is(")
+        .nth(1)
+        .and_then(|r| {
+            r.split("):is(:lang(ja),:lang(zh)){letter-spacing:0}")
+                .next()
+        })
+        .expect("a CJK tracking reset");
+    let named: Vec<String> = reset.split(',').map(squash).collect();
+    let mut tight = Vec::new();
+    for (path, text) in theme_files() {
+        if Path::new(&path).extension().is_some_and(|e| e == "css") {
+            tight.extend(tightened(&text).into_iter().map(|sel| (path.clone(), sel)));
+        }
+    }
+    assert!(
+        tight
+            .iter()
+            .any(|(p, sel)| p == "styles/writer.css" && sel == ".entry>.entry-title"),
+        "the writer list title is found: {tight:?}"
+    );
+    for (path, sel) in &tight {
+        assert!(
+            named.contains(sel),
+            "{path}: `{sel}` tightens tracking but is not in the CJK reset {named:?}"
+        );
+    }
+    // Phones: list markers stay inside the column.
+    assert!(
+        css.contains(".prose :is(ul,ol){padding-left:1.5em}"),
+        "{css}"
+    );
 }

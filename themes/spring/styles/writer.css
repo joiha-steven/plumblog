@@ -14,8 +14,8 @@ h1 { font-size: clamp(1.875rem, 1.4rem + 1.6vw, 2.375rem); line-height: 1.18; le
 .post-head .meta { margin-bottom: 1.1em; }
 .standfirst { font-size: var(--t-md); line-height: 1.55; margin-top: .9em; }
 .cover { margin-top: 2em; }
-.prose h2 { font-size: var(--t-lg); letter-spacing: -.016em; margin: 2.2em 0 .55em; }
-.prose h3 { font-size: var(--t-md); letter-spacing: -.01em; }
+.prose h2 { letter-spacing: -.016em; }
+.prose h3 { letter-spacing: -.01em; }
 blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 
 /* Home: every post is one row of the same grid, dates in a narrow mono column. Rows are
