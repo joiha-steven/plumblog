@@ -569,7 +569,8 @@ function usageCall<T>(params: URLSearchParams): Result<T> {
   const set = settings?.["upload_daily_bytes"];
   const limit = params.get("usage") === "off" ? 0 : typeof set === "number" ? set : 2 * GIB;
   const used = Math.round(0.4 * GIB);
-  return { ok: true, value: { used_bytes: used, limit_bytes: limit, left_bytes: Math.max(0, limit - used), resets_at: nextResetAt(Date.now()) } as T };
+  const fileMax = settings?.["media_file_max_bytes"];
+  return { ok: true, value: { used_bytes: used, limit_bytes: limit, left_bytes: Math.max(0, limit - used), resets_at: nextResetAt(Date.now()), file_max_bytes: typeof fileMax === "number" ? fileMax : 500 * 2 ** 20, part_bytes: 10 * 2 ** 20 } as T };
 }
 
 export function mockApi(params: URLSearchParams): Api {
@@ -1029,6 +1030,28 @@ export function mockApi(params: URLSearchParams): Api {
       const item: MediaItem = { id: ++mediaId, src: url, mime, bytes: file.size, kind, width: px?.[0] ?? null, height: px?.[1] ?? null, alt: "", variants: [], uploaded_by: me.user.id, created_at: Date.now() };
       library.unshift(item);
       return { ok: true, value: { id: item.id, url, width: item.width, height: item.height, item, existing: false } };
+    },
+    // Sends nothing: a part at a time, then the file as a file (a picture over 20 MB is one). `?upload=half` stops at 40% until cancelled.
+    async uploadParts(file, o) {
+      if (mode === "offline") return fail("network", 0);
+      const steps = 10;
+      for (let i = 1; i <= steps; i++) {
+        await new Promise((r) => {
+          const id = setTimeout(r, up === "slow" ? 1700 : 300);
+          o.signal?.addEventListener("abort", () => (clearTimeout(id), r(undefined)), { once: true });
+        });
+        if (o.signal?.aborted) return fail("cancelled", 0);
+        if (up === "fail" && i > steps / 2) return fail("internal", 500);
+        o.progress(i / steps);
+        if (up === "half" && i === 4) await new Promise((r) => o.signal?.addEventListener("abort", () => r(undefined), { once: true }));
+      }
+      const mime = mimeOf(file) ?? file.type;
+      const known = MEDIA_TYPES.find((x) => x.mime === mime);
+      // As the server stores it: a picture this big is a file with no sizes.
+      const stored = known?.kind === "picture" ? "application/octet-stream" : mime;
+      const item: MediaItem = { id: ++mediaId, src: `/media/${mediaId}/${encodeURIComponent(file.name)}`, mime: stored, bytes: file.size, kind: known?.kind === "picture" ? "file" : (known?.kind ?? "file"), width: null, height: null, alt: "", variants: [], uploaded_by: me.user.id, created_at: Date.now() };
+      library.unshift(item);
+      return { ok: true, value: { id: item.id, url: item.src, width: null, height: null, item, existing: false } };
     },
     async addVariant(id, v, signal) {
       await new Promise((r) => setTimeout(r, 150));

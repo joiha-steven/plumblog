@@ -1,8 +1,9 @@
 // PNG icons (apple-touch-icon, manifest 192/512) through the real Worker, local D1 and R2: the
-// owner uploads what the admin drew, the reader links and serves a size only while its hash is
+// owner uploads what the admin drew from their `site_icon`, the reader links and serves a size only while its hash is
 // the current inputs hash, and every refusal (role, type, bytes, size, hash, length) stores
 // nothing. The admin's drawing itself is tested in admin-icons.test.mjs.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { deflateSync } from "node:zlib";
@@ -22,7 +23,7 @@ before(async () => {
         (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
         (1, 1, 'boss', '${sha(OWNER)}', 'owner', ${T}, NULL, NULL), (2, 2, 'agent', '${sha(WRITER)}', 'writer', ${T}, ${T + DAY}, NULL);
-      INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_title', '"\u0110\u00E0 L\u1EA1t"', ${T});`,
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_icon', '"/media/x/icon.png"', ${T}), ('site_title', '"\u0110\u00E0 L\u1EA1t"', ${T});`,
   });
 });
 after(async () => {
@@ -112,11 +113,10 @@ const hashRows = () => worker.query("SELECT key FROM settings WHERE key LIKE 'si
 const home = async () => (await get("/")).text();
 const manifestIcons = async () => (await (await get("/manifest.webmanifest")).json()).icons;
 
-async function assertSvgOnly() {
+async function assertNoPngs() {
   assert.ok(!(await home()).includes("apple-touch-icon"));
   assert.deepEqual(await manifestIcons(), [
-    { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
-    { src: "/icon-maskable.svg", sizes: "any", type: "image/svg+xml", purpose: "maskable" },
+    { src: "/media/x/icon.png", sizes: "any", purpose: "any" },
   ]);
   for (const size of SIZES) {
     const res = await get(PATHS[size]);
@@ -125,20 +125,19 @@ async function assertSvgOnly() {
   }
 }
 
-test("before any upload: stale status, today's SVG-only output", async () => {
+test("before any upload: stale status, no PNG icons", async () => {
   const s = await status();
   assert.equal(s.status, 200, s.text);
   assert.match(s.json.hash, /^[0-9a-f]{64}$/);
   assert.deepEqual(
     s.json.sizes.map((x) => [x.size, x.fresh, x.src, x.plate]),
     [
-      // The hash as a query: the browser cache of /icon.svg must not hand back the old letter.
-      [180, false, `/icon-maskable.svg?v=${s.json.hash}`, "#fbf9f8"],
-      [192, false, `/icon.svg?v=${s.json.hash}`, null],
-      [512, false, `/icon.svg?v=${s.json.hash}`, null],
+      [180, false, "/media/x/icon.png", "#fbf9f8"],
+      [192, false, "/media/x/icon.png", null],
+      [512, false, "/media/x/icon.png", null],
     ],
   );
-  await assertSvgOnly();
+  await assertNoPngs();
 });
 
 test("a writer may neither read the status nor upload, and nothing is stored", async () => {
@@ -193,10 +192,10 @@ test("the hash rows cannot be written or cleared through the generic settings ro
     assert.equal(d.status, 400, key);
   }
   assert.deepEqual(hashRows(), []);
-  await assertSvgOnly();
+  await assertNoPngs();
 });
 
-test("uploaded PNGs are linked, listed and served like /icon.svg; a new letter makes them stale until drawn again", async () => {
+test("uploaded PNGs are linked, listed and served like /icon.svg; another icon makes them stale until drawn again", async () => {
   const first = (await status()).json.hash;
   for (const size of SIZES) {
     const r = await upload(size, first);
@@ -204,7 +203,7 @@ test("uploaded PNGs are linked, listed and served like /icon.svg; a new letter m
   }
   assert.ok((await status()).json.sizes.every((x) => x.fresh));
   assert.ok((await home()).includes(TOUCH));
-  assert.deepEqual((await manifestIcons()).slice(2), [
+  assert.deepEqual((await manifestIcons()).slice(1), [
     { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
     { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
   ]);
@@ -223,44 +222,47 @@ test("uploaded PNGs are linked, listed and served like /icon.svg; a new letter m
   const re = await upload(180, first);
   assert.equal(re.status, 204, re.text);
 
-  // THE MISMATCH CASE: another first letter is another drawing.
-  assert.equal((await putSetting("site_title", "Quiet Notes")).status, 204);
+  // THE MISMATCH CASE: another icon is another drawing.
+  assert.equal((await putSetting("site_icon", "/media/y/icon.png")).status, 204);
   const s = (await status()).json;
   assert.notEqual(s.hash, first);
   assert.ok(s.sizes.every((x) => !x.fresh));
-  await assertSvgOnly();
+  assert.ok(!(await home()).includes("apple-touch-icon"));
+  for (const size of SIZES) assert.equal((await get(PATHS[size])).status, 404);
   for (const size of SIZES) assert.equal((await upload(size, s.hash)).status, 204);
   assert.ok((await home()).includes(TOUCH));
-  assert.equal((await manifestIcons()).length, 4);
+  assert.equal((await manifestIcons()).length, 3);
   assert.equal((await get("/icon-512.png")).status, 200);
 
-  // An owner icon changes the inputs too, and the status says to draw it on the plate.
-  assert.equal((await putSetting("site_icon", "/media/x/icon.png")).status, 204);
-  const withIcon = (await status()).json;
-  assert.deepEqual(
-    withIcon.sizes.map((x) => [x.size, x.fresh, x.src, x.plate]),
-    [
-      [180, false, "/media/x/icon.png", "#fbf9f8"],
-      [192, false, "/media/x/icon.png", null],
-      [512, false, "/media/x/icon.png", null],
-    ],
-  );
-  assert.ok(!(await home()).includes("apple-touch-icon"));
-  assert.equal((await get("/apple-touch-icon.png")).status, 404);
+  // Without a `site_icon` the plum mark answers from the static assets, whatever R2 holds.
   assert.equal((await fetch(`${worker.url}/api/v1/settings/site_icon`, { method: "DELETE", headers: auth(OWNER) })).status, 204);
+  const plain = (await status()).json;
+  assert.deepEqual(
+    plain.sizes.map((x) => [x.size, x.fresh, x.src, x.plate]),
+    SIZES.map((size) => [size, true, "/icon.svg", null]),
+  );
+  assert.ok((await home()).includes(TOUCH));
+  assert.equal((await manifestIcons()).length, 4);
+  for (const size of SIZES) {
+    const mark = readFileSync(new URL(`../../web/icons/site-${size}.png`, import.meta.url));
+    assert.deepEqual(Buffer.from(await (await get(PATHS[size])).arrayBuffer()), mark, PATHS[size]);
+  }
+  // And the owner's icon wins again as soon as it is back, with the PNGs drawn from it.
+  assert.equal((await putSetting("site_icon", "/media/y/icon.png")).status, 204);
   assert.ok((await status()).json.sizes.every((x) => x.fresh), "back to the inputs the PNGs were drawn from");
+  assert.deepEqual(Buffer.from(await (await get(PATHS[180])).arrayBuffer()), png(180));
 });
 
 test("a hash row whose object carries other inputs is served briefly; a missing object is a 404; both logged and reported stale", async () => {
   // Rows the API would never write alone: two tabs uploading while the inputs changed (row and
   // object written in crossed order), or an upload cut off after its row.
-  await putSetting("site_title", "Racing");
+  await putSetting("site_icon", "/media/racing/icon.png");
   const { hash } = (await status()).json;
   assert.equal((await upload(192, "0".repeat(64))).status, 204);
   const now = Date.now();
   worker.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('site_icon_png_180', '"${hash}"', ${now}), ('site_icon_png_192', '"${hash}"', ${now}), ('site_icon_png_512', '"${hash}"', ${now})
     ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; UPDATE site SET content_version = content_version + 1 WHERE id = 1;`);
-  // The 180 object holds the previous title's PNG, the 192 one a hash of zeros: crossed. The page
+  // The 180 object holds the previous icon's PNG, the 192 one a hash of zeros: crossed. The page
   // links them, so a 404 would be a broken icon; they are served for a minute, never kept.
   const home = await (await get("/")).text();
   assert.ok(home.includes(TOUCH));
