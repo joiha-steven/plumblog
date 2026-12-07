@@ -108,7 +108,7 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "core_css",
         Use::Optional,
         Use::No,
-        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. The only one today is `motion`.",
+        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. Today: `motion` and `text`.",
     ),
     (
         "js",
@@ -256,6 +256,7 @@ pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
     files.read("theme.toml").map_or_else(Vec::new, |src| {
         let mut out = check("theme.toml", src, API);
         out.extend(core_css(files, src));
+        out.extend(super::text::check(files, src));
         out
     })
 }

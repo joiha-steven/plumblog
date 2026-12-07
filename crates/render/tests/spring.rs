@@ -1843,8 +1843,11 @@ fn tightened(css: &str) -> Vec<String> {
 fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     let css = load(&theme_files(), &BTreeMap::new()).css().to_owned();
     // One unit for post spacing: the body line.
-    assert!(css.contains("--line:calc(var(--fs) * var(--lh))"), "{css}");
-    assert!(css.contains(".prose{--space:calc(var(--line) * .75)}"));
+    assert!(
+        css.contains("--ty-line:calc(var(--ty-size) * var(--ty-lh))"),
+        "{css}"
+    );
+    assert!(css.contains(".prose{--space:var(--ty-gap)}"));
     // CJK: no Latin tracking, kinsoku line breaks, a space beside Latin words.
     let cjk = css
         .split(".prose:is(:lang(ja),:lang(zh)){")
@@ -1892,9 +1895,9 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
             "{path}: `{sel}` tightens tracking but is not in the CJK reset {named:?}"
         );
     }
-    // Phones: list markers stay inside the column.
+    // List markers stay inside the column.
     assert!(
-        css.contains(".prose :is(ul,ol){padding-left:1.5em}"),
+        css.contains("margin-block:0 var(--ty-gap);padding-left:1.4em"),
         "{css}"
     );
 }

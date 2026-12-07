@@ -50,7 +50,7 @@ fn an_unknown_name_is_skipped_and_reported() {
     let manifest = format!("{asked}\n{MANIFEST}");
     let files = runtime([("theme.toml", manifest.as_str()), ("style.css", STYLE)]);
     assert_eq!(unknown_core_css(&files), ["nope"]);
-    assert_eq!(core_css_names(), ["motion"]);
+    assert_eq!(core_css_names(), ["motion", "text"]);
 }
 
 /// What every opted-in page pays; run with `--nocapture` to read it.
@@ -59,4 +59,33 @@ fn the_motion_sheet_stays_small() {
     let added = css("core_css = [\"motion\"]").unwrap().len() - css("").unwrap().len();
     println!("motion sheet inlined: {added} bytes");
     assert!(added < 700, "{added}");
+}
+
+/// The faults a reader would see: each is a rule the renderer's output depends on.
+#[test]
+fn the_text_sheet_styles_what_the_renderer_writes() {
+    let out = css("core_css = [\"text\"]").unwrap();
+    for part in [
+        // A long formula scrolls instead of widening a phone.
+        ":has(> math[display=\"block\"]){overflow-x:auto",
+        // Column alignment is written as data-align, never align.
+        "[data-align=\"right\"]{text-align:right}",
+        // aligned, cases and matrices.
+        ".menv-alignlike mtd:nth-child(odd)",
+        ".menv-cases mtd:first-child",
+        // Punctuation stays with inline math.
+        ".nowrap{white-space:nowrap}",
+    ] {
+        assert!(out.contains(part), "{part} not in {out}");
+    }
+    // WebKit drops root and integral glyphs when every number takes a text font.
+    assert!(!out.contains("math mn"), "{out}");
+}
+
+/// What every opted-in page pays; run with `--nocapture` to read it.
+#[test]
+fn the_text_sheet_stays_small() {
+    let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
+    println!("text sheet inlined: {added} bytes");
+    assert!(added < 5000, "{added}");
 }

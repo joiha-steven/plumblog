@@ -1040,10 +1040,14 @@ fn check_fails_on_a_carried_file_that_is_not_utf8() {
     }
 }
 
-/// Adds `core_css = <value>` above the first table of theme.toml.
+/// Replaces the copied theme's `core_css` with `value`.
 fn set_core_css(dir: &Path, value: &str) {
     edit(dir, "theme.toml", |s| {
-        s.replacen("slots = [", &format!("core_css = {value}\nslots = ["), 1)
+        s.replacen(
+            "core_css = [\"motion\", \"text\"]",
+            &format!("core_css = {value}"),
+            1,
+        )
     });
 }
 

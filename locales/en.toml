@@ -1281,6 +1281,10 @@ fix = "Fix what the message names; `blog theme check` loads the theme exactly as
 what = "Template error: {detail}"
 fix = "Fix the template at that line and run the check again."
 
+[cli.finding.theme_text_metric]
+what = "`{selector}` sets `{property}`, which the core `text` sheet owns."
+fix = "Set a `--ty-*` value in `:root` instead, or leave the property out. A theme without `core_css = [\"text\"]` only gets this as a pointer."
+
 [cli.finding.theme_core_css]
 what = "`core_css` asks for `{name}`, which this core does not ship."
 fix = "Use only these: {known}. A theme that cannot work without a newer sheet raises `api.min`."

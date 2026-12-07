@@ -10,6 +10,7 @@ mod html;
 mod keep;
 mod link;
 mod marks;
+mod math_text;
 mod mathml;
 mod text;
 

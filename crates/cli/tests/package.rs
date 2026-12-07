@@ -325,8 +325,13 @@ fn theme_fixtures() -> Vec<Fixture> {
         (Kind::ThemeLoad, Target::Theme, |d| {
             edit(d, "theme.toml", |s| format!("{s}\nbroken = =\n"));
         }),
+        (Kind::ThemeTextMetric, Target::Theme, |d| {
+            edit(d, "style.css", |s| {
+                format!("{s}\nu {{ text-underline-offset: 1px; }}\n")
+            });
+        }),
         (Kind::ThemeCoreCss, Target::Theme, |d| {
-            edit(d, "theme.toml", |s| format!("core_css = [\"nope\"]\n{s}"));
+            edit(d, "theme.toml", |s| s.replace("\"text\"]", "\"nope\"]"));
         }),
         (Kind::ThemeTemplate, Target::Theme, |d| {
             edit(d, "templates/home.html", |s| {

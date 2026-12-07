@@ -30,11 +30,16 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 
 - On a site in several languages, post titles in the previous and next links and in related posts now say which language they are in. Screen readers read a Japanese title in a Japanese voice, and Chinese and Japanese titles get their own line breaking (#461).
 - A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins (#459).
+- Post text reads better in the default theme. Highlights leave room for stacked accents, your underline no longer looks like a link, nested lists indent clearly, and inline code follows the size of its line (#NNN).
 
 ### Fixed
 
 - Highlight and underline now work in Japanese, Chinese and Korean text. Before, the `==` and `++` marks showed on the page unless there was a space around them. A post you already published changes after your next edit to it (#490).
 - Long posts were refused once the whole request passed 160 KB. Import tools that escape every accented letter made a Vietnamese post hit that with far less text. Now the limit is 160 KB of the post's own text, however it is sent. A longer one gets a clear message in the editor with its size and the limit, and the editor stops sending it until you shorten it. Your text stays on your device (#447).
+- Safari left root signs, integral signs and tall brackets out of formulas. They show now (#NNN).
+- Post lists and feeds printed math as its source code. A simple formula now reads as text and a complex one as an ellipsis. Old posts update at their next save (#NNN).
+- A long formula made the whole page scroll sideways on a phone. It now scrolls on its own line (#NNN).
+- Table columns you aligned right or center stayed left. Aligned equations and cases lined up wrong. Both are fixed (#NNN).
 
 ### Before you update
 
@@ -48,6 +53,7 @@ semicolons. `scripts/check-changelog` checks the groups and the punctuation.
 - `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which versions of the theme and plugin rules it follows, like `api = { min = 1, max = 1 }`. Today's rules are version 1. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
 - A package can add `update_url`, an HTTPS address where it will announce new versions. Without one, your blog never checks that package for updates (#456).
 - `theme.toml` can name core stylesheets. `core_css = ["motion"]` gives your theme the same timings, page cross-fade and reduced motion support as every other theme that asks for it. It is optional, and the contract stays at version 1 (#498).
+- New core sheet `text`. Add it to `core_css` and set `--ty-*` values. `blog theme check` then refuses a theme that sets text sizes, leading, tracking or underlines on the same elements (#NNN).
 
 ### For contributors
 
