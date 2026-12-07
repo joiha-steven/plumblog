@@ -1,6 +1,8 @@
 //! Event-to-HTML writer. Own writer instead of pulldown-cmark's so the output matches the
 //! theme contract, raw HTML is dropped and URLs are filtered in one place.
 
+mod code;
+
 use crate::link::{self, Embed};
 use crate::marks;
 use crate::mathml;
@@ -52,6 +54,9 @@ struct Writer {
     metadata: bool,
     code: Option<CodeKind>,
     math_src: String,
+    /// The open code block's language and source, written out whole at its end (`code.rs`).
+    code_lang: String,
+    code_src: String,
     image: Vec<(String, String, bool)>,
     alt: String,
     figure: bool,
@@ -197,7 +202,7 @@ impl Writer {
             Some(CodeKind::Math) => self.math_src.push_str(t),
             Some(CodeKind::Code) => {
                 self.words.add(t);
-                self.esc(t);
+                self.code_src.push_str(t);
             }
             None => {
                 self.prose(t);
@@ -266,13 +271,8 @@ impl Writer {
                 } else {
                     self.code = Some(CodeKind::Code);
                     self.seen.code = true;
-                    self.push("<div class=\"code\"");
-                    if !lang.is_empty() {
-                        self.push(" data-lang=\"");
-                        self.esc(&lang);
-                        self.push("\"");
-                    }
-                    self.push("><pre><code>");
+                    self.code_lang = lang;
+                    self.code_src.clear();
                 }
             }
             Tag::List(start) => {
@@ -443,7 +443,7 @@ impl Writer {
                     self.math(&src, true);
                     self.push("\n");
                 } else {
-                    self.push("</code></pre></div>\n");
+                    self.end_code();
                 }
             }
             TagEnd::List(ordered) => {

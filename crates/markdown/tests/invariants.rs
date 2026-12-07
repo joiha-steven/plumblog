@@ -9,7 +9,6 @@ use std::path::Path;
 
 const HTML_ELEMENTS: &[&str] = &[
     "p",
-    "span",
     "em",
     "strong",
     "del",
@@ -44,6 +43,9 @@ const HTML_ELEMENTS: &[&str] = &[
     "td",
     "sup",
     "section",
+    // Only as a code line (`span.ln`) or punctuation kept with a formula (`span.nowrap`):
+    // raw HTML never reaches the output.
+    "span",
 ];
 
 const MATH_ELEMENTS: &[&str] = &[
@@ -85,6 +87,8 @@ const ATTRIBUTES: &[&str] = &[
     "role",
     "data-kind",
     "data-lang",
+    // A numbered code block's digit count, written by the renderer from a line count.
+    "data-digits",
     "data-align",
     // Table headers (`scope="col"`).
     "scope",

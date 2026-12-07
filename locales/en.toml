@@ -396,6 +396,7 @@ about = "List guides, or print one by topic"
 topic_help = "Guide topic (file name without .md)"
 list_head = "Guides (run `blog guide <topic>`):"
 options_summary = "Theme and plugin option schema (generated from code)"
+contract_summary = "Rules every theme and plugin must follow (generated from code)"
 token_summary = "Create the Cloudflare API token blog needs (generated from code)"
 topic_value = "TOPIC"
 
@@ -1378,6 +1379,51 @@ fix = "Fix the partial or option the message names. A plugin that fails is left 
 [cli.finding.plugin_css_size]
 what = "With this plugin enabled the stylesheet is {size} KB compressed; the limit is {max} KB."
 fix = "Trim the plugin's CSS."
+
+[cli.finding.package_id]
+what = "`id` is not valid."
+fix = "Set id = \"<author>/<name>\" in the manifest: both parts 1 to 40 characters of a-z, 0-9 and -, starting with a letter or digit, and the name part equal to `name`."
+
+[cli.finding.package_version]
+what = "`version` is not valid."
+fix = "Use semantic versioning: MAJOR.MINOR.PATCH such as 1.2.0, no leading zeros, optionally with -prerelease or +build. Raise it on every change that ships."
+
+[cli.finding.package_api]
+what = "`api` is not valid."
+fix = "Set api = { min = N, max = N } with whole numbers from 1, min not above max, covering API {api}; widen the range only after testing on that API."
+
+[cli.finding.package_update_url]
+what = "`update_url` is not valid."
+fix = "Use a plain https:// address (a public host, not localhost or a private address, no user name or password, no spaces, no #fragment, at most 512 characters), or remove the line: without it the package is never checked for updates."
+
+[cli.finding.package]
+id_missing = "`id` is missing."
+id_type = "`id` must be text like \"jane/spring\", got {got}."
+id_slash = "`id` must be your name and the package name joined by a slash, like `jane/spring`; got \"{got}\"."
+id_part = "`id` \"{got}\": each side of the slash must be 1 to 40 characters of a-z, 0-9 and -, starting with a letter or digit."
+id_name = "`id` ends in \"{idname}\" but `name` is \"{name}\"; they must match."
+version_missing = "`version` is missing."
+version_type = "`version` must be text like \"1.2.0\", got {got}."
+version_numbers = "`version` must be three numbers like 1.2.0 (no leading zeros), got \"{got}\"."
+version_identifier = "`version` has a bad -prerelease or +build part (empty, a character other than letters, digits and -, or a number with a leading zero): \"{got}\"."
+api_missing = "`api` is missing."
+api_shape = "`api` needs both `min` and `max` as whole numbers, like { min = 2, max = 2 }; got {got}."
+api_bound = "`api` numbers start at 1; got {got}."
+api_order = "`api` min {min} is above max {max}."
+api_range = "`api` covers {min} to {max} but this blog runs API {api}."
+update_url_type = "`update_url` must be text, got {got}."
+update_url_scheme = "`update_url` must start with https://, got \"{got}\"."
+update_url_host = "`update_url` has no host name: \"{got}\"."
+update_url_port = "`update_url` has a port that is not a number from 1 to 65535: \"{got}\"."
+update_url_local = "`update_url` points at localhost, which only this machine can reach: \"{got}\"."
+update_url_loopback = "`update_url` points at a loopback address (127.x.x.x or ::1): \"{got}\"."
+update_url_private = "`update_url` points at a private network address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7): \"{got}\"."
+update_url_link_local = "`update_url` points at a link-local address (169.254.x.x or fe80::/10): \"{got}\"."
+update_url_unspecified = "`update_url` points at an unspecified address (0.x.x.x or ::): \"{got}\"."
+update_url_userinfo = "`update_url` must not contain a user name or password: \"{got}\"."
+update_url_control = "`update_url` must not contain spaces or control characters: \"{got}\"."
+update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."
+update_url_length = "`update_url` is longer than 512 characters."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
