@@ -36,8 +36,11 @@ A blog deployed before one-click updates needs one `blog deploy` from the comput
   first; it rewinds posts written since):
 
   ```sh
-  blog rollback --db <bookmark>
+  blog rollback --db <bookmark> --yes
   ```
+- `migration_failed`: a database change failed, so the new version never went live and the old one
+  still serves. The change may be half applied: restore with the same command and the bookmark
+  shown on the page before anything else is written, then press "Done, start over".
 - A release that fails its safety check (signature or hash) is never installed. Do not work
   around it; check again later or use `blog update` and read its message.
 - "Blocked" notes: `min_from` (update with the `blog` tool first), a release without an admin
