@@ -42,12 +42,12 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
 3. `blog theme check paper` must end with no errors (warnings are allowed). It lists each
    problem with file, line and a fix.
-4. `blog theme install paper` puts the theme on the site with no deploy and makes it active
-   (`--no-activate`: install only). `blog theme use <id>@<version>` switches or rolls back
-   (`--default`: default theme), `blog theme installed` lists them. Token: `PLUMBLOG_TOKEN`.
+4. `blog theme install paper` installs it with no deploy and activates it (`--no-activate`: only
+   install); `blog theme use <id>@<version>` switches or rolls back (`--default`), `blog theme
+   installed` lists them. Token: `PLUMBLOG_TOKEN`. No MCP tool does this, by design: installing
+   code is the owner's call, through these commands or the admin.
 5. `blog theme rollback` goes back to the version before the last push (`blog theme list` shows
-   the versions; `--to <version-id>` picks one). `blog theme push --default` returns to the
-   default theme.
+   versions; `--to <id>` picks one); `blog theme push --default` returns to the default theme.
 
 Every file of a pushed theme is public on the site: never put tokens, keys or private notes in
 the folder (check refuses the obvious ones). Later `blog deploy` runs keep the pushed theme; if

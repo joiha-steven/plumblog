@@ -10,6 +10,7 @@ pub mod package;
 pub mod package_store;
 pub mod plan;
 pub mod shape;
+mod shape_table;
 pub mod site_image;
 pub mod sizes;
 pub mod slug;

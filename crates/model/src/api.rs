@@ -5,9 +5,13 @@
 use crate::Permission;
 
 mod caps;
+mod mcp;
 mod menu;
+mod packages;
 pub use caps::*;
+pub use mcp::tool_name;
 pub use menu::*;
+pub use packages::ROUTES;
 
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
@@ -864,8 +868,7 @@ const fn route(
     }
 }
 
-/// The whole `/api/v1` surface.
-pub const ROUTES: &[Route] = &[
+const CORE_ROUTES: &[Route] = &[
     route(
         RouteId::Reference,
         Method::Get,
@@ -1731,167 +1734,7 @@ pub const ROUTES: &[Route] = &[
         204,
         "none",
     ),
-    // Installed packages (docs/ARCHITECTURE.md, Theme and plugin packages), every status.
-    route(
-        RouteId::PackageList,
-        Method::Get,
-        "/api/v1/packages",
-        THEMES,
-        &[],
-        200,
-        "package_list",
-    ),
-    // A package file's raw bytes, named by their SHA-256 (64 lowercase hex): any other bytes
-    // are refused (400 `package.invalid`); bytes already stored are not written again.
-    Route {
-        max_body: crate::package_store::MAX_FILE_BYTES,
-        body: Body::Original,
-        ..route(
-            RouteId::PackageBlobPut,
-            Method::Put,
-            "/api/v1/packages/blobs/{sha}",
-            THEMES,
-            &[path_name("sha")],
-            204,
-            "none",
-        )
-    },
-    // Raw body: the theme document (`theme.json` as `blog theme push` builds it) plus `id`.
-    // Checked like a push (hash, paths, load, contract `api`); 409 `package.incomplete` names
-    // the files (`missing`) not uploaded yet. Installs, never activates.
-    Route {
-        max_body: crate::package_store::MAX_THEME_UPLOAD,
-        body: Body::Original,
-        ..route(
-            RouteId::PackageThemeInstall,
-            Method::Post,
-            "/api/v1/packages/themes",
-            THEMES,
-            &[],
-            201,
-            "package",
-        )
-    },
-    // `{id, version}` of an installed theme, or `{"default": true}` for the bundled one. The
-    // active theme becomes `previous` (activate it again to roll back) and pages roll over.
-    route(
-        RouteId::PackageThemeActivate,
-        Method::Put,
-        "/api/v1/packages/themes/active",
-        THEMES,
-        &[
-            opt("id", Type::Str),
-            opt("version", Type::Str),
-            opt("default", Type::Bool),
-        ],
-        200,
-        "package_list",
-    ),
 ];
-
-/// The MCP tool name of a route, or `None` when the route is not a tool (docs/ARCHITECTURE.md,
-/// MCP). Exhaustive on purpose: a route added to the table without this decision does not
-/// compile. Names are the id in snake case.
-#[must_use]
-pub const fn tool_name(id: RouteId) -> Option<&'static str> {
-    match id {
-        // Reference: `tools/list` already is the schema. MediaUpload: the body is raw image
-        // bytes, which a JSON-RPC message cannot carry.
-        // MediaOriginal: the answer is raw image bytes, not JSON. MediaVariant: raw image
-        // bytes in the body, like MediaUpload. SiteIconPut: a raw PNG body.
-        // The upload in parts: a part's body is raw bytes, and a JSON-RPC message cannot carry
-        // them, so the routes around it are no use to MCP either.
-        // User admin is session only, and MCP is token only: no tool could ever be allowed.
-        // Packages: raw bodies, and installing code is the owner's call through the CLI or
-        // the admin, not an AI tool's.
-        RouteId::PackageList
-        | RouteId::PackageBlobPut
-        | RouteId::PackageThemeInstall
-        | RouteId::PackageThemeActivate
-        | RouteId::Reference
-        | RouteId::MediaUpload
-        | RouteId::MediaUploadStart
-        | RouteId::MediaUploadGet
-        | RouteId::MediaUploadPart
-        | RouteId::MediaUploadComplete
-        | RouteId::MediaUploadAbort
-        | RouteId::MediaOriginal
-        | RouteId::MediaVariant
-        | RouteId::SiteIconPut
-        | RouteId::UserRole
-        | RouteId::UserDisabled
-        | RouteId::UserDelete
-        | RouteId::InviteList
-        | RouteId::InviteCreate
-        | RouteId::InviteRevoke => None,
-        RouteId::Me => Some("me"),
-        RouteId::MediaCleanStage => Some("media_clean_stage"),
-        RouteId::MediaCleanCommit => Some("media_clean_commit"),
-        RouteId::MediaCleanDiscard => Some("media_clean_discard"),
-        RouteId::MediaCleanTrash => Some("media_clean_trash"),
-        RouteId::MediaCleanStatus => Some("media_clean_status"),
-        RouteId::CommentList => Some("comment_list"),
-        RouteId::CommentQueue => Some("comment_queue"),
-        RouteId::CommentCounts => Some("comment_counts"),
-        RouteId::CommentModerate => Some("comment_moderate"),
-        RouteId::CommentDelete => Some("comment_delete"),
-        RouteId::WebhookList => Some("webhook_list"),
-        RouteId::WebhookCreate => Some("webhook_create"),
-        RouteId::WebhookUpdate => Some("webhook_update"),
-        RouteId::WebhookDelete => Some("webhook_delete"),
-        RouteId::WebhookRotateSecret => Some("webhook_rotate_secret"),
-        RouteId::UserList => Some("user_list"),
-        RouteId::LogList => Some("log_list"),
-        RouteId::StatsGet => Some("stats_get"),
-        RouteId::StatsPost => Some("stats_post"),
-        RouteId::PostList => Some("post_list"),
-        RouteId::PostGet => Some("post_get"),
-        RouteId::PostCreate => Some("post_create"),
-        RouteId::PostUpdate => Some("post_update"),
-        RouteId::PostTrash => Some("post_trash"),
-        RouteId::PostRestore => Some("post_restore"),
-        RouteId::PostDelete => Some("post_delete"),
-        RouteId::TagList => Some("tag_list"),
-        RouteId::TagTop => Some("tag_top"),
-        RouteId::TagGet => Some("tag_get"),
-        RouteId::TagCreate => Some("tag_create"),
-        RouteId::TagUpdate => Some("tag_update"),
-        RouteId::TagDelete => Some("tag_delete"),
-        RouteId::TagUsage => Some("tag_usage"),
-        RouteId::TagMerge => Some("tag_merge"),
-        RouteId::SeriesList => Some("series_list"),
-        RouteId::SeriesGet => Some("series_get"),
-        RouteId::SeriesCreate => Some("series_create"),
-        RouteId::SeriesUpdate => Some("series_update"),
-        RouteId::SeriesDelete => Some("series_delete"),
-        RouteId::SeriesUsage => Some("series_usage"),
-        RouteId::SeriesMerge => Some("series_merge"),
-        RouteId::MediaList => Some("media_list"),
-        RouteId::MediaGet => Some("media_get"),
-        RouteId::MediaUsage => Some("media_usage"),
-        RouteId::MediaUpdate => Some("media_update"),
-        RouteId::MediaDelete => Some("media_delete"),
-        RouteId::RedirectList => Some("redirect_list"),
-        RouteId::RedirectPut => Some("redirect_put"),
-        RouteId::RedirectDelete => Some("redirect_delete"),
-        RouteId::SettingList => Some("setting_list"),
-        RouteId::SettingPut => Some("setting_put"),
-        RouteId::SettingDelete => Some("setting_delete"),
-        RouteId::TimezoneList => Some("timezone_list"),
-        RouteId::SiteIcons => Some("site_icons"),
-        RouteId::ThemeList => Some("theme_list"),
-        RouteId::ThemeDeclarations => Some("theme_declarations"),
-        RouteId::ThemeOptions => Some("theme_options"),
-        RouteId::ThemeOptionPut => Some("theme_option_put"),
-        RouteId::ThemeOptionsDelete => Some("theme_options_delete"),
-        RouteId::PluginList => Some("plugin_list"),
-        RouteId::PluginPut => Some("plugin_put"),
-        RouteId::PluginDeclarations => Some("plugin_declarations"),
-        RouteId::PluginOptions => Some("plugin_options"),
-        RouteId::PluginOptionPut => Some("plugin_option_put"),
-        RouteId::PluginOptionsDelete => Some("plugin_options_delete"),
-    }
-}
 
 /// Path field values of a matched route, in pattern order.
 pub type PathValues<'a> = Vec<(&'static str, &'a str)>;

@@ -14,17 +14,14 @@
 1589 crates/cli/src/setup.rs
 870 crates/cli/src/theme/check.rs
 826 crates/markdown/src/html.rs
-# why: the four theme-package routes (#456, PR #488) must be rows of the one route table and RouteId, which routing, access checks, `blog guide api` and the admin's generated client all read; a second table would split that source.
-1942 crates/model/src/api.rs
+1876 crates/model/src/api.rs
 919 crates/model/src/image_strip.rs
 980 crates/model/src/image_strip/all.rs
-# why: the `package` and `package_list` answer shapes (#456, PR #488) sit with every other shape so the generated admin types and the shape tests cover them.
-1081 crates/model/src/shape.rs
+1058 crates/model/src/shape.rs
 1829 crates/render/src/theme.rs
 933 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
-# why: the error-code to HTTP status match is exhaustive by design; `package.invalid` and `package.incomplete` (#456, PR #488) add two arms.
-861 crates/worker/src/api/mod.rs
+859 crates/worker/src/api/mod.rs
 970 crates/worker/src/api/v1/lang_budget.rs
 1307 crates/worker/src/api/v1/media.rs
 1046 crates/worker/src/api/v1/media_clean.rs

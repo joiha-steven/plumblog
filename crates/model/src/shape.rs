@@ -192,7 +192,7 @@ pub struct Shape {
     pub props: &'static [Prop],
 }
 
-const fn p(name: &'static str, ty: Ty) -> Prop {
+pub(crate) const fn p(name: &'static str, ty: Ty) -> Prop {
     Prop {
         name,
         ty,
@@ -208,7 +208,7 @@ const fn nullable(name: &'static str, ty: Ty) -> Prop {
         null: true,
     }
 }
-const fn list(name: &'static str, ty: Ty) -> Prop {
+pub(crate) const fn list(name: &'static str, ty: Ty) -> Prop {
     Prop {
         name,
         ty,
@@ -452,19 +452,6 @@ const WEBHOOK_DELIVERY: &[Prop] = &[
 const WEBHOOK_ITEM: &[Prop] = &[nullable("last_delivery", Ty::Shape("webhook_delivery"))];
 
 const WEBHOOK_LIST: &[Prop] = &[list("webhooks", Ty::Shape("webhook_item"))];
-
-/// An installed package version. `status`: `active`, `previous` (what a rollback activates)
-/// or `installed`; `installed_at` in ms.
-const PACKAGE: &[Prop] = &[
-    p("kind", Ty::Str),
-    p("id", Ty::Str),
-    p("version", Ty::Str),
-    p("hash", Ty::Str),
-    p("status", Ty::Str),
-    p("installed_at", Ty::Int),
-];
-
-const PACKAGE_LIST: &[Prop] = &[list("packages", Ty::Shape("package"))];
 
 /// A user as `GET /api/v1/users` answers it: never the password hash, sessions, passkeys or
 /// tokens. `role` is a `Role` code (`ROLES` in the TS), which is emitted from the enum, not
@@ -733,7 +720,7 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
-pub const SHAPES: &[Shape] = &[
+pub(crate) const CORE_SHAPES: &[Shape] = &[
     Shape {
         name: "post_summary",
         extends: None,
@@ -885,16 +872,6 @@ pub const SHAPES: &[Shape] = &[
         props: WEBHOOK_LIST,
     },
     Shape {
-        name: "package",
-        extends: None,
-        props: PACKAGE,
-    },
-    Shape {
-        name: "package_list",
-        extends: None,
-        props: PACKAGE_LIST,
-    },
-    Shape {
         name: "user",
         extends: None,
         props: USER,
@@ -1043,7 +1020,7 @@ pub const SHAPES: &[Shape] = &[
 
 #[must_use]
 pub fn shape(name: &str) -> Option<&'static Shape> {
-    SHAPES.iter().find(|s| s.name == name)
+    crate::shape_table::SHAPES.iter().find(|s| s.name == name)
 }
 
 /// Every prop of a shape, inherited ones first.
@@ -1083,6 +1060,7 @@ impl Prop {
 mod tests {
     use super::*;
     use crate::api::{ROUTES, RouteId};
+    use crate::shape_table::SHAPES;
 
     #[test]
     fn post_routes_answer_with_a_defined_shape() {

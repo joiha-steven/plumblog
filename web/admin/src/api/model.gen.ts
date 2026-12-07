@@ -426,17 +426,6 @@ export interface WebhookItem extends Webhook {
 export interface WebhookList {
   webhooks: WebhookItem[];
 }
-export interface Package {
-  kind: string;
-  id: string;
-  version: string;
-  hash: string;
-  status: string;
-  installed_at: number;
-}
-export interface PackageList {
-  packages: Package[];
-}
 export interface User {
   id: number;
   login: string;
@@ -664,6 +653,17 @@ export interface OptionChoice {
   label: string;
   value: string;
   label_key: string;
+}
+export interface Package {
+  kind: string;
+  id: string;
+  version: string;
+  hash: string;
+  status: string;
+  installed_at: number;
+}
+export interface PackageList {
+  packages: Package[];
 }
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
@@ -1033,17 +1033,6 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "webhook_list": {
     "webhooks": "shape:webhook_item[]",
   },
-  "package": {
-    "kind": "string",
-    "id": "string",
-    "version": "string",
-    "hash": "string",
-    "status": "string",
-    "installed_at": "integer",
-  },
-  "package_list": {
-    "packages": "shape:package[]",
-  },
   "user": {
     "id": "integer",
     "login": "string",
@@ -1276,5 +1265,16 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "label": "string",
     "value": "string",
     "label_key": "string",
+  },
+  "package": {
+    "kind": "string",
+    "id": "string",
+    "version": "string",
+    "hash": "string",
+    "status": "string",
+    "installed_at": "integer",
+  },
+  "package_list": {
+    "packages": "shape:package[]",
   },
 };
