@@ -529,6 +529,7 @@ fx=target/package-release-test
 rm -rf "$fx"
 mkdir -p "$fx/in/worker" "$fx/in/assets/css" "$fx/in/migrations"
 echo 'export default {}' > "$fx/in/worker/index.js"
+printf '\0asm release build' > "$fx/in/worker/index_bg.wasm"
 echo 'body{}' > "$fx/in/assets/css/app.css"
 echo 'CREATE TABLE t(x);' > "$fx/in/migrations/0001_init.sql"
 a=$(scripts/package-release bundle "$fx/in" "$fx/a") || fail "package-release bundle failed"
@@ -538,6 +539,13 @@ b=$(scripts/package-release bundle "$fx/in" "$fx/b") || fail "package-release bu
 cmp -s "$a" "$b" || fail "package-release bundle is not reproducible: $a and $b differ"
 bj=$(tar -xzOf "$a" bundle.json) || fail "no bundle.json in $a"
 case "$bj" in *'"files":{"assets/css/app.css":"'*) ;; *) fail "bundle.json wrong in $a: $bj" ;; esac
+# A wasm with the test routes (built with `contract-tests`) must never be packaged.
+cp "$fx/in/worker/index_bg.wasm" "$fx/clean.wasm"
+printf '\0asm /__contract' > "$fx/in/worker/index_bg.wasm"
+if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release packaged a wasm with /__contract"; fi
+rm "$fx/in/worker/index_bg.wasm"
+if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release packaged a bundle without a wasm"; fi
+cp "$fx/clean.wasm" "$fx/in/worker/index_bg.wasm"
 ln -s index.js "$fx/in/worker/link.js"
 if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release accepted a symlink"; fi
 rm -rf "$fx"
