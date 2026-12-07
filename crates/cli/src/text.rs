@@ -199,6 +199,7 @@ codes! {
     ThemeUnrecoverable => "deploy.theme_unrecoverable",
     ThemeRollbackNoRecord => "theme.rollback_no_record",
     ThemeRollbackUnknown => "theme.rollback_unknown",
+    RerenderReleaseMismatch => "rerender.release_mismatch",
 }
 
 /// One language's `[cli]` text, English behind it.

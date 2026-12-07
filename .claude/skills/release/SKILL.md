@@ -45,6 +45,9 @@ On a fresh branch off main (skill `land-pr`):
   - Groups in this order, empty ones left out: New, Improved, Fixed, Before you update, Known
     issues, For theme and plugin authors, For contributors. Move each bullet to the group it belongs in. A fix says what the
     owner saw before and what happens now.
+  - Renderer changed since the last tag (`git diff vPREV -- crates/markdown/src`, output not
+    tests)? Then Before you update says to run `blog posts rerender` after `blog deploy`, or
+    saved posts keep the old rendering until their next edit.
   - Voice: native American English, plain words, short sentences, numbers instead of adjectives,
     no dashes or semicolons, no AI tells (skill list in `CHANGELOG.md`'s header). Read it aloud.
   - `scripts/check-changelog` must pass. It checks the groups and the punctuation, not the voice:

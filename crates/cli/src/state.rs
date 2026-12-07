@@ -83,6 +83,10 @@ pub struct DeployRecord {
     /// `None` for `blog deploy`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The `blog` release that deployed it, so its renderer: `blog posts rerender` refuses unless
+    /// the site serves the release running it. `None` in records older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<String>,
     /// The pushed theme this version serves; `None`: the embedded default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<ThemeRecord>,
