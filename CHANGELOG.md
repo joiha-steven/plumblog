@@ -1,10 +1,12 @@
 # Changelog
 
-What changed in each release, written for people who run a plumblog. New work goes under
-Unreleased, in the right group. When a release is cut, that section gets the version as its
-heading and becomes the GitHub release notes (`.claude/skills/release/SKILL.md`).
+What changed in each release, written for people who run a plumblog. A change adds one file,
+`changes/<group>/YYYY-MM-DD-<slug>.md`, holding its one bullet, so parallel PRs never edit the
+same lines. When a release is cut, `scripts/changelog-assemble` turns those files into the
+version's section, which becomes the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
-Each release uses these groups, in this order, and leaves out the empty ones:
+Each release uses these groups, in this order, and leaves out the empty ones (the folder under
+`changes/` is the group in lowercase with dashes, such as `before-you-update`):
 
 - `### New`: things you could not do before.
 - `### Improved`: things that work better, faster or more clearly.
@@ -16,45 +18,7 @@ Each release uses these groups, in this order, and leaves out the empty ones:
 
 Write for the owner, in plain American English: short sentences, one change per bullet, the
 issue or PR number at the end, numbers instead of adjectives, no dashes as punctuation and no
-semicolons. `scripts/check-changelog` checks the groups and the punctuation.
-
-## Unreleased
-
-### New
-
-- Redirect a whole old folder at once. In Settings > Redirects, an old address ending in `/*` covers every missing page under it. `/category/*` to `/tag/*` sends `/category/news` to `/tag/news`, and `/shop/*` to `/` sends the whole folder to your home page. Your pages and exact redirects still come first. A site can have 50 folder redirects (#450).
-- The main menu can hold pages and links, not just tags. Put About, a few tags and your GitHub in the order you want, up to 8 items, in Settings > Appearance. A page that you unpublish or delete drops out of the menu by itself (#449).
-- Show your tag, series and archive pages as a cloud: names are set larger the more posts they hold. Tags and series are mixed in an order that stays the same, and years stay newest first. It is off until you pick Cloud under Appearance, Options (#462).
-
-### Improved
-
-- The admin now moves one way throughout. The post settings panel slides in from the right even when it sits beside your text, and the bar over selected text opens at the same speed as other menus. If your device asks for less motion, buttons and switches no longer shift when you point at them or press them (#527).
-- Menus, search, side notes and page changes on the default theme now move the same way. Panels slide up into place in 180 milliseconds and color changes take 120 milliseconds. Menus and search no longer fade in (#515).
-- On a site in several languages, post titles in the previous and next links and in related posts now say which language they are in. Screen readers read a Japanese title in a Japanese voice, and Chinese and Japanese titles get their own line breaking (#461).
-- A blog without its own icon now shows the plumblog logo in browser tabs and on home screens, instead of the first letter of its name. The home screen versions work right away, with no visit to Settings. Your own site icon still wins (#459).
-
-### Fixed
-
-- Highlight and underline now work in Japanese, Chinese and Korean text. Before, the `==` and `++` marks showed on the page unless there was a space around them. A post you already published changes after your next edit to it (#490).
-- Long posts were refused once the whole request passed 160 KB. Import tools that escape every accented letter made a Vietnamese post hit that with far less text. Now the limit is 160 KB of the post's own text, however it is sent. A longer one gets a clear message in the editor with its size and the limit, and the editor stops sending it until you shorten it. Your text stays on your device (#447).
-
-### Before you update
-
-- If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).
-- The menu setting is now `site_menu`. Your current tag menu keeps working with nothing to do, and the first save in Settings > Appearance moves it over. Scripts that write `site_menu_tags` should write `site_menu` instead: once `site_menu` is saved, `site_menu_tags` is ignored (#449).
-- Theme authors: each `site.nav` item now also has `kind` (`tag`, `page` or `link`) and `rel` (`noopener` on a link to another site, else empty). Print `rel` when it is set. You never need `kind` to draw the menu (#449).
-- If you made your own theme, `blog theme push` refuses it until its `theme.toml` has `id`, `version` and `api`. The theme already on your site keeps working. Run `blog theme check` on its folder and add what it names (#456).
-
-### For theme and plugin authors
-
-- `theme.toml` and `plugin.toml` now need three fields, and `blog theme check` and `blog plugin check` refuse a package without them. `id` is your name and the package name, like `jane/paper`. `version` is a full version number like `1.2.0`, raised every time you ship a change. `api` says which versions of the theme and plugin rules it follows, like `api = { min = 1, max = 1 }`. Today's rules are version 1. `blog guide contract` lists every rule. Themes you already pushed keep working (#456).
-- A package can add `update_url`, an HTTPS address where it will announce new versions. Without one, your blog never checks that package for updates (#456).
-- `theme.toml` can name core stylesheets. `core_css = ["motion"]` gives your theme the same timings, page cross-fade and reduced motion support as every other theme that asks for it. It is optional, and the contract stays at version 1 (#498).
-- `blog theme check` now points out durations and easings typed straight into a stylesheet. It is an error for a theme that uses the motion sheet and a warning for any other. You can still set your own `--dur`, `--ease` and `--state` values (#515).
-
-### For contributors
-
-- Every release now ships a signed update pack (`plumblog-update-vX.Y.Z.blob` and `.json`). It is what the coming one-click update in the admin installs. `blog update --verify <folder>` checks a downloaded release offline: the signature, every file and the pack.
+semicolons. `scripts/check-changelog` checks the groups, the files and the punctuation.
 
 ## 0.1.1 Alpha
 

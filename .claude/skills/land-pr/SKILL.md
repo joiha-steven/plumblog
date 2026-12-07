@@ -24,7 +24,8 @@ git worktree add -b claude/<topic> .claude/worktrees/<session>-<topic> origin/ma
 
 ## 2. Commit: the pre-commit hook runs the fast check
 
-`scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs
+A change an owner would notice adds its release note as one new file, `changes/<group>/YYYY-MM-DD-<slug>.md`
+(rules atop `CHANGELOG.md`, never edited by a PR). `scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs
 `scripts/check --fast`: the text and path rules always; on a code change also `cargo fmt`, locale
 keys when locales changed, and clippy plus tests of only the crates touched (the Worker crate:
 wasm clippy only). It prints `check: fast mode (full suite runs in CI)` and what it skipped (perf,

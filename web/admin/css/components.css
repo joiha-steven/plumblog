@@ -295,7 +295,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 
 /* ===== App shell: sidebar, rail on tablets, floating glass bar on phones ===== */
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; }
-.side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
+.side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-24), env(safe-area-inset-left, 0px)); overflow: auto; }
 /* The mark's left edge lines up with the nav icons and the captions (one 12 px inset); the name follows it. */
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
 /* The build version: the subtitle of the site name (sidebar and sign-in), quiet meta text that links to the project. The name and
@@ -360,7 +360,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .bar-more { display: none; }
 @media (max-width: 1099px) {
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
-  .side { padding-inline: var(--sp-8); align-items: center; }
+  .side { padding-inline: var(--sp-24) var(--sp-8); align-items: flex-start; }
   .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .me .who { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }

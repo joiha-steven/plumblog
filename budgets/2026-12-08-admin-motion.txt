@@ -1,2 +1,2 @@
-# why: one reduced-motion rule that also stills press and lift, and the toast offset under its own name: 22470 -> 22480, +3 margin as before.
-css 7
+# why: one reduced-motion rule that also stills press and lift, and the toast offset under its own name: +9 B gzip. On main with #504 (22485), the build measures 22494, as CI did against the cap 22493: 11 leaves the same 3 B margin as before.
+css 11
