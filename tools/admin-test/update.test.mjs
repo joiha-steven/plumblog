@@ -25,7 +25,9 @@ test("shows the running and the new version with its date and notes; the form is
   assert.match(s.box.textContent, new RegExp(T("current", { version: "0.1.1" })));
   assert.match(s.box.textContent, /Version 0\.1\.2 is ready/);
   assert.match(s.box.textContent, /Dec 8, 2026/);
-  assert.equal($(s.box, ".upd-notes h2").textContent, "Fixes");
+  assert.equal($(s.box, ".upd-notes h2"), null, "the notes' own leading heading is dropped: the label above them says it");
+  assert.equal($(s.box, ".upd-notes li").textContent, "Faster feeds");
+  assert.equal(s.box.textContent.includes("Fixes"), false);
   assert.equal($(s.box, ".upd-notes a").getAttribute("rel"), "noopener noreferrer");
   assert.ok(updateBtn(s));
   const f = $(s.box, "#upd-token");
@@ -171,6 +173,14 @@ test("a run already going when the page opens shows its progress and Continue; i
   assert.match(s.box.textContent, new RegExp(T("done", { version: "0.1.2" })));
 });
 
+test("notes that do not begin with a heading are shown whole; only a leading heading goes", async () => {
+  const notes = "<p>Intro.</p><h2>Later heading</h2><p>More.</p>";
+  const s = await ready({ i: info({ latest: { ...info().latest, notes_html: notes } }) });
+  assert.equal($(s.box, ".upd-notes").innerHTML, notes);
+  const lead = await ready({ i: info({ latest: { ...info().latest, notes_html: "<h1>Release</h1><h2>Inner</h2><p>Body.</p>" } }) });
+  assert.equal($(lead.box, ".upd-notes").innerHTML, "<h2>Inner</h2><p>Body.</p>", "only the first heading is removed");
+});
+
 test("a failure after the canary offers Roll back, the restore point and the command; Roll back sends rollback", async () => {
   const s = await ready({ failAt: 7 });
   paste(s);
@@ -178,7 +188,7 @@ test("a failure after the canary offers Roll back, the restore point and the com
   await settle();
   await settle();
   assert.match(s.box.textContent, new RegExp(T("err_health_failed")));
-  assert.match(s.box.textContent, /It stopped at: Testing the new version/);
+  assert.equal(s.box.textContent.includes("It stopped at"), false, "one message, not a second line about the step");
   assert.equal($(s.box, ".upd-bar"), null);
   assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
   btn(s.box, T("copy")).click();
@@ -198,15 +208,40 @@ test("the roll back sentence depends on the failed step: canary and health reach
   updateBtn(s).click();
   await settle();
   await settle();
-  assert.match(s.box.textContent, /No visitor saw the new version\. Roll back to remove it and stay on version 0\.1\.1\./);
+  assert.match(s.box.textContent, /The new version didn't pass its test\. No visitor saw it\. Roll back to stay on 0\.1\.1\./);
   assert.equal(s.box.textContent.includes("already reached"), false);
   const p = await ready({ failAt: 8 });
   paste(p);
   updateBtn(p).click();
   await settle();
   await settle();
-  assert.match(p.box.textContent, /The new version already reached some visitors/);
+  assert.match(p.box.textContent, /Some visitors already saw it\. Roll back to put 0\.1\.1 back\./);
   assert.equal(p.box.textContent.includes("No visitor saw"), false);
+});
+
+test("a health timeout with no migration run is one message and one Roll back, with no restore card", async () => {
+  const s = await ready({ failAt: 7, failCode: "health_timeout", migrated: false });
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  await settle();
+  const text = s.box.textContent;
+  assert.match(text, /The new version didn't come online within 3 minutes\. No visitor saw it\. Roll back to stay on 0\.1\.1\./);
+  for (const gone of ["It stopped at", "Roll back first", "Roll back to remove it"]) assert.equal(text.includes(gone), false, gone);
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]'), null, "no migration ran: nothing to restore");
+  assert.equal(s.box.querySelectorAll('[role="alert"]').length, 1, "one alert");
+  assert.equal([...s.box.querySelectorAll("button")].filter((b) => b.textContent === T("rollback")).length, 1);
+});
+
+test("a timeout after a migration ran keeps the restore card beside the one message", async () => {
+  const s = await ready({ failAt: 7, failCode: "health_timeout" });
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  await settle();
+  assert.match(s.box.textContent, /No visitor saw it\. Roll back to stay on 0\.1\.1\./);
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
+  assert.equal(s.box.querySelectorAll('[role="alert"]').length, 1);
 });
 
 test("a failure before the canary has no Roll back; it keeps the restore point until the owner clears it", async () => {
@@ -219,8 +254,8 @@ test("a failure before the canary has no Roll back; it keeps the restore point u
   assert.equal(btn(s.box, T("rollback")), undefined);
   assert.equal(btn(s.box, T("start_again")), undefined, "a new run would overwrite the restore point");
   assert.equal(btn(s.box, T("cancel")), undefined);
-  assert.ok($(s.box, 'input[aria-label="Database restore point"]'), "the restore point is shown once there is one");
-  assert.ok(btn(s.box, T("dismiss")));
+  assert.equal($(s.box, 'input[aria-label="Database restore point"]'), null, "the failed migration changed nothing: no restore card");
+  assert.ok(btn(s.box, T("dismiss")), "the held bookmark still blocks a new run until cleared");
 });
 
 test("a failure before the restore point offers Try again; the token was dropped with the run", async () => {

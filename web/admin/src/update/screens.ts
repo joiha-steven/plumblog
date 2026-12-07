@@ -3,7 +3,7 @@
 import type { ApiError } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
-import { canCancel, canRollback, canaryOnly, holdsRestorePoint, installable, isLive, blockKind, rollbackFirst, unsafe } from "./logic";
+import { canCancel, canRollback, canaryOnly, holdsRestorePoint, installable, isLive, blockKind, rollbackFirst, showsRestorePoint, unsafe } from "./logic";
 import type { TokenPanel } from "./token";
 import type { Run, UpdateInfo } from "./types";
 import { TOOL_DOCS, callText, errorText, latestView, restoreView, rolledBackText, stepText, unsafeView, type progressView } from "./view";
@@ -70,21 +70,25 @@ export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLEl
     case "cancelled":
       return [h("p", { role: "status" }, t("admin.update.cancelled", { version: r.from_version })), h("div", { class: "btn-row" }, c.checkBtn)];
     case "rolled_back":
-      return [h("p", { role: "status" }, rolledBackText(r)), r.bookmark ? restoreView(r.bookmark) : null, h("div", { class: "btn-row" }, holdsRestorePoint(r) ? c.dismissBtn : c.checkBtn)].filter((x): x is HTMLElement => x !== null);
+      return [h("p", { role: "status" }, rolledBackText(r)), showsRestorePoint(r) ? restoreView(r.bookmark) : null, h("div", { class: "btn-row" }, holdsRestorePoint(r) ? c.dismissBtn : c.checkBtn)].filter((x): x is HTMLElement => x !== null);
     case "failed": {
       const why = r.error ? errorText(r.error.code) : t("admin.update.err_other", { code: "unknown" });
       if (r.error?.detail) console.error(`admin update: run ${r.id} failed at ${r.error.step}: ${r.error.code}: ${r.error.detail}`);
+      const restore = showsRestorePoint(r) ? restoreView(r.bookmark) : null;
+      const title = h("h3", { class: "grp" }, t("admin.update.failed_title"));
+      if (rollbackFirst(r)) {
+        // One message: what failed, who saw it, what the button does (the screen's only action is the Roll back button).
+        const hint = canaryOnly(r) ? t("admin.update.rollback_hint_canary", { version: r.from_version }) : t("admin.update.rollback_hint", { version: r.from_version });
+        return [title, h("p", { class: "err", role: "alert" }, h("span", {}, why), " ", h("span", {}, hint)), restore, ...askToken(c, p), h("div", { class: "btn-row" }, c.rollbackBtn)].filter((x): x is HTMLElement => x !== null);
+      }
       const out: (HTMLElement | null)[] = [
-        h("h3", { class: "grp" }, t("admin.update.failed_title")),
+        title,
         h("p", { class: "err", role: "alert" }, why),
         r.error ? h("p", { class: "hint" }, t("admin.update.failed_at", { step: stepText(r.error.step, r.detail) })) : null,
+        restore,
       ];
-      const restore = r.bookmark ? restoreView(r.bookmark) : null;
-      if (rollbackFirst(r)) {
-        const hint = canaryOnly(r) ? t("admin.update.rollback_hint_canary", { version: r.from_version }) : t("admin.update.rollback_hint", { version: r.from_version });
-        out.push(h("p", { class: "upd-blocked", role: "status" }, t("admin.update.rollback_first")), h("p", {}, hint), restore, ...askToken(c, p), h("div", { class: "btn-row" }, c.rollbackBtn));
-      } else if (holdsRestorePoint(r)) out.push(restore, h("div", { class: "btn-row" }, c.dismissBtn));
-      else out.push(restore, ...(installable(i) ? [...askToken(c, p), h("div", { class: "btn-row" }, c.tryBtn)] : []));
+      if (holdsRestorePoint(r)) out.push(h("div", { class: "btn-row" }, c.dismissBtn));
+      else if (installable(i)) out.push(...askToken(c, p), h("div", { class: "btn-row" }, c.tryBtn));
       return out.filter((x): x is HTMLElement => x !== null);
     }
   }

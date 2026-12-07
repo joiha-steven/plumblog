@@ -90,9 +90,10 @@ export function errorText(code: string): string {
 /** A rolled back run: the owner's rollback, or the one the health step made by itself (why, then). */
 export function rolledBackText(r: Run): string {
   const version = r.from_version;
-  if (r.error?.code === "health_timeout") return t("admin.update.rolled_back_timeout", { version });
-  if (r.error?.code === "health_failed") return t("admin.update.rolled_back_failed", { version });
-  return t("admin.update.rolled_back", { version });
+  const code = r.error?.code;
+  const why = code === "health_timeout" ? t("admin.update.rolled_back_timeout", { version }) : code === "health_failed" ? t("admin.update.rolled_back_failed", { version }) : t("admin.update.rolled_back", { version });
+  // The database sentence points at the restore card, so it only appears where the card does.
+  return r.error && r.migrated ? `${why} ${t("admin.update.rolled_back_db")}` : why;
 }
 
 /** A request the server refused outright (no run came of it): a known update code in words, else a generic line with the code. */
@@ -106,6 +107,9 @@ export function callText(e: { code: string }): string {
 export function latestView(l: Latest): HTMLElement {
   const notes = h("div", { class: "upd-notes", dir: "auto" });
   notes.innerHTML = l.notes_html;
+  // Our own "What's new" label heads the block: a release's own first heading ("What changed") would be a second one.
+  const first = notes.firstElementChild;
+  if (first && /^H[1-6]$/.test(first.tagName) && notes.firstChild === first) first.remove();
   for (const a of notes.querySelectorAll("a")) a.setAttribute("target", "_blank"), a.setAttribute("rel", "noopener noreferrer");
   return h(
     "div",

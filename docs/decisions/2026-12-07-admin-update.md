@@ -12,9 +12,17 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   upload is not the deployed version (a failed or rolled back canary, or a split deployment) it
   refuses with error 10215 (drill on a throwaway Worker). The switch checks the same first and
   answers `update.rollback_first`, a plain sentence instead of a Cloudflare error.
-- **One step per request, the browser driving.** The free plan gives a request about 10 ms of
-  CPU; every step measured at or under 13 ms. The run lives in R2 between requests, so a lost
-  connection resumes at the same step; one run at a time (`run_busy`).
+- **One step per request, the browser driving.** The free plan gives a request 10 ms of CPU.
+  Measured on a real Cloudflare **paid** account (the #499 drill), CPU per step:
+  `upload_version` 75-77 ms, `start` 22-27, `assets_session` 14-16, each asset batch 12-24,
+  `migrate` 6-18, health checks 7-38, the rest 7-14. So most steps are over the free limit and
+  `upload_version` far over it. Unproven on a free account (issue #347). If free cuts a step,
+  the request dies before it writes state. The run stays at that step with its lease, which
+  frees after 180 s. A step cut before the bookmark can be cancelled. A step cut after
+  migrations can be abandoned once it has made no progress for a while; the run then fails
+  and shows the restore point. A step that is always cut never finishes: that site must update
+  with `blog update`. The run lives in R2 between requests, so a lost connection resumes at the
+  same step; one run at a time (`run_busy`).
 - **Newer releases only.** The gate refuses a release older than or equal to the running one,
   checked when the admin looks for updates, at `verify_sums` and again at `fetch_index`: a
   taken-over admin must not replay an old, genuinely signed but vulnerable release. The trusted

@@ -58,6 +58,8 @@ export interface Run {
   error: RunError | null;
   /** The database restore point saved before the first migration. */
   bookmark: string | null;
+  /** True once at least one migration of this run was applied: only then the restore point undoes anything. */
+  migrated: boolean;
   previous_version_id: string | null;
   /** What the run allows now, computed by the server (never guessed from the step). */
   can_cancel: boolean;

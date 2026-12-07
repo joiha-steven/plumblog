@@ -1,7 +1,7 @@
 /**
  * The mock's self-update (`/api/v1/update`, Settings > Update): in memory, one step per call as the server does.
  * Flags `?update=`: `uptodate`, `older`, `min_from`, `tool` (no pack), `deploy` (needs a deploy first), `github` (unreachable), `error` (the read fails),
- * `running` (a run found open, at step 5 of 12), `health` (found at the health check, third try), `unsafe` (the newest release failed its safety check), `failed` (found failed after the canary, with a restore point),
+ * `running` (a run found open, at step 5 of 12), `health` (found at the health check, third try), `unsafe` (the newest release failed its safety check), `failed` (found failed after the canary, with a restore point), `timeout` (found failed at health with no migration run: no restore card),
  * `remember` (the server holds a token), `long` (very long notes), `drop` (the connection drops once, at step 5),
  * `failpre` (a migration fails during the run), `failpost` (the health check fails, after the canary).
  * `?role=writer`: 403. Mock only: no token is checked, none is stored.
@@ -38,6 +38,7 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
   status: "running",
   detail: FLOW[i]?.[1] ?? {},
   error: null,
+  migrated: i >= 7,
   bookmark: i >= 6 ? "00000a1b-0000c2d3-4e5f6a7b8c9d0e1f" : null,
   previous_version_id: i >= 8 ? "mock-version-old" : null,
   can_cancel: i <= 5 && over.status === undefined,
@@ -50,7 +51,7 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
   let remembered = flag === "remember";
-  let at = flag === "running" ? 4 : flag === "failed" || flag === "health" ? 9 : -1;
+  let at = flag === "running" ? 4 : flag === "failed" || flag === "timeout" || flag === "health" ? 9 : -1;
   let dropped = false;
   let proofed = false;
   let cleared = false;
@@ -67,7 +68,7 @@ export function updateMock(params: URLSearchParams) {
       min_from: flag === "min_from" ? "0.1.1" : null,
       remember_token: remembered,
       batch_files: 5,
-      run: cleared ? null : flag === "running" ? runAt(4) : flag === "health" ? runAt(9, { detail: { health_tries: tries, health_ms: tries * 3000 } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : null,
+      run: cleared ? null : flag === "running" ? runAt(4) : flag === "health" ? runAt(9, { detail: { health_tries: tries, health_ms: tries * 3000 } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : flag === "timeout" ? runAt(9, { status: "failed", migrated: false, error: { code: "health_timeout", step: "health", detail: "mock" } }) : null,
     };
   };
 

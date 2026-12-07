@@ -206,7 +206,7 @@ test("a failing migration applies nothing of its file: failed migration_failed, 
   ok(await step());
   assert.ok(tableExists("upd_ok"));
   const r = ok(await step());
-  assert.deepEqual([r.status, r.step, r.error.code, r.error.step, r.bookmark], ["failed", "migrate", "migration_failed", "migrate", fake.state.cf.bookmark]);
+  assert.deepEqual([r.status, r.step, r.error.code, r.error.step, r.bookmark, r.migrated], ["failed", "migrate", "migration_failed", "migrate", fake.state.cf.bookmark, true]); // one earlier migration of this run was applied
   assert.match(r.error.detail, /0038_upd_bad\.sql/);
   assert.equal(r.detail.migration, "0038_upd_bad.sql", "the page names the file that failed");
   assert.ok(!tableExists("upd_half"), "no partial table");

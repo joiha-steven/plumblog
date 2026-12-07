@@ -105,7 +105,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     heldToken = token;
     panel.clear();
     // Until the first answer the screen already shows a run at its first step.
-    if (action === "start" && info) run = { id: "", version: version ?? "", from_version: info.running.version, step: "verify_sums", index: 0, total: 1, status: "running", detail: {}, error: null, bookmark: null, previous_version_id: null, can_cancel: true, can_roll_back: false, can_dismiss: false };
+    if (action === "start" && info) run = { id: "", version: version ?? "", from_version: info.running.version, step: "verify_sums", index: 0, total: 1, status: "running", detail: {}, error: null, bookmark: null, migrated: false, previous_version_id: null, can_cancel: true, can_roll_back: false, can_dismiss: false };
     if (run) progress.set(run);
     void go(firstBody(action, token, version));
   }

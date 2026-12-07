@@ -63,6 +63,8 @@ export const publicRun = (r) => ({
   detail: r.detail ?? {},
   error: r.error ?? null,
   bookmark: r.bookmark ?? null,
+  // Whether this run changed the database: the restore point only matters then (a bookmark is taken even when the pack has no migration).
+  migrated: (r.migrations_applied ?? []).length > 0,
   previous_version_id: r.previous_version_id,
   // Computed here, so the admin never guesses from step positions.
   can_cancel: canCancel(r),

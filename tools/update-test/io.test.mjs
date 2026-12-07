@@ -124,7 +124,7 @@ test("one lease at a time; a dead holder's lease frees itself; a stale run write
   const stored = await loadRun(b);
   assert.equal(stored.run.step, "fetch_index");
   assert.ok(busy(stored.run));
-  assert.deepEqual(Object.keys(publicRun(stored.run)), ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "previous_version_id", "can_cancel", "can_roll_back", "can_dismiss", "probe"]);
+  assert.deepEqual(Object.keys(publicRun(stored.run)), ["id", "version", "from_version", "step", "index", "total", "status", "detail", "error", "bookmark", "migrated", "previous_version_id", "can_cancel", "can_roll_back", "can_dismiss", "probe"]);
   assert.equal(publicRun(stored.run).index, 1);
   assert.equal(publicRun(stored.run).probe, null, "no probe before health");
   const probe = { path: "/api/v1/update/probe", header: "h", value: "v", nonce: "n" };

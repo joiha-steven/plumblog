@@ -35,6 +35,9 @@ export const rollbackFirst = (r: Run | null): boolean => r !== null && r.status 
 /** A finished run whose database restore point must stay on screen until the owner clears it. */
 export const holdsRestorePoint = (r: Run): boolean => (r.status === "failed" || r.status === "rolled_back") && r.bookmark !== null;
 
+/** The restore point card is for a run that changed the database; a bookmark alone (no migration ran) undoes nothing. */
+export const showsRestorePoint = (r: Run): r is Run & { bookmark: string } => r.bookmark !== null && r.migrated;
+
 /** A failure while the new version sits at 0% (canary, health): no visitor has seen it yet. */
 export const canaryOnly = (r: Run): boolean => ["deploy_canary", "health"].includes(r.error?.step ?? r.step);
 

@@ -92,6 +92,8 @@ const runAt = (i, over = {}) => ({
   status: "running",
   detail: FLOW[i][1],
   error: null,
+  // Apply to a run that got past `migrate` (index 4).
+  migrated: i >= 5,
   bookmark: i >= 4 ? "bm-0123" : null,
   previous_version_id: i >= 6 ? "v-old" : null,
   // As the server computes them: cancel while D1 is untouched, roll back from the canary on.
@@ -108,7 +110,7 @@ const runAt = (i, over = {}) => ({
  * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -173,7 +175,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
         case "rollback":
           return { ok: true, value: runAt(at, { status: "rolled_back" }) };
       }
-      if (at === failAt) return { ok: true, value: runAt(at, { status: "failed", error: { code: failCode, step: FLOW[at][0], detail: "x" } }) };
+      if (at === failAt) return { ok: true, value: runAt(at, { status: "failed", ...(migrated === undefined ? {} : { migrated }), error: { code: failCode, step: FLOW[at][0], detail: "x" } }) };
       if (at >= FLOW.length) return { ok: true, value: runAt(FLOW.length - 1, { status: "done", index: FLOW.length }) };
       return { ok: true, value: runAt(at) };
     },
