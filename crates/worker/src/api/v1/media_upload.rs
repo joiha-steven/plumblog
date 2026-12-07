@@ -4,6 +4,8 @@
 //! 404, as for an id that does not exist. The rows (`media_uploads`, `media_upload_parts`) are
 //! what lets a client resume after a lost connection and the cron clean up what was left.
 
+use std::fmt::Arguments;
+
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{RouteId, UPLOAD_PART_BYTES, UPLOAD_PARTS_TTL_MS};
 use plumblog_model::image_strip::Mode;
@@ -13,7 +15,7 @@ use plumblog_store::{
     Media, MediaStore, MediaUpload, MediaUploadStore, NewMedia, NewMediaUpload, UploadPart,
 };
 use plumblog_syslog::Scope;
-use worker::{Bucket, Data, HttpMetadata, Range, UploadedPart};
+use worker::{Bucket, Data, HttpMetadata, MultipartUpload, Range, UploadedPart};
 
 use super::media::{
     alt, bucket, existing, file_max, invalid, key_name, media_json, release, reserve, stored_name,
@@ -39,43 +41,89 @@ fn part_size(u: &MediaUpload, n: i64) -> i64 {
 }
 
 fn upload_json(u: &MediaUpload, parts: &[UploadPart]) -> String {
-    let done: Vec<String> = parts.iter().map(|p| p.n.to_string()).collect();
+    let media = u.media_id.map(|m| m.0);
+    upload_view(
+        u.id,
+        [u.bytes, u.part_bytes, u.parts, u.created_at],
+        media,
+        parts,
+    )
+}
+
+/// The upload's answer from its id and `[bytes, part_bytes, parts, created_at]`.
+fn upload_view(
+    id: i64,
+    [bytes, part_bytes, parts, created_at]: [i64; 4],
+    media: Option<i64>,
+    done: &[UploadPart],
+) -> String {
+    let done: Vec<String> = done.iter().map(|p| p.n.to_string()).collect();
     object(&[
-        ("id", Out::Int(u.id)),
-        ("bytes", Out::Int(u.bytes)),
-        ("part_bytes", Out::Int(u.part_bytes)),
-        ("parts", Out::Int(u.parts)),
+        ("id", Out::Int(id)),
+        ("bytes", Out::Int(bytes)),
+        ("part_bytes", Out::Int(part_bytes)),
+        ("parts", Out::Int(parts)),
         ("done", Out::Raw(format!("[{}]", done.join(",")))),
-        ("media", u.media_id.map_or(Out::Null, |m| Out::Int(m.0))),
+        ("media", media.map_or(Out::Null, Out::Int)),
         (
             "expires_at",
-            Out::Int(u.created_at.saturating_add(UPLOAD_PARTS_TTL_MS)),
+            Out::Int(created_at.saturating_add(UPLOAD_PARTS_TTL_MS)),
         ),
     ])
 }
 
-fn storage(rid: &str, what: &str, e: &worker::Error) -> Error {
-    worker::console_error!("[{rid}] media upload in parts: {what}: {e}");
-    Error::new(ErrorCode::Storage, format!("{what}: {e}"))
+// One log line each, in one place: the call sites only build their arguments.
+fn info(rid: &str, id: i64, what: Arguments<'_>) {
+    worker::console_log!("[{rid}] media upload {id}: {what}");
 }
 
-/// The caller's upload `id`; `NotFound` for one that does not exist or is another user's, alike.
+fn warn(rid: &str, id: i64, what: Arguments<'_>) {
+    worker::console_warn!("[{rid}] media upload {id}: {what}");
+}
+
+fn fail(rid: &str, id: i64, what: Arguments<'_>) {
+    worker::console_error!("[{rid}] media upload {id}: {what}");
+}
+
+/// Deletes `u`'s object; whether it went (a failure is logged).
+async fn delete_object(r2: &Bucket, rid: &str, u: &MediaUpload) -> bool {
+    let Err(e) = r2.delete(u.r2_key.clone()).await else {
+        return true;
+    };
+    fail(
+        rid,
+        u.id,
+        format_args!("R2 object {} is left behind: {e}", u.r2_key),
+    );
+    false
+}
+
+/// An R2 failure as the storage error; the dispatcher logs it with the request id.
+fn storage(what: &str, key: &str, e: &worker::Error) -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        format!("media upload in parts: {what} {key}: {e}"),
+    )
+}
+
+/// The R2 handle of `u`'s multipart upload.
+fn resume(r2: &Bucket, u: &MediaUpload) -> worker::Result<MultipartUpload> {
+    r2.resume_multipart_upload(u.r2_key.clone(), u.r2_upload_id.clone())
+}
+
+/// The caller's upload `id`; `NotFound` for one that does not exist or is another user's, alike
+/// (the answer; only the log line, which carries the detail, tells them apart).
 async fn own(ctx: &Ctx, user: UserId, id: i64) -> Result<MediaUpload> {
     match ctx.store.media_upload(id).await? {
         Some(u) if u.user == user => Ok(u),
-        found => {
+        found => Err(Error::new(
+            ErrorCode::NotFound,
             if found.is_some() {
-                worker::console_log!(
-                    "[{}] media upload {id}: user {} is not its uploader",
-                    ctx.request_id.as_str(),
-                    user.0
-                );
-            }
-            Err(Error::new(
-                ErrorCode::NotFound,
-                format!("media upload {id} not found"),
-            ))
-        }
+                "media upload is another user's"
+            } else {
+                "media upload not found"
+            },
+        )),
     }
 }
 
@@ -83,24 +131,20 @@ async fn own(ctx: &Ctx, user: UserId, id: i64) -> Result<MediaUpload> {
 async fn start_checks<'a>(
     ctx: &Ctx,
     input: &'a Input,
-) -> Result<(&'static media_types::MediaType, &'a str, i64)> {
-    let rid = ctx.request_id.as_str();
+) -> Result<(&'static media_types::MediaType, &'a str, i64, String)> {
     let mime = input.str("mime").unwrap_or_default();
     let Some(ty) = media_types::find(mime) else {
-        worker::console_log!("[{rid}] media upload in parts: type {mime:?} refused");
         return Err(type_refused("mime", "not an accepted type"));
     };
     if mime == OCTET_STREAM {
-        worker::console_log!("[{rid}] media upload in parts: {OCTET_STREAM} declared");
         return Err(type_refused("mime", "send the file's own type"));
     }
     alt(input.str("alt").unwrap_or_default())?;
-    key_name(input.str("name").unwrap_or_default())?;
+    let name = key_name(input.str("name").unwrap_or_default())?;
     let bytes = input.int("bytes").unwrap_or(0);
     // Nothing over the single upload's cap can be scrubbed, so nothing goes in parts while
     // anonymity mode is on.
     if strip_mode(ctx).await? == Mode::All {
-        worker::console_log!("[{rid}] media upload in parts refused: anonymity mode is on");
         return Err(Error::new(
             ErrorCode::MediaAnonymityFiles,
             "anonymity mode is on: a file this large cannot be cleaned",
@@ -110,35 +154,30 @@ async fn start_checks<'a>(
     if let Some(cap) = ty.cap.and_then(|c| i64::try_from(c).ok())
         && bytes > cap
     {
-        worker::console_log!("[{rid}] media upload in parts: {bytes} bytes over {mime}'s {cap}");
-        return Err(Error::new(
-            ErrorCode::BodyTooLarge,
-            format!("bytes: over this type's {cap} byte cap"),
-        )
-        .at("bytes")
-        .with_number("limit_bytes", cap));
+        return Err(
+            Error::new(ErrorCode::BodyTooLarge, "bytes: over this type's cap")
+                .at("bytes")
+                .with_number("limit_bytes", cap),
+        );
     }
     let single = i64::try_from(ctx.plan().await.limits().media_body_max).unwrap_or(i64::MAX);
     if bytes <= single {
-        worker::console_log!("[{rid}] media upload in parts: {bytes} bytes fit one request");
         return Err(invalid(
             "bytes",
             &format!(
-                "a file of at most {single} bytes goes in one request: use POST /api/v1/media"
+                "media upload in parts: {bytes} bytes fit one request (up to {single}): use POST /api/v1/media"
             ),
         ));
     }
     let max = file_max(ctx).await?;
     if bytes > max {
-        worker::console_log!("[{rid}] media upload in parts: {bytes} bytes over the max {max}");
-        return Err(Error::new(
-            ErrorCode::BodyTooLarge,
-            format!("bytes: {bytes} is over the largest file, {max} bytes"),
-        )
-        .at("bytes")
-        .with_number("limit_bytes", max));
+        return Err(
+            Error::new(ErrorCode::BodyTooLarge, "bytes: over the largest file")
+                .at("bytes")
+                .with_number("limit_bytes", max),
+        );
     }
-    Ok((ty, mime, bytes))
+    Ok((ty, mime, bytes, name))
 }
 
 /// Whether a picture may go up in parts: location is always removed from pictures (the owner's
@@ -147,27 +186,18 @@ async fn start_checks<'a>(
 /// model of `media::upload_scrubbed`: the client's word, which a lying client spends only on its
 /// own uploader's metadata. A token (CLI, MCP, scripts) is 403: such a picture must be made
 /// smaller than 20 MiB, which the single upload scrubs itself.
-fn picture_scrubbed(ctx: &Ctx, p: &Principal, input: &Input) -> Result<bool> {
-    let rid = ctx.request_id.as_str();
+fn picture_scrubbed(p: &Principal, input: &Input) -> Result<bool> {
     if !matches!(p, Principal::Session { .. }) {
-        worker::console_log!(
-            "[{rid}] media upload in parts refused: a picture over the single upload's cap can \
-             only be uploaded from the admin, which removes its location first"
-        );
         return Err(Error::new(
             ErrorCode::Forbidden,
-            "mime: a picture this large can only be uploaded from the admin, which removes its location first",
+            "mime: a picture over the single upload's cap can only be uploaded from the admin, which removes its location first",
         )
         .at("mime"));
     }
     if input.bool("scrubbed") != Some(true) {
-        worker::console_log!(
-            "[{rid}] media upload in parts refused: a picture without scrubbed=true (location \
-             must be removed in the browser first)"
-        );
         return Err(invalid(
             "scrubbed",
-            "a picture this large must have its location removed first",
+            "a picture this large must have its location removed first (a request without scrubbed=true)",
         ));
     }
     Ok(true)
@@ -182,20 +212,14 @@ fn expired(ctx: &Ctx, u: &MediaUpload) -> bool {
 /// anonymity mode is on: nothing over the single upload's cap can be cleaned, so the upload is
 /// aborted then, as `DELETE` would (409 `media.anonymity_files`).
 async fn still_open(ctx: &Ctx, u: &MediaUpload) -> Result<()> {
-    let rid = ctx.request_id.as_str();
     if expired(ctx, u) {
-        worker::console_log!("[{rid}] media upload {} refused: past its 24 hours", u.id);
         return Err(Error::new(
             ErrorCode::NotFound,
-            format!("media upload {} expired", u.id),
+            "media upload is past its 24 hours",
         ));
     }
     if strip_mode(ctx).await? == Mode::All {
-        drop_upload(&ctx.store, &bucket(ctx)?, rid, u, false).await;
-        worker::console_log!(
-            "[{rid}] media upload {} aborted: anonymity mode was turned on",
-            u.id
-        );
+        drop_upload(&ctx.store, &bucket(ctx)?, ctx.request_id.as_str(), u, false).await;
         return Err(Error::new(
             ErrorCode::MediaAnonymityFiles,
             "anonymity mode is on: a file this large cannot be cleaned; the upload was aborted",
@@ -210,10 +234,9 @@ async fn still_open(ctx: &Ctx, u: &MediaUpload) -> Result<()> {
 pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
     let rid = ctx.request_id.as_str();
-    let (ty, mime, bytes) = start_checks(ctx, input).await?;
-    let scrubbed = ty.kind == Kind::Picture && picture_scrubbed(ctx, p, input)?;
+    let (ty, mime, bytes, name) = start_checks(ctx, input).await?;
+    let scrubbed = ty.kind == Kind::Picture && picture_scrubbed(p, input)?;
     let alt_text = input.str("alt").unwrap_or_default();
-    let name = key_name(input.str("name").unwrap_or_default())?;
     // A picture this large gets no sizes: stored as a plain file (served as a download), under
     // its own extension.
     let stored_mime = if ty.kind == Kind::Picture {
@@ -240,10 +263,11 @@ pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         Ok(mp) => mp,
         Err(e) => {
             release(&ctx.store, rid, day, bytes).await;
-            return Err(storage(rid, &format!("create {key}"), &e));
+            return Err(storage("create", &key, &e));
         }
     };
     let pb = part_bytes();
+    let parts = bytes.div_euclid(pb) + i64::from(bytes % pb != 0);
     let new = NewMediaUpload {
         user: user.id,
         r2_key: key.clone(),
@@ -254,12 +278,12 @@ pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         alt: alt_text.to_owned(),
         bytes,
         part_bytes: pb,
-        parts: bytes.div_euclid(pb) + i64::from(bytes % pb != 0),
+        parts,
         day,
         created_at: ctx.now,
         scrubbed,
     };
-    let id = match ctx.store.create_media_upload(new.clone()).await {
+    let id = match ctx.store.create_media_upload(new).await {
         Ok(id) => id,
         Err(e) => {
             if let Err(ae) = mp.abort().await {
@@ -269,28 +293,13 @@ pub async fn start(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             return Err(e);
         }
     };
-    worker::console_log!(
-        "[{rid}] media upload {id} started: {bytes} bytes of {mime} in {} parts, stored as {stored_mime}",
-        new.parts
-    );
-    let u = MediaUpload {
+    info(
+        rid,
         id,
-        user: new.user,
-        r2_key: new.r2_key,
-        r2_upload_id: new.r2_upload_id,
-        mime: new.mime,
-        stored_mime: new.stored_mime,
-        name: new.name,
-        alt: new.alt,
-        bytes,
-        part_bytes: pb,
-        parts: new.parts,
-        day,
-        created_at: new.created_at,
-        scrubbed,
-        media_id: None,
-    };
-    Ok(Reply::json(201, upload_json(&u, &[])))
+        format_args!("started: {bytes} bytes of {mime} in {parts} parts, stored as {stored_mime}"),
+    );
+    let view = [bytes, pb, parts, ctx.now];
+    Ok(Reply::json(201, upload_view(id, view, None, &[])))
 }
 
 /// The upload routes with a JSON body or none.
@@ -328,46 +337,35 @@ pub async fn part(
     len: usize,
 ) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
-    let rid = ctx.request_id.as_str();
     let u = own(ctx, user.id, input.id()).await?;
     let n = input.int("n").unwrap_or(0);
     if u.media_id.is_some() {
-        worker::console_log!("[{rid}] media upload {}: part {n} after completion", u.id);
         return Err(Error::new(
             ErrorCode::Conflict,
-            format!("media upload {} is already completed", u.id),
+            "media upload is completed already",
         ));
     }
     still_open(ctx, &u).await?;
     if !(1..=u.parts).contains(&n) {
-        worker::console_log!(
-            "[{rid}] media upload {}: part {n} outside 1-{}",
-            u.id,
-            u.parts
-        );
-        return Err(invalid("n", &format!("1-{}", u.parts)));
+        return Err(invalid("n", "outside the upload's parts"));
     }
     let want = part_size(&u, n);
     let len = i64::try_from(len).unwrap_or(i64::MAX);
     if len != want {
-        worker::console_log!(
-            "[{rid}] media upload {}: part {n} is {len} bytes, must be {want}",
-            u.id
-        );
         return Err(invalid(
             "body",
-            &format!("part {n} must be exactly {want} bytes, not {len}"),
+            &format!(
+                "media upload {}: part {n} is {len} bytes, must be {want}",
+                u.id
+            ),
         ));
     }
     let number = u16::try_from(n).map_err(|_| invalid("n", "too large"))?;
-    let r2 = bucket(ctx)?;
-    let mp = r2
-        .resume_multipart_upload(u.r2_key.clone(), u.r2_upload_id.clone())
-        .map_err(|e| storage(rid, &format!("resume {}", u.r2_key), &e))?;
+    let mp = resume(&bucket(ctx)?, &u).map_err(|e| storage("resume", &u.r2_key, &e))?;
     let stored = mp
         .upload_part(number, Data::ReadableStream(stream))
         .await
-        .map_err(|e| storage(rid, &format!("part {n} of {}", u.r2_key), &e))?;
+        .map_err(|e| storage("part", &u.r2_key, &e))?;
     let written = ctx
         .store
         .put_media_upload_part(
@@ -380,13 +378,9 @@ pub async fn part(
         )
         .await?;
     if !written {
-        worker::console_log!(
-            "[{rid}] media upload {}: completed or aborted while part {n} was sent",
-            u.id
-        );
         return Err(Error::new(
             ErrorCode::Conflict,
-            format!("media upload {} was completed or aborted meanwhile", u.id),
+            "media upload was completed or aborted meanwhile",
         ));
     }
     let parts = ctx.store.media_upload_parts(u.id).await?;
@@ -411,47 +405,40 @@ fn missing(parts: i64, done: &[UploadPart]) -> Vec<[i64; 2]> {
 }
 
 /// The bytes of `key` in `range`.
-async fn read_range(r2: &Bucket, rid: &str, key: &str, range: Range) -> Result<Vec<u8>> {
+async fn read_range(r2: &Bucket, key: &str, range: Range) -> Result<Vec<u8>> {
     let obj = r2
         .get(key.to_owned())
         .range(range)
         .execute()
         .await
-        .map_err(|e| storage(rid, &format!("get {key}"), &e))?
-        .ok_or_else(|| Error::new(ErrorCode::Storage, format!("R2 object {key} is missing")))?;
-    let body = obj
-        .body()
-        .ok_or_else(|| Error::new(ErrorCode::Storage, format!("R2 object {key} has no body")))?;
-    body.bytes()
-        .await
-        .map_err(|e| storage(rid, &format!("read {key}"), &e))
+        .map_err(|e| storage("get", key, &e))?;
+    let Some(body) = obj.as_ref().and_then(worker::Object::body) else {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!("media upload in parts: R2 object {key} is missing or has no body"),
+        ));
+    };
+    body.bytes().await.map_err(|e| storage("read", key, &e))
 }
 
 /// The completed object's type from its edges ([`media_types::sniff_edges`]): the first 64 KiB,
 /// and the last for a ZIP (Office files are told apart there).
-async fn sniffed(r2: &Bucket, rid: &str, u: &MediaUpload) -> Result<Option<&'static str>> {
+async fn sniffed(r2: &Bucket, u: &MediaUpload) -> Result<Option<&'static str>> {
     let total = u64::try_from(u.bytes).unwrap_or(0);
     let head_len = total.min(SNIFF_HEAD as u64);
+    let offset = 0;
     let head = read_range(
         r2,
-        rid,
         &u.r2_key,
         Range::OffsetWithLength {
-            offset: 0,
+            offset,
             length: head_len,
         },
     )
     .await?;
     let tail = if head.starts_with(b"PK") {
-        read_range(
-            r2,
-            rid,
-            &u.r2_key,
-            Range::Suffix {
-                suffix: total.min(SNIFF_TAIL as u64),
-            },
-        )
-        .await?
+        let suffix = total.min(SNIFF_TAIL as u64);
+        read_range(r2, &u.r2_key, Range::Suffix { suffix }).await?
     } else {
         Vec::new()
     };
@@ -462,15 +449,9 @@ async fn sniffed(r2: &Bucket, rid: &str, u: &MediaUpload) -> Result<Option<&'sta
 /// counted against the day: they were stored (`release` gives back only what never was).
 async fn discard(ctx: &Ctx, r2: &Bucket, u: &MediaUpload) {
     let rid = ctx.request_id.as_str();
-    if let Err(e) = r2.delete(u.r2_key.clone()).await {
-        worker::console_error!(
-            "[{rid}] media upload {}: R2 object {} is left behind: {e}",
-            u.id,
-            u.r2_key
-        );
-    }
+    delete_object(r2, rid, u).await;
     if let Err(e) = ctx.store.delete_media_upload(u.id).await {
-        worker::console_error!("[{rid}] media upload {}: row delete failed: {e}", u.id);
+        fail(rid, u.id, format_args!("row delete failed: {e}"));
     }
 }
 
@@ -481,21 +462,20 @@ async fn merge(r2: &Bucket, rid: &str, u: &MediaUpload, parts: &[UploadPart]) ->
         .iter()
         .filter_map(|p| Some(UploadedPart::new(u16::try_from(p.n).ok()?, p.etag.clone())))
         .collect();
-    let mp = r2
-        .resume_multipart_upload(u.r2_key.clone(), u.r2_upload_id.clone())
-        .map_err(|e| storage(rid, &format!("resume {}", u.r2_key), &e))?;
+    let mp = resume(r2, u).map_err(|e| storage("resume", &u.r2_key, &e))?;
     Ok(match mp.complete(list).await {
         Ok(obj) => obj.size(),
         // Completed by an earlier call whose answer was lost: the object is there.
         Err(e) => match r2.head(u.r2_key.clone()).await {
             Ok(Some(obj)) => {
-                worker::console_log!(
-                    "[{rid}] media upload {}: R2 complete refused ({e}); the object exists",
-                    u.id
+                info(
+                    rid,
+                    u.id,
+                    format_args!("R2 complete refused ({e}); the object exists"),
                 );
                 obj.size()
             }
-            _ => return Err(storage(rid, &format!("complete {}", u.r2_key), &e)),
+            _ => return Err(storage("complete", &u.r2_key, &e)),
         },
     })
 }
@@ -514,42 +494,31 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     let parts = ctx.store.media_upload_parts(u.id).await?;
     let gaps = missing(u.parts, &parts);
     if !gaps.is_empty() {
-        worker::console_log!(
-            "[{rid}] media upload {}: complete with parts missing {gaps:?}",
-            u.id
+        return Err(
+            Error::new(ErrorCode::Conflict, "media upload: parts are missing")
+                .with_pairs("missing", gaps),
         );
-        return Err(Error::new(
-            ErrorCode::Conflict,
-            format!("media upload {}: parts are missing", u.id),
-        )
-        .with_pairs("missing", gaps));
     }
     let r2 = bucket(ctx)?;
     let size = merge(&r2, rid, &u, &parts).await?;
     if u64::try_from(u.bytes).ok() != Some(size) {
         discard(ctx, &r2, &u).await;
-        worker::console_error!(
-            "[{rid}] media upload {}: R2 object is {size} bytes, upload said {}",
-            u.id,
-            u.bytes
-        );
         return Err(Error::new(
             ErrorCode::Storage,
             format!(
-                "media upload {}: stored {size} bytes, not {}",
+                "media upload {}: R2 object is {size} bytes, upload said {}",
                 u.id, u.bytes
             ),
         ));
     }
-    let found = sniffed(&r2, rid, &u).await?;
+    let found = sniffed(&r2, &u).await?;
     if !found.is_some_and(|f| media_types::matches(f, &u.mime)) {
         discard(ctx, &r2, &u).await;
-        worker::console_warn!(
-            "[{rid}] media upload {} refused: declared {}, the bytes are {found:?}",
-            u.id,
-            u.mime
+        let why = format!(
+            "media upload {}: declared {}, the bytes are {found:?}",
+            u.id, u.mime
         );
-        return Err(type_refused("mime", "the bytes are not this type"));
+        return Err(type_refused("mime", &why));
     }
     let new = NewMedia {
         r2_key: u.r2_key.clone(),
@@ -577,17 +546,17 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
         }
         Err(e) => return Err(e),
     };
-    if !ctx.store.complete_media_upload(u.id, id).await? {
-        worker::console_log!("[{rid}] media upload {}: already marked or gone", u.id);
-        if fresh && ctx.store.media_upload(u.id).await?.is_none() {
-            return Err(undo_item(ctx, &r2, &u, id).await);
-        }
+    if !ctx.store.complete_media_upload(u.id, id).await?
+        && fresh
+        && ctx.store.media_upload(u.id).await?.is_none()
+    {
+        return Err(undo_item(ctx, &r2, &u, id).await);
     }
     if !fresh {
         return existing(ctx, &ctx.store.get_media(id).await?).await;
     }
     changed(ctx, p, "media.upload", &id.0.to_string()).await;
-    worker::console_log!("[{rid}] media upload {} completed as media {}", u.id, id.0);
+    info(rid, u.id, format_args!("completed as media {}", id.0));
     let m = Media {
         id,
         r2_key: new.r2_key,
@@ -610,24 +579,17 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
 /// left without a row. The answer is 404, as for any upload that is gone.
 async fn undo_item(ctx: &Ctx, r2: &Bucket, u: &MediaUpload, id: plumblog_model::MediaId) -> Error {
     let rid = ctx.request_id.as_str();
-    worker::console_warn!(
-        "[{rid}] media upload {} was aborted while it completed: media {} and {} removed",
-        u.id,
-        id.0,
-        u.r2_key
+    let gone = format_args!(
+        "aborted while it completed: media {} and {} removed",
+        id.0, u.r2_key
     );
+    warn(rid, u.id, gone);
     match ctx.store.delete_media(id).await {
         Ok(_) => {
-            if let Err(e) = r2.delete(u.r2_key.clone()).await {
-                worker::console_error!(
-                    "[{rid}] media upload {}: R2 object {} is left behind: {e}",
-                    u.id,
-                    u.r2_key
-                );
-            }
+            delete_object(r2, rid, u).await;
         }
         // The row stays (and so must its bytes): it is logged for the next agent.
-        Err(e) => worker::console_error!("[{rid}] media upload {}: media {} kept: {e}", u.id, id.0),
+        Err(e) => fail(rid, u.id, format_args!("media {} kept: {e}", id.0)),
     }
     Error::new(
         ErrorCode::NotFound,
@@ -649,16 +611,13 @@ async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload, s
     if u.media_id.is_none() {
         calls += 1;
         crate::subrequests::count();
-        let aborted = match r2.resume_multipart_upload(u.r2_key.clone(), u.r2_upload_id.clone()) {
+        let aborted = match resume(r2, u) {
             Ok(mp) => mp.abort().await,
             Err(e) => Err(e),
         };
         if let Err(e) = aborted {
-            worker::console_warn!(
-                "[{rid}] media upload {}: R2 abort refused ({e}); object {} kept",
-                u.id,
-                u.r2_key
-            );
+            let why = format_args!("R2 abort refused ({e}); object {} kept", u.r2_key);
+            warn(rid, u.id, why);
         }
         // Whether R2 refused the abort or not (local R2 accepts it on a merged upload silently),
         // the key is checked: an unmerged upload has no object there.
@@ -673,7 +632,7 @@ async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload, s
             release(store, rid, u.day, (u.bytes - stored).max(0)).await;
         }
         Ok(_) => {}
-        Err(e) => worker::console_error!("[{rid}] media upload {}: row delete failed: {e}", u.id),
+        Err(e) => fail(rid, u.id, format_args!("row delete failed: {e}")),
     }
     calls
 }
@@ -684,16 +643,12 @@ async fn sweep_orphan(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) 
     match store.media_id_by_key(&u.r2_key).await {
         Ok(None) => {}
         Ok(Some(id)) => {
-            worker::console_log!(
-                "[{rid}] media upload {}: object {} is media {}'s, kept",
-                u.id,
-                u.r2_key,
-                id.0
-            );
+            let kept = format_args!("object {} is media {}'s, kept", u.r2_key, id.0);
+            info(rid, u.id, kept);
             return 1;
         }
         Err(e) => {
-            worker::console_error!("[{rid}] media upload {}: item lookup: {e}", u.id);
+            fail(rid, u.id, format_args!("item lookup: {e}"));
             return 1;
         }
     }
@@ -702,22 +657,14 @@ async fn sweep_orphan(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) 
         Ok(Some(_)) => {}
         Ok(None) => return 2,
         Err(e) => {
-            worker::console_error!("[{rid}] media upload {}: R2 head {}: {e}", u.id, u.r2_key);
+            fail(rid, u.id, format_args!("R2 head {}: {e}", u.r2_key));
             return 2;
         }
     }
     crate::subrequests::count();
-    match r2.delete(u.r2_key.clone()).await {
-        Ok(()) => worker::console_warn!(
-            "[{rid}] media upload {}: merged object {} had no item; deleted",
-            u.id,
-            u.r2_key
-        ),
-        Err(e) => worker::console_error!(
-            "[{rid}] media upload {}: R2 object {} with no item is left behind: {e}",
-            u.id,
-            u.r2_key
-        ),
+    if delete_object(r2, rid, u).await {
+        let had = format_args!("merged object {} had no item; deleted", u.r2_key);
+        warn(rid, u.id, had);
     }
     3
 }
@@ -728,7 +675,7 @@ pub async fn abort(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let u = own(ctx, user.id, input.id()).await?;
     let rid = ctx.request_id.as_str();
     drop_upload(&ctx.store, &bucket(ctx)?, rid, &u, false).await;
-    worker::console_log!("[{rid}] media upload {} aborted by its uploader", u.id);
+    info(rid, u.id, format_args!("aborted by its uploader"));
     Ok(Reply::empty())
 }
 

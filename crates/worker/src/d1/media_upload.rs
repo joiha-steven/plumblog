@@ -3,8 +3,13 @@ use plumblog_store::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, 
 
 use super::{D1Store, Row, bound, flag, int, storage, text};
 
-const UPLOAD_COLS: &str = "id, user_id, r2_key, r2_upload_id, mime, stored_mime, name, alt, bytes, \
-     part_bytes, parts, day, created_at, scrubbed, media_id";
+/// The columns [`read_upload`] reads, as a macro so the statements are literals, not `format!`s.
+macro_rules! upload_cols {
+    () => {
+        "id, user_id, r2_key, r2_upload_id, mime, stored_mime, name, alt, bytes, part_bytes, \
+         parts, day, created_at, scrubbed, media_id"
+    };
+}
 
 fn read_upload(r: &mut Row) -> Result<MediaUpload> {
     Ok(MediaUpload {
@@ -32,10 +37,7 @@ impl MediaUploadStore for D1Store {
         if !sizes_ok(&new) {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
-                format!(
-                    "upload sizes out of range: bytes {}, part {}, parts {}",
-                    new.bytes, new.part_bytes, new.parts
-                ),
+                "upload sizes out of range",
             ));
         }
         let s = self.stmt(
@@ -67,7 +69,11 @@ impl MediaUploadStore for D1Store {
     async fn media_upload(&self, id: i64) -> Result<Option<MediaUpload>> {
         let s = self.stmt(
             "media_upload",
-            &format!("SELECT {UPLOAD_COLS} FROM media_uploads WHERE id = ?"),
+            concat!(
+                "SELECT ",
+                upload_cols!(),
+                " FROM media_uploads WHERE id = ?"
+            ),
             &[bound(id)],
         )?;
         match self.row(s).await? {
@@ -154,9 +160,10 @@ impl MediaUploadStore for D1Store {
     async fn stale_media_uploads(&self, before: i64, limit: u32) -> Result<Vec<MediaUpload>> {
         let s = self.stmt(
             "stale_media_uploads",
-            &format!(
-                "SELECT {UPLOAD_COLS} FROM media_uploads WHERE created_at < ? \
-                 ORDER BY created_at, id LIMIT ?"
+            concat!(
+                "SELECT ",
+                upload_cols!(),
+                " FROM media_uploads WHERE created_at < ? ORDER BY created_at, id LIMIT ?"
             ),
             &[bound(before), bound(i64::from(limit))],
         )?;
