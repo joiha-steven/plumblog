@@ -28,8 +28,10 @@ check_lock_acquire
 ENTRY_GZIP_BUDGET_BYTES=3440 # base; growth goes in budgets/. History: 3246 until the https redirect (dropping the port) and the intended Cache-Control on cache hits (3,436 B measured), 3214 until the cron gate named the stats rollup window (3,246 B measured, main then 3,211); 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured; docs/ARCHITECTURE.md budgets)
 # The analytics module (crates/worker/js/stats.mjs): parsed on an isolate's first hit or feed fetch only.
 STATS_GZIP_BUDGET_BYTES=3580 # base; growth goes in budgets/. History: 3347 measured when it left entry.mjs, with the #233 review fixes, until the "stats on" check (R2 marker; its answer shares the salt's Cache API entry: +233 B measured; docs/ARCHITECTURE.md budgets)
-# The packages admin API (crates/worker/js/packages.mjs): parsed only by package installs and switches.
-PACKAGES_GZIP_BUDGET_BYTES=5200 # base; growth goes in budgets/. History: 5,131 B measured when the API left the wasm (#456 step 2a)
+# The packages admin API (crates/worker/js/packages-api.mjs): parsed only by package installs and switches.
+PACKAGES_GZIP_BUDGET_BYTES=5200 # base; growth goes in budgets/. History: 5,131 B measured when the API left the wasm with the asset route in the same file (#456 step 2a); 4,407 once the asset route moved to packages.mjs
+# Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
+PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
@@ -197,11 +199,14 @@ size=$(gz target/worker-release/stats.mjs)
 cap_txt=$(scripts/budget --show stats "$STATS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: stats.mjs gzip = $size bytes (budget $cap_txt)"
 [ "$size" -le "${cap_txt%% *}" ] || fail "stats.mjs gzip $size > budget ${cap_txt%% *}"
-node --check target/worker-release/packages.mjs || fail "the shipped packages.mjs does not parse"
-size=$(gz target/worker-release/packages.mjs)
-cap_txt=$(scripts/budget --show packages "$PACKAGES_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
-echo "check: packages.mjs gzip = $size bytes (budget $cap_txt)"
-[ "$size" -le "${cap_txt%% *}" ] || fail "packages.mjs gzip $size > budget ${cap_txt%% *}"
+for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
+  read -r file key base <<< "$m"
+  node --check "target/worker-release/$file.mjs" || fail "the shipped $file.mjs does not parse"
+  size=$(gz "target/worker-release/$file.mjs")
+  cap_txt=$(scripts/budget --show "$key" "$base") || fail "size budget files (above)"
+  echo "check: $file.mjs gzip = $size bytes (budget $cap_txt)"
+  [ "$size" -le "${cap_txt%% *}" ] || fail "$file.mjs gzip $size > budget ${cap_txt%% *}"
+done
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"

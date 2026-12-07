@@ -1,4 +1,4 @@
-// crates/worker/js/packages.mjs on its own (no Worker needed): the rules it shares with Rust
+// crates/worker/js/packages.mjs and packages-api.mjs on their own (no Worker needed): the rules it shares with Rust
 // (crates/model/tests/package-cases.json, which Rust tests read too) and every route against an
 // in-memory D1 (node:sqlite, migration 0033) and R2. packages.test.mjs runs the real Worker.
 import assert from "node:assert/strict";
@@ -9,7 +9,8 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkApi, contentType, handle, serveAsset, hashInput, isSha256, isVersion, packageId, parseAssetPath, sha256 } from "../../crates/worker/js/packages.mjs";
+import { checkApi, handle, hashInput, sha256 } from "../../crates/worker/js/packages-api.mjs";
+import { contentType, isSha256, isVersion, packageId, parseAssetPath, serveAsset } from "../../crates/worker/js/packages.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CASES = JSON.parse(readFileSync(resolve(ROOT, "crates/model/tests/package-cases.json"), "utf8"));
@@ -94,20 +95,26 @@ function fakeR2(page = 2) {
   };
 }
 
+// What crates/worker/src/lazy_js.rs `answer` makes of a module's answer: the route's success
+// status, or the error code's status (crates/worker/src/api/mod.rs) with `field` and `extra`.
+const OK = { list: 200, blob_put: 204, theme_post: 201, activate: 200 };
+const STATUS = { "input.invalid": 400, "package.invalid": 400, "store.not_found": 404, "store.conflict": 409, "package.incomplete": 409, "api.body_too_large": 413, "store.failed": 500, internal: 500 };
 const call = async (b, route, extra = {}, body) => {
-  const r = await handle({ route, params: {}, rid: "t", ...extra }, b, body);
-  const text = await r.text();
-  return { status: r.status, json: text ? JSON.parse(text) : null, log: r.headers.get("x-plumblog-syslog") };
-};
-const quiet = async (f) => {
-  const [w, e] = [console.warn, console.error];
-  const lines = [];
-  console.warn = console.error = (l) => lines.push(l);
-  try {
-    return [await f(), lines];
-  } finally {
-    [console.warn, console.error] = [w, e];
+  const out = await handle({ route, params: {}, ...extra }, b, body);
+  assert.equal(typeof out, "object");
+  if (out.error === undefined) {
+    assert.deepEqual(Object.keys(out).filter((k) => k !== "body" && k !== "logs"), [], "an answer has body and logs only");
+    return { status: OK[route], json: out.body, log: out.logs ?? null };
   }
+  assert.ok(out.error in STATUS && typeof out.detail === "string" && out.body === undefined, JSON.stringify(out));
+  lines.push(`${out.error}: ${out.detail}`);
+  return { status: STATUS[out.error], json: { error: out.error, ...(out.field === undefined ? {} : { field: out.field }), ...out.extra }, log: out.logs ?? null };
+};
+// Error details, as the wasm would log them.
+const lines = [];
+const quiet = async (f) => {
+  lines.length = 0;
+  return [await f(), [...lines]];
 };
 const putBlob = (b, bytes, s = sha(bytes)) => call(b, "blob_put", { params: { sha: s } }, Buffer.from(bytes));
 
@@ -143,7 +150,7 @@ test("blob_put: stored only when the body hashes to its name, once, under the ca
   const big = Buffer.alloc(26214401);
   const [over, lines] = await quiet(() => call(b, "blob_put", { params: { sha: sha(big) } }, stream(big, 1 << 20)));
   assert.deepEqual([over.status, over.json], [413, { error: "api.body_too_large" }]);
-  assert.match(lines.join("\n"), /\[t\] packages blob_put -> 413/);
+  assert.match(lines.join("\n"), /api.body_too_large: body of \d+ bytes > 26214400/);
 });
 
 test("theme_post: refusals store nothing; missing files are named; the bytes are stored as sent", async () => {
@@ -183,7 +190,7 @@ test("theme_post: refusals store nothing; missing files are named; the bytes are
   assert.equal(r.status, 201);
   const hash = JSON.parse(body).hash;
   assert.deepEqual({ ...r.json, installed_at: 0 }, { kind: "theme", id: "test/paper", version: "1.0.0", hash, status: "installed", installed_at: 0 });
-  assert.deepEqual(JSON.parse(r.log), { action: "install", subject: `test/paper@1.0.0#${hash.slice(0, 16)}` });
+  assert.deepEqual(r.log, [{ kind: "theme.changed", subject: `test/paper@1.0.0#${hash.slice(0, 16)}`, fields: [["action", "install"]] }]);
   const stored = b.MEDIA.objects.get(`packages/theme/test/paper/1.0.0-${hash.slice(0, 16)}.json`);
   assert.deepEqual(stored, { bytes: body, type: "application/json" });
   const again = await install(b, body);
@@ -227,7 +234,7 @@ test("activate: statuses, site row and content version move together; a repeat c
   assert.equal(r.status, 200);
   const listed = r.json.packages.map((p) => [p.version, p.status]).sort();
   assert.deepEqual(listed, [["1.0.0", "active"], ["2.0.0", "installed"]]);
-  assert.deepEqual(JSON.parse(r.log), { action: "activate", subject: `test/paper@1.0.0#${tag(a)}` });
+  assert.deepEqual(r.log, [{ kind: "theme.changed", subject: `test/paper@1.0.0#${tag(a)}`, fields: [["action", "activate"]] }]);
   assert.deepEqual(state(), { site: { theme_package: `test/paper@1.0.0#${tag(a)}`, content_version: 1 }, rows: { "1.0.0": "active", "2.0.0": "installed" } });
   await act({ id: "test/paper", version: "1.0.0" });
   assert.equal(state().site.content_version, 1, "a repeat changes nothing");
@@ -236,7 +243,7 @@ test("activate: statuses, site row and content version move together; a repeat c
   await act({ id: "test/paper", version: "1.0.0" });
   assert.deepEqual(state(), { site: { theme_package: `test/paper@1.0.0#${tag(a)}`, content_version: 3 }, rows: { "1.0.0": "active", "2.0.0": "previous" } });
   const d = await act({ default: true });
-  assert.equal(JSON.parse(d.log).subject, "default");
+  assert.equal(d.log[0].subject, "default");
   assert.deepEqual(state(), { site: { theme_package: null, content_version: 4 }, rows: { "1.0.0": "previous", "2.0.0": "installed" } });
   await act({ default: true });
   assert.equal(state().site.content_version, 4);
@@ -310,4 +317,11 @@ test("serveAsset: listed files only, the same headers as before, from the edge c
   } finally {
     delete globalThis.caches;
   }
+});
+
+test("the asset path never loads the admin code", () => {
+  const assets = readFileSync(resolve(ROOT, "crates/worker/js/packages.mjs"), "utf8");
+  assert.doesNotMatch(assets, /^\s*import\b/m, "packages.mjs imports nothing");
+  const api = readFileSync(resolve(ROOT, "crates/worker/js/packages-api.mjs"), "utf8");
+  assert.match(api, /^import \{[^}]*\} from "\.\/packages\.mjs";$/m);
 });

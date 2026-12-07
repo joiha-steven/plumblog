@@ -27,10 +27,11 @@ strip() { awk '
   { print }
   END { if (blk) { print "unclosed /** block" > "/dev/stderr"; exit 1 } }
 ' "$1"; }
-# stats.mjs: the analytics module entry.mjs import()s only for hits and feeds; packages.mjs: the
-# packages admin API, loaded only on its routes. Every .mjs here is uploaded as a module by
-# `blog deploy` (crates/cli bundle.rs) and bundled by wrangler dev.
-for f in entry stats packages; do
+# stats.mjs: the analytics module entry.mjs import()s only for hits and feeds; packages.mjs: an
+# installed theme's files (/_pkg/theme/); packages-api.mjs: the packages admin API, loaded only
+# on its routes. Every .mjs here is uploaded as a module by `blog deploy` (crates/cli bundle.rs)
+# and bundled by wrangler dev.
+for f in entry stats packages packages-api; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
 done
 # Plain text edit: the file is worker-build's fixed shape and there is no jq/node requirement here.
