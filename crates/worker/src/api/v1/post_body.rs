@@ -8,6 +8,11 @@ use plumblog_model::{Error, ErrorCode, Result};
 
 use crate::api::body::{Out, object};
 
+/// The codes of the renderer's warnings, for the save's answer.
+pub fn warning_codes(r: &plumblog_markdown::Rendered) -> Vec<&'static str> {
+    r.warnings.iter().map(|w| w.code).collect()
+}
+
 /// The request cap leaves room for escaped JSON, so the text itself is held to the post cap
 /// here, once decoded; the answer names the cap so a client can split or trim (#447).
 pub fn markdown_fits(m: &str) -> Result<()> {

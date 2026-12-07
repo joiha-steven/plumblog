@@ -1,0 +1,16 @@
+[package]
+name = "plumblog-release"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# SHA-256, hex and base64url decoding; already in the Worker.
+plumblog-auth.workspace = true
+# The update pack index is JSON.
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

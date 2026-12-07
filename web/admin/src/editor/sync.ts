@@ -200,6 +200,20 @@ export async function accept(st: EdState, p: Post, text: () => Text): Promise<vo
   });
 }
 
+/** Why a save failed, in words the writer can act on. */
+function failText(e: ApiError): string {
+  if (e.field === "slug_all") return t("admin.editor.sync.slug_taken");
+  if (e.code === "api.body_too_large") {
+    const kb = (n: number) => new Intl.NumberFormat(lang(), { maximumFractionDigits: 0 }).format(Math.ceil(n / 1024));
+    return e.max_bytes !== undefined && e.bytes !== undefined ? t("admin.editor.sync.too_large", { size: kb(e.bytes), max: kb(e.max_bytes) }) : t("admin.editor.sync.too_large_request");
+  }
+  if (e.code === "api.daily_write_limit" && e.resets_at !== undefined) {
+    const time = new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(e.resets_at);
+    return t("admin.editor.sync.daily_limit", { time });
+  }
+  return t("admin.editor.sync.failed");
+}
+
 /**
  * `slow`: a create still out after this long (its retries included) says so on the status line.
  * `createMs`: a create with no answer by then is sent again (the first stays out; same id).
@@ -333,20 +347,6 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       Object.assign(st, { base: based.base, version: based.version, server: textOf(p) });
       history.replaceState(history.state, "", editHref(p.id));
     });
-
-  /** Why a save failed, in words the writer can act on. */
-  const failText = (e: ApiError): string => {
-    if (e.field === "slug_all") return t("admin.editor.sync.slug_taken");
-    if (e.code === "api.body_too_large") {
-      const kb = (n: number) => new Intl.NumberFormat(lang(), { maximumFractionDigits: 0 }).format(Math.ceil(n / 1024));
-      return e.max_bytes !== undefined && e.bytes !== undefined ? t("admin.editor.sync.too_large", { size: kb(e.bytes), max: kb(e.max_bytes) }) : t("admin.editor.sync.too_large_request");
-    }
-    if (e.code === "api.daily_write_limit" && e.resets_at !== undefined) {
-      const time = new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(e.resets_at);
-      return t("admin.editor.sync.daily_limit", { time });
-    }
-    return t("admin.editor.sync.failed");
-  };
 
   const failed = (e: ApiError) => {
     o.say(t("admin.editor.not_saved"));
