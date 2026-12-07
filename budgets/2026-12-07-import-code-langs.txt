@@ -1,0 +1,2 @@
+# why: the import guide now says where an old site keeps a code block's language (#489); the Worker embeds the guides for MCP. CI measured 1,584,127 B gzip on this branch vs 1,583,924 B on main at 2ae1264e, +203 B.
+wasm-gzip 206
