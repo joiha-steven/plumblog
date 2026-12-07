@@ -1,16 +1,13 @@
-//! guides/*.md as Rust source, shared by the `blog` CLI's and the Worker's build scripts
-//! (each includes this file with `#[path]`): `blog guide` and the MCP resources embed the same
-//! files under the same checks, so they cannot disagree.
+//! guides/*.md as Rust source, for the `blog` CLI's build script, which includes this file
+//! with `#[path]`. The Worker's MCP resources come from the CLI (`plumblog_cli::guides`).
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// `pub const GUIDES: &[(&str, &str, &str)]`, one `(name, summary, text)` per `root/*.md` in
 /// file-name order. Panics, failing the build, on a bad file name, a duplicate, or a guide
-/// without a `# <title>` first line and a summary line after it. `generated` are references the
-/// caller built from code, `(name, summary, text)`, embedded after the files under the same
-/// rules (the Worker's; `blog` builds its own when asked, in the owner's language).
-pub fn source(root: &Path, generated: &[(&str, String, String)]) -> String {
+/// without a `# <title>` first line and a summary line after it.
+pub fn source(root: &Path) -> String {
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files: Vec<PathBuf> = fs::read_dir(root)
         .expect("guides/ directory is missing")
@@ -51,17 +48,6 @@ pub fn source(root: &Path, generated: &[(&str, String, String)]) -> String {
             abs.to_str().unwrap()
         )
         .unwrap();
-    }
-    for (name, summary, text) in generated {
-        assert!(
-            seen.insert((*name).to_owned()),
-            "duplicate guide topic {name}"
-        );
-        assert!(
-            text.starts_with("# "),
-            "guide {name}: first line must be `# <title>`"
-        );
-        writeln!(out, "    ({name:?}, {summary:?}, {text:?}),").unwrap();
     }
     out.push_str("];\n");
     out

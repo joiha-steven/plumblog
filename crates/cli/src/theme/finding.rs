@@ -16,11 +16,13 @@ pub enum Kind {
     ThemeLoad,
     ThemeTemplate,
     ThemeTemplateDefault,
+    ThemeCoreCss,
     ThemeDarkToken,
     ThemeContrast,
     ThemeCssSize,
     ThemeJsSize,
     ThemeHardColor,
+    ThemeMotion,
     ThemeIdName,
     ThemeLocaleKey,
     ThemePageProblem,
@@ -40,20 +42,76 @@ pub enum Kind {
     PluginLoad,
     PluginBroken,
     PluginCssSize,
+    PackageId,
+    PackageVersion,
+    PackageApi,
+    PackageUpdateUrl,
 }
 
 impl Kind {
+    pub const ALL: [Self; 33] = [
+        Self::ThemeLoad,
+        Self::ThemeTemplate,
+        Self::ThemeTemplateDefault,
+        Self::ThemeCoreCss,
+        Self::ThemeDarkToken,
+        Self::ThemeContrast,
+        Self::ThemeCssSize,
+        Self::ThemeJsSize,
+        Self::ThemeHardColor,
+        Self::ThemeMotion,
+        Self::ThemeIdName,
+        Self::ThemeLocaleKey,
+        Self::ThemePageProblem,
+        Self::ThemeAssetMissing,
+        Self::ThemeTooLarge,
+        Self::ThemePushed,
+        Self::FileSecretName,
+        Self::FileSecretContent,
+        Self::FileStray,
+        Self::FileSymlink,
+        Self::FileAdmin,
+        Self::FileTooMany,
+        Self::FileAssetName,
+        Self::FileTooLarge,
+        Self::FileNotText,
+        Self::TextHard,
+        Self::PluginLoad,
+        Self::PluginBroken,
+        Self::PluginCssSize,
+        Self::PackageId,
+        Self::PackageVersion,
+        Self::PackageApi,
+        Self::PackageUpdateUrl,
+    ];
+
+    /// How serious the kind usually is; `TextHard` is an error in a plugin partial.
+    #[must_use]
+    pub const fn level(self) -> Level {
+        match self {
+            Self::ThemeTemplateDefault
+            | Self::ThemeJsSize
+            | Self::ThemeHardColor
+            | Self::ThemeLocaleKey
+            | Self::ThemePageProblem
+            | Self::TextHard => Level::Warning,
+            _ => Level::Error,
+        }
+    }
+
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
             Self::ThemeLoad => "theme.load",
             Self::ThemeTemplate => "theme.template",
             Self::ThemeTemplateDefault => "theme.template_default",
+            Self::ThemeCoreCss => "theme.core_css",
             Self::ThemeDarkToken => "theme.dark_token",
             Self::ThemeContrast => "theme.contrast",
             Self::ThemeCssSize => "theme.css_size",
             Self::ThemeJsSize => "theme.js_size",
             Self::ThemeHardColor => "theme.hard_color",
+            Self::ThemeMotion => "theme.motion",
             Self::ThemeIdName => "theme.id_underscore",
             Self::ThemeLocaleKey => "theme.locale_key",
             Self::ThemePageProblem => "theme.page_problem",
@@ -73,7 +131,44 @@ impl Kind {
             Self::PluginLoad => "plugin.load",
             Self::PluginBroken => "plugin.broken",
             Self::PluginCssSize => "plugin.css_size",
+            Self::PackageId => "package.id",
+            Self::PackageVersion => "package.version",
+            Self::PackageApi => "package.api",
+            Self::PackageUpdateUrl => "package.update_url",
         }
+    }
+
+    /// The rule the finding enforces, in the `fix` sentence's words, with no problem details.
+    #[must_use]
+    pub fn rule(self, text: &Text) -> String {
+        // The fix sentence names the problem's details as `{arg}`; a rule has none, so they
+        // read as placeholders.
+        let fix = text.t(self.keys().1, &[]);
+        let mut out = String::with_capacity(fix.len());
+        let mut rest = fix.as_str();
+        while let Some(open) = rest.find('{') {
+            let (before, after) = rest.split_at(open);
+            out.push_str(before);
+            match after.find('}') {
+                Some(close)
+                    if after[1..close]
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b == b'_')
+                        && close > 1 =>
+                {
+                    out.push('<');
+                    out.push_str(&after[1..close]);
+                    out.push('>');
+                    rest = &after[close + 1..];
+                }
+                _ => {
+                    out.push('{');
+                    rest = &after[1..];
+                }
+            }
+        }
+        out.push_str(rest);
+        out
     }
 
     /// `(what is wrong, how to fix it)`.
@@ -90,6 +185,10 @@ impl Kind {
             Self::ThemeTemplateDefault => (
                 key!("cli.finding.theme_template_default.what"),
                 key!("cli.finding.theme_template_default.fix"),
+            ),
+            Self::ThemeCoreCss => (
+                key!("cli.finding.theme_core_css.what"),
+                key!("cli.finding.theme_core_css.fix"),
             ),
             Self::ThemeDarkToken => (
                 key!("cli.finding.theme_dark_token.what"),
@@ -110,6 +209,10 @@ impl Kind {
             Self::ThemeHardColor => (
                 key!("cli.finding.theme_hard_color.what"),
                 key!("cli.finding.theme_hard_color.fix"),
+            ),
+            Self::ThemeMotion => (
+                key!("cli.finding.theme_motion.what"),
+                key!("cli.finding.theme_motion.fix"),
             ),
             Self::ThemeIdName => (
                 key!("cli.finding.theme_id_name.what"),
@@ -194,6 +297,22 @@ impl Kind {
                 key!("cli.finding.plugin_css_size.what"),
                 key!("cli.finding.plugin_css_size.fix"),
             ),
+            Self::PackageId => (
+                key!("cli.finding.package_id.what"),
+                key!("cli.finding.package_id.fix"),
+            ),
+            Self::PackageVersion => (
+                key!("cli.finding.package_version.what"),
+                key!("cli.finding.package_version.fix"),
+            ),
+            Self::PackageApi => (
+                key!("cli.finding.package_api.what"),
+                key!("cli.finding.package_api.fix"),
+            ),
+            Self::PackageUpdateUrl => (
+                key!("cli.finding.package_update_url.what"),
+                key!("cli.finding.package_update_url.fix"),
+            ),
             // Theme kinds are matched in `keys` before they can get here.
             Self::ThemeLoad => (
                 key!("cli.finding.theme_load.what"),
@@ -215,6 +334,8 @@ pub struct Finding {
     pub file: String,
     pub line: Option<usize>,
     pub args: Vec<(&'static str, String)>,
+    /// A sentence of its own, for kinds whose message depends on the exact problem.
+    pub what: Option<Key>,
 }
 
 impl Finding {
@@ -226,7 +347,14 @@ impl Finding {
             file: file.to_owned(),
             line,
             args: Vec::new(),
+            what: None,
         }
+    }
+
+    #[must_use]
+    pub const fn what(mut self, what: Key) -> Self {
+        self.what = Some(what);
+        self
     }
 
     #[must_use]
@@ -239,6 +367,7 @@ impl Finding {
     #[must_use]
     pub fn render(&self, text: &Text) -> String {
         let (what, fix) = self.kind.keys();
+        let what = self.what.unwrap_or(what);
         let args: Vec<(&str, String)> = self.args.iter().map(|(k, v)| (*k, v.clone())).collect();
         let level = match self.level {
             Level::Error => text.t(key!("cli.finding.error"), &[]),
@@ -293,5 +422,58 @@ pub fn report(text: &Text, dir: &str, findings: &[Finding]) -> Result<String, St
         Ok(format!("{out}{summary}\n"))
     } else {
         Err(format!("{summary}\n{out}").trim_end().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+
+    /// No wildcard: a new `Kind` variant does not compile until it is listed here, and the
+    /// test below then fails until it is in `Kind::ALL` too.
+    const fn position(k: Kind) -> usize {
+        match k {
+            Kind::ThemeLoad => 0,
+            Kind::ThemeTemplate => 1,
+            Kind::ThemeTemplateDefault => 2,
+            Kind::ThemeCoreCss => 3,
+            Kind::ThemeDarkToken => 4,
+            Kind::ThemeContrast => 5,
+            Kind::ThemeCssSize => 6,
+            Kind::ThemeJsSize => 7,
+            Kind::ThemeHardColor => 8,
+            Kind::ThemeMotion => 9,
+            Kind::ThemeIdName => 10,
+            Kind::ThemeLocaleKey => 11,
+            Kind::ThemePageProblem => 12,
+            Kind::ThemeAssetMissing => 13,
+            Kind::ThemeTooLarge => 14,
+            Kind::ThemePushed => 15,
+            Kind::FileSecretName => 16,
+            Kind::FileSecretContent => 17,
+            Kind::FileStray => 18,
+            Kind::FileSymlink => 19,
+            Kind::FileAdmin => 20,
+            Kind::FileTooMany => 21,
+            Kind::FileAssetName => 22,
+            Kind::FileTooLarge => 23,
+            Kind::FileNotText => 24,
+            Kind::TextHard => 25,
+            Kind::PluginLoad => 26,
+            Kind::PluginBroken => 27,
+            Kind::PluginCssSize => 28,
+            Kind::PackageId => 29,
+            Kind::PackageVersion => 30,
+            Kind::PackageApi => 31,
+            Kind::PackageUpdateUrl => 32,
+        }
+    }
+
+    #[test]
+    fn all_lists_every_kind_once_in_order() {
+        for (i, k) in Kind::ALL.into_iter().enumerate() {
+            assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
+        }
+        assert_eq!(Kind::ALL.len(), 33);
     }
 }

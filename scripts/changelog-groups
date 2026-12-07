@@ -1,0 +1,12 @@
+# Release-note groups, in release order: `changes/<folder>` and the CHANGELOG heading it becomes.
+# Sourced by scripts/check-changelog and scripts/changelog-assemble, so the two never disagree.
+# shellcheck shell=bash disable=SC2034
+CHANGELOG_GROUPS=(
+  "new|New"
+  "improved|Improved"
+  "fixed|Fixed"
+  "before-you-update|Before you update"
+  "known-issues|Known issues"
+  "for-theme-and-plugin-authors|For theme and plugin authors"
+  "for-contributors|For contributors"
+)

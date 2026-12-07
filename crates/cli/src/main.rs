@@ -1,12 +1,13 @@
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use plumblog_cli::cloudflare::{Client, Credentials, TokenError, TokenKind, endpoint, token};
-use plumblog_cli::help;
+use plumblog_cli::cloudflare::{Client, Credentials, TokenError, TokenKind, token};
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
-use plumblog_cli::token as api_token_cmd;
 use plumblog_cli::{
-    admin, backup, deploy, media_clean, media_clean_run, migrations, region, restore, setup, state,
-    stats, theme,
+    admin, backup, deploy, migrations, region, restore, setup, state, stats, theme,
+};
+use plumblog_cli::{
+    guides::{GENERATED, GUIDES},
+    help, token as api_token_cmd,
 };
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
@@ -14,12 +15,8 @@ use std::{fmt::Write, path::Path, process::ExitCode};
 mod setup_cli;
 use setup_cli::setup_help;
 
-include!(concat!(env!("OUT_DIR"), "/guides.rs"));
-
-// Shared with the Worker's build script, which embeds the same references for MCP.
-#[path = "../../guides_generated.rs"]
-mod guides_generated;
-use guides_generated::GENERATED;
+mod media_cmd;
+use media_cmd::MediaAction;
 
 // Help text is set from locale keys in `command()`, never from doc comments here: clap would
 // print doc comments as English help.
@@ -174,16 +171,6 @@ enum Command {
 }
 
 #[derive(Subcommand)]
-enum MediaAction {
-    Clean {
-        #[arg(long)]
-        yes: bool,
-        #[arg(long)]
-        login: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
 enum StatsAction {
     Connect,
     Show {
@@ -292,20 +279,6 @@ fn admin_help(c: clap::Command, text: &Text) -> clap::Command {
                 .mut_arg("yes", |a| a.help(t(key!("cli.admin.yes_help"))))
                 .mut_arg("keep_tokens", |a| {
                     a.help(t(key!("cli.admin.keep_tokens_help")))
-                })
-        })
-}
-
-/// `blog media`'s help texts.
-fn media_help(c: clap::Command, text: &Text) -> clap::Command {
-    let t = |k: Key| text.t(k, &[]);
-    c.about(t(key!("cli.media.about")))
-        .mut_subcommand("clean", |c| {
-            c.about(t(key!("cli.media.clean_about")))
-                .mut_arg("yes", |a| a.help(t(key!("cli.media.yes_help"))))
-                .mut_arg("login", |a| {
-                    a.help(t(key!("cli.media.login_help")))
-                        .value_name(leak(t(key!("cli.media.login_value"))))
                 })
         })
 }
@@ -527,7 +500,7 @@ fn command(text: &Text) -> clap::Command {
         .mut_subcommand("admin", |c| admin_help(c, text))
         .mut_subcommand("token", |c| token_help(c, text))
         .mut_subcommand("stats", |c| stats_help(c, text))
-        .mut_subcommand("media", |c| media_help(c, text))
+        .mut_subcommand("media", |c| media_cmd::help(c, text))
         .mut_subcommand("rollback", |c| {
             c.about(t(key!("cli.rollback.about")))
                 .mut_arg("to", |a| {
@@ -924,40 +897,6 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
     Ok(String::new())
 }
 
-/// `blog media clean`: progress to stdout as each step finishes. Ctrl-C revokes the run's
-/// token and exits 130.
-fn media_clean(text: &Text, yes: bool, login: Option<String>) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
-    let migrations = migrations::bundled();
-    let cx = setup::Context {
-        dir: Path::new("."),
-        migrations: &migrations,
-        now_ms: now_ms(),
-        text,
-    };
-    let opts = media_clean::Options {
-        login,
-        site_base: std::env::var(plumblog_cli::site_api::BASE_ENV)
-            .ok()
-            .filter(|v| !v.is_empty()),
-        handle_ctrl_c: true,
-        yes,
-        ..media_clean::Options::default()
-    };
-    let mut out = std::io::stdout().lock();
-    media_clean_run::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        &cx,
-        &mut out,
-        &opts,
-        &media_clean_run::Hooks::real(),
-    )
-    .map_err(|f| (f.code, f.message))?;
-    Ok(String::new())
-}
-
 /// `blog backup`: progress to stdout as each step finishes.
 fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
     let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
@@ -1238,9 +1177,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(Command::Admin { action }) => admin_reset(text, action),
         Some(Command::Token { action }) => token_command(text, action),
         Some(Command::Stats { action }) => stats_command(text, action),
-        Some(Command::Media {
-            action: MediaAction::Clean { yes, login },
-        }) => media_clean(text, yes, login),
+        Some(Command::Media { action }) => media_cmd::run(text, action),
         None => return Outcome::Help(help::render(&cmd, &[], text)),
     };
     match result {
@@ -1281,6 +1218,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use clap::error::ErrorKind;
+    use plumblog_cli::cloudflare::endpoint;
     use std::path::Path;
 
     fn en() -> Text {
@@ -1408,6 +1346,33 @@ mod tests {
         let t = t.strip_prefix("$ ").unwrap_or(t).trim_end();
         let rest = t.strip_prefix("blog")?;
         (rest.is_empty() || rest.starts_with(' ')).then_some(t)
+    }
+
+    /// What MCP serves (`guides-text.mjs`) is, topic for topic, what `blog guide` prints.
+    #[test]
+    fn the_workers_guides_are_the_printed_ones() {
+        let module = plumblog_cli::guides::module();
+        let json = module
+            .strip_prefix("export const GUIDES = ")
+            .and_then(|m| m.strip_suffix(";\n"))
+            .unwrap();
+        let rows: Vec<[String; 4]> = serde_json::from_str(json).unwrap();
+        let names = GUIDES
+            .iter()
+            .map(|g| g.0)
+            .chain(GENERATED.iter().map(|g| g.0));
+        assert!(rows.iter().map(|r| r[0].as_str()).eq(names));
+        for [name, summary, title, body] in &rows {
+            // `setup` may end with a note about the folder it is run in.
+            let printed = guide_output(&en(), Some(name)).unwrap();
+            assert!(printed.starts_with(body.as_str()), "{name}");
+            assert!(name == "setup" || printed == *body, "{name}");
+            assert!(
+                guide_list(&en()).contains(summary.as_str()),
+                "{name}: {summary}"
+            );
+            assert!(body.starts_with(&format!("# {title}")), "{name}: {title}");
+        }
     }
 
     /// Every `blog ...` line in a guide's fenced blocks must be a command clap accepts,

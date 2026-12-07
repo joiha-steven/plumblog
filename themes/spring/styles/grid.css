@@ -44,8 +44,8 @@
   order: -1; width: 100%; aspect-ratio: 3 / 2; margin: 0 0 var(--s-1);
   border-radius: var(--r-item); overflow: hidden; background: var(--c-surface);
 }
-.posts.cards .entry > .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur) var(--ease); }
-.posts.cards .entry:hover > .thumb img { transform: scale(1.02); }
+.posts.cards .entry > .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-2) var(--ease); }
+.posts.cards .entry:hover > .thumb img { transform: scale(var(--zoom)); }
 /* No cover: the same block with the title's first letter, so the row keeps its rhythm. */
 .posts.cards .entry > .thumb.is-empty {
   display: grid; place-items: center;
@@ -77,8 +77,3 @@
 .posts.cards.grid-small .entry { gap: var(--s-2); }
 .posts.cards.grid-small .entry > .entry-title { font-size: var(--t-sm); line-height: 1.35; }
 .posts.cards.grid-small .entry > .excerpt { display: none; }
-
-@media (prefers-reduced-motion: reduce) {
-  .posts.cards .entry, .posts.cards .entry > .thumb img { transition: none; }
-  .posts.cards .entry:active, .posts.cards .entry:hover > .thumb img { transform: none; }
-}

@@ -1,0 +1,2 @@
+# why: marks pair in CJK text and punctuation stays with inline math (decision 2026-12-07-cjk-marks-math-punctuation): a CJK character class and a small pass over the rendered HTML (crates/markdown/src/keep.rs). CI measured 1,580,572 B gzip at f30e8dd2 against the 1,580,288 budget; +512 covers the 284 B with room for rounding.
+wasm-gzip 512

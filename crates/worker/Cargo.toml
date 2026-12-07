@@ -34,9 +34,6 @@ serde_json.workspace = true
 # Converts the embedded TOML to JSON at build time; the `toml` feature never reaches the wasm
 # (a build dependency runs on the build machine only).
 plumblog-render = { workspace = true, features = ["toml"] }
-# The generated guides (api, options, token) are built from code and the English locale text.
-plumblog-model.workspace = true
-plumblog-i18n = { workspace = true, features = ["toml"] }
 
 [dev-dependencies]
 # The Rust reader tests seed rows an older build could have written (put_redirect_raw).

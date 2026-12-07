@@ -6,6 +6,7 @@ use super::contrast;
 use super::files::{DirFiles, Embedded, MAX_FILE, MAX_TEXT};
 use super::finding::{Finding, Kind, Level};
 use super::hardtext;
+use super::motion::{self, line_at};
 use super::sample::Sample;
 use super::secrets;
 use plumblog_render::pushed::MAX_DOCUMENT;
@@ -13,9 +14,9 @@ use plumblog_render::{Plugin, Theme, ThemeFiles};
 use std::collections::BTreeMap;
 
 /// Reader page CSS budget, compressed as it travels (docs/ARCHITECTURE.md, Budgets).
-const CSS_BUDGET: usize = 15 * 1024;
+pub const CSS_BUDGET: usize = 15 * 1024;
 /// Reader page JS budget with the theme toggle and TOC.
-const JS_BUDGET: usize = 5 * 1024;
+pub const JS_BUDGET: usize = 5 * 1024;
 const ASSETS_URL: &str = "/_theme";
 
 /// Top-level names a theme folder may hold. `styles/` holds the CSS of a `choice` option.
@@ -447,11 +448,8 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
         return out;
     }
     let view = View { files, skip };
-    let src = if view.hidden("theme.toml") {
-        ""
-    } else {
-        files.text("theme.toml")
-    };
+    let src = view.read("theme.toml").unwrap_or_default();
+    out.extend(super::package::check_theme(&view));
     let manifest: Option<toml::Table> = toml::from_str(src).ok();
     if let Some(m) = &manifest {
         let dark = dark_token_findings(src, m);
@@ -470,6 +468,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
             return out;
         }
     };
+    out.extend(super::package::core_css(&theme, src));
     // What a push carries must load on its own: the Worker never sees the folder.
     out.extend(push_document_finding(files, &default));
     if let Some(m) = &manifest {
@@ -484,6 +483,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     for (path, text) in files.iter() {
         if has_ext(path, "css") && !path.starts_with("assets/") {
             out.extend(hard_colors(path, text));
+            out.extend(motion::findings(path, text, manifest.as_ref()));
         }
         if path.starts_with("templates/") && has_ext(path, "html") {
             out.extend(hard_text(path, text, Level::Warning));
@@ -546,11 +546,6 @@ fn document_size_finding(files: &DirFiles) -> Option<Finding> {
             .arg("size", kb(size))
             .arg("max", (MAX_DOCUMENT / 1024).to_string())
     })
-}
-
-/// Line (1-based) of byte offset `at` in `src`.
-fn line_at(src: &str, at: usize) -> usize {
-    src[..at].matches('\n').count() + 1
 }
 
 /// `asset("x")` and `asset('x')` calls with a literal path, as `(line, x)`.
@@ -808,6 +803,7 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
         return out;
     }
     let view = View { files, skip };
+    out.extend(super::package::check_plugin(&view));
     let url = format!("/plugin/{name}");
     let plugin = match Plugin::load(name, &view, &url) {
         Ok(p) => p,

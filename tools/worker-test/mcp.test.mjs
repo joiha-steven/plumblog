@@ -91,6 +91,25 @@ function result(r) {
 
 const newPost = (slug) => ({ lang: "en", slug, title: `Title ${slug}`, markdown: `Body of ${slug}.` });
 
+// First in the file: the mark sticks for the isolate once the module has loaded.
+describe("mcp guides module", () => {
+  const loaded = (headers) => headers.get("x-plumblog-guides");
+
+  test("only a resource call loads it: reader pages, initialize and tools do not", async () => {
+    for (const path of ["/", "/no-such-post", "/search?q=a", "/feed.xml", "/healthz"]) {
+      const res = await fetch(`${w.url}${path}`);
+      await res.text();
+      assert.equal(loaded(res.headers), null, `${path} loaded the guides`);
+    }
+    const hello = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    assert.equal(loaded(hello.headers), null, "initialize loaded the guides");
+    assert.equal(loaded((await rpc("tools/list")).headers), null, "tools/list loaded the guides");
+    const list = await rpc("resources/list");
+    assert.ok(list.json.result.resources.length > 0, list.text);
+    assert.equal(loaded(list.headers), "loaded", "the mark works");
+  });
+});
+
 describe("mcp transport", () => {
   test("initialize negotiates the version", async () => {
     const r = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });

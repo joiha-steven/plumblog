@@ -9,7 +9,7 @@
 use crate::pages::source;
 use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
 use plumblog_render::pushed::MAX_DOCUMENT;
-use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError};
+use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError, core_css_names};
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU8;
@@ -103,6 +103,7 @@ pub(crate) enum LogKind {
     TooLarge,
     FetchFailed,
     RenderFailed,
+    UnknownCoreCss,
 }
 
 /// Logs `line` unless a line of `kind` was logged in this isolate; true when it logged.
@@ -212,6 +213,17 @@ fn load_parsed(name: &str, pushed: &PushedTheme) -> Result<Pushed, String> {
             "theme name {:?} is not the active theme {name:?}",
             theme.name()
         ));
+    }
+    let unknown = theme.unknown_core_css();
+    if !unknown.is_empty() {
+        log_once(
+            LogKind::UnknownCoreCss,
+            &format!(
+                "theme.unknown_core_css name={name} asked={} known={}; loaded without them",
+                unknown.join(","),
+                core_css_names().join(",")
+            ),
+        );
     }
     Ok(Pushed {
         theme,

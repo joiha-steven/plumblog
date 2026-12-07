@@ -1,0 +1,1 @@
+- Every release now ships a signed update pack (`plumblog-update-vX.Y.Z.blob` and `.json`). It is what the coming one-click update in the admin installs. `blog update --verify <folder>` checks a downloaded release offline: the signature, every file and the pack.

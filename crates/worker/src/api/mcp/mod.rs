@@ -8,12 +8,11 @@ mod tools;
 use plumblog_auth::json::{self, Value};
 use plumblog_model::api::{self, MCP_MAX_BODY};
 use plumblog_model::{Error, ErrorCode, Result};
-use worker::{Method, Request};
+use worker::{Method, Request, js_sys};
 
 use super::body::{Out, object, quote};
 use super::{Ctx, Principal, Reply, principal, site, v1};
-
-include!(concat!(env!("OUT_DIR"), "/guides.rs"));
+use crate::lazy_js;
 
 pub const PATH: &str = "/mcp";
 
@@ -26,8 +25,6 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
-
-const GUIDE_URI: &str = "plumblog://guides/";
 
 /// Sent by `initialize`, for clients whose model never opens a resource on its own. For the AI,
 /// like the guides, so English and not a locale key.
@@ -314,8 +311,8 @@ async fn call(
         "ping" => Ok("{}".to_owned()),
         "tools/list" => Ok(tools::list(|r| v1::access(p, r).is_ok())),
         "tools/call" => tool_call(ctx, p, params).await,
-        "resources/list" => Ok(resources()),
-        "resources/read" => read_resource(str_param(params, "uri")?),
+        "resources/list" => guides(ctx, method, "").await,
+        "resources/read" => guides(ctx, method, str_param(params, "uri")?).await,
         _ => Err(RpcError::new(
             METHOD_NOT_FOUND,
             Error::new(ErrorCode::RouteNotFound, format!("method {method:?}")).at("method"),
@@ -410,59 +407,27 @@ async fn tool_call(
     })
 }
 
-fn guide_uri(name: &str) -> String {
-    format!("{GUIDE_URI}{name}")
-}
-
-fn guide_title(text: &str) -> &str {
-    // The build script checked that every guide starts with `# <title>`.
-    text.lines()
-        .next()
-        .and_then(|l| l.strip_prefix("# "))
-        .unwrap_or_default()
-        .trim()
-}
-
-fn resources() -> String {
-    let items: Vec<String> = GUIDES
-        .iter()
-        .map(|(name, summary, text)| {
-            object(&[
-                ("uri", Out::Str(guide_uri(name))),
-                ("name", Out::Str((*name).to_owned())),
-                ("title", Out::Str(guide_title(text).to_owned())),
-                ("description", Out::Str((*summary).to_owned())),
-                ("mimeType", Out::Str("text/markdown".to_owned())),
-            ])
-        })
-        .collect();
-    object(&[("resources", Out::Raw(format!("[{}]", items.join(","))))])
-}
-
-fn read_resource(uri: &str) -> std::result::Result<String, RpcError> {
-    let (_, _, text) = uri
-        .strip_prefix(GUIDE_URI)
-        .and_then(|name| GUIDES.iter().find(|(n, _, _)| *n == name))
-        .ok_or_else(|| {
-            RpcError::new(
-                INVALID_PARAMS,
-                Error::new(ErrorCode::NotFound, format!("resource {uri:?}")).at("uri"),
-            )
-        })?;
-    let content = object(&[
-        ("uri", Out::Str(uri.to_owned())),
-        ("mimeType", Out::Str("text/markdown".to_owned())),
-        ("text", Out::Str((*text).to_owned())),
-    ]);
-    Ok(object(&[("contents", Out::Raw(format!("[{content}]")))]))
+/// The guides live in a lazy JS module (`guides-api.mjs`), not in the wasm: it answers the
+/// JSON of a resource method's result, or none for a `uri` no guide has.
+async fn guides(ctx: &Ctx, method: &str, uri: &str) -> std::result::Result<String, RpcError> {
+    let input = js_sys::Object::new();
+    for (k, v) in [("method", method), ("uri", uri)] {
+        let _ = js_sys::Reflect::set(&input, &k.into(), &v.into());
+    }
+    let out = lazy_js::call(&ctx.env, "guides", &input, None)
+        .await
+        .map_err(|why| RpcError::new(INTERNAL_ERROR, Error::new(ErrorCode::Internal, why)))?;
+    lazy_js::field(&out, "result").as_string().ok_or_else(|| {
+        RpcError::new(
+            INVALID_PARAMS,
+            Error::new(ErrorCode::NotFound, format!("resource {uri:?}")).at("uri"),
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        GUIDES, INVALID_PARAMS, INVALID_REQUEST, Message, PARSE_ERROR, negotiate, origin_allowed,
-        parse, read_resource, resources,
-    };
+    use super::{INVALID_REQUEST, Message, PARSE_ERROR, negotiate, origin_allowed, parse};
     use plumblog_auth::json::Value;
     use plumblog_model::ErrorCode;
     use plumblog_model::api::MCP_MAX_BODY;
@@ -601,20 +566,5 @@ mod tests {
         );
         assert!(many.len() < MCP_MAX_BODY);
         assert_eq!(refused(&many).0, PARSE_ERROR);
-    }
-
-    #[test]
-    fn serves_guides() {
-        assert!(!GUIDES.is_empty());
-        let list = resources();
-        for (name, summary, _) in GUIDES {
-            assert!(list.contains(&format!("\"uri\":\"plumblog://guides/{name}\"")));
-            assert!(list.contains(&super::quote(summary)));
-        }
-        let (name, _, _) = GUIDES[0];
-        assert!(read_resource(&format!("plumblog://guides/{name}")).is_ok());
-        let e = read_resource("plumblog://guides/nope").unwrap_err();
-        assert_eq!(e.code, INVALID_PARAMS);
-        assert_eq!(e.error.code, ErrorCode::NotFound);
     }
 }

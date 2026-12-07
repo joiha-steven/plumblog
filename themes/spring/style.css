@@ -34,10 +34,6 @@
   --ctl: 44px;   /* buttons, menu items, icon buttons: 44 for fingers, 36 with a mouse (below) */
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.25rem; --s-6: 1.5rem; --s-7: 2rem;
   --gap-sec: 3rem; --gap-sub: 1.5rem; /* after the post: between sections, and inside one */
-  --ease: cubic-bezier(.2, .7, .2, 1);
-  --dur: 200ms;       /* page and panel motion */
-  --dur-state: 120ms; /* hover, press, focus (same as the admin) */
-  --state: var(--dur-state) ease-out; /* one transition timing for every state change; written once, as the inlined CSS is capped */
   /* One state system for every control: rest = raised key, hover = lifts, pressed = sinks,
      selected = latched (keys) or a raised key outlined on four edges (flat items). */
   --tint-hover: color-mix(in srgb, var(--c-text) 6%, transparent); /* flat items on hover */
@@ -49,7 +45,6 @@
   --selected: 0 0 0 1px var(--c-border), var(--raised);                            /* a selected flat item */
   --inset: inset 0 1px 2px var(--c-well);                                           /* fields, checkboxes */
   --pop: 0 4px 16px var(--c-well), 0 1px 2px var(--c-raise-lo);                    /* popovers */
-  --lift: -1px; --sink: 1px;
   --features: "cv05", "cv08"; /* l with tail, I with serifs: tells I, l and 1 apart */
   color-scheme: light dark;   /* tokens use light-dark(), so this alone switches the palette */
 }
@@ -141,11 +136,7 @@ img, video { max-width: 100%; height: auto; }
 .menu .i-close, .menu[open] .i-menu { display: none; }
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
 .menu[open] .i-close { display: block; }
-/* Popovers rise 4px over 180 ms but are opaque within 100 ms, so the page never shows through
-   them for more than a few frames. */
-@keyframes rise { from { transform: translateY(-4px); } }
-@keyframes appear { from { opacity: 0; } }
-.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise 180ms ease-out, appear 100ms linear; }
+.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise var(--dur-2) var(--ease); }
 .menu-panel > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-rule); }
 .menu-panel nav { display: grid; gap: 2px; }
 .menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--state), box-shadow var(--state), transform var(--state); overflow-wrap: anywhere; }
@@ -193,7 +184,7 @@ strong, b { font-weight: var(--w-strong); }
 sub, sup { line-height: 0; }
 
 /* Underline sits below Vietnamese dot-below marks and descenders, and skips ink. */
-a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--dur) var(--ease), text-decoration-color var(--dur) var(--ease); }
+a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; transition: color var(--state), text-decoration-color var(--state); }
 a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
 
 /* Lists */
@@ -229,11 +220,53 @@ hr { border: 0; height: 1px; margin: 2.6em auto; width: 4em; background: var(--c
 
 /* Code. assets/highlight.js adds the tok-* spans on the reader page (only on posts with code). */
 code, kbd, pre { font-family: var(--mono); font-size: var(--t-sm); letter-spacing: 0; font-feature-settings: normal; }
-:not(pre) > code { padding: .1em .3em; border-radius: var(--r-sm); background: var(--c-surface); overflow-wrap: anywhere; }
-.code { --bar: calc(var(--ctl) + 2 * var(--s-2)); position: relative; border-radius: var(--r-item); background: var(--c-surface); }
-.code[data-lang]::before { content: attr(data-lang); position: absolute; top: 0; left: 1.1rem; font: var(--t-xs)/var(--bar) var(--mono); color: var(--c-text-2); }
-pre { padding: 1em 1.1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.65; overflow-x: auto; tab-size: 4; }
-.code pre { margin: 0; padding-top: var(--bar); background: none; }
+/* Inline code: a plum tint a step off the page. Its padding is inline-box padding, so a line holding
+   it keeps the paragraph's height; a wrapped piece repeats it. */
+:not(pre) > code { padding: .1em .32em; border-radius: var(--r-sm); background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-code); -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere; }
+/* A block: a surface a step off the page, edged by a hairline, and a header row on every block
+   (language left, or nothing; keys right), so blocks line up and the keys never cover code or what
+   sits above the block. Code reads left to right on any page. In light mode the rule alone is too
+   faint to read as an edge, so it takes some of the border. */
+.code { --bar: 2.25rem; position: relative; direction: ltr; border: 1px solid light-dark(color-mix(in srgb, var(--c-border) 45%, var(--c-rule)), var(--c-rule)); border-radius: var(--r-item); background: var(--c-surface); }
+/* A labelled block has a header row (language, keys). A block with no language has none: its keys
+   sit in the code's top corner, their bottom on the first line's (border + pre padding + one
+   line), and highlight.js floats an empty .key-room as wide as them there, so code flows around
+   the keys and is never under them. */
+.code:not([data-lang]) .code-keys { top: calc(1px + 2.45 * var(--t-sm) - var(--h)); }
+.key-room { float: right; height: 1lh; }
+.key-room.is-full { display: block; float: none; }
+/* Line numbers: the renderer wraps each line of a 3+ line block in .ln and gives the last number's
+   digit count. A CSS counter in a sticky ::before draws them: never copied, alt text "" so screen
+   readers skip them, the gutter stays put while code scrolls under it, and a wrapped line shows
+   its number once. Terminal blocks get none: their prompts already mark the commands. */
+.code[data-digits] { --gw: 1ch; --gap: 1.5ch; --g: calc(1rem + var(--gw) + var(--gap)); }
+.code[data-digits="2"] { --gw: 2ch; }
+.code[data-digits="3"] { --gw: 3ch; }
+.code[data-digits="4"] { --gw: 4ch; }
+.code[data-digits="5"] { --gw: 5ch; }
+.code[data-digits] code { display: block; width: max-content; min-width: 100%; counter-reset: ln; }
+.code[data-digits] .is-wrapped code { width: auto; }
+.code[data-digits] .is-wrapped { text-indent: calc(var(--gw) + var(--gap) + 2ch) hanging each-line; }
+.code[data-digits] .ln::before { counter-increment: ln; content: counter(ln); content: counter(ln) / ""; display: inline-block; box-sizing: content-box; position: sticky; left: -1rem; width: var(--gw); margin-left: -1rem; padding: 0 var(--gap) 0 1rem; background: var(--c-surface); color: var(--c-text-2); text-align: right; font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
+.callout .code[data-digits] .ln::before { background: var(--c-bg); }
+/* The left scroll shades would show above and below the gutter: numbered code fades out at the
+   gutter instead (--g in the mask). */
+.code[data-digits] pre { background-size: 0 100%, 2rem 100%, 0 100%, .75rem 100%; }
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) { --gw: 0px; --gap: 0px; --g: 0px; }
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) .ln::before { content: none; }
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) pre { background-size: 2rem 100%, 2rem 100%, .75rem 100%, .75rem 100%; }
+.code[data-lang]::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--mono); color: var(--c-text-2); }
+pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.6; overflow-x: auto; tab-size: 4; }
+/* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with
+   the text, the shades stay with the box), so a cut line reads as "scrolls", never as cut. With JS
+   the code itself fades out at that side (spring.js sets .more-start/.more-end), so no letter ends
+   on a hard cut. Wrapped (the wrap key), a long line continues indented under itself. */
+.code pre { --shade: color-mix(in srgb, var(--c-text) 20%, transparent); --fade: 4.5rem; margin: 0; border-radius: inherit; background: linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface); background-repeat: no-repeat; }
+.code pre:is(.more-start, .more-end) { mask: linear-gradient(to right, var(--c-text) var(--g, 0px), transparent calc(var(--g, 0px) + var(--m0, 0px) / 4), var(--c-text) calc(var(--g, 0px) + var(--m0, 0px)), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4)); }
+.code pre.more-start { --m0: var(--fade); }
+.code pre.more-end { --m1: var(--fade); }
+.code pre:focus-visible { mask: none; } /* the fade would eat the focus ring */
+.code pre.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 2ch hanging each-line; }
 pre code { font-size: inherit; }
 .tok-keyword, .tok-tag { color: var(--c-syn-keyword); }
 .tok-string { color: var(--c-syn-string); }
@@ -243,11 +276,21 @@ pre code { font-size: inherit; }
 .tok-property, .tok-attr { color: var(--c-syn-property); }
 .tok-punct, .tok-operator { color: var(--c-syn-punct); }
 .tok-comment { color: var(--c-syn-comment); }
-/* A key in the code block's label row, 8px from its top and right edges. */
-.copy { position: absolute; top: var(--s-2); right: var(--s-2); height: var(--ctl); padding: 0 var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
-.copy::after { content: ""; position: absolute; inset: calc((var(--ctl) - var(--tap)) / 2) 0; } /* 44px finger target */
-.copy:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
-.copy:active { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
+/* Terminal: the prompt and the output are quieter than the commands; a prompt is never selected. */
+.tok-prompt, .tok-output { color: var(--c-text-2); }
+.tok-prompt { -webkit-user-select: none; user-select: none; }
+/* The keys (wrap, copy): small keys centred in the header row (or the top corner). The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where
+   the copy key begins. */
+.code-keys { --h: 1.75rem; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
+.copy, .wrap-key { position: relative; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
+/* 44px finger targets, measured from the border box: the pseudo is placed inside the 1px border. */
+.copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2 - 1px) 0; }
+.wrap-key { display: grid; place-items: center; width: var(--h); padding: 0; color: var(--c-text-2); }
+.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 1px); }
+.wrap-key[hidden] { display: none; }
+.wrap-key svg { width: 1rem; height: 1rem; }
+:is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
+:is(.copy, .wrap-key):active, .wrap-key[aria-pressed="true"] { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); color: var(--c-text); }
 kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width: 2px; border-radius: var(--r-sm); }
 
 /* Media */
@@ -332,8 +375,7 @@ td[align="right"], th[align="right"] { text-align: right; }
 .fnref button[aria-expanded="true"] { color: var(--c-text); background: var(--tint-press); }
 .sidenote { display: none; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); letter-spacing: 0; }
 .sidenote-n { font-weight: var(--w-strong); font-feature-settings: "tnum"; color: var(--c-accent); margin-right: .45em; }
-.sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); animation: sn-in var(--dur) var(--ease); }
-@keyframes sn-in { from { opacity: 0; transform: translateY(-4px); } }
+.sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); animation: rise var(--dur-2) var(--ease); }
 /* ...and in the right margin beside the line where wide screens have room. */
 @media (min-width: 76rem) {
   .has-sidenotes { --sn-w: min(15rem, calc((100vw - var(--measure) - 2 * var(--gutter)) / 2 - 3.5rem)); }
@@ -357,7 +399,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 /* Search panel: a popover under the header, over the page so opening it moves nothing.
    Lined up with the text column; results come from the search page itself. */
 .site-head { position: relative; }
-.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise 180ms ease-out, appear 100ms linear; }
+.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise var(--dur-2) var(--ease); }
 .search-panel[hidden] { display: none; }
 .search-bar { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1) 0 var(--s-4); }
 .search-bar > svg { flex: none; width: 1.15em; height: 1.15em; color: var(--c-text-2); }
@@ -447,19 +489,10 @@ textarea.field { resize: vertical; line-height: 1.55; }
   .prose :is(ul, ol) { padding-left: 1.5em; } /* markers hang into a 1rem gutter on phones: keep them inside the column */
 }
 
-/* Instant navigation: a short cross-fade between pages. */
-@view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
-@media (prefers-reduced-motion: reduce) {
-  :root { --lift: 0px; --sink: 0px; } /* keys change shade and shadow, never move */
-  @view-transition { navigation: none; }
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-
 @media print {
   :root { --fs: 11pt; --lh: 1.55; --gutter: 0; color-scheme: light; }
   body { background: none; }
-  .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .copy { display: none !important; }
+  .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .code-keys { display: none !important; }
   .has-sidenotes .footnotes { display: block; }
   a { text-decoration: none; }
   .prose a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; overflow-wrap: anywhere; }

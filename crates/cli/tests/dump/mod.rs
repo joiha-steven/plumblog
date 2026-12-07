@@ -100,6 +100,8 @@ fn seed(fake: &Fake) {
                   (2, 1, 1, 'Minh', '\u{110}\u{1ed3}ng \u{fd} \u{1f44d}', 'approved', 21), \
                   (3, 2, NULL, 'Spam', 'buy now', 'spam', 22);\
          INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/old', '/vi/pho-bo', 30);\
+         INSERT INTO redirect_prefixes (from_prefix, to_path, created_at) VALUES \
+           ('/category/', '/tag/', 31), ('/chuy%C3%AAn-m%E1%BB%A5c/', '/vi/gioi-thieu', 32);\
          INSERT INTO settings (key, value_json, updated_at) VALUES \
            ('title', '\"B\u{1ebf}p nh\u{e0} H\u{f9}ng\"', 40), ('nav', '[{\"label\":\"Trang ch\u{1ee7}\",\"url\":\"/\"}]', 41);",
     );
@@ -217,6 +219,8 @@ fn a_dump_restores_into_an_empty_database_row_for_row() {
     }
     assert_eq!(before, after);
     assert!(!after["posts_fts"].is_empty() && !after["d1_migrations"].is_empty());
+    // Folder redirects (#450) are their own table: a restore that dropped it would lose them.
+    assert_eq!(after["redirect_prefixes"].len(), 2);
     let hits_after: Vec<Vec<i64>> = ["pho", "ph\u{1edf}", "nuoc dung", "broth"]
         .iter()
         .map(|q| fts_hits(&restored, q))

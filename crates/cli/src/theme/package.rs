@@ -1,0 +1,300 @@
+//! The package contract of `theme.toml` / `plugin.toml`: `id`, `version`, `api`, `update_url`
+//! (rules in `plumblog_model::package`). The loader stays lenient so older pushed themes still
+//! load; this is where a package is held to the contract.
+
+use super::finding::{Finding, Kind, Level};
+use plumblog_i18n::{Key, key};
+use plumblog_model::package::{ApiRange, PackageId, Reason, Version, check_update_url};
+use plumblog_render::{API, Theme, ThemeFiles, core_css_names};
+
+/// The plain sentence for a refused value; `field` is the manifest key.
+fn sentence(field: &str, r: Reason) -> Key {
+    match (field, r) {
+        ("id", Reason::Slash) => key!("cli.finding.package.id_slash"),
+        ("id", _) => key!("cli.finding.package.id_part"),
+        ("version", Reason::Identifier) => key!("cli.finding.package.version_identifier"),
+        ("version", _) => key!("cli.finding.package.version_numbers"),
+        ("api", Reason::Bound) => key!("cli.finding.package.api_bound"),
+        ("api", Reason::Order) => key!("cli.finding.package.api_order"),
+        ("api", _) => key!("cli.finding.package.api_shape"),
+        (_, Reason::Scheme) => key!("cli.finding.package.update_url_scheme"),
+        (_, Reason::Host) => key!("cli.finding.package.update_url_host"),
+        (_, Reason::Port) => key!("cli.finding.package.update_url_port"),
+        (_, Reason::Local) => key!("cli.finding.package.update_url_local"),
+        (_, Reason::Loopback) => key!("cli.finding.package.update_url_loopback"),
+        (_, Reason::Private) => key!("cli.finding.package.update_url_private"),
+        (_, Reason::LinkLocal) => key!("cli.finding.package.update_url_link_local"),
+        (_, Reason::Unspecified) => key!("cli.finding.package.update_url_unspecified"),
+        (_, Reason::Userinfo) => key!("cli.finding.package.update_url_userinfo"),
+        (_, Reason::Control) => key!("cli.finding.package.update_url_control"),
+        (_, Reason::Fragment) => key!("cli.finding.package.update_url_fragment"),
+        (_, _) => key!("cli.finding.package.update_url_length"),
+    }
+}
+
+/// Whether a manifest takes a field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    No,
+    Optional,
+    Required,
+}
+
+/// Every top-level key of `theme.toml` and `plugin.toml`: `(key, theme, plugin, meaning)`.
+/// The contract page prints it; a test keeps the bundled manifests inside it.
+pub const FIELDS: &[(&str, Use, Use, &str)] = &[
+    (
+        "name",
+        Use::Required,
+        Use::Required,
+        "The folder name: lowercase letters, digits and `-`.",
+    ),
+    (
+        "id",
+        Use::Required,
+        Use::Required,
+        "`<author>/<name>`: each part 1 to 40 characters of `a-z0-9-` starting with a letter or digit; the name part equals `name`.",
+    ),
+    (
+        "version",
+        Use::Required,
+        Use::Required,
+        "Semantic version `MAJOR.MINOR.PATCH` (optional `-prerelease`, `+build`), no leading zeros.",
+    ),
+    (
+        "api",
+        Use::Required,
+        Use::Required,
+        "`{ min = N, max = N }`: the core API numbers (whole, from 1) the package runs on; must include this blog's.",
+    ),
+    (
+        "update_url",
+        Use::Optional,
+        Use::Optional,
+        "Where a newer version is published: `https://`, a public host (not localhost or a private address), no user name, no spaces, no `#fragment`, at most 512 characters. Without it the package is never checked for updates.",
+    ),
+    (
+        "author",
+        Use::Optional,
+        Use::Optional,
+        "Shown in the installed list.",
+    ),
+    (
+        "slots",
+        Use::Optional,
+        Use::Optional,
+        "Theme: the plugin slots its templates fill with `slot()`. Plugin: the slots its partials fill.",
+    ),
+    (
+        "colors",
+        Use::Required,
+        Use::No,
+        "`[colors.light]` and `[colors.dark]` with the same tokens.",
+    ),
+    ("fonts", Use::Optional, Use::No, "Font faces and preloads."),
+    (
+        "font_license",
+        Use::Optional,
+        Use::No,
+        "Where the bundled fonts' license text is.",
+    ),
+    (
+        "image_sizes",
+        Use::Optional,
+        Use::No,
+        "The `sizes` attribute of body images and the post cover.",
+    ),
+    (
+        "core_css",
+        Use::Optional,
+        Use::No,
+        "Stylesheets that ship with the core, inlined before `style.css` so the theme can override them. The only one today is `motion`.",
+    ),
+    (
+        "js",
+        Use::Optional,
+        Use::Optional,
+        "Theme: `[js] files = [...]`. Plugin: a list of files in `assets/`.",
+    ),
+    (
+        "css",
+        Use::No,
+        Use::Optional,
+        "Files in `assets/` added to the page style.",
+    ),
+    (
+        "requires",
+        Use::No,
+        Use::Optional,
+        "Worker binding names (`STATS`) the plugin needs; without one it is inactive.",
+    ),
+    (
+        "groups",
+        Use::Optional,
+        Use::Optional,
+        "`[groups.*]`: sections of the options page (`blog guide options`).",
+    ),
+    (
+        "options",
+        Use::Optional,
+        Use::Optional,
+        "`[options.*]`: settings the site owner can change (`blog guide options`).",
+    ),
+];
+
+/// Line of a top-level key, or of its `[table]` header when it is written as a table.
+fn line_of(src: &str, key: &str) -> Option<usize> {
+    let mut top = true;
+    for (n, l) in src.lines().enumerate() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            if t.trim_start_matches('[').trim_end_matches(']').trim() == key {
+                return Some(n + 1);
+            }
+            top = false;
+        } else if top && t.split(['=', ' ']).next() == Some(key) {
+            return Some(n + 1);
+        }
+    }
+    None
+}
+
+fn shown(v: &toml::Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_owned)
+}
+
+/// A finding for `key` of the manifest, saying `what`.
+fn found(kind: Kind, file: &str, src: &str, key: &str, what: Key) -> Finding {
+    Finding::new(Level::Error, kind, file, line_of(src, key)).what(what)
+}
+
+/// The finding for `api`, if it is missing, malformed or leaves out `current_api`.
+fn api_finding(m: &toml::Table, file: &str, src: &str, current_api: u32) -> Option<Finding> {
+    let at = |what: Key| {
+        found(Kind::PackageApi, file, src, "api", what).arg("api", current_api.to_string())
+    };
+    let Some(v) = m.get("api") else {
+        return Some(at(key!("cli.finding.package.api_missing")));
+    };
+    let shape = || at(key!("cli.finding.package.api_shape")).arg("got", v.to_string());
+    let bound = |k: &str| {
+        v.as_table()
+            .and_then(|t| t.get(k))
+            .and_then(toml::Value::as_integer)
+    };
+    let only_keys = v
+        .as_table()
+        .is_some_and(|t| t.keys().all(|k| k == "min" || k == "max"));
+    // Negative or non-integer bounds are a shape problem; a bound of 0 is a `Bound` one.
+    let (Some(min), Some(max), true) = (bound("min"), bound("max"), only_keys) else {
+        return Some(shape());
+    };
+    let (Ok(lo), Ok(hi)) = (u32::try_from(min), u32::try_from(max)) else {
+        return Some(shape());
+    };
+    let args = |f: Finding| f.arg("min", min.to_string()).arg("max", max.to_string());
+    match ApiRange::new(lo, hi) {
+        Err(r) => Some(args(at(sentence("api", r)).arg("got", v.to_string()))),
+        Ok(range) if !range.contains(current_api) => {
+            Some(args(at(key!("cli.finding.package.api_range"))))
+        }
+        Ok(_) => None,
+    }
+}
+
+fn id_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding> {
+    let at = |what: Key| found(Kind::PackageId, file, src, "id", what);
+    let Some(v) = m.get("id") else {
+        return Some(at(key!("cli.finding.package.id_missing")));
+    };
+    let Some(text) = v.as_str() else {
+        return Some(at(key!("cli.finding.package.id_type")).arg("got", shown(v)));
+    };
+    match PackageId::parse(text) {
+        Err(r) => Some(at(sentence("id", r)).arg("got", text)),
+        Ok(id) => {
+            let name = m
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default();
+            (id.name != name).then(|| {
+                at(key!("cli.finding.package.id_name"))
+                    .arg("idname", id.name)
+                    .arg("name", name)
+            })
+        }
+    }
+}
+
+fn version_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding> {
+    let at = |what: Key| found(Kind::PackageVersion, file, src, "version", what);
+    let Some(v) = m.get("version") else {
+        return Some(at(key!("cli.finding.package.version_missing")));
+    };
+    let Some(text) = v.as_str() else {
+        return Some(at(key!("cli.finding.package.version_type")).arg("got", shown(v)));
+    };
+    Version::parse(text)
+        .err()
+        .map(|r| at(sentence("version", r)).arg("got", text))
+}
+
+fn update_url_finding(m: &toml::Table, file: &str, src: &str) -> Option<Finding> {
+    let at = |what: Key| found(Kind::PackageUpdateUrl, file, src, "update_url", what);
+    let v = m.get("update_url")?;
+    let Some(text) = v.as_str() else {
+        return Some(at(key!("cli.finding.package.update_url_type")).arg("got", shown(v)));
+    };
+    check_update_url(text)
+        .err()
+        .map(|r| at(sentence("update_url", r)).arg("got", text))
+}
+
+/// Package findings for the theme folder's `theme.toml` (none when it is hidden or unreadable).
+#[must_use]
+pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
+    files
+        .read("theme.toml")
+        .map_or_else(Vec::new, |src| check("theme.toml", src, API))
+}
+
+/// The blog skips a sheet it does not ship, so only this check catches a mistyped name.
+pub(super) fn core_css(theme: &Theme, src: &str) -> Vec<Finding> {
+    let line = src.lines().position(|l| l.starts_with("core_css"));
+    theme
+        .unknown_core_css()
+        .into_iter()
+        .map(|name| {
+            let line = line.map(|n| n + 1);
+            Finding::new(Level::Error, Kind::ThemeCoreCss, "theme.toml", line)
+                .arg("name", name)
+                .arg("known", core_css_names().join(", "))
+        })
+        .collect()
+}
+
+/// The same for the plugin folder's `plugin.toml`.
+#[must_use]
+pub fn check_plugin(files: &dyn ThemeFiles) -> Vec<Finding> {
+    files
+        .read("plugin.toml")
+        .map_or_else(Vec::new, |src| check("plugin.toml", src, API))
+}
+
+/// Findings for the four package fields of the manifest `src` (`file` is its name).
+/// `current_api` is this blog's API for the package kind.
+#[must_use]
+fn check(file: &str, src: &str, current_api: u32) -> Vec<Finding> {
+    let Ok(m) = toml::from_str::<toml::Table>(src) else {
+        return Vec::new();
+    };
+    [
+        id_finding(&m, file, src),
+        version_finding(&m, file, src),
+        api_finding(&m, file, src, current_api),
+        update_url_finding(&m, file, src),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
