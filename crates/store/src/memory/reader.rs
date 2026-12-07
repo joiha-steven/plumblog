@@ -421,7 +421,13 @@ impl ReaderStore for MemoryStore {
         Ok(self.read(|s| {
             let mut out: Vec<(PostId, ReaderLink)> = Vec::new();
             for id in posts {
-                let Some(me) = s.posts.get(id) else { continue };
+                let Some(me) = s
+                    .posts
+                    .get(id)
+                    .filter(|p| p.status == PostStatus::Published)
+                else {
+                    continue;
+                };
                 let mut group: Vec<&Post> = s
                     .posts
                     .values()

@@ -329,7 +329,7 @@ pub(super) fn versions(n: usize) -> String {
     format!(
         "SELECT p.id, v.lang, v.slug, v.title FROM posts p JOIN posts v INDEXED BY posts_group_lang \
          ON v.translation_group = p.translation_group AND v.status = 'published' \
-         WHERE p.id IN ({marks})"
+         WHERE p.id IN ({marks}) AND p.status = 'published'"
     )
 }
 

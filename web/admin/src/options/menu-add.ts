@@ -18,8 +18,11 @@ export type Item =
 export const LABEL_MAX = 40;
 const URL_MAX = 500;
 
+/** A link's key: its label and address, as the Worker tells two links apart (the label escaped, so no `:` in it). */
+const linkKey = (name: string, url: string): string => `link:${encodeURIComponent(name)}:${url}`;
+
 /** A stable key per item: the chip's `data-id`, and how two lists are compared. */
-export const keyOf = (x: Item): string => (x.kind === "link" ? `link:${x.url}` : `${x.kind}:${x.id}`);
+export const keyOf = (x: Item): string => (x.kind === "link" ? linkKey(x.name, x.url) : `${x.kind}:${x.id}`);
 
 /** The stored form of the items (`site_menu`). */
 export const stored = (items: readonly Item[]): Json =>
@@ -29,14 +32,14 @@ export const stored = (items: readonly Item[]): Json =>
 export function labelError(label: string): string | null {
   const n = [...label].length;
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
-  return n >= 1 && n <= LABEL_MAX && !/[\u0000-\u001f\u007f]/.test(label) ? null : t("admin.options.menu_link_bad_label", { n: String(LABEL_MAX) });
+  return n >= 1 && n <= LABEL_MAX && !/[\u0000-\u001f\u007f-\u009f]/.test(label) ? null : t("admin.options.menu_link_bad_label", { n: String(LABEL_MAX) });
 }
 
 /** Why an address cannot be saved, or null: http(s) with a host, mailto, or a path on this site. */
 export function urlError(url: string): string | null {
   const bad = t("admin.options.menu_link_bad_url");
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
-  if (url.length > URL_MAX || /[\s\u0000-\u001f\u007f"<>\\`]/.test(url)) return bad;
+  if (url.length > URL_MAX || /[\s\u0000-\u001f\u007f-\u009f"<>\\`]/.test(url)) return bad;
   const lower = url.toLowerCase();
   const web = /^https?:\/\/(.)/.exec(lower);
   if (web) return web[1] && !"/?#".includes(web[1]) ? null : bad;
@@ -45,6 +48,29 @@ export function urlError(url: string): string | null {
 }
 
 type Page = { id: number; title: string };
+type PageList = { posts: Page[]; next_cursor?: string | null };
+
+/** Requests at most, a hundred pages each: far past any blog's pages, and the picker stays bounded. */
+const PAGE_ROUNDS = 20;
+
+/**
+ * Every published page, following `next_cursor`. A reply without its list is a failed load
+ * too, said the same way, never a throw.
+ */
+async function allPages(api: Api): Promise<{ ok: true; pages: Page[] } | { ok: false; code: string; why: unknown }> {
+  const pages: Page[] = [];
+  let cursor: string | null | undefined;
+  for (let round = 0; round < PAGE_ROUNDS; round++) {
+    const r = await api.call<PageList>("GET", `/api/v1/posts?kind=page&status=published&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    if (!r.ok) return { ok: false, code: r.error.code, why: r.error };
+    if (!Array.isArray(r.value?.posts)) return { ok: false, code: "bad_reply", why: r.value };
+    pages.push(...r.value.posts.map((p) => ({ id: p.id, title: p.title })));
+    cursor = r.value.next_cursor;
+    if (!cursor) return { ok: true, pages };
+  }
+  console.warn(`admin: the page picker lists the first ${pages.length} published pages`);
+  return { ok: true, pages };
+}
 
 /**
  * The page adder: a list of published pages (read once, on first open of the section) and an
@@ -76,22 +102,18 @@ export function pageAdder(api: Api, has: (key: string) => boolean, add: (x: Item
     select.focus();
   });
 
-  void api
-    .call<{ posts: { id: number; title: string }[] }>("GET", "/api/v1/posts?kind=page&status=published&limit=100")
-    .then(
-      (r) => {
-        // A reply without its list is a failed load too, said the same way, never a throw.
-        if (r.ok && Array.isArray(r.value?.posts)) pages = r.value.posts.map((p) => ({ id: p.id, title: p.title }));
-        else {
-          const code = r.ok ? "bad_reply" : r.error.code;
-          console.error("admin: the page list failed to load", r.ok ? r.value : r.error);
-          err.textContent = t("admin.settings.err_other", { code });
-          err.hidden = false;
-        }
-        draw();
-      },
-      (e: unknown) => console.error("admin: the page list failed to load", e),
-    );
+  void allPages(api).then(
+    (r) => {
+      if (r.ok) pages = r.pages;
+      else {
+        console.error("admin: the page list failed to load", r.why);
+        err.textContent = t("admin.settings.err_other", { code: r.code });
+        err.hidden = false;
+      }
+      draw();
+    },
+    (e: unknown) => console.error("admin: the page list failed to load", e),
+  );
 
   const el = h("div", { class: "field" }, h("label", { for: "menu-page" }, t("admin.options.menu_page")), h("div", { class: "btn-row" }, select, btn), note, err);
   return {
@@ -136,7 +158,7 @@ export function linkAdder(has: (key: string) => boolean, add: (x: Item) => void)
     if (badLabel) return invalid(label, badLabel);
     const badUrl = urlError(href);
     if (badUrl) return invalid(url, badUrl);
-    if (has(`link:${href}`)) return invalid(url, t("admin.options.menu_link_dup"));
+    if (has(linkKey(name, href))) return invalid(url, t("admin.options.menu_link_dup"));
     label.value = "";
     url.value = "";
     add({ kind: "link", name, url: href });

@@ -183,3 +183,34 @@ fn a_page_that_is_gone_drops_out() {
     assert_eq!(status, 200);
     assert!(links(&home).is_empty());
 }
+
+/// A menu page taken down is left out even while a translation of it lives: the translation
+/// stands in only for a live item (#449 review). The admin's list agrees (it reads the item).
+#[test]
+fn a_page_taken_down_drops_out_though_its_translation_lives() {
+    let db = site();
+    let about = add(&db, page("about", "About"));
+    add(
+        &db,
+        Add {
+            group: Some(about),
+            ..Add {
+                lang: "vi".to_owned(),
+                ..page("gioi-thieu", "Gioi thieu")
+            }
+        },
+    );
+    set(&db, "site_menu", &format!(r#"[{{"page":{}}}]"#, about.0));
+    assert_eq!(links(&get(&db, "/").1), [r#"href="/about">About"#]);
+    assert_eq!(
+        links(&get(&db, "/vi/").1),
+        [r#"href="/vi/gioi-thieu">Gioi thieu"#],
+        "a live item links its page's own language"
+    );
+    run(db.trash_post(about, T0 + 1)).unwrap();
+    assert!(links(&get(&db, "/").1).is_empty(), "trashed: gone here");
+    assert!(
+        links(&get(&db, "/vi/").1).is_empty(),
+        "and on the translation's language too"
+    );
+}

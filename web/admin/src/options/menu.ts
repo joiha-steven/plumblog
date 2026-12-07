@@ -80,6 +80,74 @@ async function read(api: Api): Promise<Loaded> {
   return { ok: true, count: raw.length, entries };
 }
 
+const key = (act: string, glyph: IconName, text: string, onclick: () => void): HTMLButtonElement =>
+  h("button", { class: "ib", type: "button", "aria-label": text, title: text, "data-act": act, onclick }, icon(glyph));
+
+/** One item's chip: its name, then up, down and remove (an end's arrow is disabled). */
+function chip(x: Item, i: number, total: number, move: (i: number, by: number, act: string) => void, remove: (x: Item) => void): HTMLElement {
+  const name = shown(x);
+  const up = key("up", "chevup", t("admin.options.menu_up", { name }), () => move(i, -1, "up"));
+  const down = key("down", "chev", t("admin.options.menu_down", { name }), () => move(i, 1, "down"));
+  up.disabled = i === 0;
+  down.disabled = i === total - 1;
+  const rm = key("remove", "close", t("admin.options.menu_remove", { name }), () => remove(x));
+  const text = h("span", x.kind === "link" ? { title: x.url } : {}, name);
+  return h("span", { class: "tag", role: "listitem", "data-id": keyOf(x), "data-kind": x.kind }, text, up, down, rm);
+}
+
+/** The tag picker, its own chunk: the field shows at once and wakes when the code is in. */
+function tagPicker(
+  well: HTMLElement,
+  api: Api,
+  offline: () => boolean,
+  o: { taken: () => number[]; pick: (x: Item) => void; ready: (p: { input: HTMLInputElement; refresh: () => void }) => void; retry: () => void },
+): void {
+  void Promise.all([import("../tags/pick"), loadArea("tags")]).then(
+    ([m]) => {
+      const p = m.mountTagPicker(well, {
+        api,
+        id: "menu-add",
+        label: t("admin.options.menu_add"),
+        placeholder: t("admin.options.menu_add_ph"),
+        show: (name) => t("admin.nav.tag_name", { name }),
+        exclude: o.taken,
+        clearOnPick: true,
+        offline,
+        onChange: (tag) => o.pick({ kind: "tag", id: tag.id, name: tag.name }),
+      });
+      p.input.classList.add("input");
+      o.ready(p);
+    },
+    (e: unknown) => {
+      console.error("admin: the tag picker failed to load", e);
+      well.replaceChildren(failed({ code: "network", status: 0 }, o.retry));
+    },
+  );
+}
+
+/**
+ * While `section` is on the page: the connection can drop or return while the form is open
+ * (Save and the message follow it, `online`), and unsaved edits (`dirty`) ask before the page
+ * is closed, as the other forms do.
+ */
+function watch(section: HTMLElement, online: () => void, dirty: () => boolean): void {
+  const link = (): void => {
+    if (!section.isConnected) {
+      removeEventListener("online", link);
+      removeEventListener("offline", link);
+      return;
+    }
+    online();
+  };
+  addEventListener("online", link);
+  addEventListener("offline", link);
+  const hold = (ev: Event): void => {
+    if (!section.isConnected) removeEventListener("beforeunload", hold);
+    else if (dirty()) ev.preventDefault();
+  };
+  addEventListener("beforeunload", hold);
+}
+
 export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean): void {
   const body = h("div", { class: "sec-body" });
   const section = h(
@@ -129,9 +197,6 @@ export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean): v
       status.textContent = offline() ? t("admin.settings.offline") : "";
     };
 
-    const key = (act: string, glyph: IconName, text: string, onclick: () => void): HTMLButtonElement =>
-      h("button", { class: "ib", type: "button", "aria-label": text, title: text, "data-act": act, onclick }, icon(glyph));
-
     /** `focus`: the moved chip's key, the tag field after a removal, or nothing (an adder keeps it). */
     function edit(next: Item[], focus: { id: string; act: string } | "field" | null): void {
       entries = next;
@@ -161,20 +226,10 @@ export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean): v
     }
 
     function draw(): void {
-      chips.replaceChildren(
-        ...entries.map((x, i) => {
-          const name = shown(x);
-          const up = key("up", "chevup", t("admin.options.menu_up", { name }), () => move(i, -1, "up"));
-          const down = key("down", "chev", t("admin.options.menu_down", { name }), () => move(i, 1, "down"));
-          up.disabled = i === 0;
-          down.disabled = i === entries.length - 1;
-          const rm = key("remove", "close", t("admin.options.menu_remove", { name }), () => {
-            if (!saving) edit(entries.filter((e) => keyOf(e) !== keyOf(x)), "field");
-          });
-          const text = h("span", x.kind === "link" ? { title: x.url } : {}, name);
-          return h("span", { class: "tag", role: "listitem", "data-id": keyOf(x), "data-kind": x.kind }, text, up, down, rm);
-        }),
-      );
+      const remove = (x: Item): void => {
+        if (!saving) edit(entries.filter((e) => keyOf(e) !== keyOf(x)), "field");
+      };
+      chips.replaceChildren(...entries.map((x, i) => chip(x, i, entries.length, move, remove)));
       chips.hidden = entries.length === 0;
       none.hidden = entries.length > 0;
       const atMax = entries.length >= MAX;
@@ -232,49 +287,24 @@ export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean): v
     draw();
     idle();
 
-    // The picker is its own chunk: the field shows at once and wakes when the code is in.
-    void Promise.all([import("../tags/pick"), loadArea("tags")]).then(
-      ([m]) => {
-        const p = m.mountTagPicker(well, {
-          api,
-          id: "menu-add",
-          label: t("admin.options.menu_add"),
-          placeholder: t("admin.options.menu_add_ph"),
-          show: (name) => t("admin.nav.tag_name", { name }),
-          exclude: () => entries.flatMap((x) => (x.kind === "tag" ? [x.id] : [])),
-          clearOnPick: true,
-          offline,
-          onChange: (tag) => edit([...entries, { kind: "tag", id: tag.id, name: tag.name }], "field"),
-        });
-        p.input.classList.add("input");
+    tagPicker(well, api, offline, {
+      taken: () => entries.flatMap((x) => (x.kind === "tag" ? [x.id] : [])),
+      pick: (x) => edit([...entries, x], "field"),
+      ready: (p) => {
         input = p.input;
         refreshPicker = p.refresh;
         draw();
       },
-      (e: unknown) => {
-        console.error("admin: the tag picker failed to load", e);
-        well.replaceChildren(failed({ code: "network", status: 0 }, load));
+      retry: load,
+    });
+    watch(
+      section,
+      () => {
+        if (!saving) idle();
+        refresh();
       },
+      () => !same(entries, base),
     );
-
-    // The connection can drop or return while the form is open: Save and the message follow it.
-    const link = (): void => {
-      if (!section.isConnected) {
-        removeEventListener("online", link);
-        removeEventListener("offline", link);
-        return;
-      }
-      if (!saving) idle();
-      refresh();
-    };
-    addEventListener("online", link);
-    addEventListener("offline", link);
-    // Unsaved edits ask before the page is closed, as the other forms do.
-    const hold = (ev: Event): void => {
-      if (!section.isConnected) removeEventListener("beforeunload", hold);
-      else if (!same(entries, base)) ev.preventDefault();
-    };
-    addEventListener("beforeunload", hold);
   }
 
   load();

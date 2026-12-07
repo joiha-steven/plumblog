@@ -413,7 +413,7 @@ test("tags, pages and links show in the stored order; a draft or deleted page dr
   const box = await mount(fakeApi({ menu }));
   assert.deepEqual(names(box), ["About", "#Alpha", "GitHub"]);
   assert.deepEqual([...box.querySelectorAll(".chips [data-kind]")].map((c) => c.dataset.kind), ["page", "tag", "link"]);
-  assert.equal(box.querySelector('[data-id="link:https://github.com/x"] span').title, "https://github.com/x");
+  assert.equal(box.querySelector('[data-id="link:GitHub:https://github.com/x"] span').title, "https://github.com/x");
   assert.match(box.textContent, /2 items that no longer exist or are no longer published were removed/);
   assert.equal(saveBtn(box).disabled, false);
 });
@@ -461,11 +461,40 @@ test("adding a link: a script or data address is refused under the field; a good
   assert.equal(err.textContent, "");
   assert.deepEqual(names(box), ["#Alpha", "GitHub"]);
   assert.equal(label.value, "");
-  type(label, "Again");
+  // The same label and address is the same link; another label on it is another, as on the Worker.
+  type(label, "GitHub");
   type(url, "https://github.com/x");
   click(add);
   assert.equal(err.textContent, en["admin.options.menu_link_dup"]);
+  type(label, "Code");
+  type(url, "https://github.com/x");
+  click(add);
+  assert.equal(err.textContent, "");
+  // C1 controls are refused like the Worker's (char::is_control).
+  type(label, "Bad\u0085");
+  type(url, "/about");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_label"].replace("{n}", "40"));
+  type(label, "Bad");
+  type(url, "/ab\u0090out");
+  click(add);
+  assert.equal(err.textContent, en["admin.options.menu_link_bad_url"]);
   click(saveBtn(box));
   await settle();
-  assert.deepEqual(puts(api).map((c) => c.body), [{ value: [{ tag: 1 }, { label: "GitHub", url: "https://github.com/x" }] }]);
+  assert.deepEqual(puts(api).map((c) => c.body), [
+    { value: [{ tag: 1 }, { label: "GitHub", url: "https://github.com/x" }, { label: "Code", url: "https://github.com/x" }] },
+  ]);
+});
+
+test("the page picker follows next_cursor, so a blog with over a hundred pages can add any of them", async () => {
+  const api = fakeApi({ menu: tags(1) });
+  const inner = api.call;
+  api.call = async (method, path, body) => {
+    if (method === "GET" && path === "/api/v1/posts?kind=page&status=published&limit=100") return { ok: true, value: { posts: [{ id: 20, title: "About" }], next_cursor: "c2" } };
+    if (method === "GET" && path === "/api/v1/posts?kind=page&status=published&limit=100&cursor=c2") return { ok: true, value: { posts: [{ id: 21, title: "Now" }], next_cursor: null } };
+    return inner(method, path, body);
+  };
+  const box = await mount(api);
+  const options = [...box.querySelectorAll("#menu-page option")].map((o) => o.textContent).slice(1);
+  assert.deepEqual(options, ["About", "Now"]);
 });
