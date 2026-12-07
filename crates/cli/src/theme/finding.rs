@@ -16,6 +16,7 @@ pub enum Kind {
     ThemeLoad,
     ThemeTemplate,
     ThemeTemplateDefault,
+    ThemeCoreCss,
     ThemeDarkToken,
     ThemeContrast,
     ThemeCssSize,
@@ -47,10 +48,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
+        Self::ThemeCoreCss,
         Self::ThemeDarkToken,
         Self::ThemeContrast,
         Self::ThemeCssSize,
@@ -101,6 +103,7 @@ impl Kind {
             Self::ThemeLoad => "theme.load",
             Self::ThemeTemplate => "theme.template",
             Self::ThemeTemplateDefault => "theme.template_default",
+            Self::ThemeCoreCss => "theme.core_css",
             Self::ThemeDarkToken => "theme.dark_token",
             Self::ThemeContrast => "theme.contrast",
             Self::ThemeCssSize => "theme.css_size",
@@ -179,6 +182,10 @@ impl Kind {
             Self::ThemeTemplateDefault => (
                 key!("cli.finding.theme_template_default.what"),
                 key!("cli.finding.theme_template_default.fix"),
+            ),
+            Self::ThemeCoreCss => (
+                key!("cli.finding.theme_core_css.what"),
+                key!("cli.finding.theme_core_css.fix"),
             ),
             Self::ThemeDarkToken => (
                 key!("cli.finding.theme_dark_token.what"),
@@ -422,34 +429,35 @@ mod tests {
             Kind::ThemeLoad => 0,
             Kind::ThemeTemplate => 1,
             Kind::ThemeTemplateDefault => 2,
-            Kind::ThemeDarkToken => 3,
-            Kind::ThemeContrast => 4,
-            Kind::ThemeCssSize => 5,
-            Kind::ThemeJsSize => 6,
-            Kind::ThemeHardColor => 7,
-            Kind::ThemeIdName => 8,
-            Kind::ThemeLocaleKey => 9,
-            Kind::ThemePageProblem => 10,
-            Kind::ThemeAssetMissing => 11,
-            Kind::ThemeTooLarge => 12,
-            Kind::ThemePushed => 13,
-            Kind::FileSecretName => 14,
-            Kind::FileSecretContent => 15,
-            Kind::FileStray => 16,
-            Kind::FileSymlink => 17,
-            Kind::FileAdmin => 18,
-            Kind::FileTooMany => 19,
-            Kind::FileAssetName => 20,
-            Kind::FileTooLarge => 21,
-            Kind::FileNotText => 22,
-            Kind::TextHard => 23,
-            Kind::PluginLoad => 24,
-            Kind::PluginBroken => 25,
-            Kind::PluginCssSize => 26,
-            Kind::PackageId => 27,
-            Kind::PackageVersion => 28,
-            Kind::PackageApi => 29,
-            Kind::PackageUpdateUrl => 30,
+            Kind::ThemeCoreCss => 3,
+            Kind::ThemeDarkToken => 4,
+            Kind::ThemeContrast => 5,
+            Kind::ThemeCssSize => 6,
+            Kind::ThemeJsSize => 7,
+            Kind::ThemeHardColor => 8,
+            Kind::ThemeIdName => 9,
+            Kind::ThemeLocaleKey => 10,
+            Kind::ThemePageProblem => 11,
+            Kind::ThemeAssetMissing => 12,
+            Kind::ThemeTooLarge => 13,
+            Kind::ThemePushed => 14,
+            Kind::FileSecretName => 15,
+            Kind::FileSecretContent => 16,
+            Kind::FileStray => 17,
+            Kind::FileSymlink => 18,
+            Kind::FileAdmin => 19,
+            Kind::FileTooMany => 20,
+            Kind::FileAssetName => 21,
+            Kind::FileTooLarge => 22,
+            Kind::FileNotText => 23,
+            Kind::TextHard => 24,
+            Kind::PluginLoad => 25,
+            Kind::PluginBroken => 26,
+            Kind::PluginCssSize => 27,
+            Kind::PackageId => 28,
+            Kind::PackageVersion => 29,
+            Kind::PackageApi => 30,
+            Kind::PackageUpdateUrl => 31,
         }
     }
 
@@ -458,6 +466,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 31);
+        assert_eq!(Kind::ALL.len(), 32);
     }
 }

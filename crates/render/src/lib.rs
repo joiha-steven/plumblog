@@ -7,12 +7,14 @@ mod cloud;
 pub mod contract;
 #[cfg(feature = "toml")]
 pub mod convert;
+mod core_css;
 mod css;
 mod data;
 pub mod feeds;
 mod images;
 mod json;
 mod keys;
+mod option_sheet;
 pub mod options;
 mod plugin;
 pub mod pushed;
@@ -20,6 +22,7 @@ mod seo;
 mod theme;
 
 pub use contract::API;
+pub use core_css::{core_css_names, unknown_core_css};
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
     Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,
