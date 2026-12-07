@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Turns changes/<group>/*.md into a release's CHANGELOG.md section, then deletes them (skill
+# `release`): groups in release order, empty ones left out, bullets by file name (oldest first).
+# The section goes above the newest release; the summary sentence is written by hand afterwards.
+# Usage: scripts/changelog-assemble "X.Y.Z Alpha" [file [changes-dir]]
+set -euo pipefail
+[ $# -ge 1 ] && [ -n "$1" ] || { echo "usage: scripts/changelog-assemble \"X.Y.Z[ Alpha]\" [file [changes-dir]]" >&2; exit 2; }
+ver="$1"
+f="${2:-CHANGELOG.md}"
+dir="${3:-changes}"
+# shellcheck source=scripts/changelog-groups
+. "$(dirname "$0")/changelog-groups"
+"$(dirname "$0")/check-changelog" "$f" "$dir" || { echo "changelog-assemble: fix the above first" >&2; exit 1; }
+if grep -qxF "## $ver" "$f"; then echo "changelog-assemble: $f already has \"## $ver\"" >&2; exit 1; fi
+section="## $ver"$'\n'
+used=()
+for g in "${CHANGELOG_GROUPS[@]}"; do
+  files=()
+  while IFS= read -r -d '' p; do files+=("$p"); done < <(find "$dir/${g%%|*}" -type f -name '*.md' -print0 2>/dev/null | sort -z)
+  [ ${#files[@]} -gt 0 ] || continue
+  section+=$'\n'"### ${g#*|}"$'\n\n'
+  for p in "${files[@]}"; do section+="$(cat "$p")"$'\n'; done
+  used+=("${files[@]}")
+done
+[ ${#used[@]} -gt 0 ] || { echo "changelog-assemble: nothing in $dir/ to release" >&2; exit 1; }
+SECTION="$section" awk '
+  !done && /^## / { printf "%s\n", ENVIRON["SECTION"]; done = 1 }
+  { print }
+  END { if (!done) printf "\n%s", ENVIRON["SECTION"] }
+' "$f" > "$f.tmp"
+mv "$f.tmp" "$f"
+rm -- "${used[@]}"
+find "$dir" -mindepth 1 -type d -empty -delete
+echo "changelog-assemble: ${#used[@]} bullets into \"## $ver\" in $f; now write its opening sentence"
