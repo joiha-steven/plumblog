@@ -82,7 +82,7 @@ group = "look"
 label = "options.accent"
 help = "options.accent_help"
 token = "accent" # overrides --c-accent; `blog theme check` rejects pairs below 4.5:1 contrast
-default = { light = "#8a2d6f", dark = "#e2a3d2" }
+default = { light = "#8a2d6f", dark = "#d898c8" }
 
 [options.list_layout]
 type = "choice"
@@ -162,18 +162,18 @@ default = true
 # surface, so >= 4.5:1 on surface.
 # Neutrals lean slightly toward the plum accent so greys read as chosen, not default.
 [colors.light]
-bg = "#ffffff"
-text = "#1c181b"      # near-black, plum-tinted
-text-2 = "#685f66"    # dates, captions, excerpts
-rule = "#ebe5ea"      # hairlines
-surface = "#f7f4f6"   # code blocks, inline code, table head
+bg = "#fbf9f8"      # warm off-white: pure white glares behind long text
+text = "#2c272a"      # 14:1 on bg: dark enough to read, short of glare
+text-2 = "#625a60"    # dates, captions, excerpts: >= 6:1
+rule = "#d6cdd2"      # hairlines: quiet but visible (1.5:1)
+surface = "#f2eeef"   # code blocks, inline code, table head
 accent = "#8a2d6f"    # plum; owner-changeable
 on-accent = "#ffffff" # check marks and text on accent fills
-code = "#2a2328"
+code = "#352f33"
 # Controls (one recipe with the admin): raised = border + top highlight + contact shadow;
 # inset = field background one step down + inner shadow.
-border = "#d9d2d7"
-field = "#f3eff2"
+border = "#8e8489"    # quote bars, table rows, control edges: >= 3:1 on page, surface and field
+field = "#f1edee"
 raise-hi = "#ffffffb3"
 raise-lo = "#0000000f"
 well = "#0000000f"
@@ -182,7 +182,7 @@ syn-string = "#2c6e46"
 syn-number = "#9a4a0a"
 syn-function = "#2556a0"
 syn-type = "#6340a8"
-syn-comment = "#766c74"
+syn-comment = "#6e646b"
 syn-property = "#1d6672"
 syn-punct = "#685f66"
 mark-yellow = "#fff0a3"
@@ -195,15 +195,15 @@ callout-warning = "#9a4a0a"
 callout-caution = "#b3261e"
 
 [colors.dark]
-bg = "#151215"
-text = "#ebe5e9"      # off-white: full white on near-black blooms (halation)
-text-2 = "#a59aa2"
-rule = "#2d272c"
-surface = "#1e1a1e"
-accent = "#e2a3d2"
+bg = "#1b181b"      # dark grey, not black: black behind light text tires the eye
+text = "#d8d1d6"      # soft off-white, 11.7:1: brighter text blooms (halation)
+text-2 = "#a3999f"    # >= 6:1
+rule = "#4d464b"      # hairlines: quiet but visible (1.9:1)
+surface = "#252125"
+accent = "#d898c8"    # 7.7:1: a softer plum than full pastel
 on-accent = "#1a1218"
-code = "#e3dce1"
-border = "#3a3338"
+code = "#d3ccd1"
+border = "#73696f"    # >= 3:1
 field = "#100d10"
 raise-hi = "#ffffff0f"
 raise-lo = "#00000080"
@@ -213,11 +213,11 @@ syn-string = "#9fd4ad"
 syn-number = "#f0b878"
 syn-function = "#94b9f2"
 syn-type = "#c7adf2"
-syn-comment = "#8d838b"
+syn-comment = "#958b93"
 syn-property = "#86cdd6"
 syn-punct = "#a59aa2"
-mark-yellow = "#5c3f0c"
-mark-green = "#1f4a2c"
+mark-yellow = "#4f3608"
+mark-green = "#1b4126"
 mark-pink = "#5a2448"
 callout-note = "#94b9f2"
 callout-tip = "#9fd4ad"
