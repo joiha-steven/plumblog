@@ -4,6 +4,12 @@
 // the request (it may hold a token).
 
 const REPO = "joiha-steven/plumblog";
+/**
+ * The release counter (tools/update-counter, docs/privacy.md): asked first for the newest
+ * release, with only the running version and `via`. One constant, so a reader of the code
+ * finds the one address the update check sends anything to besides GitHub and Cloudflare.
+ */
+export const COUNTER_URL = "https://updates-plumblog.stevensdesk.com/v1/latest";
 /** Where the updater fetches from. Only a `contract-tests` build hands over `test.base`. */
 export const PRODUCTION = Object.freeze({
   githubApi: `https://api.github.com/repos/${REPO}`,
@@ -11,11 +17,16 @@ export const PRODUCTION = Object.freeze({
   githubDownload: `https://github.com/${REPO}/releases/download`,
   redirects: Object.freeze(["https://objects.githubusercontent.com/", "https://release-assets.githubusercontent.com/"]),
   cloudflare: "https://api.cloudflare.com/client/v4",
+  counter: COUNTER_URL,
 });
 /** A release's page, for the admin's link (never taken from the API's answer). */
 export const RELEASE_PAGE = `https://github.com/${REPO}/releases/tag/`;
 /** Per request: GitHub and the Cloudflare API answer in well under a second. */
 export const TIMEOUT_MS = 15_000;
+/** The API's answer for one release (GitHub's or the counter's): notes are a CHANGELOG section, far below this. */
+export const MAX_API_BYTES = 1024 * 1024;
+/** The counter must answer this fast, else GitHub is asked: an owner never waits long for a counting service. */
+export const COUNTER_TIMEOUT_MS = 5_000;
 const MAX_REDIRECTS = 3;
 /** GitHub refuses API calls without one. */
 export const USER_AGENT = "plumblog-updater";
@@ -32,6 +43,7 @@ export function bases(test) {
     githubDownload: local(PRODUCTION.githubDownload),
     redirects: [`${test.base}/`],
     cloudflare: local(PRODUCTION.cloudflare),
+    counter: local(PRODUCTION.counter),
   };
 }
 

@@ -110,6 +110,12 @@ export async function startFake() {
   const state = {
     release: null,
     delay: 0,
+    // The release counter (tools/update-counter) at /v1/latest: "off" (404, the default, so a
+    // test sees GitHub only), "ok" (answers `release` trimmed as the counter does), "down",
+    // "junk" (200, not JSON), "shape" (JSON of the wrong shape), "slow" (answers after
+    // `counter.slowMs`, past the Worker's 5 s). Its requests are kept in `counter.calls`, not in
+    // `calls`, so the external-call counts of the other tests stay what GitHub and Cloudflare cost.
+    counter: { mode: "off", slowMs: 6500, calls: [] },
     cf: {
       token: null,
       account: "00000000000000000000000000000000",
@@ -145,6 +151,7 @@ export async function startFake() {
   };
   const calls = [];
   const server = createServer(async (req, res) => {
+    if (req.url.startsWith("/v1/latest")) return counterRoute(state, req, res);
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks).toString();
@@ -202,6 +209,24 @@ export async function startFake() {
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const url = `http://127.0.0.1:${server.address().port}`;
   return { url, state, calls, close: () => new Promise((ok) => server.close(ok)) };
+}
+
+async function counterRoute(state, req, res) {
+  const c = state.counter;
+  req.resume();
+  c.calls.push({ method: req.method, url: req.url, headers: req.headers });
+  const send = (status, text) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(text);
+  };
+  const r = state.release;
+  const trimmed = () => (r && r !== "down" ? JSON.stringify({ tag_name: r.tag, published_at: r.published_at, body: r.body }) : null);
+  if (c.mode === "down") return send(503, "{}");
+  if (c.mode === "junk") return send(200, "<html>not json");
+  if (c.mode === "shape") return send(200, JSON.stringify({ tag_name: 7, published_at: null }));
+  if (c.mode === "slow") await new Promise((ok) => setTimeout(ok, c.slowMs));
+  if ((c.mode === "ok" || c.mode === "slow") && trimmed()) return send(200, trimmed());
+  send(404, "{}");
 }
 
 // The owner's token, account and script as Cloudflare checks them; true when it answered a refusal.

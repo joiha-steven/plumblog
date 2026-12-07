@@ -300,6 +300,8 @@ step "theme script tests (node)"
 node --test "tools/theme-test/*.test.mjs" || fail "theme script tests (run: node --test 'tools/theme-test/*.test.mjs')"
 step "update rules: JS twin against the shared fixtures (node)"
 node --test "tools/update-test/*.test.mjs" || fail "update fixtures: JS and the Rust rules disagree (run: node --test 'tools/update-test/*.test.mjs'; the Rust side: cargo test -p plumblog-cli --test release_fixtures)"
+step "update counter worker (node)"
+node --test "tools/update-counter/*.test.mjs" || fail "update counter tests (run: node --test 'tools/update-counter/*.test.mjs')"
 fi
 
 # Files git would track: tracked + untracked, minus ignored, minus deleted.
@@ -333,6 +335,8 @@ for f in "${files[@]}"; do
     docs/worklog.md) ;;
     # The human install guide linked from the README (asked for by the owner 2026-12-07).
     docs/install.md) ;;
+    # What a site sends outside its owner's Cloudflare account (decision 2026-12-08-update-site-count).
+    docs/privacy.md) ;;
     # One file per decision, so parallel PRs never edit one shared log (step "decision files").
     docs/decisions/*.md) ;;
     guides/*/*) case "$f" in *.md) bad+="$f "; echo "  guides must be top level: $f" ;; esac ;;
