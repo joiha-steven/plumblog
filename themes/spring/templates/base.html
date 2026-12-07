@@ -168,7 +168,7 @@
   {%- endif %}
   {%- if theme.options.credit %}
   {#- The owner's words if set, else the theme's in the page language; the target is always the project. #}
-  <p class="foot-credit"><a href="https://plumblog.stevensdesk.com">{{ theme.options.credit_text or t("footer.credit") }}</a></p>
+  <p class="foot-credit"><a href="https://plumblog.stevensdesk.com">{{ (theme.options.credit_text | trim) or t("footer.credit") }}</a></p>
   {%- endif %}
   {{ slot("footer") }}
 </footer>
