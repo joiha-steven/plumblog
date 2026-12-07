@@ -63,7 +63,7 @@ crates/syslog     system log event types and the logging interface
 crates/store      storage traits (posts, users, media, settings, log...) + in-memory impl for tests
 crates/webhook    outgoing webhooks: payloads, signing, secret sealing, URL guard, retries; no I/O
 crates/render     theme runtime: minijinja templates, template data, theme/plugin options
-crates/worker     wiring only: routes per feature (pages, api, mcp, media, cron), D1/R2/cache adapters
+crates/worker     the only server crate with I/O: routes per feature (pages, api, mcp, media, cron), D1/R2/cache adapters, and still the request rules next to that I/O (post save, media cleanup, language budget); moving those into a pure crate is planned for 0.2
 crates/cli        the `blog` binary: setup, deploy, content and theme commands, guides
 guides/           AI guides, embedded into `blog guide` and exposed over MCP
 locales/          core and admin UI strings, one TOML file per language
