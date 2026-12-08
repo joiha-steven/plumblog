@@ -58,15 +58,17 @@ pub(crate) fn is_mark(c: char) -> bool {
         )
 }
 
+/// Variation selectors (including the ideographic ones): part of the character before them.
+fn is_variation_selector(c: char) -> bool {
+    matches!(c as u32, 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
 /// How a script separates words.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Spaced,
     /// Chinese and Japanese: each character is a word (the usual reading-time convention).
     Cjk,
-    /// Thai, Lao, Khmer, Myanmar: no spaces between words and no dictionary here, so each
-    /// character (with its marks) counts as a unit; excerpts are cut by characters.
-    SouthEastAsian,
     /// CJK and full-width punctuation: part of the text, never a word.
     Punct,
 }
@@ -78,12 +80,15 @@ fn kind(c: char) -> Kind {
         | 0xFF01..=0xFF0F | 0xFF1A..=0xFF20 | 0xFF3B..=0xFF40 | 0xFF5B..=0xFF65 | 0xFFE0..=0xFFEF
         => Kind::Punct,
         0x3040..=0x3098 | 0x309B..=0x30FF   // Hiragana, Katakana (not the voicing marks)
+        | 0x31F0..=0x31FF                   // Katakana Phonetic Extensions
+        | 0x1B000..=0x1B16F                 // Kana Supplement and Extended-A, Small Kana Extension
         | 0xFF66..=0xFF9F                   // halfwidth Katakana
+        | 0x2E80..=0x2FDF                   // CJK Radicals Supplement, Kangxi Radicals
         | 0x3400..=0x4DBF                   // CJK Extension A
         | 0x4E00..=0x9FFF                   // CJK Unified Ideographs
         | 0xF900..=0xFAFF                   // CJK Compatibility Ideographs
-        | 0x20000..=0x2FFFF => Kind::Cjk,   // CJK Extensions B-F
-        0x0E00..=0x0EFF | 0x1000..=0x109F | 0x1780..=0x17FF => Kind::SouthEastAsian,
+        | 0x20000..=0x2FFFF                 // CJK Extensions B-F, Compatibility Supplement
+        | 0x30000..=0x323AF => Kind::Cjk,   // CJK Extensions G and H
         _ => Kind::Spaced,
     }
 }
@@ -117,7 +122,11 @@ fn words(s: &str) -> impl Iterator<Item = (usize, usize, Kind)> + '_ {
             let joins = match k {
                 Kind::Punct => false,
                 Kind::Spaced => !c.is_whitespace() && matches!(ck, Kind::Spaced | Kind::Punct),
-                _ => is_mark(c) || (ck == Kind::Punct && !c.is_whitespace()),
+                Kind::Cjk => {
+                    is_mark(c)
+                        || is_variation_selector(c)
+                        || (ck == Kind::Punct && !c.is_whitespace())
+                }
             };
             if !joins {
                 break;
@@ -129,23 +138,21 @@ fn words(s: &str) -> impl Iterator<Item = (usize, usize, Kind)> + '_ {
     })
 }
 
-/// Words in `s` as reading time counts them: each CJK or Thai-like character is one.
+/// Words in `s` as reading time counts them: each Han or Kana character is one.
 #[must_use]
 pub fn word_count(s: &str) -> usize {
     words(s).filter(|w| w.2 != Kind::Punct).count()
 }
 
 /// Common adult silent-reading rates: words per minute for spaced scripts, characters per
-/// minute for CJK, and for Thai-like scripts (about 4-5 characters per word at ~220 wpm).
+/// minute for CJK.
 const WPM: usize = 230;
 const CJK_CPM: usize = 500;
-const SEA_CPM: usize = 1000;
 
 #[derive(Default)]
 pub struct Counter {
     spaced: usize,
     cjk: usize,
-    sea: usize,
 }
 
 impl Counter {
@@ -154,20 +161,18 @@ impl Counter {
             match k {
                 Kind::Spaced => self.spaced += 1,
                 Kind::Cjk => self.cjk += 1,
-                Kind::SouthEastAsian => self.sea += 1,
                 Kind::Punct => {}
             }
         }
     }
 
     pub fn reading_minutes(&self) -> u32 {
-        if self.spaced + self.cjk + self.sea == 0 {
+        if self.spaced + self.cjk == 0 {
             return 0;
         }
-        // Integer ceil of the sum of fractions, over the common denominator WPM * SEA_CPM
-        // (CJK_CPM divides SEA_CPM).
-        let den = WPM * SEA_CPM;
-        let num = self.spaced * SEA_CPM + self.cjk * WPM * (SEA_CPM / CJK_CPM) + self.sea * WPM;
+        // Integer ceil of the sum of fractions, over the common denominator WPM * CJK_CPM.
+        let den = WPM * CJK_CPM;
+        let num = self.spaced * CJK_CPM + self.cjk * WPM;
         let minutes = num.div_ceil(den).max(1);
         u32::try_from(minutes).unwrap_or(u32::MAX)
     }
@@ -199,7 +204,7 @@ pub fn excerpt(s: &str, max: usize) -> String {
         let cost = match k {
             Kind::Cjk => 1,
             Kind::Punct => 0,
-            _ => HALF,
+            Kind::Spaced => HALF,
         };
         if cost > 0 && used + cost > budget {
             let cut = match sentence {
@@ -275,16 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn unspaced_scripts_cut_by_character_with_marks_attached() {
-        // Thai: 1,200 characters with no spaces still cut to 5 units.
-        let thai = "\u{e20}\u{e32}\u{e29}\u{e32}\u{e44}\u{e17}\u{e22}".repeat(172);
-        let cut = excerpt(&thai, 5);
-        assert_eq!(cut, "\u{e20}\u{e32}\u{e29}\u{e32}\u{e44}\u{2026}");
-        // A tone mark never becomes its own unit.
-        assert_eq!(
-            excerpt("\u{e01}\u{e48}\u{e32}", 1),
-            "\u{e01}\u{e48}\u{2026}"
-        );
+    fn kana_cuts_by_character_with_marks_attached() {
         // Decomposed kana voicing (macOS NFD) stays on its letter.
         assert_eq!(
             excerpt("\u{304b}\u{3099}\u{304d}\u{304f}", 1),

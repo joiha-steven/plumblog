@@ -1,2 +1,2 @@
-# why: the editor frame repeats the word counter (it may import nothing from the editor, so it cannot share words.ts) and the counter now counts Han/Kana by character with a CJK reading rate: frame measured 4002 B gzip as shipped against 3791 on main (+211), +3 slack = 214; still under the 4130 first-round-trip limit (4380 TCP window less ~250 headers).
-frame 214
+# why: the frame keeps its own copy of the word counter (frame-count.ts; admin-build refuses a module shared with the editor, and the shell stays small); the counter now has the CJK blocks, combining marks, variation selectors and edge-only Markdown stripping. Frame measured 4127 B gzip against a 3794 cap (+333); +3 slack = 336, under the 4130 first-round-trip limit.
+frame 336
