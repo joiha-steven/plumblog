@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
-import { seedSample, startWorker } from "./harness.mjs";
+import { seedSample, startWorker, startWorkers } from "./harness.mjs";
 import { cacheKeys, contentVersion, emptyCache, pageKeys, r2Body, r2Row, renameR2, versionId } from "./r2.mjs";
 
 const MARK = "x-plumblog-entry";
@@ -296,12 +296,10 @@ describe("R2 page store limits and failures (test-build knobs)", () => {
       small: { vars: { PLUMBLOG_TEST_PAGE_LIMIT: "1000" } },
       broken: { vars: { PLUMBLOG_TEST_PAGE_BUCKET: "NO_SUCH_BUCKET" } },
     };
-    await Promise.all(
-      Object.entries(setups).map(async ([k, o]) => {
-        workers[k] = await startWorker(o);
-        await seedSample(workers[k]);
-      }),
-    );
+    // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+    const started = await startWorkers(Object.values(setups));
+    Object.keys(setups).forEach((k, i) => (workers[k] = started[i]));
+    await Promise.all(Object.values(workers).map(seedSample));
   });
   after(async () => {
     await Promise.all(Object.values(workers).map((w) => w.stop()));

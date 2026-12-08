@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
-import { r2File, startWorker } from "./harness.mjs";
+import { r2File, startWorkers } from "./harness.mjs";
 
 const T = Date.now();
 const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
@@ -19,11 +19,12 @@ const BEACON = "<script>(function(R){";
 
 let bound, broken, racing;
 before(async () => {
-  [bound, broken, racing] = await Promise.all([
-    startWorker({ seedSql: SEED }),
-    startWorker({ seedSql: SEED, unbind: ["STATS"], vars: { PLUMBLOG_TEST_MARKER_BUCKET: "NO_SUCH_BUCKET" } }),
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [bound, broken, racing] = await startWorkers([
+    { seedSql: SEED },
+    { seedSql: SEED, unbind: ["STATS"], vars: { PLUMBLOG_TEST_MARKER_BUCKET: "NO_SUCH_BUCKET" } },
     // PLUMBLOG_TEST_PAUSES: a toggle holds at the step named in the table test_pause.
-    startWorker({ seedSql: SEED, vars: { PLUMBLOG_TEST_PAUSES: "1" } }),
+    { seedSql: SEED, vars: { PLUMBLOG_TEST_PAUSES: "1" } },
   ]);
 });
 after(async () => {

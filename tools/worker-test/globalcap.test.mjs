@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
-import { startWorker } from "./harness.mjs";
+import { startWorkers } from "./harness.mjs";
 
 const CAP = 3;
 const COOKIE = "__Host-plumblog_session";
@@ -106,16 +106,17 @@ before(async () => {
     INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, name, created_at) VALUES
       (1, 1, ${sq(KEY_ID)}, ${sq(KEY_STORED)}, 0, 'phone', ${T}),
       (2, 1, ${sq(b64u(randomBytes(16)))}, ${sq(KEY_STORED)}, 0, 'spare', ${T});`;
-  [off, on] = await Promise.all([
-    startWorker({ seedSql: (url) => seed(url, false), vars: { PLUMBLOG_TEST_GLOBAL_CAP: String(CAP) } }),
-    startWorker({
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [off, on] = await startWorkers([
+    { seedSql: (url) => seed(url, false), vars: { PLUMBLOG_TEST_GLOBAL_CAP: String(CAP) } },
+    {
       seedSql: (url) => seed(url, true),
       vars: {
         PLUMBLOG_TEST_GLOBAL_CAP: String(CAP),
         TURNSTILE_SECRET: "stub-secret",
         TURNSTILE_VERIFY_URL: `http://127.0.0.1:${stub.address().port}/verify`,
       },
-    }),
+    },
   ]);
 });
 
