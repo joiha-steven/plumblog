@@ -21,6 +21,14 @@ sets `upload_daily_bytes` in the admin (Settings > General, "Daily upload limit"
 1024s like every size the admin shows) and `media_file_max_bytes` next to it ("Largest file", in
 MB); `GET /api/v1/media/usage` shows today's use and the largest file (`file_max_bytes`).
 
+## Upload size on the Free plan
+
+Keep what the Worker has to read (up to 20 MiB in one request) under 8 MB: API uploads, attached files (PDF, ZIP, video, text) and
+photos while anonymity mode is on. Cloudflare gives a Free request little CPU, and under load stops a
+large upload with a 503 error page (not JSON). Nothing is stored; wait a minute or send a smaller file.
+Photos added in the admin (anonymity off) go to storage unread and have no such limit. A file over
+20 MiB is sent in parts (`blog guide media-files`).
+
 ## Language changes
 
 Adding or removing a site language (or switching `multilang`) rebuilds its post lists in the same

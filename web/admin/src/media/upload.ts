@@ -44,6 +44,14 @@ export interface Uploader {
 
 const pct = (n: number): string => String(Math.round(n * 100));
 
+/** The server's refusal of one field. The field name is for the log; the writer gets what it means. */
+function refusedText(name: string, field: string | undefined): string {
+  if (field === "sha256") return t("admin.media.up_bad_hash", { name });
+  if (field === "width" || field === "height") return t("admin.media.up_bad_size", { name });
+  if (field === "mime") return t("admin.media.up_bad_type", { name });
+  return t("admin.media.up_failed", { name });
+}
+
 export function mountUpload(host: UploadHost): Uploader {
   const pool = new Pool(UPLOAD_PARALLEL);
   /** Set once the server refuses a scrubbed body (anonymity mode on): later files go the old way at once. */
@@ -63,13 +71,6 @@ export function mountUpload(host: UploadHost): Uploader {
 
   /** The words for a refused or failed file. */
   const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: ApiError, big = false): string => {
-    // The field name is for the log; the writer gets what it means.
-    const refused = (): string => {
-      if (field === "sha256") return t("admin.media.up_bad_hash", { name });
-      if (field === "width" || field === "height") return t("admin.media.up_bad_size", { name });
-      if (field === "mime") return t("admin.media.up_bad_type", { name });
-      return t("admin.media.up_failed", { name });
-    };
     switch (fault) {
       case "type_refused":
         return t("admin.media.up_type_refused", { name });
@@ -77,6 +78,8 @@ export function mountUpload(host: UploadHost): Uploader {
         return big ? t("admin.media.up_anonymity_big", { name }) : t("admin.media.up_anonymity", { name });
       case "scrub":
         return t("admin.media.up_scrub", { name });
+      case "too_heavy":
+        return t("admin.media.up_heavy", { name });
       case "unreadable":
         return t("admin.media.up_unreadable", { name });
       case "too_big":
@@ -99,7 +102,7 @@ export function mountUpload(host: UploadHost): Uploader {
       case "rate_limited":
         return t("admin.media.up_rate_limited");
       case "refused":
-        return refused();
+        return refusedText(name, field);
       default:
         return t("admin.media.up_failed", { name });
     }
@@ -229,7 +232,7 @@ export function mountUpload(host: UploadHost): Uploader {
       if (!r.ok) {
         if (r.error.code === "auth.unauthenticated") return row.remove();
         console.error(`admin media: uploading ${file.name} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` on ${r.error.field}` : ""}`);
-        const fault = faultOf(r.error);
+        const fault = faultOf(r.error, file.size);
         const text = faultText(fault, file.name, r.error.field, r.error, isLarge(file));
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
         if (!row.el.isConnected) return (drop(session), toast(text, 8000));

@@ -990,6 +990,8 @@ export function mockApi(params: URLSearchParams): Api {
         });
         if (signal?.aborted) return fail("cancelled", 0);
         if (up === "fail" && i > steps / 2) return fail("internal", 500);
+        // `?upload=heavy`: Cloudflare's error page for a Worker out of CPU.
+        if (up === "heavy" && i > steps / 2) return fail("bad_response", 503);
         if (up === "quota" && i > 2) return fail("media.daily_quota", 429, { limit_bytes: 2 * 2 ** 30, left_bytes: Math.round(0.1 * 2 ** 30), resets_at: nextResetAt(Date.now()) });
         progress(i / steps);
       }

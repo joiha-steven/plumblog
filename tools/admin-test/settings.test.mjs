@@ -1589,6 +1589,8 @@ test("plan: the anonymity note shows only with Paid chosen and anonymity on", as
   const anon = (plan) => ({ ...STORED, anonymity: true, cloudflare_plan: plan });
   assert.match((await mount({ settings: anon("paid") })).$("#set-plan-anon").textContent, /links a payment card, and so your identity, to the Cloudflare account/);
   assert.equal((await mount({ settings: anon("free") })).$("#set-plan-anon"), null);
+  assert.match((await mount({ settings: anon("free") })).$("#set-plan-anon-free").textContent, /under 8\u00a0MB/);
+  assert.equal((await mount({ settings: STORED })).$("#set-plan-anon-free"), null, "anonymity off");
   assert.equal((await mount({ settings: { ...STORED, cloudflare_plan: "paid" } })).$("#set-plan-anon"), null, "anonymity off");
   const s = await mount({ settings: anon("free") });
   s.type("cloudflare_plan", "paid");

@@ -467,3 +467,41 @@ describe("pushed theme", () => {
     }
   });
 });
+
+// The JS entry alone, against a stand-in for worker-build's index.js: a real CPU kill that leaves
+// the instance dead cannot be made on a local Worker (seen on the Free plan, issue #347).
+test("an instance left terminated is rebuilt: a read is answered, a write only the next time", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "plumblog-entry-"));
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../crates/worker/js/entry.mjs"), "utf8");
+  const stub = "class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }";
+  writeFileSync(join(dir, "entry.mjs"), source.replace('import { WorkerEntrypoint } from "cloudflare:workers";', stub));
+  // As the shim does it: the flag is looked at when the next instance is constructed.
+  writeFileSync(join(dir, "index.js"), `
+    const state = (globalThis.__worker_init_state = { criticalError: false });
+    export const wasm = { dead: false, calls: [], builds: 0, error: "Module terminated" };
+    export default class {
+      constructor() { if (state.criticalError) { state.criticalError = false; wasm.dead = false; wasm.builds++; } }
+      async fetch(req) { wasm.calls.push(req.method); if (wasm.dead) throw new Error(wasm.error); return new Response("ok"); }
+    }`);
+  try {
+    const { default: Entry } = await import(join(dir, "entry.mjs"));
+    const { wasm } = await import(join(dir, "index.js"));
+    const entry = new Entry({ waitUntil() {} }, {});
+    const send = (method) => entry.fetch(new Request("https://blog.example/api/auth/params", { method }));
+
+    wasm.dead = true;
+    assert.equal((await send("GET")).status, 200);
+    assert.deepEqual(wasm.calls.splice(0), ["GET", "GET"]);
+
+    wasm.dead = true;
+    await assert.rejects(send("POST"), /Module terminated/);
+    assert.deepEqual(wasm.calls.splice(0), ["POST"], "a write is never sent twice");
+    assert.equal((await send("POST")).status, 200);
+
+    Object.assign(wasm, { dead: true, error: "boom", builds: 0, calls: [] });
+    await assert.rejects(send("GET"), /boom/);
+    assert.deepEqual([wasm.calls.length, wasm.builds], [1, 0], "any other failure is left alone");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

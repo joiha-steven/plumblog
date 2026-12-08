@@ -76,6 +76,10 @@ test("a failed upload is named by what the writer can do about it", () => {
   assert.equal(m.faultOf({ code: "input.invalid", status: 0 }), "unreadable", "the client could not read it");
   assert.equal(m.faultOf({ code: "input.invalid", status: 400 }), "refused", "the server refused it");
   assert.equal(m.faultOf({ code: "internal", status: 500 }), "failed");
+  // Cloudflare's error page for a Worker out of CPU: the limit is named only for a large file.
+  for (const status of [503, 500]) assert.equal(m.faultOf({ code: "bad_response", status }, 17_000_000), "too_heavy");
+  assert.equal(m.faultOf({ code: "bad_response", status: 503 }, 3_000_000), "failed");
+  assert.equal(m.faultOf({ code: "internal", status: 500 }, 17_000_000), "failed", "the blog's own error is not about size");
   assert.equal(m.faultOf({ code: "store.daily_limit", status: 503 }), "db_limit", "D1's daily limit says so, not a plain failure");
 });
 

@@ -97,8 +97,12 @@ export async function sha256Of(file: Blob): Promise<string | undefined> {
 }
 
 /** How a failed upload reads to the writer; the screen turns each into its own words. */
-export type UploadFault = "scrub" | "type_refused" | "anonymity" | "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
-export function faultOf(e: { code: string; status: number; field?: string }): UploadFault {
+export type UploadFault = "too_heavy" | "scrub" | "type_refused" | "anonymity" | "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
+/** The largest upload the Worker read on the Free plan without ever running out of CPU (issue #347). */
+export const FREE_PLAN_READ_BYTES = 8_000_000;
+export function faultOf(e: { code: string; status: number; field?: string }, bytes = 0): UploadFault {
+  // Cloudflare's own error page, not the blog's answer: the Worker was stopped while reading a large body.
+  if (e.code === "bad_response" && (e.status === 503 || e.status === 500) && bytes > FREE_PLAN_READ_BYTES) return "too_heavy";
   if (e.code === "network") return "offline";
   if (e.code === "media.type_refused") return "type_refused";
   if (e.code === "media.anonymity_files") return "anonymity";
