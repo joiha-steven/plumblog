@@ -1,2 +1,3 @@
-# why: Settings round 2: General jump list, show-when-dirty save bar, phone tab fade and compact empty image box; People compact rows with one actions menu. Measured: css app.css 22938 -> 23151 (+213).
+# why: Settings round 2: General jump list, show-when-dirty save bar, phone tab fade and compact empty image box; People compact rows with one actions menu; the shell follows a saved site title (settings-title.ts). Measured: css app.css 22938 -> 23151 (+213); CI on the merge with main: editor load 188371 against 188336 (+35).
 css 220
+editor-load 40
