@@ -152,8 +152,8 @@ const put = (ctx, key, res) => {
   ctx.waitUntil(caches.default.put(key, copy).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
 };
 
-// If-None-Match names `etag`: a listed tag, `W/` ignored (Cloudflare weakens it), or `*`; Rust's etag_matches.
-const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => ((t = t.trim()) === "*" || t.replace(/^W\//, "") === etag));
+// If-None-Match names `etag`: a listed tag, `W/` ignored (Cloudflare weakens it), never `*` (it would match any path); Rust's etag_matches.
+const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
 
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 

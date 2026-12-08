@@ -100,13 +100,14 @@ pub struct Stored {
 pub const INTENDED: &str = "x-plumblog-cache-control";
 
 /// Whether an `If-None-Match` header names `etag` (RFC 9110 weak comparison: a listed tag, `W/`
-/// prefix ignored, or `*`). Cloudflare weakens a strong `ETag` when it compresses the answer, so
+/// prefix ignored). Not `*`: the tag names the site's state, not a path, so `*` would match
+/// a path that does not exist and answer 304 where a 404 belongs; browsers never send it on a GET. Cloudflare weakens a strong `ETag` when it compresses the answer, so
 /// browsers send `W/"..."` back; matching only the exact string gave a full 200 every time.
 pub(super) fn etag_matches(header: Option<&str>, etag: &str) -> bool {
     header.is_some_and(|h| {
         h.split(',').any(|t| {
             let t = t.trim();
-            t == "*" || t.strip_prefix("W/").unwrap_or(t) == etag
+            t.strip_prefix("W/").unwrap_or(t) == etag
         })
     })
 }
@@ -378,7 +379,7 @@ mod tests {
             "Cloudflare weakens a compressed answer's tag"
         );
         assert!(m(Some("\"x\", W/\"7-0.1\"")));
-        assert!(m(Some("*")));
+        assert!(!m(Some("*")), "`*` would match any path, missing ones too");
         assert!(!m(Some("\"7-0.2\"")));
         assert!(!m(Some("")));
         assert!(!m(None));
