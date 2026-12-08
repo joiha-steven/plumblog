@@ -1,0 +1,190 @@
+//! `blog plugin install | use | installed` (docs/decisions/2026-12-09-plugin-install.md): a
+//! plugin package zip goes into the site's R2 bucket and becomes the active version of that
+//! plugin with no deploy, through the site client and zip route of `blog theme install`
+//! ([`super::install`]). Activating does not turn it on: Settings > Plugins does, as for a
+//! bundled plugin, and its options carry over between versions (they are kept by name).
+
+use super::install::{Env, failure, finish, open, say, send_zip};
+use crate::help::leak;
+use crate::setup::Failure;
+use crate::site_api::{SiteApi, SiteError};
+use crate::text::{Code, Text};
+use plumblog_i18n::{Key, key};
+use plumblog_model::package_store::PackageKind;
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+const ACTIVE: &str = "/api/v1/packages/plugins/active";
+
+type Result<T> = std::result::Result<T, Failure>;
+
+// Plain comments: clap prints doc comments of a derive as help text.
+// `blog plugin install <zip>`.
+#[derive(clap::Args, Clone, Debug)]
+pub struct InstallArgs {
+    pub zip: PathBuf,
+    #[arg(long)]
+    pub no_activate: bool,
+}
+
+// `blog plugin use <id>@<version>` or `--off <id>`.
+#[derive(clap::Args, Clone, Debug)]
+pub struct UseArgs {
+    #[arg(required_unless_present = "off", conflicts_with = "off")]
+    pub target: Option<String>,
+    #[arg(long)]
+    pub off: Option<String>,
+}
+
+// `blog plugin install | use | installed`, flattened into `blog plugin`.
+#[derive(clap::Subcommand, Clone, Debug)]
+pub enum PluginInstall {
+    Install(InstallArgs),
+    Use(UseArgs),
+    Installed,
+}
+
+impl PluginInstall {
+    /// Runs the command, printing progress to stdout.
+    ///
+    /// # Errors
+    /// The failure's code and plain message.
+    pub fn run(&self, text: &Text) -> std::result::Result<String, (Code, String)> {
+        let (site, env) = (Path::new("."), Env::from_process());
+        finish(|out| match self {
+            Self::Install(a) => install_to(text, site, &env, a, out),
+            Self::Use(a) => use_to(text, site, &env, a, out),
+            Self::Installed => installed_to(text, site, &env, out),
+        })
+    }
+}
+
+/// The help texts of the commands above.
+#[must_use]
+pub fn help(c: clap::Command, text: &Text) -> clap::Command {
+    let t = |k: Key| text.t(k, &[]);
+    c.mut_subcommand("install", |c| {
+        c.about(t(key!("cli.plugin.install.about")))
+            .mut_arg("zip", |a| a.help(t(key!("cli.plugin.install.zip_help"))))
+            .mut_arg("no_activate", |a| {
+                a.help(t(key!("cli.plugin.install.no_activate_help")))
+            })
+    })
+    .mut_subcommand("use", |c| {
+        c.about(t(key!("cli.plugin.use.about")))
+            .mut_arg("target", |a| {
+                a.help(t(key!("cli.plugin.use.target_help")))
+                    .value_name(leak(t(key!("cli.theme.use.target_value"))))
+            })
+            .mut_arg("off", |a| {
+                a.help(t(key!("cli.plugin.use.off_help")))
+                    .value_name(leak(t(key!("cli.plugin.use.off_value"))))
+            })
+    })
+    .mut_subcommand("installed", |c| {
+        c.about(t(key!("cli.plugin.installed.about")))
+    })
+}
+
+/// `blog plugin install <zip>`, with the state folder and environment given: the zip is read
+/// with the Worker's rules first (no call when it fails), then sent; the outside hosts it
+/// declares and its signer are said before it is made active.
+///
+/// # Errors
+/// The zip's problem, or a [`Failure`] in plain words.
+pub fn install_to(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    a: &InstallArgs,
+    out: &mut dyn Write,
+) -> Result<()> {
+    if a.zip.is_dir() {
+        let path = ("path", a.zip.display().to_string());
+        return Err(Failure::new(
+            Code::PackageInvalid,
+            text,
+            key!("cli.plugin.install.err_folder"),
+            &[path],
+        ));
+    }
+    let (api, name, answer) = send_zip(text, site, env, PackageKind::Plugin, &a.zip, out)?;
+    let hosts: Vec<&str> = answer
+        .get("hosts")
+        .and_then(Value::as_array)
+        .map(|h| h.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if hosts.is_empty() {
+        say(out, text, key!("cli.plugin.install.no_hosts"), &[]);
+    } else {
+        let list = hosts
+            .iter()
+            .map(|h| crate::setup::printable(h))
+            .collect::<Vec<_>>();
+        say(
+            out,
+            text,
+            key!("cli.plugin.install.hosts"),
+            &[("hosts", list.join(", "))],
+        );
+    }
+    if a.no_activate {
+        say(out, text, key!("cli.plugin.install.not_active"), &name);
+        return Ok(());
+    }
+    activate(&api, text, &json!({"id": name[0].1, "version": name[1].1}))?;
+    say(out, text, key!("cli.plugin.install.active"), &[]);
+    Ok(())
+}
+
+/// `blog plugin installed`, with the state folder and environment given.
+///
+/// # Errors
+/// As [`install_to`].
+pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) -> Result<()> {
+    super::installed::list_to(text, site, env, PackageKind::Plugin, out)
+}
+
+/// `blog plugin use`, with the state folder and environment given.
+///
+/// # Errors
+/// As [`install_to`].
+pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Write) -> Result<()> {
+    let (body, done, args) = match (&a.off, a.target.as_deref().map(|t| t.rsplit_once('@'))) {
+        (Some(id), _) => (
+            json!({"id": id, "off": true}),
+            key!("cli.plugin.use.off"),
+            vec![("id", crate::setup::printable(id))],
+        ),
+        (None, Some(Some((id, version)))) if !id.is_empty() && !version.is_empty() => (
+            json!({"id": id, "version": version}),
+            key!("cli.plugin.install.active"),
+            vec![],
+        ),
+        _ => {
+            let t = a.target.clone().unwrap_or_default();
+            return Err(Failure::new(
+                Code::SiteApi,
+                text,
+                key!("cli.plugin.use.err_target"),
+                &[("target", crate::setup::printable(&t))],
+            ));
+        }
+    };
+    activate(&open(text, site, env)?, text, &body)?;
+    say(out, text, done, &args);
+    Ok(())
+}
+
+fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
+    let plain = |k: Key| Failure::new(Code::SiteApi, text, k, &[]);
+    api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
+        SiteError::Refused { status: 404, .. } => plain(key!("cli.plugin.use.err_not_installed")),
+        SiteError::Refused { status: 409, .. } => plain(key!("cli.plugin.use.err_conflict")),
+        SiteError::Refused {
+            status: 401 | 403, ..
+        } => plain(key!("cli.plugin.install.err_forbidden")),
+        e => failure(text, &e),
+    })
+}

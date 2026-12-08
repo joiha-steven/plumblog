@@ -1,8 +1,8 @@
-//! The theme-package routes (docs/ARCHITECTURE.md, Theme and plugin packages), spliced into
+//! The theme- and plugin-package routes (docs/ARCHITECTURE.md, Theme and plugin packages), spliced into
 //! `ROUTES` by `crate::api`. No MCP tools (`tool_name`): raw bodies, and installing code is
 //! the owner's call through the CLI or the admin, not an AI tool's.
 
-use super::{Body, Method, Route, RouteId, THEMES, Type, opt, path_name, route};
+use super::{Body, Method, PLUGINS, Route, RouteId, THEMES, Type, opt, path_name, route};
 
 /// Installed packages (docs/ARCHITECTURE.md, Theme and plugin packages), every status.
 pub(super) const PACKAGE_LIST_ROUTE: Route = route(
@@ -48,10 +48,12 @@ pub(super) const PACKAGE_THEME_INSTALL_ROUTE: Route = Route {
     )
 };
 
-/// Raw body: a package zip (`blog theme pack`), streamed to the packages module unread by the
-/// wasm. Checked as `blog theme verify` does, then as the theme document above; a signed zip
-/// pins its author key to the package id, and a later zip of that id signed by another key,
-/// or not signed, is refused (409 `package.key_changed`). Installs, never activates.
+/// Raw body: a package zip (`blog theme pack` or `blog plugin pack`), streamed to the packages
+/// module unread by the wasm. Checked as `blog theme verify` does, then as the theme document
+/// above (a plugin's: its load and `package_problems`, and its answer adds the `hosts` and
+/// `slots` it declares); a signed zip pins its author key to the package id, and a later zip
+/// of that id signed by another key, or not signed, is refused (409 `package.key_changed`).
+/// Installs, never activates.
 pub(super) const PACKAGE_ZIP_INSTALL_ROUTE: Route = Route {
     max_body: crate::package_store::MAX_FILE_BYTES,
     body: Body::Stream,
@@ -77,6 +79,24 @@ pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
         opt("id", Type::Str),
         opt("version", Type::Str),
         opt("default", Type::Bool),
+    ],
+    200,
+    "package_list",
+);
+
+/// `{id, version}` of an installed plugin: that version becomes the plugin's active one (its
+/// active version becomes `previous`; activate that again to roll back), or `{id, "off": true}`:
+/// the active version becomes `previous`. Several plugins can be active at once, never two of
+/// one name (409). Activating does not enable it: Settings > Plugins does.
+pub(super) const PACKAGE_PLUGIN_ACTIVATE_ROUTE: Route = route(
+    RouteId::PackagePluginActivate,
+    Method::Put,
+    "/api/v1/packages/plugins/active",
+    PLUGINS,
+    &[
+        opt("id", Type::Str),
+        opt("version", Type::Str),
+        opt("off", Type::Bool),
     ],
     200,
     "package_list",

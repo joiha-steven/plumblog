@@ -522,7 +522,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
 
   const focus = (e: Entry): void => (e.ctl.group ? e.ctl.node.querySelector<HTMLElement>("input, button, select") : e.ctl.targets[0])?.focus();
 
-  const form = h("form", { class: "opts", novalidate: true }, ...sections, h("div", { class: "sec" }, actions, ask));
+  const form = h("form", { class: "opts", novalidate: true, "data-hold": "", "onpb-leaving": (e: Event) => void (dirty().length > 0 && e.preventDefault()) }, ...sections, h("div", { class: "sec save-bar" }, actions, ask));
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     if (!saving && !o.offline()) void submit();
@@ -565,7 +565,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     })();
   });
 
-  // Unsaved edits ask before the page is closed (as General does); a screen left by a link drops them.
+  // Unsaved edits ask before the page is closed (as General does), and before a link leaves (settings-leave.ts).
   const hold = (ev: Event): void => {
     if (!form.isConnected) removeEventListener("beforeunload", hold);
     else if (dirty().length > 0) ev.preventDefault();
