@@ -92,7 +92,10 @@ pub fn reference(text: &Text) -> String {
          the plugin on.\n\
          - Text a reader sees comes from the plugin's `locales/`, never typed into a partial.\n\
          - `requires` lists Worker binding names in capitals (`STATS`); while the site lacks one \
-         the plugin is inactive.\n",
+         the plugin is inactive. A plugin that needs one has server code and cannot be installed \
+         as a package; it ships bundled.\n\
+         - `[capabilities] hosts` lists the outside hosts the plugin loads from or sends to; \
+         check refuses a host its files name that is not listed.\n",
     );
     o.push_str(
         "\n## Versions and changes\n\n\

@@ -1,0 +1,1 @@
+- Upload files up to 500 MB. Anything over 20 MB goes up in 10 MB parts, and a dropped connection picks up at the last stored part. The limit is a setting under Settings > General, "Largest file". Pictures over 20 MB are kept as plain files, and the admin asks before it attaches one (#453).

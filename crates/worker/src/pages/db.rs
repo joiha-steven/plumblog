@@ -61,11 +61,17 @@ impl<S: SettingsStore> Db<'_, S> {
 }
 
 impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'_, S> {
-    // 1 query; plus 1 R2 read the first time an isolate meets an installed theme.
+    // 1 query; plus 1 R2 read per document the first time an isolate meets an installed
+    // theme or plugin set.
     async fn content_version(&self) -> Result<u64, String> {
-        // The same row names the installed theme, so choosing it costs no other query.
-        let (v, package) = self.0.site_head().await.map_err(err)?;
-        crate::theme_package::select(package.as_deref()).await;
+        // The same row names the installed packages, so choosing them costs no other query.
+        let head = self.0.site_head().await.map_err(err)?;
+        crate::theme_package::select(
+            head.theme_package.as_deref(),
+            head.plugin_packages.as_deref(),
+        )
+        .await;
+        let v = head.content_version;
         u64::try_from(v).map_err(|_| format!("negative content version {v}"))
     }
 

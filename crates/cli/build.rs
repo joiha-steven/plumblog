@@ -144,6 +144,17 @@ fn embed_theme() {
         .unwrap();
     }
     out.push_str("];\n");
+    // Names of the plugins that ship inside the blog: a packed plugin may not take one.
+    let plugins = root.join("plugins");
+    println!("cargo:rerun-if-changed={}", plugins.display());
+    let mut names: Vec<String> = fs::read_dir(&plugins)
+        .expect("plugins/ directory is missing")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    writeln!(out, "pub const BUNDLED_PLUGINS: &[&str] = &{names:?};").unwrap();
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("theme_embed.rs"),
         out,

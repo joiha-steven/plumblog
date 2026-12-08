@@ -270,6 +270,17 @@ async fn run(
     }
 }
 
+/// Pages built without an installed plugin that failed to read are never stored, and marking
+/// them handled would lose this version's pre-render: true (the run waits) while one did.
+fn waits_for_packages(report: &mut Report) -> bool {
+    if !crate::theme_package::incomplete() {
+        return false;
+    }
+    report.waiting = Some("an installed plugin did not load yet".to_owned());
+    report.unfinished = true;
+    true
+}
+
 /// Stores the list's missing pages; returns how many it stored.
 async fn prerender(
     env: &Env,
@@ -286,6 +297,9 @@ async fn prerender(
     }
     if let Err(e) = cache::mark_seen(bucket, id).await {
         report.fail(&cache::seen_key(id), &e);
+    }
+    if waits_for_packages(report) {
+        return 0;
     }
     let db = Db(store);
     let mut languages = 1;

@@ -8,7 +8,7 @@ mod strict;
 pub mod zip;
 
 use crate::release::minisign;
-use plumblog_model::package_store::MAX_THEME_UPLOAD;
+use plumblog_model::package_store::{MAX_THEME_UPLOAD, PackageKind};
 use plumblog_release::minisign::{PublicKey, key_id_hex, trusted_field};
 use plumblog_release::sums::Sums;
 use plumblog_release::{is_lower_hex, sha256_hex};
@@ -96,6 +96,8 @@ pub struct Signer {
 /// A package read from its zip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Package {
+    /// The document's `kind`; a document without one is a theme.
+    pub kind: PackageKind,
     pub id: String,
     pub version: String,
     /// `package.json` as stored.
@@ -111,14 +113,21 @@ pub fn comment(id: &str, version: &str) -> String {
     format!("package:{id}\tversion:{version}")
 }
 
-/// The document's id, version and asset SHA-256s.
-fn document(bytes: &[u8]) -> Result<(String, String, BTreeSet<String>), Reason> {
+/// The document's kind, id, version and asset SHA-256s.
+fn document(bytes: &[u8]) -> Result<(PackageKind, String, String, BTreeSet<String>), Reason> {
     if bytes.len() > MAX_THEME_UPLOAD {
         return Err(Reason::TooLarge);
     }
     let v = strict::parse(bytes).map_err(|_| Reason::Document)?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let (id, version) = s("id").zip(s("version")).ok_or(Reason::Document)?;
+    let kind = match v.get("kind") {
+        None => PackageKind::Theme,
+        Some(k) => k
+            .as_str()
+            .and_then(PackageKind::parse)
+            .ok_or(Reason::Document)?,
+    };
     let assets = match v.get("assets") {
         None => BTreeSet::new(),
         Some(Value::Object(m)) => m
@@ -127,7 +136,7 @@ fn document(bytes: &[u8]) -> Result<(String, String, BTreeSet<String>), Reason> 
             .collect::<Result<_, _>>()?,
         Some(_) => return Err(Reason::Document),
     };
-    Ok((id, version, assets))
+    Ok((kind, id, version, assets))
 }
 
 /// Every member but the sums and the signature pair must be listed with its hash, and every
@@ -195,7 +204,7 @@ pub fn read(data: &[u8]) -> Result<Package, Reason> {
     }
     listed(&members)?;
     let doc = members.get(DOCUMENT).ok_or(Reason::Missing)?;
-    let (id, version, assets) = document(doc)?;
+    let (kind, id, version, assets) = document(doc)?;
     let mut files = BTreeMap::new();
     for (name, bytes) in members.iter().filter(|(n, _)| is_lower_hex(n, 64)) {
         if sha256_hex(bytes) != *name {
@@ -212,6 +221,7 @@ pub fn read(data: &[u8]) -> Result<Package, Reason> {
     let signer = signer(&members, &id, &version)?;
     Ok(Package {
         document: members[DOCUMENT].clone(),
+        kind,
         id,
         version,
         files,

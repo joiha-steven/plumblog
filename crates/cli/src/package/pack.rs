@@ -1,5 +1,6 @@
-//! `blog theme pack | keygen | verify` (docs/decisions/2026-12-08-package-zip.md): a checked theme
-//! folder becomes one zip, signed with the author's key when given one.
+//! `blog theme|plugin pack | keygen | verify` (docs/decisions/2026-12-08-package-zip.md): a
+//! checked theme or plugin folder becomes one zip, signed with the author's key when given one.
+//! Both kinds share every step but the build; `kind` picks it.
 
 use super::{DOCUMENT, PUBLIC_KEY, Reason, SIGNATURE, SUMS};
 use crate::release::minisign::SecretKey;
@@ -7,6 +8,7 @@ use crate::setup::Failure;
 use crate::text::{Code, Text};
 use crate::theme::store;
 use plumblog_i18n::{Key, key};
+use plumblog_model::package_store::PackageKind;
 use plumblog_release::minisign::key_id_hex;
 use plumblog_release::sha256_hex;
 use serde_json::{Value, json};
@@ -21,7 +23,7 @@ type Result<T> = std::result::Result<T, Failure>;
 pub const SECRET_FILE: &str = "package.key";
 
 // Plain comments: clap prints doc comments of a derive as help text.
-// `blog theme pack <folder> [--key <file>] [--out <folder>]`.
+// `blog theme|plugin pack <folder> [--key <file>] [--out <folder>]`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct PackArgs {
     pub dir: PathBuf,
@@ -31,13 +33,13 @@ pub struct PackArgs {
     pub out: PathBuf,
 }
 
-// `blog theme keygen <folder>`.
+// `blog theme|plugin keygen <folder>`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct KeygenArgs {
     pub dir: PathBuf,
 }
 
-// `blog theme verify <zip>`.
+// `blog theme|plugin verify <zip>`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct VerifyArgs {
     pub zip: PathBuf,
@@ -55,6 +57,32 @@ pub struct Built {
 
 fn fail(code: Code, text: &Text, k: Key, args: &[(&str, String)]) -> Failure {
     Failure::new(code, text, k, args)
+}
+
+/// Checks and builds the folder as a `kind` package. A folder of the other kind is refused
+/// first, with the command that fits it.
+///
+/// # Errors
+/// As [`build`] or [`build_plugin`], or the folder is of the other kind.
+pub fn build_as(text: &Text, kind: PackageKind, dir: &Path, out: &mut dyn Write) -> Result<Built> {
+    let has = |f: &str| dir.join(f).is_file();
+    let wrong = match kind {
+        PackageKind::Theme if has("plugin.toml") && !has("theme.toml") => {
+            Some(key!("cli.package.wrong.not_theme"))
+        }
+        PackageKind::Plugin if has("theme.toml") && !has("plugin.toml") => {
+            Some(key!("cli.package.wrong.not_plugin"))
+        }
+        _ => None,
+    };
+    if let Some(k) = wrong {
+        let args = [("path", dir.display().to_string())];
+        return Err(fail(Code::PackageInvalid, text, k, &args));
+    }
+    match kind {
+        PackageKind::Theme => build(text, dir, out),
+        PackageKind::Plugin => build_plugin(text, dir, out),
+    }
 }
 
 /// Checks and builds the theme in `dir`, printing the check's report to `out`.
@@ -110,6 +138,82 @@ pub fn build(text: &Text, dir: &Path, out: &mut dyn Write) -> Result<Built> {
     })
 }
 
+/// Checks and builds the plugin in `dir`: the plugin check first, then what a package may not
+/// be (Worker bindings, undeclared hosts, a bundled plugin's name).
+///
+/// # Errors
+/// The check's findings, the package problems, or a build problem.
+pub fn build_plugin(text: &Text, dir: &Path, out: &mut dyn Write) -> Result<Built> {
+    let report = crate::theme::check_plugin(text, dir)
+        .map_err(|(code, message)| Failure { code, message })?;
+    let _ = write!(out, "{report}");
+    let problems = plugin_problems(text, dir)?;
+    if !problems.is_empty() {
+        let args = [("problems", problems.join("; "))];
+        let k = key!("cli.plugin.pack.err_problems");
+        return Err(fail(Code::PackageInvalid, text, k, &args));
+    }
+    let built = store::build_plugin(dir).map_err(|(path, reason)| {
+        let args = [("path", path), ("reason", reason.words(text))];
+        let k = key!("cli.plugin.pack.err_build");
+        fail(Code::PackageInvalid, text, k, &args)
+    })?;
+    let manifest: Value = built
+        .doc
+        .files
+        .get("plugin.toml.json")
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default();
+    let id = manifest.get("id").and_then(Value::as_str);
+    let no_id = || {
+        fail(
+            Code::PackageInvalid,
+            text,
+            key!("cli.plugin.pack.no_id"),
+            &[],
+        )
+    };
+    let id = id.map(str::to_owned).ok_or_else(no_id)?;
+    let internal = |e: serde_json::Error| crate::media_clean::internal(text, &e.to_string());
+    let mut doc = serde_json::to_value(&built.doc).map_err(internal)?;
+    doc["id"] = json!(id);
+    let body = serde_json::to_vec(&doc).map_err(internal)?;
+    let files = built
+        .doc
+        .assets
+        .iter()
+        .filter_map(|(path, sha)| Some((sha.clone(), built.assets.get(path)?.clone())))
+        .collect();
+    Ok(Built {
+        id,
+        version: built.doc.version.clone(),
+        body,
+        files,
+    })
+}
+
+/// What keeps the plugin in `dir` from installing as a package
+/// (`plumblog_render::package_problems`).
+fn plugin_problems(text: &Text, dir: &Path) -> Result<Vec<String>> {
+    let files = crate::theme::files::DirFiles::read(dir).map_err(|e| {
+        let args = [
+            ("path", dir.display().to_string()),
+            ("reason", e.to_string()),
+        ];
+        let k = key!("cli.theme.pack.err_read");
+        fail(Code::PackageFileFailed, text, k, &args)
+    })?;
+    let name = crate::theme::folder_name(dir);
+    let url = format!("/plugin/{name}");
+    let plugin = plumblog_render::Plugin::load(&name, &files, &url).map_err(|e| {
+        let args = [("problems", e.detail)];
+        let k = key!("cli.plugin.pack.err_problems");
+        fail(Code::PackageInvalid, text, k, &args)
+    })?;
+    let bundled = crate::theme::embed::BUNDLED_PLUGINS;
+    Ok(plumblog_render::package_problems(&plugin, &files, bundled))
+}
+
 /// The package zip of `b`, signed with `key` when given.
 #[must_use]
 pub fn zip(b: &Built, key: Option<&SecretKey>) -> Vec<u8> {
@@ -152,24 +256,37 @@ fn read_key(text: &Text, path: &Path) -> Result<SecretKey> {
     })
 }
 
-/// `blog theme pack`: check, build, zip (signed with `--key`), write `<author>-<name>-<version>.zip`.
+/// `blog theme pack`: [`pack_as`] a theme.
 ///
 /// # Errors
-/// As [`build`], an unreadable key, or the zip not written.
+/// As [`pack_as`].
 pub fn pack_to(text: &Text, a: &PackArgs, out: &mut dyn Write) -> Result<PathBuf> {
+    pack_as(text, PackageKind::Theme, a, out)
+}
+
+/// `blog theme|plugin pack`: check, build, zip (signed with `--key`), write
+/// `<author>-<name>-<version>.zip`.
+///
+/// # Errors
+/// As [`build_as`], an unreadable key, or the zip not written.
+pub fn pack_as(
+    text: &Text,
+    kind: PackageKind,
+    a: &PackArgs,
+    out: &mut dyn Write,
+) -> Result<PathBuf> {
     let key = a.key.as_deref().map(|p| read_key(text, p)).transpose()?;
-    let built = build(text, &a.dir, out)?;
+    let built = build_as(text, kind, &a.dir, out)?;
     let bytes = zip(&built, key.as_ref());
     // What a blog would refuse (over 500 files, a document over the install cap) fails here, not
     // at install.
     super::read(&bytes).map_err(|r| {
         let args = [("reason", reason_words(text, r))];
-        fail(
-            Code::PackageInvalid,
-            text,
-            key!("cli.theme.pack.err_invalid"),
-            &args,
-        )
+        let k = match kind {
+            PackageKind::Theme => key!("cli.theme.pack.err_invalid"),
+            PackageKind::Plugin => key!("cli.plugin.pack.err_invalid"),
+        };
+        fail(Code::PackageInvalid, text, k, &args)
     })?;
     let name = format!("{}-{}.zip", built.id.replace('/', "-"), built.version);
     let path = a.out.join(name);
@@ -360,7 +477,12 @@ pub fn checked_zip(text: &Text, zip: &Path) -> Result<(Vec<u8>, super::Package)>
 /// As [`checked_zip`].
 pub fn verify_to(text: &Text, a: &VerifyArgs, out: &mut dyn Write) -> Result<()> {
     let (_, p) = checked_zip(text, &a.zip)?;
+    let kind = match p.kind {
+        PackageKind::Theme => text.t(key!("cli.package.kind.theme"), &[]),
+        PackageKind::Plugin => text.t(key!("cli.package.kind.plugin"), &[]),
+    };
     let mut args = vec![
+        ("kind", kind),
         ("id", p.id),
         ("version", p.version),
         ("count", p.files.len().to_string()),
@@ -384,4 +506,47 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
         .mut_arg("dir", |a| a.help(t(key!("cli.theme.pack.dir_help"))))
         .mut_arg("key", |a| a.help(t(key!("cli.theme.pack.key_help"))))
         .mut_arg("out", |a| a.help(t(key!("cli.theme.pack.out_help"))))
+}
+
+/// `blog plugin pack | keygen | verify`, next to `blog plugin check`.
+#[derive(clap::Subcommand, Clone, Debug)]
+pub enum PluginPackage {
+    Pack(PackArgs),
+    Keygen(KeygenArgs),
+    Verify(VerifyArgs),
+}
+
+impl PluginPackage {
+    /// Runs the command, printing progress to stdout.
+    ///
+    /// # Errors
+    /// The failure's code and plain message.
+    pub fn run(&self, text: &Text) -> std::result::Result<String, (Code, String)> {
+        use crate::theme::install::finish;
+        match self {
+            Self::Pack(a) => finish(|out| pack_as(text, PackageKind::Plugin, a, out).map(drop)),
+            Self::Keygen(a) => finish(|out| keygen_to(text, a, out)),
+            Self::Verify(a) => finish(|out| verify_to(text, a, out)),
+        }
+    }
+}
+
+/// The help texts of the plugin commands above.
+#[must_use]
+pub fn plugin_help(c: clap::Command, text: &Text) -> clap::Command {
+    let t = |k: Key| text.t(k, &[]);
+    c.mut_subcommand("pack", |c| {
+        c.about(t(key!("cli.plugin.pack.about")))
+            .mut_arg("dir", |a| a.help(t(key!("cli.plugin.pack.dir_help"))))
+            .mut_arg("key", |a| a.help(t(key!("cli.plugin.pack.key_help"))))
+            .mut_arg("out", |a| a.help(t(key!("cli.plugin.pack.out_help"))))
+    })
+    .mut_subcommand("keygen", |c| {
+        c.about(t(key!("cli.plugin.keygen.about")))
+            .mut_arg("dir", |a| a.help(t(key!("cli.plugin.keygen.dir_help"))))
+    })
+    .mut_subcommand("verify", |c| {
+        c.about(t(key!("cli.plugin.verify.about")))
+            .mut_arg("zip", |a| a.help(t(key!("cli.plugin.verify.zip_help"))))
+    })
 }
