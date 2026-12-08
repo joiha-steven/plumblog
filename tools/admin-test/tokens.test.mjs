@@ -481,17 +481,21 @@ test("the account page has a language section when the admin speaks several lang
     const sec = await draw();
     assert.ok(sec, "a writer has it too");
     assert.equal(sec.querySelector("h2").textContent, en["admin.account.language"]);
-    assert.equal(sec.querySelectorAll(".seg button").length, 2);
-    assert.equal(sec.querySelector(".seg button[aria-pressed=true]").textContent, en["admin.lang.en"]);
+    const menu = sec.querySelector("select");
+    assert.equal(menu.options.length, 2);
+    assert.equal(menu.selectedOptions[0].textContent, en["admin.lang.en"]);
     // Picking the other language sets the cookie and reloads (setLang); picking the current one does nothing.
     let reloads = 0;
     const had = Object.getOwnPropertyDescriptor(globalThis, "location");
     Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
     try {
-      const [enKey, viKey] = sec.querySelectorAll(".seg button");
-      enKey.click();
+      const pick = (v) => {
+        menu.value = v;
+        menu.dispatchEvent(new win.Event("change"));
+      };
+      pick("en");
       assert.equal(reloads, 0);
-      viKey.click();
+      pick("vi");
       assert.equal(reloads, 1);
       assert.match(document.cookie, /pb_lang=vi/);
     } finally {
