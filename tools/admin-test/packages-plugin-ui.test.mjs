@@ -236,11 +236,19 @@ test("activate conflict (name taken or 16 active) and a missing row read as fix-
   assert.match(document.body.textContent, /isn't installed anymore/);
 });
 
+test("a stopped plugin whose id is also an active theme still reads Use again, not Roll back", async () => {
+  const rows = [{ ...row("acme/x", "1.0.0", "active"), kind: "theme" }, row("acme/x", "1.0.0", "previous")];
+  const { box } = await mount(rows);
+  assert.deepEqual(rowsOf(box).map((r) => r[3]), ["Use again"]);
+});
+
 test("a failed stop is said in a toast, not swallowed", async () => {
   const { box } = await mount(ROWS, { [ACTIVE]: no("internal", 500) });
   button(box, "Stop using").click();
   await settle();
-  assert.match(document.body.textContent, /\S/);
+  const toast = document.querySelector(".toast");
+  assert.ok(toast, "a toast is shown");
+  assert.equal(toast.textContent, en["admin.state.error_hint"]);
   assert.equal(button(box, "Upload a plugin").disabled, false, "the block is free again");
 });
 

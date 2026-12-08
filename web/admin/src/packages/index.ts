@@ -3,8 +3,9 @@
  * (`/api/v1/packages`, decision 2026-12-08-package-key-pin). Each version is a row: use it, or roll back to the one before in
  * one click. A zip made with `blog theme pack` / `blog plugin pack` uploads here; the server checks it, pins a signed
  * package's key and installs it without switching to it. An unsigned one is used only after a question.
- * A theme stops by going back to the default theme (a question first); a plugin stops at once and the row offers to use it
- * again, since turning a plugin off loses nothing. Using a plugin does not turn it on: its switch in the list above does.
+ * A theme stops by going back to the default theme (a question first); a plugin stops at once, with no question: the server
+ * makes the stopped version `previous` (and the `previous` it had before drops to `installed`), so the row offers Use again,
+ * one click to bring it back. Using a plugin does not turn it on: its switch in the list above does.
  * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
  * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
  */
@@ -132,6 +133,58 @@ export interface PackagesOptions {
   focus?: string | undefined;
 }
 
+interface UploadContext {
+  kind: PackageKind;
+  api: Api;
+  o: PackagesOptions;
+  note: HTMLElement;
+  file: File;
+  /** Locks the block for the write and returns how it ends. */
+  start: (what: string) => ReturnType<typeof ending>;
+  add: (r: Row) => void;
+  use: (r: Row, b: HTMLButtonElement) => void;
+}
+
+function uploadZip(c: UploadContext): void {
+  const { kind, file, note } = c;
+  const tell = (text: string, alert = true): void => noteSay(note, text, alert);
+  if (file.size > MAX_ZIP) return tell(say(kind, "err_large"));
+  if (c.o.offline()) return tell(t("admin.state.network_title"));
+  // A question left open would wait out the upload with its answer refused: it closes instead.
+  closePop(false);
+  const end = c.start(`upload of ${file.name}`);
+  tell(t("admin.packages.uploading", { name: file.name }), false);
+  // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
+  void c.api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
+    if (!x.ok) {
+      console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
+      return tell(explain(kind, x.error, c.o.offline(), true));
+    }
+    const r = x.value;
+    // One upload route takes both kinds: a zip of the other kind is installed, and belongs to the other page.
+    if (r.kind !== kind) return tell(say(kind, "other_kind"), false);
+    c.add(r);
+    note.replaceChildren(installed(kind, r, (b) => c.use(r, b)));
+  }, end.caught).finally(end.done);
+}
+
+/** Draws the list into `box`: loading rows, then the section, or nothing for a role without the permission, or the failure with Try again. */
+function loadPackages(box: HTMLElement, api: Api, section: HTMLElement, set: (rows: Row[]) => void, focus: () => void, retry: () => void): void {
+  box.replaceChildren(loadingRows(2));
+  void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
+    // Owner only: a role without theme.manage sees the theme list above and nothing here.
+    if (!x.ok && x.error.code === "auth.forbidden") return box.replaceChildren();
+    if (!x.ok) return box.replaceChildren(failed(x.error, retry));
+    if (!Array.isArray(x.value?.packages)) {
+      console.error("admin packages: the package list answer has no packages array", x.value);
+      return box.replaceChildren(failed({ code: "bad_response", status: 200 }, retry));
+    }
+    set(x.value.packages);
+    box.replaceChildren(section);
+    focus();
+  });
+}
+
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
   const kind = o.kind;
   const ACTIVE = activePath(kind);
@@ -173,7 +226,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   };
 
   // A previous plugin version is a roll back only while another version of it is in use; else it is plainly used again.
-  const back = (r: Row): boolean => kind === "theme" || rows.some((x) => x.id === r.id && x.status === "active");
+  const back = (r: Row): boolean => kind === "theme" || rows.some((x) => x.kind === kind && x.id === r.id && x.status === "active");
 
   function rowOf(r: Row, i: number): HTMLElement {
     const meta = stateOf(kind, r);
@@ -231,7 +284,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   }
 
   function stop(r: Row, anchor: HTMLElement): void {
-    // A plugin stops at once: nothing is lost, and its row offers to use it again.
+    // A plugin stops at once; the stopped version becomes `previous` and its row offers Use again.
     if (kind === "plugin") return activate({ id: r.id, off: true }, t("admin.packages.plugin_stopped", { id: r.id, version: r.version }), `${r.id}@${r.version}`);
     ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), "heading", msg));
   }
@@ -240,44 +293,11 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const file = pick.files?.[0];
     pick.value = "";
     if (!file || busy) return;
-    const tell = (text: string, alert = true): void => noteSay(note, text, alert);
-    if (file.size > MAX_ZIP) return tell(say(kind, "err_large"));
-    if (o.offline()) return tell(t("admin.state.network_title"));
-    // A question left open would wait out the upload with its answer refused: it closes instead.
-    closePop(false);
-    setBusy(true);
-    const end = release(`upload of ${file.name}`);
-    tell(t("admin.packages.uploading", { name: file.name }), false);
-    // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
-    void api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
-      if (!x.ok) {
-        console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
-        return tell(explain(kind, x.error, o.offline(), true));
-      }
-      const r = x.value;
-      // One upload route takes both kinds: a zip of the other kind is installed, and belongs to the other page.
-      if (r.kind !== kind) return tell(say(kind, "other_kind"), false);
-      rows = [...rows.filter((y) => !(y.id === r.id && y.version === r.version)), r];
-      draw();
-      note.replaceChildren(installed(kind, r, (b) => use(r, b)));
-    }, end.caught).finally(end.done);
+    const add = (r: Row): void => ((rows = [...rows.filter((y) => !(y.kind === r.kind && y.id === r.id && y.version === r.version)), r]), draw());
+    uploadZip({ kind, api, o, note, file, start: (what) => (setBusy(true), release(what)), add, use });
   });
 
-  const load = (): void => {
-    box.replaceChildren(loadingRows(2));
-    void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
-      // Owner only: a role without theme.manage sees the theme list above and nothing here.
-      if (!x.ok && x.error.code === "auth.forbidden") return box.replaceChildren();
-      if (!x.ok) return box.replaceChildren(failed(x.error, load));
-      if (!Array.isArray(x.value?.packages)) {
-        console.error("admin packages: the package list answer has no packages array", x.value);
-        return box.replaceChildren(failed({ code: "bad_response", status: 200 }, load));
-      }
-      rows = x.value.packages;
-      draw();
-      box.replaceChildren(section);
-      if (o.focus) focusOn(o.focus);
-    });
-  };
+  const load = (): void =>
+    loadPackages(box, api, section, (list) => ((rows = list), draw()), () => o.focus && focusOn(o.focus), load);
   load();
 }

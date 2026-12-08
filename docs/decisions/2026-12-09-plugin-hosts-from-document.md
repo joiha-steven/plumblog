@@ -8,7 +8,9 @@ D1 column.
 
 - The document is the one source of truth for a package; a column copy could drift from it.
 - No migration: another session holds the next migration number, and plugin rows are few.
-- Cost: one R2 read (and the install checks) per distinct plugin document, in parallel, at most
-  500 rows; theme rows are never read. The list is owner-only and rarely opened.
+- Cost: one R2 read per distinct plugin document, at most 6 at once, at most 500 rows; theme rows
+  are never read. Only `capabilities.hosts` is parsed (no install check, no hashing), and the
+  hosts are cached per document key in the isolate: the key holds the hash, so an entry never goes
+  stale. Only successes are cached. The list is owner-only and rarely opened.
 - A missing or broken document gives `hosts: null` and a console `plugin.package_invalid`; the
   list never fails because of one document.

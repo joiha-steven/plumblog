@@ -205,3 +205,22 @@ test("the list carries each plugin's declared hosts from its document: none, som
   for (let i = 0; i < 20 && !/plugin\.package_invalid package=test\/gone@1\.0\.0#/.test(w.log()); i++) await new Promise((r) => setTimeout(r, 100));
   assert.match(w.log(), /plugin\.package_invalid package=test\/gone@1\.0\.0#/);
 });
+
+test("a second list serves hosts from the cache: no document read, and a document gone before its first list stays null", async () => {
+  const CACHED = pluginDoc("test/cached", "1.0.0", "cached", { manifest: { capabilities: { hosts: ["cache.example.com"] } } });
+  const LOST = pluginDoc("test/lost", "1.0.0", "lost", { manifest: { capabilities: { hosts: ["lost.example.com"] } } });
+  assert.equal((await post(CACHED)).status, 201);
+  assert.equal((await post(LOST)).status, 201);
+  const drop = (d) => r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(`packages/plugin/${d.id}/${d.version}-${d.hash.slice(0, 16)}.json`).changes, 0);
+  assert.equal(drop(LOST), 1);
+  const hostsOf = (list, id) => list.json.packages.find((p) => p.id === id)?.hosts;
+  const first = await call("GET", "/packages");
+  assert.deepEqual(hostsOf(first, "test/cached"), ["cache.example.com"]);
+  assert.equal(hostsOf(first, "test/lost"), null);
+  // The document is content-addressed, so the cached hosts cannot be stale; with the document
+  // gone from R2, an answer that still has them did no read.
+  assert.equal(drop(CACHED), 1);
+  const second = await call("GET", "/packages");
+  assert.deepEqual(hostsOf(second, "test/cached"), ["cache.example.com"]);
+  assert.equal(hostsOf(second, "test/lost"), null);
+});
