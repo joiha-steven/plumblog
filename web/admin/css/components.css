@@ -90,8 +90,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Danger has two roles (bordered `btn danger` for a row, `btn quiet danger flush` in a settings column); check-admin-css refuses a third. */
 .btn.danger { color: var(--st-err); }
 .btn.quiet { border-color: transparent; background-color: transparent; --raise: var(--sh-none); }
-/* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it. */
-.btn.quiet.flush { margin-inline-start: calc(-1 * (var(--sp-16) + var(--sp-1))); }
+/* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it,
+   never past the page gutter (on a phone's 16 px gutter the box began at x = -1). */
+.btn.quiet.flush { margin-inline-start: max(-1 * (var(--sp-16) + var(--sp-1)), -1 * var(--gutter)); }
 .btn.quiet.is-hover { --ov: rgb(var(--tc) / var(--a-hover)); --raise: var(--sh-none); transform: none; }
 @media (hover: hover) { .btn.quiet:hover { --ov: rgb(var(--tc) / var(--a-hover)); --raise: var(--sh-none); transform: none; } }
 .btn.lg { height: var(--ctl-lg); }
