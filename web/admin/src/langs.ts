@@ -116,7 +116,7 @@ function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[] }): v
     let more: HTMLButtonElement | undefined;
     if (rest.length) {
       const list = (): HTMLElement => h("div", { class: "lc-list" }, ...rest.map((x) => h("a", { class: "menu-item lc-item", href: editHref(x.id), lang: x.lang, onclick: () => closePop(false) }, h("span", { class: "lc-name" }, langName(x.lang)), h("span", { class: "lc-state" }, statusName(x.status)))));
-      const btn: HTMLButtonElement = h("button", { class: "lc more", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": `${t("admin.langs.n", { n: String(rest.length) })} ${t("admin.langs.more_names", { names: rest.map((x) => langName(x.lang)).join(", ") })}`, onclick: () => openPop(btn, list(), t("admin.langs.more"), { below: true }) }, t("admin.langs.n", { n: String(rest.length) }));
+      const btn: HTMLButtonElement = h("button", { class: "lc more", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": t("admin.langs.more_names", { n: String(rest.length), names: rest.map((x) => langName(x.lang)).join(", ") }), onclick: () => openPop(btn, list(), t("admin.langs.more"), { below: true }) }, t("admin.langs.n", { n: String(rest.length) }));
       more = btn;
     }
     box.replaceChildren(...shown.map((x) => chip(x, x.id === p.id)), ...(more ? [more] : []));

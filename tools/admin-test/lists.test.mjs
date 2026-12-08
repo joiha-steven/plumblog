@@ -2,6 +2,7 @@
 // fake Api, in a stand-in DOM: filters, paging, the short pages "All" has to fill, failures,
 // the URL, and the strip of drafts kept on this device.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -475,8 +476,15 @@ test("past four languages the rest sit behind +N, a list of links", async () => 
   assert.deepEqual([...lc.querySelectorAll("a.lc")].map((c) => c.getAttribute("lang")), ["vi", "en", "fr", "de"]);
   const more = lc.querySelector("button.lc.more");
   assert.equal(more.textContent, "admin.langs.n", "the count is a locale key with {n}");
-  // WCAG 2.5.3 (axe label-content-name-mismatch): the spoken name starts with the visible "+N".
-  assert.ok(more.getAttribute("aria-label").startsWith(`${more.textContent} `), "the name begins with what the key shows");
+  // WCAG 2.5.3 (axe label-content-name-mismatch): the spoken name starts with the visible "+N",
+  // in every locale (the name's text begins with the count key's text).
+  assert.equal(more.getAttribute("aria-label"), "admin.langs.more_names");
+  for (const f of readdirSync(new URL("../../locales/", import.meta.url)).filter((x) => x.endsWith(".toml"))) {
+    const toml = readFileSync(new URL(`../../locales/${f}`, import.meta.url), "utf8");
+    const langs = toml.slice(toml.indexOf("[admin.langs]"));
+    const val = (k) => new RegExp(`^${k} = "(.*)"$`, "m").exec(langs)?.[1];
+    assert.ok(val("more_names").startsWith(`${val("n")} `), `${f}: more_names starts with n`);
+  }
   more.click();
   const items = [...document.querySelectorAll(".pop a.lc-item")];
   assert.deepEqual(items.map((a) => a.getAttribute("href")), ["/admin/posts/24", "/admin/posts/25", "/admin/posts/26"]);
