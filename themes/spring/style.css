@@ -401,10 +401,13 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .live-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-1) var(--s-4); margin: 0; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
 .live-foot a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .live-note { margin: 0; padding: var(--s-4); font-size: var(--t-sm); color: var(--c-text-2); }
+@media (max-width: 64rem) {
+  /* Phones and tablets: over the header itself. Below it the panel's edge cut the first line of
+     the page. Centred on the header's last 4rem, so it covers the search button and its shadow
+     whole (panel: field tap + s-2, 1px borders). */
+  .search-panel { top: calc(100% - (4rem + var(--tap) + var(--s-2)) / 2 - 1px); }
+}
 @media (max-width: 36rem) {
-  /* Phones: over the header itself, where the thumb already is, centred on the 4rem row so it
-     covers the search button and its shadow whole (panel: field tap + s-2, 1px borders). */
-  .search-panel { top: calc((4rem - var(--tap) - var(--s-2)) / 2 - 1px); }
   .live-list a { flex-direction: column; gap: 0; }
 }
 
