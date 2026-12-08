@@ -46,6 +46,8 @@ pub enum Skip {
     Version,
     /// Not newer than the active version: equal or older is never offered.
     NotNewer,
+    /// A pre-release offered to a site on a stable version: only a pre-release site follows those.
+    PreRelease,
     /// The api range is malformed or does not hold this core's api.
     Api,
     /// The active version is below the offer's `min_from` (or `min_from` is not semver).
@@ -65,6 +67,7 @@ impl Skip {
         match self {
             Self::Version => "version",
             Self::NotNewer => "not_newer",
+            Self::PreRelease => "pre_release",
             Self::Api => "api",
             Self::MinFrom => "min_from",
             Self::Url(_) => "url",
@@ -95,6 +98,11 @@ pub fn check(o: &RawOffer, active: &Version, core_api: u32) -> Result<Offer, Ski
     let version = Version::parse(&o.version).map_err(|_| Skip::Version)?;
     if version <= *active {
         return Err(Skip::NotNewer);
+    }
+    // A site on a stable release never moves to a beta; one on a beta follows newer betas and
+    // stables of the line.
+    if active.pre.is_empty() && !version.pre.is_empty() {
+        return Err(Skip::PreRelease);
     }
     let api = ApiRange::new(o.api_min, o.api_max).map_err(|_| Skip::Api)?;
     if !api.contains(core_api) {

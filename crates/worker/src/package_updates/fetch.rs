@@ -54,11 +54,7 @@ pub const fn reason_code(r: Reason) -> &'static str {
         Reason::Scheme => "scheme",
         Reason::Host => "host",
         Reason::Port => "port",
-        Reason::Local => "local",
-        Reason::Loopback => "loopback",
-        Reason::Private => "private",
-        Reason::LinkLocal => "link_local",
-        Reason::Unspecified => "unspecified",
+        Reason::NotPublic => "not_public",
         Reason::Userinfo => "userinfo",
         Reason::Control => "control",
         Reason::Fragment => "fragment",
@@ -439,12 +435,22 @@ mod tests {
     #[test]
     fn a_redirect_to_a_refused_host_is_never_fetched() {
         for (to, why) in [
-            ("https://127.0.0.1/x", Reason::Loopback),
-            ("https://localhost/x", Reason::Local),
-            ("https://169.254.169.254/latest", Reason::LinkLocal),
-            ("https://10.0.0.5/x", Reason::Private),
+            ("https://127.0.0.1/x", Reason::NotPublic),
+            ("https://localhost/x", Reason::NotPublic),
+            ("https://169.254.169.254/latest", Reason::NotPublic),
+            ("https://10.0.0.5/x", Reason::NotPublic),
+            ("https://metadata.google.internal/x", Reason::NotPublic),
+            ("https://intranet/x", Reason::NotPublic),
+            ("https://[2002:7f00:1::]/", Reason::NotPublic),
+            ("https://[fec0::1]/", Reason::NotPublic),
+            ("https://[ff02::1]/", Reason::NotPublic),
+            ("https://224.0.0.1/", Reason::NotPublic),
+            ("https://255.255.255.255/", Reason::NotPublic),
+            ("https://198.18.0.1/", Reason::NotPublic),
+            ("https://192.0.0.1/", Reason::NotPublic),
+            ("https://a.example:8080/", Reason::Port),
             ("http://a.example/x", Reason::Scheme),
-            ("//127.0.0.1/x", Reason::Loopback),
+            ("//127.0.0.1/x", Reason::NotPublic),
             ("https://u:p@a.example/x", Reason::Userinfo),
             ("https://a.example/x#top", Reason::Fragment),
         ] {
@@ -461,7 +467,7 @@ mod tests {
     #[test]
     fn the_first_address_is_checked_too() {
         let (got, asked, used) = fetch(vec![], "https://localhost/i.json");
-        assert_eq!(got, Err(FetchError::Url(Reason::Local)));
+        assert_eq!(got, Err(FetchError::Url(Reason::NotPublic)));
         assert!(asked.is_empty());
         assert_eq!(used, 0);
     }
@@ -500,7 +506,7 @@ mod tests {
 
     #[test]
     fn codes_are_plain_words() {
-        assert_eq!(FetchError::Url(Reason::LinkLocal).code(), "url_link_local");
+        assert_eq!(FetchError::Url(Reason::NotPublic).code(), "url_not_public");
         assert_eq!(FetchError::Status(404).code(), "status_404");
         assert_eq!(FetchError::TooBig.code(), "too_big");
     }

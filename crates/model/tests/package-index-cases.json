@@ -571,6 +571,141 @@
     "update": null,
     "skipped": []
    }
+  },
+  {
+   "name": "a site on a stable version is never offered a pre-release",
+   "active": "1.0.0",
+   "api": 2,
+   "offers": [
+    {
+     "version": "1.1.0-beta.1",
+     "url": "https://themes.example.com/paper/1.1.0-beta.1.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    }
+   ],
+   "expect": {
+    "update": null,
+    "skipped": [
+     [
+      "1.1.0-beta.1",
+      "pre_release"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a stable offer wins over a newer line's beta for a stable site",
+   "active": "1.0.0",
+   "api": 2,
+   "offers": [
+    {
+     "version": "1.1.0-beta.1",
+     "url": "https://themes.example.com/paper/1.1.0-beta.1.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    },
+    {
+     "version": "1.0.1",
+     "url": "https://themes.example.com/paper/1.0.1.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    },
+    {
+     "version": "2.0.0-rc.1",
+     "url": "https://themes.example.com/paper/2.0.0-rc.1.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    }
+   ],
+   "expect": {
+    "update": "1.0.1",
+    "skipped": [
+     [
+      "1.1.0-beta.1",
+      "pre_release"
+     ],
+     [
+      "2.0.0-rc.1",
+      "pre_release"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a pre-release site follows newer pre-releases and stables",
+   "active": "1.1.0-beta.1",
+   "api": 2,
+   "offers": [
+    {
+     "version": "1.1.0-beta.2",
+     "url": "https://themes.example.com/paper/1.1.0-beta.2.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    }
+   ],
+   "expect": {
+    "update": "1.1.0-beta.2",
+    "skipped": []
+   }
+  },
+  {
+   "name": "a pre-release site takes the stable when it is the newest",
+   "active": "1.1.0-beta.1",
+   "api": 2,
+   "offers": [
+    {
+     "version": "1.1.0-beta.2",
+     "url": "https://themes.example.com/paper/1.1.0-beta.2.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    },
+    {
+     "version": "1.1.0",
+     "url": "https://themes.example.com/paper/1.1.0.zip",
+     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "size": 4096,
+     "api": {
+      "min": 1,
+      "max": 9
+     },
+     "changelog": "Notes."
+    }
+   ],
+   "expect": {
+    "update": "1.1.0",
+    "skipped": []
+   }
   }
  ]
 }

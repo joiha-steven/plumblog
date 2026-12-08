@@ -14,6 +14,8 @@ day which version a site may update to. The check only finds and caches; nothing
 - **Which offer.** `plumblog_model::package_index::pick`: strictly newer than the active version
   (never a downgrade or a reinstall), `api` holding the core's theme api, the active version at
   or above `min_from`, a zip address `check_update_url` accepts, a size from 1 byte to 25 MiB.
+  A site on a stable version is never offered a pre-release (`pre_release`); one on a pre-release
+  follows newer pre-releases and stables.
   The newest such offer wins, whatever the order. Each offer left out is logged with a code.
   The active version is the one installed as `active`, else the newest installed.
 - **The request.** GET only. No cookie, `Referer`, `Origin` or site address; the one header is a
@@ -23,7 +25,7 @@ day which version a site may update to. The check only finds and caches; nothing
   is checked before any byte is read, and a missing or false length is caught by a running count.
   The time cap is the webhook sender's (10 s). One helper does this for the index and, later, the zip.
 - **When.** On the daily cron run only, right after the upkeep, at most once per UTC day: the
-  day is marked in R2 (`package-updates/day.json`) with a conditional put before the check, as
+  day is marked in R2 (`_plumblog/package-updates/day.json`) with a conditional put before the check, as
   the update counter's mark is, so a restart or two isolates racing never check twice, and a failed
   check waits for tomorrow. Never while anonymity mode is on (the request would tell a publisher
   this site exists): one log line, no mark.
@@ -34,12 +36,12 @@ day which version a site may update to. The check only finds and caches; nothing
   the job without marking the day. It runs before the pre-render, not after it: the pre-render
   takes every call it is left and repeats every 10 minutes, where this runs once a day. Test
   builds count it as `package_updates.daily`, held to counted <= budgeted by a worker test.
-- **Result.** R2 `package-updates/cache.json`: `{checked_at, packages: {<id>: {from, checked_at,
+- **Result.** R2 `_plumblog/package-updates/cache.json`: `{checked_at, packages: {<id>: {from, checked_at,
   update: {version, url, sha256, size, changelog} | null, error: <code> | null}}}`. An id keeps
   its entry until it is checked again or uninstalled. Codes: `index_json`, `index_id`,
   `index_versions`, `index_too_many`, `url_<reason>`, `redirects`, `no_location`, `status_<n>`,
   `too_big`, `timeout`, `network`.
-- **Where it lives.** Own prefix `package-updates/` (`day.json`, `cache.json`), not `packages/`: that prefix is the package store (documents and blobs), which backup carries and the cron sweeps are tested never to touch; a disposable cache must not be backed up or restored, and must not blur that guard.
+- **Where it lives.** `_plumblog/package-updates/` (`day.json`, `cache.json`), beside the release cache's `_plumblog/update/`: internal state, not the package store `packages/`, which backup carries and the cron-sweep test guards. Backup lists `packages/` and the media sweeps `media/`, so neither touches it; it is rebuilt by the next check.
 - **Tests.** Offers: `crates/model/tests/package-index-cases.json`; documents:
   `package-index-docs.json`; the address and redirect rules in `package_updates/fetch.rs`;
   the whole run against a local stand-in in `tools/worker-test/package-updates.test.mjs`. A test

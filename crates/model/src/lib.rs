@@ -15,8 +15,8 @@ pub mod site_image;
 pub mod sizes;
 pub mod slug;
 pub mod sort_key;
+pub mod ssrf;
 pub mod ts;
-mod url_host;
 pub mod zone;
 
 /// Whether `id` is an anchor the reader page itself owns and public links already use:

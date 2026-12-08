@@ -2,7 +2,7 @@
 // through the real Worker: an installed theme names an `update_url`; the daily cron run asks it
 // for its index (a local stand-in here: the test build moves each checked address onto
 // PLUMBLOG_TEST_PACKAGE_BASE, after the production address rules ran on it) and caches what a
-// site may update to in R2 `package-updates/cache.json`.
+// site may update to in R2 `_plumblog/package-updates/cache.json`.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -71,7 +71,7 @@ async function site({ anonymity = false } = {}) {
     await subrequests(w, ++runs);
   };
   const cached = () => {
-    const row = r2Row(w, "package-updates/cache.json");
+    const row = r2Row(w, "_plumblog/package-updates/cache.json");
     return row ? JSON.parse(r2Body(w, row)) : null;
   };
   const entry = () => cached()?.packages["test/paper"];
@@ -121,7 +121,7 @@ test("the request is a plain GET: no cookie, referer, origin or token, nothing o
 
 test("a second daily run the same day fetches nothing and keeps the cache", async () => {
   const before = s.cached();
-  const day = JSON.parse(r2Body(s.w, r2Row(s.w, "package-updates/day.json")));
+  const day = JSON.parse(r2Body(s.w, r2Row(s.w, "_plumblog/package-updates/day.json")));
   assert.equal(day.day, "2026-11-28");
   await s.check(0);
   assert.equal(s.pub.hits.length, 1, "no second request");
@@ -163,15 +163,54 @@ test("a redirect to a refused host is not followed; one to a good host is", asyn
   s.pub.routes["/secret.json"] = json(index(offer("9.0.0")));
   const seen = s.pub.hits.length;
   await s.check(4);
-  assert.equal(s.entry().error, "url_loopback");
+  assert.equal(s.entry().error, "url_not_public");
   assert.equal(s.pub.hits.length, seen + 1, "only the first address was fetched");
-  assert.ok(s.w.log().includes("package_updates failed id=test/paper why=url_loopback"));
+  assert.ok(s.w.log().includes("package_updates failed id=test/paper why=url_not_public"));
 
   s.pub.routes["/paper/index.json"] = (_req, res) => res.writeHead(301, { location: "https://cdn.example.org/moved/index.json" }).end();
   s.pub.routes["/moved/index.json"] = json(index(offer("1.4.0")));
   await s.check(5);
   assert.equal(s.entry().error, null);
   assert.equal(s.entry().update.version, "1.4.0");
+});
+
+// The webhook policy's cases (crates/model/src/ssrf.rs): the update check shares it, so every
+// address it refuses for a webhook is refused as a redirect target, and never fetched.
+test("a redirect to any address the shared host policy refuses is never fetched", async () => {
+  const refused = [
+    ["https://metadata.google.internal/x", "url_not_public"],
+    ["https://intranet/x", "url_not_public"],
+    ["https://[2002:7f00:1::]/", "url_not_public"],
+    ["https://[fec0::1]/", "url_not_public"],
+    ["https://[ff02::1]/", "url_not_public"],
+    ["https://224.0.0.1/", "url_not_public"],
+    ["https://255.255.255.255/", "url_not_public"],
+    ["https://198.18.0.1/", "url_not_public"],
+    ["https://192.0.0.1/", "url_not_public"],
+    ["https://a.example:8080/", "url_port"],
+  ];
+  let day = 20;
+  for (const [to, code] of refused) {
+    s.pub.routes["/paper/index.json"] = (_req, res) => res.writeHead(302, { location: to }).end();
+    const seen = s.pub.hits.length;
+    await s.check(day++);
+    assert.equal(s.entry().error, code, to);
+    assert.equal(s.pub.hits.length, seen + 1, `${to} was not fetched`);
+  }
+});
+
+test("a body that drips one byte a second is cut by the timer, a timeout, in about 10 s", async () => {
+  s.pub.routes["/paper/index.json"] = (req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    const tick = setInterval(() => res.write(" "), 1000);
+    req.on("close", () => clearInterval(tick));
+    setTimeout(() => (clearInterval(tick), res.end()), 20_000).unref();
+  };
+  const started = Date.now();
+  await s.check(40);
+  const took = Date.now() - started;
+  assert.equal(s.entry().error, "timeout");
+  assert.ok(took < 15_000, `took ${took} ms`);
 });
 
 test("a loop of redirects, a missing index and text that is not an index each end as a named error", async () => {
@@ -200,7 +239,7 @@ test("with anonymity on, nothing is fetched and the day is not marked", async ()
     await anon.check(0);
     assert.equal(anon.pub.hits.length, 0);
     assert.equal(anon.cached(), null);
-    assert.equal(r2Row(anon.w, "package-updates/day.json"), undefined);
+    assert.equal(r2Row(anon.w, "_plumblog/package-updates/day.json"), undefined);
     assert.ok(anon.w.log().includes("package_updates skipped anonymity"));
     {
       const w = anon.w;
