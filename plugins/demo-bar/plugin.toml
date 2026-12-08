@@ -9,3 +9,7 @@ css = ["assets/demo-bar.css"]
 # keeps a plugin inactive even when it is switched on (docs/ARCHITECTURE.md, Plugins); DEMO_MODE
 # alone is read by value (`theme_runtime::has_binding`).
 requires = ["DEMO_MODE"]
+
+# The bar links to the project page; declared so the host scan stays clean.
+[capabilities]
+hosts = ["github.com"]

@@ -1563,6 +1563,14 @@ fix = "api = { min = N, max = N }を、1以上の整数で設定してくださ�
 what = "`update_url`が正しくありません。"
 fix = "「https://」で始まる通常のアドレスを使ってください（公開ホストであること。localhostやプライベートアドレス、ユーザー名やパスワード、スペース、#フラグメントは不可。512文字以内）。使わない場合は行ごと削除してください。ない場合、パッケージの更新は確認されません。"
 
+[cli.finding.package_host]
+what = "{file} に宣言されていないホストがあります：{host}。"
+fix = "plugin.toml の [capabilities] hosts に追加するか（hosts = [\"{host}\"]）、そのリンクやリクエストを削除してください。名前が完全に一致した場合のみ有効で、example.com は a.example.com を含みません。"
+
+[cli.finding.package_requires]
+what = "このプラグインはパッケージとしてインストールできません：Worker バインディングが必要です。"
+fix = "`requires` はサーバーコードを意味し、パッケージには含められません。ブログに同梱する形なら引き続き使えます。"
+
 [cli.finding.package]
 id_missing = "`id`がありません。"
 id_type = "`id`は\"jane/spring\"のようなテキストでなければなりませんが、{got}でした。"
@@ -1591,6 +1599,7 @@ update_url_userinfo = "`update_url`にユーザー名やパスワードを含め
 update_url_control = "`update_url`にスペースや制御文字を含めることはできません：「{got}」。"
 update_url_fragment = "`update_url`に#フラグメントを含めることはできません：「{got}」。"
 update_url_length = "`update_url`が512文字を超えています。"
+host_invalid = "`[capabilities] hosts` が正しくありません：{detail}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

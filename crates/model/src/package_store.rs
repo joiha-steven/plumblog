@@ -3,9 +3,10 @@
 //! URL and reference one way.
 //!
 //! R2 (media bucket): `packages/blobs/<sha256>` holds a file's bytes, content-addressed, so
-//! versions share unchanged files; `packages/theme/<author>/<name>/<version>-<hash16>.json`
-//! holds a theme's document (`plumblog_render::PushedTheme`), written only once every blob it
-//! lists is present. D1 `site.theme_package` names the active theme as a [`ThemeRef`].
+//! versions share unchanged files; `packages/<kind>/<author>/<name>/<version>-<hash16>.json`
+//! holds a theme's or plugin's document (`plumblog_render::PushedTheme`, `PushedPlugin`), written
+//! only once every blob it lists is present. D1 `site.theme_package` names the active theme as
+//! a [`PackageRef`].
 
 use crate::package::{PackageId, Version};
 
@@ -20,7 +21,10 @@ pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 /// Largest theme install body: the document (`plumblog_render::pushed::MAX_DOCUMENT`, which
 /// the Worker checks stays below this) plus its `id`.
 pub const MAX_THEME_UPLOAD: usize = 257 * 1024;
-/// URL prefix under which the Worker serves an installed theme's files.
+/// URL prefix under which the Worker serves an installed package's files, then `theme/` or
+/// `plugin/`.
+pub const ASSETS_PREFIX: &str = "/_pkg/";
+/// [`ASSETS_PREFIX`] of themes.
 pub const THEME_ASSETS_PREFIX: &str = "/_pkg/theme/";
 /// Response header on pages an installed theme rendered: the first 16 hex digits of its hash.
 pub const PACKAGE_HEADER: &str = "x-plumblog-package";
@@ -47,7 +51,7 @@ pub fn blob_key(sha256: &str) -> String {
 
 /// The page cache tag of an active installed theme, from the raw `site.theme_package` value:
 /// `-p<hash16>` when it ends in `#<16 lowercase hex>`, else `None`. Deliberately looser than
-/// [`ThemeRef::parse`]: crates/worker/js/entry.mjs applies this same rule, and a value only
+/// [`PackageRef::parse`]: crates/worker/js/entry.mjs applies this same rule, and a value only
 /// this rule accepts makes the Worker render the default untagged, so the entry just misses.
 #[must_use]
 pub fn package_tag(value: &str) -> Option<String> {
@@ -55,35 +59,69 @@ pub fn package_tag(value: &str) -> Option<String> {
     is_hash16(h).then(|| format!("-p{h}"))
 }
 
-/// An installed theme version: `<author>/<name>@<version>#<hash16>` in `site.theme_package`.
+/// What a package is: a theme or a plugin. Each has its own R2 keys and asset URLs, so a hash
+/// never names the same package as both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageKind {
+    Theme,
+    Plugin,
+}
+
+impl PackageKind {
+    /// The word in keys, URLs and the document's `kind`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Theme => "theme",
+            Self::Plugin => "plugin",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "theme" => Some(Self::Theme),
+            "plugin" => Some(Self::Plugin),
+            _ => None,
+        }
+    }
+}
+
+/// An installed package version: `<author>/<name>@<version>#<hash16>` (in `site.theme_package`
+/// for a theme). The kind is not in the text: the column that holds it says which.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ThemeRef {
+pub struct PackageRef {
+    pub kind: PackageKind,
     pub id: PackageId,
     pub version: String,
     /// The first 16 hex digits of the document's hash.
     pub hash16: String,
 }
 
-impl ThemeRef {
+/// A [`PackageRef`] the code knows is a theme: the name theme code used before plugins.
+pub type ThemeRef = PackageRef;
+
+impl PackageRef {
     /// `None` unless `id` and `version` are valid and `hash` starts with 16 lowercase hex.
     #[must_use]
-    pub fn new(id: &str, version: &str, hash: &str) -> Option<Self> {
+    pub fn new(kind: PackageKind, id: &str, version: &str, hash: &str) -> Option<Self> {
         let id = PackageId::parse(id).ok()?;
         Version::parse(version).ok()?;
         let hash16 = hash.get(..16).filter(|h| is_hash16(h))?.to_owned();
         Some(Self {
+            kind,
             id,
             version: version.to_owned(),
             hash16,
         })
     }
 
-    /// Reads a `site.theme_package` value.
+    /// Reads a reference value of `kind`.
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+    pub fn parse(kind: PackageKind, value: &str) -> Option<Self> {
         let (rest, hash16) = value.rsplit_once('#')?;
         let (id, version) = rest.split_once('@')?;
-        Self::new(id, version, hash16).filter(|r| r.hash16 == hash16)
+        Self::new(kind, id, version, hash16).filter(|r| r.hash16 == hash16)
     }
 
     /// `<author>/<name>`.
@@ -92,7 +130,7 @@ impl ThemeRef {
         format!("{}/{}", self.id.author, self.id.name)
     }
 
-    /// The `site.theme_package` value.
+    /// The reference value.
     #[must_use]
     pub fn value(&self) -> String {
         format!("{}@{}#{}", self.id(), self.version, self.hash16)
@@ -104,11 +142,12 @@ impl ThemeRef {
         format!("-p{}", self.hash16)
     }
 
-    /// R2 key of the theme's document.
+    /// R2 key of the package's document.
     #[must_use]
     pub fn doc_key(&self) -> String {
         format!(
-            "{PREFIX}theme/{}/{}-{}.json",
+            "{PREFIX}{}/{}/{}-{}.json",
+            self.kind.as_str(),
             self.id(),
             self.version,
             self.hash16
@@ -119,26 +158,29 @@ impl ThemeRef {
     #[must_use]
     pub fn assets_url(&self) -> String {
         format!(
-            "{THEME_ASSETS_PREFIX}{}/{}-{}",
+            "{ASSETS_PREFIX}{}/{}/{}-{}",
+            self.kind.as_str(),
             self.id(),
             self.version,
             self.hash16
         )
     }
 
-    /// The theme and the file (path below `assets/`, percent-decoded) a request path under
-    /// [`THEME_ASSETS_PREFIX`] names. `None` for anything else: a bad id, version or hash, an
-    /// empty, `.` or `..` segment, a backslash, or a bad escape.
+    /// The package and the file (path below `assets/`, percent-decoded) a request path under
+    /// `/_pkg/theme/` or `/_pkg/plugin/` names. `None` for anything else: a bad id, version or
+    /// hash, an empty, `.` or `..` segment, a backslash, or a bad escape.
     #[must_use]
     pub fn parse_asset_path(path: &str) -> Option<(Self, String)> {
-        let rest = path.strip_prefix(THEME_ASSETS_PREFIX)?;
+        let rest = path.strip_prefix(ASSETS_PREFIX)?;
+        let (kind, rest) = rest.split_once('/')?;
+        let kind = PackageKind::parse(kind)?;
         let mut it = rest.splitn(4, '/');
         let (author, name, at, file) = (it.next()?, it.next()?, it.next()?, it.next()?);
         let (version, hash16) = at.rsplit_once('-')?;
         if !is_hash16(hash16) {
             return None;
         }
-        let r = Self::new(&format!("{author}/{name}"), version, hash16)?;
+        let r = Self::new(kind, &format!("{author}/{name}"), version, hash16)?;
         let mut out = Vec::new();
         for seg in file.split('/') {
             let seg = percent_decode(seg)?;
@@ -202,9 +244,29 @@ mod tests {
 
     const H: &str = "0123456789abcdef";
 
+    const THEME: PackageKind = PackageKind::Theme;
+
+    #[test]
+    fn a_plugin_reference_names_its_own_keys() {
+        let r = PackageRef::parse(PackageKind::Plugin, &format!("steven/ga@1.0.0#{H}")).unwrap();
+        assert_eq!(r.kind, PackageKind::Plugin);
+        assert_eq!(
+            r.doc_key(),
+            format!("packages/plugin/steven/ga/1.0.0-{H}.json")
+        );
+        assert_eq!(r.assets_url(), format!("/_pkg/plugin/steven/ga/1.0.0-{H}"));
+        // Same text, other kind: a different reference.
+        assert_ne!(r, PackageRef::parse(THEME, &r.value()).unwrap());
+        let path = format!("/_pkg/plugin/steven/ga/1.0.0-{H}/a.css");
+        let (back, file) = PackageRef::parse_asset_path(&path).unwrap();
+        assert_eq!((back, file.as_str()), (r, "a.css"));
+        assert_eq!(PackageKind::parse("plugin"), Some(PackageKind::Plugin));
+        assert_eq!(PackageKind::parse("widget"), None);
+    }
+
     #[test]
     fn a_reference_round_trips_and_names_its_keys() {
-        let r = ThemeRef::parse(&format!("steven/paper@1.2.0-beta.1#{H}")).unwrap();
+        let r = ThemeRef::parse(THEME, &format!("steven/paper@1.2.0-beta.1#{H}")).unwrap();
         assert_eq!(r.value(), format!("steven/paper@1.2.0-beta.1#{H}"));
         assert_eq!(r.tag(), format!("-p{H}"));
         assert_eq!(
@@ -224,7 +286,7 @@ mod tests {
             &format!("steven/paper@1.2.0#{H}0"),
             &format!("Steven/paper@1.2.0#{H}"),
         ] {
-            assert!(ThemeRef::parse(bad).is_none(), "{bad}");
+            assert!(ThemeRef::parse(THEME, bad).is_none(), "{bad}");
         }
     }
 
@@ -243,13 +305,13 @@ mod tests {
     #[test]
     fn asset_paths_parse_only_when_plain() {
         let base = format!("/_pkg/theme/steven/paper/1.0.0-{H}");
-        let (r, p) = ThemeRef::parse_asset_path(&format!("{base}/fonts/a%20b.woff2")).unwrap();
+        let (r, p) = PackageRef::parse_asset_path(&format!("{base}/fonts/a%20b.woff2")).unwrap();
         assert_eq!(r.value(), format!("steven/paper@1.0.0#{H}"));
         assert_eq!(p, "fonts/a b.woff2");
         // A pre-release version keeps its own dashes.
         let pre = format!("/_pkg/theme/steven/paper/1.0.0-rc-1-{H}/x.css");
         assert_eq!(
-            ThemeRef::parse_asset_path(&pre).unwrap().0.version,
+            PackageRef::parse_asset_path(&pre).unwrap().0.version,
             "1.0.0-rc-1"
         );
         for bad in [
@@ -266,9 +328,9 @@ mod tests {
             format!("/_pkg/theme/steven/paper/1.0-{H}/x.css"),
             format!("/_pkg/theme/steven/Paper/1.0.0-{H}/x.css"),
             format!("/_pkg/theme/steven/1.0.0-{H}/x.css"),
-            format!("/_pkg/plugin/steven/paper/1.0.0-{H}/x.css"),
+            format!("/_pkg/widget/steven/paper/1.0.0-{H}/x.css"),
         ] {
-            assert!(ThemeRef::parse_asset_path(&bad).is_none(), "{bad}");
+            assert!(PackageRef::parse_asset_path(&bad).is_none(), "{bad}");
         }
     }
 
@@ -279,15 +341,15 @@ mod tests {
             serde_json::from_str(include_str!("../tests/package-cases.json")).unwrap();
         let s = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
         for c in all["asset_paths"]["valid"].as_array().unwrap() {
-            let (r, file) = ThemeRef::parse_asset_path(&s(&c["path"])).unwrap();
+            let (r, file) = PackageRef::parse_asset_path(&s(&c["path"])).unwrap();
             assert_eq!(
-                (r.doc_key(), file),
-                (s(&c["doc_key"]), s(&c["file"])),
+                (r.kind.as_str().to_owned(), r.doc_key(), file),
+                (s(&c["kind"]), s(&c["doc_key"]), s(&c["file"])),
                 "{c}"
             );
         }
         for p in all["asset_paths"]["invalid"].as_array().unwrap() {
-            assert!(ThemeRef::parse_asset_path(&s(p)).is_none(), "{p}");
+            assert!(PackageRef::parse_asset_path(&s(p)).is_none(), "{p}");
         }
         for c in all["content_types"]["cases"].as_array().unwrap() {
             assert_eq!(content_type(c[0].as_str().unwrap()), c[1].as_str(), "{c}");

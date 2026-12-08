@@ -192,6 +192,7 @@ pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
         ));
     }
     let mut doc = PushedTheme {
+        kind: None,
         api: THEME_API,
         name,
         version: field("version").to_owned(),

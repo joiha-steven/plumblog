@@ -16,15 +16,17 @@ plugins/<name>/
 
 **plugin.toml.** `name` equals the folder (lowercase letters, digits, `-`); `slots` are ones the theme
 offers (`head`, `body_start`, `body_end`, `before_post`, `after_post`, `footer`; the default theme
-offers all six); `css` and `js` list files in `assets/`. Unknown keys are refused. Options follow `blog guide options` and are read
-as `plugin.options.<key>`.
-
-`id`, `version` and `api` are required (optional `update_url`): `blog guide contract` lists every manifest field and rule.
+offers all six); `css` and `js` list files in `assets/`. Unknown keys are refused. Options follow
+`blog guide options` and are read as `plugin.options.<key>`. `id`, `version` and `api` are
+required (optional `update_url`): `blog guide contract` lists every manifest field and rule.
 
 `requires` (optional) lists Worker binding names the plugin needs, such as `requires = ["STATS"]`.
-While the site lacks one, the plugin is inactive and renders nothing, even when switched on. Its
-row in Settings shows "Not working yet: redeploy the site with the command blog deploy."; running
-`blog deploy` adds the binding and the plugin starts.
+Until `blog deploy` adds a missing one, the plugin renders nothing and its Settings row says so.
+Such a plugin has server code: it ships bundled only, never as a package (`check` warns).
+`[capabilities] hosts = ["api.example.com"]` (optional; exact lowercase names, at most 16) lists
+the outside hosts the plugin loads from or sends to. `check` and install refuse any host its files
+name that is not listed. This is a static check, not a sandbox (no per-plugin CSP; a script can
+build a URL at run time): install only plugins whose signer you trust.
 
 **Partials.** A partial only fills its slot: no `extends`, `block`, `include`, `import`, `from`,
 `autoescape`, `| safe`, `| tojson`. It sees `site`, `page` (`page.kind`: `post`, `home`, `tag`...;
@@ -48,13 +50,11 @@ through a data attribute (see `external-links`).
 
 **Check and ship.** The check loads the folder, renders it on the default theme and tests the
 CSS budget:
-
 ```sh
 blog plugin check plugins/example
 ```
 
-Add a test rendering it with default and other options
-(the sample tests at the end of `crates/render/tests/extensions.rs`), and look at a post at 375
-and 1440 px, light and dark. Plugins ship only inside the build: add the folder to `plugins/`
-and deploy; there is no upload. Plugin files are public: no tokens or keys. Anything needing
-server code is a separate service using the API.
+Add a test rendering it with default and other options (the sample tests at the end of
+`crates/render/tests/extensions.rs`); look at a post at 375 and 1440 px, light and dark. Plugins
+ship inside the build (add the folder to `plugins/` and deploy). Plugin files are public: no
+tokens or keys. Anything needing server code is a separate service using the API.

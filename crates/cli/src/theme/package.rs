@@ -5,7 +5,7 @@
 use super::finding::{Finding, Kind, Level};
 use plumblog_i18n::{Key, key};
 use plumblog_model::package::{ApiRange, PackageId, Reason, Version, check_update_url};
-use plumblog_render::{API, Theme, ThemeFiles, core_css_names};
+use plumblog_render::{API, Theme, ThemeFiles, check_hosts, core_css_names, undeclared_hosts};
 
 /// The plain sentence for a refused value; `field` is the manifest key.
 fn sentence(field: &str, r: Reason) -> Key {
@@ -127,6 +127,12 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         Use::No,
         Use::Optional,
         "Worker binding names (`STATS`) the plugin needs; without one it is inactive.",
+    ),
+    (
+        "capabilities",
+        Use::No,
+        Use::Optional,
+        "`[capabilities] hosts = [\"api.example.com\"]`: the outside hosts the plugin loads from or sends to; a host named in its files but not listed is refused.",
     ),
     (
         "groups",
@@ -278,9 +284,59 @@ pub(super) fn core_css(theme: &Theme, src: &str) -> Vec<Finding> {
 /// The same for the plugin folder's `plugin.toml`.
 #[must_use]
 pub fn check_plugin(files: &dyn ThemeFiles) -> Vec<Finding> {
-    files
-        .read("plugin.toml")
-        .map_or_else(Vec::new, |src| check("plugin.toml", src, API))
+    files.read("plugin.toml").map_or_else(Vec::new, |src| {
+        let mut out = check("plugin.toml", src, API);
+        out.extend(capability_findings(files, src));
+        out
+    })
+}
+
+/// `[capabilities] hosts` and the rules only a package must meet: a bad entry, a host the
+/// files name but the manifest does not declare, and `requires` (server code cannot ship in a
+/// package).
+fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
+    let Ok(m) = toml::from_str::<toml::Table>(src) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let strings = |v: Option<&toml::Value>| -> Vec<String> {
+        v.and_then(toml::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let hosts = strings(m.get("capabilities").and_then(|c| c.get("hosts")));
+    if let Err(detail) = check_hosts(&hosts) {
+        out.push(
+            Finding::new(
+                Level::Error,
+                Kind::PackageHost,
+                "plugin.toml",
+                line_of(src, "capabilities"),
+            )
+            .what(key!("cli.finding.package.host_invalid"))
+            .arg("detail", detail),
+        );
+    }
+    for (path, host) in undeclared_hosts(files, &hosts) {
+        out.push(
+            Finding::new(Level::Error, Kind::PackageHost, &path, None)
+                .arg("file", path.clone())
+                .arg("host", host),
+        );
+    }
+    if !strings(m.get("requires")).is_empty() {
+        out.push(Finding::new(
+            Level::Warning,
+            Kind::PackageRequires,
+            "plugin.toml",
+            line_of(src, "requires"),
+        ));
+    }
+    out
 }
 
 /// Findings for the four package fields of the manifest `src` (`file` is its name).

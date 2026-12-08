@@ -1537,6 +1537,14 @@ fix = "Đặt api = { min = N, max = N } với số nguyên từ 1, min không l
 what = "`update_url` không hợp lệ."
 fix = "Dùng địa chỉ https:// thường (có tên miền công khai, không phải localhost hay địa chỉ nội bộ, không có tên đăng nhập hay mật khẩu, không có khoảng trắng, không có #phần-neo, tối đa 512 ký tự), hoặc xoá dòng này: không có nó thì gói không bao giờ được kiểm tra cập nhật."
 
+[cli.finding.package_host]
+what = "Tệp {file} nhắc tới một máy chủ chưa khai báo: {host}."
+fix = "Thêm nó vào [capabilities] hosts trong plugin.toml (hosts = [\"{host}\"]), hoặc bỏ liên kết hay yêu cầu đó. Chỉ tên khớp hoàn toàn mới tính: example.com không bao gồm a.example.com."
+
+[cli.finding.package_requires]
+what = "Plugin này không thể cài dưới dạng gói: nó cần Worker binding."
+fix = "`requires` nghĩa là có mã chạy trên máy chủ, mà gói thì không bao giờ mang mã đó. Plugin vẫn có thể được đóng sẵn cùng blog."
+
 [cli.finding.package]
 id_missing = "Thiếu `id`."
 id_type = "`id` phải là chữ dạng \"jane/spring\", đang là {got}."
@@ -1565,6 +1573,7 @@ update_url_userinfo = "`update_url` không được chứa tên đăng nhập ha
 update_url_control = "`update_url` không được chứa khoảng trắng hay ký tự điều khiển: \"{got}\"."
 update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
 update_url_length = "`update_url` dài quá 512 ký tự."
+host_invalid = "`[capabilities] hosts` không hợp lệ: {detail}."
 
 [cli.guide_token]
 title = "# API token Cloudflare"

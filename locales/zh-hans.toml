@@ -1563,6 +1563,14 @@ fix = "请设置 api = { min = N, max = N }，使用从 1 开始的整数，min 
 what = "`update_url` 无效。"
 fix = "请使用普通的 https:// 地址（公共主机，不能是 localhost 或私有地址，不含用户名或密码、空格和 #片段，最长 512 个字符），或者删除这一行：没有它，这个包就永远不会被检查更新。"
 
+[cli.finding.package_host]
+what = "{file} 中出现了未声明的主机：{host}。"
+fix = "请把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\"]），或删除该链接或请求。只有完全相同的名称才算：example.com 不包含 a.example.com。"
+
+[cli.finding.package_requires]
+what = "此插件不能作为包安装：它需要 Worker 绑定。"
+fix = "`requires` 意味着服务器代码，而包不会携带服务器代码。该插件仍可随博客一起内置发布。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必须是类似 \"jane/spring\" 的文本，但得到的是 {got}。"
@@ -1591,6 +1599,7 @@ update_url_userinfo = "`update_url` 不能包含用户名或密码：“{got}”
 update_url_control = "`update_url` 不能包含空格或控制字符：“{got}”。"
 update_url_fragment = "`update_url` 不能包含 #片段：“{got}”。"
 update_url_length = "`update_url` 超过了 512 个字符。"
+host_invalid = "`[capabilities] hosts` 无效：{detail}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
