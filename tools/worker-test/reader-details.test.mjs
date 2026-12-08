@@ -1,6 +1,6 @@
 // Spring reader details from the final UI review, against the real Worker and Chrome: alert
 // callouts carry a bar and a localized label, header icons sit centred with equal gaps (44px on
-// a touch screen at any width), the phone search panel covers the button under it, a list
+// a touch screen at any width), the search panel covers the header up to 64rem, a list
 // thumbnail on a phone floats beside the title and excerpt and the text wraps under it, and
 // "comments are closed" keeps the gap between comments.
 import assert from "node:assert/strict";
@@ -126,15 +126,25 @@ test("header icons: centred in their buttons, equal gaps, 44px on touch at any w
   }
 });
 
-test("phone search panel covers the current-page search button whole", async () => {
-  for (const width of [320, 375]) {
-    const m = await at("/search", width, () => {
-      const s = document.querySelector(".search-panel:not([hidden])").getBoundingClientRect(), b = document.querySelector(".site-head [aria-current='page']").getBoundingClientRect();
-      return { top: s.top, bottom: s.bottom, btnTop: b.top, btnBottom: b.bottom };
-    }, { before: (p) => p.click(".site-head [aria-current='page']") });
-    // The button's shadow reaches 1px above it (0 1px 2px): the panel starts at least 2px higher.
-    assert.ok(m.top <= m.btnTop - 2 && m.bottom >= m.btnBottom + 2, `${width}: panel ${m.top}-${m.bottom}, button ${m.btnTop}-${m.btnBottom}`);
+// Under the header, the panel's bottom edge cut the first line of every page from 600 to 768px
+// (#518). Up to 64rem it sits on the header instead; wider screens have the room below.
+test("search panel: up to 64rem it covers the search button and nothing below the header", async () => {
+  const rects = () => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect();
+    const s = box(".search-panel:not([hidden])"), b = box(".site-head .search-open"), h = box(".site-head");
+    return { top: s.top, bottom: s.bottom, btnTop: b.top, btnBottom: b.bottom, head: h.bottom, first: box("main time, main h1").top };
+  };
+  const open = { before: (p) => p.click(".site-head .search-open") };
+  for (const width of [320, 375, 600, 768, 1024]) {
+    for (const path of ["/search", "/alerts"]) {
+      const m = await at(path, width, rects, open);
+      // The button's shadow reaches 1px above it (0 1px 2px): the panel starts at least 2px higher.
+      assert.ok(m.top <= m.btnTop - 2 && m.bottom >= m.btnBottom + 2, `${width} ${path}: panel ${m.top}-${m.bottom}, button ${m.btnTop}-${m.btnBottom}`);
+      assert.ok(m.bottom <= m.head, `${width} ${path}: panel ends ${m.bottom}, header ends ${m.head}`);
+    }
   }
+  const wide = await at("/alerts", 1280, rects, open);
+  assert.ok(wide.top >= wide.head && wide.first >= wide.bottom, `1280: panel ${wide.top}-${wide.bottom}, header ends ${wide.head}, first line ${wide.first}`);
 });
 
 test("list with images on a phone: the text runs beside the thumb, then under it at full width", async () => {
