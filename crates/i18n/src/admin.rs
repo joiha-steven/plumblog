@@ -18,15 +18,16 @@ mod build {
     use plumblog_model::Result;
     use std::collections::{BTreeMap, HashMap};
 
-    /// Locale sections the admin client uses: its own text and the error codes the API answers
-    /// with.
-    pub const ADMIN_SECTIONS: &[&str] = &["admin.", "error."];
+    /// Locale sections the admin client takes whole: its own text. It words API errors itself, so
+    /// of `[error]` it ships only the keys [`AREA_KEYS`] names: the rest would be dead weight in
+    /// the core file, on every page's first load (#506).
+    pub const ADMIN_SECTIONS: &[&str] = &["admin."];
 
     /// Key prefix -> area file. The admin loads the text of a lazy part (editor, Settings
     /// sections...) with that part instead of with every page, so the shell carries only the core
     /// file. The area is the key's second segment, `admin.<area>.*`; `account` and `tokens` share
     /// one file because they share one chunk. `tags` (the tag picker) is its own area: the editor and the
-    /// Tags screen both load it. Anything not listed (`error.*`, nav, lists, state,
+    /// Tags screen both load it. Anything not listed (nav, lists, state,
     /// and every prefix added later) is core, so a new key never goes missing.
     pub const AREA_PREFIXES: &[(&str, &str)] = &[
         ("admin.editor.", "editor"),
@@ -101,7 +102,8 @@ mod build {
 
     /// Keys that live in another area than their prefix says: Settings draws them before the
     /// section they name has loaded (the nav's labels, the Appearance and Plugins intro), and
-    /// every section loads the `settings` area.
+    /// every section loads the `settings` area. Also the `error.*` keys the admin draws, each in
+    /// the area of the screen that draws it; `locale-areas.test.mjs` fails on one not listed.
     pub const AREA_KEYS: &[(&str, &str)] = &[
         ("admin.webhooks.title", "settings"),
         ("admin.redirects.title", "settings"),
@@ -110,6 +112,9 @@ mod build {
         ("admin.syslog.title", "settings"),
         ("admin.options.appearance_hint", "settings"),
         ("admin.options.plugins_hint", "settings"),
+        ("error.plugin.marker_failed", "options"),
+        ("error.plugin.cleanup_pending", "options"),
+        ("error.post.multilang_off", "editor"),
     ];
 
     /// The area file a key lives in; `None` is core. A plural key (`a.n.one`) follows its prefix.
@@ -212,7 +217,10 @@ mod build {
 
     fn sections(all: HashMap<String, String>) -> BTreeMap<String, String> {
         all.into_iter()
-            .filter(|(k, _)| ADMIN_SECTIONS.iter().any(|s| k.starts_with(s)))
+            .filter(|(k, _)| {
+                ADMIN_SECTIONS.iter().any(|s| k.starts_with(s))
+                    || AREA_KEYS.iter().any(|(own, _)| own == k)
+            })
             .collect()
     }
 
@@ -289,7 +297,7 @@ mod tests {
         (get("messages"), get("fallback"))
     }
 
-    const EN: &str = "[site]\nname = \"S\"\n[admin]\ntitle = \"T\"\n[admin.nav]\nposts = \"Posts\"\npages = \"Pages\"\n[admin.ed]\nwords = { one = \"{count} word\", other = \"{count} words\" }\n[error]\nnot_found = \"Gone\"\n";
+    const EN: &str = "[site]\nname = \"S\"\n[admin]\ntitle = \"T\"\n[admin.nav]\nposts = \"Posts\"\npages = \"Pages\"\n[admin.ed]\nwords = { one = \"{count} word\", other = \"{count} words\" }\n[error]\nnot_found = \"Gone\"\n[error.post]\nmultilang_off = \"Off\"\n";
     const VI: &str = "[admin.nav]\nposts = \"B\u{e0}i\"\n[admin.ed]\nwords = { other = \"{count} ch\u{1eef}\" }\n";
 
     #[test]
@@ -300,10 +308,10 @@ mod tests {
             ["admin.ed.words.other", "admin.nav.posts"]
         );
         // `admin.ed.words` exists in Vietnamese (one form): no English `one` mixed in. Other
-        // sections (`site`) are not the admin's.
+        // sections (`site`) are not the admin's, nor is an `error.*` key it never draws.
         assert_eq!(
             fb.keys().collect::<Vec<_>>(),
-            ["admin.nav.pages", "admin.title", "error.not_found"]
+            ["admin.nav.pages", "admin.title", "error.post.multilang_off"]
         );
         let (_, none) = admin_text(EN, EN, true).unwrap();
         assert!(none.is_empty());
@@ -390,7 +398,7 @@ mod tests {
         );
         assert_eq!(
             core_fb.keys().collect::<Vec<_>>(),
-            ["admin.nav.pages", "admin.title", "error.not_found"]
+            ["admin.nav.pages", "admin.title"]
         );
         // `ed` is unmapped, so it stays in core; mapped areas get exactly their keys.
         let en = "[admin.editor]\nsave = \"Save\"\nwords = { one = \"w\", other = \"ws\" }\n[admin.tokens]\nname = \"N\"\n";

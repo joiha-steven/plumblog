@@ -147,6 +147,12 @@ test("the shell draws core keys only, and CORE_KEYS is exactly what it uses of t
   for (const k of CORE_KEYS) assert.ok(used.has(k), `CORE_KEYS has ${k}, which no shell module uses: remove it`);
 });
 
+// Of `[error]` the build ships only what AREA_KEYS names: an unlisted one would show as its key.
+test("every error.* key the admin draws is listed in AREA_KEYS, and none is listed unused", () => {
+  const used = new Set(tsFiles(new Set(Object.keys(inputs))).flatMap((f) => [...keysOf(f)]).filter((k) => k.startsWith("error.")));
+  assert.deepEqual([...used].sort(), [...AREA_KEYS.keys()].filter((k) => k.startsWith("error.")).sort());
+});
+
 test("a lazy entry's modules use only core keys and the keys of the areas it loads", () => {
   const bad = new Set();
   for (const [target, files] of closures) {

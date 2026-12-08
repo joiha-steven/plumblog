@@ -455,6 +455,9 @@ async function until(ok, what, ms = 8_000) {
   }
 }
 
+// wrangler forwards the Worker's log a moment after the answer, so a log line is waited for.
+const logged = (text, what) => until(() => w.log().includes(text), what);
+
 const unreferenced = () => {
   const used = new Set(w.query("SELECT r2_key, variants_json FROM media").flatMap((r) => [r.r2_key, ...JSON.parse(r.variants_json).map((v) => v.key)]));
   return r2Keys().filter((k) => k.startsWith("media-clean/") && !used.has(k));
@@ -533,14 +536,18 @@ test("trash deletes nothing while a file the item uses now is missing", async ()
   reset();
   const missing = body.variants[0].key;
   const lost = lose(missing);
-  const t = await trash();
-  assert.equal(t.status, 409, t.text);
-  assert.equal(t.json.error, "media.clean_missing");
-  for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept: it may be the only copy left`);
-  assert.deepEqual(trashKeys(), [...old].sort(), "the trash rows stay");
-  assert.ok(w.log().includes(`media ${it.id}: ${missing}`), "the log names the item and the missing key");
+  try {
+    const t = await trash();
+    assert.equal(t.status, 409, t.text);
+    assert.equal(t.json.error, "media.clean_missing");
+    for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept: it may be the only copy left`);
+    assert.deepEqual(trashKeys(), [...old].sort(), "the trash rows stay");
+    await logged(`media ${it.id}: ${missing}`, "the log names the item and the missing key");
+  } finally {
+    // A file left lost fails every later test with `media.clean_missing` (#522).
+    lost.back();
+  }
   // The file is back: the same call now finishes.
-  lost.back();
   await assertClean(it.id);
   await everythingRenders([it.slug]);
 });
@@ -955,7 +962,7 @@ test("stage gives up after 8 clashing stems and writes nothing", async () => {
   reset();
   assert.equal(r.status, 500, r.text);
   assert.deepEqual(r2Keys(), before, "nothing written");
-  assert.ok(w.log().includes(`media ${it.id}: 8 random stems all clashed`), "the log says why");
+  await logged(`media ${it.id}: 8 random stems all clashed`, "the log says why");
   await everythingRenders([it.slug]);
 });
 
