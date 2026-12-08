@@ -86,7 +86,7 @@ function mount(kind, api) {
   document.body.replaceChildren();
   const box = document.createElement("div");
   document.body.append(box);
-  if (kind === "redirects") m.mountRedirects(box, api, { offline: () => !online });
+  if (kind === "redirects") m.mountRedirects(box, api, { offline: () => !online, head: document.body.appendChild(document.createElement("div")) });
   else m.mountTaxonomy(box, kind, api);
   return box;
 }
@@ -259,7 +259,7 @@ test("fold matches Vietnamese without marks, d-stroke as d", () => {
 const REDIRECTS = [{ from: "/old", to: "/new", created_at: Date.UTC(2026, 0, 1) }];
 const redirectsApi = (put, del = ok(undefined)) => fakeApi({ "GET /api/v1/redirects": ok({ redirects: REDIRECTS, next_cursor: null }), "PUT /api/v1/redirects": put, "DELETE /api/v1/redirects": del });
 const addRedirect = async (box, from, to) => {
-  box.querySelector(".rd-add > button").click();
+  document.querySelector("[data-act=add]").click();
   document.querySelector("#rd-from").value = from;
   document.querySelector("#rd-to").value = to;
   box.querySelector(".rd-add form").requestSubmit();

@@ -52,7 +52,8 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
     const err = h("span", { class: "err", role: "alert" });
     err.hidden = true;
-    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-labelledby": `pkn-${p.name}` });
+    // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
+    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name });
     const me = { sw, busy: false, p };
     switches.push(me);
     const paint = (): void => {

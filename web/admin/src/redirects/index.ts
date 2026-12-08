@@ -24,6 +24,8 @@ export interface Redirect {
 export interface RedirectsOptions {
   /** Read at each use: a page that goes offline keeps its list but cannot change anything. */
   offline: () => boolean;
+  /** The page header, where the create action sits, as in People and Webhooks. */
+  head: HTMLElement;
 }
 
 const PAGE = 50;
@@ -54,7 +56,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
   const list = h("div", { class: "rd-list" });
   const tail = h("div", { class: "more" });
   const addBox = h("div", { class: "rd-add" });
-  const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => edit(null, addBtn) }, icon("plus"), t("admin.redirects.add"));
+  const addBtn = h("button", { class: "btn primary", type: "button", "data-act": "add", "aria-expanded": "false", "aria-label": t("admin.redirects.add"), onclick: () => edit(null, addBtn) }, icon("plus"), h("span", { class: "new-label" }, t("admin.redirects.add")));
   let items: Redirect[] = [];
   let cursor: string | null = null;
   let busy = false;
@@ -121,7 +123,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
     const msg = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
     const save = h("button", { class: "btn primary", type: "submit" }, r ? t("admin.redirects.save") : t("admin.redirects.add"));
     const close = (): void => {
-      addBox.replaceChildren(addBtn);
+      addBox.replaceChildren();
       addBtn.setAttribute("aria-expanded", "false");
       anchor.focus();
     };
@@ -224,8 +226,8 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
     );
   }
 
-  addBox.append(addBtn);
-  // Keeps the heading settings.ts drew (as Appearance does); "Add" sits above the list, so rows arriving move nothing.
+  o.head.append(addBtn);
+  // Keeps the heading settings.ts drew (as Appearance does); the add form opens above the list, so rows arriving move nothing.
   sectionTop(box, t("admin.redirects.title"), t("admin.redirects.intro")).below(h("section", { class: "sec" }, addBox, list, tail));
   void load(false);
 }

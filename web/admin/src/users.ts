@@ -60,7 +60,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   const note = h("p", { class: "hint", hidden: true }, t("admin.users.offline"));
   const alert = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
   const list = h("div", {});
-  const tail = h("div", { class: "btn-row" });
+  const tail = h("div", { class: "btn-row usr-tail" });
   const invList = h("div", {});
   const linkBox = h("div", { class: "usr-link" });
   const addBox = h("div", { class: "usr-add" });

@@ -1196,6 +1196,8 @@ test("Plugins: Installed and Options are a tablist; arrows, Home and End move an
     assert.equal(panel.getAttribute("tabindex"), "0", "each panel takes focus");
   }
   assert.ok(installed.querySelector(".pk-list input.sw"), "switches are under Installed");
+  // Named by the plugin alone: the name line also carries the version ("news1.0.0" before).
+  assert.deepEqual([...installed.querySelectorAll("input.sw")].map((sw) => [sw.getAttribute("aria-label"), sw.getAttribute("aria-labelledby")]), PLUGINS.map((p) => [p.name, null]));
   assert.equal(installed.querySelector("form"), null);
   assert.ok(options.querySelector(".seg.wrap") && options.querySelector("form"), "the picker and the form are under Options");
   const [first, second] = s.box.querySelectorAll("[role=tab]");

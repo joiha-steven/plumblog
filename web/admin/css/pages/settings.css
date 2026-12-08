@@ -54,3 +54,6 @@
 .ext-desc { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
 .pk-end { display: flex; align-items: center; flex: none; min-height: var(--ctl); }
 .pk-end .usr-tag { margin-inline-start: 0; }
+/* An uploaded package's id can be long: it wraps, and its version moves to the next line instead of being cut off. */
+.ext[data-pkg] .pk-main > .pk-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-8); min-height: var(--ctl); line-height: var(--lh-snug); white-space: normal; overflow-wrap: anywhere; }
+.ext[data-pkg] .ext-ver { margin-inline-start: 0; }
