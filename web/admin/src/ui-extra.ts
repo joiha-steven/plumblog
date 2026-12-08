@@ -4,7 +4,7 @@ import { h } from "./dom";
 import { icon } from "./icons";
 import { loadArea, t } from "./i18n";
 import { type Route, current, isAuth } from "./router";
-import type { ToastOptions } from "./ui";
+import { type ToastOptions, expanded } from "./ui";
 
 /** The one polite live region, made as this part loads (before any toast is shown) and never removed: a region that is new in the page is often missed by screen readers. */
 const liveRegion = (): HTMLElement => document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
@@ -26,7 +26,7 @@ export function inline(anchor: HTMLElement, content: HTMLElement, label: string)
   if (at === anchor) anchor.parentElement?.after(content);
   else at.before(content);
   at.hidden = true;
-  anchor.setAttribute("aria-expanded", "true");
+  expanded(anchor, true);
   content.querySelector<HTMLElement>("input,select,textarea,.btn:not(.danger):not(.primary)")?.focus();
   return at;
 }

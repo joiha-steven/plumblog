@@ -14,11 +14,11 @@
   --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --read: "Inter", Inter-fallback, -apple-system, "Segoe UI", system-ui, sans-serif;
-  --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-title: 650;
   /* Room a hint keeps before its text arrives, so nothing below moves: three lines on phones, two wider, never less than a control (Try again). */
   --hint-hold: max(2lh, var(--ctl)); --hint-hold-narrow: max(3lh, var(--ctl));
-  --lh-1: 1; --lh-tight: 1.2; --lh-snug: 1.35; --lh-ui: 1.45; --lh-body: 1.55;
+  --lh-1: 1; --lh-tight: 1.2; --lh-snug: 1.35; --lh-ui: 1.45;
   --ls-title: -.01em;
   --ls-display: -.018em; --ls-write-title: -.016em; --lh-read: 1.7;
   /* What CodeMirror's body lines get today: its base theme's scoped .cm-scroller rule (1.4) beats the --lh-read glue in
@@ -41,11 +41,12 @@
   --type-caption: var(--fw-semibold) var(--fs-12)/var(--lh-snug) var(--ui);
   --type-micro: var(--fw-semibold) var(--fs-11)/var(--lh-1) var(--ui);
   --type-bar: var(--fw-medium) var(--fs-11)/var(--lh-1) var(--ui);
-  --type-bar-sm: var(--fw-medium) var(--fs-10)/var(--lh-1) var(--ui);
   --type-mono: var(--fw-regular) var(--fs-12)/var(--lh-snug) var(--mono);
   --type-field: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--ui);
   /* A field value in mono (a link): the field's size, so every value in a form reads at one size. */
   --type-field-mono: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--mono);
+  /* A key that is also a field (`.select.key`): the control's type, 16 px on touch so iOS does not zoom on focus. */
+  --type-ctl-field: var(--type-ctl);
 
   /* Space: 2 / 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 56 px. */
   --sp-1: 1px; --sp-2: 2px; --sp-4: 4px; --sp-6: 6px; --sp-8: 8px; --sp-12: 12px; --sp-16: 16px;
@@ -100,7 +101,7 @@
   --w-display: "Inter Display", var(--read); --w-mono: "JetBrains Mono", var(--mono); --w-pic-space: .5em 0 1em; --w-pic-ratio: 3 / 2; --lh-code: 1.6;
 
   /* Radius: pills and circles for controls; 10 fields, 12 rows, 16 cards and popovers. */
-  --r-4: 4px; --r-6: 6px; --r-10: 10px; --r-12: 12px; --r-16: 16px; --r-22: 22px; --r-pill: 999px; --r-round: 50%;
+  --r-4: 4px; --r-6: 6px; --r-10: 10px; --r-12: 12px; --r-16: 16px; --r-pill: 999px; --r-round: 50%;
 
   /* Motion. The names shared with the reader's core sheet (crates/render/core-css/motion.css) keep
      its values (scripts/check-motion). */
@@ -116,14 +117,15 @@
   --z-under: -1; --z-bubble: 30; --z-scrim: 40; --z-drawer: 45; --z-safe: 50; --z-pop: 60; --z-viewer: 65; --z-toast: 70;
 
   /* Overlay strengths for hover / press tints. */
-  --a-hover: .06; --a-press: .08; --a-faint: .14; --a-dim: .3; --a-off: .4; --a-quiet: .6;
+  --a-hover: .06; --a-press: .08; --a-faint: .14; --a-dim: .3; --a-off: .4;
 }
 /* Touch: every target at least 44 px. Phones: tighter gutter and a shorter header. */
 @media (pointer: coarse), (max-width: 599px) {
   :root { --ctl: 44px; --ctl-in: 44px; --ctl-tool: 44px; --pot: 44px; --ctl-lg: 44px; --ctl-sub: 44px; --ctl-rail: 44px; --ctl-chip: 44px; --chip-ib: 44px;
     --type-ctl: var(--fw-medium) var(--fs-14)/var(--lh-1) var(--ui);
     --type-field: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--ui);
-    --type-field-mono: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--mono); }
+    --type-field-mono: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--mono);
+    --type-ctl-field: var(--fw-medium) var(--fs-16)/var(--lh-1) var(--ui); }
 }
 @media (max-width: 599px) {
   :root { --gutter: var(--sp-16); --head-h: 60px; --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }
@@ -137,12 +139,12 @@
   --text: #1f1e1c; --muted: #55524c; --faint: #6b6761;
   --ink: #252421; --ink-fg: #fbfaf8; --ink-press: #0f0e0d; --tint: 37 36 33; --tint-inv: 251 250 248;
   --key: #fdfcfa; --float: #ffffff; --well: #f0eee9; --signal: #b04c1b; --signal-edge: #a94816; --accent: #b04c1b; --ring: #b04c1b;
-  --st-draft: #6b6862; --st-draft-bg: #edebe7; --st-sched: #7d5f17; --st-sched-bg: #f3ead3; --st-pub: #46664c; --st-pub-bg: #e3ebe2; --st-err: #9a3a2c; --st-err-bg: #f5e1dc;
+  --st-draft: #6b6761; --st-draft-bg: #edebe7; --st-sched: #7d5f17; --st-sched-bg: #f3ead3; --st-pub: #46664c; --st-pub-bg: #e3ebe2; --st-err: #9a3a2c; --st-err-bg: #f5e1dc;
   /* highlighter colors (editor marks, pots) */ --hl-yellow: #fff0a3; --hl-green: #c9f2c7; --hl-pink: #ffd1e8;
   /* code fields (Settings > Plugins): spring's code colors, comment darkened for AA on --well */ --syn-keyword: #8a2d6f; --syn-string: #2c6e46; --syn-number: #9a4a0a; --syn-function: #2556a0; --syn-type: #6340a8; --syn-comment: #6b6269; --syn-property: #1d6672; --syn-punct: #685f66;
-  --paper: #ffffff; --ink-text: #1d1c1a; --ink-soft: #57544e; --mark: #6e6a64; --mark-faint: #8a8680; --code-bg: #f3f2ef; --sel: rgb(176 76 27 / .16);
+  --paper: #ffffff; --ink-text: #1d1c1a; --ink-soft: #57544e; --mark: #5a5751; --mark-faint: #726e68; --placeholder: #6e6a64; --code-bg: #f3f2ef; --sel: rgb(176 76 27 / .16);
   --glass: rgb(251 250 248 / .7); --glass-sel: rgb(0 0 0 / .06);
-  --rim: rgb(0 0 0 / .16); --on-color: #ffffff; --scrim: rgb(0 0 0 / .25); --hl: rgb(255 255 255 / .75); --contact: rgb(0 0 0 / .07);
+  --rim: rgb(0 0 0 / .16); --on-color: #ffffff; --scrim: rgb(0 0 0 / .25);
   --sh-rest: inset 0 1px 0 rgb(255 255 255 / .9), 0 1px 2px rgb(0 0 0 / .06), 0 1px 1px rgb(0 0 0 / .03);
   --sh-hover: inset 0 1px 0 rgb(255 255 255 / .9), 0 2px 6px rgb(0 0 0 / .08), 0 1px 2px rgb(0 0 0 / .04);
   --sh-press: inset 0 1px 2px rgb(0 0 0 / .1); --sh-latch: inset 0 1px 2px rgb(0 0 0 / .08); --sh-well: inset 0 1px 1px rgb(0 0 0 / .04);
@@ -166,9 +168,9 @@
   --st-draft: #b0aba3; --st-draft-bg: #2e2c2a; --st-sched: #d4b26a; --st-sched-bg: #383020; --st-pub: #9bbb9e; --st-pub-bg: #25302a; --st-err: #e39a8c; --st-err-bg: #3c2522;
   /* highlighter colors (editor marks, pots) */ --hl-yellow: #5c3f0c; --hl-green: #1f4a2c; --hl-pink: #5a2448;
   /* code fields (Settings > Plugins): spring's code colors */ --syn-keyword: #e2a3d2; --syn-string: #9fd4ad; --syn-number: #f0b878; --syn-function: #94b9f2; --syn-type: #c7adf2; --syn-comment: #9a9098; --syn-property: #86cdd6; --syn-punct: #a59aa2;
-  --paper: #222120; --ink-text: #e7e4df; --ink-soft: #b0aba3; --mark: #a19d96; --mark-faint: #7a766f; --code-bg: #2a2927; --sel: rgb(228 136 90 / .24);
+  --paper: #222120; --ink-text: #e7e4df; --ink-soft: #b0aba3; --mark: #b0aba3; --mark-faint: #938f88; --placeholder: #a19d96; --code-bg: #2a2927; --sel: rgb(228 136 90 / .24);
   --glass: rgb(40 38 36 / .72); --glass-sel: rgb(255 255 255 / .1);
-  --rim: rgb(255 255 255 / .14); --on-color: #ffffff; --scrim: rgb(0 0 0 / .45); --hl: rgb(255 255 255 / .06); --contact: rgb(0 0 0 / .5);
+  --rim: rgb(255 255 255 / .14); --on-color: #ffffff; --scrim: rgb(0 0 0 / .45);
   --sh-rest: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .35);
   --sh-hover: inset 0 1px 0 rgb(255 255 255 / .07), 0 2px 8px rgb(0 0 0 / .35);
   --sh-press: inset 0 1px 3px rgb(0 0 0 / .4); --sh-latch: inset 0 1px 2px rgb(0 0 0 / .35); --sh-well: inset 0 1px 2px rgb(0 0 0 / .25);
@@ -192,9 +194,9 @@
   --st-draft: #b0aba3; --st-draft-bg: #2e2c2a; --st-sched: #d4b26a; --st-sched-bg: #383020; --st-pub: #9bbb9e; --st-pub-bg: #25302a; --st-err: #e39a8c; --st-err-bg: #3c2522;
   /* highlighter colors (editor marks, pots) */ --hl-yellow: #5c3f0c; --hl-green: #1f4a2c; --hl-pink: #5a2448;
   /* code fields (Settings > Plugins): spring's code colors */ --syn-keyword: #e2a3d2; --syn-string: #9fd4ad; --syn-number: #f0b878; --syn-function: #94b9f2; --syn-type: #c7adf2; --syn-comment: #9a9098; --syn-property: #86cdd6; --syn-punct: #a59aa2;
-  --paper: #222120; --ink-text: #e7e4df; --ink-soft: #b0aba3; --mark: #a19d96; --mark-faint: #7a766f; --code-bg: #2a2927; --sel: rgb(228 136 90 / .24);
+  --paper: #222120; --ink-text: #e7e4df; --ink-soft: #b0aba3; --mark: #b0aba3; --mark-faint: #938f88; --placeholder: #a19d96; --code-bg: #2a2927; --sel: rgb(228 136 90 / .24);
   --glass: rgb(40 38 36 / .72); --glass-sel: rgb(255 255 255 / .1);
-  --rim: rgb(255 255 255 / .14); --on-color: #ffffff; --scrim: rgb(0 0 0 / .45); --hl: rgb(255 255 255 / .06); --contact: rgb(0 0 0 / .5);
+  --rim: rgb(255 255 255 / .14); --on-color: #ffffff; --scrim: rgb(0 0 0 / .45);
   --sh-rest: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .35);
   --sh-hover: inset 0 1px 0 rgb(255 255 255 / .07), 0 2px 8px rgb(0 0 0 / .35);
   --sh-press: inset 0 1px 3px rgb(0 0 0 / .4); --sh-latch: inset 0 1px 2px rgb(0 0 0 / .35); --sh-well: inset 0 1px 2px rgb(0 0 0 / .25);
