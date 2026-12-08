@@ -13,7 +13,7 @@ use plumblog_model::api::RouteId;
 use plumblog_model::package_store::{MAX_THEME_UPLOAD, PackageKind, PackageRef};
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_render::pushed::MAX_DOCUMENT;
-use plumblog_render::{PushedPlugin, PushedTheme};
+use plumblog_render::{DocumentHead, PushedPlugin, PushedTheme};
 use worker::js_sys::{JSON, Object, Reflect, Uint8Array};
 use worker::wasm_bindgen::JsValue;
 use worker::web_sys::ReadableStream;
@@ -39,8 +39,7 @@ fn set(o: &Object, key: &str, v: &JsValue) {
 async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result<()> {
     let text = std::str::from_utf8(body).map_err(|_| package_invalid("the body is not UTF-8"))?;
     // Only `id` and `kind`: the document is parsed once more below, as its kind.
-    let head: Head =
-        serde_json::from_str(text).map_err(|e| package_invalid(format!("document: {e}")))?;
+    let head = DocumentHead::parse(text).map_err(package_invalid)?;
     let id = head.id.as_deref().unwrap_or_default();
     let pid = plumblog_model::package::PackageId::parse(id)
         .map_err(|e| package_invalid(format!("id {id:?} is not <author>/<name>: {e:?}")))?;
@@ -68,13 +67,6 @@ async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// The fields of a document read before its kind is known; the rest is skipped unparsed.
-#[derive(serde::Deserialize)]
-struct Head {
-    id: Option<String>,
-    kind: Option<String>,
 }
 
 fn package_ref(kind: PackageKind, id: &str, version: &str, hash: &str) -> Result<PackageRef> {

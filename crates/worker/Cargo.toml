@@ -29,10 +29,6 @@ plumblog-webhook.workspace = true
 # Parses a post's tag-name list (json_group_array): any stored name round-trips. Already in the
 # wasm through plumblog-model and plumblog-render, so it adds no size.
 serde_json.workspace = true
-# Reads only `id` and `kind` of a package document before parsing it once as its kind (a
-# serde_json::Value would build the whole document a second time). Already in the wasm through
-# plumblog-render, so it adds no size.
-serde.workspace = true
 
 [build-dependencies]
 # Converts the embedded TOML to JSON at build time; the `toml` feature never reaches the wasm

@@ -761,7 +761,6 @@ dependencies = [
  "plumblog-webhook",
  "roxmltree",
  "rusqlite",
- "serde",
  "serde_json",
  "worker",
 ]
