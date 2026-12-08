@@ -18,6 +18,8 @@ use super::body::{Fields, Out, json_string, object, quote};
 use super::limit::{self, Keys};
 use super::{Ctx, Principal, Reply, demo, fields, passkey};
 
+mod first_run;
+
 /// Random bytes in a new site id (base64url, 22 characters).
 const SITE_ID_BYTES: usize = 16;
 
@@ -236,7 +238,8 @@ async fn code_failed(ctx: &Ctx, attempt: &limit::Attempt, how: &str) -> Result<(
     Ok(())
 }
 
-/// `POST /api/auth/setup`: the first owner, with the one-time code `blog setup` printed.
+/// `POST /api/auth/setup`: the first owner, with the one-time code `blog setup` printed, or on
+/// a site installed with the Deploy button, the `SETUP_SECRET` (`first_run`).
 pub async fn setup(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let f = Fields::parse(body, NEW_ACCOUNT_FIELDS)?;
     let stretched = password::parse_stretched(f.req("password")?)?;
@@ -249,6 +252,17 @@ pub async fn setup(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let matches =
         stored.is_some_and(|s| constant_time_eq(s.as_bytes(), setup_hash_json(&hash).as_bytes()));
     if !matches {
+        // A Deploy-button site has no code: its owner sends the SETUP_SECRET instead.
+        let c = first_run::Claim {
+            code_hash: &hash,
+            user,
+            stretched: &stretched,
+            attempt: &attempt,
+            keys: &keys,
+        };
+        if let Some(reply) = first_run::claim(ctx, p, c).await? {
+            return Ok(reply);
+        }
         code_failed(ctx, &attempt, "setup code").await?;
         return Err(Error::new(
             ErrorCode::SetupInvalid,

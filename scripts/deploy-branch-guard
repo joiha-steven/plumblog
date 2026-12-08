@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Checks the release job's write side runs before it pushes `deploy`
+# (docs/decisions/2026-12-08-deploy-button.md). Plain bash and the runner's node, no packages:
+#   scripts/deploy-branch-guard forward <new X.Y.Z> <X.Y.Z on deploy, or "" when there is none>
+#     Refuses to move the branch back (an old line's patch published after a newer release).
+#     The same version passes: a re-run rebuilds the same release.
+#   scripts/deploy-branch-guard lockfile <package-lock.json> <package.json>
+#     A sanity check of the lockfile the write job makes: it must parse, name this package and
+#     version, and pin every package to the npm registry with an integrity hash.
+set -euo pipefail
+
+fail() { echo "deploy-branch-guard: $1" >&2; exit 1; }
+semver() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "not an X.Y.Z version: '$1'"; }
+
+case "${1:-}" in
+  forward)
+    [ $# -eq 3 ] || fail "usage: forward <new> <current or empty>"
+    new=$2 cur=$3
+    semver "$new"
+    if [ -z "$cur" ]; then echo "deploy branch: none yet, writing $new"; exit 0; fi
+    semver "$cur"
+    IFS=. read -ra nv <<< "$new"
+    IFS=. read -ra cv <<< "$cur"
+    for i in 0 1 2; do
+      # 10#: numbers, not strings (0.10.0 is after 0.9.0) and never octal.
+      n=$((10#${nv[i]})) c=$((10#${cv[i]}))
+      if [ "$n" -gt "$c" ]; then echo "deploy branch: $cur to $new"; exit 0; fi
+      if [ "$n" -lt "$c" ]; then fail "refusing to move the deploy branch back from $cur to $new"; fi
+    done
+    echo "deploy branch: $new again (a re-run)"
+    ;;
+  lockfile)
+    [ $# -eq 3 ] || fail "usage: lockfile <package-lock.json> <package.json>"
+    [ -f "$2" ] && [ ! -L "$2" ] || fail "$2 is not a plain file"
+    node - "$2" "$3" << 'JS' || fail "lockfile refused (above)"
+const fs = require("node:fs");
+const [lockPath, pkgPath] = process.argv.slice(2);
+const bad = (m) => { console.error(m); process.exit(1); };
+let lock;
+try { lock = JSON.parse(fs.readFileSync(lockPath, "utf8")); } catch (e) { bad(`not JSON: ${e.message}`); }
+const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+if (lock.lockfileVersion !== 3) bad(`lockfileVersion ${lock.lockfileVersion}, want 3`);
+if (lock.name !== pkg.name || lock.version !== pkg.version) bad(`names ${lock.name}@${lock.version}, want ${pkg.name}@${pkg.version}`);
+const pkgs = lock.packages;
+if (!pkgs || typeof pkgs !== "object") bad("no packages");
+const root = pkgs[""] ?? {};
+if (root.name !== pkg.name || root.version !== pkg.version) bad("root entry does not match package.json");
+if (JSON.stringify(root.devDependencies ?? {}) !== JSON.stringify(pkg.devDependencies ?? {})) bad("root devDependencies differ from package.json");
+if (JSON.stringify(root.dependencies ?? {}) !== JSON.stringify(pkg.dependencies ?? {})) bad("root dependencies differ from package.json");
+const REGISTRY = "https://registry.npmjs.org/";
+for (const [k, v] of Object.entries(pkgs)) {
+  if (k === "") continue;
+  if (!k.startsWith("node_modules/")) bad(`${k}: not under node_modules/`);
+  if (v.link) bad(`${k}: a link`);
+  if (typeof v.resolved !== "string" || !v.resolved.startsWith(REGISTRY)) bad(`${k}: resolved from ${v.resolved}, not ${REGISTRY}`);
+  if (typeof v.integrity !== "string" || !/^sha512-[A-Za-z0-9+/=]+$/.test(v.integrity)) bad(`${k}: no sha512 integrity`);
+}
+JS
+    echo "lockfile: every package from the npm registry, with integrity"
+    ;;
+  *) fail "usage: deploy-branch-guard forward|lockfile ..." ;;
+esac

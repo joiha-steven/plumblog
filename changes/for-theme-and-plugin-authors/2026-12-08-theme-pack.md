@@ -1,0 +1,1 @@
+- Share a theme as one file. `blog theme pack <folder>` checks the theme and writes one zip that blogs can install. Sign it with your own key: `blog theme keygen` makes one, and `blog theme pack --key` uses it. Blogs will warn before installing an unsigned zip. `blog theme verify <zip>` checks a zip the same way a blog will (#456).

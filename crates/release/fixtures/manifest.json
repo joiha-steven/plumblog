@@ -4201,6 +4201,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "c13caa80c6f20a1c304fd2ae90eecc17eabf2c84c5a6be6cfa0be240a27cf98d"
+      },
+      "input": {
+        "migration": "0035_generated_keys.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0035_generated_keys.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

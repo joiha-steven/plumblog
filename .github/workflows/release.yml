@@ -2,11 +2,15 @@
 # A tag vX.Y.Z on main makes a DRAFT GitHub Release; a human publishes it.
 # workflow_dispatch is a dry run: everything is built and uploaded as workflow artifacts,
 # nothing is signed and no release is created.
+# Publishing that release runs only `deploy-branch` (every other job starts from `verify`,
+# which skips on it).
 name: release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
+  release:
+    types: [published]
 
 # Nothing by default; each job asks for what it needs.
 permissions: {}
@@ -22,6 +26,8 @@ defaults:
 
 jobs:
   verify:
+    # The publish event is for deploy-branch alone; skipping here skips every build job.
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -254,3 +260,122 @@ jobs:
           title="$TAG"
           case "$VERSION" in 0.*) title="$TAG Alpha" ;; esac
           gh release create "$TAG" --draft --verify-tag --title "$title" --generate-notes dist/*
+
+  # The `deploy` branch the Deploy to Cloudflare button clones (docs/decisions/2026-12-08-deploy-button.md):
+  # the published release's own bundle, checked against its signature, as one orphan commit.
+  # Never on a fork, a dry run, a pre-release, or a release that is not the latest.
+  # Two jobs. deploy-verify builds `blog` (crates' build scripts and proc-macros run there) with a
+  # read-only token, verifies the release with it and hands on one thing: the sha256 of the
+  # archive it verified, taken before any third-party code ran. deploy-branch holds the write
+  # token and builds nothing (git, gh, npm without scripts, plain bash): it checks its own copy
+  # of the archive against that sha256 before reading it, builds the tree from it and this tag's
+  # templates, makes the lockfile itself, and keeps git's own files outside the tree.
+  deploy-verify:
+    if: >-
+      github.event_name == 'release' && github.repository == 'joiha-steven/plumblog'
+      && !github.event.release.draft && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.download.outputs.sha256 }}
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The latest release, matching this checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $TAG is not vX.Y.Z"; exit 1; }
+          [ "$TAG" = "v$(scripts/package-release version)" ] || { echo "::error::$TAG does not match Cargo.toml"; exit 1; }
+          latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest): the deploy branch stays"; exit 1; }
+      # The hash is taken here, before rustup and cargo: no third-party code has run yet.
+      - name: Download the release
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -D "$RUNNER_TEMP/release"
+          sum=$(sha256sum "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz")
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - name: Install pinned toolchain (reads rust-toolchain.toml)
+        run: rustup toolchain install
+      # Proves the file hashed above is the signed release; the job fails (and the write job
+      # never runs) otherwise.
+      - name: Verify the release as blog update does
+        run: |
+          cargo build -p plumblog-cli --bin blog --locked
+          target/debug/blog update --verify "$RUNNER_TEMP/release"
+
+  deploy-branch:
+    needs: deploy-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One writer at a time across releases (the workflow's group is per tag), never cancelled.
+    concurrency:
+      group: deploy-branch
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # This tag's scripts and templates (plain bash, sed, tar; nothing built).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Download the release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -p "plumblog-bundle-$TAG.tar.gz" -D "$RUNNER_TEMP/release"
+      # BUNDLE_SHA256: this copy must be byte for byte the one deploy-verify checked against the
+      # signature (an asset swapped in between is refused before anything is read from it).
+      - name: Build the tree from the verified archive and this tag's templates
+        env:
+          BUNDLE_SHA256: ${{ needs.deploy-verify.outputs.sha256 }}
+        run: |
+          [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no verified sha256 from deploy-verify"; exit 1; }
+          scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy"
+      # One lockfile per release, so every button install gets the same wrangler and the same
+      # transitive packages. Made here from the template package.json: --package-lock-only
+      # --ignore-scripts resolves and runs no package code; no token in this step.
+      - name: Lock the npm packages
+        run: |
+          cd "$RUNNER_TEMP/deploy"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          "$GITHUB_WORKSPACE/scripts/deploy-branch-guard" lockfile package-lock.json package.json
+      # The checks sit in the push step, so nothing can be published between them and the push.
+      - name: Still the latest, never backwards, then write the deploy branch (one orphan commit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          [ "$latest" = "$TAG" ] || { echo "::error::$TAG is no longer the latest release ($latest): the deploy branch stays"; exit 1; }
+          if out=$(gh api "repos/$GH_REPO/contents/bundle.json?ref=deploy" -H "Accept: application/vnd.github.raw" 2>&1); then
+            current=$(printf '%s' "$out" | sed -n 's/^{"version":"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
+            [ -n "$current" ] || { echo "::error::cannot read the version on deploy: $out"; exit 1; }
+          elif printf '%s' "$out" | grep -q 'HTTP 404'; then
+            current=""
+          else
+            echo "::error::reading the deploy branch failed: $out"; exit 1
+          fi
+          scripts/deploy-branch-guard forward "${TAG#v}" "$current" || { echo "::error::refused (above): the deploy branch stays"; exit 1; }
+          # A new git dir outside the tree, no hooks, no fsmonitor: nothing in the tree is git's.
+          export GIT_DIR="$RUNNER_TEMP/deploy.git" GIT_WORK_TREE="$RUNNER_TEMP/deploy"
+          safe=(-c core.hooksPath=/dev/null -c core.fsmonitor=false)
+          git "${safe[@]}" init -q -b deploy
+          git "${safe[@]}" add -A
+          git "${safe[@]}" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "plumblog $TAG, built from $GITHUB_SHA"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git "${safe[@]}" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push --force "https://github.com/$GH_REPO.git" deploy:deploy
+          echo "deploy branch: $TAG, $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"

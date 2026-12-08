@@ -335,6 +335,25 @@ test("a 4xx Cloudflare repeats at upload_version (bundle too large) fails the ru
   ok(await run({ action: "dismiss" }));
 });
 
+// A Deploy to Cloudflare install keeps WEBHOOK_KEY in D1 until `blog deploy` moves it
+// (docs/decisions/2026-12-08-first-run-setup.md): the running version has no such secret.
+test("a site without the WEBHOOK_KEY secret: the upload inherits only the running secrets and succeeds", async () => {
+  const all = fake.state.cf.bindings;
+  fake.state.cf.bindings = all.filter((b) => b.name !== "WEBHOOK_KEY");
+  try {
+    await runTo(makeRelease(key, next, { migrations: { "0043_upd_g.sql": "CREATE TABLE upd_g (id INTEGER);\n" } }), "upload_version");
+    const r = ok(await step());
+    assert.deepEqual([r.status, r.step, r.error], ["running", "deploy_canary", null]);
+    const v = fake.state.cf.versions.at(-1);
+    assert.equal(v.query, "?bindings_inherit=strict");
+    assert.deepEqual(v.metadata.bindings.filter((b) => b.type === "inherit"), [], "nothing inherited that does not exist");
+    assert.equal(ok(await run({ action: "rollback", token: CF_TOKEN })).status, "rolled_back");
+    ok(await run({ action: "dismiss" }));
+  } finally {
+    fake.state.cf.bindings = all;
+  }
+});
+
 test("a run stalled after its bookmark: abandon fails it `stalled` with the bookmark; refused while fresh or leased", async () => {
   await runTo(makeRelease(key, next, { migrations: { "0042_upd_f.sql": "CREATE TABLE upd_f (id INTEGER);\n" } }), "upload_version");
   assert.ok(Number.isInteger(storedRun().moved_at), "every step stamps moved_at");

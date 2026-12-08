@@ -6,6 +6,7 @@ mod contract;
 #[cfg(feature = "contract-tests")]
 mod crypto_test;
 pub mod d1;
+mod generated_keys;
 mod jobs;
 mod keys;
 mod lazy_js;

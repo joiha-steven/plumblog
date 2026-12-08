@@ -28,6 +28,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         // session, so not 401.
         ErrorCode::Forbidden
         | ErrorCode::SetupInvalid
+        | ErrorCode::SetupSecretWeak
         | ErrorCode::ResetExpired
         | ErrorCode::TurnstileRequired
         | ErrorCode::ReauthRequired

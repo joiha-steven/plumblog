@@ -5,9 +5,9 @@
 //! The site's address is the state file's `origin`; the token is an owner API token
 //! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
 
-use super::store;
 use crate::help::leak;
 use crate::media_clean::{internal, site_failure as generic_failure};
+use crate::package::pack;
 use crate::setup::{Failure, state_failure};
 use crate::site_api::{self, SiteApi, SiteError};
 use crate::state;
@@ -73,6 +73,9 @@ pub enum PackageAction {
     Install(InstallArgs),
     Use(UseArgs),
     Installed,
+    Pack(pack::PackArgs),
+    Keygen(pack::KeygenArgs),
+    Verify(pack::VerifyArgs),
 }
 
 impl PackageAction {
@@ -85,6 +88,9 @@ impl PackageAction {
             Self::Install(a) => install(text, a),
             Self::Use(a) => use_theme(text, a),
             Self::Installed => installed(text),
+            Self::Pack(a) => finish(|out| pack::pack_to(text, a, out).map(drop)),
+            Self::Keygen(a) => finish(|out| pack::keygen_to(text, a, out)),
+            Self::Verify(a) => finish(|out| pack::verify_to(text, a, out)),
         }
     }
 }
@@ -113,6 +119,15 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.theme.installed.about")))
+    })
+    .mut_subcommand("pack", |c| pack::help(c, text))
+    .mut_subcommand("keygen", |c| {
+        c.about(t(key!("cli.theme.keygen.about")))
+            .mut_arg("dir", |a| a.help(t(key!("cli.theme.keygen.dir_help"))))
+    })
+    .mut_subcommand("verify", |c| {
+        c.about(t(key!("cli.theme.verify.about")))
+            .mut_arg("zip", |a| a.help(t(key!("cli.theme.verify.zip_help"))))
     })
 }
 
@@ -209,20 +224,6 @@ fn failure(text: &Text, e: &SiteError) -> Failure {
 }
 
 /// `id` of `theme.toml`, which the install route needs and a push does without.
-fn manifest_id(b: &store::Built) -> Option<String> {
-    let v: Value = serde_json::from_str(b.doc.files.get("theme.toml.json")?).ok()?;
-    v.get("id")?.as_str().map(str::to_owned)
-}
-
-/// Each distinct file of the theme by its SHA-256.
-fn blobs(b: &store::Built) -> BTreeMap<&str, &[u8]> {
-    b.doc
-        .assets
-        .iter()
-        .filter_map(|(path, sha)| Some((sha.as_str(), b.assets.get(path)?.as_slice())))
-        .collect()
-}
-
 /// Files sent at once: each is one request of about a second to a real Worker, so 24 files
 /// took 29 s one by one. The same bound as `blog backup` (backup.rs `PARALLEL`).
 const PARALLEL: usize = 6;
@@ -283,31 +284,15 @@ pub fn install_to(
     a: &InstallArgs,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let report =
-        super::check_theme(text, &a.dir).map_err(|(code, message)| Failure { code, message })?;
-    let _ = write!(out, "{report}");
-    let built = store::build(&a.dir).map_err(|(path, reason)| {
-        Failure::new(
-            Code::ThemeInvalid,
-            text,
-            key!("cli.error.theme_invalid"),
-            &[("path", path), ("reason", reason.words(text))],
-        )
-    })?;
-    let id = manifest_id(&built).ok_or_else(|| {
-        Failure::new(
-            Code::ThemeInvalid,
-            text,
-            key!("cli.theme.install.no_id"),
-            &[],
-        )
-    })?;
-    let mut doc = serde_json::to_value(&built.doc).map_err(|e| internal(text, &e.to_string()))?;
-    doc["id"] = json!(id);
-    let body = serde_json::to_vec(&doc).map_err(|e| internal(text, &e.to_string()))?;
+    let built = pack::build(text, &a.dir, out)?;
+    let (id, body) = (built.id.clone(), built.body.clone());
     let api = open(text, site, env)?;
 
-    let have = blobs(&built);
+    let have: BTreeMap<&str, &[u8]> = built
+        .files
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
     if !have.is_empty() {
         let bytes: usize = have.values().map(|b| b.len()).sum();
         #[allow(clippy::cast_precision_loss)]
@@ -333,13 +318,13 @@ pub fn install_to(
         other => other,
     };
     posted.map_err(|e| failure(text, &e))?;
-    let name = vec![("id", id.clone()), ("version", built.doc.version.clone())];
+    let name = vec![("id", id.clone()), ("version", built.version.clone())];
     say(out, text, key!("cli.theme.install.installed"), &name);
     if a.no_activate {
         say(out, text, key!("cli.theme.install.not_active"), &name);
         return Ok(());
     }
-    activate(&api, text, &json!({"id": id, "version": built.doc.version}))?;
+    activate(&api, text, &json!({"id": id, "version": built.version}))?;
     say(out, text, key!("cli.theme.install.active"), &[]);
     Ok(())
 }

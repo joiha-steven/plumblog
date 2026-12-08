@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Builds the tree of the `deploy` branch, which the "Deploy to Cloudflare" button clones
+# (docs/decisions/2026-12-08-deploy-button.md), from a release bundle:
+#   [BUNDLE_SHA256=<hex>] scripts/build-deploy-branch <bundle dir | plumblog-bundle-vX.Y.Z.tar.gz> <new out dir>
+# BUNDLE_SHA256: the archive must hash to it, checked before anything is read from it (the
+# release job passes the hash of the copy it verified against the signature).
+# The tree: the bundle's worker/, assets/, migrations/ and bundle.json as they are (no build
+# step: Workers Builds has Node, not Rust); wrangler.jsonc, package.json, .dev.vars.example and
+# README.md from release/deploy-branch/ (wrangler.jsonc is crates/cli deploy_button.rs output,
+# pinned by its test); LICENSE, NOTICE and a .gitignore. The release job adds package-lock.json.
+# Plain bash, sed and tar: the release job's write side runs it, and runs no built code.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "build-deploy-branch: FAIL: $1" >&2; exit 1; }
+[ $# -eq 2 ] || fail "usage: [BUNDLE_SHA256=<hex>] scripts/build-deploy-branch <bundle dir | bundle .tar.gz> <new out dir>"
+src=$1 out=$2
+case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+[ ! -e "$out" ] || [ -z "$(ls -A "$out")" ] || fail "$out exists and is not empty"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if [ -n "${BUNDLE_SHA256:-}" ]; then
+  [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "BUNDLE_SHA256 is not a sha256 in hex"
+  [ -f "$src" ] || fail "BUNDLE_SHA256 is for an archive, $src is not a file"
+  if command -v sha256sum > /dev/null; then got=$(sha256sum "$src"); else got=$(shasum -a 256 "$src"); fi
+  [ "${got%% *}" = "$BUNDLE_SHA256" ] || fail "$src does not hash to the verified release's sha256: refused, nothing read"
+fi
+if [ -f "$src" ]; then
+  # Our own release archive, but still: no absolute paths, no `..`, no links (package-release
+  # never writes them).
+  list=$(tar -tzf "$src") || fail "$src is not a .tar.gz"
+  if printf '%s\n' "$list" | grep -Eq '^/|(^|/)\.\.(/|$)'; then fail "$src has unsafe paths"; fi
+  tar -xzf "$src" -C "$tmp" || fail "unpacking $src"
+  [ -z "$(find "$tmp" ! -type f ! -type d)" ] || fail "$src holds links or special files"
+  src=$tmp
+fi
+[ -d "$src" ] || fail "$src is neither a bundle dir nor a file"
+# The branch is committed as it is: no git metadata may ride in from the bundle.
+[ -z "$(find "$src/worker" "$src/assets" "$src/migrations" -name '.git*')" ] || fail "bundle holds .git files"
+for d in worker assets migrations; do [ -d "$src/$d" ] || fail "bundle has no $d/"; done
+main=$(sed -n 's/^[[:space:]]*"main":[[:space:]]*"\([A-Za-z0-9._-]*\)".*/\1/p' "$src/worker/package.json" 2> /dev/null | head -1)
+[ -n "$main" ] || fail "$src/worker/package.json names no main module"
+[ -f "$src/worker/$main" ] || fail "main module worker/$main is missing"
+ls "$src"/migrations/*.sql > /dev/null 2>&1 || fail "bundle has no migrations"
+# The release's version: bundle.json when the archive carries it, else this checkout's.
+if [ -f "$src/bundle.json" ]; then
+  version=$(sed -n 's/^{"version":"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' "$src/bundle.json")
+else
+  version=$(scripts/package-release version)
+fi
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no X.Y.Z version in $src/bundle.json"
+# The wrangler the repo runs its Worker tests with, pinned exactly.
+wrangler=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' tools/package.json | head -1)
+[ -n "$wrangler" ] || fail "no pinned wrangler version in tools/package.json"
+
+mkdir -p "$out"
+cp -R "$src/worker" "$src/assets" "$src/migrations" "$out/"
+[ ! -f "$src/bundle.json" ] || cp "$src/bundle.json" "$out/"
+t=release/deploy-branch
+sed -e "s/@MAIN@/$main/g" "$t/wrangler.jsonc" > "$out/wrangler.jsonc"
+sed -e "s/@VERSION@/$version/g" -e "s/@WRANGLER@/$wrangler/g" "$t/package.json" > "$out/package.json"
+sed -e "s/@VERSION@/$version/g" "$t/README.md" > "$out/README.md"
+cp "$t/.dev.vars.example" LICENSE NOTICE "$out/"
+printf '%s\n' node_modules/ .wrangler/ .dev.vars > "$out/.gitignore"
+if grep -q '@[A-Z]*@' "$out/package.json" "$out/README.md" "$out/wrangler.jsonc"; then fail "a placeholder was left unfilled"; fi
+# Exactly these entries at the top, nothing that is not a plain file or folder anywhere.
+want=".dev.vars.example .gitignore LICENSE NOTICE README.md assets bundle.json migrations package-lock.json package.json worker wrangler.jsonc"
+got=$(cd "$out" && LC_ALL=C ls -A | tr '\n' ' ')
+for e in $got; do case " $want " in *" $e "*) ;; *) fail "unexpected entry in the tree: $e" ;; esac; done
+[ -z "$(find "$out" ! -type f ! -type d)" ] || fail "the tree holds links or special files"
+echo "$out"

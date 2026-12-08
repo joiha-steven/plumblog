@@ -2,6 +2,7 @@
 //! site answering `/healthz` with the active version, and a virtual clock (no real waits).
 
 mod anonymity;
+mod keys;
 mod package;
 mod release;
 mod theme;
@@ -376,6 +377,8 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             // The serving version's pushed theme, if any (none here).
             format!("GET {w}/deployments"),
             format!("GET {w}/versions/{P}"),
+            // The key secrets the upload inherits exist (a button install may lack them).
+            format!("GET {w}/secrets"),
             // Plugin markers reconciled from D1 (no plugin is on, none to delete).
             "GET /accounts/acc1/r2/buckets/plumblog-media/objects".into(),
             format!("POST {w}/assets-upload-session"),
@@ -1036,6 +1039,8 @@ fn a_malformed_deployments_list_stops_before_switching() {
     }
 }
 
+/// `WEBHOOK_KEY` and `LIMIT_KEY` are made when missing (tests/deploy/keys.rs); any other
+/// inherited secret that is gone still fails the upload instead of shipping without it.
 #[test]
 fn a_missing_secret_fails_the_version_upload() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
@@ -1044,10 +1049,10 @@ fn a_missing_secret_fails_the_version_upload() {
         .get_mut("plumblog")
         .unwrap()
         .secrets
-        .remove("WEBHOOK_KEY");
+        .remove("TURNSTILE_SECRET");
     let r = deploy(&fake, &dir, &bundle);
     assert_eq!(code(&r), Code::HttpFailed);
-    assert!(r.result.unwrap_err().message.contains("WEBHOOK_KEY"));
+    assert!(r.result.unwrap_err().message.contains("TURNSTILE_SECRET"));
     assert_eq!(active(&fake), P);
     let v = fake
         .requests()
@@ -1139,7 +1144,7 @@ fn a_failed_retry_without_ratelimits_fails_the_deploy() {
         .get_mut("plumblog")
         .unwrap()
         .secrets
-        .remove("WEBHOOK_KEY");
+        .remove("TURNSTILE_SECRET");
     let r = deploy(&fake, &dir, &bundle);
     assert_eq!(code(&r), Code::HttpFailed);
     assert!(
@@ -1147,7 +1152,7 @@ fn a_failed_retry_without_ratelimits_fails_the_deploy() {
             .as_ref()
             .unwrap_err()
             .message
-            .contains("WEBHOOK_KEY")
+            .contains("TURNSTILE_SECRET")
     );
     let sent = uploads(&fake);
     assert_eq!(sent.len(), 2);
