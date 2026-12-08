@@ -156,7 +156,7 @@ sidenotes = "側邊註解"
 sidenotes_help = "關閉後，註解會留在文章結尾。"
 show_description = "顯示網站說明"
 show_description_help = "首頁網站名稱下方的簡短一行。關閉後首頁不再顯示，但搜尋引擎仍然讀得到。"
-credit = "顯示「Powered by plumblog」"
+credit = "顯示「由 plumblog 驅動」"
 credit_help = "每個頁面底部的一行小字，連結到 plumblog 網站。關閉後隱藏。"
 credit_text = "標註文字"
 credit_text_help = "用你自己的話取代那一行文字，仍然連結到 plumblog。留空則以讀者的語言顯示「Powered by plumblog」。"
@@ -227,4 +227,4 @@ title = "目錄"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "Powered by plumblog"
+credit = "由 plumblog 驅動"

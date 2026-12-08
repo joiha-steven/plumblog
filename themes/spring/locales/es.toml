@@ -175,7 +175,7 @@ label = "Explorar"
 tags = "Etiquetas"
 series = "Series"
 archive = "Archivo"
-posts = { one = "{count} entrada", many = "{count} entradas", other = "{count} entradas" }
+posts = { one = "{count} entrada", many = "{count} de entradas", other = "{count} entradas" }
 
 [related]
 title = "Entradas relacionadas"

@@ -69,7 +69,7 @@ count_more = "「{query}」に一致する新しい投稿{count}件を表示し�
 
 [comments]
 title = "コメント"
-owner = "著者"
+owner = "投稿者"
 empty = "コメントはまだありません。"
 closed = "コメントの受け付けは終了しました。"
 name = "名前"
@@ -156,7 +156,7 @@ sidenotes = "本文の横に注を表示"
 sidenotes_help = "オフにすると、注は投稿の末尾に表示されます。"
 show_description = "サイトの説明を表示"
 show_description_help = "ホームでサイト名の下に表示される短い一文です。オフにするとホームでは非表示になります。検索エンジンには引き続き伝わります。"
-credit = "「Powered by plumblog」を表示"
+credit = "「plumblogで作成」を表示"
 credit_help = "すべてのページの最下部に、plumblogのサイトへのリンクを小さく表示します。オフにすると非表示になります。"
 credit_text = "クレジットのテキスト"
 credit_text_help = "この行を自分の言葉に変えられます。リンク先はplumblogのままです。空にすると、読者の言語で「Powered by plumblog」と表示されます。"
@@ -227,4 +227,4 @@ title = "目次"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "Powered by plumblog"
+credit = "plumblogで作成"

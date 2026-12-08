@@ -187,10 +187,10 @@ guide = "Lee la guía"
 clear = "Borrar búsqueda"
 list_no_match = "Ninguna entrada coincide con “{q}”"
 list_no_match_hint = "La búsqueda compara el inicio de cada palabra en los títulos y el texto. Prueba con menos palabras o más cortas."
-list_matches = { one = "{count} entrada coincide con “{q}”", many = "{count} entradas coinciden con “{q}”", other = "{count} entradas coinciden con “{q}”" }
+list_matches = { one = "{count} entrada coincide con “{q}”", many = "{count} de entradas coinciden con “{q}”", other = "{count} entradas coinciden con “{q}”" }
 list_matches_more = "{count}+ entradas coinciden con “{q}”"
 pages_no_match = "Ninguna página coincide con “{q}”"
-pages_matches = { one = "{count} página coincide con “{q}”", many = "{count} páginas coinciden con “{q}”", other = "{count} páginas coinciden con “{q}”" }
+pages_matches = { one = "{count} página coincide con “{q}”", many = "{count} de páginas coinciden con “{q}”", other = "{count} páginas coinciden con “{q}”" }
 pages_matches_more = "{count}+ páginas coinciden con “{q}”"
 
 [admin.list.lc]
@@ -727,12 +727,12 @@ dry_run_help = "Cuenta las entradas que cambiarían, sin escribir nada"
 [cli.posts_rerender]
 batch = "{read} entradas leídas; en este lote se actualizan {changed}."
 dry_run = "Simulación: cambiarían {count} de {read} entradas. No se escribió nada."
-estimate = { one = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que basta con {count} ejecución.", many = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que hacen falta {count} ejecuciones, una al día: cada una se detiene al llegar a su límite y la siguiente continúa.", other = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que hacen falta {count} ejecuciones, una al día: cada una se detiene al llegar a su límite y la siguiente continúa." }
+estimate = { one = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que basta con {count} ejecución.", many = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que hacen falta {count} de ejecuciones, una al día: cada una se detiene al llegar a su límite y la siguiente continúa.", other = "Eso supone escribir unas {rows} filas en la base de datos. Cada ejecución gasta como máximo {budget} (la mitad de las escrituras diarias de D1 de este sitio), así que hacen falta {count} ejecuciones, una al día: cada una se detiene al llegar a su límite y la siguiente continúa." }
 stopped = "Se detuvo tras {count} entradas, al llegar al límite de esta ejecución: {budget} filas de la base de datos (la mitad de las escrituras diarias de D1 de este sitio), para que los comentarios y los guardados tengan el resto. Vuelve a ejecutarlo después de las 00:00 UTC, cuando se reinicia el recuento diario de D1: seguirá donde se quedó."
 done = "Listo: se actualizaron {count} de {read} entradas."
 unknown_release = "una versión que no quedó registrada"
-edited_meanwhile = { one = "{count} entrada se editó mientras esto se ejecutaba, así que no se tocó: ese guardado ya la generó.", many = "{count} entradas se editaron mientras esto se ejecutaba, así que no se tocaron: esos guardados ya las generaron.", other = "{count} entradas se editaron mientras esto se ejecutaba, así que no se tocaron: esos guardados ya las generaron." }
-media_changed = { one = "{count} entrada se dejó como estaba, porque al generarla de nuevo usaría otras imágenes o archivos: {ids}. Ábrela en la administración y guárdala para actualizarla.", many = "{count} entradas se dejaron como estaban, porque al generarlas de nuevo usarían otras imágenes o archivos: {ids}. Abre cada una en la administración y guárdala para actualizarla.", other = "{count} entradas se dejaron como estaban, porque al generarlas de nuevo usarían otras imágenes o archivos: {ids}. Abre cada una en la administración y guárdala para actualizarla." }
+edited_meanwhile = { one = "{count} entrada se editó mientras esto se ejecutaba, así que no se tocó: ese guardado ya la generó.", many = "{count} de entradas se editaron mientras esto se ejecutaba, así que no se tocaron: esos guardados ya las generaron.", other = "{count} entradas se editaron mientras esto se ejecutaba, así que no se tocaron: esos guardados ya las generaron." }
+media_changed = { one = "{count} entrada se dejó como estaba, porque al generarla de nuevo usaría otras imágenes o archivos: {ids}. Ábrela en la administración y guárdala para actualizarla.", many = "{count} de entradas se dejaron como estaban, porque al generarlas de nuevo usarían otras imágenes o archivos: {ids}. Abre cada una en la administración y guárdala para actualizarla.", other = "{count} entradas se dejaron como estaban, porque al generarlas de nuevo usarían otras imágenes o archivos: {ids}. Abre cada una en la administración y guárdala para actualizarla." }
 
 [cli.media]
 about = "Herramientas de medios"
@@ -744,13 +744,13 @@ orphans_help = "En su lugar, lista los archivos de R2 que nada en la base de dat
 
 [cli.media_orphans]
 none = "No hay archivos huérfanos: todo lo que hay en media/ con más de un día de antigüedad está registrado en la base de datos."
-young = { one = "{n} archivo que nada nombra tiene menos de un día y no se toca.", many = "{n} archivos que nada nombra tienen menos de un día y no se tocan.", other = "{n} archivos que nada nombra tienen menos de un día y no se tocan." }
-found = { one = "{n} archivo en R2 que nada nombra ({size}):", many = "{n} archivos en R2 que nada nombra ({size}):", other = "{n} archivos en R2 que nada nombra ({size}):" }
+young = { one = "{n} archivo que nada nombra tiene menos de un día y no se toca.", many = "{n} de archivos que nada nombra tienen menos de un día y no se tocan.", other = "{n} archivos que nada nombra tienen menos de un día y no se tocan." }
+found = { one = "{n} archivo en R2 que nada nombra ({size}):", many = "{n} de archivos en R2 que nada nombra ({size}):", other = "{n} archivos en R2 que nada nombra ({size}):" }
 item = "  {key}  {size}  {date}"
 restored = "Si la base de datos se restauró hace poco desde una copia más antigua, también se listan los archivos subidos después de esa copia: consérvalos."
 copying = "Copiando cada archivo a {dir}/ antes de eliminarlo."
 kept = "{key} se queda en R2: {error}"
-done = { one = "Se eliminó {n} archivo. La copia está en {dir}/.", many = "Se eliminaron {n} archivos. Las copias están en {dir}/.", other = "Se eliminaron {n} archivos. Las copias están en {dir}/." }
+done = { one = "Se eliminó {n} archivo. La copia está en {dir}/.", many = "Se eliminaron {n} de archivos. Las copias están en {dir}/.", other = "Se eliminaron {n} archivos. Las copias están en {dir}/." }
 bad_name = "su nombre no puede ser un nombre de archivo aquí"
 short_copy = "la copia no tiene el tamaño que indica R2"
 in_use = "{key} se queda en R2: ahora está en uso."
@@ -760,21 +760,21 @@ no_date = "{key} se queda en R2: R2 no da ninguna fecha para él."
 
 [cli.media_clean]
 nothing = "No hay nada que limpiar: todas las imágenes ya están limpias."
-files_kept = { one = "{n} archivo o video se deja como está: no se puede quitar su autor ni su ubicación.", many = "{n} archivos y videos se dejan como están: no se puede quitar su autor ni su ubicación.", other = "{n} archivos y videos se dejan como están: no se puede quitar su autor ni su ubicación." }
+files_kept = { one = "{n} archivo o video se deja como está: no se puede quitar su autor ni su ubicación.", many = "{n} de archivos y videos se dejan como están: no se puede quitar su autor ni su ubicación.", other = "{n} archivos y videos se dejan como están: no se puede quitar su autor ni su ubicación." }
 finish_earlier = "Terminando una ejecución anterior: {old} y {spare} por eliminar."
-old_files = { one = "{n} archivo antiguo", many = "{n} archivos antiguos", other = "{n} archivos antiguos" }
-spare_copies = { one = "{n} copia sobrante", many = "{n} copias sobrantes", other = "{n} copias sobrantes" }
-estimate_items = { one = "Queda {n} imagen por limpiar: {files}, {size}.", many = "Quedan {n} imágenes por limpiar: {files}, {size}.", other = "Quedan {n} imágenes por limpiar: {files}, {size}." }
-files = { one = "{n} archivo", many = "{n} archivos", other = "{n} archivos" }
-estimate_batches = { one = "{n} lote, de como máximo {max_items} imágenes y {max_files} archivos.", many = "{n} lotes, cada uno de como máximo {max_items} imágenes y {max_files} archivos.", other = "{n} lotes, cada uno de como máximo {max_items} imágenes y {max_files} archivos." }
+old_files = { one = "{n} archivo antiguo", many = "{n} de archivos antiguos", other = "{n} archivos antiguos" }
+spare_copies = { one = "{n} copia sobrante", many = "{n} de copias sobrantes", other = "{n} copias sobrantes" }
+estimate_items = { one = "Queda {n} imagen por limpiar: {files}, {size}.", many = "Quedan {n} de imágenes por limpiar: {files}, {size}.", other = "Quedan {n} imágenes por limpiar: {files}, {size}." }
+files = { one = "{n} archivo", many = "{n} de archivos", other = "{n} archivos" }
+estimate_batches = { one = "{n} lote, de como máximo {max_items} imágenes y {max_files} archivos.", many = "{n} de lotes, cada uno de como máximo {max_items} imágenes y {max_files} archivos.", other = "{n} lotes, cada uno de como máximo {max_items} imágenes y {max_files} archivos." }
 estimate_rows = "Se leen unas {per_batch} filas de la base de datos por lote, {rows} en total para los lotes."
 estimate_reads = "Con la copia de seguridad ({backup}), esta estimación ({estimate}) y la eliminación de los archivos antiguos ({finish}): unas {total} filas leídas en total."
-estimate_free = { one = "En el plan gratuito ({free} filas leídas al día), cabe en {n} día.", many = "En el plan gratuito ({free} filas leídas al día), se tarda {n} días.", other = "En el plan gratuito ({free} filas leídas al día), se tarda {n} días." }
+estimate_free = { one = "En el plan gratuito ({free} filas leídas al día), cabe en {n} día.", many = "En el plan gratuito ({free} filas leídas al día), se tarda {n} de días.", other = "En el plan gratuito ({free} filas leídas al día), se tarda {n} días." }
 estimate_paid = "Los planes de pago incluyen 25 000 millones de filas leídas al mes: ahí cuesta tiempo, no dinero."
-estimate_upload = { one = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto cabe en {n} día.", many = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto necesita {n} días.", other = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto necesita {n} días." }
+estimate_upload = { one = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto cabe en {n} día.", many = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto necesita {n} de días.", other = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto necesita {n} días." }
 estimate_days = "Cada día la ejecución se detiene al llegar al límite; vuelve a ejecutarla al día siguiente y continúa donde se quedó."
 estimate_backup = "Antes de cambiar nada, se hace una copia de seguridad de todo en {dir}/."
-backup_checked = { one = "Copia de seguridad comprobada: el {n} archivo que toca esta ejecución está en {path}.", many = "Copia de seguridad comprobada: los {n} archivos que toca esta ejecución están en {path}.", other = "Copia de seguridad comprobada: los {n} archivos que toca esta ejecución están en {path}." }
+backup_checked = { one = "Copia de seguridad comprobada: el {n} archivo que toca esta ejecución está en {path}.", many = "Copia de seguridad comprobada: los {n} de archivos que toca esta ejecución están en {path}.", other = "Copia de seguridad comprobada: los {n} archivos que toca esta ejecución están en {path}." }
 batch_done = "Lote {b} de {total} terminado: D1 leyó {read} filas y escribió {written}. Quedan: {left}."
 batch_done_unmeasured = "Lote {b} de {total} terminado. Quedan: {left}. (Este sitio no informó de las filas de D1.)"
 d1_total = "D1 contó {read} filas leídas y {written} filas escritas en {measured} de {batches} lotes (estimación para esos: unas {estimate} leídas)."
@@ -784,9 +784,9 @@ gone = "La imagen {id} se eliminó durante la ejecución; se omite."
 conflict = "Imagen {id} omitida: otra limpieza llegó antes, o la imagen cambió. Una nueva ejecución la recogerá."
 rate_wait = "El sitio pidió a blog que fuera más despacio; esperando {secs} s."
 trash_wait = "Esperando {secs} s a que los archivos antiguos cumplan 2 minutos. Puedes pulsar Ctrl-C sin riesgo: vuelve a ejecutar esto para terminar."
-trash_failed = { one = "No se pudo eliminar {n} archivo antiguo; una nueva ejecución lo intentará de nuevo.", many = "No se pudieron eliminar {n} archivos antiguos; una nueva ejecución lo intentará de nuevo.", other = "No se pudieron eliminar {n} archivos antiguos; una nueva ejecución lo intentará de nuevo." }
+trash_failed = { one = "No se pudo eliminar {n} archivo antiguo; una nueva ejecución lo intentará de nuevo.", many = "No se pudieron eliminar {n} de archivos antiguos; una nueva ejecución lo intentará de nuevo.", other = "No se pudieron eliminar {n} archivos antiguos; una nueva ejecución lo intentará de nuevo." }
 trash_left = "Algunos archivos antiguos son aún demasiado recientes para eliminarlos; vuelve a ejecutar esto dentro de unos minutos."
-trash_done = { one = "Se eliminó {n} archivo antiguo.", many = "Se eliminaron {n} archivos antiguos.", other = "Se eliminaron {n} archivos antiguos." }
+trash_done = { one = "Se eliminó {n} archivo antiguo.", many = "Se eliminaron {n} de archivos antiguos.", other = "Se eliminaron {n} archivos antiguos." }
 discard_list_failed = "No se pudieron listar las copias sobrantes en R2 ({error}); solo se eliminan las de esta ejecución."
 discard_rows_failed = "No se pudo leer qué copias están en uso ({error}); esta vez no se elimina ninguna copia sobrante."
 discard_done = "Copias sobrantes: {deleted} eliminadas, {young} conservadas por ahora."
@@ -806,7 +806,7 @@ group = " "
 decimal = ","
 
 [cli.size]
-bytes = { one = "{n} byte", many = "{n} bytes", other = "{n} bytes" }
+bytes = { one = "{n} byte", many = "{n} de bytes", other = "{n} bytes" }
 kb = "{n} KB"
 mb = "{n} MB"
 gb = "{n} GB"
@@ -1001,7 +1001,7 @@ rollback_unrecorded = "blog no sabe qué migraciones espera la versión {version
 rollback_older = "A la versión {version} le faltan migraciones que la base de datos ya ejecutó ({list}): volver a ella ejecutaría código antiguo sobre un esquema más nuevo. No se cambió nada. Elige una versión más reciente, o añade --allow-older si es intencionado."
 turnstile_ambiguous = "Hay varios widgets de Turnstile llamados {name} (claves del sitio: {sitekeys}) y blog no sabe cuál usa el sitio. No se cambió nada. Elimina los sobrantes en el panel de Cloudflare (Turnstile) y ejecuta `blog setup` de nuevo."
 guide_unknown = "Tema de guía desconocido: {topic}"
-tries = { one = "{count} intento", many = "{count} intentos", other = "{count} intentos" }
+tries = { one = "{count} intento", many = "{count} de intentos", other = "{count} intentos" }
 not_set_up = "Esta carpeta aún no tiene ningún sitio ({path} no existe o está incompleto). Ejecuta primero `blog setup` aquí."
 bundle_missing = "--build solo funciona dentro del repositorio de plumblog (aquí no está scripts/build-bundle). Ejecútalo allí, o quita --build para desplegar el paquete de versión de este blog. No se cambió nada."
 build_failed = "La compilación del paquete falló ({detail}); la salida de arriba explica por qué. No se cambió nada en Cloudflare."
@@ -1047,7 +1047,7 @@ token_not_shown = "Se creó el token {id}, pero blog no pudo imprimirlo ({error}
 media_clean_revoke_failed = "No se pudo revocar el token {id} de esta ejecución ({error}). Dejará de funcionar por sí solo en menos de una hora; para detenerlo ya, ejecuta: {command}"
 media_clean_anonymity_off = "blog media clean solo funciona mientras el modo anónimo está activado, y ahora está desactivado. No se cambió nada. Actívalo en el panel de administración (Ajustes) y vuelve a ejecutarlo."
 media_orphans_unconfirmed = "No se eliminó nada. Muestra la lista al propietario y ejecuta después blog media clean --orphans --yes."
-media_orphans_kept = { one = "No se pudo copiar ni eliminar {n} archivo y se queda en R2. Ejecútalo de nuevo.", many = "No se pudieron copiar ni eliminar {n} archivos y se quedan en R2. Ejecútalo de nuevo.", other = "No se pudieron copiar ni eliminar {n} archivos y se quedan en R2. Ejecútalo de nuevo." }
+media_orphans_kept = { one = "No se pudo copiar ni eliminar {n} archivo y se queda en R2. Ejecútalo de nuevo.", many = "No se pudieron copiar ni eliminar {n} de archivos y se quedan en R2. Ejecútalo de nuevo.", other = "No se pudieron copiar ni eliminar {n} archivos y se quedan en R2. Ejecútalo de nuevo." }
 media_clean_unconfirmed = "No se cambió nada. Para continuar, ejecuta blog media clean --yes."
 media_clean_row_invalid = "Fila de medios {id}: {reason}. No se cambió nada. Corrige esa fila o elimina el elemento y ejecuta blog media clean de nuevo."
 media_clean_backup_mismatch = "Se detuvo antes de cambiar nada: la copia de seguridad de {path} no coincide con lo que limpiaría esta ejecución (coinciden {found} de {total} archivos): {list}. Ejecuta blog media clean de nuevo para hacer una copia nueva."
@@ -1608,7 +1608,7 @@ timezone_anon_hint = "El sitio funciona en UTC mientras el modo anónimo está a
 section_privacy = "Privacidad"
 anonymity = "Modo anónimo"
 anonymity_hint = "No se guarda el historial de inicios de sesión y el registro del sistema conserva solo los últimos 7 días. Las llaves de acceso se guardan sin nombres de dispositivo ni fechas de último uso. Los tokens revocados y las invitaciones usadas se eliminan. El sitio funciona en UTC y las fechas públicas muestran solo el día. Las imágenes subidas pierden sus datos ocultos, como la ubicación, y reciben nombres de archivo aleatorios."
-anonymity_clean = { one = "{count} imagen que subiste antes conserva aún sus datos ocultos. Ejecuta `blog media clean` para limpiarla.", many = "{count} imágenes que subiste antes conservan aún sus datos ocultos. Ejecuta `blog media clean` para limpiarlas.", other = "{count} imágenes que subiste antes conservan aún sus datos ocultos. Ejecuta `blog media clean` para limpiarlas." }
+anonymity_clean = { one = "{count} imagen que subiste antes conserva aún sus datos ocultos. Ejecuta `blog media clean` para limpiarla.", many = "{count} de imágenes que subiste antes conservan aún sus datos ocultos. Ejecuta `blog media clean` para limpiarlas.", other = "{count} imágenes que subiste antes conservan aún sus datos ocultos. Ejecuta `blog media clean` para limpiarlas." }
 anonymity_title = "¿Activar el modo anónimo?"
 anonymity_text = "Esto elimina definitivamente: el historial de inicios de sesión, las entradas del registro de más de 7 días, los tokens revocados, las invitaciones usadas, los nombres y las fechas de último uso de las llaves de acceso, y la zona horaria del sitio. Los registros grandes terminan de borrarse en un día. Las imágenes que ya subiste conservan sus datos ocultos. Para limpiar una, elimínala y vuelve a subirla."
 anonymity_yes = "Activar"
@@ -1623,8 +1623,8 @@ saved = "Guardado."
 not_saved = "Algunos cambios no se guardaron."
 offline = "Estás sin conexión. Puedes ver los ajustes, pero no guardarlos hasta que vuelvas a conectarte."
 upload_limit = "Límite diario de subidas"
-upload_limit_hint = "Cuántos GB de imágenes se pueden añadir al día, de 0 a 1024; vale un decimal, como 0,5. Protege el almacenamiento de imágenes. 0 desactiva las subidas. Vacío usa el valor del plan: {free} GB en Free, {paid} GB en Paid."
-upload_limit_hint_plain = "Cuántos GB de imágenes se pueden añadir al día, de 0 a 1024; vale un decimal, como 0,5. Protege el almacenamiento de imágenes. 0 desactiva las subidas. Vacío usa el valor del plan."
+upload_limit_hint = "Cuántos GB de imágenes se pueden añadir al día, de 0 a 1024; se admite un decimal, como 0.5 (con punto). Protege el almacenamiento de imágenes. 0 desactiva las subidas. Vacío usa el valor del plan: {free} GB en Free, {paid} GB en Paid."
+upload_limit_hint_plain = "Cuántos GB de imágenes se pueden añadir al día, de 0 a 1024; se admite un decimal, como 0.5 (con punto). Protege el almacenamiento de imágenes. 0 desactiva las subidas. Vacío usa el valor del plan."
 file_max = "Archivo más grande"
 file_max_hint = "El archivo más grande que admite la biblioteca, en MB, de 20 a 5120. Los archivos de más de 20 MB se suben por partes. Vacío usa el valor predeterminado: 500 MB."
 section_cf = "Cloudflare"
@@ -1781,7 +1781,7 @@ menu_remove = "Quitar {name} del menú"
 menu_up = "Subir {name}"
 menu_down = "Bajar {name}"
 menu_moved = "{name} pasó a la posición {pos} de {total}."
-menu_gone = { one = "Se quitó de esta lista {count} elemento que ya no existe o ya no está publicado. Guarda para dejarlo fuera del menú.", many = "Se quitaron de esta lista {count} elementos que ya no existen o ya no están publicados. Guarda para dejarlos fuera del menú.", other = "Se quitaron de esta lista {count} elementos que ya no existen o ya no están publicados. Guarda para dejarlos fuera del menú." }
+menu_gone = { one = "Se quitó de esta lista {count} elemento que ya no existe o ya no está publicado. Guarda para dejarlo fuera del menú.", many = "Se quitaron de esta lista {count} de elementos que ya no existen o ya no están publicados. Guarda para dejarlos fuera del menú.", other = "Se quitaron de esta lista {count} elementos que ya no existen o ya no están publicados. Guarda para dejarlos fuera del menú." }
 menu_save = "Guardar menú"
 # Adding a published page (or post) to the main menu: a list of pages and a button.
 menu_page = "Añadir una página al menú"
@@ -1867,7 +1867,7 @@ err_password_mismatch = "Las dos contraseñas no coinciden."
 title = "Cuenta"
 signout = "Cerrar sesión"
 signout_busy = "Cerrando sesión…"
-signout_drafts = { one = "{count} borrador solo se guarda en este dispositivo. Al cerrar sesión se elimina.", many = "{count} borradores solo se guardan en este dispositivo. Al cerrar sesión se eliminan.", other = "{count} borradores solo se guardan en este dispositivo. Al cerrar sesión se eliminan." }
+signout_drafts = { one = "{count} borrador solo se guarda en este dispositivo. Al cerrar sesión se elimina.", many = "{count} de borradores solo se guardan en este dispositivo. Al cerrar sesión se eliminan.", other = "{count} borradores solo se guardan en este dispositivo. Al cerrar sesión se eliminan." }
 signout_delete = "Cerrar sesión y eliminarlos"
 err_signout = "No se pudo cerrar la sesión, así que no se eliminó nada. Revisa tu conexión e inténtalo de nuevo."
 you = "Tú"
@@ -1915,7 +1915,7 @@ sessions_confirm_hint = "Cada navegador y dispositivo en el que hayas iniciado s
 sessions_owner_hint = "Como propietario, los demás navegadores también tendrán que superar la verificación anti-bots la próxima vez que inicien sesión."
 sessions_submit = "Cerrar las demás"
 sessions_busy = "Cerrando sesiones…"
-sessions_toast = { one = "Se cerró {count} otra sesión.", many = "Se cerraron {count} otras sesiones.", other = "Se cerraron {count} otras sesiones." }
+sessions_toast = { one = "Se cerró {count} otra sesión.", many = "Se cerraron {count} de otras sesiones.", other = "Se cerraron {count} otras sesiones." }
 sessions_toast_none = "No había otras sesiones iniciadas."
 
 [admin.tokens]
@@ -2136,7 +2136,7 @@ saved = "Guardado"
 saved_here = "Guardado en este dispositivo"
 not_saved = "Sin guardar"
 not_saved_hint = "Este navegador no deja que el panel guarde borradores. Copia tu texto en un lugar seguro y revisa los ajustes de almacenamiento del sitio."
-words = { one = "{count} palabra · {minutes} min", many = "{count} palabras · {minutes} min", other = "{count} palabras · {minutes} min" }
+words = { one = "{count} palabra · {minutes} min", many = "{count} de palabras · {minutes} min", other = "{count} palabras · {minutes} min" }
 words_none = "Aún no hay palabras"
 link_placeholder = "https://"
 link_to = "Enlazar a"
@@ -2467,7 +2467,7 @@ on_line = "en la línea"
 none = "Sin coincidencias"
 invalid = "No es una expresión regular válida"
 at_of = "{at} de {total}"
-total = { one = "{count} coincidencia", many = "{count} coincidencias", other = "{count} coincidencias" }
+total = { one = "{count} coincidencia", many = "{count} de coincidencias", other = "{count} coincidencias" }
 over = "Más de {max} coincidencias"
 
 [admin.taxa]
@@ -2558,7 +2558,7 @@ ranges = "Intervalo de tiempo"
 range_7d = "7 días"
 range_30d = "30 días"
 range_90d = "90 días"
-live = { one = "{count} lector en los últimos 5 minutos", many = "{count} lectores en los últimos 5 minutos", other = "{count} lectores en los últimos 5 minutos" }
+live = { one = "{count} lector en los últimos 5 minutos", many = "{count} de lectores en los últimos 5 minutos", other = "{count} lectores en los últimos 5 minutos" }
 totals = "Totales"
 visitors = "Visitantes"
 views = "Visitas"
@@ -2624,12 +2624,12 @@ post_gone_title = "No se encontró esa entrada"
 post_gone_hint = "Puede que se haya eliminado. Las estadísticas de una entrada eliminada se mantienen en los totales del sitio."
 note_approx = "Las cifras son aproximadas: se tomó una muestra de las horas de más actividad."
 note_depth = "La profundidad de lectura se midió en el {pct} % de las visitas."
-note_pending = { one = "{count} día aún no se ha contado y se omite: {days}.", many = "{count} días aún no se han contado y se omiten: {days}.", other = "{count} días aún no se han contado y se omiten: {days}." }
-note_unrecorded = { one = "{count} día no tiene registro y se omite: {days}.", many = "{count} días no tienen registro y se omiten: {days}.", other = "{count} días no tienen registro y se omiten: {days}." }
+note_pending = { one = "{count} día aún no se ha contado y se omite: {days}.", many = "{count} de días aún no se han contado y se omiten: {days}.", other = "{count} días aún no se han contado y se omiten: {days}." }
+note_unrecorded = { one = "{count} día no tiene registro y se omite: {days}.", many = "{count} de días no tienen registro y se omiten: {days}.", other = "{count} días no tienen registro y se omiten: {days}." }
 note_error = "No se pudieron leer las cifras de hoy en directo ({code}). Los días anteriores están completos."
 note_unlike = "Algunos días de aquí o anteriores no tienen cifras, así que no se muestran los cambios."
 note_counted = "Los totales cuentan del {from} al {to}, frente al {prev_from} al {prev_to}."
-note_prev_missing = { one = "{count} día anterior al intervalo no tiene cifras: {days}.", many = "{count} días anteriores al intervalo no tienen cifras: {days}.", other = "{count} días anteriores al intervalo no tienen cifras: {days}." }
+note_prev_missing = { one = "{count} día anterior al intervalo no tiene cifras: {days}.", many = "{count} de días anteriores al intervalo no tienen cifras: {days}.", other = "{count} días anteriores al intervalo no tienen cifras: {days}." }
 note_complete = "Los totales y los cambios solo cuentan días completos."
 off_title = "Las estadísticas están desactivadas"
 off_hint_owner = "Activa el plugin Estadísticas y el blog empezará a contar visitas, sin cookies. Las cifras aparecerán aquí desde la primera visita."
