@@ -1,0 +1,2 @@
+# why: bundled theme and plugin asset links carry a `?v=` stamp (build.rs hash of the files) so they can be cached for a year: the render crate's asset join and font-face stamping, the worker's stamped URLs and the weak page ETag. CI measured the deployed wasm (after wasm-opt) at 1,620,929 B gzip against the 1,620,754 cap on #572's own change; #570 (the crate move alone) measured 1,620,515, so this change is +414 B. +192 over the cap, rounded up.
+wasm-gzip 192
