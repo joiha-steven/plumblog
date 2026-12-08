@@ -3,9 +3,9 @@
  * the same top bar, toolbar, title and the first screen of the body, in CodeMirror's boxes, so
  * the text paints right after the post arrives and the editor then replaces it in place.
  * Its own small chunk: it imports nothing from the editor, which would put its code in a chunk
- * shared with the editor and cost the frame a second round trip. So the toolbar and the word
- * count below repeat index.ts and commands.ts; the box test (tools/worker-test/editor-frame)
- * compares the two.
+ * shared with the editor and cost the frame a second round trip. So the toolbar below repeats
+ * index.ts and commands.ts; the box test (tools/worker-test/editor-frame) compares the two. The word
+ * count (frame-count.ts) is a copy of words.ts.
  *
  * It draws what the editor will open: the unsynced local draft (IndexedDB) when there is one,
  * else the server copy. When the draft cannot be read in time it does not know which, so it
@@ -22,6 +22,7 @@ import { loadArea, num, t } from "../i18n";
 import { HREF } from "../router";
 import { chunkFailed, failed } from "../ui";
 import type { EditorOptions } from "./index";
+import { countText } from "./frame-count";
 
 /** What main.ts hands the editor's load: the editor's options but the post, and the screen's hooks. */
 export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
@@ -206,13 +207,6 @@ const TOOLS: [IconName, string][][] = [
 ];
 const SHOW: Record<string, string> = { "": "", w: " wide-only", m: " wide-only mid", "-": " menu-only" };
 
-/** commands.ts countWords (that module carries CodeMirror). */
-const countWords = (text: string): number =>
-  text
-    .replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[#>*_`~|[\]^:$=+-]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean).length;
-
 /** cm.ts `decorate`, line by line: the classes that change a line's box (headings, quotes, code, math). */
 function lineClasses(lines: string[]): string[] {
   const out: string[] = [];
@@ -269,8 +263,8 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
   const status = post?.status ?? "draft";
   // i18n: admin.status.draft admin.status.scheduled admin.status.published admin.status.trashed
   const statusName = t(`admin.status.${status}`);
-  const words = countWords(`${title} ${body}`);
-  const wcText = words ? t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) }) : t("admin.editor.words_none");
+  const { words, minutes } = countText(`${title} ${body}`);
+  const wcText = words ? t("admin.editor.words", { count: words, minutes: num(minutes) }) : t("admin.editor.words_none");
   const pubText = status === "scheduled" ? t("admin.editor.pub.schedule") : status === "published" ? t("admin.editor.pub.update") : t("admin.editor.pub.publish");
 
   const modes: [IconName, string][] = [["pen", t("admin.editor.mode.write")], ...(width >= 900 ? [["split", t("admin.editor.mode.split")] as [IconName, string]] : []), ["eye", t("admin.editor.mode.preview")]];

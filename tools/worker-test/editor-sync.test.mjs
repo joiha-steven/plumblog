@@ -298,7 +298,9 @@ test("word goal: set from the word count and saved with the draft; a wrong value
     await field.fill("1,000");
     await field.press("Enter");
     await dialog.waitFor({ state: "detached" });
-    assert.match(await key.textContent(), /^6 \/ 1,000 words$/);
+    // Title and body count together; "goal-post" is one word, as the renderer counts it (a hyphen
+    // inside a word does not split it: crates/markdown/tests/word-cases.json).
+    assert.match(await key.textContent(), /^5 \/ 1,000 words$/);
     await saved();
     assert.equal(row().word_goal, 1000);
     assert.equal(row().updated_at, p.updated_at, "a goal is not an edit readers see");
@@ -321,12 +323,12 @@ test("word goal: set from the word count and saved with the draft; a wrong value
     // 4. Opened again: the goal comes from the server; Clear removes it.
     await page.reload();
     await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).waitFor();
-    assert.match(await key.textContent(), /^7 \/ 500 words$/);
+    assert.match(await key.textContent(), /^6 \/ 500 words$/);
     await key.click();
     await dialog.getByRole("button", { name: tx("admin.editor.goal.clear") }).click();
     await saved();
     assert.equal(row().word_goal, null);
-    assert.match(await key.textContent(), /^7 words/);
+    assert.match(await key.textContent(), /^6 words/);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
