@@ -1330,3 +1330,24 @@ test("Appearance: Options tapped before the first paint shows loading rows, then
     globalThis.PerformanceObserver = real;
   }
 });
+
+test("Appearance: unsaved theme options hold a settings link and ask before leaving", async (t) => {
+  // settings-leave.ts asks the forms with a page Event: happy-dom's, as in a browser (Node's own is not dispatched to its listeners).
+  const own = globalThis.Event;
+  globalThis.Event = win.Event;
+  t.after(() => (globalThis.Event = own));
+  Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+  win.history.replaceState(null, "", "/admin/settings/appearance");
+  document.body.replaceChildren(); // earlier tests' forms, some left unsaved, stop holding links once off the page
+  const s = await mount("appearance");
+  const held = () => {
+    const e = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    s.$('.subnav a[href="/admin/settings/users"]').dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  s.type("#app-size", "35");
+  assert.equal(held(), true, "an unsaved option holds the link");
+  assert.equal(document.querySelector(".confirm strong").textContent, en["admin.settings.leave_title"]);
+  assert.equal(s.$("#app-size").value, "35", "the edit is still there");
+  assert.equal(win.location.pathname, "/admin/settings/appearance");
+});
