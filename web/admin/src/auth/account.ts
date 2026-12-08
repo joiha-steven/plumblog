@@ -158,14 +158,30 @@ function lazyTokens(me: Me, api: Api): { el: () => HTMLElement; show: () => void
   };
 }
 
+// A function type the code-length check reads as a function head when it is written in a signature.
+type AnonymityRead = () => Promise<boolean>;
+
+/**
+ * Anonymity mode (one read, any signed-in user may): passkeys carry no name or last-used time, so the add form asks for no
+ * name. The read starts on the first call and every call gets that same answer; a failed read behaves as off.
+ */
+function anonymityRead(api: Api): AnonymityRead {
+  let read: Promise<boolean> | undefined;
+  function get(): Promise<boolean> {
+    read ??= api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings").then(
+      (r) => r.ok && r.value.settings?.["anonymity"] === true,
+      () => false,
+    );
+    return read;
+  }
+  return get;
+}
+
 /** Draws the account into `box` (the page's content area). */
 export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
-  // Anonymity mode (one read, any signed-in user may): passkeys carry no name or last-used time, so the form asks for no name. A failed read behaves as off.
-  // Only the add form needs it, so it waits for the first paint: read at once, it held the page's largest paint back one round trip (mobile Lighthouse 99).
-  let anonymous = false;
-  afterPaint(() => void api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
-    anonymous = r.ok && r.value.settings?.["anonymity"] === true;
-  }));
+  // Only the add form needs it, so it starts after the first paint: read at once, it held the page's largest paint back one round trip (mobile Lighthouse 99).
+  const anonymity = anonymityRead(api);
+  afterPaint(() => void anonymity());
   const list = h("div", {});
   const addBox = h("div", { class: "acct-add" });
   const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => openAdd() }, icon("plus"), t("admin.account.add"));
@@ -236,8 +252,13 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
   }
 
   function openAdd(): void {
-    // The server needs a non-empty name and the store drops it under anonymity mode: this fixed value is never shown.
-    const hide = anonymous;
+    // A click before the deferred read landed waits for that same request: under anonymity mode the form must not ask for a name.
+    addBtn.disabled = true;
+    void anonymity().then((hide) => ((addBtn.disabled = false), drawAdd(hide)));
+  }
+
+  /** `hide`: anonymity mode. The server needs a non-empty name and the store drops it then: the fixed value is never shown. */
+  function drawAdd(hide: boolean): void {
     const name = field({
       id: "pk-name",
       label: t("admin.account.add_name"),
