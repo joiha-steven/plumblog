@@ -9,6 +9,8 @@
 
 mod fetch;
 mod index;
+#[cfg(test)]
+mod perf;
 mod plan;
 
 use std::collections::BTreeMap;
