@@ -14,7 +14,7 @@ pub fn cases() -> Vec<(&'static str, Vec<u8>, Value)> {
     let theme = built(&[]);
     let signed = members(&theme, Some(&test_key));
     let unsigned = members(&theme, None);
-    let ok = |signer: Value| json!({"ok": {"id": "test/paper", "version": "1.2.0", "files": 2, "signer": signer}});
+    let ok = |signer: Value| json!({"ok": {"id": "test/paper", "version": "1.2.0", "files": 2, "signer": signer, "kind": "theme"}});
     let err = |r: &str| json!({"error": r});
     let blob = theme.files.keys().next().unwrap().clone();
     let mut out: Vec<(&'static str, Vec<u8>, Value)> = vec![
@@ -83,10 +83,46 @@ pub fn cases() -> Vec<(&'static str, Vec<u8>, Value)> {
         b"untrusted comment: x\nnot a key\n".to_vec(),
     );
     out.push(("bad-public-key", plain(&m), err("key")));
+    out.extend(kinds(&test_key));
     out.extend(hostile(&unsigned, &blob));
     out.extend(encoding(&unsigned, &signed));
     out.extend(mismatch(&unsigned));
     out
+}
+
+/// The document's `kind`: "plugin" is read as a plugin, "widget" and a non-string are refused.
+fn kinds(
+    test_key: &plumblog_cli::release::minisign::SecretKey,
+) -> Vec<(&'static str, Vec<u8>, Value)> {
+    let plugin = |signer: Value| json!({"ok": {"id": "test/paper", "version": "1.2.0", "files": 2, "signer": signer, "kind": "plugin"}});
+    let with = |kind: Value| built(&[("kind", kind)]);
+    vec![
+        (
+            "plugin",
+            zip(&with(json!("plugin")), None),
+            plugin(Value::Null),
+        ),
+        (
+            "plugin-signed",
+            zip(&with(json!("plugin")), Some(test_key)),
+            plugin(json!("747365746D756C70")),
+        ),
+        (
+            "kind-theme",
+            zip(&with(json!("theme")), None),
+            json!({"ok": {"id": "test/paper", "version": "1.2.0", "files": 2, "signer": null, "kind": "theme"}}),
+        ),
+        (
+            "kind-widget",
+            zip(&with(json!("widget")), None),
+            json!({"error": "document"}),
+        ),
+        (
+            "kind-number",
+            zip(&with(json!(7)), None),
+            json!({"error": "document"}),
+        ),
+    ]
 }
 
 /// Container and name tricks, on the unsigned package (its sums still list every member).
@@ -238,7 +274,7 @@ fn nested(n: usize) -> Vec<u8> {
 /// surrogate or a number past f64 (`JSON.parse` keeps them; `serde_json` refuses them).
 fn encoding(unsigned: &[Raw], signed: &[Raw]) -> Vec<(&'static str, Vec<u8>, Value)> {
     let err = |r: &str| json!({"error": r});
-    let ok = json!({"ok": {"id": "test/paper", "version": "1.2.0", "files": 0, "signer": null}});
+    let ok = json!({"ok": {"id": "test/paper", "version": "1.2.0", "files": 0, "signer": null, "kind": "theme"}});
     let resum = |mut m: Vec<Raw>| {
         let s = sums_of(&m);
         set(&mut m, "SHA256SUMS", s);

@@ -22,7 +22,7 @@ fn answer(r: Result<package::Package, package::Reason>) -> Value {
     match r {
         Ok(p) => json!({"ok": {
             "id": p.id, "version": p.version, "files": p.files.len(),
-            "signer": p.signer.map(|s| s.key_id),
+            "signer": p.signer.map(|s| s.key_id), "kind": p.kind.as_str(),
         }}),
         Err(r) => json!({"error": r.as_str()}),
     }

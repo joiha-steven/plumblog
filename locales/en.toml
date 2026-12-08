@@ -1389,8 +1389,8 @@ err_half = "{path} exists without {other}: an earlier keygen stopped halfway. De
 [cli.theme.verify]
 about = "Check a package zip the way a blog will before installing it"
 zip_help = "The package zip"
-signed = "{id} {version}: {count} files, signed with key {key}."
-unsigned = "{id} {version}: {count} files, unsigned."
+signed = "{kind} {id} {version}: {count} files, signed with key {key}."
+unsigned = "{kind} {id} {version}: {count} files, unsigned."
 err_invalid = "{path} is not a package a blog will install: {reason}"
 
 [cli.package.bad]
@@ -1448,6 +1448,32 @@ dir_value = "FOLDER"
 [cli.plugin.check]
 about = "Check a plugin folder the way the blog loads it, and that it renders on the default theme"
 dir_help = "The plugin folder (its name is the plugin's name)"
+
+[cli.plugin.pack]
+about = "Check a plugin and pack it into one zip to share or install, signed with your key if you give one"
+dir_help = "The plugin folder (checked first; any error stops the pack)"
+key_help = "Your secret key file from `blog plugin keygen`; without it the zip is unsigned"
+out_help = "The folder to write the zip in (default: here)"
+err_invalid = "The plugin cannot be packed: {reason}"
+err_problems = "The plugin cannot be packed: {problems}"
+err_build = "Cannot pack the plugin: {path}: {reason}."
+no_id = "plugin.toml needs an `id` like `author/name` to be packed."
+
+[cli.plugin.keygen]
+about = "Make your author key for signing packages: a secret file to keep and a public key to publish"
+dir_help = "The folder to write package.key and minisign.pub in (keep it outside your plugin folder)"
+
+[cli.plugin.verify]
+about = "Check a package zip the way a blog will before installing it"
+zip_help = "The package zip"
+
+[cli.package.kind]
+theme = "theme"
+plugin = "plugin"
+
+[cli.package.wrong]
+not_theme = "{path} is a plugin, not a theme. Use `blog plugin pack`."
+not_plugin = "{path} is a theme, not a plugin. Use `blog theme pack`."
 
 [cli.finding]
 error = "error"
@@ -1593,6 +1619,14 @@ fix = "Set api = { min = N, max = N } with whole numbers from 1, min not above m
 what = "`update_url` is not valid."
 fix = "Use a plain https:// address (a public host, not localhost or a private address, no user name or password, no spaces, no #fragment, at most 512 characters), or remove the line: without it the package is never checked for updates."
 
+[cli.finding.package_host]
+what = "A host named in {file} is not declared: {host}."
+fix = "Add it to [capabilities] hosts in plugin.toml (hosts = [\"{host}\"]), or remove the link or request. Only the exact name counts: example.com does not cover a.example.com."
+
+[cli.finding.package_requires]
+what = "This plugin cannot be installed as a package: it needs Worker bindings."
+fix = "`requires` means server code, which a package never carries. The plugin can still ship bundled with the blog."
+
 [cli.finding.package]
 id_missing = "`id` is missing."
 id_type = "`id` must be text like \"jane/spring\", got {got}."
@@ -1621,6 +1655,7 @@ update_url_userinfo = "`update_url` must not contain a user name or password: \"
 update_url_control = "`update_url` must not contain spaces or control characters: \"{got}\"."
 update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."
 update_url_length = "`update_url` is longer than 512 characters."
+host_invalid = "`[capabilities] hosts` is not valid: {detail}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

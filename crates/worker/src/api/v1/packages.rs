@@ -9,7 +9,7 @@
 use plumblog_auth::Crypto;
 use plumblog_auth::base64url::hex;
 use plumblog_model::api::RouteId;
-use plumblog_model::package_store::{MAX_THEME_UPLOAD, ThemeRef};
+use plumblog_model::package_store::{MAX_THEME_UPLOAD, PackageKind, ThemeRef};
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_render::PushedTheme;
 use plumblog_render::pushed::MAX_DOCUMENT;
@@ -44,7 +44,7 @@ async fn checked(ctx: &Ctx, body: &[u8]) -> Result<()> {
     let pid = plumblog_model::package::PackageId::parse(id)
         .map_err(|e| package_invalid(format!("id {id:?} is not <author>/<name>: {e:?}")))?;
     let doc = PushedTheme::parse(text, &pid.name).map_err(package_invalid)?;
-    let r = ThemeRef::new(id, &doc.version, &doc.hash)
+    let r = ThemeRef::new(PackageKind::Theme, id, &doc.version, &doc.hash)
         .ok_or_else(|| package_invalid(format!("version {:?} is not semver", doc.version)))?;
     let hash = hex(&ctx.crypto.sha256(&doc.hash_input()).await?);
     if hash != doc.hash {

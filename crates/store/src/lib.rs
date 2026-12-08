@@ -86,7 +86,7 @@ pub use taxonomy::{
     NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW,
     TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
-pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
+pub use users::{Admin, NewUser, ProfileUpdate, SiteHead, SiteStore, User, UserStore};
 pub use webhooks::{
     AttemptResult, Delivery, DeliveryState, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
     NewWebhook, Webhook, WebhookStore,

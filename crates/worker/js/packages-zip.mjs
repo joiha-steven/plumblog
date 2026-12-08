@@ -167,7 +167,7 @@ async function listed(members) {
   if (sums.ok.some(([n]) => !signedMember(n) || !members.has(n))) refuse("unlisted");
 }
 
-/** mod.rs `document`: id, version and the asset SHA-256s. */
+/** mod.rs `document`: kind, id, version and the asset SHA-256s. */
 function documentOf(bytes) {
   if (bytes.length > MAX_DOCUMENT) refuse("too_large");
   let v, text;
@@ -180,10 +180,11 @@ function documentOf(bytes) {
   const obj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
   if (repeatsKey(text) || serdeWould(v)) refuse("document");
   if (!obj(v) || typeof v.id !== "string" || typeof v.version !== "string") refuse("document");
+  if (v.kind !== undefined && v.kind !== "theme" && v.kind !== "plugin") refuse("document");
   if (v.assets !== undefined && !obj(v.assets)) refuse("document");
   const assets = Object.values(v.assets ?? {});
   if (assets.some((a) => typeof a !== "string")) refuse("document");
-  return { id: v.id, version: v.version, assets: new Set(assets) };
+  return { kind: v.kind ?? "theme", id: v.id, version: v.version, assets: new Set(assets) };
 }
 
 async function signerOf(members, id, version) {
@@ -212,7 +213,7 @@ async function signerOf(members, id, version) {
 }
 
 /**
- * Reads a package zip (bytes): `{ ok: { id, version, document, files: Map<sha256, bytes>, signer:
+ * Reads a package zip (bytes): `{ ok: { kind, id, version, document, files: Map<sha256, bytes>, signer:
  * { keyId, publicKey, key } | null } }` or `{ error: <reason> }`. Rules in mod.rs `read`'s order.
  */
 export async function readPackage(bytes) {
@@ -225,7 +226,7 @@ export async function readPackage(bytes) {
     }
     await listed(members);
     const doc = members.get(DOCUMENT) ?? refuse("missing");
-    const { id, version, assets } = documentOf(doc);
+    const { kind, id, version, assets } = documentOf(doc);
     const files = new Map();
     for (const [name, body] of sorted(members)) {
       if (!isHash(name)) continue;
@@ -235,7 +236,7 @@ export async function readPackage(bytes) {
     }
     if ([...assets].some((a) => !files.has(a))) refuse("asset_missing");
     const signer = await signerOf(members, id, version);
-    return { ok: { id, version, document: doc, files, signer } };
+    return { ok: { kind, id, version, document: doc, files, signer } };
   } catch (e) {
     if (e instanceof Refused) return { error: e.reason };
     throw e;

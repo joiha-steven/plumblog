@@ -14,7 +14,7 @@ async function answer(bytes) {
   const r = await readPackage(bytes);
   if (r.error) return { error: r.error };
   const p = r.ok;
-  return { ok: { id: p.id, version: p.version, files: p.files.size, signer: p.signer?.keyId ?? null } };
+  return { ok: { id: p.id, version: p.version, files: p.files.size, signer: p.signer?.keyId ?? null, kind: p.kind } };
 }
 
 test("the manifest has cases", () => assert.ok(cases.length > 30));

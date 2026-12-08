@@ -19,7 +19,7 @@ use crate::setup::{Failure, Run};
 use crate::text::{Code, Text};
 use plumblog_auth::{base64url::hex, sha256::Sha256};
 use plumblog_i18n::{Key, key};
-use plumblog_model::package_store::{MAX_FILE, PREFIX, ThemeRef, blob_key, is_sha256};
+use plumblog_model::package_store::{MAX_FILE, PREFIX, PackageKind, ThemeRef, blob_key, is_sha256};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -465,7 +465,7 @@ fn refs(db: &Database) -> Result<BTreeSet<String>, ApiError> {
                 .unwrap_or_default()
                 .to_owned()
         };
-        if let Some(t) = ThemeRef::new(&s("id"), &s("version"), &s("hash")) {
+        if let Some(t) = ThemeRef::new(PackageKind::Theme, &s("id"), &s("version"), &s("hash")) {
             docs.insert(t.doc_key());
         }
     }
@@ -474,7 +474,7 @@ fn refs(db: &Database) -> Result<BTreeSet<String>, ApiError> {
         .first()
         .and_then(|r| r.get("theme_package"))
         .and_then(Value::as_str)
-        .and_then(ThemeRef::parse)
+        .and_then(|v| ThemeRef::parse(PackageKind::Theme, v))
     {
         docs.insert(t.doc_key());
     }
