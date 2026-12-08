@@ -81,8 +81,9 @@ const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_by
 async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
-    // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
-    if (areaFails > 0) {
+    // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
+    // Settings' own areas (`general`) load first now and are not what the test is about.
+    if (areaFails > 0 && area === "editor") {
       areaFails--;
       throw new Error(`area ${area} did not load`);
     }

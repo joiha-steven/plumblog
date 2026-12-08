@@ -265,7 +265,11 @@ if (isAuth(first)) {
     } else if (section) {
       void import("./redirects/index").catch(() => undefined);
       void loadArea("redirects").catch(() => undefined);
-    } else void import("./settings-image").catch(() => undefined);
+    } else {
+      void import("./settings-image").catch(() => undefined);
+      void import("./settings-general").catch(() => undefined);
+      void loadArea("general").catch(() => undefined);
+    }
   } else if (first === "tags" || first === "series") {
     // Tags and Series: the chunk and the first page alongside `me` (the first row is the page's largest paint).
     startEarly(api, [taxaFirst(first)]);
