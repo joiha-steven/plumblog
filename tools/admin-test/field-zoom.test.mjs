@@ -1,0 +1,26 @@
+// iOS Safari zooms the page when a field under 16 px takes focus. Every field style (input, textarea, select,
+// in any variant) must use a field type token, and each of those is 16 px on touch. Found 2026-12-09: mono
+// fields were 12 px and `.select.key` 14 px on touch (Update token, webhook URL, colour hex, People roles).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (p) => readFileSync(new URL(`../../web/admin/css/${p}`, import.meta.url), "utf8");
+const FIELD = /(^|[\s,>])(\.input|\.textarea|\.select|input|textarea|select)\b/;
+const TOKENS = ["--type-field", "--type-field-mono", "--type-ctl-field"];
+
+test("every field rule that sets a font uses a field type token", () => {
+  for (const file of ["components.css", ...["comments", "editor", "media", "options", "settings", "signin", "stats", "syslog", "taxonomy", "tokens", "update", "users", "webhooks"].map((p) => `pages/${p}.css`)]) {
+    for (const [, sel, body] of read(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const font = /(?:^|;)\s*font:\s*([^;]+)/.exec(body)?.[1]?.trim();
+      if (!font || font === "inherit" || !sel.split(",").some((s) => FIELD.test(s.trim()) && !/\.(cb|rd|sw|pot-in|sr)\b|::|type="(checkbox|radio|color)"/.test(s))) continue;
+      assert.ok(TOKENS.some((t) => font === `var(${t})`), `${file}: ${sel.trim()} { font: ${font} } is not a field type`);
+    }
+  }
+});
+
+test("each field type is 16 px on touch", () => {
+  const css = read("tokens.css");
+  const coarse = /@media \(pointer: coarse\), \(max-width: 599px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+  for (const t of TOKENS) assert.match(coarse, new RegExp(`${t}: var\\(--fw-[a-z]+\\) var\\(--fs-16\\)`), `${t} on touch`);
+});
