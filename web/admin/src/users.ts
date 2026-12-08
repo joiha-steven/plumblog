@@ -59,7 +59,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   const addBox = h("div", { class: "usr-add" });
   const heading = h("h2", { id: "usr-h", tabindex: "-1" }, t("admin.users.title"));
   // The label folds away on phones like "New post"'s, so the name is on the button too.
-  const addBtn = h("button", { class: "btn primary", type: "button", "aria-expanded": "false", "aria-label": t("admin.users.inv_add"), onclick: () => openAdd() }, icon("plus"), h("span", { class: "new-label" }, t("admin.users.inv_add")));
+  const addBtn = h("button", { class: "btn primary", type: "button", "aria-expanded": "false", "aria-label": t("admin.users.inv_add"), onclick: () => openAdd() }, icon("plus"), h("span", {}, t("admin.users.inv_add")));
 
   /** Everything that writes follows `busy` and the network; one place, so a new button cannot forget. */
   function sync(): void {

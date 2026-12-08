@@ -18,9 +18,7 @@ export function roleName(r: string): string {
 export function personRow(u: User, self: boolean, openMenu: (button: HTMLElement) => void): HTMLElement {
   const nameId = `usr-name-${u.id}`;
   const disabled = u.disabled_at !== null;
-  const badges = self
-    ? h("span", { class: "usr-self-role" }, t("admin.users.role_you", { role: roleName(u.role) }))
-    : h("span", { class: "usr-badges" }, h("span", { class: "usr-tag" }, roleName(u.role)), disabled ? h("span", { class: "usr-tag usr-off" }, t("admin.users.state_disabled")) : null);
+  const badges = h("span", { class: "usr-badges" }, h("span", { class: "usr-tag" }, roleName(u.role)), self ? h("span", { class: "usr-tag usr-you" }, t("admin.users.you")) : null, disabled ? h("span", { class: "usr-tag usr-off" }, t("admin.users.state_disabled")) : null);
   return h(
     "div",
     { class: "usr", "data-id": String(u.id) },

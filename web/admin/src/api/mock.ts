@@ -76,6 +76,7 @@ import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { TAXON_SLUG, isSlug } from "../editor/slug";
+import { SITE_TITLE_EVENT } from "../settings-title";
 import { lazyMocks } from "./mock-lazy";
 import { menuRefused, postCall, seedMenu } from "./mock-menu";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
@@ -580,6 +581,8 @@ function usageCall<T>(params: URLSearchParams): Result<T> {
 
 export function mockApi(params: URLSearchParams): Api {
   const mode = params.get("mock");
+  // The shell's site name comes from the Worker's own database, empty under the mock: it takes the fixture's, so the sidebar and Settings agree.
+  if (mode !== "empty") window.dispatchEvent(new CustomEvent(SITE_TITLE_EVENT, { detail: settingsFixture.site_title }));
   const up = params.get("upload");
   let mediaId = 100;
   const sizes = params.get("sizes");

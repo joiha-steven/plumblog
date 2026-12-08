@@ -65,7 +65,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
   const list = h("div", { class: "rd-list" });
   const tail = h("div", { class: "more" });
   const addBox = h("div", { class: "rd-add" });
-  const addBtn = h("button", { class: "btn primary", type: "button", "data-act": "add", "aria-expanded": "false", "aria-label": t("admin.redirects.add"), onclick: () => edit(null, addBtn) }, icon("plus"), h("span", { class: "new-label" }, t("admin.redirects.add")));
+  const addBtn = h("button", { class: "btn primary", type: "button", "data-act": "add", "aria-expanded": "false", "aria-label": t("admin.redirects.add"), onclick: () => edit(null, addBtn) }, icon("plus"), h("span", {}, t("admin.redirects.add")));
   let items: Redirect[] = [];
   let [cursor, busy]: [string | null, boolean] = [null, false];
 
