@@ -57,8 +57,6 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         href: HREF[to],
         "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null,
         class: to === "pages" || to === "settings" || to === "tags" || to === "series" ? "in-more" : null,
-        // The tablet rail shows icons alone: the name a mouse pointer gets.
-        title: label,
       },
       icon(ic),
       h("span", { class: "lbl" }, label),
@@ -118,9 +116,10 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     { class: "side", "aria-label": t("admin.nav.main") },
     h("div", { class: "site" }, h("div", { class: "mark" }), h("div", { class: "site-id" }, h("span", {}, site), versionLink())),
     // A list (one item per entry, the status sub-items a list inside Posts); `li` adds no box, so the layout is the links'.
+    // The roles are explicit: WebKit drops the list semantics of a `list-style: none` list whose items are `display: contents`.
     h(
       "ul",
-      { class: "nav" },
+      { class: "nav", role: "list" },
       ...[
         [link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])), side?.subs],
         link("pages", "pages", t("admin.nav.pages")),
@@ -131,13 +130,14 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         link("media", "media", t("admin.nav.media")),
         link("stats", "stats", t("admin.nav.stats")),
         owner ? link("settings", "settings", t("admin.nav.settings")) : null,
-      ].map((x) => (x ? h("li", {}, x) : null)),
+      ].map((x) => (x ? h("li", { role: "listitem" }, x) : null)),
     ),
     h("div", { class: "spacer" }),
-    h("ul", { class: "nav foot" }, h("li", {}, viewBlog())),
+    h("ul", { class: "nav foot", role: "list" }, h("li", { role: "listitem" }, viewBlog())),
     meButton,
     moreButton,
   );
+  railTitles(nav);
   const frame = root.firstElementChild;
   if (keep && frame instanceof HTMLElement && frame.classList.contains("shell")) {
     // A route change: the frame stays, the sidebar is redrawn in place (same task, so never seen
@@ -211,6 +211,31 @@ export function reveal(main: HTMLElement, done: () => void): void {
  * (on phones, where the bar has no room, it is in the account menu). The visible label stays short;
  * the accessible name says it opens a new tab.
  */
+/** The tablet rail: the nav shows icons alone (components.css hides the labels from sight there). */
+const RAIL = "(min-width: 600px) and (max-width: 1099px)";
+let railWatched = false;
+
+/**
+ * On the rail, and only there, each nav link gets its name as a tooltip for a mouse pointer. Not at
+ * full width, where the label is on screen and a title made screen readers say the name twice.
+ */
+function railTitles(nav: ParentNode): void {
+  if (typeof matchMedia !== "function") return;
+  const mq = matchMedia(RAIL);
+  const apply = (n: ParentNode): void => {
+    for (const a of n.querySelectorAll<HTMLElement>("ul.nav:not(.foot) > li > a")) {
+      const label = a.querySelector(".lbl")?.textContent ?? "";
+      if (mq.matches) a.title = label;
+      else a.removeAttribute("title");
+    }
+  };
+  apply(nav);
+  // One listener for the page: the shell is drawn again on every screen, and each draw is in the document by the next change.
+  if (railWatched) return;
+  railWatched = true;
+  mq.addEventListener("change", () => document.querySelectorAll(".side").forEach(apply));
+}
+
 function viewBlog(cls = ""): HTMLElement {
   return h(
     "a",

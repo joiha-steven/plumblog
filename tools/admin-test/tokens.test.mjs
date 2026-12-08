@@ -494,8 +494,9 @@ test("the account page has a language section when the admin speaks several lang
         menu.dispatchEvent(new win.Event("change"));
       };
       pick("en");
-      assert.equal(reloads, 0);
       pick("vi");
+      assert.equal(reloads, 0, "picking alone does not reload");
+      sec.querySelector(".btn-row button").click();
       assert.equal(reloads, 1);
       assert.match(document.cookie, /pb_lang=vi/);
     } finally {
