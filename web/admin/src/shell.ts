@@ -57,6 +57,8 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         href: HREF[to],
         "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null,
         class: to === "pages" || to === "settings" || to === "tags" || to === "series" ? "in-more" : null,
+        // The tablet rail shows icons alone: the name a mouse pointer gets.
+        title: label,
       },
       icon(ic),
       h("span", { class: "lbl" }, label),
@@ -86,7 +88,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
           // i18n: admin.role.owner admin.role.writer
           h("span", {}, t(`admin.role.${me.role}`)),
         )
-      : null,
+      : h("span", { class: "who" }, h("b", {}, t("admin.nav.me"))),
     h("span", { class: "me-lbl" }, t("admin.nav.me")),
   );
   const main = h("main", { class: "main", id: "main", tabindex: -1 });
@@ -115,22 +117,24 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
     h("div", { class: "site" }, h("div", { class: "mark" }), h("div", { class: "site-id" }, h("span", {}, site), versionLink())),
+    // A list (one item per entry, the status sub-items a list inside Posts); `li` adds no box, so the layout is the links'.
     h(
-      "div",
+      "ul",
       { class: "nav" },
-      link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
-      side?.subs ?? null,
-      link("pages", "pages", t("admin.nav.pages")),
-      link("tags", "tag", t("admin.nav.tags")),
-      link("series", "series", t("admin.nav.series")),
-      // Content first (posts, pages, comments, media), then the site's own screens (Stats sits above Settings).
-      as && canModerate(as) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
-      link("media", "media", t("admin.nav.media")),
-      link("stats", "stats", t("admin.nav.stats")),
-      owner ? link("settings", "settings", t("admin.nav.settings")) : null,
+      ...[
+        [link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])), side?.subs],
+        link("pages", "pages", t("admin.nav.pages")),
+        link("tags", "tag", t("admin.nav.tags")),
+        link("series", "series", t("admin.nav.series")),
+        // Content first (posts, pages, comments, media), then the site's own screens (Stats sits above Settings).
+        as && canModerate(as) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
+        link("media", "media", t("admin.nav.media")),
+        link("stats", "stats", t("admin.nav.stats")),
+        owner ? link("settings", "settings", t("admin.nav.settings")) : null,
+      ].map((x) => (x ? h("li", {}, x) : null)),
     ),
     h("div", { class: "spacer" }),
-    h("div", { class: "nav foot" }, viewBlog()),
+    h("ul", { class: "nav foot" }, h("li", {}, viewBlog())),
     meButton,
     moreButton,
   );

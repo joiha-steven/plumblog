@@ -59,23 +59,25 @@ const mount = (kind, boot, params = PARAMS) => {
 };
 
 for (const kind of ["signin", "setup", "invite", "reset"]) {
-  test(`${kind}: the switch lists each language, the current one pressed`, () => {
+  // A menu, not a row of keys: seven keys pushed the form off a phone screen (audit 2026-12-09).
+  test(`${kind}: the switch is one menu of every language, the current one chosen`, () => {
     const root = mount(kind, { lang: "vi", langs: ["en", "vi"] });
-    const group = root.querySelector(".auth-lang [role=group]");
-    assert.ok(group, "language group");
-    assert.equal(group.getAttribute("aria-label"), en["admin.me.language"]);
-    const keys = [...group.querySelectorAll("button")];
-    assert.deepEqual(keys.map((b) => b.tagName + b.getAttribute("type")), ["BUTTONbutton", "BUTTONbutton"]);
-    assert.deepEqual(keys.map((b) => b.getAttribute("aria-pressed")), ["false", "true"]);
+    const menu = root.querySelector(".auth-lang select");
+    assert.ok(menu, "language menu");
+    assert.equal(menu.getAttribute("aria-label"), en["admin.me.language"]);
+    assert.deepEqual([...menu.options].map((o) => [o.value, o.lang]), [["en", "en"], ["vi", "vi"]]);
+    assert.equal(menu.value, "vi");
   });
 }
 
 test("picking the other language sets the cookie and reloads; the current one does nothing", () => {
   const root = mount("setup", { lang: "en", langs: ["en", "vi"] });
-  const [enKey, viKey] = root.querySelectorAll(".auth-lang button");
-  enKey.click();
+  const menu = root.querySelector(".auth-lang select");
+  menu.value = "en";
+  menu.dispatchEvent(new win.Event("change"));
   assert.equal(reloads, 0);
-  viKey.click();
+  menu.value = "vi";
+  menu.dispatchEvent(new win.Event("change"));
   assert.equal(reloads, 1);
   assert.match(document.cookie, /pb_lang=vi/);
 });

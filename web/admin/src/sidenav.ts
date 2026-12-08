@@ -190,7 +190,7 @@ export function postsCount(): HTMLElement[] {
  */
 export function sideNav(screen: Screen): { subs: HTMLElement } {
   const onPosts = screen === "posts";
-  const subs = h("div", { class: "nav-subs" });
+  const subs = h("ul", { class: "nav-subs" });
   const draw = (): void => {
     const f = onPosts ? navFilter() : { status: null, tag: null, series: null };
     const c = state.counts;
@@ -198,13 +198,17 @@ export function sideNav(screen: Screen): { subs: HTMLElement } {
       // Every status, Trash too, before and after the counts: the list never grows or shrinks, so nothing below moves.
       ...SUB_STATUSES.map((s) =>
         h(
-          "a",
-          { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null && f.series === null ? "page" : null },
-          h("span", { class: `dot ${s}` }),
-          h("span", { class: "lbl" }, s === "trashed" ? t("admin.nav.trash") : statusName(s)),
-          // A hidden space: label and count are separate boxes, read as "Drafts 13".
-          h("span", { class: "sr" }, " "),
-          h("span", { class: "count" }, c ? countOf(c, s) : ""),
+          "li",
+          {},
+          h(
+            "a",
+            { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null && f.series === null ? "page" : null },
+            h("span", { class: `dot ${s}` }),
+            h("span", { class: "lbl" }, s === "trashed" ? t("admin.nav.trash") : statusName(s)),
+            // A hidden space: label and count are separate boxes, read as "Drafts 13".
+            h("span", { class: "sr" }, " "),
+            h("span", { class: "count" }, c ? countOf(c, s) : ""),
+          ),
         ),
       ),
     );

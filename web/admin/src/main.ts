@@ -17,7 +17,7 @@ import { screen } from "./screens";
 import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { afterPaint, chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
+import { afterPaint, chunkFailed, closePop, failed, followNetwork, head, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -155,8 +155,10 @@ function render(): void {
   // holding back the first page's title would only make its first paint (LCP) later.
   const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, me && !me.ok ? knownRole() : undefined);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
-  if (me === undefined) main.append(loadingRows());
-  else if (!me.ok) main.append(failed(me.error, () => void load()));
+  // Until the account is known the screen cannot draw, but the page still has its title (the nav item it is under, else the site).
+  const titled = (): HTMLElement => head(root.querySelector('.side [aria-current="page"] .lbl')?.textContent ?? boot.site);
+  if (me === undefined) main.append(titled(), loadingRows());
+  else if (!me.ok) main.append(titled(), failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void refreshPending(api));

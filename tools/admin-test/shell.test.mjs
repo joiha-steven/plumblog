@@ -195,7 +195,7 @@ const draw = (screen, role = "owner") => {
   m.shell(app, screen, "Site", person(role), () => {}, true);
   return app;
 };
-const keys = (app) => [...app.querySelectorAll(".side .nav:not(.foot) > a:not(.in-more), .side .bar-more")].map((e) => e.getAttribute("href") ?? "more");
+const keys = (app) => [...app.querySelectorAll(".side .nav:not(.foot) > li > a:not(.in-more), .side .bar-more")].map((e) => e.getAttribute("href") ?? "more");
 const keydown = (key) => document.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 
 test("the phone bar has five keys for the owner and the writer: Pages and Settings are in More", () => {
@@ -218,6 +218,20 @@ test("the stylesheet puts the five keys in order, hides the rest, and keeps ever
   assert.match(phone, /\.bar-more \{ order: 5; \}/);
   assert.ok(!/type-bar-sm/.test(phone), "no smaller label size on phones");
   assert.ok(!/clip-path: inset/.test(css.slice(css.indexOf("max-width: 599px"), css.indexOf("Page header"))), "labels are never hidden");
+});
+
+// The tablet rail once hid the labels with display: none, leaving eight icon links with no name (axe link-name, audit 2026-12-09).
+test("the rail hides the nav labels from sight only, and every link has a name and a tooltip", () => {
+  const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
+  const rail = /@media \(max-width: 1099px\) \{[\s\S]*?\n\}\n/.exec(css)?.[0] ?? "";
+  assert.ok(rail && !/\.nav \.lbl[^{]*\{ display: none/.test(rail), "no display: none on the labels");
+  assert.match(css, /@media \(min-width: 600px\) and \(max-width: 1099px\) \{ \.nav \.lbl, \.me \.who \{ position: absolute;[^}]*clip: rect\(0 0 0 0\)/);
+  const app = draw("posts");
+  for (const a of app.querySelectorAll(".side .nav a:not(.sub)")) {
+    assert.ok(a.querySelector(".lbl")?.textContent, `${a.getAttribute("href")}: a label`);
+    if (a.getAttribute("href") !== "/") assert.equal(a.getAttribute("title"), a.querySelector(".lbl").textContent);
+  }
+  assert.ok([...app.querySelectorAll(".side ul.nav > li")].length >= 7, "the nav is a list");
 });
 
 test("More opens the sheet with the rest in sidebar order, and Escape closes it and gives focus back", async () => {
