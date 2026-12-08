@@ -1,0 +1,1 @@
+- A post with comments switched off and no comments showed an empty "Comments" heading in Spring. Imported posts all had it. Now there is no section at all (#466).

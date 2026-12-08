@@ -142,6 +142,14 @@ export function offlineDock(on: boolean): void {
   else if (!at) document.body.append(Object.assign(offlineBanner(), { className: "banner dock" }));
 }
 
+/**
+ * The open state, on a trigger only: a popover anchored on text (the editor's "/" menu, a picture) has no
+ * control to carry it, and `aria-expanded` there is invalid ARIA (axe aria-allowed-attr, critical).
+ */
+export function expanded(anchor: Element, open: boolean): void {
+  if (anchor.matches("button, [aria-haspopup]")) anchor.setAttribute("aria-expanded", String(open));
+}
+
 let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; replaced?: HTMLElement } | undefined;
 
 export function closePop(refocus = true): void {
@@ -150,7 +158,7 @@ export function closePop(refocus = true): void {
   pop = undefined;
   el.remove();
   if (replaced) replaced.hidden = false;
-  anchor.setAttribute("aria-expanded", "false");
+  expanded(anchor, false);
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
   if (refocus) anchor.focus();
@@ -227,7 +235,7 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   }
   el.style.left = `${Math.max(edge, Math.min(x, vw - p.width - edge))}px`;
   el.style.top = `${Math.max(edge, y)}px`;
-  anchor.setAttribute("aria-expanded", "true");
+  expanded(anchor, true);
   pop = { ...o, el, anchor };
   // Focus went on to something else on purpose (a menu item opened a dialog): it stays there.
   extra?.popFocusOut(el, anchor, () => pop?.el === el, () => closePop(false));
