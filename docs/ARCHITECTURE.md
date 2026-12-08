@@ -233,6 +233,7 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
 | POST | `/api/v1/packages/themes` | token or session, `theme.manage` | write counter |
 | POST | `/api/v1/packages/zip` | token or session, `theme.manage` | write counter |
 | PUT | `/api/v1/packages/themes/active` | token or session, `theme.manage` | write counter |
+| PUT | `/api/v1/packages/plugins/active` | token or session, `plugin.manage` | write counter |
 
 - write counter: the `WRITE_LIMIT` binding, then a D1 count per user (all its tokens; a non-owner's sessions too): 300 on the free plan, 600 on paid per 60 s, and the rows its writes wrote today under the setting `write_daily_rows` (default 25000 on the free plan, 400000 on paid; each write reserves 40 first); the owner's browser session has its own minute row (`write:user:<id>:session`) and no day cap, so a token can't block the owner's saves. Anonymous: 401 before any count.
 - write counter + upload cap: the write counter, checked before the body is read, then the daily byte cap `upload_daily_bytes` (default 2 GiB on the free plan, 20 on paid) before R2.
