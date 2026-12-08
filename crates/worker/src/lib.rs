@@ -15,6 +15,7 @@ mod limits;
 mod mark;
 mod media;
 mod pages;
+mod reader_locales;
 mod stats;
 mod subrequests;
 mod test_hooks;

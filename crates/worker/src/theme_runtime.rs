@@ -9,6 +9,7 @@
 
 use crate::pages::source;
 use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
+use crate::reader_locales::{self, ReaderLocales};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError, core_css_names};
 use std::cell::RefCell;
@@ -27,30 +28,82 @@ const ASSETS_BINDING: &str = "ASSETS";
 struct Pushed {
     theme: Theme,
     tag: String,
+    /// Kept when the theme was built while the reader asset was not in: its fallback files and
+    /// plugins then lack the other languages' text, so its pages in them are never cached
+    /// ([`choose`]) until [`upgrade`] rebuilds it from this once the asset is in.
+    partial: Option<PushedTheme>,
 }
 
-/// Set once per isolate by [`prepare`]: `None` means the embedded default.
-static PUSHED: OnceLock<Option<Pushed>> = OnceLock::new();
+/// The isolate's pushed theme, apart from the statics so a test can wire its own.
+struct Slots {
+    /// Set once by [`prepare`]: `None` means the embedded default.
+    pushed: OnceLock<Option<Pushed>>,
+    /// `pushed` rebuilt with every language, when it was built without the reader asset and
+    /// the asset came in later ([`Slots::upgrade`]); `None` when that rebuild failed (logged).
+    full: OnceLock<Option<Pushed>>,
+}
 
-fn plugins() -> Vec<Plugin> {
+static SLOTS: Slots = Slots::new();
+static PUSHED: &OnceLock<Option<Pushed>> = &SLOTS.pushed;
+
+/// The pushed theme in use: the rebuilt one once there is one.
+fn active() -> Option<&'static Pushed> {
+    SLOTS.active()
+}
+
+/// Whether rebuilding the pushed theme with the reader asset failed: its pages beyond the
+/// embedded languages stay uncached until the next deploy.
+pub fn rebuild_failed() -> bool {
+    matches!(SLOTS.full.get(), Some(None))
+}
+
+/// The bundled plugins that loaded, with their locale files of the languages beyond the
+/// embedded ones when `extra` (the reader asset) is in.
+fn plugins(extra: Option<&'static ReaderLocales>) -> Vec<Plugin> {
     source::PLUGIN_FILES
         .iter()
         .filter_map(|(name, files)| {
             let url = format!("{PLUGIN_ASSETS_URL}/{name}");
-            Plugin::load(name, files, &url)
+            let mut all = files.to_vec();
+            if let Some(r) = extra {
+                r.add_files(&format!("plugin/{name}/"), &mut all);
+            }
+            Plugin::load(name, &all.as_slice(), &url)
                 .map_err(|e| log(&format!("plugin.broken name={name} detail={e}")))
                 .ok()
         })
         .collect()
 }
 
+/// The default theme's files: the embedded ones plus `extra`'s locale files.
+pub(crate) fn default_files(
+    extra: Option<&'static ReaderLocales>,
+) -> Vec<(&'static str, &'static str)> {
+    let mut all = source::THEME_FILES.to_vec();
+    if let Some(r) = extra {
+        r.add_files("theme/", &mut all);
+    }
+    all
+}
+
+/// The default theme with the bundled plugins that loaded, in the languages `extra` adds.
+pub(crate) fn build(extra: Option<&'static ReaderLocales>) -> Result<Theme, ThemeError> {
+    let files = default_files(extra);
+    Theme::load(&files.as_slice(), None, plugins(extra), THEME_ASSETS_URL)
+}
+
 /// The embedded default theme with the bundled plugins that loaded. Parsing manifests,
-/// locales and templates costs more than rendering a page, so it happens once per isolate.
+/// locales and templates costs more than rendering a page, so it happens once per isolate:
+/// the full one (every language) once [`reader_locales::load`] has the reader asset, the
+/// embedded languages' only until then (pages must not be cached then, `locales_ready`).
 pub fn embedded() -> Result<&'static Theme, &'static ThemeError> {
-    static THEME: OnceLock<Result<Theme, ThemeError>> = OnceLock::new();
-    THEME
-        .get_or_init(|| Theme::load(&source::THEME_FILES, None, plugins(), THEME_ASSETS_URL))
-        .as_ref()
+    static BASE: OnceLock<Result<Theme, ThemeError>> = OnceLock::new();
+    static FULL: OnceLock<Result<Theme, ThemeError>> = OnceLock::new();
+    match reader_locales::loaded() {
+        Some(extra) => FULL.get_or_init(|| build(Some(extra))),
+        None => BASE.get_or_init(|| build(None)),
+    }
+    .as_ref()
 }
 
 /// The theme a page renders with: one that lives as long as the isolate, or an installed one,
@@ -77,10 +130,63 @@ pub fn current() -> Result<ActiveTheme, &'static ThemeError> {
     if let Some(p) = crate::theme_package::selected() {
         return Ok(ActiveTheme::Package(p));
     }
-    match PUSHED.get() {
-        Some(Some(p)) => Ok(ActiveTheme::Static(&p.theme)),
-        _ => embedded().map(ActiveTheme::Static),
+    match active() {
+        Some(p) => Ok(ActiveTheme::Static(&p.theme)),
+        None => embedded().map(ActiveTheme::Static),
     }
+}
+
+/// What one request renders with, read at one moment (no await between the reads), so the
+/// theme, the page key and whether the page may be cached all describe the same render. A
+/// request that picked the English-only base theme must never cache under a later request's
+/// loaded asset or pushed theme.
+#[derive(Clone)]
+pub struct Choice {
+    pub theme: Result<ActiveTheme, &'static ThemeError>,
+    /// Every language's text was in the theme (`reader_locales::locales_ready`).
+    pub ready: bool,
+    /// [`cache_tag`] of the theme.
+    pub tag: &'static str,
+}
+
+impl Choice {
+    /// What names the theme this choice renders with (`served_of`), for [`served_header`].
+    pub fn served(&self) -> Option<&'static str> {
+        served_of(self.tag)
+    }
+}
+
+/// The theme, readiness and tag for a request. Readiness is read first: the asset only ever
+/// gets loaded, so a default theme read after a true `ready` has every language; a pushed one
+/// has them only when built with the asset ([`Pushed::partial`]), an installed one likewise
+/// (`theme_package::Loaded::partial`).
+pub fn choose() -> Choice {
+    let ready = reader_locales::locales_ready();
+    if let Some(p) = crate::theme_package::selected() {
+        return Choice {
+            ready: ready && !p.partial,
+            tag: p.tag,
+            theme: Ok(ActiveTheme::Package(p)),
+        };
+    }
+    match active() {
+        Some(p) => Choice {
+            theme: Ok(ActiveTheme::Static(&p.theme)),
+            ready: ready_with(p, ready),
+            tag: &p.tag,
+        },
+        None => Choice {
+            theme: embedded().map(ActiveTheme::Static),
+            ready,
+            tag: "",
+        },
+    }
+}
+
+/// Whether pages `p` renders may be cached, given [`reader_locales::locales_ready`]: never in
+/// the asset's languages while `p` was built without it.
+fn ready_with(p: &Pushed, ready: bool) -> bool {
+    ready && p.partial.is_none()
 }
 
 /// Part of the page cache key and `ETag`: empty for the embedded default (so keys stay what
@@ -91,18 +197,12 @@ pub fn cache_tag() -> &'static str {
     if let Some(p) = crate::theme_package::selected() {
         return p.tag;
     }
-    match PUSHED.get() {
-        Some(Some(p)) => &p.tag,
-        _ => "",
-    }
+    active().map_or("", |p| &p.tag)
 }
 
 /// The pushed theme, when [`prepare`] loaded one.
 pub fn pushed() -> Option<&'static Theme> {
-    match PUSHED.get() {
-        Some(Some(p)) => Some(&p.theme),
-        _ => None,
-    }
+    active().map(|p| &p.theme)
 }
 
 /// The theme name `PLUMBLOG_THEME` binds, trimmed; empty for the embedded default.
@@ -118,10 +218,10 @@ pub fn unavailable(env: &Env, name: &str) -> bool {
     bound(env) == name && pushed().is_none_or(|t| t.name() != name)
 }
 
-/// What names the theme that rendered a page: the pushed theme's hash prefix, `p` and the
-/// installed theme's, `None` for the default. [`served_header`] turns it into a header.
-pub fn served_tag() -> Option<&'static str> {
-    let tag = cache_tag();
+/// What names the theme that rendered a page, from its cache tag: the pushed theme's hash
+/// prefix, `p` and the installed theme's, `None` for the default. [`served_header`] turns it
+/// into a header.
+fn served_of(tag: &'static str) -> Option<&'static str> {
     tag.strip_prefix("-t")
         .or_else(|| tag.strip_prefix('-').filter(|t| t.starts_with('p')))
 }
@@ -134,7 +234,7 @@ pub fn set_served(h: &worker::Headers, served: Option<&str>) -> worker::Result<(
     }
 }
 
-/// The header for a [`served_tag`]: `x-plumblog-theme` for a pushed theme (what `blog deploy`
+/// The header for a [`Choice::served`] value: `x-plumblog-theme` for a pushed theme (what `blog deploy`
 /// checks), `x-plumblog-package` for an installed one. Hash prefixes are hex, so never `p...`.
 pub fn served_header(served: &str) -> (&'static str, &str) {
     match served.strip_prefix('p') {
@@ -154,6 +254,7 @@ pub(crate) enum LogKind {
     RenderFailed,
     PackageFetchFailed,
     UnknownCoreCss,
+    ReaderLocales,
 }
 
 /// Logs `line` unless a line of `kind` was logged in this isolate; true when it logged.
@@ -179,10 +280,7 @@ pub fn fallback(path: &str, detail: &str) -> Option<&'static Theme> {
     if let Some(p) = crate::theme_package::selected() {
         return fallback_from(p.theme.name(), path, detail);
     }
-    let Some(Some(p)) = PUSHED.get() else {
-        return None;
-    };
-    fallback_from(p.theme.name(), path, detail)
+    fallback_from(active()?.theme.name(), path, detail)
 }
 
 pub(crate) fn fallback_from(name: &str, path: &str, detail: &str) -> Option<&'static Theme> {
@@ -197,12 +295,14 @@ pub(crate) fn fallback_from(name: &str, path: &str, detail: &str) -> Option<&'st
 }
 
 /// What fetching `theme.json` gave.
-enum Fetched {
+pub(crate) enum Fetched {
     Body(String),
     /// 404: the binding names a theme that was never pushed (or was removed).
     Missing,
     /// Over [`MAX_DOCUMENT`] (declared or read): never parsed.
     TooLarge(usize),
+    /// Not UTF-8: the same bytes come back on every fetch, so never worth asking again.
+    NotText,
     /// Anything else: worth trying again on a later request.
     Failed(String),
 }
@@ -232,6 +332,16 @@ fn decide(name: &str, fetched: Fetched) -> Result<Option<Pushed>, String> {
             );
             return Ok(None);
         }
+        Fetched::NotText => {
+            log_once(
+                LogKind::Invalid,
+                &format!(
+                    "theme.pushed_invalid name={name} detail=theme.json is not UTF-8; using the \
+                     default theme"
+                ),
+            );
+            return Ok(None);
+        }
         Fetched::Failed(e) => return Err(e),
     };
     match load(name, &json) {
@@ -248,27 +358,39 @@ fn decide(name: &str, fetched: Fetched) -> Result<Option<Pushed>, String> {
 
 /// Parses and loads a pushed theme.
 fn load(name: &str, json: &str) -> Result<Pushed, String> {
-    load_parsed(name, &PushedTheme::parse(json, name)?)
+    load_parsed(name, PushedTheme::parse(json, name)?)
 }
 
 /// Loads a parsed push; templates it lacks come from the default theme.
-fn load_parsed(name: &str, pushed: &PushedTheme) -> Result<Pushed, String> {
+fn load_parsed(name: &str, pushed: PushedTheme) -> Result<Pushed, String> {
+    let (theme, partial) = load_theme(name, &pushed, &format!("/_theme/{name}/assets"))?;
     Ok(Pushed {
-        theme: load_theme(name, pushed, &format!("/_theme/{name}/assets"))?,
+        theme,
         tag: format!("-t{}", &pushed.hash[..16]),
+        partial: partial.then_some(pushed),
     })
 }
 
 /// Loads a theme document (pushed or installed) whose `assets/` are served at `assets_url`;
 /// templates and locales it lacks come from the default theme. The contract `api` range is
-/// checked here (`Theme::load`), so a theme the core cannot run never loads.
+/// checked here (`Theme::load`), so a theme the core cannot run never loads. True beside it
+/// when it was built without the reader asset while one is needed: its fallback files and
+/// plugins then lack those languages, so its pages in them must not be cached.
 pub(crate) fn load_theme(
     name: &str,
     pushed: &PushedTheme,
     assets_url: &str,
-) -> Result<Theme, String> {
-    let default: &[(&str, &str)] = source::THEME_FILES;
-    let theme = Theme::load(pushed, Some(&default), plugins(), assets_url).map_err(|e| e.detail)?;
+) -> Result<(Theme, bool), String> {
+    let extra = reader_locales::loaded();
+    let partial = extra.is_none() && !reader_locales::locales_ready();
+    let default = default_files(extra);
+    let theme = Theme::load(
+        pushed,
+        Some(&default.as_slice()),
+        plugins(extra),
+        assets_url,
+    )
+    .map_err(|e| e.detail)?;
     if theme.name() != name {
         return Err(format!(
             "theme name {:?} is not the active theme {name:?}",
@@ -286,7 +408,76 @@ pub(crate) fn load_theme(
             ),
         );
     }
-    Ok(theme)
+    Ok((theme, partial))
+}
+
+/// `p` rebuilt with every language, once the reader asset is in; `None` while it is not, or
+/// when `p` had them already.
+fn rebuilt(p: &Pushed) -> Option<Result<Pushed, String>> {
+    let source = p.partial.as_ref()?;
+    reader_locales::loaded()?;
+    Some(load_parsed(p.theme.name(), source.clone()))
+}
+
+impl Slots {
+    const fn new() -> Self {
+        Self {
+            pushed: OnceLock::new(),
+            full: OnceLock::new(),
+        }
+    }
+
+    fn active(&self) -> Option<&Pushed> {
+        match (self.pushed.get(), self.full.get()) {
+            (Some(Some(_)), Some(Some(full))) => Some(full),
+            (Some(Some(p)), _) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// Records the first request's choice (two may race through the await; the first stands),
+    /// then [`Slots::upgrade`]s it: the asset may be in by now.
+    fn settle(&self, choice: Option<Pushed>) {
+        let _ = self.pushed.set(choice);
+        self.upgrade();
+    }
+
+    /// A later request: the asset step (a retried failure may succeed now), then
+    /// [`Slots::upgrade`].
+    async fn after_asset(&self, asset: impl Future<Output = bool>) {
+        let _ = asset.await;
+        self.upgrade();
+    }
+
+    /// Rebuilds a pushed theme that was built without the reader asset, once per isolate, as
+    /// soon as the asset is in, so its pages in those languages become cacheable with their
+    /// own text.
+    fn upgrade(&self) {
+        let Some(Some(p)) = self.pushed.get() else {
+            return;
+        };
+        if self.full.get().is_some() {
+            return;
+        }
+        match rebuilt(p) {
+            None => {}
+            Some(Ok(full)) => {
+                let _ = self.full.set(Some(full));
+            }
+            Some(Err(e)) => {
+                log_once(
+                    LogKind::Invalid,
+                    &format!(
+                        "theme.pushed_invalid name={} detail={e}; rebuilding with every \
+                         language failed, its pages beyond the embedded languages stay \
+                         uncached",
+                        p.theme.name()
+                    ),
+                );
+                let _ = self.full.set(None);
+            }
+        }
+    }
 }
 
 /// Theme names are URL path segments: the same shape as option owner names.
@@ -297,12 +488,28 @@ fn plain_name(n: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-/// Chooses the theme for this isolate, fetching `theme.json` once (a single request, no
+/// The reader asset's step, then the pushed theme's: the theme never depends on how the asset
+/// went. A failed or final asset only keeps the other languages' pages uncached
+/// (`Choice::ready`); the theme's own locale files cover them, and its fallback files include
+/// the asset's only when it is in by now (the asset step runs first). Futures, so a test can
+/// feed both outcomes.
+async fn steps(
+    name: &str,
+    asset: impl Future<Output = bool>,
+    theme: impl Future<Output = Fetched>,
+) -> Result<Option<Pushed>, String> {
+    let _ = asset.await;
+    decide(name, theme.await)
+}
+
+/// Chooses the theme for this isolate, fetching the reader locale asset and `theme.json` once (a single request, no
 /// per-file fetches). Call before [`current`] or [`cache_tag`] on any request that renders
 /// or checks theme options; after the first success it costs nothing.
 pub async fn prepare(env: &Env) {
     keep_env(env);
     if PUSHED.get().is_some() {
+        // Chosen already; the asset may still be wanted (a retried failure).
+        SLOTS.after_asset(reader_locales::load(env)).await;
         return;
     }
     let name = env
@@ -311,10 +518,12 @@ pub async fn prepare(env: &Env) {
         .unwrap_or_default();
     let name = name.trim();
     if name.is_empty() {
+        let _ = reader_locales::load(env).await;
         let _ = PUSHED.set(None);
         return;
     }
     if !plain_name(name) {
+        let _ = reader_locales::load(env).await;
         log_once(
             LogKind::Invalid,
             &format!(
@@ -325,12 +534,17 @@ pub async fn prepare(env: &Env) {
         let _ = PUSHED.set(None);
         return;
     }
-    let started = worker::Date::now().as_millis();
-    let fetched = fetch(env, name).await;
-    let fetched_at = worker::Date::now().as_millis();
-    match decide(name, fetched) {
+    let times = std::cell::Cell::new((0, 0));
+    let theme_fetch = async {
+        let started = worker::Date::now().as_millis();
+        let fetched = fetch(env, name).await;
+        times.set((started, worker::Date::now().as_millis()));
+        fetched
+    };
+    match steps(name, reader_locales::load(env), theme_fetch).await {
         Ok(choice) => {
             if let Some(p) = &choice {
+                let (started, fetched_at) = times.get();
                 log(&format!(
                     "theme.pushed_loaded name={name} tag={} fetch_ms={} load_ms={}",
                     p.tag,
@@ -338,8 +552,7 @@ pub async fn prepare(env: &Env) {
                     worker::Date::now().as_millis().saturating_sub(fetched_at)
                 ));
             }
-            // Two requests may race through the await; the first choice stands.
-            let _ = PUSHED.set(choice);
+            SLOTS.settle(choice);
         }
         Err(e) => {
             log_once(
@@ -408,12 +621,18 @@ pub fn set_absent(names: &[&str]) {
 }
 
 async fn fetch(env: &Env, name: &str) -> Fetched {
+    fetch_asset(env, &format!("/_theme/{name}/theme.json")).await
+}
+
+/// One static asset's text through the ASSETS binding, one request, capped at
+/// [`MAX_DOCUMENT`].
+pub(crate) async fn fetch_asset(env: &Env, path: &str) -> Fetched {
     let assets = match env.assets(ASSETS_BINDING) {
         Ok(a) => a,
         Err(e) => return Fetched::Failed(format!("{ASSETS_BINDING} binding: {e}")),
     };
     // The host is ignored by the assets binding; only the path picks the file.
-    let url = format!("https://assets.invalid/_theme/{name}/theme.json");
+    let url = format!("https://assets.invalid{path}");
     crate::subrequests::count();
     let mut resp = match assets.fetch(url, None).await {
         Ok(r) => r,
@@ -456,10 +675,7 @@ async fn read_capped(resp: &mut worker::Response) -> Fetched {
             return Fetched::TooLarge(buf.len());
         }
     }
-    String::from_utf8(buf).map_or_else(
-        |_| Fetched::Failed("read: theme.json is not UTF-8".to_owned()),
-        Fetched::Body,
-    )
+    String::from_utf8(buf).map_or(Fetched::NotText, Fetched::Body)
 }
 
 /// A Worker log warning, as `plugin.broken` always was (`console_warn!` only exists in wasm;
@@ -472,214 +688,4 @@ pub(crate) fn log(line: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        AtomicU8, Fetched, LogKind, decide, embedded, fallback, fallback_from, load, load_parsed,
-        log_once_in, plain_name,
-    };
-    use crate::pages::source;
-    use plumblog_render::{PushedTheme, THEME_API};
-
-    const HASH: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
-
-    /// The embedded default, renamed `paper`, with `edit` applied to its files.
-    fn pushed(edit: impl Fn(&mut PushedTheme)) -> PushedTheme {
-        let mut t = PushedTheme {
-            api: THEME_API,
-            name: "paper".into(),
-            version: "0.2.0".into(),
-            hash: HASH.into(),
-            files: source::THEME_FILES
-                .iter()
-                .map(|(p, t)| ((*p).to_owned(), (*t).to_owned()))
-                .collect(),
-            assets: std::collections::BTreeMap::new(),
-        };
-        let manifest =
-            t.files["theme.toml.json"].replacen("\"name\":\"spring\"", "\"name\":\"paper\"", 1);
-        t.files.insert("theme.toml.json".into(), manifest);
-        edit(&mut t);
-        t
-    }
-
-    /// The default renamed `paper`, grown to about `total` bytes of `theme.json`: a third
-    /// each in CSS rules, template markup and locale keys, the three costs of a load.
-    pub(crate) fn padded(total: usize) -> String {
-        use std::fmt::Write as _;
-        let mut t = pushed(|_| {});
-        let base = t.to_json().len();
-        let third = total.saturating_sub(base) / 3;
-        let mut css = t.files["style.css"].clone();
-        let mut html = t.files["templates/tag.html"].clone();
-        let mut locale: serde_json::Value =
-            serde_json::from_str(&t.files["locales/en.toml.json"]).unwrap();
-        let mut pad = serde_json::Map::new();
-        let (c0, h0) = (css.len(), html.len());
-        let mut pad_len = 0;
-        let mut n = 0;
-        while css.len() - c0 < third {
-            let _ = writeln!(
-                css,
-                ".pad-{n} > a:hover {{ margin: 0 {n}px; color: var(--c-text); }}"
-            );
-            n += 1;
-        }
-        while html.len() - h0 < third {
-            let _ = writeln!(
-                html,
-                "{{% if page.title %}}<p class=\"pad-{n}\">{{{{ page.title }}}}</p>{{% endif %}}"
-            );
-            n += 1;
-        }
-        while pad_len < third {
-            let text = format!("Text number {n} for padding");
-            pad_len += text.len() + 8;
-            pad.insert(format!("k{n}"), text.into());
-            n += 1;
-        }
-        locale["pad"] = pad.into();
-        t.files.insert("style.css".into(), css);
-        t.files.insert("templates/tag.html".into(), html);
-        t.files
-            .insert("locales/en.toml.json".into(), locale.to_string());
-        t.to_json()
-    }
-
-    /// Cold load cost by `theme.json` size, natively (`cargo test --release -p
-    /// plumblog-worker -- --ignored --nocapture theme_load_cost`); wasm is 1.5-3x slower.
-    #[test]
-    #[ignore = "timing table, run by hand"]
-    fn theme_load_cost() {
-        for kb in [77, 256, 512, 1024, 2048] {
-            let json = padded(kb * 1024);
-            let mut best = f64::MAX;
-            for _ in 0..5 {
-                let t0 = std::time::Instant::now();
-                load("paper", &json).unwrap();
-                best = best.min(t0.elapsed().as_secs_f64() * 1000.0);
-            }
-            println!(
-                "theme.json {:>5} KB: parse+load {best:.1} ms",
-                json.len() / 1024
-            );
-        }
-    }
-
-    #[test]
-    fn a_valid_push_loads_with_its_own_assets_and_cache_tag() {
-        let p = load_parsed("paper", &pushed(|_| {})).unwrap();
-        assert_eq!(p.theme.name(), "paper");
-        assert_eq!(p.tag, "-ta1b2c3d4e5f60718");
-        assert!(
-            p.theme.css().contains("/_theme/paper/assets/fonts/"),
-            "fonts from the push"
-        );
-    }
-
-    #[test]
-    fn missing_templates_come_from_the_default() {
-        let t = pushed(|t| {
-            t.files
-                .retain(|p, _| !p.starts_with("templates/") || p == "templates/base.html");
-        });
-        assert!(load_parsed("paper", &t).is_ok());
-    }
-
-    #[test]
-    fn every_failure_falls_back_to_the_default() {
-        type Edit = fn(&mut PushedTheme);
-        let edits: [(Edit, &str); 3] = [
-            (
-                |t| {
-                    t.files.remove("theme.toml.json");
-                },
-                "theme.toml.json is missing",
-            ),
-            (
-                |t| {
-                    t.files
-                        .insert("templates/home.html".into(), "{% if %}".into());
-                },
-                "home.html",
-            ),
-            (
-                |t| {
-                    let s = t.files["theme.toml.json"]
-                        .replace("\"name\":\"paper\"", "\"name\":\"other\"");
-                    t.files.insert("theme.toml.json".into(), s);
-                },
-                "not the active theme",
-            ),
-        ];
-        for (edit, why) in edits {
-            let e = load_parsed("paper", &pushed(edit)).err().expect(why);
-            assert!(e.contains(why), "{why}: {e}");
-        }
-        // Another api either way: the first format (TOML text in `files`) is not read.
-        let other_api = |api: u32| {
-            format!(r#"{{"api":{api},"name":"paper","version":"1","hash":"{HASH}","files":{{}}}}"#)
-        };
-        let (newer, older) = (other_api(THEME_API + 1), other_api(THEME_API - 1));
-        for (json, why) in [
-            ("{not json", "theme.json"),
-            (newer.as_str(), "api"),
-            (older.as_str(), "api"),
-        ] {
-            let e = load("paper", json).err().expect(why);
-            assert!(e.contains(why), "{why}: {e}");
-            assert!(
-                matches!(decide("paper", Fetched::Body(json.to_owned())), Ok(None)),
-                "{why}"
-            );
-        }
-        assert!(matches!(decide("paper", Fetched::Missing), Ok(None)));
-        // A failed fetch is retried later: it decides nothing for the isolate.
-        assert!(decide("paper", Fetched::Failed("x".into())).is_err());
-        assert!(embedded().is_ok());
-    }
-
-    #[test]
-    fn a_render_failure_falls_back_only_from_a_pushed_theme() {
-        // No pushed theme in this isolate: a failing default has nothing behind it.
-        assert!(fallback("/x", "boom").is_none());
-        let t = fallback_from("paper", "/x", "boom").expect("the default");
-        assert_eq!(t.name(), "spring");
-    }
-
-    #[test]
-    fn a_document_over_the_cap_is_never_parsed() {
-        assert!(matches!(
-            decide("paper", Fetched::TooLarge(super::MAX_DOCUMENT + 1)),
-            Ok(None)
-        ));
-    }
-
-    #[test]
-    fn each_log_kind_is_logged_once_without_hiding_the_others() {
-        let logged = AtomicU8::new(0);
-        let once = |k| log_once_in(&logged, k, "theme.pushed_test");
-        assert!(once(LogKind::FetchFailed));
-        assert!(!once(LogKind::FetchFailed));
-        // A later render failure still logs, once.
-        assert!(once(LogKind::RenderFailed));
-        assert!(!once(LogKind::RenderFailed));
-        for k in [
-            LogKind::Missing,
-            LogKind::Invalid,
-            LogKind::TooLarge,
-            LogKind::PackageFetchFailed,
-        ] {
-            assert!(once(k));
-        }
-    }
-
-    #[test]
-    fn theme_names_are_plain_path_segments() {
-        for ok in ["paper", "a-b_1"] {
-            assert!(plain_name(ok), "{ok}");
-        }
-        for bad in ["", "../x", "a/b", "Paper", "1a", &"a".repeat(65)] {
-            assert!(!plain_name(bad), "{bad}");
-        }
-    }
-}
+mod tests;

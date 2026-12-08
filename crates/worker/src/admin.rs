@@ -11,7 +11,8 @@ use crate::d1::D1Store;
 use crate::keys;
 use crate::mark::{BRAND_PLATE, plum_icon};
 use crate::pages::core_text;
-use crate::pages::source::{ADMIN_PRELOAD, CORE_LOCALES, ReaderSource};
+use crate::pages::source::{ADMIN_PRELOAD, ReaderSource};
+use crate::reader_locales::{core_strings, langs};
 use plumblog_i18n::{Catalog, Key};
 use worker::{Env, Headers, Request, Response, Result};
 
@@ -101,6 +102,9 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
             crate::pages::reader_db::parse_settings(&[])
         }
     };
+    // The shell's title and noscript text come from the core text of every language; a failed
+    // load is logged there and the shell is then English.
+    crate::reader_locales::load(env).await;
     let lang = pick_lang(
         req.headers().get("cookie")?.as_deref(),
         req.headers().get("accept-language")?.as_deref(),
@@ -175,11 +179,6 @@ fn is_file(path: &str) -> bool {
             .is_some_and(|last| last.contains('.'))
 }
 
-/// Languages the admin speaks: every core locale file.
-fn langs() -> impl Iterator<Item = &'static str> {
-    CORE_LOCALES.iter().map(|(l, _)| *l)
-}
-
 /// The cookie's language, else the first `Accept-Language` entry the admin speaks, else the
 /// site language, else English. On the auth pages a stored site language (`set_lang`) goes
 /// before `Accept-Language`: nobody can use the switch before an account exists, and the
@@ -191,7 +190,21 @@ fn pick_lang(
     site_lang: &str,
     auth_page: bool,
 ) -> String {
-    let speaks = |l: &str| langs().any(|x| x == l);
+    pick_lang_in(&langs(), cookie, accept, set_lang, site_lang, auth_page)
+}
+
+/// [`pick_lang`] among `available`. Tags match as `plumblog_i18n::best_match` says (`zh-TW`
+/// is `zh-hant`, `es-419` is `es`); the cookie holds a language exactly.
+fn pick_lang_in(
+    available: &[&'static str],
+    cookie: Option<&str>,
+    accept: Option<&str>,
+    set_lang: Option<&str>,
+    site_lang: &str,
+    auth_page: bool,
+) -> String {
+    let speaks = |l: &str| available.contains(&l);
+    let nearest = |tag: &str| plumblog_i18n::best_match(tag, available);
     let from_cookie = cookie.into_iter().flat_map(|c| c.split(';')).find_map(|p| {
         let (k, v) = p.trim().split_once('=')?;
         (k == LANG_COOKIE && speaks(v)).then(|| v.to_owned())
@@ -206,19 +219,13 @@ fn pick_lang(
             .into_iter()
             .flat_map(|a| a.split(','))
             .filter_map(|p| p.split(';').next())
-            .map(|tag| {
-                tag.trim()
-                    .split('-')
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase()
-            })
-            .find(|l| speaks(l))
+            .find_map(|tag| nearest(tag.trim()))
+            .map(str::to_owned)
     };
     from_cookie
         .or_else(from_set)
         .or_else(from_header)
-        .or_else(|| speaks(site_lang).then(|| site_lang.to_owned()))
+        .or_else(|| nearest(site_lang).map(str::to_owned))
         .unwrap_or_else(|| "en".to_owned())
 }
 
@@ -226,7 +233,7 @@ fn pick_lang(
 /// languages on offer, the site name and the style nonce. The UI text is the admin bundle's
 /// own (`/admin/i18n/<lang>.js`, built by scripts/admin-build), preloaded by the shell.
 fn boot_json(lang: &str, site: &str, nonce: &str) -> String {
-    let langs: Vec<String> = langs().map(quote).collect();
+    let langs: Vec<String> = langs().into_iter().map(quote).collect();
     format!(
         "{{\"lang\":{},\"langs\":[{}],\"site\":{},\"nonce\":{}}}",
         quote(lang),
@@ -237,20 +244,7 @@ fn boot_json(lang: &str, site: &str, nonce: &str) -> String {
 }
 
 fn text(lang: &str, key: Key, site: &str) -> String {
-    let all = |l: &str| {
-        CORE_LOCALES
-            .iter()
-            .find(|(name, _)| *name == l)
-            .and_then(|(_, src)| match plumblog_i18n::parse(src) {
-                Ok(m) => Some(m),
-                Err(e) => {
-                    worker::console_error!("admin: embedded locale {l}: {e}");
-                    None
-                }
-            })
-            .unwrap_or_default()
-    };
-    Catalog::new(all(lang), all("en"))
+    Catalog::new(core_strings(lang), core_strings("en"))
         .with_lang(lang)
         .t(key, &[("site", site.to_owned())])
 }
@@ -350,7 +344,9 @@ use crate::mark::escape;
 
 #[cfg(test)]
 mod tests {
-    use super::{boot_json, csp, is_auth_page, is_file, manifest, pick_lang, shell, uses_faces};
+    use super::{
+        boot_json, csp, is_auth_page, is_file, manifest, pick_lang, pick_lang_in, shell, uses_faces,
+    };
 
     #[test]
     fn files_are_told_apart_from_client_routes() {
@@ -371,6 +367,25 @@ mod tests {
         ] {
             assert!(!is_file(r), "{r}");
         }
+    }
+
+    #[test]
+    fn header_tags_match_regions_and_chinese_scripts() {
+        let all = ["en", "es", "ja", "vi", "zh-hans", "zh-hant"];
+        let pick = |accept, available: &[&'static str]| {
+            pick_lang_in(available, None, Some(accept), None, "en", false)
+        };
+        assert_eq!(pick("zh-TW,zh;q=0.9", &all), "zh-hant");
+        assert_eq!(pick("zh-HK", &all), "zh-hant");
+        assert_eq!(pick("zh-CN,zh;q=0.9", &all), "zh-hans");
+        assert_eq!(pick("es-419, en;q=0.5", &all), "es");
+        assert_eq!(pick("ja-JP", &all), "ja");
+        // No fallback to the other script: the site language (here English) answers.
+        assert_eq!(pick("zh-TW", &["en", "zh-hans"]), "en");
+        assert_eq!(
+            pick_lang_in(&all, Some("pb_lang=zh-hant"), None, None, "en", false),
+            "zh-hant"
+        );
     }
 
     #[test]
