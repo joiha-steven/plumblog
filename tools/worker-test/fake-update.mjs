@@ -312,6 +312,9 @@ function deployRoutes(cf, req, url, body, json) {
     const jwt = metadata?.assets?.jwt;
     if (cf.spent.has(jwt)) return json(400, { success: false, errors: [{ code: 10200, message: "Completion token has already been consumed" }] }), true;
     if (!cf.completions.has(jwt)) return json(400, { success: false, errors: [{ code: 10201, message: "Invalid completion token" }] }), true;
+    // `bindings_inherit=strict`: an inherited name the running version lacks fails the upload.
+    const lost = (metadata?.bindings ?? []).find((b) => b.type === "inherit" && !cf.bindings.some((r) => r.name === b.name));
+    if (lost) return json(400, { success: false, errors: [{ code: 10021, message: `binding ${lost.name} could not be inherited` }] }), true;
     cf.spent.add(jwt);
     if (cf.failUpload) {
       const status = cf.failUpload === true ? 500 : cf.failUpload;

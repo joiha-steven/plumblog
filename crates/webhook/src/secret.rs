@@ -51,6 +51,17 @@ impl SealKey {
     pub fn bytes(&self) -> &[u8; KEY_LEN] {
         &self.0
     }
+
+    /// A new `WEBHOOK_KEY` value in the form [`Self::parse`] reads: base64 of [`KEY_LEN`]
+    /// random bytes, as `blog setup` makes it. For a site whose secret is missing.
+    ///
+    /// # Errors
+    /// When the platform has no randomness.
+    pub fn new_text<C: WebhookCrypto>(crypto: &C) -> Result<String> {
+        let mut b = [0u8; KEY_LEN];
+        crypto.random_bytes(&mut b)?;
+        Ok(b64::encode(&b))
+    }
 }
 
 /// A signing secret in the clear. `Debug` never prints it.

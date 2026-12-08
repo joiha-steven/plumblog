@@ -13,7 +13,7 @@ use plumblog_syslog::{EventKind, Scope, request_id};
 use plumblog_webhook::{Policy, Sender, WebhookEvent, create_webhook, enqueue};
 use worker::{Context, Env, Request, Response, Result, console_error};
 
-use super::{Fetch, WebCrypto, delivery_limit, now_ms, policy, post_info, raw_key};
+use super::{Fetch, WebCrypto, delivery_limit, now_ms, policy, post_info};
 use crate::d1::D1Store;
 
 const PREFIX: &str = "/__webhooks/";
@@ -104,7 +104,12 @@ pub async fn handle(req: &Request, env: &Env, ctx: &Context) -> Result<Option<Re
             }
         }
         "deliver" => {
-            let raw = raw_key(env);
+            let raw = crate::generated_keys::webhook_key_for_delivery(
+                env,
+                &store,
+                scope.request_id().as_str(),
+            )
+            .await;
             let sender = Sender {
                 store: &store,
                 crypto: &WebCrypto,
@@ -132,7 +137,14 @@ async fn create(
     events: &[WebhookEvent],
     pol: Policy,
 ) -> Result<Option<Response>> {
-    let raw = raw_key(env);
+    let rid = scope.request_id().as_str();
+    let raw = match crate::generated_keys::webhook_key(env, store, now_ms(), rid).await {
+        Ok(k) => Some(k),
+        Err(e) => {
+            console_error!("{} webhook key: {e}", scope.log_prefix());
+            None
+        }
+    };
     match create_webhook(
         store,
         &WebCrypto,

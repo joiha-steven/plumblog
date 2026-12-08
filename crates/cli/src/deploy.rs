@@ -1293,11 +1293,9 @@ fn steps(
         .filter(|m| !flow.before.contains(m))
         .cloned()
         .collect();
-    if let Err(f) = migrated {
-        rec.outcome = "migration_failed".into();
-        return Err(f);
-    }
+    migrated.inspect_err(|_| rec.outcome = "migration_failed".into())?;
     put_record(run, rec)?;
+    crate::generated_keys::for_deploy(run, &site.worker, db)?;
     crate::plan::save(run, db, flow.seen);
     crate::markers::reconcile_with(run, site, &flow.plugins_on);
     release(run, site, b, rec, flow)

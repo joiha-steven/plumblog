@@ -3,10 +3,10 @@ use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use super::{MemoryStore, conflict, count, invalid};
 use crate::{
     ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, MAX_FAILURE_KEYS,
-    NewSession, NewUser, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY,
-    OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS,
-    OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded, SETUP_CODE_EXPIRES_KEY,
-    SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
+    NewSession, NewUser, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
+    OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
+    OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded,
+    SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
 };
 
 /// `window_start + window_ms <= now`, overflow-safe.
@@ -335,6 +335,32 @@ impl SetupStore for MemoryStore {
             })?;
             s.settings.remove(SETUP_CODE_HASH_KEY);
             s.settings.remove(SETUP_CODE_EXPIRES_KEY);
+            Ok(id)
+        })
+    }
+
+    async fn create_first_owner_by_secret(
+        &self,
+        user: NewUser,
+        origin_json: &str,
+        now: i64,
+    ) -> Result<UserId> {
+        self.write(|s| {
+            if !s.users.is_empty() {
+                return Err(Error::new(
+                    ErrorCode::SetupInvalid,
+                    "a user already exists: setup is closed",
+                ));
+            }
+            let id = s.insert_user(NewUser {
+                role: Role::Owner,
+                ..user
+            })?;
+            s.settings.remove(SETUP_CODE_HASH_KEY);
+            s.settings.remove(SETUP_CODE_EXPIRES_KEY);
+            s.settings
+                .entry(ORIGIN_KEY.to_owned())
+                .or_insert_with(|| (origin_json.to_owned(), now));
             Ok(id)
         })
     }
