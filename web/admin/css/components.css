@@ -4,6 +4,8 @@
 /* ===== Base ===== */
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #app { height: 100%; }
+/* Safari's text autosizing enlarges wide blocks of text on wide screens (iPhone Duo open, landscape) and leaves the rest, so sizes drift apart; the type scale is the only size. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 img { height: auto; }
 body { margin: 0; background: var(--surface); color: var(--text); font: var(--type-body); -webkit-font-smoothing: antialiased; overflow: hidden; }
 /* Korean breaks between words, not inside them; long words still wrap (overflow-wrap). */
