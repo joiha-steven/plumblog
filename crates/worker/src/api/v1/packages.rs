@@ -85,11 +85,11 @@ async fn hash_matches(ctx: &Ctx, hash: &str, input: &[u8]) -> Result<()> {
 }
 
 /// The buffered package routes: `GET /api/v1/packages`, `PUT .../blobs/{sha}`, `POST .../themes`,
-/// `PUT .../themes/active` and `PUT .../plugins/active`.
+/// `PUT .../themes/active`, `PUT .../plugins/active` and `DELETE .../{themes|plugins}/{author}/{name}/{version}`.
 ///
 /// # Errors
 /// The module's refusal as its code (`package.invalid`, `package.incomplete` with `missing`,
-/// `store.conflict`, `store.not_found`, `input.invalid`, `store.failed`), an install the theme
+/// `package.in_use`, `store.conflict`, `store.not_found`, `input.invalid`, `store.failed`), an install the theme
 /// engine refuses, or `internal` when the module cannot be reached.
 pub async fn handle(
     ctx: &Ctx,
@@ -103,6 +103,7 @@ pub async fn handle(
         RouteId::PackageThemeInstall => ("theme_post", 201),
         RouteId::PackageThemeActivate => ("activate", 200),
         RouteId::PackagePluginActivate => ("plugin_activate", 200),
+        RouteId::PackageThemeRemove | RouteId::PackagePluginRemove => ("remove", 200),
         // Its body is a stream: `dispatch_part` hands it to [`zip`], never this buffered path.
         RouteId::PackageZipInstall => {
             return Err(Error::new(
@@ -117,9 +118,16 @@ pub async fn handle(
     }
     // Built from scratch: the route and its checked fields, never the request's headers.
     let (params, json) = (Object::new(), Object::new());
-    if let Some(sha) = input.str("sha") {
-        set(&params, "sha", &sha.into());
+    for name in ["sha", "author", "name", "version"] {
+        if let Some(v) = input.str(name) {
+            set(&params, name, &v.into());
+        }
     }
+    let kind = match id {
+        RouteId::PackagePluginRemove => PackageKind::Plugin,
+        _ => PackageKind::Theme,
+    };
+    set(&params, "kind", &kind.as_str().into());
     for name in ["id", "version", "default", "off"] {
         if let Some(v) = input.json(name).and_then(|j| JSON::parse(&j).ok()) {
             set(&json, name, &v);

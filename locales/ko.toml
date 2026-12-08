@@ -1999,6 +1999,12 @@ plugin_hosts = "이 플러그인은 다음 사이트와 통신한다고 밝혔�
 plugin_hosts_none = "이 플러그인은 외부 사이트와 통신하지 않는다고 밝혔어요."
 other_kind = "이 파일은 테마가 아니라 플러그인입니다. 설치되었으니 설정 > 플러그인에서 확인하세요."
 plugin_other_kind = "이 파일은 플러그인이 아니라 테마입니다. 설치되었으니 설정 > 디자인에서 확인하세요."
+remove = "삭제"
+remove_q = "{id} {version}을(를) 삭제할까요?"
+remove_hint = "이 블로그에서 삭제돼요. zip 파일은 나중에 다시 올릴 수 있어요."
+remove_yes = "삭제"
+removed = "{id} {version}을(를) 삭제했어요."
+in_use = "사용 중이거나 되돌리기용으로 보관 중이라 삭제할 수 없어요. 페이지를 새로 고쳐 지금 목록을 확인하세요."
 
 [admin.status]
 draft = "초안"
@@ -2989,6 +2995,7 @@ plugin_cleanup_pending = "설정에서는 플러그인이 꺼졌지만, 표식�
 package_invalid = "테마나 플러그인 업로드가 거부됐어요: 파일이 체크섬과 맞지 않거나 테마를 불러오지 못했어요"
 package_incomplete = "테마 업로드가 거부됐어요: 일부 파일이 아직 업로드되지 않았어요"
 package_key_changed = "테마 업로드가 거부됐어요: 이전 버전은 다른 키로 서명됐거나, 이번 버전이 서명되지 않았어요"
+package_in_use = "테마 또는 플러그인 버전을 삭제하지 않았어요: 사용 중이거나 되돌리기용으로 보관 중이에요"
 settings_languages_over_budget = "사이트 언어 변경이 거부됐어요. 토큰이나 계정의 하루 쓰기 한도를 넘게 돼요"
 settings_languages_over_d1 = "사이트 언어 변경이 거부됐어요. 무료 요금제의 하루 데이터베이스 쓰기 한도를 넘게 돼요"
 settings_languages_over_save = "사이트 언어 변경이 거부됐어요. 다시 만드는 과정에서 한 번에 너무 많은 데이터베이스 행을 읽거나 써야 해요"
