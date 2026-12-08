@@ -139,6 +139,7 @@ async function cached(req, url, env, ctx, q) {
   const tag = themeTag(env, row.theme_package);
   if (tag === null) return null;
   const id = env.CF_VERSION_METADATA?.id;
+  // No tag for installed plugins (site.plugin_packages): their activation bumps content_version.
   const page = `/v${version}${tag}${url.pathname}`;
   const cacheKey = `${url.origin}/__page${typeof id === "string" ? `/${id}` : ""}${page}${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`;
   const hit = await caches.default.match(cacheKey);

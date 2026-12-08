@@ -2,7 +2,8 @@ use plumblog_model::TokenScope;
 use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use plumblog_store::{
     Admin, NewSession, NewUser, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY,
-    OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_USER_KEY, ProfileUpdate, SiteStore, User, UserStore,
+    OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_USER_KEY, ProfileUpdate, SiteHead, SiteStore, User,
+    UserStore,
 };
 
 use super::redirects::{SLUG_TRIES, author_slug_stmts};
@@ -247,17 +248,21 @@ impl SiteStore for D1Store {
     }
 
     // 1 query.
-    async fn site_head(&self) -> Result<(i64, Option<String>)> {
+    async fn site_head(&self) -> Result<SiteHead> {
         let s = self.stmt(
             "site_head",
-            "SELECT content_version, theme_package FROM site WHERE id = 1",
+            "SELECT content_version, theme_package, plugin_packages FROM site WHERE id = 1",
             &[],
         )?;
         let mut row = self
             .row(s)
             .await?
             .ok_or_else(|| storage("site_head", "site row is missing"))?;
-        Ok((row.int()?, row.opt_text()?))
+        Ok(SiteHead {
+            content_version: row.int()?,
+            theme_package: row.opt_text()?,
+            plugin_packages: row.opt_text()?,
+        })
     }
 }
 
