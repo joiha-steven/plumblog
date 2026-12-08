@@ -53,7 +53,10 @@ const settle = async () => {
 const row = (id, version, status, signed = true) => ({ kind: "theme", id, version, hash: "a".repeat(64), status, installed_at: 1, signed });
 const ROWS = [row("ink/paper", "1.2.0", "active"), row("ink/paper", "1.1.0", "previous"), row("studio/harbor", "0.3.0", "installed", false)];
 
-/** Mounts the panel over `rows`; `answers` overrides a route's answer. Returns the box, the calls and how often `changed` ran. */
+/**
+ * Mounts the panel over `rows`; `answers` overrides a route's answer (a function: called for it, to hold the answer).
+ * Returns the box, the calls and how often `changed` ran.
+ */
 async function mount(rows = ROWS, answers = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
@@ -64,14 +67,16 @@ async function mount(rows = ROWS, answers = {}) {
   const api = {
     call: async (method, path, body) => {
       calls.push([method, path, body]);
-      if (answers[`${method} ${path}`]) return answers[`${method} ${path}`];
+      const a = answers[`${method} ${path}`];
+      if (a) return typeof a === "function" ? a() : a;
       if (method === "GET") return { ok: true, value: { packages: current } };
       current = current.map((r) => ({ ...r, status: body.default ? (r.status === "active" ? "previous" : "installed") : r.id === body.id && r.version === body.version ? "active" : r.status === "active" ? "previous" : "installed" }));
       return { ok: true, value: { packages: current } };
     },
     putBlob: async (path, blob, method) => {
       calls.push([method, path, blob.type]);
-      return answers.upload ?? { ok: true, value: row("test/fresh", "1.0.0", "installed", false) };
+      const a = answers.upload;
+      return (typeof a === "function" ? a() : a) ?? { ok: true, value: row("test/fresh", "1.0.0", "installed", false) };
     },
   };
   const box = document.createElement("div");
@@ -169,4 +174,69 @@ test("a role without theme.manage sees nothing here", async () => {
   const no = { ok: false, error: { code: "auth.forbidden", status: 403 } };
   const { box } = await mount(ROWS, { "GET /api/v1/packages": no });
   assert.equal(box.childNodes.length, 0);
+});
+
+/** An answer the test releases when it wants: `[hold, release]`. */
+const held = () => {
+  let release;
+  const p = new Promise((r) => (release = r));
+  return [() => p, release];
+};
+const pickZip = (box) => {
+  const input = box.querySelector("input[type=file]");
+  Object.defineProperty(input, "files", { value: [new File(["PK"], "fresh.zip")], configurable: true });
+  input.dispatchEvent(new win.Event("change"));
+};
+
+test("while a switch is in flight its question stays: Escape and Cancel are off, and a late failure is read in it", async () => {
+  const [hold, release] = held();
+  const { box } = await mount(ROWS, { "PUT /api/v1/packages/themes/active": hold });
+  button(box, "Stop using").click();
+  await settle();
+  [...box.querySelectorAll(".confirm button")].find((b) => b.textContent === "Use the default theme").click();
+  await settle();
+  assert.ok([...box.querySelectorAll(".confirm button")].every((b) => b.disabled), "Cancel and the answer are off");
+  document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle();
+  assert.ok(box.querySelector(".confirm"), "Escape does not close it while the write is out");
+  release({ ok: false, error: { code: "internal", status: 500 } });
+  await settle();
+  assert.ok(box.querySelector(".confirm [role=alert]").textContent.length > 0, "the failure is said where it is read");
+  assert.ok([...box.querySelectorAll(".confirm button")].every((b) => !b.disabled), "and the question can be closed again");
+});
+
+test("one write at a time: the rows and Upload are off while an upload or a switch is out, never a silent no-op", async () => {
+  const [hold, release] = held();
+  const up = await mount(ROWS, { upload: hold });
+  pickZip(up.box);
+  await settle();
+  assert.equal(button(up.box, "Roll back").disabled, true);
+  assert.equal(button(up.box, "Upload a theme").disabled, true);
+  release({ ok: true, value: row("test/fresh", "1.0.0", "installed", false) });
+  await settle();
+  assert.equal(button(up.box, "Roll back").disabled, false);
+  assert.equal(button(up.box, "Upload a theme").disabled, false);
+  const [hold2, release2] = held();
+  const sw = await mount(ROWS, { "PUT /api/v1/packages/themes/active": hold2 });
+  button(sw.box, "Roll back").click();
+  await settle();
+  assert.equal(button(sw.box, "Upload a theme").disabled, true);
+  assert.equal(button(sw.box, "Use").disabled, true);
+  release2({ ok: true, value: { packages: ROWS } });
+  await settle();
+  assert.equal(button(sw.box, "Upload a theme").disabled, false);
+});
+
+test("after a switch, focus is on the version switched to; back to the default, on the block's heading", async () => {
+  const a = await mount();
+  button(a.box, "Roll back").click();
+  await settle();
+  assert.equal(document.activeElement?.closest(".pk")?.dataset.pkg, "ink/paper@1.1.0");
+  assert.equal(document.activeElement?.textContent, "Stop using");
+  const b = await mount();
+  button(b.box, "Stop using").click();
+  await settle();
+  [...b.box.querySelectorAll(".confirm button")].find((x) => x.textContent === "Use the default theme").click();
+  await settle();
+  assert.equal(document.activeElement?.textContent, "Uploaded themes");
 });

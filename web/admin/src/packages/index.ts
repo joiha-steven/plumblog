@@ -43,6 +43,23 @@ function explain(e: ApiError, offline: boolean): string {
   }
 }
 
+/** A question in the row, for the switches that need one. */
+function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run: (msg: HTMLElement) => void, danger = false): void {
+  const msg = h("div", { class: "auth-alert", role: "alert" });
+  const go = h("button", { class: danger ? "btn danger" : "btn primary", type: "button", onclick: () => run(msg) }, yes);
+  openPop(
+    anchor,
+    h(
+      "div",
+      { class: "confirm" },
+      h("div", { class: "confirm-q" }, h("strong", {}, title), h("p", { class: "hint" }, hint)),
+      msg,
+      h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
+    ),
+    yes,
+  );
+}
+
 export interface PackagesOptions {
   offline: () => boolean;
   /** Called after the active theme changed, so the theme list above can be read again. */
@@ -54,13 +71,19 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   const note = h("div", { role: "status" });
   const pick = h("input", { type: "file", accept: ".zip,application/zip", hidden: true });
   const upload = h("button", { class: "btn", type: "button", onclick: () => pick.click() }, t("admin.options.pkg_upload"));
+  const heading = h("h3", { class: "grp", tabindex: "-1" }, t("admin.options.pkg_title"));
   let rows: Row[] = [];
   let busy = false;
+  /** One write at a time: every button of this block (the rows', Upload, Use it now) is off while one is in flight. */
+  const setBusy = (on: boolean): void => {
+    busy = on;
+    for (const b of section.querySelectorAll<HTMLButtonElement>(".pk-list button, .btn-row button, [role=status] button")) b.disabled = on;
+  };
 
   const section = h(
     "section",
     { class: "sec", "aria-label": t("admin.options.pkg_title") },
-    h("h3", { class: "grp" }, t("admin.options.pkg_title")),
+    heading,
     list,
     note,
     h("div", { class: "btn-row" }, upload, pick),
@@ -90,43 +113,39 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
       r.status === "active"
         ? act(t("admin.options.pkg_stop"), (b) => stop(b))
         : act(r.status === "previous" ? t("admin.options.pkg_rollback") : t("admin.options.pkg_use"), (b) => use(r, b));
-    return extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: null, author: null, state: meta.childNodes.length ? meta : null, end });
+    const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: null, author: null, state: meta.childNodes.length ? meta : null, end });
+    row.dataset.pkg = `${r.id}@${r.version}`;
+    return row;
   }
 
-  /** Switches the site to `body` (a version, or the default theme); `done` says what happened. */
+  /**
+   * Switches the site to `body` (a version, or the default theme); `done` says what happened. With a question open (`msg`
+   * in it), its buttons are off while the write is in flight: Escape and Cancel cannot close it, so the answer lands
+   * where it is read (ui.ts onKey).
+   */
   function activate(body: { id: string; version: string } | { default: true }, done: string, msg?: HTMLElement): void {
     if (busy) return;
     if (o.offline()) return void (msg ? (msg.textContent = explain({ code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
-    busy = true;
+    const asked = msg?.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
+    for (const b of asked) b.disabled = true;
+    setBusy(true);
     void api.call<{ packages: Row[] }>("PUT", ACTIVE, body).then((x) => {
-      busy = false;
+      setBusy(false);
+      for (const b of asked) b.disabled = false;
       if (!x.ok) {
         console.error(`admin packages: switching theme failed: ${x.error.code} (${x.error.status})`);
-        return void (msg ? (msg.textContent = explain(x.error, o.offline())) : toast(explain(x.error, o.offline())));
+        return void (msg?.isConnected ? (msg.textContent = explain(x.error, o.offline())) : toast(explain(x.error, o.offline())));
       }
       closePop(false);
       rows = x.value.packages;
       draw();
+      // Focus stays in the block: on the version just switched to, or the heading when the default theme came back.
+      const key = "id" in body ? `${body.id}@${body.version}` : null;
+      const at = [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key);
+      (at?.querySelector("button") ?? heading).focus();
       toast(done);
       o.changed();
     });
-  }
-
-  /** A question in the row, for the switches that need one. */
-  function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run: (msg: HTMLElement) => void, danger = false): void {
-    const msg = h("div", { class: "auth-alert", role: "alert" });
-    const go = h("button", { class: danger ? "btn danger" : "btn primary", type: "button", onclick: () => run(msg) }, yes);
-    openPop(
-      anchor,
-      h(
-        "div",
-        { class: "confirm" },
-        h("div", { class: "confirm-q" }, h("strong", {}, title), h("p", { class: "hint" }, hint)),
-        msg,
-        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
-      ),
-      yes,
-    );
   }
 
   function use(r: Row, anchor: HTMLElement): void {
@@ -150,13 +169,11 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     };
     if (file.size > MAX_ZIP) return say(t("admin.options.pkg_err_large"));
     if (o.offline()) return say(t("admin.state.network_title"));
-    busy = true;
-    upload.disabled = true;
+    setBusy(true);
     say(t("admin.options.pkg_uploading", { name: file.name }), false);
     // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
     void api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
-      busy = false;
-      upload.disabled = false;
+      setBusy(false);
       if (!x.ok) {
         console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
         return say(explain(x.error, o.offline()));
