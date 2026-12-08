@@ -10,7 +10,7 @@
 // effect on the files (that area's content changes) without editing and rebuilding admin.rs.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -47,7 +47,7 @@ async function buildAdmin(name, publishText) {
     if (!existsSync(file)) throw new TypeError(`404 ${url}`);
     return { default: JSON.parse(readFileSync(file, "utf8").replace(/^export default /, "").replace(/;\s*$/, "")) };
   };
-  return { out, shell, serve };
+  return { out, shell, serve, hashes };
 }
 
 const quiet = async (f) => {
@@ -69,6 +69,9 @@ test("a shell keeps asking for its own build's area text after a deploy changed 
   assert.match(url1, /^\/admin\/i18n\/en\/editor-[0-9a-f]{10}\.js$/);
   assert.notEqual(url1, url2, "a changed area must get a new URL, or an old tab is served the new text");
   assert.equal(v1.shell.areaUrl("en", "settings"), v2.shell.areaUrl("en", "settings"), "an unchanged area keeps its URL (and its cache)");
+  // One hash per area serves every language, so a change in English renames the Vietnamese file too.
+  assert.notEqual(v1.shell.areaUrl("vi", "editor"), v2.shell.areaUrl("vi", "editor"));
+  assert.equal(v2.shell.areaUrl("vi", "editor"), url2.replace("/en/", "/vi/"));
 
   // The old shell, against the old build's files: its own text.
   const own = await v1.shell.loadAreaText("en", "editor", v1.serve(v1.out));
@@ -86,4 +89,28 @@ test("an area the build does not have fails to load, never resolves to nothing",
   const v = await buildAdmin("v3", "Publish");
   assert.equal(v.shell.areaUrl("en", "nope"), undefined);
   await quiet(() => assert.rejects(v.shell.loadAreaText("en", "nope", v.serve(v.out))));
+});
+
+test("the shell's map names each area once, whatever the number of languages", async () => {
+  const v = await buildAdmin("v4", "Publish");
+  assert.deepEqual(Object.keys(v.hashes), ["langs", "areas"]);
+  assert.ok(v.hashes.langs.includes("en") && v.hashes.langs.includes("vi"));
+  for (const hash of Object.values(v.hashes.areas)) assert.match(hash, /^[0-9a-f]{10}$/);
+  for (const lang of v.hashes.langs) {
+    for (const [area, hash] of Object.entries(v.hashes.areas)) {
+      assert.ok(existsSync(join(v.out, "i18n", lang, `${area}-${hash}.js`)), `${lang}/${area}-${hash}.js`);
+    }
+  }
+  // A language the build lacks has no area file: no URL that would 404 before the English fallback.
+  assert.equal(v.shell.areaUrl("fr", "editor"), undefined);
+});
+
+test("a language missing an area fails the build", () => {
+  const dir = join(tmp, "uneven");
+  mkdirSync(join(dir, "en"), { recursive: true });
+  mkdirSync(join(dir, "vi"), { recursive: true });
+  writeFileSync(join(dir, "en", "editor.js"), "export default {};");
+  writeFileSync(join(dir, "en", "media.js"), "export default {};");
+  writeFileSync(join(dir, "vi", "editor.js"), "export default {};");
+  assert.throws(() => hashAreas(dir), /vi: areas editor differ from en's editor, media/);
 });

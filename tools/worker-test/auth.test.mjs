@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
-import { limitKey, startWorker } from "./harness.mjs";
+import { limitKey, startWorkers } from "./harness.mjs";
 import { stretch as stretchJs } from "../../web/admin/src/auth/stretch.ts";
 
 const ITER = 600000; // crates/auth STRETCH_ITERATIONS; stretch.test.mjs pins it.
@@ -159,16 +159,17 @@ before(async () => {
     INSERT INTO login_failures (key_hash, count, window_start) VALUES
     ('ended-1', 3, ${T - 2 * WINDOW}), ('ended-2', 20, ${T - WINDOW}), ('open-1', 2, ${T});`;
 
-  [fresh, seeded, blank] = await Promise.all([
-    startWorker({ seedSql: seedA }),
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [fresh, seeded, blank] = await startWorkers([
+    { seedSql: seedA },
     // Turnstile checks the host a token names against the configured origin.
-    startWorker({
+    {
       seedSql: (url) => `${seedB}\nINSERT INTO settings (key, value_json, updated_at) VALUES ('origin', ${sq(JSON.stringify(url))}, ${T});`,
       // This site makes more attempts than the site-wide cap allows in one window; the cap
       // itself is covered by globalcap.test.mjs.
       vars: { TURNSTILE_SECRET: TS_SECRET, TURNSTILE_VERIFY_URL: stubUrl, PLUMBLOG_TEST_GLOBAL_CAP: "100000" },
-    }),
-    startWorker({ seedSql: seedC }),
+    },
+    { seedSql: seedC },
   ]);
 });
 

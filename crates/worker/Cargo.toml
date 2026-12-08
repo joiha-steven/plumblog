@@ -34,6 +34,9 @@ serde_json.workspace = true
 # Converts the embedded TOML to JSON at build time; the `toml` feature never reaches the wasm
 # (a build dependency runs on the build machine only).
 plumblog-render = { workspace = true, features = ["toml"] }
+# crates/locales_embed.rs, which this script includes, links it for the asset builder the
+# render example uses; the build script itself never calls that.
+serde_json.workspace = true
 
 [dev-dependencies]
 # The Rust reader tests seed rows an older build could have written (put_redirect_raw).

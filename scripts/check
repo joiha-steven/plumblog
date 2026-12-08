@@ -484,6 +484,13 @@ git rev-parse -q --verify refs/remotes/origin/main > /dev/null \
   || git fetch -q --depth=200 origin main:refs/remotes/origin/main \
   || if [ -n "${CI:-}" ]; then fail "could not fetch origin/main for the code-length list"; \
      else echo "check: note: could not fetch origin/main; code-length raises not checked"; fi
+# A PR stacked on another branch: neither parent of the merge commit is on main, so the shallow
+# checkout holds no common ancestor. Fetch this commit's history until it does.
+if [ -n "${CI:-}" ] && ! git merge-base HEAD refs/remotes/origin/main > /dev/null 2>&1; then
+  git fetch -q --deepen=500 origin "$(git rev-parse HEAD)" \
+    || git fetch -q --unshallow origin \
+    || fail "could not fetch the history back to main for the code-length list"
+fi
 scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
 

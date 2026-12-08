@@ -12,8 +12,10 @@
 //! repository locale check reads; templates pass literal keys to `t()`.
 
 pub mod admin;
+mod matching;
 mod plural;
 
+pub use matching::{best_match, best_match_by};
 pub use plural::{Plural, categories, plural};
 
 use plumblog_model::{Error, ErrorCode, Result};

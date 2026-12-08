@@ -1,0 +1,7 @@
+[meta]
+name = "統計"
+description = "Cookieを使わずに、閲覧数と読まれた長さを集計します。数値は「統計」画面で確認できます。"
+
+[options]
+respect_dnt = "Do Not TrackとGPCを尊重"
+respect_dnt_help = "これらのシグナルを送るブラウザーは、集計の対象外になります。統計のオンとオフの切り替えが反映されるまで、最大1分かかります。"

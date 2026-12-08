@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { DatabaseSync } from "node:sqlite";
 
-import { ASSETS_DIR, cacheFile, r2File, seedSample, startWorker } from "./harness.mjs";
+import { ASSETS_DIR, cacheFile, r2File, seedSample, startWorker, startWorkers } from "./harness.mjs";
 
 const MARK = "x-plumblog-entry";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -359,12 +359,10 @@ describe("pushed theme", () => {
       badtag: { vars: { PLUMBLOG_THEME: "paper", PLUMBLOG_THEME_TAG: hash.slice(0, 16).toUpperCase() }, assets: good },
       broken: { vars: { PLUMBLOG_THEME: "paper", PLUMBLOG_THEME_TAG: hash.slice(0, 16) }, assets: broken },
     };
-    await Promise.all(
-      Object.entries(setups).map(async ([k, o]) => {
-        workers[k] = await startWorker(o);
-        await seedSample(workers[k]);
-      }),
-    );
+    // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+    const started = await startWorkers(Object.values(setups));
+    Object.keys(setups).forEach((k, i) => (workers[k] = started[i]));
+    await Promise.all(Object.values(workers).map(seedSample));
   });
   after(async () => {
     await Promise.all(Object.values(workers).map((w) => w.stop()));

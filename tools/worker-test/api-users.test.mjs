@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 
 import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
-import { startWorker } from "./harness.mjs";
+import { startWorkers } from "./harness.mjs";
 
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -53,8 +53,9 @@ let w;
 let race;
 let trio;
 before(async () => {
-  [w, race, trio] = await Promise.all([
-    startWorker({
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [w, race, trio] = await startWorkers([
+    {
       seedSql: [
         users([
           [1, "olga", "owner"],
@@ -73,10 +74,10 @@ before(async () => {
           (1, 'all', '${sha(TOK.ownerOwner)}', 'owner', ${T}, NULL, NULL),
           (4, 'ci', '${sha(TOK.vic)}', 'writer', ${T}, NULL, NULL);`,
       ].join("\n"),
-    }),
+    },
     // Exactly two active owners, for the race and the last-owner refusals: ann (1) signs in
     // with S.olga, ben (2) with S.otto (another database, so the same secrets are fine).
-    startWorker({
+    {
       seedSql: [
         users([
           [1, "ann", "owner"],
@@ -87,9 +88,9 @@ before(async () => {
           [S.otto, 2],
         ]),
       ].join("\n"),
-    }),
+    },
     // Three active owners: ann (S.olga) demotes ben (S.otto) while ben acts on cat.
-    startWorker({
+    {
       seedSql: [
         users([
           [1, "ann", "owner"],
@@ -103,7 +104,7 @@ before(async () => {
         ]),
         AUDIT,
       ].join("\n"),
-    }),
+    },
   ]);
 });
 after(async () => {

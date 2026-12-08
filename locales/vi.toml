@@ -101,6 +101,11 @@ system = "Theo máy"
 [admin.lang]
 en = "English"
 vi = "Tiếng Việt"
+es = "Español"
+ja = "日本語"
+ko = "한국어"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
 
 [admin.posts]
 new = "Viết bài mới"
@@ -367,7 +372,7 @@ not_found_hint = "Địa chỉ này không thuộc trang quản trị."
 [cli]
 error_line = "lỗi [{code}]: {message}"
 about = "Dòng lệnh của plumblog"
-lang_help = "Ngôn ngữ hiển thị (en, vi). Mặc định: PLUMBLOG_LANG, rồi ngôn ngữ của máy"
+lang_help = "Ngôn ngữ hiển thị (en, es, ja, ko, vi, zh-hans, zh-hant). Mặc định: PLUMBLOG_LANG, rồi ngôn ngữ của máy"
 lang_value = "NGÔN_NGỮ"
 
 [cli.guide]

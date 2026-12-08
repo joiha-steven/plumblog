@@ -1,0 +1,1 @@
+- Worker tests start their local Workers one at a time (`startWorkers` in `tools/worker-test/harness.mjs`). Starting several at once on a CI runner kept making the "pushed theme" tests time out, and a check now refuses new tests that do it.

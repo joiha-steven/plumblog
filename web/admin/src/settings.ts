@@ -1018,7 +1018,7 @@ function afterPaint(form: HTMLElement, fn: () => void): void {
 
 /** A language in its own name: the admin's text for its own, else the browser's (a stored language the admin has no text for), else the code. */
 function langName(code: string): string {
-  // i18n: admin.lang.en admin.lang.vi
+  // i18n: admin.lang.en admin.lang.es admin.lang.ja admin.lang.ko admin.lang.vi admin.lang.zh-hans admin.lang.zh-hant
   if ((langs() as readonly string[]).includes(code)) return t(`admin.lang.${code}`);
   try {
     const own = new Intl.DisplayNames([code], { type: "language" }).of(code);

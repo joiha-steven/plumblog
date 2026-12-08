@@ -1,0 +1,230 @@
+# Text of the spring theme, Simplified Chinese. Templates call t("section.key", name=value);
+# {name} placeholders are filled from those arguments.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "黑白配色、无衬线字体的安静主题，只用一种强调色。阅读优先。"
+
+[site]
+# The page description when the site and the page have none.
+description_fallback = "来自 {site} 的文章"
+
+[nav]
+menu = "菜单"
+search = "搜索"
+skip_to_content = "跳到正文"
+site = "站点"
+toggle_theme = "切换浅色或深色"
+feed = "RSS"
+
+[home]
+pinned = "置顶"
+pages = "页面"
+older_posts = "较早的文章"
+newer_posts = "较新的文章"
+
+[post]
+page_title = "{title} - {site}"
+reading_time = "阅读约 {minutes} 分钟"
+tag = "#{name}"
+series = "系列："
+posts = "文章"
+previous = "上一篇"
+next = "下一篇"
+copy_code = "复制"
+copied = "已复制"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "已选中"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "自动换行"
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "代码，可横向滚动"
+scroll_table = "表格，可横向滚动"
+scroll_math = "公式，可横向滚动"
+# {n} is filled in by the sidenote script, per note.
+show_note = "显示旁注 {n}"
+# reader: author
+by = "作者"
+
+[callout]
+# The label over a GitHub alert (> [!NOTE] ...) in a post.
+note = "备注"
+tip = "提示"
+important = "重要"
+warning = "警告"
+caution = "小心"
+
+[search]
+placeholder = "搜索文章"
+close = "关闭搜索"
+error = "搜索失败。请检查网络后重试。"
+see_all = "查看全部结果"
+title = "搜索"
+submit = "搜索"
+hint = "搜索所有文章的标题和正文。"
+count_one = "“{query}”共 1 篇文章"
+count_other = "“{query}”共 {count} 篇文章"
+none = "没有找到与“{query}”匹配的内容。换几个词试试。"
+count_more = "“{query}”最新的 {count} 篇文章。多加一个词可以缩小范围。"
+
+[comments]
+title = "评论"
+owner = "作者"
+empty = "还没有评论。"
+closed = "评论已关闭。"
+name = "名字"
+body = "评论"
+submit = "发表评论"
+moderated = "评论经作者审核后才会显示。"
+notice_pending = "谢谢。你的评论通过审核后会显示出来。"
+notice_error = "评论没有发出。请检查网络后重试，你写的内容还在。"
+check_failed = "垃圾评论检查未能加载，暂时无法发表评论。请刷新页面后重试。"
+latest_only = "仅显示最新的 {n} 条评论。"
+needs_js = "发表评论需要 JavaScript（用于垃圾评论检查），阅读则不需要。"
+error_unavailable = "暂时无法发表评论，请稍后再试。"
+error_closed = "这篇文章的评论已关闭。"
+error_name = "请输入 1 到 {n} 个字符的名字。"
+error_body = "请写 1 到 {n} 个字符的评论。"
+error_links = "链接太多：一条评论最多可包含 {n} 个。"
+error_form = "无法读取表单，请重试。"
+error_check = "垃圾评论检查未通过，请重试，你写的内容还在。"
+error_rate = "你的网络发表评论过于频繁，请等几分钟再试。"
+
+[date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# Post dates in lists and post headers; {month} is one of the month_N names below.
+short = "{year}年{month}{day}日"
+month_1 = "1月"
+month_2 = "2月"
+month_3 = "3月"
+month_4 = "4月"
+month_5 = "5月"
+month_6 = "6月"
+month_7 = "7月"
+month_8 = "8月"
+month_9 = "9月"
+month_10 = "10月"
+month_11 = "11月"
+month_12 = "12月"
+
+[tag]
+title = "#{name}"
+
+[series]
+# Paging runs in reading order: earlier parts first.
+earlier_posts = "前面的几篇"
+later_posts = "后面的几篇"
+
+[archive]
+title = "{year}年的文章"
+years = "年份"
+
+[notfound]
+title = "找不到页面"
+text = "这个页面不存在，或者已经移走。"
+home = "回到首页"
+recent = "最新文章"
+
+# Labels for the owner's theme options (theme.toml [options]).
+[options]
+group_look = "外观"
+group_reading = "阅读"
+style = "风格"
+style_help = "整个站点的样子。每种风格的阅读体验都一样舒适。"
+style_writer = "写作者"
+style_book = "书籍"
+style_magazine = "杂志"
+width = "正文栏宽度"
+width_help = "正文栏的宽度，单位为像素，范围 480–1280。手机上始终占满屏幕。"
+accent = "强调色"
+accent_help = "用于链接、焦点框和选中的文字。"
+list_layout = "文章列表"
+list_layout_help = "按行排列，或排成卡片网格并显示每篇文章的封面。没有封面的文章会显示标题的首字。网格会把列表、页头和页脚加宽到 1200 像素，文章仍保持原来的正文栏宽度。"
+list_layout_list = "列表"
+list_layout_grid_large = "网格，大卡片"
+list_layout_grid_small = "网格，小卡片"
+index_layout = "标签、系列和归档页"
+index_layout_help = "列表，或词云：名称下的文章越多，字号越大，顺序混排，但每次访问都一样。年份始终最新在前。词云不显示系列简介。"
+index_layout_list = "列表"
+index_layout_cloud = "词云"
+list_images = "在文章列表中显示图片"
+list_images_help = "在列表中显示每篇文章的封面。关闭后列表只显示文字。"
+excerpt_words = "摘要长度（字数）"
+excerpt_words_help = "文章没有自己的摘要时使用。0 表示不显示摘要。"
+sidenotes = "正文旁的注释"
+sidenotes_help = "关闭后，注释留在文章末尾。"
+show_description = "显示站点简介"
+show_description_help = "首页站点名称下面的一行简介。关闭后首页不显示，搜索引擎仍然能读到。"
+credit = "显示“由 plumblog 驱动”"
+credit_help = "每个页面底部一行小字，链接到 plumblog 网站。关闭后不再显示。"
+credit_text = "署名行文字"
+credit_text_help = "写你自己的话，仍然链接到 plumblog。留空则按读者的语言显示“Powered by plumblog”。"
+show_author = "在文章中显示作者"
+show_author_help = "文章日期下面的“作者”一行。关闭后不显示，搜索引擎仍然知道文章是谁写的。"
+frame = "给图片加边框"
+frame_help = "给文章中的每张图片和文章封面加一圈实色边框。同时是链接的图片不加边框。图片说明不在边框内。"
+frame_width = "边框宽度"
+frame_width_help = "单位为像素，1 到 60。在手机上，边框最粗不超过屏幕宽度的 4% 左右。"
+frame_color = "边框颜色"
+frame_color_help = "浅色模式和深色模式各选一种颜色。仅在开启“给图片加边框”时使用。"
+
+# reader: index pages and related posts
+[browse]
+label = "浏览"
+tags = "标签"
+series = "系列"
+archive = "归档"
+posts = { other = "{count} 篇文章" }
+
+[related]
+title = "相关文章"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
+ru = "Русский"
+
+# the languages a post is written in: label of the group of links
+[lang_labels]
+also = "其他语言："
+
+# short label of a post in another language, in listings
+[lang_short]
+en = "EN"
+vi = "VI"
+fr = "FR"
+de = "DE"
+es = "ES"
+pt = "PT"
+it = "IT"
+ja = "JA"
+ko = "KO"
+zh = "ZH"
+zh-hans = "简中"
+zh-hant = "繁中"
+ru = "RU"
+
+[switcher]
+label = "语言"
+not_translated = "还没有{language}版本，显示的是原文。"
+
+# reader: table of contents
+[toc]
+title = "目录"
+
+# reader: page footer
+[footer]
+# The credit line; the link always goes to the plumblog website.
+credit = "由 plumblog 驱动"

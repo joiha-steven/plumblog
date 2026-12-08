@@ -1,0 +1,11 @@
+[meta]
+name = "데모 바"
+description = "공개 데모 사이트 맨 위에 관리자 화면, 기능 둘러보기, GitHub 링크를 담은 얇은 바를 보여 줘요."
+
+[demo_bar]
+nav = "데모 사이트 링크"
+tag = "데모"
+text = "지금 보고 있는 건 plumblog 라이브 데모예요"
+admin = "관리자 화면"
+tour = "기능 둘러보기"
+github = "GitHub"
