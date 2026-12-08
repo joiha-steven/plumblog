@@ -711,7 +711,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (hover: hover) { .focus .tools:hover { opacity: 1; } }
 @media (max-width: 759px) and (min-width: 600px) { .tools .mid { display: none; } }
 @media (max-width: 599px) {
-  .tools-wrap { position: fixed; top: auto; left: 0; right: 0; bottom: var(--kb); z-index: var(--z-tools-phone); padding: var(--sp-12) max(var(--gutter), env(safe-area-inset-right, 0px)) max(var(--sp-8), env(safe-area-inset-bottom, 0px)) max(var(--gutter), env(safe-area-inset-left, 0px)); background: linear-gradient(transparent, var(--paper) var(--sp-12)); }
+  /* sp-12 below: with the keyboard up, Safari's floating address pill reaches ~3pt past the visual viewport (#405). */
+  .tools-wrap { position: fixed; top: auto; left: 0; right: 0; bottom: var(--kb); z-index: var(--z-tools-phone); padding: var(--sp-12) max(var(--gutter), env(safe-area-inset-right, 0px)) max(var(--sp-12), env(safe-area-inset-bottom, 0px)) max(var(--gutter), env(safe-area-inset-left, 0px)); background: linear-gradient(transparent, var(--paper) var(--sp-12)); }
   .tools { flex: 1; justify-content: space-between; padding: var(--sp-2) var(--sp-8); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); border: 0; box-shadow: var(--sh-glass); }
   .tools .tx { width: var(--ctl-tool); padding: 0; justify-content: center; }
   .tools .tx svg:last-child, .tools .sep, .tools .wide-only, .tools .mid { display: none; }
