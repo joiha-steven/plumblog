@@ -202,6 +202,13 @@ async function editorPage(path, context) {
   return { context, page, sent, errors };
 }
 
+/** Polls `f` until it is truthy; fails with `what` after 15 s. */
+async function until(f, what) {
+  for (const end = Date.now() + 15_000; !(await f()); await new Promise((ok) => setTimeout(ok, 50))) {
+    if (Date.now() > end) assert.fail(`timed out: ${what}`);
+  }
+}
+
 /** Every draft this browser keeps (drafts.ts), by key. */
 const stored = (page) =>
   page.evaluate(
@@ -647,14 +654,28 @@ test("every differing copy other pages left is offered, one after another, and n
 test("a page on a new-post URL whose post another tab just created opens that post when it next saves", async () => {
   const context = await localOnly();
   const newId = "twotabsnewpost01";
+  const newKey = `${uid()}:new-${newId}`;
+  // B's create waits until its draft is on this device: the draft move leaves the note that sends
+  // A to the post only when a draft is there. A busy machine can stall B's local save past the
+  // create's delay, and then A makes the same post itself and adopts it (#259).
+  let release;
+  const held = new Promise((ok) => (release = ok));
+  await context.route("**/api/v1/posts", async (r) => {
+    if (r.request().method() === "POST") await held;
+    await r.continue();
+  });
   try {
     const b = await editorPage(`/admin/posts/new?draft=${newId}`, context);
     const a = await editorPage(`/admin/posts/new?draft=${newId}`, context);
     await b.page.getByLabel(tx("admin.editor.title_label")).fill("Made in B");
     await b.page.locator(".cm-content").click();
     await b.page.keyboard.type("B's text.");
+    await until(async () => (await stored(b.page))[newKey]?.body === "B's text.", "B's draft is stored");
+    release();
     await waitForRoute(b.page, /\/admin\/posts\/\d+$/, { timeout: 15_000 });
     const id = Number(new URL(b.page.url()).pathname.split("/").pop());
+    // The URL changes when the create answers; the note lands a moment later.
+    await until(async () => (await stored(b.page))[newKey]?.movedTo, "the note is left");
     await a.page.locator(".cm-content").click();
     await a.page.keyboard.type("A's text.");
     await waitForRoute(a.page, new RegExp(`/admin/posts/${id}$`), { timeout: 10_000 });

@@ -15,6 +15,7 @@ import { helpPair, labelRow, type Help } from "./help";
 import { resetPhrase, unitText } from "./units";
 import { browserZone, setSiteZone } from "./zone-clock";
 import { zoneField } from "./settings-zone";
+import { holdLeave } from "./settings-leave";
 import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
 
 interface Entry {
@@ -67,7 +68,9 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   const active = o.section ?? "general";
   const nav = settingsNav(o.role, active);
   const content = h("div", { class: "settings-main" });
-  box.replaceChildren(h("div", { class: "settings" }, nav, content));
+  const wrap = h("div", { class: "settings" }, nav, content);
+  box.replaceChildren(wrap);
+  holdLeave(wrap);
   if (active === "general") general(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
@@ -441,10 +444,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     tz.disabled = !canEdit || anonOn() || anonUnknown;
   };
   tz.addEventListener("change", showTzNote);
-  const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
+  const per = h("input", { class: "input num-f", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
 
   // No placeholder: a grey "2" read as a value. Empty means the default, and the help line says so.
-  const cap = h("input", { class: "input", type: "number", inputmode: "decimal", min: 0, max: MAX_GIB, step: 0.1, value: initial.upload_daily_bytes });
+  const cap = h("input", { class: "input num-f", type: "number", inputmode: "decimal", min: 0, max: MAX_GIB, step: 0.1, value: initial.upload_daily_bytes });
   // It keeps room for its longest text while loading, so the Save button below never moves.
   const usageLine = h("span", { class: "hint hold", id: "set-upload-usage" }, t("admin.settings.upload_usage_loading"));
   // One decimal from 0.1 GB; below that two significant digits, so a small use or cap still shows.
@@ -498,7 +501,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   cap.replaceWith(unitRow);
   unitRow.append(cap, h("span", { class: "unit" }, new Intl.NumberFormat(lang(), { style: "unit", unit: "gigabyte" }).formatToParts(1).find((p) => p.type === "unit")?.value ?? ""));
   // The largest file (uploaded in parts above 20 MB): empty is the plan's default.
-  const fileMax = h("input", { class: "input", type: "number", inputmode: "numeric", min: FILE_MIN_MB, max: FILE_MAX_MB, step: 1, value: initial.media_file_max_bytes });
+  const fileMax = h("input", { class: "input num-f", type: "number", inputmode: "numeric", min: FILE_MIN_MB, max: FILE_MAX_MB, step: 1, value: initial.media_file_max_bytes });
   const fileMaxField = field("media_file_max_bytes", t("admin.settings.file_max"), t("admin.settings.file_max_hint"), fileMax, { help: { text: t("admin.settings.help_file_max_bytes") } });
   const fileRow = h("div", { class: "with-unit" });
   fileMax.replaceWith(fileRow);
@@ -685,7 +688,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   const form = h(
     "form",
-    { class: "opts", novalidate: true, "aria-labelledby": "set-general" },
+    { class: "opts", novalidate: true, "aria-labelledby": "set-general", "data-hold": "" },
     h(
       "section",
       { class: "sec" },
@@ -711,7 +714,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     ),
     h("section", { class: "sec", "aria-labelledby": "set-cf" }, h("h3", { class: "grp", id: "set-cf" }, t("admin.settings.section_cf")), planField),
     h("section", { class: "sec", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
-    h("div", { class: "sec" }, saveRow),
+    // Sticky at the bottom of the view (settings.css): the form runs several screens tall, and Save and its message stay in reach.
+    h("div", { class: "sec save-bar" }, saveRow),
   );
   showOthers();
   showTzNote();
@@ -938,7 +942,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     if (drawn) icons(api, status, iconBeside);
   };
 
-  // Unsaved edits ask before the page is closed (as the editor does); a screen left by a link just drops them.
+  // Unsaved edits ask before the page is closed (as the editor does), and before a link leaves (settings-leave.ts).
+  form.addEventListener("pb-leaving", (e) => void (dirty().length > 0 && e.preventDefault()));
   const hold = (e: Event): void => {
     if (!form.isConnected) removeEventListener("beforeunload", hold);
     else if (dirty().length > 0) e.preventDefault();

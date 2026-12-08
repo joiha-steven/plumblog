@@ -109,6 +109,7 @@ writer = "Redactor"
 [admin.me]
 colors = "Claro y oscuro"
 language = "Idioma del panel"
+language_apply = "Aplicar"
 
 [admin.theme]
 light = "Claro"
@@ -1442,7 +1443,7 @@ served_other = "el sitio sirve el tema {served}, pero el registro de despliegue 
 document_too_large = "theme.json ocuparía {size} bytes; el límite es {max} (el Worker no lo cargaría)"
 
 [cli.plugin]
-about = "Revisa plugins (check)"
+about = "Revisa, empaqueta e instala plugins"
 dir_value = "CARPETA"
 
 [cli.plugin.check]
@@ -1467,6 +1468,34 @@ dir_help = "La carpeta donde escribir package.key y minisign.pub (mantenla fuera
 about = "Revisa un zip de paquete como lo hará un blog antes de instalarlo"
 zip_help = "El zip del paquete"
 
+[cli.plugin.install]
+about = "Sube un paquete de plugin al sitio sin desplegar y activa esa versión"
+zip_help = "Un zip hecho con `blog plugin pack` (se revisa antes; cualquier error detiene la instalación)"
+no_activate_help = "Solo instalar; actívalo después con `blog plugin use`"
+hosts = "Carga desde o envía datos a estos sitios externos: {hosts}"
+no_hosts = "No declara ningún sitio externo."
+signed = "Firmado con la clave {key}."
+unsigned = "Este zip no está firmado, así que nada prueba quién lo hizo. Un plugin se ejecuta en todas las páginas de tu blog: instala solo plugins de gente en la que confías."
+not_active = "Todavía no está activo. Actívalo con `blog plugin use {id}@{version}`."
+active = "Ya está activo. Enciéndelo en Ajustes > Plugins si aún no lo está."
+err_folder = "{path} es una carpeta. Empaquétala primero con `blog plugin pack` y luego instala el zip."
+err_forbidden = "El sitio no aceptó este token, o no puede gestionar plugins (necesita los permisos theme.manage y plugin.manage). Usa un token de propietario de `blog token create`."
+
+[cli.plugin.use]
+about = "Activa una versión instalada de un plugin (también sirve para volver a una anterior) o deja de usar un plugin"
+target_help = "El plugin instalado, como id@versión (mira `blog plugin installed`)"
+off_help = "Deja de usar este plugin (indica su id); sus versiones siguen instaladas para poder volver"
+off_value = "ID"
+off = "Ya no se usa {id}. Vuelve a usarlo con `blog plugin use`."
+err_target = "\"{target}\" no es id@versión. Escríbelo como tu/mi-plugin@1.2.0."
+err_not_installed = "Esa versión del plugin no está instalada en el sitio. Mira `blog plugin installed`."
+err_conflict = "El sitio no puede activarlo: otro plugin activo tiene el mismo nombre, o ya hay 16 plugins activos. Deja de usar uno con `blog plugin use --off <id>` (mira `blog plugin installed`)."
+
+[cli.plugin.installed]
+about = "Lista los plugins instalados en el sitio"
+empty = "No hay ningún plugin instalado en el sitio."
+col_id = "Plugin"
+
 [cli.package.kind]
 theme = "tema"
 plugin = "plugin"
@@ -1474,6 +1503,8 @@ plugin = "plugin"
 [cli.package.wrong]
 not_theme = "{path} es un plugin, no un tema. Usa `blog plugin pack`."
 not_plugin = "{path} es un tema, no un plugin. Usa `blog theme pack`."
+zip_not_theme = "{path} es un paquete de plugin. Instálalo con `blog plugin install`."
+zip_not_plugin = "{path} es un paquete de tema. Instálalo con `blog theme install`."
 
 [cli.finding]
 error = "error"
@@ -1673,6 +1704,10 @@ step_check = "6. Compruébalo:"
 never_share = "No pegues nunca el token en un chat, una incidencia ni un archivo que vayas a confirmar en git. Si se filtra, renuévalo en la página de tokens de API."
 
 [admin.settings]
+leave_title = "¿Salir sin guardar?"
+leave_body = "Los cambios de esta página aún no se han guardado. Si sales, se perderán."
+leave_stay = "Quedarme"
+leave_go = "Salir sin guardar"
 sections = "Secciones de ajustes"
 general = "General"
 users = "Personas"

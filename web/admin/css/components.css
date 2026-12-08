@@ -92,8 +92,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Danger has two roles (bordered `btn danger` for a row, `btn quiet danger flush` in a settings column); check-admin-css refuses a third. */
 .btn.danger { color: var(--st-err); }
 .btn.quiet { border-color: transparent; background-color: transparent; --raise: var(--sh-none); }
-/* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it. */
-.btn.quiet.flush { margin-inline-start: calc(-1 * (var(--sp-16) + var(--sp-1))); }
+/* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it,
+   never past the page gutter (on a phone's 16 px gutter the box began at x = -1). */
+.btn.quiet.flush { margin-inline-start: max(-1 * (var(--sp-16) + var(--sp-1)), -1 * var(--gutter)); }
 .btn.quiet.is-hover { --ov: rgb(var(--tc) / var(--a-hover)); --raise: var(--sh-none); transform: none; }
 @media (hover: hover) { .btn.quiet:hover { --ov: rgb(var(--tc) / var(--a-hover)); --raise: var(--sh-none); transform: none; } }
 .btn.lg { height: var(--ctl-lg); }
@@ -146,7 +147,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .input.lg { height: var(--ctl-lg); }
 /* Beside a button in a .btn-row: takes the room left, and wraps below the button when there is less than a thumb-min. */
 .input.fill, .select.fill { flex: 1 1 var(--thumb-min); width: auto; min-width: 0; }
-.input.mono, .textarea.mono { font: var(--type-mono); }
+.input.mono, .textarea.mono { font: var(--type-field-mono); }
 .textarea { height: auto; min-height: var(--area); padding: var(--sp-8) var(--sp-12); resize: vertical; }
 /* One line of text that may wrap (a long path): starts at a field's height and grows with its text. */
 .textarea.line { min-height: var(--ctl); field-sizing: content; resize: none; overflow-wrap: anywhere; }
@@ -175,7 +176,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A select sized to its longest option, for one beside other controls in a row. */
 .select.fit { width: auto; }
 /* A select beside buttons in a row: a key like them (same pill, fill, edge and font), so the row's controls read as one set. */
-.select.key { border-radius: var(--r-pill); border-color: var(--line-ctl); background-color: var(--key); --raise: var(--sh-rest); padding-inline-start: var(--sp-16); font: var(--type-ctl); }
+.select.key { border-radius: var(--r-pill); border-color: var(--line-ctl); background-color: var(--key); --raise: var(--sh-rest); padding-inline-start: var(--sp-16); font: var(--type-ctl-field); }
 .select.key.is-hover { border-color: var(--line-ctl); --raise: var(--sh-hover); transform: translateY(var(--lift)); }
 @media (hover: hover) { .select.key:hover { border-color: var(--line-ctl); --raise: var(--sh-hover); transform: translateY(var(--lift)); } }
 .opt { display: flex; align-items: center; gap: var(--sp-12); min-height: var(--ctl); font: var(--type-body); cursor: pointer; }
@@ -212,7 +213,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .pw .ib { position: absolute; right: var(--sp-2); top: 50%; translate: 0 -50%; }
 /* Read-only value with a copy key. */
 .copyrow { display: flex; gap: var(--sp-8); }
-.copyrow .input { font: var(--type-mono); min-width: 0; }
+.copyrow .input { font: var(--type-field-mono); min-width: 0; }
 /* Native color picker, sized as a square key beside its hex field. */
 .input.swatch { width: var(--ctl); flex: none; padding: var(--sp-4); cursor: pointer; }
 .input.swatch::-webkit-color-swatch-wrapper { padding: 0; }
@@ -221,7 +222,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* List field: one input per line. */
 .list-f { display: grid; gap: var(--sp-6); }
 .list-row { display: flex; gap: var(--sp-4); align-items: center; }
-.list-row .input { font: var(--type-mono); }
+.list-row .input { font: var(--type-field-mono); }
 
 /* ===== Choices ===== */
 /* Segmented: a recessed pill track; the chosen option is a raised key inside it. */
@@ -232,7 +233,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (hover: hover) { .seg button:hover { color: var(--text); } }
 .seg button[aria-pressed="true"], .seg button[aria-selected="true"], .seg button.is-sel { background-color: var(--key); border-color: var(--line-ctl); color: var(--text); --ov: transparent; --raise: var(--sh-rest); transform: none; }
 .seg .n { color: var(--faint); font-variant-numeric: tabular-nums; }
-@media (max-width: 380px) { .seg .lbl { display: none; } }
+/* Narrow phones show a labelled key's icon alone; the label stays for screen readers (display: none left the editor's Write/Preview keys nameless, axe button-name). */
+@media (max-width: 380px) { .seg .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 /* Four labelled keys with counts ("999+") do not fit a phone: secondary counts (`.n.n-opt`) drop there, and `.seg.snug` trims the key padding on the narrowest screens so the rest stays inside its key. */
 @media (max-width: 479px) { .seg .n-opt { display: none; } }
 @media (max-width: 379px) { .seg.snug button { padding-inline: var(--sp-8); } }
@@ -316,7 +318,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* High contrast would turn the fills into the page colour and the mark would vanish: draw it in the text colour. */
 @media (forced-colors: active) { .mark::before, .mark::after { forced-color-adjust: none; background-color: CanvasText; } }
 .mark.lg { width: var(--mark-size-lg); height: var(--mark-size-lg); }
-.nav { display: grid; gap: var(--sp-2); }
+.nav { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .side .cap { padding: var(--sp-20) var(--sp-12) var(--sp-6); }
 .side .spacer { flex: 1; min-height: var(--sp-16); }
 .main { min-width: 0; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
@@ -343,7 +345,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav .sub .dot.trashed { background: var(--faint); }
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
 /* The posts sub-items are filled in place as their counts arrive; the wrapper adds no box. */
-.nav-subs { display: contents; }
+.nav li, .nav-subs { display: contents; }
 /* Settings section list: a column beside the page, kept in view while it scrolls. */
 .subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */
@@ -365,7 +367,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 1099px) {
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-24) var(--sp-8); align-items: flex-start; }
-  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .me .who { display: none; }
+  .side .site-id > span, .nav .count, .nav .sub, .side .cap { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }
   .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
@@ -399,6 +401,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .nav a[aria-current="page"] .i, .me:is([aria-expanded="true"], [aria-current="page"]) .i { color: var(--signal); }
   .main { padding-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); }
 }
+/* The rail shows icons alone; the names stay for screen readers (an icon-only link had no name). */
+@media (min-width: 600px) and (max-width: 1099px) { .nav .lbl, .me .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
 /* ===== Page header: title left, actions right, search always the rightmost control ===== */
 .head { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--sp-8); height: var(--head-h); padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); background: var(--surface); }
 .head h1 { font: var(--type-page); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -833,7 +837,7 @@ a.trow:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 @media (max-width: 899px) { .ed-top .lt { display: none; } }
 
 /* The first-run checklist on Posts: a card of steps, each with its action and a way to skip it. */
-.onb { display: grid; gap: var(--sp-8); padding: var(--sp-16); margin: 0 var(--gutter) var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background-color: var(--surface); }
+.onb { display: grid; gap: var(--sp-8); max-width: var(--measure-wide); padding: var(--sp-16); margin: 0 var(--gutter) var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background-color: var(--surface); }
 .onb[hidden] { display: none; }
 .onb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-12); }
 .onb-head h2 { font: var(--type-section); margin: 0; }

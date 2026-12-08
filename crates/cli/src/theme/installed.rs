@@ -1,10 +1,12 @@
 //! `blog theme use` and `blog theme installed`: switch to an installed theme (or the bundled
-//! one) and list them, through the site client of [`super::install`].
+//! one) and list them, through the site client of [`super::install`]. `blog plugin installed`
+//! shares the list.
 
 use super::install::{Env, UseArgs, activate, failure, open, say};
 use crate::setup::Failure;
 use crate::text::{Code, Text};
 use plumblog_i18n::key;
+use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -55,15 +57,42 @@ fn status_words(text: &Text, status: &str) -> String {
 /// # Errors
 /// As [`super::install::install_to`].
 pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) -> Result<()> {
+    list_to(text, site, env, PackageKind::Theme, out)
+}
+
+/// `blog theme installed` or `blog plugin installed`: the site's packages of `kind`.
+///
+/// # Errors
+/// As [`super::install::install_to`].
+pub fn list_to(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    kind: PackageKind,
+    out: &mut dyn Write,
+) -> Result<()> {
     let v = open(text, site, env)?
         .get("/api/v1/packages")
         .map_err(|e| failure(text, &e))?;
     let field = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let (empty, col_id) = match kind {
+        PackageKind::Theme => (
+            key!("cli.theme.installed.empty"),
+            key!("cli.theme.installed.col_id"),
+        ),
+        PackageKind::Plugin => (
+            key!("cli.plugin.installed.empty"),
+            key!("cli.plugin.installed.col_id"),
+        ),
+    };
     let mut rows: Vec<[String; 3]> = v
         .get("packages")
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
+                .filter(|p| {
+                    p.get("kind").and_then(Value::as_str).unwrap_or("theme") == kind.as_str()
+                })
                 .map(|p| {
                     [
                         field(p, "id"),
@@ -75,13 +104,13 @@ pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) ->
         })
         .unwrap_or_default();
     if rows.is_empty() {
-        say(out, text, key!("cli.theme.installed.empty"), &[]);
+        say(out, text, empty, &[]);
         return Ok(());
     }
     rows.insert(
         0,
         [
-            text.t(key!("cli.theme.installed.col_id"), &[]),
+            text.t(col_id, &[]),
             text.t(key!("cli.theme.installed.col_version"), &[]),
             text.t(key!("cli.theme.installed.col_status"), &[]),
         ],

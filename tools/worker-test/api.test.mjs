@@ -107,6 +107,7 @@ const ROUTES = [
   "POST /api/v1/packages/themes",
   "POST /api/v1/packages/zip",
   "PUT /api/v1/packages/themes/active",
+  "PUT /api/v1/packages/plugins/active",
   "GET /api/v1/update",
   "PUT /api/v1/update/token",
   "POST /api/v1/update/run",
