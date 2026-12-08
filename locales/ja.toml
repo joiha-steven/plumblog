@@ -2679,6 +2679,7 @@ delete_hint = "{posts}はシリーズから外れます。投稿自体は残り�
 merge_hint = "{posts}は{from}から{into}の末尾に移動します。その後{from}は削除され、{path}は{to}にリダイレクトされます。"
 
 [admin.redirects]
+finish_first = "先に開いている変更を保存するかキャンセルしてください。"
 delete = "削除"
 save = "保存"
 # The row's "⋯" button.

@@ -2679,6 +2679,7 @@ delete_hint = "{posts}将退出这个系列，文章本身不受影响。{path} 
 merge_hint = "{posts}将从 {from} 移到 {into} 的末尾。随后 {from} 会被删除，{path} 会重定向到 {to}。"
 
 [admin.redirects]
+finish_first = "请先保存或取消当前打开的更改。"
 delete = "删除"
 save = "保存"
 # The row's "⋯" button.

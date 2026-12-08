@@ -370,3 +370,22 @@ test("redirects: a 51st folder rule says the site has the most it can have", asy
   await addRedirect(box, "/over/*", "/");
   assert.equal(box.querySelector(".rd-add [role=alert]").textContent, en["admin.redirects.err_limit"]);
 });
+
+test("redirects: Add over a changed row edit keeps the edit and says so; an unchanged one gives way", async () => {
+  const box = mount("redirects", redirectsApi(ok(undefined)));
+  await settle();
+  await menuItem(box, 0, 0);
+  const add = document.querySelector("[data-act=add]");
+  assert.equal(add.getAttribute("aria-expanded"), "false", "a row edit is not Add's form");
+  document.querySelector("#rd-to").value = "/kept";
+  add.click();
+  assert.equal(document.querySelector("#rd-to")?.value, "/kept", "the edit survives");
+  const msg = box.querySelector(".rd-add [role=alert]");
+  assert.equal(msg.textContent, en["admin.redirects.finish_first"]);
+  assert.equal(document.activeElement, msg);
+  assert.equal(add.getAttribute("aria-expanded"), "false");
+  document.querySelector("#rd-to").value = "/new";
+  add.click();
+  assert.equal(document.querySelector("#rd-from").value, "", "nothing changed: Add opens its own form");
+  assert.equal(add.getAttribute("aria-expanded"), "true");
+});

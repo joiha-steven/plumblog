@@ -2632,6 +2632,7 @@ delete_hint = "{posts} sẽ rời khỏi loạt; các bài vẫn còn nguyên. {
 merge_hint = "{posts} chuyển từ {from} sang cuối {into}. Sau đó {from} bị xoá, và {path} chuyển sang {to}."
 
 [admin.redirects]
+finish_first = "Hãy lưu hoặc huỷ thay đổi đang mở trước."
 delete = "Xoá"
 save = "Lưu"
 # The row's "⋯" button.

@@ -2678,6 +2678,7 @@ delete_hint = "{posts} leave the series; the posts themselves stay. {path} will 
 merge_hint = "{posts} move from {from} to the end of {into}. {from} is then deleted, and {path} redirects to {to}."
 
 [admin.redirects]
+finish_first = "Save or cancel the open change first."
 delete = "Delete"
 save = "Save"
 # The row's "⋯" button.
