@@ -107,3 +107,19 @@ test("phone: nothing reads through the bottom bar", () => {
   assert.match(bar, /background: var\(--surface\)/, "an opaque colour, in light and dark");
   assert.doesNotMatch(bar, /--glass\)|backdrop-filter/);
 });
+
+test("toasts stand in one labelled landmark that leaves with the last toast", async () => {
+  fresh();
+  toast("Moved", { ms: 1000, action: { label: "Undo", run: () => {} } });
+  toast("Saved", 40);
+  const box = el().parentElement;
+  assert.equal(box.tagName, "ASIDE", "inside a complementary landmark (axe region)");
+  assert.ok(box.getAttribute("aria-label"), "the landmark has a name");
+  assert.equal(document.querySelectorAll("aside").length, 1, "one landmark for all toasts");
+  assert.equal(document.querySelectorAll(".toast").length, 2);
+  document.querySelector(".toast-act").click();
+  assert.ok(document.querySelector("aside"), "stays while a toast is up");
+  await wait(80);
+  assert.equal(document.querySelector(".toast"), null);
+  assert.equal(document.querySelector("aside"), null, "no empty landmark left behind");
+});

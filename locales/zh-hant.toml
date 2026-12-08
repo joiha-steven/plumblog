@@ -378,6 +378,7 @@ error_title = "發生了一點問題"
 error_hint = "部落格沒有如預期回應，請稍後再試。"
 close = "關閉"
 # Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
+toasts = "通知"
 toast_action = "{text}{action}：按 Alt+Shift+T。"
 daily_limit = "部落格已用完今天的免費資料庫額度，沒有任何變更。請在 {time} 之後再試。"
 network_title = "無法連線到部落格"

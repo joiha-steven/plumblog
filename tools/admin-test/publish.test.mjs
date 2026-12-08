@@ -540,7 +540,7 @@ test("Undo failing while offline says the connection is down, and focus lands on
   const api = failing({ code: "network", status: 0 });
   await trashIt(api);
   // The editor is gone by now (its controls with it), as in the app: the toast gives focus back only to what is still there.
-  for (const n of [...document.body.children]) if (!n.classList.contains("toast")) n.remove();
+  for (const n of [...document.body.children]) if (n.id !== "toasts") n.remove();
   const h1 = document.createElement("h1");
   h1.tabIndex = -1;
   document.body.append(h1);
@@ -584,7 +584,7 @@ test("while Undo restores, a Restoring status shows; after it, focus is not on t
   const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : new Promise((r) => (release = () => r({ ok: true, value: post(7) })))) });
   await trashIt(api);
   // The editor is gone by now (its controls with it), as in the app: the toast gives focus back only to what is still there.
-  for (const n of [...document.body.children]) if (!n.classList.contains("toast")) n.remove();
+  for (const n of [...document.body.children]) if (n.id !== "toasts") n.remove();
   const h1 = document.createElement("h1");
   h1.tabIndex = -1;
   document.body.append(h1);

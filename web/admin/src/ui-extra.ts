@@ -49,6 +49,12 @@ export function popFocusOut(el: HTMLElement, anchor: HTMLElement, current: () =>
   });
 }
 
+/**
+ * Toasts stand in one labelled landmark (axe `region`: content outside every landmark is missed by landmark
+ * navigation). Made with the first toast and removed with the last, so no empty landmark is listed between them.
+ */
+const toastBox = (): HTMLElement => document.getElementById("toasts") ?? document.body.appendChild(h("aside", { id: "toasts", "aria-label": t("admin.state.toasts") }));
+
 /** How each toast on screen is taken down (timer, key listener, the node), so a newer one can replace it. */
 const closers = new Map<HTMLElement, () => void>();
 
@@ -75,7 +81,9 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
     clearTimeout(toastTimer);
     document.removeEventListener("keydown", reach, true);
     const held = el.contains(document.activeElement);
+    const box = el.parentElement;
     el.remove();
+    if (box?.id === "toasts" && !box.firstElementChild) box.remove();
     closers.delete(el);
     if (held && back?.isConnected) back.focus();
     // The Undo toast is gone: what stood above it drops to the bottom.
@@ -114,7 +122,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
   if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
   if (under && !o.action) el.style.setProperty("--toast-lift", `${under.offsetHeight + 8}px`);
-  document.body.append(el);
+  toastBox().append(el);
   if (o.focus) el.querySelector<HTMLElement>(".toast-act")?.focus();
   arm();
   // Emptied, then filled a moment later: the same text twice in a row is still announced.

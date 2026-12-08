@@ -378,6 +378,7 @@ error_title = "Algo salió mal"
 error_hint = "El blog no respondió como se esperaba. Inténtalo de nuevo en un momento."
 close = "Cerrar"
 # Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
+toasts = "Notificaciones"
 toast_action = "{text} {action}: pulsa Alt+Shift+T."
 daily_limit = "El blog ha agotado la cuota gratuita de base de datos de hoy. No se cambió nada. Inténtalo de nuevo después de las {time}."
 network_title = "No se puede conectar con el blog"
