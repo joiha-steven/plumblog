@@ -45,6 +45,8 @@
   --type-field: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--ui);
   /* A field value in mono (a link): the field's size, so every value in a form reads at one size. */
   --type-field-mono: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--mono);
+  /* A key that is also a field (`.select.key`): the control's type, 16 px on touch so iOS does not zoom on focus. */
+  --type-ctl-field: var(--type-ctl);
 
   /* Space: 2 / 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 56 px. */
   --sp-1: 1px; --sp-2: 2px; --sp-4: 4px; --sp-6: 6px; --sp-8: 8px; --sp-12: 12px; --sp-16: 16px;
@@ -122,7 +124,8 @@
   :root { --ctl: 44px; --ctl-in: 44px; --ctl-tool: 44px; --pot: 44px; --ctl-lg: 44px; --ctl-sub: 44px; --ctl-rail: 44px; --ctl-chip: 44px; --chip-ib: 44px;
     --type-ctl: var(--fw-medium) var(--fs-14)/var(--lh-1) var(--ui);
     --type-field: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--ui);
-    --type-field-mono: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--mono); }
+    --type-field-mono: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--mono);
+    --type-ctl-field: var(--fw-medium) var(--fs-16)/var(--lh-1) var(--ui); }
 }
 @media (max-width: 599px) {
   :root { --gutter: var(--sp-16); --head-h: 60px; --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }
