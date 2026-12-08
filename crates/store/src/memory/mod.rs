@@ -5,6 +5,7 @@ mod anonymity;
 mod auth;
 mod comments;
 mod folder_redirects;
+mod generated_keys;
 mod log;
 mod media;
 mod media_upload;
@@ -101,6 +102,8 @@ struct State {
     log_claims: std::collections::BTreeSet<(String, i64)>,
     /// `rate_counts`: key -> (`minute`, `n`, `day`, `day_rows`).
     rate_counts: BTreeMap<String, (i64, i64, i64, i64)>,
+    /// `generated_keys`: name -> value.
+    generated_keys: BTreeMap<String, String>,
 }
 
 impl Default for State {
@@ -129,6 +132,7 @@ impl Default for State {
             revisions: BTreeMap::new(),
             redirects: BTreeMap::new(),
             folder_redirects: BTreeMap::new(),
+            generated_keys: BTreeMap::new(),
             comments: BTreeMap::new(),
             settings: BTreeMap::new(),
             options: BTreeMap::new(),

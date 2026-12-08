@@ -10,7 +10,11 @@
 //! each row it touches from the old key to the new one (`adopt_failures`), so a count in its
 //! window survives the rotation and a locked address is not freed by it. A site that has no
 //! `LIMIT_KEY` yet (set up before) derives the master from `WEBHOOK_KEY` instead and says so in
-//! the log: still a secret outside D1, never a bare hash.
+//! the log: still a secret outside D1, never a bare hash. A site with neither secret (a Deploy
+//! to Cloudflare install) uses a master the Worker made for itself in `generated_keys`
+//! (`crate::generated_keys`) until `blog deploy` turns it into the `LIMIT_KEY` secret: in D1,
+//! but in a table no route, export or backup reads, so a copy of the limiter rows or a backup
+//! still names nobody.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,10 +22,11 @@ use std::rc::Rc;
 use plumblog_auth::base64url;
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{LIMIT_KEY_EPOCH_KEY, SettingsStore};
-use plumblog_webhook::WebhookCrypto;
+use plumblog_webhook::WebhookCrypto as _;
 use worker::Env;
 
 use crate::d1::D1Store;
+use crate::generated_keys;
 use crate::webhooks::crypto::WebCrypto;
 
 pub const LIMIT_KEY: &str = "LIMIT_KEY";
@@ -52,34 +57,40 @@ fn unhex(text: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-/// The master key: `LIMIT_KEY`, else one derived from `WEBHOOK_KEY` (logged), else an error:
-/// there is no unkeyed fallback.
-async fn master(env: &Env, rid: &str) -> Result<[u8; 32]> {
-    if let Ok(v) = env.secret(LIMIT_KEY) {
-        return unhex(&v.to_string()).ok_or_else(|| {
-            Error::new(
-                ErrorCode::Internal,
-                format!("{LIMIT_KEY} is not 64 hex characters"),
-            )
-        });
+fn not_hex() -> Error {
+    Error::new(
+        ErrorCode::Internal,
+        format!("{LIMIT_KEY} is not 64 hex characters"),
+    )
+}
+
+/// The master key: `LIMIT_KEY`, else the one the Worker made for itself, else one derived from
+/// `WEBHOOK_KEY` (logged), else a new one the Worker makes now. A made key beats the derived
+/// one, so a `WEBHOOK_KEY` set by hand on a button install keeps the live counts and locks; a
+/// `blog setup` site never has the row, so its key is unchanged. A blank secret counts as
+/// missing: a key made from nothing would be guessable. There is no unkeyed fallback.
+async fn master(env: &Env, store: &D1Store, now: i64, rid: &str) -> Result<[u8; 32]> {
+    if let Some(v) = generated_keys::secret(env, LIMIT_KEY) {
+        return unhex(&v).ok_or_else(not_hex);
     }
-    // A blank secret is no secret: a key made from nothing would be guessable.
-    let Some(v) = env
-        .secret(WEBHOOK_KEY)
-        .ok()
-        .filter(|v| !v.to_string().trim().is_empty())
-    else {
-        return Err(Error::new(
-            ErrorCode::Internal,
-            format!("neither {LIMIT_KEY} nor {WEBHOOK_KEY} is set: no key for the limiter"),
-        ));
-    };
-    worker::console_error!(
-        "[{rid}] {LIMIT_KEY} is not set: limiter keys derive from {WEBHOOK_KEY}; run `blog setup`"
-    );
-    WebCrypto
-        .hmac_sha256(v.to_string().trim().as_bytes(), b"plumblog limit key v1")
-        .await
+    if let Some(v) = generated_keys::secret(env, WEBHOOK_KEY) {
+        if let Some(made) = generated_keys::stored_if_any(store, LIMIT_KEY).await? {
+            return unhex(&made).ok_or_else(not_hex);
+        }
+        worker::console_error!(
+            "[{rid}] {LIMIT_KEY} is not set: limiter keys derive from {WEBHOOK_KEY}; run `blog setup`"
+        );
+        return WebCrypto
+            .hmac_sha256(v.trim().as_bytes(), b"plumblog limit key v1")
+            .await;
+    }
+    let made = generated_keys::stored_or_new(store, LIMIT_KEY, now, rid, || {
+        let mut b = [0u8; 32];
+        WebCrypto.random_bytes(&mut b)?;
+        Ok(base64url::hex(&b))
+    })
+    .await?;
+    unhex(&made).ok_or_else(not_hex)
 }
 
 async fn epoch_key(master: &[u8; 32], epoch: u64) -> Result<[u8; 32]> {
@@ -128,7 +139,7 @@ pub async fn keys(env: &Env, store: &D1Store, now: i64, rid: &str) -> Result<Rc<
         EPOCH.with(|e| *e.borrow_mut() = Some((now, epoch, began)));
         (epoch, began)
     };
-    let master = master(env, rid).await?;
+    let master = master(env, store, now, rid).await?;
     let current = epoch_key(&master, epoch).await?;
     let previous = if epoch > 0 && now - began < CARRY_MS {
         Some(epoch_key(&master, epoch - 1).await?)
@@ -155,8 +166,11 @@ pub async fn mac(key: &[u8; 32], text: &str) -> Result<String> {
 ///
 /// # Errors
 /// A malformed or missing secret, or `WebCrypto`.
-pub async fn search_key(env: &Env, rid: &str) -> Result<[u8; 32]> {
-    let master = master(env, rid).await?;
+pub async fn search_key(env: &Env, now: i64, rid: &str) -> Result<[u8; 32]> {
+    let db = env
+        .d1("DB")
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?;
+    let master = master(env, &D1Store::new(db), now, rid).await?;
     WebCrypto
         .hmac_sha256(&master, b"plumblog search limit v1")
         .await

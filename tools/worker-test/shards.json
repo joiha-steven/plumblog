@@ -1,5 +1,5 @@
 {
- "source": "CI runs 47940300194, 47942294304 (later wins), 2026-12-07",
+ "source": "CI runs 47940300194, 47942294304 (later wins), 2026-12-07; first-run.test.mjs from a local run",
  "times_s": {
   "admin-comments.test.mjs": 21.3,
   "admin-encode.test.mjs": 36.7,
@@ -54,6 +54,7 @@
   "editor-sync.test.mjs": 168.7,
   "entry.test.mjs": 112.4,
   "feeds.test.mjs": 21,
+  "first-run.test.mjs": 41.8,
   "folder-redirects.test.mjs": 25.5,
   "globalcap.test.mjs": 31.5,
   "harness.test.mjs": 284.5,
@@ -153,6 +154,7 @@
    "contract.test.mjs",
    "demo-mode.test.mjs",
    "domain-redirect.test.mjs",
+   "first-run.test.mjs",
    "folder-redirects.test.mjs",
    "listing-cost.test.mjs",
    "mcp.test.mjs",
