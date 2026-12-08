@@ -16,10 +16,9 @@
 /* One compact row at every width: text on the left, one "..." button on the right. */
 .usr { flex-wrap: nowrap; }
 .usr-act { align-self: flex-start; }
-.usr-badges, .usr-self-role { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-block-start: var(--sp-4); }
+.usr-badges { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-block-start: var(--sp-4); }
 .usr-badges .usr-tag { margin: 0; }
-.usr-self-role { color: var(--muted); font: var(--type-meta); }
-.usr-self { display: block; margin-block-start: var(--sp-4); }
+.usr-self { display: block; margin-block-start: var(--sp-4); color: var(--muted); font: var(--type-meta); }
 .usr-menu { display: flex; flex-direction: column; min-width: 12rem; }
 .usr-del, .usr-del svg { color: var(--st-err); }
 .usr-pick { margin: var(--sp-4); width: calc(100% - 2 * var(--sp-4)); }

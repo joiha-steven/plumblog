@@ -7,7 +7,7 @@ import { lang, t } from "./i18n";
 import { getOnce } from "./early";
 import { browserZone } from "./zone-clock";
 import { mountJump } from "./settings-jump";
-import { saveBar } from "./settings-savebar";
+import { followDiscard, saveBar } from "./settings-savebar";
 import { type ImageParts, type Key, type PlanInfo, type Plans, type Values, MAX_PER_PAGE, toText, loadUsage, same, KEYS } from "./settings-general-text";
 import { chunkFailed, failed, loadingRows } from "./ui";
 
@@ -55,12 +55,7 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
         content.replaceChildren(generalForm(api, v, offline, p.m, canEdit, { names, alias }, plan, icons));
         mountJump(content.firstElementChild as HTMLElement, content.parentElement);
       };
-      content.addEventListener("pb-discard", (e) => {
-        draw((e as CustomEvent<Values>).detail);
-        const head = content.querySelector<HTMLElement>("#set-general");
-        if (head) head.tabIndex = -1;
-        head?.focus();
-      });
+      followDiscard(content, draw);
       draw(toText(r.value.settings ?? {}));
       })
       .catch((e: unknown) => {

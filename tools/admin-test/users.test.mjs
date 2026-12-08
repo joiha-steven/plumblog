@@ -152,7 +152,7 @@ test("lists people with login, role badge, disabled badge and joined date; the s
   assert.equal(box.querySelectorAll(".usr").length, 3);
   const lan = row(box, "lan");
   assert.match($(lan, ".pk-name").textContent, /Lan Nguy\u1ec5n/);
-  assert.equal($(lan, ".usr-self-role").textContent, T("role_you", { role: T("role_owner") }));
+  assert.deepEqual([...lan.querySelectorAll(".usr-badges .usr-tag")].map((e) => e.textContent), [T("role_owner"), T("you")]);
   assert.equal($(row(box, "minh"), ".usr-badges").textContent, T("role_writer"));
   assert.equal($(row(box, "bao"), ".usr-badges").textContent, T("role_writer") + T("state_disabled"));
   assert.match(lan.textContent, /2026/);
@@ -220,12 +220,12 @@ test("row structure the People CSS depends on: the meta is login, joined; badges
   assert.equal($(minh, "[data-act=more]").parentElement, minh, "the button is a direct child: an inline question lands under the row");
 });
 
-test("your own row: plain text 'role - you' and the hint, no button or select at all", async () => {
+test("your own row: the role and You pills and the hint, no button or select at all", async () => {
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const s = await ready({ users });
   const lan = row(s.box, "lan");
   assert.equal(lan.querySelectorAll("button, select").length, 0);
-  assert.equal($(lan, ".usr-self-role").textContent, T("role_you", { role: T("role_owner") }));
+  assert.deepEqual([...lan.querySelectorAll(".usr-badges .usr-tag")].map((e) => e.textContent), [T("role_owner"), T("you")]);
   assert.equal($(lan, ".usr-self").textContent, T("self_hint"));
   assert.equal($(row(s.box, "minh"), ".usr-self"), null);
   s.go(true);

@@ -11,7 +11,6 @@ import { loadArea, t } from "./i18n";
 import { HREF } from "./router";
 import { redirectsSection, updateSection, usersSection, webhooksSection } from "./settings-sections";
 import { holdLeave } from "./settings-leave";
-import { clearBarPadding } from "./settings-savebar";
 import { fadeEdges } from "./settings-tabs";
 import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
 
@@ -68,7 +67,6 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   const content = h("div", { class: "settings-main" });
   const wrap = h("div", { class: "settings" }, nav, content);
   box.replaceChildren(wrap);
-  clearBarPadding();
   holdLeave(wrap);
   if (active === "general") generalSection(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);

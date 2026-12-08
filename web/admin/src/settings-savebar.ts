@@ -19,6 +19,20 @@ export function clearBarPadding(): void {
   document.querySelector<HTMLElement>(".main")?.style.removeProperty("scroll-padding-bottom");
 }
 
+const redraws = new WeakMap<HTMLElement, (v: Record<string, string>) => void>();
+
+/** Discard draws the form in `box` again from the saved values: one listener per box, however often the form loads (Try again after a failed load draws it once more). */
+export function followDiscard<V extends Record<string, string>>(box: HTMLElement, draw: (v: V) => void): void {
+  if (!redraws.has(box))
+    box.addEventListener("pb-discard", (e) => {
+      redraws.get(box)?.((e as CustomEvent<Record<string, string>>).detail);
+      const head = box.querySelector<HTMLElement>("h2");
+      if (head) head.tabIndex = -1;
+      head?.focus();
+    });
+  redraws.set(box, draw as (v: Record<string, string>) => void);
+}
+
 export function saveBar(save: HTMLElement, status: HTMLElement, saved: () => Record<string, string>): SaveBar {
   clearBarPadding();
   const discard = h("button", { class: "btn", type: "button" }, t("admin.settings.discard"));

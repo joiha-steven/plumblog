@@ -1792,12 +1792,22 @@ test("the save bar shows only while there are edits; Discard restores the saved 
   const s = await mount();
   const bar = () => s.$(".save-bar");
   assert.equal(bar().hidden, true, "clean: hidden");
+  const saved = () => ({ title: s.$("#set-site_title").value, zone: s.$("#set-site_timezone").value, comments: s.$("#set-site_comments").checked, icon: s.$("#set-site_icon").value });
+  const before = saved();
   s.type("site_title", "Changed");
   assert.equal(bar().hidden, false, "dirty: shown");
   assert.notEqual(win.document.activeElement, s.save(), "appearing does not take focus");
+  // A select, a checkbox and an image field change too: Discard puts every kind back.
+  s.type("site_timezone", [...s.$("#set-site_timezone").options].map((o) => o.value).find((v) => v !== before.zone));
+  const box = s.$("#set-site_comments");
+  box.checked = !box.checked;
+  box.dispatchEvent(new win.Event("change", { bubbles: true }));
+  s.type("site_icon", "/media/9/icon.png");
+  assert.notDeepEqual(saved(), before);
   const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
   discard.click();
   await tick();
+  assert.deepEqual(saved(), before);
   assert.equal(s.$("#set-site_title").value, STORED.site_title);
   assert.equal(bar().hidden, true, "clean again: hidden");
   assert.equal(s.$(".subnav .jump-sub a") !== null, true, "the jump list is drawn again too");
@@ -1875,4 +1885,36 @@ test("a saved form hides its bar without dropping focus; its scroll padding leav
   s.box.replaceChildren(); // another screen drawn into the same scroll box
   await tick();
   assert.equal(s.box.style.getPropertyValue("scroll-padding-bottom"), "", "no padding left on the next screen");
+});
+
+test("Discard after a retried load redraws once, and only one group observer stays live", async (t) => {
+  let made = 0;
+  let live = 0;
+  globalThis.IntersectionObserver = class {
+    constructor() {
+      made++;
+      live++;
+    }
+    observe() {}
+    disconnect() {
+      live--;
+    }
+  };
+  t.after(() => delete globalThis.IntersectionObserver);
+  const s = await mount({ loadFails: true });
+  s.$("[role=alert] button").dispatchEvent(new win.Event("click", { bubbles: true }));
+  await tick();
+  await tick();
+  const discard = () => [...s.$(".save-bar").querySelectorAll("button")].find((b) => b.textContent === "Discard").click();
+  const drawn = made;
+  s.type("site_title", "Changed");
+  discard();
+  await tick();
+  assert.equal(made - drawn, 1, "one Discard, one redraw");
+  for (let i = 0; i < 2; i++) {
+    s.type("site_title", `Again ${i}`);
+    discard();
+    await tick();
+  }
+  assert.equal(live, 1, "the observers of the replaced forms are disconnected");
 });
