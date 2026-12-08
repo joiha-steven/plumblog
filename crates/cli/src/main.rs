@@ -16,7 +16,7 @@ use std::{fmt::Write, path::Path, process::ExitCode};
 
 mod posts_cli;
 mod setup_cli;
-use setup_cli::setup_help;
+use setup_cli::{setup_help, setup_site};
 
 mod media_cmd;
 use media_cmd::MediaAction;
@@ -48,7 +48,10 @@ enum Command {
     Guide {
         topic: Option<String>,
     },
+    #[command(args_conflicts_with_subcommands = true)]
     Setup {
+        #[command(subcommand)]
+        action: Option<setup_cli::Action>,
         #[arg(long, conflicts_with_all = ["name", "domain", "alias", "remove_alias", "keep_workers_dev", "no_keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
@@ -622,35 +625,6 @@ fn region_note(text: &Text, dir: &Path) -> Option<String> {
     Some(text.t(key!("cli.region.guide_note"), &[("region", region)]))
 }
 
-/// `blog setup`: progress goes to stdout as each step finishes, so a failure shows what
-/// was already done.
-fn setup_site(text: &Text, opts: &setup::Options) -> Result<String, (Code, String)> {
-    let fail = |f: setup::Failure| (f.code, f.message);
-    setup::check_options(opts, text).map_err(fail)?;
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-    let migrations = migrations::bundled();
-    let cx = setup::Context {
-        dir: Path::new("."),
-        migrations: &migrations,
-        now_ms,
-        text,
-    };
-    let mut out = std::io::stdout().lock();
-    setup::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        opts,
-        &cx,
-        &mut out,
-    )
-    .map_err(fail)?;
-    Ok(String::new())
-}
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1119,6 +1093,10 @@ fn run(text: &Text, args: &[String]) -> Outcome {
     };
     let result = match cli.command {
         Some(Command::Guide { topic }) => guide_output(text, topic.as_deref()),
+        Some(Command::Setup {
+            action: Some(action),
+            ..
+        }) => setup_cli::run_action(text, action),
         Some(Command::Setup {
             check_token: true, ..
         }) => check_token(text),

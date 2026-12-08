@@ -169,6 +169,44 @@ enum Payload<'a> {
     Raw(&'a [u8], &'static str),
 }
 
+/// The HTTP agent and base address for the site at `origin`; `base_override` (tests,
+/// [`BASE_ENV`]) replaces the address only when it is a loopback `http://` one. Shared by
+/// [`SiteApi`] and `blog setup owner`, which calls the site before any token exists.
+pub(crate) fn connect(
+    origin: &str,
+    base_override: Option<&str>,
+    timeout: Duration,
+) -> Result<(ureq::Agent, String), SiteError> {
+    let local = match base_override {
+        Some(b) if base_override_ok(b) => true,
+        Some(b) => {
+            return Err(SiteError::BaseRefused(
+                b.chars().take(EXCERPT_CHARS).collect(),
+            ));
+        }
+        None if origin.starts_with("https://") => false,
+        None => {
+            return Err(SiteError::BaseRefused(
+                origin.chars().take(EXCERPT_CHARS).collect(),
+            ));
+        }
+    };
+    let mut config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        // A redirect could carry the Authorization header or the body somewhere else.
+        .max_redirects(0)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_global(Some(timeout))
+        .user_agent(concat!("plumblog-cli/", env!("CARGO_PKG_VERSION")))
+        .https_only(!local);
+    if local {
+        // A proxy from the environment must not see test traffic or reroute it.
+        config = config.proxy(None);
+    }
+    let base = base_override.unwrap_or(origin).trim_end_matches('/');
+    Ok((config.build().into(), base.to_string()))
+}
+
 /// The site's API with one bearer token, held in memory only.
 pub struct SiteApi {
     agent: ureq::Agent,
@@ -196,40 +234,8 @@ impl SiteApi {
         token: ApiTokenSecret,
         timeout: Duration,
     ) -> Result<Self, SiteError> {
-        let local = match base_override {
-            Some(b) if base_override_ok(b) => true,
-            Some(b) => {
-                return Err(SiteError::BaseRefused(
-                    b.chars().take(EXCERPT_CHARS).collect(),
-                ));
-            }
-            None if origin.starts_with("https://") => false,
-            None => {
-                return Err(SiteError::BaseRefused(
-                    origin.chars().take(EXCERPT_CHARS).collect(),
-                ));
-            }
-        };
-        let mut config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            // A redirect could carry the Authorization header somewhere else.
-            .max_redirects(0)
-            .timeout_connect(Some(CONNECT_TIMEOUT))
-            .timeout_global(Some(timeout))
-            .user_agent(concat!("plumblog-cli/", env!("CARGO_PKG_VERSION")))
-            .https_only(!local);
-        if local {
-            // A proxy from the environment must not see test traffic or reroute it.
-            config = config.proxy(None);
-        }
-        Ok(Self {
-            agent: config.build().into(),
-            base: base_override
-                .unwrap_or(origin)
-                .trim_end_matches('/')
-                .to_string(),
-            token,
-        })
+        let (agent, base) = connect(origin, base_override, timeout)?;
+        Ok(Self { agent, base, token })
     }
 
     /// `GET <path>` (`path` starts with `/api/v1/`), the JSON answer of a 2xx.

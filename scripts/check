@@ -279,6 +279,7 @@ cli      miniz_oxide            # DEFLATE for release .tar.gz/.zip (pure Rust)
 cli      md-5                   # MD5 of R2 objects: single-part ETags (`blog backup`, later restore)
 cli      rusqlite               # tests only: the fake D1 runs real SQLite
 cli      ctrlc                  # `blog media clean` revokes its one-hour token on Ctrl-C, SIGTERM and SIGHUP
+cli      rpassword              # `blog setup owner` reads the password without echo; by hand it needs unsafe on three platforms
 markdown unicode-normalization  # NFC before heading ids (pure Rust, no I/O)
 model unicode-normalization  # NFD before the tag sort key, so composed and decomposed names sort alike (pure Rust, no I/O)
 model unicode-properties     # General_Category for the slug rule: letters and digits of any script (pure Rust, no I/O; +20 KB wasm gzip)

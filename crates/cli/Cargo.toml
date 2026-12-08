@@ -35,6 +35,8 @@ plumblog-store.workspace = true
 plumblog-model.workspace = true
 plumblog-syslog.workspace = true
 getrandom.workspace = true
+# `blog setup owner`'s password prompt, not echoed.
+rpassword.workspace = true
 # `blog media clean` revokes its token on Ctrl-C.
 ctrlc.workspace = true
 # Writing site.local.toml needs the serializer, which the Worker's crates do not.

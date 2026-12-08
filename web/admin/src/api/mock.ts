@@ -878,10 +878,10 @@ export function mockApi(params: URLSearchParams): Api {
       if (p.status === "published" && p.published_at === null) p.published_at = p.updated_at;
       return { ok: true, value: full(p) };
     },
-    // The mock's site icons are always current, so Settings never draws or uploads any.
-    async putBlob() {
-      await settle();
-      return down<undefined>() ?? { ok: true, value: undefined };
+    // The mock's site icons are always current, so Settings never draws or uploads any; a package zip goes to mock-packages.ts.
+    async putBlob<T>(path: string, blob: Blob, method?: "PUT" | "POST"): Promise<Result<T>> {
+      if (method === "POST") return ((await (lazy ??= lazyMocks(params))<T>(method, path, blob as never)) ?? fail("api.not_found", 404));
+      return (await settle(), down<T>()) ?? { ok: true, value: undefined as T };
     },
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",

@@ -174,8 +174,8 @@ export interface Api {
    * save again. `headers`: extra request headers (the update probe's version override).
    */
   call<T>(method: Method, path: string, body?: JsonBody, once?: boolean, headers?: Record<string, string>): Promise<Result<T>>;
-  /** `PUT` of raw bytes (a site icon PNG the settings chunk drew), typed by the blob; empty answer. */
-  putBlob(path: string, blob: Blob): Promise<Result<undefined>>;
+  /** Raw bytes typed by the blob: a site icon PNG the settings chunk drew (`PUT`, empty answer), or a package zip (`POST`, the installed row). */
+  putBlob<T = undefined>(path: string, blob: Blob, method?: "PUT" | "POST"): Promise<Result<T>>;
   /** One page of the media library, newest first; `next_cursor` goes back in as `cursor`. */
   media(q: MediaListQuery): Promise<Result<MediaPage>>;
   /** One item with `usage`. */
@@ -248,6 +248,8 @@ export async function flushLocal(ms = 2000): Promise<void> {
  * the retry with a 409 the editor then resolves (#86).
  */
 export const REQUEST_MS = 20_000;
+/** About 256 kbit/s: a 25 MiB theme zip gets ~14 min on top of the bound, a dead connection still ends. */
+const UPLINK_BYTES_PER_MS = 32;
 
 export const fail = <T>(code: ApiError["code"], status: number, extra: Extra = {}): Result<T> => {
   if (code === "demo.read_only") session.demo();
@@ -434,7 +436,8 @@ export function httpApi(ms = REQUEST_MS): Api {
     updatePost: (id, input) => request<Post>("PATCH", `/api/v1/posts/${id}`, bodyOf(input), false, ms),
     previewUrl: "/api/preview",
     call: (method, path, body, once, headers) => (once ? requestOnce(method, path, body, true, ms, headers) : request(method, path, body, true, ms, headers)),
-    putBlob: (path, blob) => request<undefined>("PUT", path, blob, true, ms),
+    // The bound covers sending the body: a big one gets time for its bytes at a slow uplink (UPLINK_BYTES_PER_MS).
+    putBlob: (path, blob, method = "PUT") => request(method, path, blob, true, ms + Math.ceil(blob.size / UPLINK_BYTES_PER_MS)),
     media: (q) => getJson<MediaPage>(`/api/v1/media${queryOf(q)}`),
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
