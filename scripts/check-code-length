@@ -407,11 +407,11 @@ function functions(src) {
 
 /**
  * True when an `=>` is part of a function or method's return type (`function f(): () => T {`,
- * `get(): () => T {`), not an arrow function: read as one, it ran to the end of the file.
+ * `get(): () => T {`, `get<T>(): () => T {`, `#get(): () => void {`), not an arrow function: read as one, it ran to the end of the file.
  */
 function inReturnType(h) {
   const t = h.replace(/\s+/g, " ").trim();
-  return /\bfunction\b[^=]*\)\s*:[^={]*$/.test(t) || /^(?:(?:async|static|public|private|protected|get|set)\s+)*[\w$]+\s*\([^()]*\)\s*:[^={]*$/.test(t);
+  return /\bfunction\b[^=]*\)\s*:[^={]*$/.test(t) || /^(?:(?:async|static|public|private|protected|get|set)\s+)*#?[\w$]+\s*(?:<[^>]*>)?\s*\([^()]*\)\s*:[^={]*$/.test(t);
 }
 
 /** The function name a block's header gives, or null when the block is not a function body. */
@@ -444,7 +444,7 @@ function methodName(h) {
     .slice(lastTopComma(h) + 1)
     .trim()
     .replace(/^(?:@[\w$.]+(?:\((?:[^()]|\([^()]*\))*\))?\s*)+/, "");
-  const m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly|declare)\s+)*\*?\s*([\w$]+|\[[^\]]*\]|"\s*"|'\s*')\s*(?:<[^>]*>)?\s*\([^]*\)\s*(?::.*)?$/.exec(tail);
+  const m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly|declare)\s+)*\*?\s*#?([\w$]+|\[[^\]]*\]|"\s*"|'\s*')\s*(?:<[^>]*>)?\s*\([^]*\)\s*(?::.*)?$/.exec(tail);
   if (!m || CONTROL.has(m[1])) return null;
   if (/^["']/.test(m[1])) return STRING_NAME;
   return m[1].replace(/\s+/g, "");

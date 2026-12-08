@@ -4,7 +4,7 @@ import { h } from "./dom";
 import { icon } from "./icons";
 import { loadArea, t } from "./i18n";
 import { type Route, current, isAuth } from "./router";
-import { type ToastOptions, expanded } from "./ui";
+import { type ToastOptions, expanded, toastBox } from "./ui";
 
 /** The one polite live region, made as this part loads (before any toast is shown) and never removed: a region that is new in the page is often missed by screen readers. */
 const liveRegion = (): HTMLElement => document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
@@ -48,12 +48,6 @@ export function popFocusOut(el: HTMLElement, anchor: HTMLElement, current: () =>
     if (current() && to instanceof Node && !el.contains(to) && !anchor.contains(to)) close();
   });
 }
-
-/**
- * Toasts stand in one labelled landmark (axe `region`: content outside every landmark is missed by landmark
- * navigation). Made with the first toast and removed with the last, so no empty landmark is listed between them.
- */
-const toastBox = (): HTMLElement => document.getElementById("toasts") ?? document.body.appendChild(h("aside", { id: "toasts", "aria-label": t("admin.state.toasts") }));
 
 /** How each toast on screen is taken down (timer, key listener, the node), so a newer one can replace it. */
 const closers = new Map<HTMLElement, () => void>();

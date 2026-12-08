@@ -299,6 +299,8 @@ test("functions: a return type that is a function type is not an arrow", () => {
   assert.deepEqual(found(`function f(api: Api): () => Promise<boolean> {\n${b}\n}${after}`), ["f:12", "next:12"]);
   assert.deepEqual(found(`const o = {\n  get(): (x: number) => void {\n${b}\n  },\n};${after}`), ["get:12", "next:12"]);
   assert.deepEqual(found(`export async function g(): Promise<() => void> {\n${b}\n}${after}`), ["g:12", "next:12"]);
+  assert.deepEqual(found(`const p = {\n  get<T>(): () => T {\n${b}\n  },\n};${after}`), ["get:12", "next:12"], "a generic method");
+  assert.deepEqual(found(`class C {\n  #get(): () => void {\n${b}\n  }\n}${after}`), ["get:12", "next:12"], "a private method");
   // A ternary that ends in an arrow is still an arrow.
   assert.deepEqual(found(`const h = ok ? f(a) : () => {\n${b}\n};`), ["h:12"]);
 });
