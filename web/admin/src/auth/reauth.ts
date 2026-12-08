@@ -8,7 +8,7 @@ import type { Api, ApiError, Me, Result } from "../api/client";
 import { type Child, h } from "../dom";
 import { t } from "../i18n";
 import type { Reauth } from "./flows";
-import { field, message } from "./screens";
+import { field, message } from "./fields";
 
 type Kind = "add" | "remove" | "token";
 
