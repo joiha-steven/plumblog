@@ -462,3 +462,55 @@ fn scheduled_posts_keep_next_due_at_and_bump_when_they_go_live() {
     .unwrap();
     assert_eq!(due(&c), None);
 }
+
+/// `cond` with every `NEW.col` / `OLD.col` replaced by a literal, so it plans as a query.
+fn bound(cond: &str) -> String {
+    let mut out = String::new();
+    let mut rest = cond;
+    let next = |s: &str| [s.find("NEW."), s.find("OLD.")].into_iter().flatten().min();
+    while let Some(at) = next(rest) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 4..];
+        let len = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(tail.len());
+        out.push('1');
+        rest = &tail[len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Each trigger condition runs per row written, so every lookup in it must be an index seek
+/// (the drill of 0039 found `id IN (OLD.post_id, NEW.post_id)` planned on `posts_admin`, a read
+/// of every live post per link row). Settings and options are a few dozen rows: scanned.
+#[test]
+fn every_trigger_condition_seeks_an_index() {
+    let c = db();
+    for (table, class) in TABLES {
+        let Class::Reader(rule) = class else { continue };
+        for cond in [rule.insert, rule.update, rule.delete]
+            .into_iter()
+            .flatten()
+        {
+            let sql = format!("EXPLAIN QUERY PLAN SELECT 1 WHERE {}", bound(cond));
+            let mut st = c
+                .prepare(&sql)
+                .unwrap_or_else(|e| panic!("{table}: {e}\n{sql}"));
+            let plan: Vec<String> = st
+                .query_map([], |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            for step in &plan {
+                let small = step.contains("settings")
+                    || step.contains("extension_options")
+                    || step == "SCAN CONSTANT ROW";
+                assert!(
+                    (small || !step.starts_with("SCAN")) && !step.contains("posts_admin"),
+                    "{table}: `{step}` reads a whole table per row\n{cond}"
+                );
+            }
+        }
+    }
+}

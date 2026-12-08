@@ -52,8 +52,9 @@ const LIVE_NEW: &str =
 const LIVE_OLD: &str =
     "EXISTS (SELECT 1 FROM posts WHERE id = OLD.post_id AND status = 'published')";
 
-const LINK_UPDATE: &str = "EXISTS (SELECT 1 FROM posts WHERE id IN (OLD.post_id, NEW.post_id) \
-     AND status = 'published')";
+// Two primary-key probes: `id IN (OLD, NEW)` planned on posts_admin and read every live post.
+const LINK_UPDATE: &str = "EXISTS (SELECT 1 FROM posts WHERE id = OLD.post_id AND status = 'published') \
+     OR EXISTS (SELECT 1 FROM posts WHERE id = NEW.post_id AND status = 'published')";
 
 const SIGN_IN: &str = "sign-in state; admin only";
 

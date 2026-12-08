@@ -159,9 +159,11 @@ const notModified = (etag) => new Response(null, { status: 304, headers: { etag,
  * For a search (`q` set) a miss is `[key, tag]`, for fetch to store wasm's answer under.
  */
 async function cached(req, url, env, ctx, q) {
-  const row = await env.DB.prepare("SELECT content_version, theme_package FROM site WHERE id = 1").first();
+  const row = await env.DB.prepare("SELECT content_version, theme_package, next_due_at FROM site WHERE id = 1").first();
   const version = row?.content_version;
   if (!Number.isSafeInteger(version) || version < 0) throw new Error(`content_version is ${JSON.stringify(version)}`);
+  // A scheduled post is due (site.next_due_at, migration 0039): wasm publishes it first (pages::due).
+  if (row.next_due_at !== null && Date.now() >= row.next_due_at) return null;
   const tag = themeTag(env, row.theme_package);
   if (tag === null) return null;
   const id = env.CF_VERSION_METADATA?.id;

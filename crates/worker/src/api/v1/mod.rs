@@ -23,6 +23,8 @@ mod taxonomy;
 mod theme_list;
 pub(crate) mod update;
 mod users;
+#[cfg(test)]
+mod version_moves;
 mod webhooks;
 
 use plumblog_auth::json;

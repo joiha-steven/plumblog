@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
@@ -191,11 +193,15 @@ impl SettingsStore for D1Store {
     async fn delete_options(&self, owner: OptionOwner, owner_id: &str) -> Result<u64> {
         let del = self.stmt(
             "delete_options",
-            "DELETE FROM extension_options WHERE owner_kind = ? AND owner_id = ?",
+            // RETURNING counts the options: D1's change count adds the version bump (0039).
+            "DELETE FROM extension_options WHERE owner_kind = ? AND owner_id = ? RETURNING key",
             &[text(owner.as_str()), text(owner_id)],
         )?;
         let results = self.batch("delete_options", vec![del]).await?;
-        Self::changes("delete_options", &results[0])
+        let gone: Vec<HashMap<String, String>> = results[0]
+            .results()
+            .map_err(|e| storage("delete_options", &e.to_string()))?;
+        Ok(gone.len() as u64)
     }
 
     // 1 query.
@@ -282,6 +288,7 @@ impl D1Store {
             ],
         )?;
         let results = self.batch("undo_enable", vec![up]).await?;
-        Ok(Self::changes("undo_enable", &results[0])? == 1)
+        // One row by id; D1's change count adds rows triggers wrote (migration 0039).
+        Ok(Self::changes("undo_enable", &results[0])? > 0)
     }
 }

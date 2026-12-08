@@ -177,6 +177,7 @@ test("refusals store nothing: a wrong hash, missing files, a document that does 
   assert.equal(changed.json.error, "store.conflict");
 });
 
+// version-moves: PackageThemeActivate
 test("activate B, roll back to A, back to the default: statuses, site row and content version move together", async () => {
   assert.equal((await install(docB)).status, 201);
   const v0 = site().cv;

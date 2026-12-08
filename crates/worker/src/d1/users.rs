@@ -251,7 +251,8 @@ impl SiteStore for D1Store {
     async fn site_head(&self) -> Result<SiteHead> {
         let s = self.stmt(
             "site_head",
-            "SELECT content_version, theme_package, plugin_packages FROM site WHERE id = 1",
+            "SELECT content_version, theme_package, plugin_packages, next_due_at FROM site \
+             WHERE id = 1",
             &[],
         )?;
         let mut row = self
@@ -262,6 +263,7 @@ impl SiteStore for D1Store {
             content_version: row.int()?,
             theme_package: row.opt_text()?,
             plugin_packages: row.opt_text()?,
+            next_due_at: row.opt_int()?,
         })
     }
 }

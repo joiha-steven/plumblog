@@ -6,6 +6,8 @@
 //! The SQL is built as plain text with [`Param`]s, so the host tests run the same statements
 //! on SQLite with the real migrations.
 
+use std::collections::HashMap;
+
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
 use plumblog_store::Media;
 use worker::wasm_bindgen::JsValue;
@@ -312,7 +314,7 @@ fn rows_back(name: &'static str, c: &Commit<'_>, cmp: &str) -> Sql {
              sha256 = CASE WHEN EXISTS (SELECT 1 FROM media o WHERE o.uploaded_by = media.uploaded_by \
              AND o.sha256 = {sha} AND o.stripped = {stripped} AND o.id <> media.id) THEN NULL ELSE {sha} END, \
              clean_run = {}, stripped = {stripped} WHERE id IN (SELECT value FROM json_each(?1)) \
-             AND clean_run = ?2 AND {HOLDING} {cmp} ?3",
+             AND clean_run = ?2 AND {HOLDING} {cmp} ?3 RETURNING id",
             old("key"),
             old("bytes"),
             old("variants_json"),
@@ -587,7 +589,8 @@ impl D1Store {
         }
         let mut lost = Vec::new();
         for (it, r) in c.items.iter().zip(&results) {
-            if Self::changes("media_clean_row", r)? != 1 {
+            // One row by id; D1's change count adds rows triggers wrote (migration 0039).
+            if Self::changes("media_clean_row", r)? == 0 {
                 lost.push(it.id);
             }
         }
@@ -604,7 +607,11 @@ impl D1Store {
         let last = results
             .last()
             .ok_or_else(|| storage("media_clean_undo", "no result for the row update"))?;
-        Ok(usize::try_from(Self::changes("media_clean_row_back", last)?) == Ok(c.items.len()))
+        // Rows it moved, by RETURNING: D1's change count adds rows triggers wrote (0039).
+        let moved: Vec<HashMap<String, serde_json::Value>> = last
+            .results()
+            .map_err(|e| storage("media_clean_row_back", &e.to_string()))?;
+        Ok(moved.len() == c.items.len())
     }
 
     /// See [`IN_USE_SQL`].
@@ -725,7 +732,8 @@ impl D1Store {
             ],
         )?;
         let results = self.batch("replace_media_variants", vec![s]).await?;
-        if Self::changes("replace_media_variants", &results[0])? == 1 {
+        // One row by id; D1's change count adds rows triggers wrote (migration 0039).
+        if Self::changes("replace_media_variants", &results[0])? > 0 {
             return Ok(());
         }
         let now = plumblog_store::MediaStore::get_media(self, id).await?;

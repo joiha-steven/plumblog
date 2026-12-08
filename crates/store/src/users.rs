@@ -95,6 +95,9 @@ pub struct SiteHead {
     /// `site.plugin_packages`: the active installed plugins (`<ref>,<ref>`, sorted by id),
     /// `None` for none. Written only with `content_version + 1` (migration 0037).
     pub plugin_packages: Option<String>,
+    /// `site.next_due_at`: when the earliest scheduled post is due (ms), `None` for none. Kept
+    /// by triggers (migration 0039), so a page learns it from the row it reads anyway.
+    pub next_due_at: Option<i64>,
 }
 
 #[allow(async_fn_in_trait)]
