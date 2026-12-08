@@ -9,7 +9,7 @@ import { t } from "./i18n";
 
 /** The headings the groups hang from (ids set in settings.ts), with their link text. */
 const GROUPS: readonly (readonly [string, () => string])[] = [
-  ["set-general", () => t("admin.settings.jump_site")],
+  ["set-general", () => t("admin.settings.general")],
   ["set-language", () => t("admin.settings.section_lang")],
   ["set-cf", () => t("admin.settings.section_cf")],
   ["set-privacy", () => t("admin.settings.section_privacy")],

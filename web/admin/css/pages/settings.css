@@ -71,7 +71,7 @@
    Headings land clear of the edge when jumped to. */
 .jump a { text-decoration: none; }
 .jump a[aria-current="location"] { color: var(--text); }
-.jump-row { display: flex; flex-wrap: wrap; column-gap: var(--sp-4); max-width: var(--measure); }
+.jump-row { display: flex; flex-wrap: wrap; column-gap: var(--sp-4); max-width: var(--measure); margin-bottom: var(--sp-16); }
 .jump-row a { display: inline-flex; align-items: center; min-height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); color: var(--muted); font: var(--type-small); }
 .jump-row a[aria-current="location"] { background: var(--field); }
 .jump-sub { display: none; }
@@ -81,7 +81,7 @@
 }
 /* Phones: the section tabs fade on each side that has more to scroll to (settings-tabs.ts sets data-fade only when they overflow). */
 @media (max-width: 767px) {
-  .settings > .tabs-fade { --fade-s: black; --fade-e: black; -webkit-mask-image: linear-gradient(to right, var(--fade-s), black var(--gutter), black calc(100% - var(--gutter)), var(--fade-e)); mask-image: linear-gradient(to right, var(--fade-s), black var(--gutter), black calc(100% - var(--gutter)), var(--fade-e)); }
+  .settings > .tabs-fade { --fade-s: black; --fade-e: black; -webkit-mask-image: linear-gradient(to right, var(--fade-s), black var(--sp-48), black calc(100% - var(--sp-48)), var(--fade-e)); mask-image: linear-gradient(to right, var(--fade-s), black var(--sp-48), black calc(100% - var(--sp-48)), var(--fade-e)); }
   .settings > .tabs-fade[data-fade~="start"] { --fade-s: transparent; }
   .settings > .tabs-fade[data-fade~="end"] { --fade-e: transparent; }
 }
