@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
 use plumblog_model::package_index::pick;
-use plumblog_model::package_store::ThemeRef;
+use plumblog_model::package_store::{PackageKind, ThemeRef};
 use plumblog_render::THEME_API;
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_store::SettingsStore;
@@ -190,7 +190,7 @@ async fn document_url(
     head: &plan::Head,
     prefix: &str,
 ) -> Doc {
-    let Some(r) = ThemeRef::new(&head.id, &head.version, &head.hash) else {
+    let Some(r) = ThemeRef::new(PackageKind::Theme, &head.id, &head.version, &head.hash) else {
         console_error!(
             "{prefix} package_updates failed id={} why=reference",
             head.id
