@@ -405,6 +405,29 @@ export function limitKey(text, { epoch = 0, master = Buffer.from(TEST_LIMIT_KEY,
   return hmac(hmac(root, Buffer.concat([Buffer.from("plumblog limit epoch "), n])), text).toString("hex");
 }
 
+/**
+ * Starts one Worker per config, one after another, and answers them in order; a failed start
+ * stops the ones already up. Never start Workers with Promise.all: each cold start runs wrangler,
+ * workerd and the wasm compile, and several at once on a CI runner, beside other files' Workers,
+ * miss the 60 s ready window (limit-key.test.mjs after #341, theme.test.mjs, entry.test.mjs
+ * "pushed theme" after #488). Each start's time is printed so the headroom shows in the log.
+ */
+export async function startWorkers(configs) {
+  const who = basename(process.argv[1] ?? "worker-test");
+  const started = [];
+  try {
+    for (const [i, config] of configs.entries()) {
+      const t0 = Date.now();
+      started.push(await startWorker(config));
+      console.error(`${who}: Worker ${i + 1}/${configs.length} ready in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    }
+  } catch (e) {
+    await Promise.all(started.map((w) => w.stop()));
+    throw e;
+  }
+  return started;
+}
+
 export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, main = join(OUT, "entry.mjs"), unbind = [] } = {}) {
   // `main`: a test-only module wrapping the build's entry.mjs (stats.test.mjs fakes bindings there).
   // `unbind`: binding names to leave out, as a deploy without them (e.g. ["STATS"]).
