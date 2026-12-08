@@ -361,6 +361,8 @@ test("Appearance: the menu sits in the Options tab; the section reads the settin
     if (path === "/api/v1/site/icons") return ok({ hash: "0", sizes: [] });
     if (/^\/api\/v1\/themes\/[^/]+\/declarations/.test(path)) return ok({ name: "spring", version: "1", lang: "en", groups: [], options: [] });
     if (/^\/api\/v1\/themes\/[^/]+\/options$/.test(path)) return ok({ options: {} });
+    // The uploaded-themes block in the Installed tab reads its own list (packages/index.ts).
+    if (path === "/api/v1/packages") return ok({ packages: [] });
     return base(method, path, body);
   };
   document.body.replaceChildren();

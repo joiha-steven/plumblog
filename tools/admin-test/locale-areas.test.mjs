@@ -52,6 +52,7 @@ const LOADS = {
   "options/extra.ts": ["settings", "options"],
   "options/code.ts": ["settings", "options"],
   "options/menu.ts": ["settings", "options"],
+  "packages/index.ts": ["settings", "options", "packages"], // uploaded themes, drawn inside Appearance (options/index.ts)
   "syslog/screen.ts": ["syslog", "settings"],
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],

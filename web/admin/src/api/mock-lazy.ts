@@ -1,5 +1,5 @@
 /**
- * The mock's lazy chunks (webhooks, update, stats, comments): each loads on its first call, so the
+ * The mock's lazy chunks (webhooks, update, stats, comments, packages): each loads on its first call, so the
  * dev shell, which has a size budget too, does not carry them.
  */
 
@@ -13,6 +13,7 @@ export function lazyMocks(params: URLSearchParams): Handler {
     ["/api/v1/update", () => import("./mock-update").then((m) => m.updateMock(params) as Handler)],
     ["/api/v1/stats", () => import("./mock-stats").then((m) => m.statsMock(params))],
     ["/api/v1/comments/", () => import("./mock-comments").then((m) => m.commentsMock(params) as Handler)],
+    ["/api/v1/packages", () => import("./mock-packages").then((m) => m.packagesMock(params) as Handler)],
   ];
   const loaded = new Map<string, Promise<Handler>>();
   return async (method, path, body) => {
