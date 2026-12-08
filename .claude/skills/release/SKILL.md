@@ -111,6 +111,7 @@ gh attestation verify <that file> -R joiha-steven/plumblog
 Unpack it and run `blog --version` (prints X.Y.Z) and `blog update --check` from a folder with an
 older `blog`. Then check the whole release as the admin's updater will see it:
 `gh release download vX.Y.Z -D <empty dir>` and `blog update --verify <that dir>`. Tell the PM the release URL and these outputs.
+Publishing also runs `deploy-branch` (decision `2026-12-08-deploy-button`): after `git fetch -q origin deploy`, `git log -1 --format=%s origin/deploy` reads `plumblog vX.Y.Z, built from <sha>`. Never push that branch by hand.
 
 ## Something went wrong
 

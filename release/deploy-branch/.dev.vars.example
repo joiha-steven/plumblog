@@ -1,0 +1,3 @@
+# The value you type on /admin/setup to create your account.
+# Make it long and random: at least 20 characters.
+SETUP_SECRET=

@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod cloudflare;
 pub mod d1;
 pub mod deploy;
+pub mod deploy_button;
 mod domains;
 pub mod dump;
 pub mod excerpt_auto;
