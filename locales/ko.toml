@@ -1139,6 +1139,30 @@ theme_push_pending = "이 번들에는 사이트가 아직 실행하지 않은 �
 theme_rollback_unknown = "{version} 버전은 이 폴더에 기록된 테마 푸시로 만들어진 버전이 아니에요. 테마가 있는 최근 버전: {list}. `blog theme list`를 확인해 주세요."
 theme_rollback_no_record = "{path}에 테마 푸시 기록이 없어서 되돌아갈 테마가 없어요. `blog rollback`은 마지막 배포 직전 버전으로 되돌려요."
 
+[cli.deploy_package]
+unread = "활성 설치 테마를 읽지 못했어요({error}). 어떤 테마가 활성이든 / 페이지를 확인해요."
+invalid = "사이트의 활성 설치 테마가 올바른 참조가 아니라서({value}) 기본 제공 테마를 보여 줘요. / 페이지도 그 테마로 확인해요."
+label_default = "기본 테마"
+label_pushed = "올려 둔 테마 {tag}"
+label_installed = "설치된 테마 {hash}"
+fallback = "경고: 활성 상태인 설치 테마({package})를 쓰지 못하고, / 페이지를 기본 제공 테마로 만들었어요. 테마 파일이 저장소에 없거나, 이 plumblog 버전이 더 이상 지원하지 않는 테마예요. 배포는 그대로 유지돼요. 이유는 시스템 로그의 theme.package_invalid에서 볼 수 있어요. blog theme use로 다른 테마를 고르거나, blog theme install로 다시 설치하거나 더 새 버전을 설치해 주세요."
+seen_other = "/ 페이지가 기대와 다르게 만들어졌어요: 기대 {want}, 실제 {got}"
+
+[cli.backup_packages]
+start = "설치된 테마와 플러그인을 백업에 복사하는 중이에요."
+done = "설치된 테마와 플러그인: 파일 {objects}개({bytes}바이트)가 백업에 있어요. 이번에 {copied}개를 복사했고, {kept}개는 이미 있어서 확인만 했어요."
+incomplete = "백업이 완전하지 않아요: 설치된 테마나 플러그인 파일 {failed}개를 복사하지 못했어요. 위 줄에서 어떤 파일인지 확인하고, blog backup을 다시 실행해 주세요."
+blob_mismatch = "{key}: {reason}. 이 사본은 손상돼서 저장하지 않았어요."
+missing = "경고: 데이터베이스에 있는 설치 테마 파일 {count}개가 백업에 없어요: {list}. 이 백업으로 복원한 사이트는 해당 테마를 다시 설치할 때까지 기본 제공 테마를 보여 줘요."
+refs_unread = "데이터베이스에 있는 설치 테마 파일을 확인하지 못했어요({error})."
+reason_name = "SHA-256 값({sha})이 파일 이름과 달라요"
+
+[cli.restore_packages]
+plan = "설치된 테마와 플러그인 계획: 백업에 파일 {ready}개({bytes}바이트)가 있고 확인을 마쳤어요."
+done = "설치된 테마와 플러그인: 파일 {put}개를 되돌려 놓았고, 사이트에 이미 있는 {skipped}개는 건너뛰었고, {failed}개는 실패했어요."
+missing = "경고: 데이터베이스에 있는 설치 테마 파일 {count}개가 백업에도 사이트에도 없어요: {list}. 해당 테마를 다시 설치할 때까지 사이트는 기본 제공 테마를 보여 줘요."
+readback_other = "R2에 다른 내용이 있어요"
+
 [cli.lock]
 # The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
 unknown = "알 수 없음"
@@ -1236,7 +1260,7 @@ sums_unsafe_name = "{line}번째 줄: 허용되지 않는 파일 이름이에요
 sums_duplicate = "{name} 항목이 두 번 나와요"
 
 [cli.theme]
-about = "테마를 만들고, 점검하고, 게시해요(new, dev, check, push, rollback, list)"
+about = "테마를 만들고, 점검하고, 게시해요(new, dev, check, push, install, use, installed, rollback, list)"
 dir_value = "FOLDER"
 name_value = "NAME"
 port_value = "PORT"
@@ -1271,6 +1295,42 @@ dir_help = "테마 폴더(먼저 점검하고, 오류가 하나라도 있으면 
 default_help = "기본 테마로 되돌려요"
 pushing = "{name} {version} 테마를 올리는 중이에요({hash})."
 default = "기본 테마로 바꾸는 중이에요."
+
+[cli.theme.install]
+about = "배포 없이 테마를 사이트에 설치해요: 점검하고, 파일을 업로드한 뒤, 활성 테마로 바꿔요"
+dir_help = "테마 폴더(먼저 점검하고, 오류가 하나라도 있으면 설치를 중단해요)"
+no_activate_help = "설치만 해요. 나중에 `blog theme use`로 바꿀 수 있어요"
+uploading = "업로드하는 중: 파일 {count}개({size} MB)…"
+installed = "설치했어요: {id} {version}"
+not_active = "아직 활성 상태가 아니에요. `blog theme use {id}@{version}`으로 바꿔 주세요."
+active = "이제 활성 상태예요"
+no_id = "theme.toml에 id가 없어요. id = \"you/my-theme\"처럼 추가해 주세요(내 이름, 슬래시, 테마 이름)."
+err_token = "사이트 토큰을 찾을 수 없어요. `blog token create`로 소유자 토큰을 만들고, {var}에 설정한 뒤 다시 실행해 주세요."
+err_forbidden = "사이트가 이 토큰을 받아들이지 않았거나, 이 토큰으로는 테마를 관리할 수 없어요(theme.manage 권한이 필요해요). `blog token create`로 만든 소유자 토큰을 써 주세요."
+err_invalid_field = "사이트가 테마를 거부했어요. theme.toml의 {field} 항목을 확인해 주세요."
+err_invalid = "사이트가 테마를 거부했어요. `blog theme check`를 실행하고 나온 내용을 고쳐 주세요."
+err_incomplete = "사이트에 테마 파일 {count}개가 아직 없어요. 같은 명령을 다시 실행해 주세요."
+err_conflict = "이 버전은 다른 내용으로 이미 설치돼 있어요. theme.toml의 버전을 올리고 다시 설치해 주세요."
+err_network = "사이트에 연결하지 못했어요({detail}). 연결을 확인하고 같은 명령을 다시 실행해 주세요. 이미 올린 파일은 다시 보내지 않아요."
+
+[cli.theme.use]
+about = "설치된 테마로 바꿔요(이전 버전으로 돌아갈 때도 써요). 기본 테마로도 바꿀 수 있어요"
+target_help = "설치된 테마를 id@version 형식으로 적어요(`blog theme installed` 참고)"
+target_value = "ID@VERSION"
+default_help = "plumblog에 기본으로 들어 있는 테마로 바꿔요"
+default = "이제 기본 테마를 써요"
+err_target = "id@version 형식이 아니에요: “{target}”. you/my-theme@1.2.0처럼 적어 주세요."
+err_not_installed = "사이트에 설치되지 않은 테마 버전이에요. `blog theme installed`를 확인해 주세요."
+
+[cli.theme.installed]
+about = "사이트에 설치된 테마를 보여 줘요"
+empty = "사이트에 설치된 테마가 없어요."
+col_id = "테마"
+col_version = "버전"
+col_status = "상태"
+status_active = "활성"
+status_previous = "이전"
+status_installed = "설치됨"
 
 [cli.theme.rollback]
 about = "마지막 테마 업로드 전 버전이나 이전 테마 업로드로 만든 버전으로 되돌려요"
@@ -2723,6 +2783,8 @@ media_daily_quota = "하루 업로드 한도에 도달했어요"
 api_daily_write_limit = "토큰이나 계정이 하루 쓰기 한도에 도달했어요"
 plugin_marker_failed = "플러그인 전환이 완전히 적용되지 않았어요. 다시 시도해 주세요"
 plugin_cleanup_pending = "설정에서는 플러그인이 꺼졌지만, 표식이 아직 지워지지 않았어요"
+package_invalid = "테마나 플러그인 업로드가 거부됐어요: 파일이 체크섬과 맞지 않거나 테마를 불러오지 못했어요"
+package_incomplete = "테마 업로드가 거부됐어요: 일부 파일이 아직 업로드되지 않았어요"
 settings_languages_over_budget = "사이트 언어 변경이 거부됐어요. 토큰이나 계정의 하루 쓰기 한도를 넘게 돼요"
 settings_languages_over_d1 = "사이트 언어 변경이 거부됐어요. 무료 요금제의 하루 데이터베이스 쓰기 한도를 넘게 돼요"
 settings_languages_over_save = "사이트 언어 변경이 거부됐어요. 다시 만드는 과정에서 한 번에 너무 많은 데이터베이스 행을 읽거나 써야 해요"

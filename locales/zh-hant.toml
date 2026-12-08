@@ -1139,6 +1139,30 @@ theme_push_pending = "這個套件含有網站尚未執行的資料庫遷移（{
 theme_rollback_unknown = "版本 {version} 不是這個資料夾所記錄的佈景主題推送產生的。含有佈景主題的最近版本：{list}。請見 `blog theme list`。"
 theme_rollback_no_record = "{path} 中沒有佈景主題推送的記錄，所以沒有可回復的佈景主題。`blog rollback` 會回復到上次部署之前的版本。"
 
+[cli.deploy_package]
+unread = "無法讀取目前啟用的是哪個已安裝的佈景主題（{error}），所以改為檢查 / 有沒有套用任何佈景主題。"
+invalid = "網站啟用中的已安裝佈景主題 {value} 不是有效的參照，所以網站會顯示內建佈景主題；/ 會依此檢查。"
+label_default = "預設佈景主題"
+label_pushed = "已推送的佈景主題 {tag}"
+label_installed = "已安裝的佈景主題 {hash}"
+fallback = "警告：已安裝的佈景主題 {package} 已啟用，但 / 是以內建佈景主題算繪的：網站無法使用它（儲存空間中缺少它的檔案，或這個版本的 plumblog 已不再支援它）。部署仍然成立。系統紀錄的 theme.package_invalid 會說明原因；請執行 blog theme use 改選其他佈景主題，或執行 blog theme install 重新安裝它，或安裝較新的版本。"
+seen_other = "/ 是以{got}算繪的，不是{want}"
+
+[cli.backup_packages]
+start = "正在將已安裝的佈景主題與外掛程式複製到備份中。"
+done = "已安裝的佈景主題與外掛程式：備份中共有 {objects} 個檔案（{bytes} 位元組）：本次複製 {copied} 個，{kept} 個原本就在且已驗證。"
+incomplete = "備份不完整：已安裝的佈景主題或外掛程式有 {failed} 個檔案複製失敗。上面幾行有說明是哪些；請再執行一次 blog backup 重試。"
+blob_mismatch = "{key}：{reason}，所以這份副本已損毀，未儲存。"
+missing = "警告：資料庫列出的已安裝佈景主題檔案中，有 {count} 個不在備份裡：{list}。用這份備份還原的網站會顯示內建佈景主題，直到你重新安裝這些佈景主題。"
+refs_unread = "無法檢查資料庫列出了哪些已安裝的佈景主題檔案（{error}）。"
+reason_name = "它的 SHA-256 {sha} 與檔名不符"
+
+[cli.restore_packages]
+plan = "已安裝的佈景主題與外掛程式計畫：備份中有 {ready} 個檔案（{bytes} 位元組）且已驗證。"
+done = "已安裝的佈景主題與外掛程式：已放回 {put} 個檔案，略過網站已有的 {skipped} 個，{failed} 個失敗。"
+missing = "警告：資料庫列出的已安裝佈景主題檔案中，有 {count} 個既不在備份裡，也不在網站上：{list}。在你重新安裝這些佈景主題之前，網站會顯示內建佈景主題。"
+readback_other = "R2 在那裡存的是不同的內容"
+
 [cli.lock]
 # The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
 unknown = "未知"
@@ -1236,7 +1260,7 @@ sums_unsafe_name = "第 {line} 行：檔名不被允許"
 sums_duplicate = "{name} 被列出了兩次"
 
 [cli.theme]
-about = "製作、檢查和發布佈景主題（new、dev、check、push、rollback、list）"
+about = "製作、檢查和發布佈景主題（new、dev、check、push、install、use、installed、rollback、list）"
 dir_value = "資料夾"
 name_value = "名稱"
 port_value = "連接埠"
@@ -1271,6 +1295,42 @@ dir_help = "佈景主題資料夾（會先檢查，有任何錯誤就會停止�
 default_help = "改回預設佈景主題"
 pushing = "正在推送佈景主題 {name} {version}（{hash}）。"
 default = "正在切換回預設佈景主題。"
+
+[cli.theme.install]
+about = "不需部署就把佈景主題放到網站上：先檢查，再上傳檔案，最後設為啟用中的佈景主題"
+dir_help = "佈景主題資料夾（會先檢查，有任何錯誤就會停止安裝）"
+no_activate_help = "只安裝；之後再用 `blog theme use` 切換"
+uploading = "正在上傳 {count} 個檔案（{size} MB）…"
+installed = "已安裝 {id} {version}"
+not_active = "尚未啟用。請用 `blog theme use {id}@{version}` 切換。"
+active = "已啟用"
+no_id = "theme.toml 沒有 id。請加上像 id = \"you/my-theme\" 這樣的一行（你的名稱、斜線、佈景主題的名稱）。"
+err_token = "找不到網站權杖。請用 `blog token create` 建立擁有者權杖，將 {var} 設為它，再執行一次。"
+err_forbidden = "網站不接受這個權杖，或它沒有管理佈景主題的權限（需要 theme.manage 權限）。請使用 `blog token create` 建立的擁有者權杖。"
+err_invalid_field = "網站拒絕了這個佈景主題：請檢查 theme.toml 中的 {field}。"
+err_invalid = "網站拒絕了這個佈景主題。請執行 `blog theme check`，並修正它回報的問題。"
+err_incomplete = "網站還缺少這個佈景主題的 {count} 個檔案。請再執行一次相同的指令。"
+err_conflict = "這個版本已經用不同的內容安裝過了。請調高 theme.toml 中的版本，再安裝一次。"
+err_network = "無法連上網站（{detail}）。請檢查網路連線，再執行一次相同的指令：已上傳的檔案不會重複傳送。"
+
+[cli.theme.use]
+about = "切換到已安裝的佈景主題（要回到舊版也是這樣做），或切換到預設佈景主題"
+target_help = "已安裝的佈景主題，格式為 id@version（見 `blog theme installed`）"
+target_value = "ID@VERSION"
+default_help = "切換到 plumblog 內建的預設佈景主題"
+default = "現在使用預設佈景主題"
+err_target = "「{target}」不是 id@version 格式。請寫成像 you/my-theme@1.2.0 這樣。"
+err_not_installed = "網站上沒有安裝這個版本的佈景主題。請見 `blog theme installed`。"
+
+[cli.theme.installed]
+about = "列出網站上已安裝的佈景主題"
+empty = "網站上沒有安裝任何佈景主題。"
+col_id = "佈景主題"
+col_version = "版本"
+col_status = "狀態"
+status_active = "啟用中"
+status_previous = "前一個"
+status_installed = "已安裝"
 
 [cli.theme.rollback]
 about = "回到上一次推送佈景主題之前的版本，或先前某次推送所產生的版本"
@@ -2723,6 +2783,8 @@ media_daily_quota = "已達每日上傳上限"
 api_daily_write_limit = "某個權杖或帳號已達每日寫入上限"
 plugin_marker_failed = "外掛程式的開關沒有完全套用，請再試一次"
 plugin_cleanup_pending = "外掛程式已在設定中關閉，但它的標記仍待移除"
+package_invalid = "佈景主題或外掛程式的上傳被拒絕：有檔案與檢查碼不符，或佈景主題無法載入"
+package_incomplete = "佈景主題的上傳被拒絕：部分檔案還沒有上傳"
 settings_languages_over_budget = "網站語言的變更被拒絕：這會超出某個權杖或帳號的每日寫入上限"
 settings_languages_over_d1 = "網站語言的變更被拒絕：這會超出免費方案每日的資料庫寫入次數"
 settings_languages_over_save = "網站語言的變更被拒絕：重建時，單次儲存會讀取或寫入過多資料庫列"

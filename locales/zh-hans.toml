@@ -1139,6 +1139,30 @@ theme_push_pending = "这个发布包含有站点尚未运行的数据库迁移�
 theme_rollback_unknown = "版本 {version} 不是由这个文件夹中记录的主题推送生成的。带主题的最近版本：{list}。请见 `blog theme list`。"
 theme_rollback_no_record = "{path} 中没有主题推送的记录，所以没有可以回退的主题。`blog rollback` 会回到上次部署之前的版本。"
 
+[cli.deploy_package]
+unread = "无法读取当前启用的是哪个已安装主题（{error}），因此检查 / 时不限定主题。"
+invalid = "站点当前启用的已安装主题 {value} 不是有效的引用，站点会显示内置主题，检查 / 时按内置主题。"
+label_default = "默认主题"
+label_pushed = "已推送的主题 {tag}"
+label_installed = "已安装的主题 {hash}"
+fallback = "警告：已安装的主题 {package} 处于启用状态，但 / 是用内置主题渲染的：站点无法使用它（存储中缺少它的文件，或当前版本的 plumblog 已不再支持它）。本次部署照常生效。系统日志的 theme.package_invalid 会说明原因；运行 blog theme use 选择其他主题，或运行 blog theme install 重新安装它或安装更新的版本。"
+seen_other = "/ 是用 {got} 渲染的，而不是 {want}"
+
+[cli.backup_packages]
+start = "正在把已安装的主题和插件复制到备份中。"
+done = "已安装的主题和插件：备份中共有 {objects} 个文件（{bytes} 字节）：本次复制 {copied} 个，{kept} 个原已存在且校验通过。"
+incomplete = "备份不完整：已安装主题或插件的 {failed} 个文件复制失败，具体见上面几行；再运行一次 blog backup 即可重试。"
+blob_mismatch = "{key}：{reason}，这份副本已损坏，未保存。"
+missing = "警告：数据库中已安装主题所用的 {count} 个文件不在备份里：{list}。用这份备份恢复的站点会显示内置主题，直到你重新安装这些主题。"
+refs_unread = "无法检查数据库中已安装主题所用的文件（{error}）。"
+reason_name = "它的 SHA-256 {sha} 与文件名不符"
+
+[cli.restore_packages]
+plan = "已安装主题和插件的恢复计划：备份中共有 {ready} 个文件（{bytes} 字节），均已校验。"
+done = "已安装的主题和插件：放回 {put} 个文件，跳过站点已有的 {skipped} 个，{failed} 个失败。"
+missing = "警告：数据库中已安装主题所用的 {count} 个文件既不在备份里，也不在站点上：{list}。站点会显示内置主题，直到你重新安装这些主题。"
+readback_other = "R2 中此处的内容不同"
+
 [cli.lock]
 # The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
 unknown = "未知"
@@ -1236,7 +1260,7 @@ sums_unsafe_name = "第 {line} 行：文件名不被允许"
 sums_duplicate = "{name} 被列出了两次"
 
 [cli.theme]
-about = "制作、检查和发布主题（new、dev、check、push、rollback、list）"
+about = "制作、检查和发布主题（new、dev、check、push、install、use、installed、rollback、list）"
 dir_value = "文件夹"
 name_value = "名称"
 port_value = "端口"
@@ -1271,6 +1295,42 @@ dir_help = "主题文件夹（会先检查，有任何错误都会中止推送�
 default_help = "改为恢复默认主题"
 pushing = "正在推送主题 {name} {version}（{hash}）。"
 default = "正在切换回默认主题。"
+
+[cli.theme.install]
+about = "不经部署，直接把主题装到站点上：先检查，再上传文件，最后设为当前主题"
+dir_help = "主题文件夹（会先检查，有任何错误都会中止安装）"
+no_activate_help = "只安装；之后用 `blog theme use` 切换"
+uploading = "正在上传 {count} 个文件（{size} MB）…"
+installed = "已安装 {id} {version}"
+not_active = "它还没有启用。用 `blog theme use {id}@{version}` 切换过去。"
+active = "已启用"
+no_id = "theme.toml 中没有 id。请添加一个，例如 id = \"you/my-theme\"（你的名字、斜杠、主题名称）。"
+err_token = "没有找到站点令牌。请用 `blog token create` 创建所有者令牌，把 {var} 设为它，然后重新运行。"
+err_forbidden = "站点不接受这个令牌，或它无权管理主题（需要 theme.manage 权限）。请使用 `blog token create` 创建的所有者令牌。"
+err_invalid_field = "站点拒绝了这个主题：请检查 theme.toml 中的 {field}。"
+err_invalid = "站点拒绝了这个主题。请运行 `blog theme check`，并修复它报告的问题。"
+err_incomplete = "站点上仍缺少这个主题的 {count} 个文件。请再运行一次同样的命令。"
+err_conflict = "这个版本已安装，但内容不同。请在 theme.toml 中提高版本号，然后重新安装。"
+err_network = "无法连接站点（{detail}）。请检查网络，然后重新运行同样的命令：已上传的文件不会重复发送。"
+
+[cli.theme.use]
+about = "切换到已安装的主题（也可用来回到旧版本），或切换到默认主题"
+target_help = "已安装的主题，格式为 id@version（见 `blog theme installed`）"
+target_value = "ID@VERSION"
+default_help = "切换到 plumblog 自带的默认主题"
+default = "现在使用默认主题"
+err_target = "“{target}”不是 id@version 格式。请写成 you/my-theme@1.2.0 这样。"
+err_not_installed = "站点上没有安装这个主题版本。见 `blog theme installed`。"
+
+[cli.theme.installed]
+about = "列出站点上已安装的主题"
+empty = "站点上没有安装任何主题。"
+col_id = "主题"
+col_version = "版本"
+col_status = "状态"
+status_active = "已启用"
+status_previous = "上一个"
+status_installed = "已安装"
 
 [cli.theme.rollback]
 about = "回到上一次推送主题之前的版本，或回到更早一次推送主题生成的版本"
@@ -2723,6 +2783,8 @@ media_daily_quota = "已达每日上传限额"
 api_daily_write_limit = "某个令牌或账号已达每日写入上限"
 plugin_marker_failed = "插件开关没有完全生效，请重试"
 plugin_cleanup_pending = "插件已在设置中关闭，但它的标记还没有移除"
+package_invalid = "主题或插件的上传被拒绝：有文件与校验和不符，或主题无法加载"
+package_incomplete = "主题上传被拒绝：它的部分文件还没有上传"
 settings_languages_over_budget = "站点语言的修改被拒绝：它会超出某个令牌或账号的每日写入上限"
 settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免费套餐的每日数据库写入次数"
 settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"

@@ -1139,6 +1139,30 @@ theme_push_pending = "Este paquete tiene migraciones de la base de datos que el 
 theme_rollback_unknown = "La versión {version} no la hizo una subida de tema registrada en esta carpeta. Versiones recientes con tema: {list}. Consulta `blog theme list`."
 theme_rollback_no_record = "En {path} no consta ninguna subida de tema, así que no hay un tema al que volver. `blog rollback` vuelve a la versión anterior al último despliegue."
 
+[cli.deploy_package]
+unread = "No se pudo leer qué tema instalado está activo ({error}), así que se comprueba / con cualquier tema."
+invalid = "El tema instalado activo del sitio, {value}, no es una referencia válida, así que el sitio muestra su tema incluido; se comprueba / con ese."
+label_default = "el tema predeterminado"
+label_pushed = "el tema subido {tag}"
+label_installed = "el tema instalado {hash}"
+fallback = "Aviso: el tema instalado {package} está activo, pero / se generó con el tema incluido: el sitio no pudo usarlo (faltan sus archivos en el almacenamiento, o esta versión de plumblog ya no lo admite). El despliegue se mantiene. El registro del sistema explica el motivo en theme.package_invalid; ejecuta blog theme use para elegir otro tema, o blog theme install para instalarlo de nuevo o instalar una versión más reciente."
+seen_other = "/ se generó con {got}, no con {want}"
+
+[cli.backup_packages]
+start = "Copiando los temas y plugins instalados a la copia de seguridad."
+done = "Temas y plugins instalados: {objects} archivos ({bytes} bytes) están en la copia de seguridad: {copied} copiados ahora, {kept} que ya estaban y se verificaron."
+incomplete = "La copia de seguridad no está completa: {failed} archivos de temas o plugins instalados fallaron. Las líneas anteriores dicen cuáles; ejecuta blog backup de nuevo para reintentarlo."
+blob_mismatch = "{key}: {reason}, así que esta copia está dañada. No se guardó."
+missing = "Aviso: {count} archivos que la base de datos asocia a temas instalados no están en la copia de seguridad: {list}. Un sitio restaurado con ella mostrará su tema incluido hasta que vuelvas a instalar esos temas."
+refs_unread = "No se pudo comprobar qué archivos de temas instalados figuran en la base de datos ({error})."
+reason_name = "su SHA-256 {sha} no coincide con su nombre"
+
+[cli.restore_packages]
+plan = "Plan para los temas y plugins instalados: {ready} archivos ({bytes} bytes) están en la copia de seguridad y verificados."
+done = "Temas y plugins instalados: {put} archivos devueltos, {skipped} omitidos porque el sitio ya los tiene, {failed} fallaron."
+missing = "Aviso: {count} archivos que la base de datos asocia a temas instalados no están ni en la copia de seguridad ni en el sitio: {list}. El sitio mostrará su tema incluido hasta que vuelvas a instalar esos temas."
+readback_other = "R2 tiene otros bytes ahí"
+
 [cli.lock]
 # The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
 unknown = "desconocido"
@@ -1236,7 +1260,7 @@ sums_unsafe_name = "línea {line}: el nombre de archivo no está permitido"
 sums_duplicate = "{name} aparece dos veces en la lista"
 
 [cli.theme]
-about = "Crea, revisa y publica temas (new, dev, check, push, rollback, list)"
+about = "Crea, revisa y publica temas (new, dev, check, push, install, use, installed, rollback, list)"
 dir_value = "CARPETA"
 name_value = "NOMBRE"
 port_value = "PUERTO"
@@ -1271,6 +1295,42 @@ dir_help = "La carpeta del tema (se revisa primero; cualquier error detiene la s
 default_help = "Volver al tema predeterminado"
 pushing = "Subiendo el tema {name} {version} ({hash})."
 default = "Cambiando al tema predeterminado."
+
+[cli.theme.install]
+about = "Instala un tema en el sitio sin desplegar: lo revisa, sube sus archivos y lo activa"
+dir_help = "La carpeta del tema (se revisa primero; cualquier error detiene la instalación)"
+no_activate_help = "Solo instala; actívalo después con `blog theme use`"
+uploading = "Subiendo {count} archivos ({size} MB)…"
+installed = "Instalado {id} {version}"
+not_active = "Todavía no está activo. Actívalo con `blog theme use {id}@{version}`."
+active = "Ahora activo"
+no_id = "theme.toml no tiene id. Añade uno como id = \"tu/mi-tema\" (tu nombre, una barra y el nombre del tema)."
+err_token = "No se encontró ningún token del sitio. Crea un token de propietario con `blog token create`, asígnalo a {var} y ejecuta esto de nuevo."
+err_forbidden = "El sitio no aceptó este token, o no puede gestionar temas (necesita el permiso theme.manage). Usa un token de propietario de `blog token create`."
+err_invalid_field = "El sitio rechazó el tema: revisa {field} en theme.toml."
+err_invalid = "El sitio rechazó el tema. Ejecuta `blog theme check` y corrige lo que indique."
+err_incomplete = "Al sitio todavía le faltan {count} archivos del tema. Ejecuta el mismo comando de nuevo."
+err_conflict = "Esta versión ya está instalada con otro contenido. Sube el número de versión en theme.toml e instala de nuevo."
+err_network = "No se pudo conectar con el sitio ({detail}). Comprueba tu conexión y ejecuta el mismo comando de nuevo: los archivos ya subidos no se envían dos veces."
+
+[cli.theme.use]
+about = "Cambia a un tema instalado (así también vuelves a uno anterior) o al tema predeterminado"
+target_help = "El tema instalado, como id@versión (consulta `blog theme installed`)"
+target_value = "ID@VERSION"
+default_help = "Cambia al tema predeterminado que incluye plumblog"
+default = "Ahora se usa el tema predeterminado"
+err_target = "“{target}” no tiene la forma id@versión. Escríbelo así: tu/mi-tema@1.2.0."
+err_not_installed = "Esa versión del tema no está instalada en el sitio. Consulta `blog theme installed`."
+
+[cli.theme.installed]
+about = "Lista los temas instalados en el sitio"
+empty = "No hay ningún tema instalado en el sitio."
+col_id = "Tema"
+col_version = "Versión"
+col_status = "Estado"
+status_active = "activo"
+status_previous = "anterior"
+status_installed = "instalado"
 
 [cli.theme.rollback]
 about = "Vuelve a la versión anterior a la última subida de tema, o a una versión creada por una subida anterior"
@@ -2723,6 +2783,8 @@ media_daily_quota = "Se alcanzó el límite diario de subidas"
 api_daily_write_limit = "Un token o una cuenta alcanzó su límite diario de escritura"
 plugin_marker_failed = "El cambio de un plugin no se aplicó por completo; inténtalo de nuevo"
 plugin_cleanup_pending = "Un plugin está desactivado en los ajustes, pero aún falta quitar su marcador"
+package_invalid = "Se rechazó la subida de un tema o plugin: un archivo no coincidía con su suma de verificación, o el tema no se cargó"
+package_incomplete = "Se rechazó la subida de un tema: aún faltaban algunos de sus archivos por subir"
 settings_languages_over_budget = "Se rechazó un cambio de idiomas del sitio: superaría el límite diario de escritura de un token o una cuenta"
 settings_languages_over_d1 = "Se rechazó un cambio de idiomas del sitio: superaría las escrituras diarias de la base de datos del plan gratuito"
 settings_languages_over_save = "Se rechazó un cambio de idiomas del sitio: su reconstrucción leería o escribiría demasiadas filas de la base de datos en un solo guardado"

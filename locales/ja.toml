@@ -1139,6 +1139,30 @@ theme_push_pending = "このバンドルには、サイトがまだ実行して�
 theme_rollback_unknown = "バージョン{version}は、このフォルダーに記録されたテーマのプッシュによって作られたものではありません。テーマのある最近のバージョン：{list}。`blog theme list`をご覧ください。"
 theme_rollback_no_record = "{path}にテーマのプッシュの記録がないため、戻す元のテーマがありません。`blog rollback`は、直前のデプロイより前のバージョンに戻します。"
 
+[cli.deploy_package]
+unread = "インストール済みのどのテーマが使用中かを読み取れなかったため（{error}）、/は使用中のテーマに関係なくチェックします。"
+invalid = "サイトで使用中のインストール済みテーマ{value}は有効な参照ではないため、サイトには組み込みのテーマが表示されます。/はそのテーマでチェックします。"
+label_default = "デフォルトテーマ"
+label_pushed = "プッシュしたテーマ{tag}"
+label_installed = "インストール済みのテーマ{hash}"
+fallback = "警告：インストール済みのテーマ{package}は使用中ですが、/は組み込みのテーマでレンダリングされました。サイトがこのテーマを使えなかったためです（ファイルがストレージにないか、このバージョンのplumblogがもうサポートしていません）。デプロイは有効です。理由はシステムログのtheme.package_invalidに記録されています。別のテーマを選ぶにはblog theme useを、もう一度インストールするか新しいバージョンをインストールするにはblog theme installを実行してください。"
+seen_other = "/は{want}ではなく{got}でレンダリングされました"
+
+[cli.backup_packages]
+start = "インストール済みのテーマとプラグインをバックアップにコピー中"
+done = "インストール済みのテーマとプラグイン：{objects}件のファイル（{bytes}バイト）がバックアップにあります。今回コピーしたのは{copied}件、すでにあって検証済みなのは{kept}件です。"
+incomplete = "バックアップは完了していません。インストール済みのテーマまたはプラグインのファイル{failed}件が失敗しました。詳細は上の行に表示されています。もう一度blog backupを実行してください。"
+blob_mismatch = "{key}：{reason}。このコピーは壊れているため、保存しませんでした。"
+missing = "警告：データベースに記載されているインストール済みテーマのファイル{count}件がバックアップにありません：{list}。このバックアップから復元したサイトでは、それらのテーマをもう一度インストールするまで、組み込みのテーマが表示されます。"
+refs_unread = "データベースに記載されているインストール済みテーマのファイルを確認できませんでした（{error}）。"
+reason_name = "SHA-256の{sha}がファイル名と一致しません"
+
+[cli.restore_packages]
+plan = "インストール済みのテーマとプラグインの計画：バックアップにあり検証済みのファイルは{ready}件（{bytes}バイト）です。"
+done = "インストール済みのテーマとプラグイン：{put}件のファイルを戻しました。サイトにすでにある{skipped}件は省略し、失敗は{failed}件です。"
+missing = "警告：データベースに記載されているインストール済みテーマのファイル{count}件が、バックアップにもサイトにもありません：{list}。それらのテーマをもう一度インストールするまで、サイトには組み込みのテーマが表示されます。"
+readback_other = "R2に別の内容があります"
+
 [cli.lock]
 # The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
 unknown = "不明"
@@ -1236,7 +1260,7 @@ sums_unsafe_name = "{line}行目：ファイル名が許可されていません
 sums_duplicate = "{name}が2回記載されています"
 
 [cli.theme]
-about = "テーマの作成、チェック、公開を行います（new、dev、check、push、rollback、list）"
+about = "テーマの作成、チェック、公開を行います（new、dev、check、push、install、use、installed、rollback、list）"
 dir_value = "フォルダー"
 name_value = "名前"
 port_value = "ポート"
@@ -1271,6 +1295,42 @@ dir_help = "テーマのフォルダー（先にチェックされ、エラー�
 default_help = "代わりにデフォルトテーマに戻す"
 pushing = "テーマ{name} {version}（{hash}）をプッシュしています。"
 default = "デフォルトテーマに切り替えています。"
+
+[cli.theme.install]
+about = "デプロイせずにテーマをサイトに入れます：チェックし、ファイルをアップロードして、使用中のテーマに切り替えます"
+dir_help = "テーマのフォルダー（先にチェックされ、エラーがあるとインストールは止まります）"
+no_activate_help = "インストールだけを行います。切り替えはあとから`blog theme use`で行えます"
+uploading = "{count}個のファイル（{size} MB）をアップロード中…"
+installed = "{id} {version}をインストールしました"
+not_active = "まだ使用中ではありません。`blog theme use {id}@{version}`で切り替えてください。"
+active = "使用中になりました"
+no_id = "theme.tomlにidがありません。id = \"you/my-theme\" のように追加してください（自分の名前、スラッシュ、テーマの名前の順です）。"
+err_token = "サイトのトークンが見つかりません。`blog token create`でオーナートークンを作成し、{var}に設定してから、もう一度実行してください。"
+err_forbidden = "サイトがこのトークンを受け付けないか、このトークンにはテーマを管理する権限がありません（theme.manage権限が必要です）。`blog token create`で作成したオーナートークンを使ってください。"
+err_invalid_field = "サイトがテーマを受け付けませんでした。theme.tomlの{field}を確認してください。"
+err_invalid = "サイトがテーマを受け付けませんでした。`blog theme check`を実行して、表示された内容を修正してください。"
+err_incomplete = "サイトにテーマのファイルがまだ{count}個足りません。同じコマンドをもう一度実行してください。"
+err_conflict = "このバージョンは、すでに別の内容でインストールされています。theme.tomlのバージョンを上げて、もう一度インストールしてください。"
+err_network = "サイトに接続できませんでした（{detail}）。接続を確認して、同じコマンドをもう一度実行してください。アップロード済みのファイルは再送されません。"
+
+[cli.theme.use]
+about = "インストール済みのテーマに切り替えます（古いテーマに戻すときも同じです）。デフォルトテーマにも切り替えられます"
+target_help = "インストール済みのテーマ（id@versionの形式。`blog theme installed`で確認できます）"
+target_value = "ID@VERSION"
+default_help = "plumblogに付属するデフォルトテーマに切り替えます"
+default = "デフォルトテーマに切り替えました"
+err_target = "「{target}」はid@versionの形式ではありません。you/my-theme@1.2.0のように指定してください。"
+err_not_installed = "そのバージョンのテーマは、サイトにインストールされていません。`blog theme installed`で確認してください。"
+
+[cli.theme.installed]
+about = "サイトにインストールされているテーマを一覧表示します"
+empty = "サイトにインストールされているテーマはありません。"
+col_id = "テーマ"
+col_version = "バージョン"
+col_status = "状態"
+status_active = "使用中"
+status_previous = "直前"
+status_installed = "インストール済み"
 
 [cli.theme.rollback]
 about = "直前のテーマのプッシュより前のバージョン、または以前のテーマのプッシュで作られたバージョンに戻します"
@@ -2723,6 +2783,8 @@ media_daily_quota = "1日のアップロード上限に達しました"
 api_daily_write_limit = "トークンまたはアカウントが、1日の書き込み上限に達しました"
 plugin_marker_failed = "プラグインのオン・オフが完全には反映されませんでした。もう一度お試しください"
 plugin_cleanup_pending = "設定ではプラグインがオフですが、そのマーカーがまだ削除されていません"
+package_invalid = "テーマまたはプラグインのアップロードが拒否されました：ファイルがチェックサムと一致しないか、テーマを読み込めませんでした"
+package_incomplete = "テーマのアップロードが拒否されました：まだアップロードされていないファイルがあります"
 settings_languages_over_budget = "サイトの言語の変更は拒否されました。トークンまたはアカウントの1日の書き込み上限を超えるためです"
 settings_languages_over_d1 = "サイトの言語の変更は拒否されました。無料プランの1日あたりのデータベース書き込み数を超えるためです"
 settings_languages_over_save = "サイトの言語の変更は拒否されました。再構築で、1回の保存に対してデータベースの読み書きが多すぎるためです"
