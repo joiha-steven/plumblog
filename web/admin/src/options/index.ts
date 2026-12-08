@@ -11,7 +11,7 @@ import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
 import { tabs } from "./tabs";
-import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 const themeRow = (x: ThemeInfo): HTMLElement =>
   extRow({
@@ -83,12 +83,15 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         // whole section is read again (the Options tab's form belongs to the active theme).
         const uploaded = h("div");
         panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))), uploaded);
-        void import("../packages/index").then(
-          (m) => {
-            m.mountPackages(uploaded, api, { offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
-            refocus = undefined;
-          },
-          (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded themes", e, load, offline)),
+        // After the first large paint: its chunk and its list read would otherwise count against Appearance's LCP.
+        afterPaint(() =>
+          void import("../packages/index").then(
+            (m) => {
+              m.mountPackages(uploaded, api, { offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
+              refocus = undefined;
+            },
+            (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded themes", e, load, offline)),
+          ),
         );
       };
       const settings = (panel: HTMLElement): void => {
