@@ -20,7 +20,7 @@ pub struct Site {
 }
 
 /// Hosts where plain `http` is allowed (local development).
-const LOCAL_HOSTS: &[&str] = &["localhost", "127.0.0.1", "[::1]"];
+pub(super) const LOCAL_HOSTS: &[&str] = &["localhost", "127.0.0.1", "[::1]"];
 
 /// A stored origin, strictly: `https://host[:port]` (or `http` for a local host), lowercase,
 /// nothing after it but an optional `/`. The text must already be in canonical form, so what

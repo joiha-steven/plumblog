@@ -17,6 +17,7 @@ mod comments;
 #[cfg(any(test, feature = "contract"))]
 pub mod contract;
 mod folder_redirects;
+mod generated_keys;
 mod log;
 mod media;
 mod media_upload;
@@ -50,6 +51,7 @@ pub use folder_redirects::{
     FolderRedirectStore, MAX_FOLDER_DEPTH, MAX_FOLDER_RULES, folder_conflict, folder_hop,
     folder_rule, folder_target, folders_of, is_folder_rule,
 };
+pub use generated_keys::{GENERATED_KEY_NAMES, GeneratedKeyStore, check_generated_key};
 pub use log::{
     Counted, DayCap, LogEntry, LogQuery, LogStore, RETENTION_JOB, SESSIONS_JOB, SESSIONS_PER_RUN,
     WriteSlot, day_cap_of, kinds_at_least, retention_job, sessions_job,
@@ -112,6 +114,7 @@ pub trait Store:
     + ReaderStore
     + RedirectStore
     + FolderRedirectStore
+    + GeneratedKeyStore
     + CommentStore
     + SettingsStore
     + WebhookStore
@@ -139,6 +142,7 @@ impl<T> Store for T where
         + ReaderStore
         + RedirectStore
         + FolderRedirectStore
+        + GeneratedKeyStore
         + CommentStore
         + SettingsStore
         + WebhookStore

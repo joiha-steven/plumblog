@@ -2,6 +2,8 @@
 //! bookmark saved before the first change, the import replacing the database for real
 //! (SQLite), pending migrations re-applied, and failed uploads and imports.
 
+mod keys;
+
 use super::{GOOD, TempDir, client};
 use crate::deploy::{FakeClock, make_bundle, write_migrations};
 use crate::fake_cf::{Failure, Fake, Recorded};

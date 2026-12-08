@@ -1,6 +1,7 @@
 // The limiter rows name no address (docs/ARCHITECTURE.md, Users and auth): their keys are an
 // HMAC under a key outside D1, so trying every IPv4 against a copy of the table finds nothing;
-// a site without LIMIT_KEY derives one from WEBHOOK_KEY (never a bare hash); and a rotation
+// a site without LIMIT_KEY derives one from WEBHOOK_KEY, and one with neither makes its own
+// in generated_keys (never a bare hash); and a rotation
 // carries a count in its window to the new key, so it frees nobody.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -16,7 +17,8 @@ const WEBHOOK_KEY = randomBytes(32).toString("base64");
 const IP = "203.0.113.7";
 const IP2 = "203.0.113.8";
 const IP3 = "203.0.113.9";
-let plain, fallback, rotated, late, none;
+const MADE = randomBytes(32).toString("hex");
+let plain, fallback, rotated, late, none, handSet;
 // Every started worker, so a failed start still stops the ones before it.
 const workers = [];
 
@@ -44,9 +46,11 @@ before(async () => {
     // Neither secret.
     // The dev config sets a WEBHOOK_KEY; a blank one counts as none.
     { vars: { LIMIT_KEY: null, WEBHOOK_KEY: "" } },
+    // A button install whose Worker made LIMIT_KEY, then got a WEBHOOK_KEY secret by hand.
+    { vars: { LIMIT_KEY: null, WEBHOOK_KEY }, seedSql: `INSERT INTO generated_keys (name, value, created_at) VALUES ('LIMIT_KEY', '${MADE}', ${T});` },
   ];
   for (const c of configs) workers.push(await startWorker(c));
-  [plain, fallback, rotated, late, none] = workers;
+  [plain, fallback, rotated, late, none, handSet] = workers;
 });
 after(async () => {
   await Promise.all(workers.map((w) => w.stop()));
@@ -101,11 +105,29 @@ test("long after a rotation the previous key is no longer read", async () => {
   assert.equal(Object.fromEntries(keys(late).map((r) => [r.key_hash, r.count]))[limitKey("ip:" + IP, { epoch: 1 })], 1);
 });
 
-test("with neither LIMIT_KEY nor WEBHOOK_KEY sign-in is refused and no limiter row is written", async () => {
+// Changed by decision 2026-12-08-first-run-setup: a site with neither secret (a Deploy to
+// Cloudflare install) used to refuse every sign-in; it now makes its own master in
+// generated_keys, outside every route, export and backup.
+test("with neither LIMIT_KEY nor WEBHOOK_KEY the Worker makes its own master, still never a bare hash", async () => {
   const r = await login(none, IP);
-  assert.equal(r.status, 500, await r.text());
-  assert.deepEqual(none.query("SELECT key_hash FROM login_failures"), [], "no row, not even a bare hash");
-  const said = /limit key|LIMIT_KEY/i;
+  assert.equal(r.status, 401, await r.text());
+  const made = none.query("SELECT value FROM generated_keys WHERE name = 'LIMIT_KEY'");
+  assert.equal(made.length, 1);
+  const master = Buffer.from(made[0].value, "hex");
+  assert.equal(master.length, 32);
+  const rows = keys(none).map((r) => r.key_hash);
+  assert.deepEqual(rows, [limitKey("ip:" + IP, { master }), limitKey("login:nobody", { master })].sort());
+  for (const bare of [sha256hex("ip:" + IP), sha256hex("login:nobody")]) assert.ok(!rows.includes(bare), "a bare hash is stored");
+  const said = /LIMIT_KEY is not a Worker secret: made one in D1/;
   for (const end = Date.now() + 5000; !said.test(none.log()) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
-  assert.match(none.log(), said, "the log names the missing secret");
+  assert.match(none.log(), said, "the log says where the key came from");
+  assert.doesNotMatch(none.log(), new RegExp(made[0].value), "never the key itself");
+});
+
+test("a made LIMIT_KEY beats a WEBHOOK_KEY set later: the live counts keep their keys", async () => {
+  assert.equal((await login(handSet, IP)).status, 401);
+  assert.equal((await login(handSet, IP2)).status, 401, "a second request reads the cached key");
+  const master = Buffer.from(MADE, "hex");
+  const want = ["ip:" + IP, "ip:" + IP2, "login:nobody"].map((t) => limitKey(t, { master }));
+  assert.deepEqual(keys(handSet).map((r) => r.key_hash), want.sort());
 });

@@ -545,3 +545,9 @@ test("the reset page tells an expired code from a wrong one", async () => {
   assert.equal(message({ code: "auth.reset_expired" }, false, "reset"), "admin.auth.err_reset_expired");
   assert.equal(message({ code: "setup.invalid" }, false, "reset"), "admin.auth.err_reset_invalid");
 });
+
+test("the setup page says how to fix a weak SETUP_SECRET, not that the code is wrong", async () => {
+  const { message } = await bundle("web/admin/src/auth/screens.ts");
+  assert.equal(message({ code: "setup.secret_weak" }, false, "setup"), "admin.auth.err_setup_secret_weak");
+  assert.equal(message({ code: "setup.invalid" }, false, "setup"), "admin.auth.err_setup_invalid");
+});

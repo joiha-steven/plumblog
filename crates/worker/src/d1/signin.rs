@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use plumblog_store::{
     ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, MAX_FAILURE_KEYS,
-    NewSession, NewUser, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY,
-    OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS,
-    OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded, SETUP_CODE_EXPIRES_KEY,
-    SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
+    NewSession, NewUser, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
+    OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
+    OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded,
+    SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -422,6 +422,63 @@ impl SetupStore for D1Store {
             Err(Failure::Error(e)) => Err(e),
         }
     }
+
+    async fn create_first_owner_by_secret(
+        &self,
+        user: NewUser,
+        origin_json: &str,
+        now: i64,
+    ) -> Result<UserId> {
+        // One batch, as above: of two claims racing, the second finds a user and aborts, so
+        // the origin is the first claim's and a later request never writes it.
+        let closed = guard(
+            self,
+            "first_owner_by_secret_guard",
+            "NOT EXISTS (SELECT 1 FROM users)",
+            &[],
+        )?;
+        let insert = self.stmt(
+            "first_owner_by_secret_user",
+            "INSERT INTO users (login, slug, display_name, bio, role, password_hash, \
+             disabled_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            &[
+                text(&user.login),
+                text(&user.slug),
+                text(&user.display_name),
+                text(&user.bio),
+                text(Role::Owner.as_str()),
+                opt_text(user.password_hash.as_deref()),
+                int(user.created_at)?,
+                int(user.created_at)?,
+            ],
+        )?;
+        let consume = self.stmt(
+            "first_owner_by_secret_consume",
+            "DELETE FROM settings WHERE key IN (?, ?)",
+            &[text(SETUP_CODE_HASH_KEY), text(SETUP_CODE_EXPIRES_KEY)],
+        )?;
+        let origin = self.stmt(
+            "first_owner_by_secret_origin",
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
+             ON CONFLICT (key) DO NOTHING",
+            &[text(ORIGIN_KEY), text(origin_json), int(now)?],
+        )?;
+        match self
+            .batch_guarded(
+                "create_first_owner_by_secret",
+                vec![closed, insert, consume, origin],
+            )
+            .await
+        {
+            Ok(results) => Self::last_row_id("first_owner_by_secret_user", &results[1]).map(UserId),
+            Err(Failure::Guard) => Err(Error::new(
+                ErrorCode::SetupInvalid,
+                "a user already exists: setup is closed",
+            )),
+            Err(Failure::Error(e)) => Err(e),
+        }
+    }
+
     async fn put_owner_reset(
         &self,
         code_hash: &str,

@@ -15,6 +15,7 @@ mod auth;
 mod comments;
 mod folder_redirects;
 mod frozen_diff;
+mod generated_keys;
 mod lang_budget;
 mod log;
 mod log_sql;
@@ -665,6 +666,7 @@ impl D1Store {
             "posts",
             "redirects",
             "redirect_prefixes",
+            "generated_keys",
             "sessions",
             "passkeys",
             "api_tokens",

@@ -54,7 +54,7 @@ pub async fn refused(req: &Request, env: &Env, path: &str) -> Result<Option<Resp
         }
     };
     // An HMAC under a key outside D1 and the code, never a bare hash of the address.
-    let hashed = match crate::limit_key::search_key(env, rid).await {
+    let hashed = match crate::limit_key::search_key(env, now_ms(), rid).await {
         Ok(k) => crate::limit_key::mac(&k, &prefix).await,
         Err(e) => Err(e),
     };
@@ -147,6 +147,11 @@ fn refusal_lang(path_lang: Option<&str>, accept: Option<&str>) -> String {
         }
     }
     "en".to_owned()
+}
+
+/// Now, for the one time the search limiter's key may have to be made (`generated_keys`).
+fn now_ms() -> i64 {
+    i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]

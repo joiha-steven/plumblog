@@ -104,11 +104,6 @@ pub fn delivery_limit(used: u32) -> u32 {
         .min(MAX_PER_RUN)
 }
 
-/// The `WEBHOOK_KEY` value, if the binding exists.
-pub(crate) fn raw_key(env: &Env) -> Option<String> {
-    env.secret(KEY_VAR).ok().map(|s| s.to_string())
-}
-
 /// Lets a test build deliver to the local receiver (`http://127.0.0.1:<port>`). Second lock
 /// besides the cargo feature: only tools/wrangler.dev.toml sets it.
 #[cfg(feature = "contract-tests")]
@@ -328,7 +323,9 @@ pub async fn deliver_job(
     }
     let prefix = scope.log_prefix();
     let report = |m: &str| console_error!("{m}");
-    let raw = raw_key(env);
+    let raw =
+        crate::generated_keys::webhook_key_for_delivery(env, store, scope.request_id().as_str())
+            .await;
     if let Err(e) = SealKey::parse(raw.as_deref()) {
         match store.list_webhooks().await {
             Ok(w) if w.is_empty() => return 1,

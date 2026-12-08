@@ -991,3 +991,13 @@ fn prune_job_repeats_full_deletes_up_to_its_passes() {
     assert_eq!(crate::prune_passes(second), 1);
     assert_eq!(deliveries(&db, id), []);
 }
+
+/// A key made for a site without the `WEBHOOK_KEY` secret reads back like one `blog setup` put.
+#[test]
+fn a_generated_key_parses_as_a_webhook_key() {
+    let cr = FakeCrypto::default();
+    let text = crate::SealKey::new_text(&cr).unwrap();
+    assert_eq!(text.len(), 44);
+    assert!(crate::SealKey::parse(Some(&text)).is_ok());
+    assert_ne!(crate::SealKey::new_text(&cr).unwrap(), text);
+}
