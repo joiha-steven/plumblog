@@ -76,11 +76,25 @@ pub struct ProfileUpdate {
 pub trait SiteStore {
     /// Part of every page cache key; starts at 1.
     async fn content_version(&self) -> Result<i64>;
-    /// [`Self::content_version`] and the active installed theme (`site.theme_package`, `None`
-    /// for none), in one read: pages learn both without another query.
-    async fn site_head(&self) -> Result<(i64, Option<String>)> {
-        Ok((self.content_version().await?, None))
+    /// [`Self::content_version`] and the active installed packages, in one read: pages learn
+    /// all three without another query.
+    async fn site_head(&self) -> Result<SiteHead> {
+        Ok(SiteHead {
+            content_version: self.content_version().await?,
+            ..SiteHead::default()
+        })
     }
+}
+
+/// What every page reads from the site row ([`SiteStore::site_head`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SiteHead {
+    pub content_version: i64,
+    /// `site.theme_package`: the active installed theme, `None` for none.
+    pub theme_package: Option<String>,
+    /// `site.plugin_packages`: the active installed plugins (`<ref>,<ref>`, sorted by id),
+    /// `None` for none. Written only with `content_version + 1` (migration 0037).
+    pub plugin_packages: Option<String>,
 }
 
 #[allow(async_fn_in_trait)]

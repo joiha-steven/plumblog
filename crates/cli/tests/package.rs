@@ -4,7 +4,7 @@
 use plumblog_cli::text::Text;
 use plumblog_cli::theme::check::{check_plugin, check_theme};
 use plumblog_cli::theme::files::DirFiles;
-use plumblog_cli::theme::finding::{Finding, Kind};
+use plumblog_cli::theme::finding::{Finding, Kind, Level};
 use plumblog_cli::theme::{self};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -485,6 +485,18 @@ fn plugin_and_package_fixtures() -> Vec<Fixture> {
                 s.replace("{ min = 1, max = 1 }", "{ min = 3, max = 3 }")
             });
         }),
+        (Kind::PackageHost, Target::Plugin, |d| {
+            std::fs::write(
+                d.join("partials/footer.html"),
+                "<img src=\"https://img.example.com/x.png\" alt=\"\">",
+            )
+            .unwrap();
+        }),
+        (Kind::PackageRequires, Target::Plugin, |d| {
+            edit(d, "plugin.toml", |s| {
+                s.replacen("slots = ", "requires = [\"STATS\"]\nslots = ", 1)
+            });
+        }),
         (Kind::PackageUpdateUrl, Target::Theme, |d| {
             edit(d, "theme.toml", |s| {
                 s.replacen("api = ", "update_url = \"http://x\"\napi = ", 1)
@@ -559,4 +571,85 @@ fn bundled_manifests_use_only_documented_fields() {
             );
         }
     }
+}
+
+fn hosts_line(dir: &Path, hosts: &str) {
+    edit(dir, "plugin.toml", |s| {
+        format!("{s}\n[capabilities]\nhosts = {hosts}\n")
+    });
+}
+
+fn host_findings(dir: &Path) -> Vec<Finding> {
+    plugin_findings(dir)
+        .into_iter()
+        .filter(|f| f.kind == Kind::PackageHost)
+        .collect()
+}
+
+#[test]
+fn undeclared_host_is_an_error_naming_file_and_host_until_declared() {
+    let (_t, dir) = hello();
+    std::fs::write(
+        dir.join("partials/footer.html"),
+        "<script src=\"//CDN.Example.com:81/a.js\"></script>",
+    )
+    .unwrap();
+    let f = host_findings(&dir);
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0].level, Level::Error);
+    assert_eq!(f[0].file, "partials/footer.html");
+    assert!(f[0].args.contains(&("host", "cdn.example.com".to_owned())));
+    let shown = f[0].render(&en());
+    assert!(
+        shown.contains("cdn.example.com") && shown.contains("[capabilities]"),
+        "{shown}"
+    );
+    hosts_line(&dir, "[\"cdn.example.com\"]");
+    assert!(host_findings(&dir).is_empty());
+    // A parent domain does not cover a subdomain.
+    let (_t, dir) = hello();
+    std::fs::write(
+        dir.join("partials/footer.html"),
+        "<a href=\"https://a.example.com\">x</a>",
+    )
+    .unwrap();
+    hosts_line(&dir, "[\"example.com\"]");
+    assert_eq!(host_findings(&dir).len(), 1);
+}
+
+#[test]
+fn invalid_host_entry_is_an_error() {
+    for bad in [
+        "[\"https://a.b\"]",
+        "[\"A.b\"]",
+        "[\"*.a.b\"]",
+        "[\"a.b\", \"a.b\"]",
+    ] {
+        let (_t, dir) = hello();
+        hosts_line(&dir, bad);
+        let got = host_findings(&dir);
+        assert!(
+            got.iter()
+                .any(|f| f.what.is_some_and(|k| k.as_str().ends_with("host_invalid"))),
+            "{bad}: {got:?}"
+        );
+        assert!(got.iter().all(|f| f.level == Level::Error));
+    }
+}
+
+#[test]
+fn requires_warns_that_the_plugin_cannot_be_a_package() {
+    let (_t, dir) = hello();
+    edit(&dir, "plugin.toml", |s| {
+        s.replacen("slots = ", "requires = [\"STATS\"]\nslots = ", 1)
+    });
+    let f = plugin_findings(&dir);
+    let hit: Vec<_> = f
+        .iter()
+        .filter(|f| f.kind == Kind::PackageRequires)
+        .collect();
+    assert_eq!(hit.len(), 1);
+    assert_eq!(hit[0].level, Level::Warning);
+    assert!(hit[0].render(&en()).contains("bundled"));
+    assert!(!f.iter().any(|f| f.level == Level::Error), "{f:?}");
 }
