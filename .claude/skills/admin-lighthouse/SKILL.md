@@ -64,13 +64,13 @@ Find the cached binary: `ls ~/.npm/_npx/*/node_modules/.bin/lighthouse` (use the
 LH=<that path>; C='{"Cookie":"__Host-plumblog_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
 for i in 1 2 3; do
   $LH "http://127.0.0.1:8790/admin/" --output=json --output-path=/tmp/lh-$i.json --quiet \
-    --only-categories=performance --chrome-flags="--headless=new --no-sandbox" --extra-headers="$C"   # add --preset=desktop for desktop
+    --only-categories=performance --chrome-flags="--headless=new --no-sandbox" --extra-headers="$C"   # desktop: add --preset=desktop
   node -e 'const r=require(process.argv[1]),a=r.audits;console.log(r.categories.performance.score*100,"LCP",a["largest-contentful-paint"].displayValue,"FCP",a["first-contentful-paint"].displayValue,"TBT",a["total-blocking-time"].displayValue,"CLS",a["cumulative-layout-shift"].displayValue)' /tmp/lh-$i.json
 done
 ```
 
-Pages: `/admin/`, `/admin/pages`, `/admin/?status=draft`, an editor page `/admin/posts/1`;
-desktop on `/admin/`. Roughly 25 s per run, so run the batch in the background and wait once.
+Pages: `/admin/`, `/admin/pages`, `/admin/?status=draft`, an editor page `/admin/posts/1`; run every
+page in both mobile and desktop, never desktop on `/admin/` alone. Roughly 25 s per run, so run the batch in the background and wait once.
 zsh does not word-split `set -- $x`; use bash for loops over "name path" pairs.
 
 ## 4. Report
