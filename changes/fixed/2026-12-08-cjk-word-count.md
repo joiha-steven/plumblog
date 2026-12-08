@@ -1,0 +1,1 @@
+- Word counts, reading times and automatic excerpts now count Chinese, Japanese and Korean text by character, so a Japanese post no longer shows one word or gets cut too short (#535).
