@@ -168,6 +168,7 @@ async function cached(req, url, env, ctx, q) {
   const tag = themeTag(env, row.theme_package);
   if (tag === null) return null;
   const id = env.CF_VERSION_METADATA?.id;
+  // No tag for installed plugins (site.plugin_packages): their activation bumps content_version.
   const page = `/v${version}${tag}${url.pathname}`;
   const cacheKey = `${url.origin}/__page${typeof id === "string" ? `/${id}` : ""}${page}${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`;
   const hit = await caches.default.match(cacheKey);
@@ -310,8 +311,8 @@ export default class extends WorkerEntrypoint {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
       return withLoadedMark(secure(res, url, env), env);
     };
-    // An installed theme's files: no wasm, and the edge cache once seen (packages.mjs).
-    if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/_pkg/theme/")) {
+    // An installed theme's or plugin's files: no wasm, and the edge cache once seen (packages.mjs).
+    if ((req.method === "GET" || req.method === "HEAD") && (url.pathname.startsWith("/_pkg/theme/") || url.pathname.startsWith("/_pkg/plugin/"))) {
       const res = await (pkgMod ??= import("./packages.mjs"))
         .then((m) => m.serveAsset(req, url, env, ctx))
         .catch((e) => (console.error(`packages.asset_failed ${url.pathname}: ${e?.stack ?? e}`), new Response(null, { status: 500 })));

@@ -343,6 +343,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         return Ok(Response::empty()?.with_status(304).with_headers(h));
     }
 
+    // No tag for installed plugins: the activation that changes them bumps `version`.
     let key = cache::key_for(env, &origin, version, choice.tag, &path);
     // A cached redirect has no query in its Location: a request that carries one is answered
     // afresh, and fills nothing.
@@ -735,7 +736,12 @@ pub async fn render_in(
         .theme
         .clone()
         .map_err(|e| RenderError::Other(format!("theme: {e}")))?;
-    render_with_ready(&base, choice.ready, src, ext, search, path, query).await
+    let mut out = render_with_ready(&base, choice.ready, src, ext, search, path, query).await?;
+    if let Outcome::Page { cacheable, .. } = &mut out {
+        // Built without an installed plugin whose read failed: never under the full set's key.
+        *cacheable &= choice.complete;
+    }
+    Ok(out)
 }
 
 /// [`render`] with `base` instead of the active theme.
@@ -2734,6 +2740,8 @@ mod menu_tests;
 mod off_tests;
 #[cfg(test)]
 mod options_tests;
+#[cfg(test)]
+mod package_tests;
 #[cfg(test)]
 mod reader_tests;
 #[cfg(test)]

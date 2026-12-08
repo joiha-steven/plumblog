@@ -5,7 +5,7 @@ pub mod check;
 pub mod contract;
 pub mod contrast;
 pub mod dev;
-mod embed;
+pub(crate) mod embed;
 pub mod files;
 pub mod finding;
 mod hardtext;
@@ -185,17 +185,22 @@ pub fn check_theme(text: &Text, dir: &Path) -> Result<String, Failure> {
 /// As [`check_theme`].
 pub fn check_plugin(text: &Text, dir: &Path) -> Result<String, Failure> {
     let files = DirFiles::read(dir).map_err(|e| dir_failure(text, dir, &e))?;
-    let name = dir
-        .canonicalize()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
+    let name = folder_name(dir);
     finish(
         text,
         dir,
         &check::check_plugin(&files, &name),
         Code::PluginCheckFailed,
     )
+}
+
+/// A plugin folder's name: the plugin's name.
+#[must_use]
+pub fn folder_name(dir: &Path) -> String {
+    dir.canonicalize()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default()
 }
 
 fn finish(

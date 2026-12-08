@@ -47,10 +47,12 @@ pub enum Kind {
     PackageVersion,
     PackageApi,
     PackageUpdateUrl,
+    PackageHost,
+    PackageRequires,
 }
 
 impl Kind {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
@@ -85,6 +87,8 @@ impl Kind {
         Self::PackageVersion,
         Self::PackageApi,
         Self::PackageUpdateUrl,
+        Self::PackageHost,
+        Self::PackageRequires,
     ];
 
     /// How serious the kind usually is; `TextHard` is an error in a plugin partial.
@@ -96,6 +100,7 @@ impl Kind {
             | Self::ThemeHardColor
             | Self::ThemeLocaleKey
             | Self::ThemePageProblem
+            | Self::PackageRequires
             | Self::TextHard => Level::Warning,
             _ => Level::Error,
         }
@@ -138,6 +143,8 @@ impl Kind {
             Self::PackageVersion => "package.version",
             Self::PackageApi => "package.api",
             Self::PackageUpdateUrl => "package.update_url",
+            Self::PackageHost => "package.host",
+            Self::PackageRequires => "package.requires",
         }
     }
 
@@ -320,6 +327,14 @@ impl Kind {
                 key!("cli.finding.package_update_url.what"),
                 key!("cli.finding.package_update_url.fix"),
             ),
+            Self::PackageHost => (
+                key!("cli.finding.package_host.what"),
+                key!("cli.finding.package_host.fix"),
+            ),
+            Self::PackageRequires => (
+                key!("cli.finding.package_requires.what"),
+                key!("cli.finding.package_requires.fix"),
+            ),
             // Theme kinds are matched in `keys` before they can get here.
             Self::ThemeLoad => (
                 key!("cli.finding.theme_load.what"),
@@ -474,6 +489,8 @@ mod tests {
             Kind::PackageVersion => 31,
             Kind::PackageApi => 32,
             Kind::PackageUpdateUrl => 33,
+            Kind::PackageHost => 34,
+            Kind::PackageRequires => 35,
         }
     }
 
@@ -482,6 +499,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 34);
+        assert_eq!(Kind::ALL.len(), 36);
     }
 }
