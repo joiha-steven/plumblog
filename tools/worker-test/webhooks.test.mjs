@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
-import { after, before, beforeEach, test } from "node:test";
+import { after, afterEach, before, beforeEach, test } from "node:test";
 import { d1Sql, startWorker } from "./harness.mjs";
 import { cron } from "./subreq.mjs";
 
@@ -141,6 +141,14 @@ beforeEach(() => {
   sql("DELETE FROM webhook_deliveries; DELETE FROM webhooks; DELETE FROM system_log;");
   recv.hits.length = 0;
 });
+
+// A delivery's log entry is written after its row and after the receiver saw the request, so a
+// test can end first and the entry then lands in the next test's log (#511). Each test waits
+// for one entry per attempt it made.
+afterEach(() => until("this test's delivery log entries", () => {
+  const attempts = sql("SELECT coalesce(sum(attempts), 0) AS n FROM webhook_deliveries")[0].n;
+  return deliveryLog().length >= Math.max(attempts, recv.hits.length);
+}));
 
 test("success: one signed request, row delivered, one log entry with the host only", async () => {
   const hook = await create("/ok");
