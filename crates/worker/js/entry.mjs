@@ -62,7 +62,7 @@ const SECURITY = [
   ["referrer-policy", "strict-origin-when-cross-origin"],
 ];
 const HSTS = "max-age=31536000";
-function secure(res, url) {
+function secure(res, url, env) {
   const csp = res.headers.get("content-security-policy");
   // An answer whose CSP names its own frame-ancestors (the admin's draft preview, framed by
   // the editor: 'self') decides framing; X-Frame-Options DENY would override it.
@@ -70,6 +70,10 @@ function secure(res, url) {
   const add = SECURITY.filter(([k]) => !res.headers.has(k) && !(framed && k === "x-frame-options"));
   if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"]);
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
+  // The version serving this answer, set over any other value: never stored with a cached copy
+  // (`put` runs before this), so a cache or R2 hit names who sent it, not who rendered it.
+  const id = env.CF_VERSION_METADATA?.id;
+  if (typeof id === "string") add.push(["x-plumblog-version", id]);
   if (add.length === 0) return res;
   // Cache API answers have immutable headers; a copy shares the body stream.
   const out = new Response(res.body, res);
@@ -127,11 +131,9 @@ function themeTag(env, pkg) {
   return typeof tag === "string" && /^[0-9a-f]{16}$/.test(tag) ? `-t${tag}` : null;
 }
 
-function healthz(env) {
+function healthz() {
   // Same content-type as workers-rs's Response::ok; the JS default would differ in spelling.
   const headers = new Headers({ "content-type": "text/plain; charset=utf-8" });
-  const id = env.CF_VERSION_METADATA?.id;
-  if (typeof id === "string") headers.set("x-plumblog-version", id);
   headers.set(MARK, "js");
   return new Response("ok", { headers });
 }
@@ -267,7 +269,7 @@ export default class extends WorkerEntrypoint {
     const url = new URL(req.url);
     const { env, ctx } = this;
     const moved = toOrigin(req, url, env);
-    if (moved) return withLoadedMark(secure(moved, url), env);
+    if (moved) return withLoadedMark(secure(moved, url, env), env);
     // Plain http goes to https before anything is answered, so a first visit (the admin's
     // sign-in included) reaches HSTS. Local hosts stay http: wrangler dev has no TLS. The port
     // goes: Cloudflare takes http on 80, 8080, 8880, 2052, 2082, 2086 and 2095, none of them
@@ -277,7 +279,7 @@ export default class extends WorkerEntrypoint {
       url.port = "";
       return new Response(null, { status: req.method === "GET" || req.method === "HEAD" ? 301 : 308, headers: { location: url.href, [MARK]: "js" } });
     }
-    if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(env), url), env);
+    if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(), url, env), env);
     if (url.pathname === "/_pb/hit") {
       let res;
       try {
@@ -288,14 +290,14 @@ export default class extends WorkerEntrypoint {
       }
       res ||= new Response(null, { status: 204 });
       res.headers.set(MARK, "js");
-      return withLoadedMark(secure(res, url), env);
+      return withLoadedMark(secure(res, url, env), env);
     }
     // A feed fetch is counted once answered, and only a 2xx or 304: a scanner's 404 is no reader.
     // The literal test keeps the stats module away from every other answer.
     // Counted after the answer (waitUntil), so a reader never waits for the stats lookups.
     const out = (res) => {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
-      return withLoadedMark(secure(res, url), env);
+      return withLoadedMark(secure(res, url, env), env);
     };
     // An installed theme's files: no wasm, and the edge cache once seen (packages.mjs).
     if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/_pkg/theme/")) {
