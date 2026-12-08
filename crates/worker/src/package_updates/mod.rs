@@ -37,9 +37,9 @@ use plan::Found;
 /// The job's name in the subrequest log (`subrequests::lap`).
 pub const PACKAGE_UPDATES_JOB: &str = "package_updates.daily";
 /// R2 key of the day mark: `{"day": "YYYY-MM-DD"}`, written before the check.
-const DAY_KEY: &str = "packages/updates-day.json";
+const DAY_KEY: &str = "package-updates/day.json";
 /// R2 key of the result the admin reads.
-const CACHE_KEY: &str = "packages/updates.json";
+const CACHE_KEY: &str = "package-updates/cache.json";
 /// Ids checked in one day; the rest wait for the next (oldest-checked go first).
 pub const MAX_IDS: usize = 8;
 /// An index body over this is refused.

@@ -2,7 +2,7 @@
 // through the real Worker: an installed theme names an `update_url`; the daily cron run asks it
 // for its index (a local stand-in here: the test build moves each checked address onto
 // PLUMBLOG_TEST_PACKAGE_BASE, after the production address rules ran on it) and caches what a
-// site may update to in R2 `packages/updates.json`.
+// site may update to in R2 `package-updates/cache.json`.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -71,7 +71,7 @@ async function site({ anonymity = false } = {}) {
     await subrequests(w, ++runs);
   };
   const cached = () => {
-    const row = r2Row(w, "packages/updates.json");
+    const row = r2Row(w, "package-updates/cache.json");
     return row ? JSON.parse(r2Body(w, row)) : null;
   };
   const entry = () => cached()?.packages["test/paper"];
@@ -121,7 +121,7 @@ test("the request is a plain GET: no cookie, referer, origin or token, nothing o
 
 test("a second daily run the same day fetches nothing and keeps the cache", async () => {
   const before = s.cached();
-  const day = JSON.parse(r2Body(s.w, r2Row(s.w, "packages/updates-day.json")));
+  const day = JSON.parse(r2Body(s.w, r2Row(s.w, "package-updates/day.json")));
   assert.equal(day.day, "2026-11-28");
   await s.check(0);
   assert.equal(s.pub.hits.length, 1, "no second request");
@@ -200,7 +200,7 @@ test("with anonymity on, nothing is fetched and the day is not marked", async ()
     await anon.check(0);
     assert.equal(anon.pub.hits.length, 0);
     assert.equal(anon.cached(), null);
-    assert.equal(r2Row(anon.w, "packages/updates-day.json"), undefined);
+    assert.equal(r2Row(anon.w, "package-updates/day.json"), undefined);
     assert.ok(anon.w.log().includes("package_updates skipped anonymity"));
     {
       const w = anon.w;
