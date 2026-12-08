@@ -248,20 +248,25 @@ if (isAuth(first)) {
     void import("./users").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     void loadArea("users").catch(() => undefined);
-  } else if (first === "settings" && [undefined, "webhooks", "redirects"].includes(current().section)) {
-    // General, Webhooks and Redirects: their chunks alongside `me`, and their reads as soon as
+  } else if (first === "settings" && [undefined, "webhooks", "redirects", "update"].includes(current().section)) {
+    // General, Webhooks, Redirects and Update: their chunks alongside `me`, and their reads as soon as
     // `me` says this user may manage settings (a writer must never call these APIs), not after the
     // chunks run. This callback is registered before load() awaits the same promise, so it runs first.
+    // Update was left out: its first paint waited for `me`, then settings, then its chunk, then its read (mobile Lighthouse 99).
     const section = current().section;
+    const early: Record<string, string[]> = { webhooks: ["/api/v1/webhooks"], redirects: [REDIRECTS_FIRST], update: ["/api/v1/update"] };
     meCall = api.me();
     void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section === "webhooks" ? ["/api/v1/webhooks"] : section ? [REDIRECTS_FIRST] : ["/api/v1/settings", "/api/v1/timezones"]);
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section ? (early[section] ?? []) : ["/api/v1/settings", "/api/v1/timezones"]);
     }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
     void import("./settings").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     if (section === "webhooks") {
       void import("./webhooks/index").catch(() => undefined);
       void loadArea("webhooks").catch(() => undefined);
+    } else if (section === "update") {
+      void import("./update/index").catch(() => undefined);
+      void loadArea("update").catch(() => undefined);
     } else if (section) {
       void import("./redirects/index").catch(() => undefined);
       void loadArea("redirects").catch(() => undefined);
