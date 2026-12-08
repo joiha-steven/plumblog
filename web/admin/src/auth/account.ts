@@ -9,11 +9,10 @@ import { h } from "../dom";
 import { langs, t } from "../i18n";
 import { icon } from "../icons";
 import { langSwitch } from "./lang-switch";
-import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
+import { afterPaint, chunkFailed, closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
 import { type Passkey, addPasskey, listPasskeys, removePasskey, signOut, signOutOthers } from "./flows";
 import { reauthForm } from "./reauth";
-import { chars, field, message } from "./screens";
-import { mountTokens } from "./tokens";
+import { chars, field, message } from "./fields";
 
 const MAX_NAME = 64;
 
@@ -129,13 +128,44 @@ const flush = (el: HTMLElement, cls: string): HTMLElement => (el.classList.add(c
 
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
 
+/**
+ * The API tokens section, out of the layout until `show()` (after the passkeys list above settles:
+ * two loading rows collapsing into "no passkeys" would otherwise push it up, Lighthouse CLS 0.03).
+ * Its own chunk, which main.ts starts beside this one: inside this chunk it made the page's first
+ * paint wait one more round trip (mobile Lighthouse 99).
+ */
+function lazyTokens(me: Me, api: Api): { el: () => HTMLElement; show: () => void } {
+  let shown = false;
+  let el: HTMLElement = h("section", { class: "sec", hidden: true });
+  const place = (next: HTMLElement): void => {
+    next.hidden = !shown;
+    el.replaceWith(next);
+    el = next;
+  };
+  const load = (): void => {
+    import("./tokens").then(
+      (m) => place(m.mountTokens(me, api)),
+      (e: unknown) => place(h("section", { class: "sec" }, chunkFailed("API tokens", e, () => (place(h("section", { class: "sec" }, loadingRows(2))), load()), () => !navigator.onLine))),
+    );
+  };
+  load();
+  return {
+    el: () => el,
+    show: () => {
+      shown = true;
+      el.hidden = false;
+    },
+  };
+}
+
 /** Draws the account into `box` (the page's content area). */
 export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
   // Anonymity mode (one read, any signed-in user may): passkeys carry no name or last-used time, so the form asks for no name. A failed read behaves as off.
+  // Only the add form needs it, so it waits for the first paint: read at once, it held the page's largest paint back one round trip (mobile Lighthouse 99).
   let anonymous = false;
-  void api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
+  afterPaint(() => void api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
     anonymous = r.ok && r.value.settings?.["anonymity"] === true;
-  });
+  }));
   const list = h("div", {});
   const addBox = h("div", { class: "acct-add" });
   const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => openAdd() }, icon("plus"), t("admin.account.add"));
@@ -145,7 +175,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
     addBox.hidden = true;
     const r = await listPasskeys(api);
     // From here the passkeys list has its height: the tokens section below can show without moving.
-    tokens.hidden = false;
+    tokens.show();
     if (!r.ok) {
       list.replaceChildren(failed(r.error, () => void load()));
       return;
@@ -247,10 +277,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
   }
 
   addBox.append(addBtn);
-  // Loaded at once but out of the layout until the passkeys list above settles: two loading rows
-  // collapsing into "no passkeys" would otherwise push it up (Lighthouse CLS 0.03).
-  const tokens = mountTokens(me, api);
-  tokens.hidden = true;
+  const tokens = lazyTokens(me, api);
   // i18n: admin.role.owner admin.role.writer
   const role = t(`admin.role.${me.role}`);
   box.replaceChildren(
@@ -275,7 +302,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
     ),
     mountSessions(api, me.role === "owner"),
     ...(langs().length > 1 ? [h("section", { class: "sec", "aria-labelledby": "acct-lang" }, h("h2", { id: "acct-lang" }, t("admin.account.language")), h("p", { class: "hint" }, t("admin.account.language_hint")), h("div", { class: "btn-row" }, langSwitch()))] : []),
-    tokens,
+    tokens.el(),
   );
   void load();
 }

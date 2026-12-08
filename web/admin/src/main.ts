@@ -239,6 +239,7 @@ if (isAuth(first)) {
     // one after another. A chunk failure is reported by the screen's own import (screens.ts).
     startEarly(api, ["/api/auth/passkey", "/api/auth/tokens"]);
     void import("./auth/account").catch(() => undefined);
+    void import("./auth/tokens").catch(() => undefined);
     void loadArea("account").catch(() => undefined);
     void loadArea("auth").catch(() => undefined);
   } else if (first === "settings" && current().section === "users") {
