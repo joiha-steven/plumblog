@@ -9,7 +9,7 @@ import { canModerate } from "./comments/logic";
 import { clearAppBadge, refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
-import { earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
+import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -217,6 +217,7 @@ if (isAuth(first)) {
   setTimeout(() => void loadExtra(), 1500);
   start(() => {
     navigated = true;
+    dropEarly();
     render();
   });
   const network = (): void => {

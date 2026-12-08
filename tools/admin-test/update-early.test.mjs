@@ -161,3 +161,19 @@ test("after the early answer is used, a later load (Done, start over) asks the s
   assert.ok(api.calls.includes("POST /api/v1/update/run"), "the run was dismissed");
   assert.equal(reads(), 2, "the load after it went to the server, not to the used early answer");
 });
+
+// An early answer no screen used must not outlive the boot screen: another tab may apply or dismiss the update meanwhile.
+test("an early read not used before the first navigation is dropped: a later open of Update asks again", async () => {
+  let answer;
+  api = { calls: [], role: "owner", meGate: new Promise((r) => (answer = r)), run: null };
+  const loading = open("/admin/settings/update");
+  await settle();
+  await go("/admin/"); // Posts, before `me` answered and before the Update screen was drawn
+  answer();
+  await loading;
+  await settle();
+  const before = reads();
+  await go("/admin/settings/update");
+  assert.equal(reads(), before + 1, "a fresh read for the screen");
+  assert.ok(before <= 1);
+});
