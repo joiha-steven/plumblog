@@ -337,7 +337,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
     // One snapshot for the key, the ETag, the render and the stored copy (no await since).
     let (choice, etag) = choose_with_etag(version);
-    if req.headers().get("if-none-match")?.as_deref() == Some(etag.as_str()) {
+    if cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag) {
         let h = Headers::new();
         h.set("etag", &etag)?;
         return Ok(Response::empty()?.with_status(304).with_headers(h));

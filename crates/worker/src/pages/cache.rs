@@ -99,6 +99,18 @@ pub struct Stored {
 /// same for the copies and hits it handles.
 pub const INTENDED: &str = "x-plumblog-cache-control";
 
+/// Whether an `If-None-Match` header names `etag` (RFC 9110 weak comparison: a listed tag, `W/`
+/// prefix ignored, or `*`). Cloudflare weakens a strong `ETag` when it compresses the answer, so
+/// browsers send `W/"..."` back; matching only the exact string gave a full 200 every time.
+pub(super) fn etag_matches(header: Option<&str>, etag: &str) -> bool {
+    header.is_some_and(|h| {
+        h.split(',').any(|t| {
+            let t = t.trim();
+            t == "*" || t.strip_prefix("W/").unwrap_or(t) == etag
+        })
+    })
+}
+
 pub enum Lookup {
     Hit(Response),
     Miss,
@@ -355,5 +367,20 @@ mod tests {
             "a deploy retires the old pages"
         );
         assert_ne!(k(Some("abc-1")), k(None));
+    }
+
+    #[test]
+    fn if_none_match_uses_weak_comparison() {
+        let m = |h| super::etag_matches(h, "\"7-0.1\"");
+        assert!(m(Some("\"7-0.1\"")));
+        assert!(
+            m(Some("W/\"7-0.1\"")),
+            "Cloudflare weakens a compressed answer's tag"
+        );
+        assert!(m(Some("\"x\", W/\"7-0.1\"")));
+        assert!(m(Some("*")));
+        assert!(!m(Some("\"7-0.2\"")));
+        assert!(!m(Some("")));
+        assert!(!m(None));
     }
 }
