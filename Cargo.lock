@@ -628,6 +628,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "plumblog-cache"
+version = "0.1.1"
+
+[[package]]
 name = "plumblog-cli"
 version = "0.1.1"
 dependencies = [
@@ -752,6 +756,7 @@ dependencies = [
  "futures-core",
  "idna_adapter",
  "plumblog-auth",
+ "plumblog-cache",
  "plumblog-i18n",
  "plumblog-markdown",
  "plumblog-model",

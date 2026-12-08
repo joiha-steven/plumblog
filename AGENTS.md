@@ -35,7 +35,7 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 | Adding | Goes in |
 |---|---|
 | Types, ids, error codes, permissions | `crates/model` |
-| Markdown, i18n, auth, system log, outgoing webhooks, theme runtime (no I/O) | `crates/{markdown,i18n,auth,syslog,webhook,render}` |
+| Markdown, i18n, auth, system log, outgoing webhooks, theme runtime, cache rules (page keys, `Cache-Control`/`ETag`, 304; no I/O) | `crates/{markdown,i18n,auth,syslog,webhook,render,cache}` |
 | The admin's browser copy of the location scrub | `crates/strip-wasm` |
 | Storage trait or in-memory impl | `crates/store` |
 | Routes, D1/R2/fetch, MCP (the only server crate with I/O) | `crates/worker` |

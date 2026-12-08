@@ -19,6 +19,7 @@ worker.workspace = true
 futures-core.workspace = true
 idna_adapter.workspace = true
 plumblog-model.workspace = true
+plumblog-cache.workspace = true
 plumblog-auth.workspace = true
 plumblog-markdown.workspace = true
 plumblog-render.workspace = true
