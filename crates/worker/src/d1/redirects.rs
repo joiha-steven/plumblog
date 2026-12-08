@@ -4,7 +4,7 @@ use plumblog_store::{
     from_is_live, normalize_from, normalize_to, other_spelling, post_key,
 };
 
-use super::{D1Store, Stmt, bound, bump, bump_if, int, invalid, text};
+use super::{D1Store, Stmt, bound, int, invalid, text};
 
 /// The default language, as the reader reads it: the key of every path's canonical form.
 pub(super) async fn site_lang(store: &D1Store) -> Result<String> {
@@ -419,7 +419,6 @@ impl D1Store {
             )?);
         }
         stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
-        stmts.push(bump(self)?);
         match self.batch_guarded("put_redirect", stmts).await {
             Ok(_) => Ok(()),
             Err(super::Failure::Guard) => Err(from_is_live()),
@@ -489,9 +488,7 @@ impl RedirectStore for D1Store {
              ON CONFLICT (from_path) DO UPDATE SET to_path = excluded.to_path",
             &[text(from), text(to), int(now)?],
         )?;
-        self.batch("put_redirect_raw", vec![put, bump(self)?])
-            .await
-            .map(drop)
+        self.batch("put_redirect_raw", vec![put]).await.map(drop)
     }
 
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
@@ -506,19 +503,12 @@ impl RedirectStore for D1Store {
         let lang = site_lang(self).await?;
         let from = normalize_from(from);
         let both = [text(&from), text(&other_spelling(&lang, &from))];
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM redirects WHERE from_path IN (?, ?))",
-            &both,
-        )?;
         let del = self.stmt(
             "delete_redirect",
             "DELETE FROM redirects WHERE from_path IN (?, ?)",
             &both,
         )?;
-        self.batch("delete_redirect", vec![bump, del])
-            .await
-            .map(drop)
+        self.batch("delete_redirect", vec![del]).await.map(drop)
     }
 
     // 1 query, on the primary key: one row past the page tells whether more follow.

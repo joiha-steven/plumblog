@@ -13,8 +13,8 @@ use super::redirects::live_paths_of;
 use super::webhooks::{PostDelivery, queue_stmt};
 
 use super::{
-    D1Store, Failure, Row, SlugProbe, bound, bump_if, changed_concurrently, flag, int, invalid,
-    limit, not_found, opt_int, probe_limit, storage, text,
+    D1Store, Failure, Row, SlugProbe, bound, changed_concurrently, flag, int, invalid, limit,
+    not_found, opt_int, probe_limit, storage, text,
 };
 
 /// Every `posts` column, in [`read_post`] order, with tag ids as one text column so a post
@@ -460,7 +460,7 @@ impl D1Store {
     /// post is published by its own update, still scheduled, due and at the version read, and
     /// its rows are queued right after it only if it changed (a post edited or unscheduled
     /// since the read is left for the next run, with none of its rows). Deletes the redirects
-    /// away from each published post's path and bumps once if any. Returns the ids
+    /// away from each published post's path. Returns the ids
     /// published, ascending, and how many delivery rows the batch inserted (D1's own
     /// `meta.changes` of the queue statements: fewer than were built when a webhook was
     /// deleted meanwhile). 1 batch, none when `due` is empty.
@@ -479,12 +479,8 @@ impl D1Store {
         }
         let picked = picked_json(due);
         let p = || [text(&picked), bound(now)];
-        let [redirects, cond] = publish_sql();
         // Before the updates, while the posts still match.
-        let mut stmts = vec![
-            self.stmt("publish_due_redirects", &redirects, &p())?,
-            bump_if(self, &cond, &p())?,
-        ];
+        let mut stmts = vec![self.stmt("publish_due_redirects", &publish_sql(), &p())?];
         let mut updates = Vec::with_capacity(due.len());
         let mut queues = Vec::new();
         for d in due {
@@ -535,14 +531,6 @@ impl D1Store {
         deliveries: &[PostDelivery],
     ) -> Result<()> {
         let (at, at_params) = at_version(version);
-        // The bump reads the status inside the same transaction, before the update.
-        let mut params = vec![bound(id.0)];
-        params.extend(at_params.clone());
-        let bump = bump_if(
-            self,
-            &format!("EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'published'{at})"),
-            &params,
-        )?;
         // SQLite evaluates every SET expression on the old row, so trashed_from = old status.
         let mut params = vec![int(now)?, bound(id.0)];
         params.extend(at_params);
@@ -554,10 +542,10 @@ impl D1Store {
             ),
             &params,
         )?;
-        let mut stmts = vec![bump, up];
+        let mut stmts = vec![up];
         stmts.extend(queue_stmt(self, deliveries, None)?);
         let results = self.batch("trash_post", stmts).await?;
-        if Self::changes("trash_post", &results[1])? == 0 {
+        if Self::changes("trash_post", &results[0])? == 0 {
             // Nothing was written; only the error remains to be told apart.
             return Err(explain_miss_at(self, id, version, "is already trashed").await);
         }
@@ -592,16 +580,6 @@ impl D1Store {
         probe: Option<SlugProbe<'_>>,
     ) -> Result<()> {
         let (at, at_params) = at_version(version);
-        let mut params = vec![bound(id.0)];
-        params.extend(at_params.clone());
-        let bump = bump_if(
-            self,
-            &format!(
-                "EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'trashed' \
-                 AND trashed_from = 'published'{at})"
-            ),
-            &params,
-        )?;
         let mut params = vec![int(now)?, bound(id.0)];
         params.extend(at_params.clone());
         let up = self.stmt(
@@ -627,7 +605,7 @@ impl D1Store {
             ),
             &params,
         )?;
-        let mut stmts = vec![bump, take_path, up];
+        let mut stmts = vec![take_path, up];
         stmts.extend(queue_stmt(self, deliveries, None)?);
         // Back to a live status while off takes the address again: checked in the write.
         if let Some(probe) = probe {
@@ -646,7 +624,7 @@ impl D1Store {
             }
             Err(Failure::Error(e)) => return Err(e),
         };
-        if Self::changes("restore_post", &results[first + 2])? == 0 {
+        if Self::changes("restore_post", &results[first + 1])? == 0 {
             return Err(explain_miss_at(self, id, version, "is not trashed").await);
         }
         Ok(())
@@ -663,15 +641,12 @@ pub(super) fn picked_json(due: &[DuePost]) -> String {
 }
 
 /// [`D1Store::publish_posts`]' statements for all the posts, each bound to the picked JSON
-/// and now: the redirects away from the posts' paths, and the condition of the version bump.
-pub(super) fn publish_sql() -> [String; 2] {
-    [
-        format!(
-            "DELETE FROM redirects WHERE from_path IN {}",
-            live_paths_of(PICKED)
-        ),
-        format!("EXISTS (SELECT 1 FROM posts WHERE {PICKED})"),
-    ]
+/// and now: the redirects away from the posts' paths.
+pub(super) fn publish_sql() -> String {
+    format!(
+        "DELETE FROM redirects WHERE from_path IN {}",
+        live_paths_of(PICKED)
+    )
 }
 
 /// One post's publish (id, version read, now), by primary key; its queue statement follows.

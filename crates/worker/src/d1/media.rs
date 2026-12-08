@@ -4,8 +4,8 @@ use plumblog_model::{Error, ErrorCode, MediaId, PostId, Result, UserId};
 use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia};
 
 use super::{
-    D1Store, Failure, GUARD_RETRIES, Row, bound, bump_if, changed_concurrently, flag, guard, int,
-    not_found, opt_int, opt_text, probe_limit, storage, text,
+    D1Store, Failure, GUARD_RETRIES, Row, bound, changed_concurrently, flag, guard, int, not_found,
+    opt_int, opt_text, probe_limit, storage, text,
 };
 
 pub(super) const MEDIA_COLS: &str = "id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, created_at, \
@@ -207,13 +207,8 @@ impl MediaStore for D1Store {
             "UPDATE media SET alt = ? WHERE id = ?",
             &[text(alt), bound(id.0)],
         )?;
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM media WHERE id = ?)",
-            &[bound(id.0)],
-        )?;
-        let results = self.batch("set_media_alt", vec![bump, s]).await?;
-        if Self::changes("set_media_alt", &results[1])? == 0 {
+        let results = self.batch("set_media_alt", vec![s]).await?;
+        if Self::changes("set_media_alt", &results[0])? == 0 {
             return Err(not_found("media", id.0));
         }
         Ok(())
@@ -235,22 +230,13 @@ impl MediaStore for D1Store {
     }
 
     async fn replace_media_variants(&self, id: MediaId, expected: &str, new: &str) -> Result<()> {
-        // Sizes are in reader `srcset`s only where a published post uses the item.
-        let bump = bump_if(
-            self,
-            &format!(
-                "EXISTS (SELECT 1 FROM media WHERE id = ?1 AND variants_json = ?2) \
-                 AND ({ON_PUBLISHED})"
-            ),
-            &[bound(id.0), text(expected)],
-        )?;
         let s = self.stmt(
             "replace_media_variants",
             REPLACE_VARIANTS_SQL,
             &[bound(id.0), text(expected), text(new)],
         )?;
-        let results = self.batch("replace_media_variants", vec![bump, s]).await?;
-        if Self::changes("replace_media_variants", &results[1])? == 0 {
+        let results = self.batch("replace_media_variants", vec![s]).await?;
+        if Self::changes("replace_media_variants", &results[0])? == 0 {
             // Gone, or changed since the caller read it: one read tells which.
             self.get_media(id).await?;
             return Err(Error::new(

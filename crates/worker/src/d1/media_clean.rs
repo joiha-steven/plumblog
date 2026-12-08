@@ -10,8 +10,8 @@ use plumblog_model::{Error, ErrorCode, MediaId, Result};
 use plumblog_store::Media;
 use worker::wasm_bindgen::JsValue;
 
-use super::media::{MEDIA_COLS, ON_PUBLISHED, read_media};
-use super::{D1Store, Stmt, bound, bump_if, flag, int, storage, text};
+use super::media::{MEDIA_COLS, read_media};
+use super::{D1Store, Stmt, bound, flag, int, storage, text};
 use crate::api::body::{Out, object, quote};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
@@ -550,14 +550,6 @@ impl D1Store {
         self.stmt(name, sql, &values)
     }
 
-    /// The reader's pages are cached by content version: one bump, while every row holds the
-    /// run, as a save of a published post bumps (an item may be named by a published post, the
-    /// site icon or an option).
-    fn run_bump(&self, c: &Commit<'_>) -> Result<Stmt> {
-        let values = guard_params(c).iter().map(js).collect::<Result<Vec<_>>>()?;
-        bump_if(self, GUARD, &values)
-    }
-
     /// The rows of the items a commit names, each with its `clean_run`, in one read by primary
     /// key (a batch reads them all in one subrequest).
     pub(crate) async fn media_for_clean(
@@ -589,7 +581,6 @@ impl D1Store {
         for (name, sql, params) in commit_sql(c) {
             stmts.push(self.param_stmt(name, &sql, &params)?);
         }
-        stmts.push(self.run_bump(c)?);
         let results = self.batch("media_clean_commit", stmts).await?;
         if results.len() < c.items.len() {
             return Err(storage("media_clean_commit", "no result for a row update"));
@@ -605,7 +596,7 @@ impl D1Store {
 
     /// Undoes a committed run ([`undo_sql`]); `false` when its rows no longer held it.
     pub(crate) async fn undo_media_clean(&self, c: &Commit<'_>) -> Result<bool> {
-        let mut stmts = vec![self.run_bump(c)?];
+        let mut stmts = Vec::new();
         for (name, sql, params) in undo_sql(c) {
             stmts.push(self.param_stmt(name, &sql, &params)?);
         }
@@ -719,14 +710,6 @@ impl D1Store {
         new: &str,
         stripped: bool,
     ) -> Result<()> {
-        let bump = bump_if(
-            self,
-            &format!(
-                "EXISTS (SELECT 1 FROM media WHERE id = ?1 AND variants_json = ?2 AND r2_key = ?3) \
-                 AND ({ON_PUBLISHED})"
-            ),
-            &[bound(id.0), text(expected), text(r2_key)],
-        )?;
         let s = self.stmt(
             "replace_media_variants",
             // A row losing its mark drops its hash, as in `replace_media_variants` (d1/media.rs).
@@ -741,8 +724,8 @@ impl D1Store {
                 flag(stripped),
             ],
         )?;
-        let results = self.batch("replace_media_variants", vec![bump, s]).await?;
-        if Self::changes("replace_media_variants", &results[1])? == 1 {
+        let results = self.batch("replace_media_variants", vec![s]).await?;
+        if Self::changes("replace_media_variants", &results[0])? == 1 {
             return Ok(());
         }
         let now = plumblog_store::MediaStore::get_media(self, id).await?;

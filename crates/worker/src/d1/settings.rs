@@ -1,7 +1,7 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
-use super::{D1Store, Failure, Row, Stmt, bump, bump_if, flag, int, opt_text, storage, text};
+use super::{D1Store, Failure, Row, Stmt, flag, int, opt_text, storage, text};
 
 fn pair(r: &mut Row) -> Result<(String, String)> {
     Ok((r.text()?, r.text()?))
@@ -29,7 +29,7 @@ impl D1Store {
         let guard = self.slugs_free_guard(key, Some(value_json))?;
         let guarded = guard.is_some();
         let mut stmts: Vec<Stmt> = guard.into_iter().collect();
-        stmts.extend([up, bump(self)?]);
+        stmts.push(up);
         Ok((stmts, guarded))
     }
 
@@ -98,11 +98,6 @@ impl SettingsStore for D1Store {
     }
 
     async fn delete_setting(&self, key: &str) -> Result<()> {
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM settings WHERE key = ?)",
-            &[text(key)],
-        )?;
         let del = self.stmt(
             "delete_setting",
             "DELETE FROM settings WHERE key = ?",
@@ -113,7 +108,7 @@ impl SettingsStore for D1Store {
         let guard = self.slugs_free_guard(key, None)?;
         let guarded = guard.is_some();
         let mut stmts: Vec<Stmt> = guard.into_iter().collect();
-        stmts.extend([bump, del]);
+        stmts.push(del);
         self.settings_batch("delete_setting", stmts, guarded).await
     }
 
@@ -190,24 +185,17 @@ impl SettingsStore for D1Store {
                 int(now)?,
             ],
         )?;
-        self.batch("put_option", vec![up, bump(self)?])
-            .await
-            .map(drop)
+        self.batch("put_option", vec![up]).await.map(drop)
     }
 
     async fn delete_options(&self, owner: OptionOwner, owner_id: &str) -> Result<u64> {
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM extension_options WHERE owner_kind = ? AND owner_id = ?)",
-            &[text(owner.as_str()), text(owner_id)],
-        )?;
         let del = self.stmt(
             "delete_options",
             "DELETE FROM extension_options WHERE owner_kind = ? AND owner_id = ?",
             &[text(owner.as_str()), text(owner_id)],
         )?;
-        let results = self.batch("delete_options", vec![bump, del]).await?;
-        Self::changes("delete_options", &results[1])
+        let results = self.batch("delete_options", vec![del]).await?;
+        Self::changes("delete_options", &results[0])
     }
 
     // 1 query.
@@ -244,9 +232,7 @@ impl SettingsStore for D1Store {
                 int(plugin.updated_at)?,
             ],
         )?;
-        self.batch("put_plugin", vec![up, bump(self)?])
-            .await
-            .map(drop)
+        self.batch("put_plugin", vec![up]).await.map(drop)
     }
 }
 
@@ -271,7 +257,7 @@ impl D1Store {
                 int(plugin.updated_at)?,
             ],
         )?;
-        let results = self.batch("toggle_plugin", vec![up, bump(self)?]).await?;
+        let results = self.batch("toggle_plugin", vec![up]).await?;
         Self::batch_ints("toggle_plugin", &results[0])?
             .first()
             .and_then(|r| r.get("updated_at").copied())
@@ -295,7 +281,7 @@ impl D1Store {
                 int(written)?,
             ],
         )?;
-        let results = self.batch("undo_enable", vec![up, bump(self)?]).await?;
+        let results = self.batch("undo_enable", vec![up]).await?;
         Ok(Self::changes("undo_enable", &results[0])? == 1)
     }
 }

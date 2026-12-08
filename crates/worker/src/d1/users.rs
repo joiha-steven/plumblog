@@ -8,8 +8,8 @@ use plumblog_store::{
 
 use super::redirects::{SLUG_TRIES, author_slug_stmts};
 use super::{
-    D1Store, Failure, Row, Stmt, bound, bump, bump_if, guard, int, invalid, opt_text,
-    proof_condition, proof_gone, proof_guard, storage, text,
+    D1Store, Failure, Row, Stmt, bound, guard, int, invalid, opt_text, proof_condition, proof_gone,
+    proof_guard, storage, text,
 };
 
 pub(super) const USER_COLS: &str =
@@ -541,7 +541,6 @@ impl D1Store {
         let write = if let Some(p) = profile {
             let moved = author_slug_stmts(self, id.0, &p.slug, now, None).await?;
             stmts.extend(moved.guard(self, id.0)?);
-            stmts.push(bump(self)?);
             slug_read = moved.old;
             stmts.extend(moved.stmts);
             self.stmt(
@@ -659,13 +658,8 @@ impl D1Store {
                 ],
             )?;
             let moved = author_slug_stmts(self, id.0, &profile.slug, now, stale.take()).await?;
-            // Bump only if the user exists; a conflict rolls back everything.
+            // A conflict rolls back everything.
             let mut stmts: Vec<Stmt> = moved.guard(self, id.0)?.into_iter().collect();
-            stmts.push(bump_if(
-                self,
-                "EXISTS (SELECT 1 FROM users WHERE id = ?)",
-                &[bound(id.0)],
-            )?);
             stmts.extend(moved.stmts);
             stmts.push(s);
             let at = stmts.len() - 1;
