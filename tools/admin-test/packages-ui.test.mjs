@@ -99,6 +99,7 @@ test("each version shows its state and its one action", async () => {
   ]);
   const empty = await mount([]);
   assert.match(empty.box.textContent, /No uploaded themes yet/);
+  assert.equal(empty.box.querySelector(".pk-list").getAttribute("role"), null, "no list role without items (aria-required-children)");
 });
 
 test("roll back is one click; the list and the theme above are read again", async () => {

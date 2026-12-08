@@ -128,7 +128,9 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   const draw = (): void => {
     const themes = rows.filter((r) => r.kind === "theme");
-    if (themes.length === 0) return void list.replaceChildren(h("p", { class: "hint" }, t("admin.packages.none")));
+    // With no rows the sentence stands alone: a list role with no items fails aria-required-children.
+    if (themes.length === 0) return void (list.removeAttribute("role"), list.replaceChildren(h("p", { class: "hint" }, t("admin.packages.none"))));
+    list.setAttribute("role", "list");
     list.replaceChildren(...themes.map(rowOf));
   };
 
