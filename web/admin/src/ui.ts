@@ -164,7 +164,7 @@ function outside(e: Event): void {
 
 function onKey(e: KeyboardEvent): void {
   // A question whose row was redrawn has nothing to give focus back to; one with a write in flight (its buttons are disabled) stays, so the answer lands where it is read.
-  if (e.key === "Escape" && !pop?.el.querySelector(":disabled")) {
+  if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && !pop?.el.querySelector(":disabled")) {
     const live = pop?.el.isConnected;
     if (live) e.preventDefault();
     closePop(live);
