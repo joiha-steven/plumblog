@@ -99,8 +99,8 @@ pub fn check(o: &RawOffer, active: &Version, core_api: u32) -> Result<Offer, Ski
     if version <= *active {
         return Err(Skip::NotNewer);
     }
-    // A site on a stable release never moves to a beta; one on a beta follows newer betas and
-    // stables of the line.
+    // A site on a stable release never moves to a beta; one on a pre-release follows newer
+    // pre-releases and stables.
     if active.pre.is_empty() && !version.pre.is_empty() {
         return Err(Skip::PreRelease);
     }

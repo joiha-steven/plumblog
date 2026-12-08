@@ -1,6 +1,5 @@
-//! The one policy for which URLs the Worker may fetch for a writer: a webhook's address and a package's
-//! `update_url` (and each redirect hop of it) both go through [`check`].
-//! Which URLs a webhook may call. Checked when a webhook is saved and again before every
+//! The one policy for which URLs the Worker may fetch for a writer: a webhook's address and a
+//! package's `update_url` (and each redirect hop of it) both go through [`check`]. Checked when a webhook is saved and again before every
 //! send, on the URL text alone (no DNS: names are resolved by Cloudflare's fetch, which does
 //! not reach private networks; this guard stops what can be seen in the text).
 //!
@@ -297,6 +296,25 @@ mod tests {
                     host: host.into(),
                     port
                 }),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn documentation_ranges_are_refused() {
+        // TEST-NET-2 (198.51.100.0/24) and TEST-NET-3 (203.0.113.0/24), edges included.
+        for url in [
+            "https://198.51.100.0/",
+            "https://198.51.100.7/",
+            "https://198.51.100.255/",
+            "https://203.0.113.0/",
+            "https://203.0.113.9/",
+            "https://203.0.113.255/",
+        ] {
+            assert_eq!(
+                check(url, Policy::Production),
+                Err(Blocked::IpNotPublic),
                 "{url}"
             );
         }
