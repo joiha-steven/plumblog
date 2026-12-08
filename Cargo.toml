@@ -78,6 +78,10 @@ ureq = { version = "3.5.1", default-features = false, features = ["rustls"] }
 # dispatch2 on macOS for no gain here. `termination`: SIGTERM and SIGHUP too, so closing the
 # terminal tab revokes it as well.
 ctrlc = { version = "~3.4", features = ["termination"] }
+# `blog setup owner` reads the new password at a terminal without showing it. Turning echo off
+# takes unsafe termios/console calls on three platforms (unsafe is forbidden here); rpassword is
+# the small, long-used crate for exactly that.
+rpassword = "7.5"
 # `blog setup` makes WEBHOOK_KEY, the site id and the setup code from the OS random source;
 # already in the lock through ring, so no new code.
 getrandom = "0.2.17"

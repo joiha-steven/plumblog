@@ -9,8 +9,6 @@ blog guide token
 blog setup --check-token
 blog setup
 blog deploy
-blog deploy --build
-blog deploy --bundle <dir>
 ```
 
 1. `blog guide token` says how to create the token; `--check-token` checks it.
@@ -29,6 +27,8 @@ blog deploy --bundle <dir>
    Steps: `deploys` in `site.local.toml`. Keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
 4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their
    account. The code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
+   No browser: `blog setup owner --login <login> --password-stdin` (without the flag: a hidden
+   prompt). 12+ characters, never an argument; only while no user exists (button install: setup first).
 
 `--no-turnstile --yes-i-understand` turns Turnstile off (only when the owner asks: a flood of wrong
 sign-ins can then lock sign-in for everyone, and comments stay off); a run without it turns it on.
