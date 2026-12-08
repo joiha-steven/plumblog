@@ -28,7 +28,12 @@ unpinned id may install unsigned: the row says `signed: false` and the CLI and t
   that changed in between) is deleted again, unless a row of the same content names it. An
   install of the same content can commit between that check and the delete, so the deleting
   install checks the row again after the delete and puts the bytes back if it came, and every
-  install that writes its row checks its document afterwards and puts it back if it is gone.
+  install that writes its row checks its document afterwards and puts it back if it is gone. A
+  retry of a version already installed checks its document too and puts it back.
+- Any future route that removes an installed version (uninstall) must keep this safe: delete the
+  row first and the document after, and expect a concurrent install of the same content to put
+  the document back (its post-commit check) or to keep it (`forget` sees the row). Never delete a
+  document while a row names it.
 
 **Why.** Trust on first use is all a self-hosted blog can do without a central registry. It
 still stops the case that matters: someone who gets a zip onto the owner's screen cannot replace

@@ -76,7 +76,16 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       // The list only names themes: when it fails the options still show, with the error and a Retry in its place.
       // Any other failed options read is the whole section's error, with one Retry for both reads.
       if (!r.ok && r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
-      const themes = (panel: HTMLElement): void => void panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))));
+      const themes = (panel: HTMLElement): void => {
+        // The uploaded themes: their own chunk, drawn under the list. A switch there changes the active theme, so the
+        // whole section is read again (the Options tab's form belongs to the active theme).
+        const uploaded = h("div");
+        panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))), uploaded);
+        void import("../packages/index").then(
+          (m) => m.mountPackages(uploaded, api, { offline, changed: load }),
+          (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded themes", e, load, offline)),
+        );
+      };
       const settings = (panel: HTMLElement): void => {
         // The theme's form and the main menu fail and retry apart; the form sits above the menu, its divider between them.
         const menuBox = h("div");

@@ -1,0 +1,1 @@
+- Install a theme from the admin. Under Appearance > Themes, pick a theme zip and it's on your site a few seconds later. You can switch to it right away, go back to the previous theme in one click, or return to the default theme. A theme that isn't signed gets a warning, and the admin asks before you switch to it. Only the owner sees this (#456).

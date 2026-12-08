@@ -1,0 +1,197 @@
+/**
+ * Settings > Appearance > Installed: the themes uploaded as packages (`/api/v1/packages`, decision 2026-12-08-package-key-pin).
+ * Each version is a row: use it, roll back to the one before in one click, or go back to the default theme. A zip made with
+ * `blog theme pack` uploads here; the server checks it, pins a signed theme's key and installs it without switching to it.
+ * An unsigned theme is used only after a question. Its own chunk, asked for by options/index.ts once the theme list is drawn.
+ * Owner only (`theme.manage`): without it the list answers 403 and this draws nothing.
+ */
+
+import type { Api, ApiError } from "../api/client";
+import { h } from "../dom";
+import { t } from "../i18n";
+import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
+
+interface Row {
+  kind: string;
+  id: string;
+  version: string;
+  status: "active" | "previous" | "installed";
+  signed: boolean;
+}
+
+const LIST = "/api/v1/packages";
+const ACTIVE = "/api/v1/packages/themes/active";
+/** The server's cap (`MAX_FILE_BYTES`): a larger file is refused before it is sent. */
+const MAX_ZIP = 25 * 1024 * 1024;
+
+/** A refusal in words the owner can act on; anything else keeps the generic message. */
+function explain(e: ApiError, offline: boolean): string {
+  if (offline || e.code === "network") return t("admin.state.network_title");
+  switch (e.code) {
+    case "package.invalid":
+      return t("admin.options.pkg_err_invalid");
+    case "package.key_changed":
+      return t("admin.options.pkg_err_key");
+    case "store.conflict":
+      return t("admin.options.pkg_err_conflict");
+    case "api.body_too_large":
+      return t("admin.options.pkg_err_large");
+    case "store.not_found":
+      return t("admin.options.pkg_err_gone");
+    default:
+      return errorHint(e);
+  }
+}
+
+export interface PackagesOptions {
+  offline: () => boolean;
+  /** Called after the active theme changed, so the theme list above can be read again. */
+  changed: () => void;
+}
+
+export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
+  const list = h("div", { class: "pk-list", role: "list" });
+  const note = h("div", { role: "status" });
+  const pick = h("input", { type: "file", accept: ".zip,application/zip", hidden: true });
+  const upload = h("button", { class: "btn", type: "button", onclick: () => pick.click() }, t("admin.options.pkg_upload"));
+  let rows: Row[] = [];
+  let busy = false;
+
+  const section = h(
+    "section",
+    { class: "sec", "aria-label": t("admin.options.pkg_title") },
+    h("h3", { class: "grp" }, t("admin.options.pkg_title")),
+    list,
+    note,
+    h("div", { class: "btn-row" }, upload, pick),
+    h("p", { class: "hint" }, ...withCode((a) => t("admin.options.pkg_hint", a), { command: "blog theme pack" })),
+  );
+
+  const draw = (): void => {
+    const themes = rows.filter((r) => r.kind === "theme");
+    if (themes.length === 0) return void list.replaceChildren(h("p", { class: "hint" }, t("admin.options.pkg_none")));
+    list.replaceChildren(...themes.map(rowOf));
+  };
+
+  function rowOf(r: Row, i: number): HTMLElement {
+    const meta = h(
+      "div",
+      { class: "pk-meta" },
+      r.status === "active" ? h("span", {}, t("admin.options.active")) : r.status === "previous" ? h("span", {}, t("admin.options.pkg_previous")) : null,
+      r.signed ? null : h("span", {}, t("admin.options.pkg_unsigned")),
+    );
+    const act = (label: string, run: (b: HTMLButtonElement) => void): HTMLButtonElement => {
+      const b = h("button", { class: "btn", type: "button", "aria-describedby": `pkg-${i}` }, label);
+      b.addEventListener("click", () => run(b));
+      return b;
+    };
+    // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
+    const end =
+      r.status === "active"
+        ? act(t("admin.options.pkg_stop"), (b) => stop(b))
+        : act(r.status === "previous" ? t("admin.options.pkg_rollback") : t("admin.options.pkg_use"), (b) => use(r, b));
+    return extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: null, author: null, state: meta.childNodes.length ? meta : null, end });
+  }
+
+  /** Switches the site to `body` (a version, or the default theme); `done` says what happened. */
+  function activate(body: { id: string; version: string } | { default: true }, done: string, msg?: HTMLElement): void {
+    if (busy) return;
+    if (o.offline()) return void (msg ? (msg.textContent = explain({ code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
+    busy = true;
+    void api.call<{ packages: Row[] }>("PUT", ACTIVE, body).then((x) => {
+      busy = false;
+      if (!x.ok) {
+        console.error(`admin packages: switching theme failed: ${x.error.code} (${x.error.status})`);
+        return void (msg ? (msg.textContent = explain(x.error, o.offline())) : toast(explain(x.error, o.offline())));
+      }
+      closePop(false);
+      rows = x.value.packages;
+      draw();
+      toast(done);
+      o.changed();
+    });
+  }
+
+  /** A question in the row, for the switches that need one. */
+  function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run: (msg: HTMLElement) => void, danger = false): void {
+    const msg = h("div", { class: "auth-alert", role: "alert" });
+    const go = h("button", { class: danger ? "btn danger" : "btn primary", type: "button", onclick: () => run(msg) }, yes);
+    openPop(
+      anchor,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, title), h("p", { class: "hint" }, hint)),
+        msg,
+        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
+      ),
+      yes,
+    );
+  }
+
+  function use(r: Row, anchor: HTMLElement): void {
+    const body = { id: r.id, version: r.version };
+    const done = t("admin.options.pkg_now", { id: r.id, version: r.version });
+    // An unsigned theme runs only after the owner says so: nothing proves who made it.
+    if (r.signed) return activate(body, done);
+    ask(anchor, t("admin.options.pkg_unsigned_q"), t("admin.options.pkg_unsigned_hint", { id: r.id, version: r.version }), t("admin.options.pkg_use_anyway"), (msg) => activate(body, done, msg));
+  }
+
+  function stop(anchor: HTMLElement): void {
+    ask(anchor, t("admin.options.pkg_stop_q"), t("admin.options.pkg_stop_hint"), t("admin.options.pkg_stop_yes"), (msg) => activate({ default: true }, t("admin.options.pkg_now_default"), msg));
+  }
+
+  pick.addEventListener("change", () => {
+    const file = pick.files?.[0];
+    pick.value = "";
+    if (!file || busy) return;
+    const say = (text: string, alert = true): void => {
+      note.replaceChildren(h("p", { class: alert ? "auth-alert" : "hint", role: alert ? "alert" : null }, text));
+    };
+    if (file.size > MAX_ZIP) return say(t("admin.options.pkg_err_large"));
+    if (o.offline()) return say(t("admin.state.network_title"));
+    busy = true;
+    upload.disabled = true;
+    say(t("admin.options.pkg_uploading", { name: file.name }), false);
+    // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
+    void api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
+      busy = false;
+      upload.disabled = false;
+      if (!x.ok) {
+        console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
+        return say(explain(x.error, o.offline()));
+      }
+      const r = x.value;
+      rows = [...rows.filter((y) => !(y.id === r.id && y.version === r.version)), r];
+      draw();
+      const now = h("button", { class: "btn", type: "button" }, t("admin.options.pkg_use_now"));
+      now.addEventListener("click", () => use(r, now));
+      note.replaceChildren(
+        h(
+          "div",
+          { class: "confirm-q" },
+          h("strong", {}, t("admin.options.pkg_installed", { id: r.id, version: r.version })),
+          r.signed ? null : h("p", { class: "auth-alert" }, t("admin.options.pkg_unsigned_hint", { id: r.id, version: r.version })),
+          r.status === "active" ? null : h("div", { class: "btn-row" }, now),
+        ),
+      );
+    });
+  });
+
+  const load = (): void => {
+    box.replaceChildren(loadingRows(2));
+    void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
+      // Owner only: a role without theme.manage sees the theme list above and nothing here.
+      if (!x.ok && x.error.code === "auth.forbidden") return box.replaceChildren();
+      if (!x.ok) return box.replaceChildren(failed(x.error, load));
+      if (!Array.isArray(x.value?.packages)) {
+        console.error("admin packages: the package list answer has no packages array", x.value);
+        return box.replaceChildren(failed({ code: "bad_response", status: 200 }, load));
+      }
+      rows = x.value.packages;
+      draw();
+      box.replaceChildren(section);
+    });
+  };
+  load();
+}
