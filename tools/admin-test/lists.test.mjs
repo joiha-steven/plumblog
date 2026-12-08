@@ -475,6 +475,8 @@ test("past four languages the rest sit behind +N, a list of links", async () => 
   assert.deepEqual([...lc.querySelectorAll("a.lc")].map((c) => c.getAttribute("lang")), ["vi", "en", "fr", "de"]);
   const more = lc.querySelector("button.lc.more");
   assert.equal(more.textContent, "admin.langs.n", "the count is a locale key with {n}");
+  // WCAG 2.5.3 (axe label-content-name-mismatch): the spoken name starts with the visible "+N".
+  assert.ok(more.getAttribute("aria-label").startsWith(`${more.textContent} `), "the name begins with what the key shows");
   more.click();
   const items = [...document.querySelectorAll(".pop a.lc-item")];
   assert.deepEqual(items.map((a) => a.getAttribute("href")), ["/admin/posts/24", "/admin/posts/25", "/admin/posts/26"]);

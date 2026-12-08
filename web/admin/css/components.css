@@ -422,6 +422,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .head .find.q { flex: none; }
   .head:not(.q-open) .q-field { display: none; }
   .head.q-open > :not(.find), .head.q-open .q-toggle { display: none; }
+  /* The open search takes the title's place, but the page keeps its heading for screen readers. */
+  .head.q-open > h1:not(.find) { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .head.q-open .find.q, .head.q-open .q-field { flex: 1; max-width: none; }
 }
 .q-count { color: var(--muted); font: var(--type-small); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-8) max(var(--gutter), env(safe-area-inset-left, 0px)); }
