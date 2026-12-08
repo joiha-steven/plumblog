@@ -39,7 +39,8 @@ const out = await build({
     contents: `export { mountMenu } from ${JSON.stringify(src("options/menu.ts"))};
       export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { urlError } from ${JSON.stringify(src("options/menu-add.ts"))};`,
+      export { urlError } from ${JSON.stringify(src("options/menu-add.ts"))};
+      export { holdLeave } from ${JSON.stringify(src("settings-leave.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -507,4 +508,27 @@ test("the page picker follows next_cursor, so a blog with over a hundred pages c
   const box = await mount(api);
   const options = [...box.querySelectorAll("#menu-page option")].map((o) => o.textContent).slice(1);
   assert.deepEqual(options, ["About", "Now"]);
+});
+
+test("unsaved menu edits hold an admin link and ask before leaving; untouched, the link goes", async (t) => {
+  // settings-leave.ts asks the forms with a page Event: happy-dom's, as in a browser (Node's own is not dispatched to its listeners).
+  const own = globalThis.Event;
+  globalThis.Event = win.Event;
+  t.after(() => (globalThis.Event = own));
+  const box = await mount(fakeApi({ stored: [1, 2] }));
+  const link = Object.assign(document.createElement("a"), { href: "/admin/settings/users", textContent: "People" });
+  box.prepend(link);
+  m.holdLeave(box);
+  // Whether the click was held: happy-dom's dispatchEvent answers true even when a capturing listener prevented it.
+  const held = () => {
+    const e = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  assert.equal(held(), false, "nothing changed: not held");
+  win.history.replaceState(null, "", "/admin/settings/appearance"); // happy-dom followed that link itself
+  click(keyOf(box, "Remove #Beta from the menu"));
+  assert.equal(held(), true, "an unsaved removal holds the link");
+  assert.equal(document.querySelector(".confirm strong").textContent, en["admin.settings.leave_title"]);
+  assert.deepEqual(names(box), ["#Alpha"], "the edit is still there");
 });

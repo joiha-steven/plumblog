@@ -34,7 +34,7 @@ pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::{MAX_HOSTS, Plugin, check_host, check_hosts, package_problems, undeclared_hosts};
 pub use plumblog_model::zone::Zone;
 pub use pushed::{PushedTheme, THEME_API};
-pub use pushed_plugin::PushedPlugin;
+pub use pushed_plugin::{DocumentHead, PushedPlugin};
 pub use theme::{PluginMeta, Report, Theme, ThemeError, ThemeFiles, is_rtl};
 
 /// Flattens a locale file, as the JSON the runtime takes, into `section.key` strings (core `locales/` use the same shape).

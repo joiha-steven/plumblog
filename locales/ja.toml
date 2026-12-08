@@ -1443,7 +1443,7 @@ served_other = "サイトはテーマ{served}を配信していますが、デ�
 document_too_large = "theme.jsonが{size}バイトになります。上限は{max}です（Workerが読み込めなくなります）"
 
 [cli.plugin]
-about = "プラグインをチェックします（check）"
+about = "プラグインのチェック、パッケージ化、インストール"
 dir_value = "フォルダー"
 
 [cli.plugin.check]
@@ -1468,6 +1468,34 @@ dir_help = "package.keyとminisign.pubを書き出すフォルダー（プラグ
 about = "パッケージのzipを、ブログがインストール前に行うのと同じ方法でチェックします"
 zip_help = "パッケージのzip"
 
+[cli.plugin.install]
+about = "デプロイせずにプラグインパッケージをサイトに入れ、そのバージョンを有効にします"
+zip_help = "`blog plugin pack` で作った zip(先にチェックし、エラーがあればインストールを止めます)"
+no_activate_help = "インストールだけ行い、あとで `blog plugin use` で有効にします"
+hosts = "次の外部サイトから読み込む、または送信します: {hosts}"
+no_hosts = "外部サイトは宣言していません。"
+signed = "鍵 {key} で署名されています。"
+unsigned = "この zip は署名されていないため、作者を証明するものがありません。プラグインはブログの全ページで動きます。信頼できる人のプラグインだけをインストールしてください。"
+not_active = "まだ有効ではありません。`blog plugin use {id}@{version}` で有効にします。"
+active = "有効になりました。まだオンでなければ、設定 > プラグイン でオンにしてください。"
+err_folder = "{path} はフォルダーです。先に `blog plugin pack` でパッケージ化し、その zip をインストールしてください。"
+err_forbidden = "サイトがこのトークンを受け付けないか、プラグインを管理できません(theme.manage と plugin.manage の権限が必要です)。`blog token create` で作ったオーナーのトークンを使ってください。"
+
+[cli.plugin.use]
+about = "インストール済みのプラグインのバージョンを有効にします(古いバージョンに戻すときも使います)。またはプラグインの使用をやめます"
+target_help = "インストール済みのプラグイン。id@version の形で指定します(`blog plugin installed` を参照)"
+off_help = "このプラグイン(id で指定)の使用をやめます。バージョンはインストールされたまま残るので、戻せます"
+off_value = "ID"
+off = "{id} の使用をやめました。`blog plugin use` で戻せます。"
+err_target = "\"{target}\" は id@version の形ではありません。you/my-plugin@1.2.0 のように書いてください。"
+err_not_installed = "そのバージョンのプラグインはサイトにインストールされていません。`blog plugin installed` を見てください。"
+err_conflict = "有効にできません。同じ名前の別のプラグインが有効になっているか、すでに 16 個のプラグインが有効です。`blog plugin use --off <id>` でどれかの使用をやめてください(`blog plugin installed` を参照)。"
+
+[cli.plugin.installed]
+about = "サイトにインストールされたプラグインを一覧表示します"
+empty = "サイトにはプラグインがインストールされていません。"
+col_id = "プラグイン"
+
 [cli.package.kind]
 theme = "テーマ"
 plugin = "プラグイン"
@@ -1475,6 +1503,8 @@ plugin = "プラグイン"
 [cli.package.wrong]
 not_theme = "{path}はテーマではなくプラグインです。`blog plugin pack`を使ってください。"
 not_plugin = "{path}はプラグインではなくテーマです。`blog theme pack`を使ってください。"
+zip_not_theme = "{path} はプラグインのパッケージです。`blog plugin install` でインストールしてください。"
+zip_not_plugin = "{path} はテーマのパッケージです。`blog theme install` でインストールしてください。"
 
 [cli.finding]
 error = "エラー"
@@ -1678,6 +1708,10 @@ step_check = "6. 動作を確認します："
 never_share = "トークンをチャット、issue、コミットするファイルに貼り付けないでください。漏えいした場合は、APIトークンのページで再発行してください。"
 
 [admin.settings]
+leave_title = "保存せずに移動しますか？"
+leave_body = "このページの変更はまだ保存されていません。移動すると失われます。"
+leave_stay = "このページに残る"
+leave_go = "保存せずに移動"
 sections = "設定のセクション"
 general = "一般"
 users = "メンバー"
