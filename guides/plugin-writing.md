@@ -23,10 +23,10 @@ required (optional `update_url`): `blog guide contract` lists every manifest fie
 `requires` (optional) lists Worker binding names the plugin needs, such as `requires = ["STATS"]`.
 Until `blog deploy` adds a missing one, the plugin renders nothing and its Settings row says so.
 Such a plugin has server code: it ships bundled only, never as a package (`check` warns).
-`[capabilities] hosts = ["api.example.com"]` (optional; exact lowercase names, at most 16) lists
-the outside hosts the plugin loads from or sends to. `check` and install refuse any host its files
-name that is not listed. This is a static check, not a sandbox (no per-plugin CSP; a script can
-build a URL at run time): install only plugins whose signer you trust.
+`[capabilities] hosts = ["api.example.com"]` (optional; lowercase names, at most 16) lists the
+outside hosts the plugin loads from or sends to; `check` and install refuse any other host its
+files name. A static check, not a sandbox (a script can build a URL at run time): install only
+plugins whose signer you trust.
 
 **Partials.** A partial only fills its slot: no `extends`, `block`, `include`, `import`, `from`,
 `autoescape`, `| safe`, `| tojson`. It sees `site`, `page` (`page.kind`: `post`, `home`, `tag`...;
