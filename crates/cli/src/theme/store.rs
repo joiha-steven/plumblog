@@ -9,12 +9,12 @@ use crate::bundle::{self, Asset};
 use crate::state::ThemeRecord;
 use crate::text::Text;
 use plumblog_i18n::{Key, key};
-use plumblog_render::PushedTheme;
 use plumblog_render::THEME_API;
 use plumblog_render::convert;
 use plumblog_render::pushed::{
     ASSETS_DIR, MAX_DOCUMENT, asset_path, asset_url, document_path, valid_name,
 };
+use plumblog_render::{PushedPlugin, PushedTheme};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -117,12 +117,21 @@ impl Built {
     }
 }
 
-/// Reads a theme folder (one that passed `blog theme check`) into a document: every file
-/// outside `assets/` as UTF-8 text, every file below it as bytes.
-///
-/// # Errors
-/// `(path, reason)`: an unreadable or non-UTF-8 file, or a `theme.toml` without a valid name.
-pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
+/// A folder read as a push carries it, before it becomes a theme or plugin document.
+struct Folder {
+    files: BTreeMap<String, String>,
+    assets: BTreeMap<String, Vec<u8>>,
+    hashes: BTreeMap<String, String>,
+}
+
+/// Reads a folder (one that passed its check): every file outside `assets/` as UTF-8 text with
+/// TOML as its JSON form, every file below it as bytes, and the `carried` files of `manifest`
+/// (css, js, font faces: what the loader reads) also as text in the document.
+fn read_folder(
+    dir: &Path,
+    manifest: &str,
+    carried: fn(&str) -> Vec<String>,
+) -> Result<Folder, (String, Why)> {
     let listed = super::files::DirFiles::read(dir)
         .map_err(|e| (dir.display().to_string(), Why::Data(e.to_string())))?;
     let mut files = BTreeMap::new();
@@ -165,8 +174,8 @@ pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
     }
     // Files below assets/ that the loader reads travel in the document too (and still ship as
     // assets, which is where the browser fetches them).
-    if let Some(manifest) = files.get("theme.toml.json") {
-        for path in plumblog_render::pushed::document_assets(manifest) {
+    if let Some(m) = files.get(manifest) {
+        for path in carried(m) {
             let Some(bytes) = path.strip_prefix(ASSETS_DIR).and_then(|a| assets.get(a)) else {
                 continue;
             };
@@ -179,29 +188,37 @@ pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
             files.insert(path, text);
         }
     }
-    let manifest: serde_json::Value = files
-        .get("theme.toml.json")
+    Ok(Folder {
+        files,
+        assets,
+        hashes,
+    })
+}
+
+/// The manifest's `name` (checked as a package name) and `version` ("" when absent).
+fn name_version(
+    files: &BTreeMap<String, String>,
+    manifest: &str,
+    dir: &Path,
+) -> Result<(String, String), (String, Why)> {
+    let m: serde_json::Value = files
+        .get(manifest)
         .and_then(|t| serde_json::from_str(t).ok())
         .unwrap_or_default();
-    let field = |k: &str| manifest.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let field = |k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let name = field("name").to_owned();
     if !valid_name(&name) {
+        let toml = manifest.trim_end_matches(".json");
         return Err((
-            dir.join("theme.toml").display().to_string(),
+            dir.join(toml).display().to_string(),
             Why::said(key!("cli.theme.why.bad_name"), &[("name", name)]),
         ));
     }
-    let mut doc = PushedTheme {
-        kind: None,
-        api: THEME_API,
-        name,
-        version: field("version").to_owned(),
-        hash: String::new(),
-        files,
-        assets: hashes,
-    };
-    doc.hash = sha256_hex(&doc.hash_input());
-    let size = doc.to_json().len();
+    Ok((name, field("version").to_owned()))
+}
+
+/// Refuses a document the Worker would not load for its size.
+fn check_size(size: usize, dir: &Path) -> Result<(), (String, Why)> {
     if size > MAX_DOCUMENT {
         return Err((
             dir.display().to_string(),
@@ -214,7 +231,66 @@ pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
             ),
         ));
     }
-    Ok(Built { doc, assets })
+    Ok(())
+}
+
+/// Reads a theme folder (one that passed `blog theme check`) into a document.
+///
+/// # Errors
+/// `(path, reason)`: an unreadable or non-UTF-8 file, or a `theme.toml` without a valid name.
+pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
+    let carried = plumblog_render::pushed::document_assets;
+    let f = read_folder(dir, "theme.toml.json", carried)?;
+    let (name, version) = name_version(&f.files, "theme.toml.json", dir)?;
+    let mut doc = PushedTheme {
+        kind: None,
+        api: THEME_API,
+        name,
+        version,
+        hash: String::new(),
+        files: f.files,
+        assets: f.hashes,
+    };
+    doc.hash = sha256_hex(&doc.hash_input());
+    check_size(doc.to_json().len(), dir)?;
+    Ok(Built {
+        doc,
+        assets: f.assets,
+    })
+}
+
+/// A plugin's document and the bytes of each file below `assets/`.
+pub struct BuiltPlugin {
+    pub doc: PushedPlugin,
+    pub assets: BTreeMap<String, Vec<u8>>,
+}
+
+/// Reads a plugin folder (one that passed `blog plugin check`) into its install document:
+/// the manifest, partials, locales and the css and js the manifest names, as the loader reads
+/// them. `README.md` stays behind.
+///
+/// # Errors
+/// As [`build`], for `plugin.toml`.
+pub fn build_plugin(dir: &Path) -> Result<BuiltPlugin, (String, Why)> {
+    let carried = plumblog_render::pushed_plugin::document_assets;
+    let mut f = read_folder(dir, "plugin.toml.json", carried)?;
+    f.files.remove("README.md");
+    let (name, version) = name_version(&f.files, "plugin.toml.json", dir)?;
+    let mut doc = PushedPlugin {
+        kind: plumblog_render::pushed_plugin::KIND.to_owned(),
+        api: THEME_API,
+        name,
+        version,
+        hash: String::new(),
+        files: f.files,
+        assets: f.hashes,
+    };
+    doc.hash = sha256_hex(&doc.hash_input());
+    check_size(doc.to_json().len(), dir)?;
+    Ok(BuiltPlugin {
+        doc,
+        assets: f.assets,
+    })
 }
 
 fn copy_dir(site: &Path, hash: &str) -> PathBuf {

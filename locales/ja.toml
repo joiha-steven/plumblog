@@ -1359,8 +1359,8 @@ err_half = "{path}はありますが、{other}がありません。以前のkeyg
 [cli.theme.verify]
 about = "パッケージのzipを、ブログがインストール前に行うのと同じ方法でチェックします"
 zip_help = "パッケージのzip"
-signed = "{id} {version}：{count}個のファイル、キー{key}で署名済み。"
-unsigned = "{id} {version}：{count}個のファイル、署名なし。"
+signed = "{kind} {id} {version}：{count}個のファイル、キー{key}で署名済み。"
+unsigned = "{kind} {id} {version}：{count}個のファイル、署名なし。"
 err_invalid = "{path}は、ブログがインストールできるパッケージではありません：{reason}"
 
 [cli.package.bad]
@@ -1418,6 +1418,32 @@ dir_value = "フォルダー"
 [cli.plugin.check]
 about = "プラグインのフォルダーを、ブログが読み込むのと同じ方法でチェックし、デフォルトテーマで表示できることも確認します"
 dir_help = "プラグインのフォルダー（フォルダー名がプラグイン名になります）"
+
+[cli.plugin.pack]
+about = "プラグインをチェックして1つのzipにまとめます。共有やインストール用で、キーを指定すれば署名されます"
+dir_help = "プラグインのフォルダー（先にチェックされ、エラーがあるとパックは止まります）"
+key_help = "`blog plugin keygen`で作った秘密鍵ファイル。指定しないとzipは署名なしになります"
+out_help = "zipを書き出すフォルダー（既定：今のフォルダー）"
+err_invalid = "プラグインをパックできません：{reason}"
+err_problems = "プラグインをパックできません：{problems}"
+err_build = "プラグインをパックできません：{path}：{reason}。"
+no_id = "パックするには、plugin.tomlに`author/name`の形の`id`が必要です。"
+
+[cli.plugin.keygen]
+about = "パッケージに署名する作者キーを作ります。保管する秘密鍵ファイルと、公開する公開鍵ができます"
+dir_help = "package.keyとminisign.pubを書き出すフォルダー（プラグインのフォルダーの外にしてください）"
+
+[cli.plugin.verify]
+about = "パッケージのzipを、ブログがインストール前に行うのと同じ方法でチェックします"
+zip_help = "パッケージのzip"
+
+[cli.package.kind]
+theme = "テーマ"
+plugin = "プラグイン"
+
+[cli.package.wrong]
+not_theme = "{path}はテーマではなくプラグインです。`blog plugin pack`を使ってください。"
+not_plugin = "{path}はプラグインではなくテーマです。`blog theme pack`を使ってください。"
 
 [cli.finding]
 error = "エラー"

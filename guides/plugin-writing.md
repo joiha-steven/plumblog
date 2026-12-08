@@ -55,6 +55,6 @@ blog plugin check plugins/example
 ```
 
 Add a test rendering it with default and other options (the sample tests at the end of
-`crates/render/tests/extensions.rs`); look at a post at 375 and 1440 px, light and dark. Plugins
-ship inside the build (add the folder to `plugins/` and deploy). Plugin files are public: no
-tokens or keys. Anything needing server code is a separate service using the API.
+`crates/render/tests/extensions.rs`); look at a post at 375 and 1440 px, light and dark. Ship it
+in the build (add it to `plugins/`, deploy) or as a zip: `blog plugin pack|keygen|verify` work as
+the theme ones do. Files are public: no tokens or keys. Server code is a separate service.

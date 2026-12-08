@@ -1359,8 +1359,8 @@ err_half = "{path} 存在，但缺少 {other}：之前的 keygen 中途停止了
 [cli.theme.verify]
 about = "像博客安装前那样检查一个主题包 zip"
 zip_help = "主题包 zip"
-signed = "{id} {version}：{count} 个文件，已用密钥 {key} 签名。"
-unsigned = "{id} {version}：{count} 个文件，未签名。"
+signed = "{kind} {id} {version}：{count} 个文件，已用密钥 {key} 签名。"
+unsigned = "{kind} {id} {version}：{count} 个文件，未签名。"
 err_invalid = "{path} 不是博客能安装的包：{reason}"
 
 [cli.package.bad]
@@ -1418,6 +1418,32 @@ dir_value = "文件夹"
 [cli.plugin.check]
 about = "按博客加载插件的方式检查插件文件夹，并确认它能在默认主题上正常渲染"
 dir_help = "插件文件夹（文件夹名就是插件名）"
+
+[cli.plugin.pack]
+about = "检查插件并打包成一个 zip，用于分享或安装；提供密钥则会签名"
+dir_help = "插件文件夹（会先检查，有错误就停止打包）"
+key_help = "用 `blog plugin keygen` 生成的私钥文件；不提供则 zip 不签名"
+out_help = "写入 zip 的文件夹（默认：当前位置）"
+err_invalid = "无法打包插件：{reason}"
+err_problems = "无法打包插件：{problems}"
+err_build = "无法打包插件：{path}：{reason}。"
+no_id = "plugin.toml 需要形如 `author/name` 的 `id` 才能打包。"
+
+[cli.plugin.keygen]
+about = "生成用于给包签名的作者密钥：一个要保管的私钥文件和一个要公开的公钥"
+dir_help = "写入 package.key 和 minisign.pub 的文件夹（请放在插件文件夹之外）"
+
+[cli.plugin.verify]
+about = "像博客安装前那样检查一个包 zip"
+zip_help = "包 zip"
+
+[cli.package.kind]
+theme = "主题"
+plugin = "插件"
+
+[cli.package.wrong]
+not_theme = "{path} 是插件，不是主题。请用 `blog plugin pack`。"
+not_plugin = "{path} 是主题，不是插件。请用 `blog theme pack`。"
 
 [cli.finding]
 error = "错误"

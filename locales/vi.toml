@@ -1333,8 +1333,8 @@ err_half = "{path} có mà thiếu {other}: lần keygen trước dừng giữa 
 [cli.theme.verify]
 about = "Kiểm tra một gói zip theo đúng cách blog kiểm trước khi cài"
 zip_help = "File gói zip"
-signed = "{id} {version}: {count} file, ký bằng khoá {key}."
-unsigned = "{id} {version}: {count} file, chưa ký."
+signed = "{kind} {id} {version}: {count} file, ký bằng khoá {key}."
+unsigned = "{kind} {id} {version}: {count} file, chưa ký."
 err_invalid = "{path} không phải gói mà blog sẽ cài: {reason}"
 
 [cli.package.bad]
@@ -1392,6 +1392,32 @@ dir_value = "THƯ MỤC"
 [cli.plugin.check]
 about = "Kiểm tra thư mục plugin như blog sẽ nạp nó, và xem nó có hiển thị được trên giao diện mặc định"
 dir_help = "Thư mục plugin (tên thư mục là tên plugin)"
+
+[cli.plugin.pack]
+about = "Kiểm tra một plugin rồi đóng thành một file zip để chia sẻ hoặc cài, ký bằng khoá của bạn nếu bạn đưa khoá"
+dir_help = "Thư mục plugin (được kiểm tra trước; có lỗi là dừng đóng gói)"
+key_help = "File khoá bí mật của bạn từ `blog plugin keygen`; không có thì zip không được ký"
+out_help = "Thư mục để ghi file zip (mặc định: thư mục hiện tại)"
+err_invalid = "Không đóng gói được plugin: {reason}"
+err_problems = "Không đóng gói được plugin: {problems}"
+err_build = "Không đóng gói được plugin: {path}: {reason}."
+no_id = "plugin.toml cần có `id` dạng `tác-giả/tên` để đóng gói."
+
+[cli.plugin.keygen]
+about = "Tạo khoá tác giả để ký gói: một file bí mật để giữ và một khoá công khai để đăng"
+dir_help = "Thư mục để ghi package.key và minisign.pub (để ngoài thư mục plugin của bạn)"
+
+[cli.plugin.verify]
+about = "Kiểm tra file zip của gói như blog sẽ làm trước khi cài"
+zip_help = "File zip của gói"
+
+[cli.package.kind]
+theme = "giao diện"
+plugin = "plugin"
+
+[cli.package.wrong]
+not_theme = "{path} là plugin, không phải giao diện. Hãy dùng `blog plugin pack`."
+not_plugin = "{path} là giao diện, không phải plugin. Hãy dùng `blog theme pack`."
 
 [cli.finding]
 error = "lỗi"

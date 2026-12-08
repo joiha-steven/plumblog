@@ -1359,8 +1359,8 @@ err_half = "{path} 파일은 있는데 {other} 파일이 없어요. 앞선 keyge
 [cli.theme.verify]
 about = "블로그가 설치하기 전에 하는 것과 같은 방식으로 패키지 zip을 확인해요"
 zip_help = "패키지 zip"
-signed = "{id} {version}: 파일 {count}개, 서명한 키 {key}."
-unsigned = "{id} {version}: 파일 {count}개, 서명 없음."
+signed = "{kind} {id} {version}: 파일 {count}개, 서명한 키 {key}."
+unsigned = "{kind} {id} {version}: 파일 {count}개, 서명 없음."
 err_invalid = "{path} 파일은 블로그가 설치할 수 있는 패키지가 아니에요: {reason}"
 
 [cli.package.bad]
@@ -1418,6 +1418,32 @@ dir_value = "FOLDER"
 [cli.plugin.check]
 about = "블로그가 불러오는 방식 그대로 플러그인 폴더를 점검하고, 기본 테마에서 제대로 그려지는지 확인해요"
 dir_help = "플러그인 폴더(폴더 이름이 플러그인 이름이에요)"
+
+[cli.plugin.pack]
+about = "플러그인을 검사하고 공유하거나 설치할 수 있도록 zip 하나로 묶습니다. 키를 주면 서명합니다"
+dir_help = "플러그인 폴더 (먼저 검사하며, 오류가 있으면 묶기를 멈춥니다)"
+key_help = "`blog plugin keygen`으로 만든 비밀 키 파일. 없으면 zip은 서명되지 않습니다"
+out_help = "zip을 저장할 폴더 (기본값: 현재 폴더)"
+err_invalid = "플러그인을 묶을 수 없습니다: {reason}"
+err_problems = "플러그인을 묶을 수 없습니다: {problems}"
+err_build = "플러그인을 묶을 수 없습니다: {path}: {reason}."
+no_id = "묶으려면 plugin.toml에 `author/name` 형태의 `id`가 필요합니다."
+
+[cli.plugin.keygen]
+about = "패키지에 서명할 작성자 키를 만듭니다. 보관할 비밀 파일과 공개할 공개 키가 생깁니다"
+dir_help = "package.key와 minisign.pub를 저장할 폴더 (플러그인 폴더 밖에 두세요)"
+
+[cli.plugin.verify]
+about = "블로그가 설치 전에 하는 것과 같은 방식으로 패키지 zip을 검사합니다"
+zip_help = "패키지 zip"
+
+[cli.package.kind]
+theme = "테마"
+plugin = "플러그인"
+
+[cli.package.wrong]
+not_theme = "{path}은(는) 테마가 아니라 플러그인입니다. `blog plugin pack`을 쓰세요."
+not_plugin = "{path}은(는) 플러그인이 아니라 테마입니다. `blog theme pack`을 쓰세요."
 
 [cli.finding]
 error = "오류"
