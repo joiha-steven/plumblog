@@ -1,6 +1,12 @@
 {
  "counts": [
   {
+   "name": "editor title and body: a hyphenated title is one word",
+   "text": "goal-post One two three four.",
+   "words": 5,
+   "minutes": 1
+  },
+  {
    "name": "en",
    "text": "one two  three\nfour",
    "words": 4,
