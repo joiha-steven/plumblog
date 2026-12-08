@@ -1,0 +1,1 @@
+- Install with one click. The Deploy to Cloudflare button in the README copies plumblog into your GitHub account and deploys it to your Cloudflare account. You pick one secret, then open `/admin/setup` and type it to create your account. No terminal needed (#457).

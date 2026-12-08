@@ -77,7 +77,19 @@ Here is the admin you write in, on a desktop and on a phone.
 
 ## Install
 
-All you need is a Cloudflare account (the free plan is enough) and a terminal. Rust, Node.js and git are only for working on plumblog itself.
+All you need is a Cloudflare account, and the free plan is enough. There are two ways in.
+
+**With the button,** no terminal needed:
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/joiha-steven/plumblog/tree/deploy)
+
+1. Click it. Cloudflare copies plumblog into your GitHub account and deploys it to your Cloudflare account, with its database and image storage.
+2. It asks for one secret, `SETUP_SECRET`. Make up a long random value, at least 20 characters. A password manager can make one.
+3. When it's done, open `<your site>/admin/setup`, type that secret and create your account.
+
+That gets you a working blog. For your own domain, Turnstile on sign-in, analytics and updates, you'll still need the `blog` command below once.
+
+**With the `blog` command,** in a terminal. Rust, Node.js and git are only for working on plumblog itself.
 
 1. Download the `blog` file for your computer from the [latest release](https://github.com/joiha-steven/plumblog/releases/latest): macOS, Linux (arm64 or x86_64) or Windows.
 2. Unpack it into a new, empty folder and run every `blog` command from there. The folder keeps your site records and backups, and your posts never live in it. On a Mac, a file saved from a browser is blocked until you run `xattr -d com.apple.quarantine blog`. macOS does that to any program Apple hasn't checked, and plumblog's releases aren't sent to Apple. On Windows, type `.\blog.exe` wherever this page says `./blog`.

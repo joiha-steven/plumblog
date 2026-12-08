@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Tests scripts/build-deploy-branch on a tiny fake bundle, as a dir and as a release archive:
+# the files of the branch and the keys the button and wrangler read. No network. Run by
+# scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "build-deploy-branch-test: FAIL: $1" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The templates are in git, not only on this disk (a .gitignore rule once hid wrangler.jsonc).
+for f in package.json README.md .dev.vars.example wrangler.jsonc; do
+  git ls-files --error-unmatch "release/deploy-branch/$f" > /dev/null 2>&1 || fail "release/deploy-branch/$f is not tracked by git"
+done
+
+# A fake bundle: the layout package-release packs, with tiny files.
+b=$tmp/bundle
+mkdir -p "$b/worker/worker" "$b/assets/admin" "$b/migrations"
+printf '{\n  "main": "entry.mjs",\n  "type": "module"\n}\n' > "$b/worker/package.json"
+echo 'export default {}' > "$b/worker/entry.mjs"
+echo 'export {}' > "$b/worker/index.js"
+printf '\0asm\1\0\0\0' > "$b/worker/index_bg.wasm"
+echo 'export {}' > "$b/worker/worker/shim.mjs"
+echo '/*' > "$b/assets/_headers"
+echo 'x' > "$b/assets/admin/a.js"
+echo 'CREATE TABLE t (x);' > "$b/migrations/0001_init.sql"
+printf '{"version":"9.8.7","commit":"%040d","files":{}}\n' 0 > "$b/bundle.json"
+
+# The checks every built tree must pass. $1: tree, $2: the version it must name.
+check_tree() {
+  local o=$1 v=$2
+  for f in wrangler.jsonc package.json .dev.vars.example README.md LICENSE NOTICE .gitignore \
+    worker/entry.mjs worker/index_bg.wasm assets/_headers assets/admin/a.js migrations/0001_init.sql; do
+    [ -f "$o/$f" ] || fail "$f missing in $o"
+  done
+  cmp -s LICENSE "$o/LICENSE" || fail "LICENSE is not the repo's"
+  grep -qx 'SETUP_SECRET=' "$o/.dev.vars.example" || fail ".dev.vars.example has no empty SETUP_SECRET="
+  grep -qx '.dev.vars' "$o/.gitignore" || fail ".gitignore does not ignore .dev.vars"
+  grep -q "$v" "$o/README.md" || fail "README.md does not name $v"
+  grep -q 'github.com/joiha-steven/plumblog#readme' "$o/README.md" || fail "README.md has no link to main's README"
+  if grep -rq '@[A-Z]*@' "$o/package.json" "$o/README.md"; then fail "unfilled placeholder"; fi
+  wrangler=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([^"]*\)".*/\1/p' tools/package.json | head -1)
+  node - "$o" "$v" "$wrangler" << 'JS' || fail "keys (above)"
+const fs = require("node:fs");
+const [o, v, wrangler] = process.argv.slice(2);
+const bad = [];
+const want = (ok, what) => { if (!ok) bad.push(what); };
+const w = JSON.parse(fs.readFileSync(`${o}/wrangler.jsonc`, "utf8"));
+want(w.name === "plumblog", "wrangler name plumblog");
+want(w.main === "worker/entry.mjs", "main from worker/package.json");
+want(w.no_bundle === true && w.find_additional_modules === true && w.base_dir === "worker", "no_bundle, modules from worker/");
+want(JSON.stringify(w.rules.map((r) => r.type)) === '["ESModule","CompiledWasm"]', "module rules");
+want(w.assets.directory === "assets" && w.assets.binding === "ASSETS", "assets");
+want(w.triggers.crons.length === 1, "one cron");
+want(w.workers_dev === true && w.preview_urls === false, "workers.dev on, preview URLs off");
+want(w.d1_databases[0].binding === "DB" && w.d1_databases[0].database_name === "plumblog" && w.d1_databases[0].migrations_dir === "migrations", "D1 DB");
+want(w.r2_buckets[0].binding === "MEDIA" && w.r2_buckets[0].bucket_name === "plumblog-media", "R2 MEDIA");
+want(w.version_metadata.binding === "CF_VERSION_METADATA", "version metadata");
+const rl = Object.fromEntries(w.ratelimits.map((r) => [r.name, r.simple]));
+want(rl.SEARCH_LIMIT?.limit === 30 && rl.SEARCH_LIMIT?.period === 60, "SEARCH_LIMIT 30/60");
+want(rl.WRITE_LIMIT?.limit === 300 && rl.WRITE_LIMIT?.period === 60, "WRITE_LIMIT 300/60");
+const text = fs.readFileSync(`${o}/wrangler.jsonc`, "utf8");
+for (const id of ["account_id", "database_id", "bucket_id", "vars"]) want(!text.includes(id), `no ${id}`);
+const p = JSON.parse(fs.readFileSync(`${o}/package.json`, "utf8"));
+want(p.version === v, `package version ${v}`);
+want(p.scripts.deploy === "wrangler d1 migrations apply DB --remote && wrangler deploy", "deploy script: migrations, then deploy");
+want(p.devDependencies.wrangler === wrangler, `wrangler pinned to ${wrangler}`);
+const d = p.cloudflare?.bindings?.SETUP_SECRET?.description ?? "";
+want(d.includes("20 characters") && d.includes("/admin/setup"), "SETUP_SECRET description: 20 characters, /admin/setup");
+if (bad.length) { console.error("wrong: " + bad.join("; ")); process.exit(1); }
+JS
+}
+
+out1=$tmp/out-dir
+scripts/build-deploy-branch "$b" "$out1" > /dev/null || fail "build from a dir"
+check_tree "$out1" 9.8.7
+
+# From the archive, as the release job does.
+(cd "$b" && tar -czf "$tmp/plumblog-bundle-v9.8.7.tar.gz" bundle.json worker assets migrations)
+out2=$tmp/out-tgz
+scripts/build-deploy-branch "$tmp/plumblog-bundle-v9.8.7.tar.gz" "$out2" > /dev/null || fail "build from a .tar.gz"
+check_tree "$out2" 9.8.7
+diff -r "$out1" "$out2" > /dev/null || fail "dir and archive give different trees"
+
+# Refusals: a non-empty out dir, a bundle without migrations, an archive with `..`.
+if scripts/build-deploy-branch "$b" "$out1" 2> /dev/null; then fail "wrote into a non-empty dir"; fi
+mkdir -p "$tmp/nomig/worker" "$tmp/nomig/assets" "$tmp/nomig/migrations"
+cp "$b/worker/package.json" "$b/worker/entry.mjs" "$tmp/nomig/worker/"
+if scripts/build-deploy-branch "$tmp/nomig" "$tmp/out3" 2> /dev/null; then fail "accepted a bundle without migrations"; fi
+mkdir -p "$tmp/evil/x"
+echo hi > "$tmp/evil/a"
+(cd "$tmp/evil/x" && tar -czf "$tmp/evil.tar.gz" ../a)
+if scripts/build-deploy-branch "$tmp/evil.tar.gz" "$tmp/out4" 2> /dev/null; then fail "accepted an archive with .. paths"; fi
+
+# scripts/deploy-branch-guard: never backwards, by numbers not strings.
+g=scripts/deploy-branch-guard
+for ok in "0.1.2 ''" "0.1.2 0.1.1" "0.10.0 0.9.9" "1.0.0 0.99.99" "0.2.0 0.2.0"; do
+  eval "$g forward $ok" > /dev/null || fail "forward $ok refused"
+done
+for bad in "0.1.5 0.2.0" "0.9.0 0.10.0" "0.1.1 0.1.2" "v0.1.2 0.1.1" "0.1.2 junk"; do
+  if eval "$g forward $bad" 2> /dev/null; then fail "forward $bad accepted"; fi
+done
+
+# The lockfile the write job makes: a sanity check of where every package comes from.
+wv=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([^"]*\)".*/\1/p' tools/package.json | head -1)
+lock() { # $1: resolved URL of the dependency, $2: its integrity (empty: none)
+  local integ=""; [ -z "$2" ] || integ=",\"integrity\":\"$2\""
+  printf '{"name":"plumblog","version":"9.8.7","lockfileVersion":3,"requires":true,"packages":{"":{"name":"plumblog","version":"9.8.7","license":"AGPL-3.0-only","devDependencies":{"wrangler":"%s"}},"node_modules/wrangler":{"version":"%s","resolved":"%s"%s,"dev":true}}}\n' "$wv" "$wv" "$1" "$integ"
+}
+good=$tmp/lock-good.json
+lock "https://registry.npmjs.org/wrangler/-/wrangler-$wv.tgz" "sha512-AAAA" > "$good"
+mkdir -p "$tmp/pkg"
+sed -e "s/@VERSION@/9.8.7/g" -e "s/@WRANGLER@/$wv/g" release/deploy-branch/package.json > "$tmp/pkg/package.json"
+$g lockfile "$good" "$tmp/pkg/package.json" > /dev/null || fail "a good lockfile refused"
+lock "https://evil.example/wrangler.tgz" "sha512-AAAA" > "$tmp/lock-foreign.json"
+lock "https://registry.npmjs.org/wrangler/-/wrangler-$wv.tgz" "" > "$tmp/lock-nointeg.json"
+lock "https://registry.npmjs.org.evil.example/w.tgz" "sha512-AAAA" > "$tmp/lock-lookalike.json"
+sed 's/"version":"9.8.7"/"version":"9.8.6"/' "$good" > "$tmp/lock-version.json"
+echo '{not json' > "$tmp/lock-junk.json"
+for bad in foreign nointeg lookalike version junk; do
+  if $g lockfile "$tmp/lock-$bad.json" "$tmp/pkg/package.json" 2> /dev/null; then fail "lockfile $bad accepted"; fi
+done
+
+# No git metadata rides in from the bundle (git would run a planted hook or config).
+gb=$tmp/gitbundle
+cp -R "$b" "$gb"
+mkdir -p "$gb/worker/.git/hooks"
+echo 'echo pwned' > "$gb/worker/.git/hooks/pre-commit"
+if scripts/build-deploy-branch "$gb" "$tmp/out-git" 2> /dev/null; then fail "accepted a bundle holding .git"; fi
+(cd "$gb" && tar -czf "$tmp/gitbundle.tar.gz" bundle.json worker assets migrations)
+if scripts/build-deploy-branch "$tmp/gitbundle.tar.gz" "$tmp/out-gitgz" 2> /dev/null; then fail "accepted an archive holding .git"; fi
+# The archive must hash to the verified copy's sha256, checked before it is even listed.
+a=$tmp/plumblog-bundle-v9.8.7.tar.gz
+if command -v sha256sum > /dev/null; then sum=$(sha256sum "$a"); else sum=$(shasum -a 256 "$a"); fi
+sum=${sum%% *}
+BUNDLE_SHA256=$sum scripts/build-deploy-branch "$a" "$tmp/out-sha" > /dev/null || fail "refused the right sha256"
+wrong=$(printf '%064d' 0)
+if BUNDLE_SHA256=$wrong scripts/build-deploy-branch "$a" "$tmp/out-badsha" 2> "$tmp/badsha.err"; then fail "accepted a wrong sha256"; fi
+grep -q 'nothing read' "$tmp/badsha.err" || fail "wrong sha256: not refused before reading"
+[ ! -e "$tmp/out-badsha" ] || fail "wrong sha256: wrote an output dir"
+if BUNDLE_SHA256=abc scripts/build-deploy-branch "$a" "$tmp/out-junksha" 2> /dev/null; then fail "accepted a malformed sha256"; fi
+if BUNDLE_SHA256=$sum scripts/build-deploy-branch "$b" "$tmp/out-dirsha" 2> /dev/null; then fail "accepted a sha256 for a folder"; fi
+
+# The release workflow's shape: the job holding the write token makes the lockfile itself and
+# checks the archive's hash; the build job hands on no files.
+wf=.github/workflows/release.yml
+job() { awk -v j="  $1:" '$0 == j {on=1; next} on && /^  [a-z][a-z-]*:$/ {exit} on' "$wf"; }
+tree_job=$(job deploy-verify) write_job=$(job deploy-branch)
+[ -n "$tree_job" ] && [ -n "$write_job" ] || fail "jobs deploy-verify and deploy-branch not found in $wf"
+if grep -q 'upload-artifact' <<< "$tree_job"; then fail "deploy-verify uploads files"; fi
+if grep -q 'download-artifact' <<< "$write_job"; then fail "deploy-branch takes files from another job"; fi
+grep -q 'npm install --package-lock-only --ignore-scripts' <<< "$write_job" || fail "deploy-branch does not make the lockfile"
+grep -Eq 'deploy-branch-guard"? lockfile' <<< "$write_job" || fail "deploy-branch does not check the lockfile"
+grep -q 'BUNDLE_SHA256: ${{ needs.deploy-verify.outputs.sha256 }}' <<< "$write_job" || fail "deploy-branch does not check the archive's sha256"
+if grep -Eq 'cargo|rustup' <<< "$write_job"; then fail "deploy-branch builds"; fi
+echo "build-deploy-branch-test: ok"
