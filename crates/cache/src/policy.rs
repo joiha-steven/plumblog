@@ -74,14 +74,13 @@ pub fn etag(version: u64, theme_tag: &str, engine_version: &str) -> String {
 }
 
 /// Whether an `If-None-Match` header names `etag` (RFC 9110 weak comparison: a listed tag, `W/`
-/// prefix ignored, or `*`). Cloudflare weakens a strong `ETag` when it compresses the answer, so
-/// browsers send `W/"..."` back; matching only the exact string gave a full 200 every time.
+/// prefix ignored). Not `*`: the tag names the site's state, not a path, so `*` would match a
+/// path that does not exist and answer 304 where a 404 belongs; browsers never send it on a GET.
+/// Cloudflare weakens a strong `ETag` when it compresses the answer, so browsers send `W/"..."`
+/// back; matching only the exact string gave a full 200 every time.
 #[must_use]
 pub fn etag_matches(header: Option<&str>, etag: &str) -> bool {
-    header.is_some_and(|h| {
-        h.split(',')
-            .any(|t| t.trim() == "*" || bare_eq(t.trim(), etag))
-    })
+    header.is_some_and(|h| h.split(',').any(|t| bare_eq(t.trim(), etag)))
 }
 
 fn bare_eq(a: &str, b: &str) -> bool {

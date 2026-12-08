@@ -152,8 +152,8 @@ const put = (ctx, key, res) => {
   ctx.waitUntil(caches.default.put(key, copy).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
 };
 
-// If-None-Match names `etag`: a listed tag, `W/` ignored (Cloudflare weakens it), or `*`; Rust's etag_matches.
-const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => ((t = t.trim()) === "*" || t.replace(/^W\//, "") === etag.replace(/^W\//, "")));
+// If-None-Match names `etag`: a listed tag, `W/` ignored (Cloudflare weakens it), never `*` (it would match any path); Rust's etag_matches.
+const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => t.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""));
 
 // Larger files stay with R2: copying one for the cache would hold it in memory twice.
 const MEDIA_EDGE_MAX = 10 * 1024 * 1024;

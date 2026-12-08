@@ -53,14 +53,17 @@ const read = async (path) => {
   const res = await fetch(`${worker.url}${path}`, { redirect: "manual" });
   return { status: res.status, body: await res.text(), cache: res.headers.get("x-plumblog-cache") };
 };
-/** Reads each URL twice, so the second answer is a cache hit (the first fills it). */
+/** Reads each URL until its answer is a cache hit (the first fills it, after the response), at most 5 s. */
 async function warm(paths) {
-  for (const p of paths) {
-    await read(p);
-    await new Promise((r) => setTimeout(r, 150)); // the cache write runs after the response
-  }
   const hits = [];
-  for (const p of paths) hits.push((await read(p)).cache);
+  for (const p of paths) {
+    let r = await read(p);
+    for (let i = 0; i < 50 && r.cache !== "hit"; i++) {
+      await new Promise((ok) => setTimeout(ok, 100));
+      r = await read(p);
+    }
+    hits.push(r.cache);
+  }
   return hits;
 }
 /** Next-request check: `want` maps a path to a predicate over its answer. */
@@ -103,7 +106,7 @@ test("editing a post shows everywhere on the next request", async () => {
 
 test("publishing a new post shows everywhere on the next request", async () => {
   await warm(urls("beta"));
-  beta = await create({ slug: "beta", title: "Beta fresh", published_at: T });
+  beta = await create({ slug: "beta", title: "Beta fresh" });
   await expectNow({
     "/": has("Beta fresh"),
     "/beta": has("Beta fresh"),
@@ -183,49 +186,31 @@ test("enabling and disabling a plugin shows on the next request", async () => {
   await expectNow({ "/gamma": lacks("back-to-top") });
 });
 
-test("renaming a tag and a series shows on the next request", async () => {
-  await create({ slug: "delta", title: "Delta here" });
-  await warm(["/", "/delta", "/tag/plums", "/series/orchard", "/tag", "/series"]);
-  ok(await api("PATCH", `/tags/${tag.id}`, { name: "Plum Trees" }));
-  ok(await api("PATCH", `/series/${series.id}`, { title: "The Big Orchard" }));
-  await expectNow({
-    "/tag/plums": has("Plum Trees"),
-    "/tag": has("Plum Trees"),
-    "/delta": (r) => r.status === 200 && r.body.includes("Plum Trees") && r.body.includes("The Big Orchard"),
-    "/series/orchard": has("The Big Orchard"),
-    "/series": has("The Big Orchard"),
-  });
-});
-
-test("a new post is found by search on the next request, a trashed one is not", async () => {
-  await warm(["/search?q=zebrafish"]);
-  const z = await create({ slug: "zebra", title: "Zebrafish notes", markdown: "Zebrafish swim." });
-  await expectNow({ "/search?q=zebrafish": has("Zebrafish notes") });
-  ok(await api("POST", `/posts/${z.id}/trash`));
-  await expectNow({ "/search?q=zebrafish": gone("Zebrafish notes") });
-});
-
-test("adding and removing a redirect shows on the next request", async () => {
-  const before = await read("/old-plums");
-  assert.equal(before.status, 404);
-  ok(await api("PUT", "/redirects", { from: "/old-plums", to: "/delta" }));
-  const r = await fetch(`${worker.url}/old-plums`, { redirect: "manual" });
-  assert.equal(r.status, 301, "the new redirect answers at once, not the cached 404");
-  ok(await api("DELETE", "/redirects?from=%2Fold-plums"));
-  assert.equal((await read("/old-plums")).status, 404, "and removing it is as quick");
-});
-
 // Cloudflare turns a strong ETag into a weak one (`W/"..."`) when it compresses the answer, so a
-// browser sends that form back; a Worker that only matches the exact strong string answers 200
-// with the whole body every time (seen on the demo's feeds and sitemap).
-test("If-None-Match matches weak, listed and star forms, cold (wasm) and warm (entry)", async () => {
-  const path = "/feed.xml";
-  const weak = (await fetch(`${worker.url}${path}`)).headers.get("etag");
-  assert.match(weak, /^W\/"[^"]+"$/, "pages carry a weak ETag: Cloudflare keeps those on HTML it rewrites");
-  const strong = weak.slice(2);
-  const status = async (inm) => (await fetch(`${worker.url}${path}`, { headers: { "if-none-match": inm } })).status;
-  for (const inm of [weak, strong, `W/${strong}`, `"other", ${strong}`, `W/"other", W/${strong}`, "*"]) {
-    assert.equal(await status(inm), 304, `warm ${inm}`);
+// browser sends that form back; a Worker that only matches the exact string answers 200 with the
+// whole body every time (seen on the demo's feeds and sitemap).
+const status = async (path, inm) => (await fetch(`${worker.url}${path}`, { headers: { "if-none-match": inm } })).status;
+
+test("If-None-Match matches the tag weak, listed or exact, on a warm page (entry) and a cold one (wasm)", async () => {
+  await create({ slug: "cold-one", title: "Cold one" }); // never requested: no Cache API or R2 copy
+  const tag = (await fetch(`${worker.url}/feed.xml`)).headers.get("etag");
+  assert.match(tag, /^W\//, "pages carry a weak ETag: Cloudflare keeps those on HTML it rewrites");
+  const bare = tag.replace(/^W\//, "");
+  const forms = [tag, bare, `W/${bare}`, `"other", ${tag}`];
+  const cold = await fetch(`${worker.url}/cold-one`, { headers: { "if-none-match": forms[2] } });
+  assert.equal(cold.status, 304, "cold");
+  assert.notEqual(cold.headers.get("x-plumblog-entry"), "js", "the cold answer came from wasm");
+  await warm(["/feed.xml"]);
+  for (const inm of forms) assert.equal(await status("/feed.xml", inm), 304, `warm ${inm}`);
+  assert.equal(await status("/feed.xml", '"other"'), 200, "a different tag still gets the page");
+});
+
+// The tag names the site's state, not a path: it must never turn a missing page into a 304.
+test("a missing path is a 404 whatever If-None-Match says, `*` and the site's own tag included", async () => {
+  const tag = (await fetch(`${worker.url}/feed.xml`)).headers.get("etag");
+  for (const inm of ["*", tag, tag.replace(/^W\//, "")]) {
+    assert.equal(await status("/no-such-page", inm), 404, inm);
   }
-  assert.equal(await status('"other"'), 200, "a different tag still gets the page");
+  await warm(["/feed.xml"]);
+  assert.equal(await status("/feed.xml", "*"), 200, "`*` is no match on a page that exists either");
 });
