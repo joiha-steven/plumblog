@@ -1,0 +1,187 @@
+// Plugins installed into R2 and activated without a deploy (issue #456 step D part 2;
+// docs/decisions/2026-12-09-plugin-install.md): a plugin zip installs through the shared zip
+// route, `PUT /api/v1/packages/plugins/active` makes a version active (or none), several plugins
+// are active at once (migration 0038), a version rolls back in one call, a broken plugin leaves
+// pages at 200 without it, and only the owner may do any of it.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { after, before, test } from "node:test";
+
+import { startWorker } from "./harness.mjs";
+import { minisignKey, packageZip } from "./package-zip.mjs";
+import { r2 } from "./r2.mjs";
+
+const T = Date.now();
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
+const plb = () => `plb_${randomBytes(32).toString("base64url")}`;
+const TOK = { owner: plb(), writer: plb() };
+const KEY = minisignKey();
+
+/** `PushedPlugin::hash_input`: lengths in bytes, paths in order. */
+function hashOf(files) {
+  const parts = [Buffer.from("plumblog-plugin 1\n")];
+  for (const p of Object.keys(files).sort()) {
+    const t = Buffer.from(files[p]);
+    parts.push(Buffer.from(`f ${Buffer.byteLength(p)} ${p} ${t.length}\n`), t, Buffer.from("\n"));
+  }
+  return sha(Buffer.concat(parts));
+}
+
+/** A plugin `id` (`author/name`) at `version` whose body_end partial says `mark`. */
+function pluginDoc(id, version, mark, { manifest = {}, partial = `<p class="pkg-mark">${mark}</p>` } = {}) {
+  const name = id.split("/")[1];
+  const m = { name, id, version, api: { min: 1, max: 1 }, slots: ["body_end"], ...manifest };
+  const files = { "plugin.toml.json": JSON.stringify(m), "partials/body_end.html": partial };
+  return { kind: "plugin", id, api: 2, name, version, hash: hashOf(files), files };
+}
+
+const seedSql = [
+  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+    (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
+  `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
+    (1, 'boss', ${sq(sha(TOK.owner))}, 'owner', ${T}, NULL, NULL), (2, 'pen', ${sq(sha(TOK.writer))}, 'writer', ${T}, NULL, NULL);`,
+].join("\n");
+
+let w;
+before(async () => {
+  w = await startWorker({ seedSql });
+});
+after(async () => {
+  await w?.stop();
+});
+
+async function call(method, path, { body, raw, token = TOK.owner } = {}) {
+  const headers = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  else headers.origin = w.url;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (raw !== undefined) headers["content-type"] = "application/octet-stream";
+  const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : null, text };
+}
+const zip = (doc, key = KEY) => packageZip(Buffer.from(JSON.stringify(doc)), [], key);
+const post = (doc, { key, token } = {}) => call("POST", "/packages/zip", { raw: zip(doc, key), token });
+const use = (body, token) => call("PUT", "/packages/plugins/active", { body, token });
+const site = () => w.query("SELECT content_version cv, plugin_packages pp FROM site WHERE id = 1")[0];
+const statuses = () => Object.fromEntries(w.query("SELECT id || '@' || version v, status FROM packages WHERE kind = 'plugin' ORDER BY id, version").map((r) => [r.v, r.status]));
+const ref = (d) => `${d.id}@${d.version}#${d.hash.slice(0, 16)}`;
+const page = async () => {
+  const res = await fetch(`${w.url}/`);
+  return { status: res.status, html: await res.text() };
+};
+const marks = (html) => [...html.matchAll(/<p class="pkg-mark">([^<]*)<\/p>/g)].map((m) => m[1]);
+
+const V1 = pluginDoc("test/badge", "1.0.0", "badge one");
+const V2 = pluginDoc("test/badge", "2.0.0", "badge two");
+const CLOCK = pluginDoc("test/clock", "1.0.0", "clock");
+
+test("install v1, use it, use v2, roll back to v1, stop using it: rows, site value and pages move together", async () => {
+  const made = await post(V1);
+  assert.equal(made.status, 201, made.text);
+  assert.deepEqual([made.json.kind, made.json.id, made.json.version, made.json.status, made.json.signed], ["plugin", "test/badge", "1.0.0", "installed", true]);
+  assert.deepEqual([made.json.hosts, made.json.slots], [[], ["body_end"]]);
+  assert.deepEqual(w.query("SELECT kind, id FROM package_keys").map((r) => ({ ...r })), [{ kind: "plugin", id: "test/badge" }]);
+  // Not active yet: the site does not know the plugin, so its switch cannot turn it on.
+  assert.equal((await call("PUT", "/plugins/badge", { body: { enabled: true } })).status, 404);
+  assert.deepEqual(marks((await page()).html), [], "installing does not activate");
+
+  let before = site();
+  const on = await use({ id: "test/badge", version: "1.0.0" });
+  assert.equal(on.status, 200, on.text);
+  assert.ok(on.json.packages.some((p) => p.kind === "plugin" && p.status === "active"));
+  assert.deepEqual(site(), { cv: before.cv + 1, pp: ref(V1) });
+  assert.deepEqual(marks((await page()).html), [], "active is not enabled");
+  assert.equal((await call("PUT", "/plugins/badge", { body: { enabled: true } })).status, 204, "the switch is the plugin's name");
+  assert.deepEqual(marks((await page()).html), ["badge one"]);
+
+  assert.equal((await post(V2)).status, 201);
+  assert.equal((await use({ id: "test/badge", version: "2.0.0" })).status, 200);
+  assert.deepEqual(statuses(), { "test/badge@1.0.0": "previous", "test/badge@2.0.0": "active" });
+  assert.deepEqual(marks((await page()).html), ["badge two"]);
+
+  // A second plugin is active beside it (0033's index allowed one active row per kind).
+  assert.equal((await post(CLOCK)).status, 201);
+  const both = await use({ id: "test/clock", version: "1.0.0" });
+  assert.equal(both.status, 200, both.text);
+  assert.equal((await call("PUT", "/plugins/clock", { body: { enabled: true } })).status, 204);
+  assert.equal(site().pp, `${ref(V2)},${ref(CLOCK)}`, "sorted by id");
+  assert.deepEqual(marks((await page()).html).sort(), ["badge two", "clock"]);
+
+  // Rollback: activate the previous version.
+  assert.equal((await use({ id: "test/badge", version: "1.0.0" })).status, 200);
+  assert.deepEqual(statuses(), { "test/badge@1.0.0": "active", "test/badge@2.0.0": "previous", "test/clock@1.0.0": "active" });
+  assert.deepEqual(marks((await page()).html).sort(), ["badge one", "clock"]);
+
+  // The same call again changes nothing, the content version included.
+  before = site();
+  assert.equal((await use({ id: "test/badge", version: "1.0.0" })).status, 200);
+  assert.deepEqual(site(), before);
+
+  assert.equal((await use({ id: "test/clock", off: true })).status, 200);
+  assert.deepEqual(statuses()["test/clock@1.0.0"], "previous");
+  assert.deepEqual(site().pp, ref(V1));
+  assert.deepEqual(marks((await page()).html), ["badge one"]);
+});
+
+test("refusals change nothing: same name from another author, wrong kind, server code, undeclared host, bundled name, bad body", async () => {
+  const twin = pluginDoc("other/badge", "1.0.0", "impostor");
+  assert.equal((await post(twin, { key: minisignKey() })).status, 201, "installs: only activation is refused");
+  const before = [site(), statuses()];
+  const clash = await use({ id: "other/badge", version: "1.0.0" });
+  assert.deepEqual([clash.status, clash.json.error], [409, "store.conflict"], clash.text);
+  assert.deepEqual([site(), statuses()], before);
+
+  // A plugin document sent to the theme route.
+  const asTheme = await call("POST", "/packages/themes", { raw: Buffer.from(JSON.stringify(pluginDoc("test/kind", "1.0.0", "k"))) });
+  assert.deepEqual([asTheme.status, asTheme.json.error], [400, "package.invalid"], asTheme.text);
+
+  for (const [what, doc] of [
+    ["server code", pluginDoc("test/bound", "1.0.0", "b", { manifest: { requires: ["DB"] } })],
+    ["undeclared host", pluginDoc("test/leaky", "1.0.0", "l", { partial: '<img src="https://tracker.example/p.gif">' })],
+    ["bundled name", pluginDoc("test/back-to-top", "1.0.0", "t")],
+    ["api range", pluginDoc("test/future", "1.0.0", "f", { manifest: { api: { min: 9, max: 9 } } })],
+  ]) {
+    const r = await post(doc);
+    assert.deepEqual([r.status, r.json.error], [400, "package.invalid"], `${what}: ${r.text}`);
+  }
+  // A declared host installs, and the answer names it.
+  const ok = await post(pluginDoc("test/maps", "1.0.0", "m", { manifest: { capabilities: { hosts: ["tiles.example.org"] } }, partial: '<img src="https://tiles.example.org/a.png" alt="">' }));
+  assert.equal(ok.status, 201, ok.text);
+  assert.deepEqual(ok.json.hosts, ["tiles.example.org"]);
+  assert.deepEqual(w.query("SELECT id FROM packages WHERE id IN ('test/bound', 'test/leaky', 'test/back-to-top', 'test/future', 'test/kind')"), []);
+
+  for (const [body, status, error] of [
+    [{ id: "test/badge" }, 400, "input.invalid"],
+    [{ id: "test/badge", version: "1.0.0", off: true }, 400, "input.invalid"],
+    [{ id: "test/badge", version: "9.9.9" }, 404, "store.not_found"],
+    [{ id: "test/nope", off: true }, 404, "store.not_found"],
+  ]) {
+    const r = await use(body);
+    assert.deepEqual([r.status, r.json.error], [status, error], `${JSON.stringify(body)}: ${r.text}`);
+  }
+  assert.deepEqual([site(), statuses()], [before[0], { ...before[1], "test/maps@1.0.0": "installed" }]);
+});
+
+test("only the owner: a writer gets 403, no token 401", async () => {
+  const before = [site(), statuses()];
+  assert.equal((await use({ id: "test/badge", version: "2.0.0" }, TOK.writer)).status, 403);
+  assert.equal((await use({ id: "test/badge", off: true }, TOK.writer)).status, 403);
+  assert.equal((await post(pluginDoc("test/w", "1.0.0", "w"), { token: TOK.writer })).status, 403);
+  assert.equal((await use({ id: "test/badge", version: "2.0.0" }, null)).status, 401);
+  assert.equal((await post(pluginDoc("test/w", "1.0.0", "w"), { token: null })).status, 401);
+  assert.deepEqual([site(), statuses()], before);
+});
+
+test("an active plugin's document gone from R2: pages answer 200 without it, logged", async () => {
+  const doc = `packages/plugin/test/badge/1.0.0-${V1.hash.slice(0, 16)}.json`;
+  assert.equal(r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(doc).changes, 0), 1);
+  // A new isolate (this one keeps the document in memory).
+  await w.stop({ keepState: true });
+  w = await startWorker({ state: w.state });
+  const { status, html } = await page();
+  assert.equal(status, 200);
+  assert.deepEqual(marks(html), []);
+  assert.match(w.log(), /plugin\.package_invalid package=test\/badge@1\.0\.0/);
+});

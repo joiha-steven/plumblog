@@ -55,9 +55,7 @@ impl PluginInstall {
         finish(|out| match self {
             Self::Install(a) => install_to(text, site, &env, a, out),
             Self::Use(a) => use_to(text, site, &env, a, out),
-            Self::Installed => {
-                super::installed::list_to(text, site, &env, PackageKind::Plugin, out)
-            }
+            Self::Installed => installed_to(text, site, &env, out),
         })
     }
 }
@@ -138,6 +136,14 @@ pub fn install_to(
     activate(&api, text, &json!({"id": name[0].1, "version": name[1].1}))?;
     say(out, text, key!("cli.plugin.install.active"), &[]);
     Ok(())
+}
+
+/// `blog plugin installed`, with the state folder and environment given.
+///
+/// # Errors
+/// As [`install_to`].
+pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) -> Result<()> {
+    super::installed::list_to(text, site, env, PackageKind::Plugin, out)
 }
 
 /// `blog plugin use`, with the state folder and environment given.
