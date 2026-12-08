@@ -162,6 +162,22 @@ test("popover: Tab past its last control (or Shift+Tab before its first) closes 
   m.closePop();
 });
 
+// The editor anchors the "/" menu and the picture popover on text, not a control: aria-expanded there is invalid
+// (axe aria-allowed-attr, critical; found by the writing audit 2026-12-09).
+test("popover: the open state is set on its button only, never on a text anchor", () => {
+  fresh();
+  const text = document.createElement("div");
+  document.body.append(text);
+  m.openPop(text, document.createElement("div"), "Slash", { keepFocus: true });
+  assert.equal(text.getAttribute("aria-expanded"), null, "open");
+  m.closePop(false);
+  assert.equal(text.getAttribute("aria-expanded"), null, "closed");
+  const t = menu();
+  assert.equal(t.anchor.getAttribute("aria-expanded"), "true");
+  m.closePop(false);
+  assert.equal(t.anchor.getAttribute("aria-expanded"), "false");
+});
+
 test("popover: the slash menu (focus stays in the editor) and a menu item that closes it are unharmed", () => {
   fresh();
   const editor = document.createElement("textarea");

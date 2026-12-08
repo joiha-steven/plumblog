@@ -1,0 +1,1 @@
+- Long posts in Spring are easier to read. Paragraphs and headings have more space around them, Japanese and Chinese text gets looser lines and stricter line breaks, and the text and background colors have more contrast in both light and dark (#455).

@@ -1,0 +1,1 @@
+- A series page with no description showed your site tagline under its name. It now shows only its own description (#458).
