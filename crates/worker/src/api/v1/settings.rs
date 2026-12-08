@@ -255,7 +255,7 @@ async fn read_name(ctx: &Ctx, owner: OptionOwner, input: &Input) -> Result<Strin
     if owner != OptionOwner::Theme || input.str("name") != Some(ACTIVE) {
         return Ok(owner_name(input)?.to_owned());
     }
-    rt::prepare(&ctx.env).await;
+    crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     if let Some(t) = rt::pushed() {
         return Ok(t.name().to_owned());
     }
@@ -322,7 +322,7 @@ async fn check_option(
     key: &str,
     value: &str,
 ) -> Result<()> {
-    crate::theme_runtime::prepare(&ctx.env).await;
+    crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     if owner == OptionOwner::Theme && crate::theme_runtime::unavailable(&ctx.env, name) {
         return Err(Error::new(
             ErrorCode::ThemeUnavailable,
@@ -331,9 +331,9 @@ async fn check_option(
     }
     let themes = [
         crate::theme_runtime::current(),
-        crate::theme_runtime::embedded(),
+        crate::theme_runtime::embedded().map(crate::theme_runtime::ActiveTheme::Static),
     ];
-    let mut loaded = themes.iter().filter_map(|t| t.ok());
+    let mut loaded = themes.iter().filter_map(|t| t.as_ref().ok());
     // The route admits a large body for code fields only; any other value keeps the usual cap.
     if owner == OptionOwner::Plugin
         && value.len() > crate::api::body::MAX_BODY
@@ -359,60 +359,6 @@ async fn check_option(
         Some(Err(why)) => Err(invalid("value", &why)),
         _ => Ok(()),
     }
-}
-
-/// `GET /api/v1/themes`: the embedded default and the theme `PLUMBLOG_THEME` binds, if any.
-/// Only these two can render, so only they are installed; a pushed theme that did not load
-/// is listed unavailable, with the default active.
-pub async fn themes(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    use crate::theme_runtime as rt;
-    rt::prepare(&ctx.env).await;
-    let lang = input.str("lang").unwrap_or("en");
-    let entry = |t: Option<&plumblog_render::Theme>, name: &str, active: bool, source: &str| {
-        let opt = |v: Option<String>| v.map_or(Out::Null, Out::Str);
-        object(&[
-            ("name", Out::Str(name.to_owned())),
-            ("title", opt(t.and_then(|t| t.title(lang)))),
-            (
-                "version",
-                opt(t.and_then(|t| t.version()).map(str::to_owned)),
-            ),
-            ("description", opt(t.and_then(|t| t.description(lang)))),
-            ("author", opt(t.and_then(|t| t.author()).map(str::to_owned))),
-            ("active", Out::Bool(active)),
-            ("source", Out::Str(source.to_owned())),
-            ("available", Out::Bool(t.is_some())),
-        ])
-    };
-    let mut items = Vec::new();
-    let pushed = rt::pushed();
-    if let Some(t) = pushed {
-        items.push(entry(Some(t), t.name(), true, "pushed"));
-    } else {
-        let bound = rt::bound(&ctx.env);
-        if !bound.is_empty() {
-            items.push(entry(None, &bound, false, "pushed"));
-        }
-    }
-    let embedded = rt::embedded().map_err(|e| {
-        Error::new(
-            ErrorCode::Internal,
-            format!("the embedded theme did not load: {}", e.detail),
-        )
-    })?;
-    // A pushed theme may reuse the default's name; it is the one that renders.
-    if pushed.is_none_or(|t| t.name() != embedded.name()) {
-        items.push(entry(
-            Some(embedded),
-            embedded.name(),
-            pushed.is_none(),
-            "embedded",
-        ));
-    }
-    Ok(Reply::json(
-        200,
-        object(&[("themes", Out::Raw(format!("[{}]", items.join(","))))]),
-    ))
 }
 
 /// `GET /api/v1/{themes,plugins}/<name>/declarations`: the option declarations the admin
@@ -448,7 +394,7 @@ pub async fn declarations(
             format!("the theme did not load: {}", e.detail),
         )
     };
-    rt::prepare(&ctx.env).await;
+    crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     let found = match owner {
         OptionOwner::Theme => {
             if rt::unavailable(&ctx.env, n) {
@@ -575,7 +521,7 @@ impl PluginRow {
 /// `?lang=`, then stored states whose plugin is gone (`available: false`).
 pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
     use crate::theme_runtime as rt;
-    rt::prepare(&ctx.env).await;
+    crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     let theme = rt::current().map_err(|e| {
         Error::new(
             ErrorCode::Internal,
@@ -603,7 +549,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
     if enabled {
-        rt::prepare(&ctx.env).await;
+        crate::theme_package::prepare(&ctx.env, &ctx.store).await;
         let bundled = rt::current().is_ok_and(|t| t.plugin_names().contains(&n));
         if !bundled {
             return Err(Error::new(

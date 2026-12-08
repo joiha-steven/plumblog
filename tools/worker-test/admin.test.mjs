@@ -2,7 +2,7 @@
 // the system Chrome under the shell's CSP (docs/ARCHITECTURE.md, Admin and editor).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { startWorker } from "./harness.mjs";
@@ -147,10 +147,20 @@ test("each language's UI text is a static module with English behind it", async 
 
 test("each area's UI text is a hashed, immutable module per language, listed in the service worker and named in the shell", async () => {
   const sw = await (await fetch(`${worker.url}/admin/sw.js`)).text();
-  const listed = [...sw.matchAll(/\/admin\/i18n\/(\w+)\/(\w+)-([0-9a-f]{10})\.js/g)].map((m) => [m[1], m[2], m[0]]);
+  const listed = [...sw.matchAll(/\/admin\/i18n\/([\w-]+)\/(\w+)-([0-9a-f]{10})\.js/g)].map((m) => [m[1], m[2], m[0], m[3]]);
   const langs = [...new Set(listed.map(([l]) => l))].sort();
   const areas = [...new Set(listed.map(([, a]) => a))].sort();
-  assert.deepEqual(langs, ["en", "vi"]);
+  // Every language the build has a locale file for (`zh-hans` has a hyphen).
+  const built = readdirSync(new URL("../../locales/", import.meta.url))
+    .filter((f) => f.endsWith(".toml"))
+    .map((f) => f.slice(0, -".toml".length))
+    .sort();
+  assert.deepEqual(langs, built);
+  // One hash per area, shared by every language (tools/admin-areas.mjs): the shell's map does
+  // not grow per language.
+  for (const a of areas) {
+    assert.equal(new Set(listed.filter(([, aa]) => aa === a).map(([, , , h]) => h)).size, 1, a);
+  }
   assert.ok(areas.includes("editor") && areas.includes("settings"), areas.join());
   assert.equal(listed.length, langs.length * areas.length, "every area of every language is precached, once");
   assert.doesNotMatch(sw, /\/admin\/i18n\/\w+\/\w+\.js/, "no unhashed area name");

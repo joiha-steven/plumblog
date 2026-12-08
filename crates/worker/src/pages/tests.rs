@@ -826,7 +826,7 @@ fn every_page_renders_with_a_cheap_icon_check() {
     for _ in 0..100 {
         let start = std::time::Instant::now();
         std::hint::black_box(super::docs::icon_pngs(
-            theme,
+            &theme,
             std::hint::black_box(&settings),
         ));
         check = check.min(start.elapsed());

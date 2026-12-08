@@ -58,6 +58,20 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The api cases crates/worker/js/packages.mjs runs too (crates/model/tests/package-cases.json).
+    #[test]
+    fn shared_cases() {
+        let all: Value =
+            serde_json::from_str(include_str!("../../model/tests/package-cases.json")).unwrap();
+        assert_eq!(API, 1, "the cases assume API 1: update them with it");
+        for v in all["api"]["valid"].as_array().unwrap() {
+            assert!(check_api(Some(v)).is_ok(), "{v}");
+        }
+        for v in all["api"]["invalid"].as_array().unwrap() {
+            assert!(check_api(Some(v)).is_err(), "{v}");
+        }
+    }
+
     #[test]
     fn missing_passes_and_a_range_must_include_the_api() {
         assert!(check_api(None).is_ok());

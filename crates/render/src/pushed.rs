@@ -276,6 +276,27 @@ mod tests {
         );
     }
 
+    /// The encoding crates/worker/js/packages.mjs recomputes (crates/model/tests/package-cases.json).
+    #[test]
+    fn hash_input_shared_cases() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../../model/tests/package-cases.json")).unwrap();
+        for c in all["hash"].as_array().unwrap() {
+            let t = PushedTheme {
+                api: THEME_API,
+                name: "paper".into(),
+                version: "1.0.0".into(),
+                hash: c["hash"].as_str().unwrap().into(),
+                files: serde_json::from_value(c["files"].clone()).unwrap(),
+                assets: serde_json::from_value(c["assets"].clone()).unwrap(),
+            };
+            assert_eq!(
+                String::from_utf8(t.hash_input()).unwrap(),
+                c["input"].as_str().unwrap()
+            );
+        }
+    }
+
     #[test]
     fn hash_input_tells_every_split_apart() {
         let t = |files: &[(&str, &str)], assets: &[(&str, &str)]| {

@@ -1,0 +1,47 @@
+{
+  "_why": "Package rules the Rust core and crates/worker/js/packages.mjs both apply: crates/model (ids, versions, sha256), crates/render (api range, hash_input) and tools/worker-test/packages-js.test.mjs read these same cases.",
+  "ids": {
+    "valid": ["plumblog/spring", "a/b", "0a/9-z", "a-b/c-d", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"],
+    "invalid": ["", "spring", "/spring", "plumblog/", "a/b/c", "-a/b", "a/-b", "A/b", "a/B", "a_b/c", "a/b_c", "a /b", "\u00e9/b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/b", "a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "a/b\n"]
+  },
+  "versions": {
+    "valid": ["0.0.0", "1.2.3", "10.20.30", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-0.3.7", "1.0.0-x-y.0A", "1.0.0+build.01", "1.0.0-rc.1+sha-5114f85", "18446744073709551615.0.0", "1.0.0-a-+b-"],
+    "invalid": ["", "1", "1.0", "v1.0.0", "01.0.0", "1.00.0", "1.0.00", "1.0.0-", "1.0.0+", "1.0.0.0", "1.0.0-01", "1.0.0-a..b", "1.0.0-a_b", "1.0.0 ", "-1.0.0", "1.0.x", "1.0.0-a+", "99999999999999999999.0.0", "18446744073709551616.0.0", "1.0.0+a+b", "\uff11.0.0"]
+  },
+  "sha256": {
+    "valid": ["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"],
+    "invalid": ["", "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefa", "g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]
+  },
+  "api": {
+    "_note": "The running API is 1. `valid` passes check_api; `missing` (no api key) passes too.",
+    "valid": [{"min": 1, "max": 1}, {"min": 1, "max": 4}],
+    "invalid": [1, null, [1, 1], {"min": 1}, {"min": 1, "max": 1, "x": 1}, {"min": "1", "max": 1}, {"min": -1, "max": 1}, {"min": 0, "max": 1}, {"min": 2, "max": 1}, {"min": 2, "max": 3}, {"min": 1, "max": 4294967296}]
+  },
+  "hash": [
+    {
+      "_note": "Keys out of order and past U+FFFF: Rust sorts by UTF-8 bytes (U+E000 before U+1F600), JS by UTF-16 units would not. Lengths are UTF-8 bytes.",
+      "files": {
+        "theme.toml.json": "{\"name\":\"paper\"}",
+        "templates/b.html": "caf\u00e9 \ud83d\ude00\n",
+        "Z.css": "",
+        "\ue000.css": "x",
+        "\ud83d\ude00.css": "y",
+        "a/b.css": "a{}"
+      },
+      "assets": {
+        "fonts/z.woff2": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "fonts/A b.woff2": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "input": "plumblog-theme 1\nf 5 Z.css 0\n\nf 7 a/b.css 3\na{}\nf 16 templates/b.html 11\ncaf\u00e9 \ud83d\ude00\n\nf 15 theme.toml.json 16\n{\"name\":\"paper\"}\nf 7 \ue000.css 1\nx\nf 8 \ud83d\ude00.css 1\ny\na 15 fonts/A b.woff2 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\na 13 fonts/z.woff2 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "hash": "1d52eabffe2ebafe6a702ce207d688af439f41d067be8c9e68720e9a9ec0ced2"
+    },
+    {
+      "files": {},
+      "assets": {},
+      "input": "plumblog-theme 1\n",
+      "hash": "24323d6570df2c4ce51478572615cc795209e649541dd6c157f47afbf399db9d"
+    }
+  ],
+  "asset_paths": {"_note": "ThemeRef::parse_asset_path and packages.mjs parseAssetPath: valid paths give the document key and the file below assets/.", "valid": [{"path": "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/fonts/a%20b.woff2", "doc_key": "packages/theme/steven/paper/1.0.0-0123456789abcdef.json", "file": "fonts/a b.woff2"}, {"path": "/_pkg/theme/steven/paper/1.0.0-rc-1-0123456789abcdef/x.css", "doc_key": "packages/theme/steven/paper/1.0.0-rc-1-0123456789abcdef.json", "file": "x.css"}, {"path": "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/caf%C3%A9/%2bx.css", "doc_key": "packages/theme/steven/paper/1.0.0-0123456789abcdef.json", "file": "caf\u00e9/+x.css"}, {"path": "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%+fb.css", "doc_key": "packages/theme/steven/paper/1.0.0-0123456789abcdef.json", "file": "a\u000fb.css"}, {"path": "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/caf\u00e9.css", "doc_key": "packages/theme/steven/paper/1.0.0-0123456789abcdef.json", "file": "caf\u00e9.css"}], "invalid": ["/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/../x.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a/%2e%2e/x.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a/%2E/x.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a//x.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%2fb.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%5cb.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a\\b.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%zz.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%2.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%ff.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef/a%-1.css", "/_pkg/theme/steven/paper/1.0.0-0123456789abcdef", "/_pkg/theme/steven/paper/1.0.0-0123456789abcde/x.css", "/_pkg/theme/steven/paper/1.0.0-0123456789ABCDEF/x.css", "/_pkg/theme/steven/paper/1.0-0123456789abcdef/x.css", "/_pkg/theme/steven/Paper/1.0.0-0123456789abcdef/x.css", "/_pkg/theme/steven/1.0.0-0123456789abcdef/x.css", "/_pkg/plugin/steven/paper/1.0.0-0123456789abcdef/x.css", "/_pkg/theme/steven/paper/1.0.00123456789abcdef/x.css"]},
+  "content_types": {"_note": "package_store::content_type; null is unknown (the Worker sends application/octet-stream).", "cases": [["a/B.WOFF2", "font/woff2"], ["x.bin", null], ["x", null], ["a.b/c", null], ["x.html", "text/html"], ["x.htm", "text/html"], ["x.css", "text/css"], ["x.js", "application/javascript"], ["x.mjs", "application/javascript"], ["x.json", "application/json"], ["x.map", "application/json"], ["x.webmanifest", "application/manifest+json"], ["x.txt", "text/plain"], ["x.xml", "application/xml"], ["x.svg", "image/svg+xml"], ["x.png", "image/png"], ["x.JPG", "image/jpeg"], ["x.jpeg", "image/jpeg"], ["x.gif", "image/gif"], ["x.webp", "image/webp"], ["x.avif", "image/avif"], ["x.ico", "image/x-icon"], ["x.woff", "font/woff"], ["x.ttf", "font/ttf"], ["x.wasm", "application/wasm"], ["x.toString", null], ["x.constructor", null], ["x.CSS\u0130", null]]}
+}

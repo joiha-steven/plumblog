@@ -32,7 +32,7 @@ const wasm = async () => (await load()).default;
 // Lazy JS modules (docs/ARCHITECTURE.md; crates/worker/src/lazy_js.rs lists each name with the
 // only bindings it gets): the wasm calls this after routing and authorizing, with a plain object
 // it built (no headers), those bindings and maybe the request body. Each is imported only then.
-const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs") };
+const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs"), packages: () => import("./packages-api.mjs") };
 globalThis.__plumblogLazy = (name, input, bindings, body) => LAZY[name]().then((m) => m.handle(input, bindings, body));
 
 // Security headers on every answer, set here so cache and R2 hits carry them as wasm answers
@@ -78,7 +78,7 @@ const inLang = (p, rest) => {
 };
 const isLangSearch = (p) => inLang(p, "search");
 const isReaderPath = (p) =>
-  !(p.startsWith("/api/") || p === "/mcp" || p.startsWith("/media/") || p === "/admin" || p.startsWith("/admin/") || p === "/healthz" || p === "/search" || isLangSearch(p));
+  !(p.startsWith("/api/") || p === "/mcp" || p.startsWith("/media/") || p.startsWith("/_pkg/") || p === "/admin" || p.startsWith("/admin/") || p === "/healthz" || p === "/search" || isLangSearch(p));
 
 // Rust's pages::search::clean, so a key's variants render the same page: Rust's whitespace
 // (White_Space: U+0085 yes, U+FEFF no, unlike \s) as one space, trimmed, 100 code points; case
@@ -93,8 +93,16 @@ const searchQ = (req, url) => {
   return norm(q ?? "");
 };
 
-/** "" (embedded theme), "-t<16 hex>" (pushed theme with its tag binding), or null (ask wasm). */
-function themeTag(env) {
+/**
+ * "" (embedded theme), "-t<16 hex>" (pushed theme with its tag binding), "-p<16 hex>" (theme
+ * installed in R2: `site.theme_package` ends in `#<16 hex>`, plumblog_model::package_store::package_tag;
+ * it wins over the pushed theme), or null (ask wasm).
+ */
+function themeTag(env, pkg) {
+  if (pkg != null) {
+    const m = /#([0-9a-f]{16})$/.exec(pkg);
+    return m ? `-p${m[1]}` : null;
+  }
   const name = env.PLUMBLOG_THEME;
   if (name === undefined || name === null) return "";
   if (typeof name !== "string") return null;
@@ -125,11 +133,11 @@ const notModified = (etag) => new Response(null, { status: 304, headers: { etag,
  * For a search (`q` set) a miss is `[key, tag]`, for fetch to store wasm's answer under.
  */
 async function cached(req, url, env, ctx, q) {
-  const tag = themeTag(env);
-  if (tag === null) return null;
-  const row = await env.DB.prepare("SELECT content_version FROM site WHERE id = 1").first();
+  const row = await env.DB.prepare("SELECT content_version, theme_package FROM site WHERE id = 1").first();
   const version = row?.content_version;
   if (!Number.isSafeInteger(version) || version < 0) throw new Error(`content_version is ${JSON.stringify(version)}`);
+  const tag = themeTag(env, row.theme_package);
+  if (tag === null) return null;
   const id = env.CF_VERSION_METADATA?.id;
   const page = `/v${version}${tag}${url.pathname}`;
   const cacheKey = `${url.origin}/__page${typeof id === "string" ? `/${id}` : ""}${page}${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`;
@@ -165,7 +173,7 @@ async function stored(req, env, ctx, key, cacheKey) {
   if (!obj) return null;
   const m = obj.customMetadata ?? {};
   const res = new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "" } });
-  for (const k of ["etag", "cache-control", "x-plumblog-theme"]) if (m[k] !== undefined) res.headers.set(k, m[k]);
+  for (const k of ["etag", "cache-control", "x-plumblog-theme", "x-plumblog-package"]) if (m[k] !== undefined) res.headers.set(k, m[k]);
   put(ctx, cacheKey, res);
   res.headers.set("x-plumblog-cache", "store");
   res.headers.set(MARK, "js");
@@ -190,12 +198,12 @@ async function due(t, env, c) {
   if (typeof id !== "string") throw new Error("no version id");
   c.n++;
   const r = await env.DB.prepare(
-    "SELECT content_version v, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
+    "SELECT content_version v, theme_package tp, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
       "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   const why = [r.p && "posts", r.d && "deliveries"].filter(Boolean);
-  const tag = themeTag(env);
+  const tag = themeTag(env, r.tp);
   if (tag === null) why.push("theme");
   if (why.length) return why;
   // pages::cache::bucket_name: test builds may name another bucket.
@@ -208,7 +216,7 @@ async function due(t, env, c) {
 // /_pb/hit and feed fetches. If that import fails, nothing is counted and the answer is the same
 // (a hit 204, a feed its page): logged once per isolate. Test builds can make it fail on purpose.
 // Runs the module's `f` (hit or feed); a failure inside `f` is the caller's to log.
-let statsMod, statsFailed;
+let statsMod, statsFailed, pkgMod;
 const lib = { norm, isLangSearch, inLang };
 const stats = (req, url, env, f) =>
   (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
@@ -273,6 +281,14 @@ export default class extends WorkerEntrypoint {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
       return withLoadedMark(secure(res, url), env);
     };
+    // An installed theme's files: no wasm, and the edge cache once seen (packages.mjs).
+    if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/_pkg/theme/")) {
+      const res = await (pkgMod ??= import("./packages.mjs"))
+        .then((m) => m.serveAsset(req, url, env, ctx))
+        .catch((e) => (console.error(`packages.asset_failed ${url.pathname}: ${e?.stack ?? e}`), new Response(null, { status: 500 })));
+      res.headers.set(MARK, "js");
+      return out(res);
+    }
     let q, miss;
     if ((req.method === "GET" || req.method === "HEAD") && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
       try {
@@ -285,9 +301,10 @@ export default class extends WorkerEntrypoint {
     }
     const res = await new (await wasm())(ctx, env).fetch(req);
     // A search wasm marked public (a 200 the store fully answered), rendered by the theme the
-    // key names (a pushed theme that failed to load renders the default, untagged).
+    // key names (a pushed or installed theme that failed to load renders the default, untagged).
     const h = res.headers;
-    if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (h.get("x-plumblog-theme") ?? "") === miss[1].slice(2)) put(ctx, miss[0], res);
+    const p = h.get("x-plumblog-package"), t = h.get("x-plumblog-theme");
+    if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (p ? `-p${p}` : t ? `-t${t}` : "") === miss[1]) put(ctx, miss[0], res);
     return out(res);
   }
 

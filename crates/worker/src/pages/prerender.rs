@@ -178,6 +178,9 @@ struct Report {
     unfinished: bool,
     failed: Vec<String>,
     error: Option<String>,
+    /// Why the pre-render waits for the reader text (`reader_locales::why_waiting`), logged
+    /// with the run's prefix.
+    waiting: Option<String>,
 }
 
 impl Report {
@@ -251,6 +254,9 @@ async fn run(
         !clean.unfinished
     );
     let stored = prerender(env, store, &bucket, id, version, b, pre).await;
+    if let Some(why) = &pre.waiting {
+        console_log!("{prefix} job.run {PRERENDER_JOB} waiting: {why}");
+    }
     console_log!(
         "{prefix} job.run {PRERENDER_JOB} stored={stored} failed={} finished={}",
         pre.failed.len(),
@@ -289,10 +295,7 @@ async fn prerender(
         // pages left unstored are marked handled: wait (unfinished, nothing marked) rather than
         // lose the version's pre-render. A site in embedded languages only never waits.
         Ok(s) if crate::reader_locales::waits_for(&s.languages) => {
-            console_log!(
-                "job.run {PRERENDER_JOB} waiting: {}",
-                crate::reader_locales::why_waiting(&s.languages)
-            );
+            report.waiting = Some(crate::reader_locales::why_waiting(&s.languages));
             report.unfinished = true;
             return 0;
         }

@@ -14,7 +14,7 @@ pub const MAX_FILES: usize = 2_000;
 /// `blog theme check` refuses them).
 pub const MAX_TEXT: u64 = 4 * 1024 * 1024;
 /// Largest file a push uploads (Workers static assets); bigger files are not read at all.
-pub const MAX_FILE: u64 = 25 * 1024 * 1024;
+pub const MAX_FILE: u64 = plumblog_model::package_store::MAX_FILE;
 
 #[derive(Default)]
 pub struct DirFiles {

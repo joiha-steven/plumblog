@@ -658,6 +658,7 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
+mod packages;
 mod update;
 
 pub const SHAPES: &[Shape] = &[
@@ -960,6 +961,8 @@ pub const SHAPES: &[Shape] = &[
     update::RUNNING,
     update::LATEST,
     update::TOKEN,
+    packages::PACKAGE,
+    packages::LIST,
 ];
 
 #[must_use]

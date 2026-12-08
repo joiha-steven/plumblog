@@ -30,7 +30,7 @@ pub const OPTION_TYPES: &[&str] = &[
 /// unescaped (docs/ARCHITECTURE.md, Plugins and options).
 pub const OPTION_FORMATS: &[&str] = &["css", "html"];
 /// Where an installed theme comes from: built into the Worker, or `blog theme push`.
-pub const THEME_SOURCES: &[&str] = &["embedded", "pushed"];
+pub const THEME_SOURCES: &[&str] = &["embedded", "pushed", "installed"];
 /// `plumblog_syslog::EventKind::ALL`, in order.
 pub const LOG_KINDS: &[&str] = &[
     "auth.sign_in",

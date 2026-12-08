@@ -241,6 +241,9 @@ describe("mcp tools", () => {
       .map((r) => `${r.method} ${r.path}`)
       .filter((k) => !["GET /api/v1/reference", "POST /api/v1/media", "GET /api/v1/media/{id}/original", "POST /api/v1/media/{id}/variants", "PUT /api/v1/site/icons/{size}"].includes(k))
       .filter((k) => !k.includes(" /api/v1/media/uploads"))
+      // Installing or switching a theme puts code on the site: the owner's call through the CLI
+      // or the admin, never an MCP tool (api.rs, mcp_tool); blob uploads are raw bytes too.
+      .filter((k) => !k.includes(" /api/v1/packages"))
       .sort();
     const r = await rpc("tools/list");
     const tools = r.json.result.tools;

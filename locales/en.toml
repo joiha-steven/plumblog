@@ -1134,6 +1134,30 @@ theme_push_pending = "This bundle has database migrations the site has not run y
 theme_rollback_unknown = "Version {version} was not made by a theme push recorded in this folder. Recent versions with a theme: {list}. See `blog theme list`."
 theme_rollback_no_record = "No theme push is recorded in {path}, so there is no theme to go back from. `blog rollback` goes back to the version before the last deploy."
 
+[cli.deploy_package]
+unread = "Could not read which installed theme is active ({error}), so / is checked for any theme."
+invalid = "The site's active installed theme {value} is not a valid reference, so the site shows its bundled theme; / is checked for that."
+label_default = "the default theme"
+label_pushed = "the pushed theme {tag}"
+label_installed = "the installed theme {hash}"
+fallback = "Warning: the installed theme {package} is active, but / was rendered with the bundled theme: the site could not use it (its files are missing from storage, or this version of plumblog no longer supports it). The deploy stands. The system log says why under theme.package_invalid; run blog theme use to pick another theme, or blog theme install to install it again or a newer version."
+seen_other = "/ was rendered with {got}, not {want}"
+
+[cli.backup_packages]
+start = "Copying installed themes and plugins into the backup."
+done = "Installed themes and plugins: {objects} files ({bytes} bytes) in the backup, {copied} copied now and {kept} already there and checked."
+incomplete = "The backup is not complete: {failed} files of installed themes or plugins failed. The lines above say which; run blog backup again to retry."
+blob_mismatch = "{key}: {reason}, so this copy is damaged. Not saved."
+missing = "Warning: {count} files the database names for installed themes are not in the backup: {list}. A site restored from it shows its bundled theme until you install those themes again."
+refs_unread = "Could not check which installed theme files the database names ({error})."
+reason_name = "its SHA-256 {sha} is not its name"
+
+[cli.restore_packages]
+plan = "Plan for installed themes and plugins: {ready} files ({bytes} bytes) in the backup and checked."
+done = "Installed themes and plugins: put back {put} files, skipped {skipped} the site already has, {failed} failed."
+missing = "Warning: {count} files the database names for installed themes are neither in the backup nor on the site: {list}. The site shows its bundled theme until you install those themes again."
+readback_other = "R2 holds other bytes there"
+
 [cli.lock]
 # The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
 unknown = "unknown"
@@ -1231,7 +1255,7 @@ sums_unsafe_name = "line {line}: the file name is not allowed"
 sums_duplicate = "{name} is listed twice"
 
 [cli.theme]
-about = "Make, check and publish themes (new, dev, check, push, rollback, list)"
+about = "Make, check and publish themes (new, dev, check, push, install, use, installed, rollback, list)"
 dir_value = "FOLDER"
 name_value = "NAME"
 port_value = "PORT"
@@ -1266,6 +1290,42 @@ dir_help = "The theme folder (checked first; any error stops the push)"
 default_help = "Go back to the default theme instead"
 pushing = "Pushing theme {name} {version} ({hash})."
 default = "Switching to the default theme."
+
+[cli.theme.install]
+about = "Put a theme on the site with no deploy: check it, upload its files, then make it the active theme"
+dir_help = "The theme folder (checked first; any error stops the install)"
+no_activate_help = "Install only; switch to it later with `blog theme use`"
+uploading = "Uploading {count} files ({size}\u00a0MB)…"
+installed = "Installed {id} {version}"
+not_active = "It is not active yet. Switch to it with `blog theme use {id}@{version}`."
+active = "Now active"
+no_id = "theme.toml has no id. Add one like id = \"you/my-theme\" (your name, a slash, the theme's name)."
+err_token = "No site token found. Make an owner token with `blog token create`, then set {var} to it and run this again."
+err_forbidden = "The site did not accept this token, or it cannot manage themes (it needs the theme.manage permission). Use an owner token from `blog token create`."
+err_invalid_field = "The site refused the theme: check {field} in theme.toml."
+err_invalid = "The site refused the theme. Run `blog theme check` and fix what it reports."
+err_incomplete = "The site is still missing {count} of the theme's files. Run the same command again."
+err_conflict = "This version is already installed with other content. Raise the version in theme.toml and install again."
+err_network = "Could not reach the site ({detail}). Check your connection and run the same command again: files already uploaded are not sent twice."
+
+[cli.theme.use]
+about = "Switch to an installed theme (also how you go back to an older one), or to the default theme"
+target_help = "The installed theme, as id@version (see `blog theme installed`)"
+target_value = "ID@VERSION"
+default_help = "Switch to the default theme that comes with plumblog"
+default = "Now using the default theme"
+err_target = "\"{target}\" is not id@version. Write it like you/my-theme@1.2.0."
+err_not_installed = "That theme version is not installed on the site. See `blog theme installed`."
+
+[cli.theme.installed]
+about = "List the themes installed on the site"
+empty = "No theme is installed on the site."
+col_id = "Theme"
+col_version = "Version"
+col_status = "Status"
+status_active = "active"
+status_previous = "previous"
+status_installed = "installed"
 
 [cli.theme.rollback]
 about = "Go back to the version before the last theme push, or to a version an earlier theme push made"
@@ -2718,6 +2778,8 @@ media_daily_quota = "The daily upload limit was reached"
 api_daily_write_limit = "A token or account reached its daily write limit"
 plugin_marker_failed = "A plugin switch was not fully applied; try again"
 plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
+package_invalid = "A theme or plugin upload was refused: a file did not match its checksum, or the theme did not load"
+package_incomplete = "A theme upload was refused: some of its files were not uploaded yet"
 settings_languages_over_budget = "A change of site languages was refused: it would pass the daily write limit of a token or account"
 settings_languages_over_d1 = "A change of site languages was refused: it would pass the free plan's daily database writes"
 settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"

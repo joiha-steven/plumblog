@@ -52,6 +52,8 @@ export const ERROR_CODES = [
   "api.daily_write_limit",
   "plugin.marker_failed",
   "plugin.cleanup_pending",
+  "package.invalid",
+  "package.incomplete",
   "store.daily_limit",
   "settings.languages_over_budget",
   "settings.languages_over_d1",
@@ -201,6 +203,7 @@ export type OptionFormat = (typeof OPTION_FORMATS)[number];
 export const THEME_SOURCES = [
   "embedded",
   "pushed",
+  "installed",
 ] as const;
 export type ThemeSource = (typeof THEME_SOURCES)[number];
 
@@ -695,6 +698,17 @@ export interface UpdateLatest {
 }
 export interface UpdateToken {
   remember_token: boolean;
+}
+export interface Package {
+  kind: string;
+  id: string;
+  version: string;
+  hash: string;
+  status: string;
+  installed_at: number;
+}
+export interface PackageList {
+  packages: Package[];
 }
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
@@ -1320,5 +1334,16 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "update_token": {
     "remember_token": "boolean",
+  },
+  "package": {
+    "kind": "string",
+    "id": "string",
+    "version": "string",
+    "hash": "string",
+    "status": "string",
+    "installed_at": "integer",
+  },
+  "package_list": {
+    "packages": "shape:package[]",
   },
 };

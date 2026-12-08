@@ -16,7 +16,11 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         // them, so the routes around it are no use to MCP either.
         // User admin and the updater are session only, and MCP is token only: no tool could
         // ever be allowed.
-        RouteId::Reference
+        RouteId::PackageList
+        | RouteId::PackageBlobPut
+        | RouteId::PackageThemeInstall
+        | RouteId::PackageThemeActivate
+        | RouteId::Reference
         | RouteId::MediaUpload
         | RouteId::MediaUploadStart
         | RouteId::MediaUploadGet

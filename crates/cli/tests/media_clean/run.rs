@@ -801,3 +801,28 @@ fn trash_waits_for_young_keys_then_finishes_and_discard_is_last() {
         Some(RouteId::MediaCleanDiscard)
     );
 }
+
+/// Installed packages share the bucket (`packages/`): a run backs them up but never sends one
+/// to discard and never deletes one.
+#[test]
+fn installed_package_files_are_never_discarded_or_deleted() {
+    let (fake, dir, site) = site_with(1, 1);
+    let body = "font bytes";
+    let blob = format!("packages/blobs/{}", crate::backup::sha_hex(body.as_bytes()));
+    put_object(&fake, &blob, body, None);
+    put_object(&fake, ORPHAN, "left by a run", None);
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    assert!(fake.state().objects.keys().any(|k| k.ends_with(&blob)));
+    for d in routes(&site, RouteId::MediaCleanDiscard) {
+        assert_eq!(d.body["keys"], serde_json::json!([ORPHAN]));
+    }
+    for req in fake.requests() {
+        assert!(
+            !(req.method == "DELETE" && req.path.contains("packages")),
+            "{} {}",
+            req.method,
+            req.path
+        );
+    }
+}

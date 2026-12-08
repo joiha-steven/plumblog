@@ -1,0 +1,2 @@
+# why: the two package error codes (`package.invalid`, `package.incomplete`, #456) join ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer; measured after merging main with the updater's codes: shell 26991 over a cap of 26987.
+shell 10

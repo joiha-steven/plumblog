@@ -27,7 +27,8 @@ were then, passkey counters too: sign in once with each passkey, and remove any 
 recognise.
 `blog restore --media` (after the database) puts back each file the database lists and R2 lacks,
 from `backups/media` (`--from <dir>`) when `manifest.json` vouches for it, never overwriting; a file over 300 MiB (the API's limit for
-one upload) goes up in parts through R2's S3 API, same token.
+one upload) goes up in parts through R2's S3 API, same token. Installed themes come back from
+`backups/packages` too; one missing from both only warns, and the site shows its bundled theme.
 Re-runs fix Cloudflare errors; other failures need the owner (see the error). The OS frees
 `.blog-deploy.lock` even for a killed run: never delete it (network drive: `blog guide setup`).
 
