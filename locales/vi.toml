@@ -1416,7 +1416,7 @@ served_other = "trang đang phục vụ giao diện {served}, nhưng bản ghi �
 document_too_large = "theme.json sẽ nặng {size} byte; giới hạn là {max} (Worker sẽ không tải nó)"
 
 [cli.plugin]
-about = "Kiểm tra plugin (check)"
+about = "Kiểm tra, đóng gói và cài plugin"
 dir_value = "THƯ MỤC"
 
 [cli.plugin.check]
@@ -1441,6 +1441,34 @@ dir_help = "Thư mục để ghi package.key và minisign.pub (để ngoài thư
 about = "Kiểm tra file zip của gói như blog sẽ làm trước khi cài"
 zip_help = "File zip của gói"
 
+[cli.plugin.install]
+about = "Đưa một gói plugin lên trang mà không cần deploy, rồi dùng phiên bản đó"
+zip_help = "File zip tạo bằng `blog plugin pack` (được kiểm tra trước; có lỗi là dừng cài)"
+no_activate_help = "Chỉ cài; dùng sau bằng `blog plugin use`"
+hosts = "Plugin này tải từ hoặc gửi tới các trang ngoài: {hosts}"
+no_hosts = "Plugin này không khai trang ngoài nào."
+signed = "Đã ký bằng khoá {key}."
+unsigned = "File zip này chưa ký, nên không có gì chứng minh ai làm ra nó. Plugin chạy trên mọi trang của blog: chỉ cài plugin từ người bạn tin."
+not_active = "Plugin chưa được dùng. Dùng nó bằng `blog plugin use {id}@{version}`."
+active = "Đang dùng phiên bản này. Bật plugin trong Cài đặt > Plugin nếu chưa bật."
+err_folder = "{path} là thư mục. Đóng gói trước bằng `blog plugin pack`, rồi cài file zip."
+err_forbidden = "Trang không nhận token này, hoặc token không được quản lý plugin (cần quyền theme.manage và plugin.manage). Dùng token chủ trang tạo bằng `blog token create`."
+
+[cli.plugin.use]
+about = "Dùng một phiên bản plugin đã cài (cũng là cách quay về bản cũ), hoặc thôi dùng một plugin"
+target_help = "Plugin đã cài, dạng id@version (xem `blog plugin installed`)"
+off_help = "Thôi dùng plugin này (ghi id); các phiên bản vẫn được giữ để quay lại"
+off_value = "ID"
+off = "Đã thôi dùng {id}. Dùng lại bằng `blog plugin use`."
+err_target = "\"{target}\" không phải id@version. Viết như ban/plugin-cua-ban@1.2.0."
+err_not_installed = "Phiên bản plugin này chưa được cài trên trang. Xem `blog plugin installed`."
+err_conflict = "Trang không dùng được plugin này: một plugin đang dùng khác trùng tên, hoặc đã dùng đủ 16 plugin. Thôi dùng một plugin bằng `blog plugin use --off <id>` (xem `blog plugin installed`)."
+
+[cli.plugin.installed]
+about = "Liệt kê các plugin đã cài trên trang"
+empty = "Trang chưa cài plugin nào."
+col_id = "Plugin"
+
 [cli.package.kind]
 theme = "giao diện"
 plugin = "plugin"
@@ -1448,6 +1476,8 @@ plugin = "plugin"
 [cli.package.wrong]
 not_theme = "{path} là plugin, không phải giao diện. Hãy dùng `blog plugin pack`."
 not_plugin = "{path} là giao diện, không phải plugin. Hãy dùng `blog theme pack`."
+zip_not_theme = "{path} là gói plugin. Cài nó bằng `blog plugin install`."
+zip_not_plugin = "{path} là gói giao diện. Cài nó bằng `blog theme install`."
 
 [cli.finding]
 error = "lỗi"

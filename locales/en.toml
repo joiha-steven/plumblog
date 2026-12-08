@@ -1442,7 +1442,7 @@ served_other = "the site serves theme {served}, but the deploy record names {rec
 document_too_large = "theme.json would be {size} bytes; the limit is {max} (the Worker would not load it)"
 
 [cli.plugin]
-about = "Check plugins (check)"
+about = "Check, pack and install plugins"
 dir_value = "FOLDER"
 
 [cli.plugin.check]
@@ -1467,6 +1467,34 @@ dir_help = "The folder to write package.key and minisign.pub in (keep it outside
 about = "Check a package zip the way a blog will before installing it"
 zip_help = "The package zip"
 
+[cli.plugin.install]
+about = "Put a plugin package on the site with no deploy, then make that version the active one"
+zip_help = "A zip made by `blog plugin pack` (checked first; any error stops the install)"
+no_activate_help = "Install only; make it active later with `blog plugin use`"
+hosts = "It loads from or sends to these outside sites: {hosts}"
+no_hosts = "It declares no outside sites."
+signed = "Signed with key {key}."
+unsigned = "This zip isn't signed, so nothing proves who made it. A plugin runs on every page of your blog: only install plugins from people you trust."
+not_active = "It is not active yet. Make it active with `blog plugin use {id}@{version}`."
+active = "Now active. Turn it on in Settings > Plugins if it isn't on yet."
+err_folder = "{path} is a folder. Pack it first with `blog plugin pack`, then install the zip."
+err_forbidden = "The site did not accept this token, or it cannot manage plugins (it needs the theme.manage and plugin.manage permissions). Use an owner token from `blog token create`."
+
+[cli.plugin.use]
+about = "Make an installed plugin version the active one (also how you go back to an older one), or stop using a plugin"
+target_help = "The installed plugin, as id@version (see `blog plugin installed`)"
+off_help = "Stop using this plugin (give its id); its versions stay installed so you can go back"
+off_value = "ID"
+off = "Stopped using {id}. Go back to it with `blog plugin use`."
+err_target = "\"{target}\" is not id@version. Write it like you/my-plugin@1.2.0."
+err_not_installed = "That plugin version is not installed on the site. See `blog plugin installed`."
+err_conflict = "The site can't make it active: another active plugin has the same name, or 16 plugins are active already. Stop using one with `blog plugin use --off <id>` (see `blog plugin installed`)."
+
+[cli.plugin.installed]
+about = "List the plugins installed on the site"
+empty = "No plugin is installed on the site."
+col_id = "Plugin"
+
 [cli.package.kind]
 theme = "theme"
 plugin = "plugin"
@@ -1474,6 +1502,8 @@ plugin = "plugin"
 [cli.package.wrong]
 not_theme = "{path} is a plugin, not a theme. Use `blog plugin pack`."
 not_plugin = "{path} is a theme, not a plugin. Use `blog theme pack`."
+zip_not_theme = "{path} is a plugin package. Install it with `blog plugin install`."
+zip_not_plugin = "{path} is a theme package. Install it with `blog theme install`."
 
 [cli.finding]
 error = "error"

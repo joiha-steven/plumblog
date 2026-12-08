@@ -4,7 +4,7 @@
 // Rules shared with Rust (the api range, the theme hash) are pinned by
 // crates/model/tests/package-cases.json (tools/worker-test/packages-js.test.mjs reads it too).
 // scripts/worker-entry ships this file with whole-line comments stripped.
-import { API, MAX_DOCUMENT, THEME_API, isSha256, packageId, plainObject, themeRef, utf8 } from "./packages.mjs";
+import { API, MAX_DOCUMENT, THEME_API, isSha256, packageId, packageRef, plainObject, utf8 } from "./packages.mjs";
 
 // A refusal with an API error code (crates/model/src/lib.rs ErrorCode::as_str); the wasm picks
 // the status and logs `detail`. `extra`: fields the error body carries besides `error`.
@@ -39,9 +39,12 @@ function byteOrder(a, b) {
   return x.length - y.length;
 }
 
-/** crates/render/src/pushed.rs PushedTheme::hash_input, as bytes. */
-export function hashInput(files, assets) {
-  const parts = ["plumblog-theme 1\n"];
+/**
+ * crates/render/src/pushed.rs PushedTheme::hash_input (or pushed_plugin.rs
+ * PushedPlugin::hash_input, `kind` "plugin"), as bytes.
+ */
+export function hashInput(files, assets, kind = "theme") {
+  const parts = [`plumblog-${kind} 1\n`];
   const len = (s) => utf8.encode(s).length;
   for (const p of Object.keys(files).sort(byteOrder)) parts.push(`f ${len(p)} ${p} ${len(files[p])}\n`, files[p], "\n");
   for (const p of Object.keys(assets).sort(byteOrder)) parts.push(`a ${len(p)} ${p} ${assets[p]}\n`);
@@ -54,19 +57,33 @@ export const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256",
 const safePath = (p) => !p.includes("\\") && p.split("/").every((s) => s !== "" && s !== "." && s !== "..");
 // serde_json refuses a lone surrogate escape; JSON.parse keeps it.
 const wellFormed = (s) => typeof s === "string" && (s.isWellFormed ? s.isWellFormed() : !/[\ud800-\udfff]/.test(s.replace(/[\ud800-\udbff][\udc00-\udfff]/g, "")));
-function stringMap(v, what) {
+function stringMap(v, what, doc) {
   if (!plainObject(v) || !Object.entries(v).every(([k, s]) => wellFormed(k) && wellFormed(s))) {
-    throw packageInvalid(`theme.json: ${what} is not a map of strings`);
+    throw packageInvalid(`${doc}: ${what} is not a map of strings`);
   }
   return v;
 }
 
+// A plugin's declared outside hosts and the slots its partials fill, which install answers so
+// the CLI and the admin can show them (crates/render/src/plugin: `capabilities.hosts`,
+// `partials/<slot>.html`).
+function declared(m, files) {
+  const hosts = plainObject(m.capabilities) && Array.isArray(m.capabilities.hosts) ? m.capabilities.hosts.filter((h) => typeof h === "string") : [];
+  const slots = Object.keys(files)
+    .filter((p) => /^partials\/[^/]+\.html$/.test(p))
+    .map((p) => p.slice("partials/".length, -".html".length))
+    .sort();
+  return { hosts, slots };
+}
+
 /**
  * The install body checked as crates/worker/src/api/v1/packages.rs `checked` does, up to the
- * theme load itself (templates, options, styles), which only Rust can run.
- * Returns the parsed document and its reference.
+ * theme or plugin load itself (templates, options, styles, partials, `package_problems`),
+ * which only Rust can run. `kind`: the kind the route installs; a document of the other kind
+ * is refused. Returns the parsed document and its reference.
  */
-export async function checkedDocument(bytes) {
+export async function checkedDocument(bytes, kind = "theme") {
+  const doc = kind === "plugin" ? "plugin document" : "theme.json";
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -77,46 +94,49 @@ export async function checkedDocument(bytes) {
   try {
     v = JSON.parse(text);
   } catch (e) {
-    throw packageInvalid(`theme.json: ${e.message}`);
+    throw packageInvalid(`${doc}: ${e.message}`);
   }
-  if (!plainObject(v)) throw packageInvalid("theme.json: not an object");
+  if (!plainObject(v)) throw packageInvalid(`${doc}: not an object`);
+  // A theme document has no `kind` (or "theme"); a plugin one says "plugin".
+  if ((v.kind ?? "theme") !== kind) throw packageInvalid(`${doc}: kind ${JSON.stringify(v.kind ?? "theme")} is not a ${kind}; install it as a ${v.kind ?? "theme"}`);
   const id = typeof v.id === "string" ? v.id : "";
   const pid = packageId(id);
   if (!pid) throw packageInvalid(`id ${JSON.stringify(id)} is not <author>/<name>`);
   // PushedTheme::parse.
   const { api, name, version, hash } = v;
   if (!Number.isInteger(api) || api < 0 || api > 0xffffffff || !wellFormed(name) || !wellFormed(version) || !wellFormed(hash)) {
-    throw packageInvalid("theme.json: api, name, version and hash must be a number and strings");
+    throw packageInvalid(`${doc}: api, name, version and hash must be a number and strings`);
   }
-  const files = stringMap(v.files, "files");
-  const assets = v.assets === undefined ? {} : stringMap(v.assets, "assets");
-  if (api !== THEME_API) throw packageInvalid(`theme.json: api ${api} is not ${THEME_API}; push the theme again with a matching blog`);
-  if (name !== pid.name) throw packageInvalid(`theme.json: name ${JSON.stringify(name)} is not the active theme ${JSON.stringify(pid.name)}`);
-  if (!isSha256(hash)) throw packageInvalid("theme.json: hash is not 64 lowercase hex digits");
+  const files = stringMap(v.files, "files", doc);
+  const assets = v.assets === undefined ? {} : stringMap(v.assets, "assets", doc);
+  if (api !== THEME_API) throw packageInvalid(`${doc}: api ${api} is not ${THEME_API}; push the ${kind} again with a matching blog`);
+  if (name !== pid.name) throw packageInvalid(`${doc}: name ${JSON.stringify(name)} is not the active ${kind} ${JSON.stringify(pid.name)}`);
+  if (!isSha256(hash)) throw packageInvalid(`${doc}: hash is not 64 lowercase hex digits`);
   const bad = [...Object.keys(files), ...Object.keys(assets)].find((p) => !safePath(p));
-  if (bad !== undefined) throw packageInvalid(`theme.json: file path ${JSON.stringify(bad)} is not a plain relative path`);
+  if (bad !== undefined) throw packageInvalid(`${doc}: file path ${JSON.stringify(bad)} is not a plain relative path`);
   const noSha = Object.keys(assets).find((p) => !isSha256(assets[p]));
-  if (noSha !== undefined) throw packageInvalid(`theme.json: asset ${JSON.stringify(noSha)} has no SHA-256`);
-  const ref = themeRef(id, version, hash);
+  if (noSha !== undefined) throw packageInvalid(`${doc}: asset ${JSON.stringify(noSha)} has no SHA-256`);
+  const ref = packageRef(kind, id, version, hash);
   if (!ref) throw packageInvalid(`version ${JSON.stringify(version)} is not semver`);
-  // manifest_matches: the contract fields an install needs in theme.toml.
+  // manifest_matches: the contract fields an install needs in theme.toml (plugin.toml).
+  const toml = `${kind}.toml`;
   let m = null;
   try {
-    m = files["theme.toml.json"] === undefined ? null : JSON.parse(files["theme.toml.json"]);
+    m = files[`${toml}.json`] === undefined ? null : JSON.parse(files[`${toml}.json`]);
   } catch {
     m = null;
   }
   const field = (k) => (plainObject(m) && typeof m[k] === "string" ? m[k] : undefined);
-  if (field("id") !== id) throw packageInvalid(`theme.toml id ${JSON.stringify(field("id") ?? null)} is not ${JSON.stringify(id)}`);
-  if (field("version") !== version) throw packageInvalid(`theme.toml version ${JSON.stringify(field("version") ?? null)} is not ${JSON.stringify(version)}`);
-  if (!plainObject(m) || m.api === undefined) throw packageInvalid("theme.toml has no api range");
-  const got = await sha256(hashInput(files, assets));
+  if (field("id") !== id) throw packageInvalid(`${toml} id ${JSON.stringify(field("id") ?? null)} is not ${JSON.stringify(id)}`);
+  if (field("version") !== version) throw packageInvalid(`${toml} version ${JSON.stringify(field("version") ?? null)} is not ${JSON.stringify(version)}`);
+  if (!plainObject(m) || m.api === undefined) throw packageInvalid(`${toml} has no api range`);
+  const got = await sha256(hashInput(files, assets, kind));
   if (got !== hash) throw packageInvalid(`hash ${hash} does not match the content (${got})`);
   // Stored as sent (the reader ignores `id`), so it must fit the reader's cap as it is.
   if (bytes.byteLength > MAX_DOCUMENT) throw packageInvalid(`over ${MAX_DOCUMENT} bytes`);
   // The parts of Theme::load that need no theme engine: the api range and the manifest name.
   const apiError = checkApi(m.api);
-  if (apiError) throw packageInvalid(`theme.toml: ${apiError}`);
-  if (m.name !== pid.name) throw packageInvalid(`theme name ${JSON.stringify(m.name ?? null)} is not the active theme ${JSON.stringify(pid.name)}`);
-  return { id, version, hash, assets, ref };
+  if (apiError) throw packageInvalid(`${toml}: ${apiError}`);
+  if (m.name !== pid.name) throw packageInvalid(`${kind} name ${JSON.stringify(m.name ?? null)} is not the active ${kind} ${JSON.stringify(pid.name)}`);
+  return { kind, id, version, hash, assets, ref, ...(kind === "plugin" ? declared(m, files) : {}) };
 }
