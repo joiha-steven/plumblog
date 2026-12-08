@@ -76,7 +76,7 @@ export function fakeR2(page = 2) {
 
 // What crates/worker/src/lazy_js.rs `answer` makes of a module's answer: the route's success
 // status, or the error code's status (crates/worker/src/api/mod.rs) with `field` and `extra`.
-export const OK = { list: 200, blob_put: 204, theme_post: 201, zip_post: 201, activate: 200 };
+export const OK = { list: 200, blob_put: 204, theme_post: 201, zip_post: 201, activate: 200, plugin_activate: 200 };
 export const STATUS = { "input.invalid": 400, "package.invalid": 400, "store.not_found": 404, "store.conflict": 409, "package.incomplete": 409, "package.key_changed": 409, "api.body_too_large": 413, "store.failed": 500, internal: 500 };
 export const call = async (b, route, extra = {}, body) => {
   const out = await handle({ route, params: {}, ...extra }, b, body);
@@ -115,16 +115,16 @@ export const stream = (bytes, chunk = 1000) =>
   });
 
 /** What crates/worker/src/api/v1/packages.rs `zip` does: zip_open on the stream, then zip_post
- * with the document and signer it answered (`between` runs in the gap, as a concurrent request could). */
+ * with the kind, document and signer it answered (`between` runs in the gap, as a concurrent request could). */
 export async function zipInstall(b, zip, between = async () => {}) {
   const open = await handle({ route: "zip_open", params: {} }, b, stream(zip));
   if (open.error !== undefined) {
     lines.push(`${open.error}: ${open.detail}`);
     return { status: STATUS[open.error], json: { error: open.error, ...open.extra } };
   }
-  assert.deepEqual(Object.keys(open).sort(), ["document", "signer"]);
+  assert.deepEqual(Object.keys(open).sort(), ["document", "kind", "signer"]);
   await between();
-  return call(b, "zip_post", { json: { signer: open.signer } }, Buffer.from(open.document));
+  return call(b, "zip_post", { json: { signer: open.signer, kind: open.kind } }, Buffer.from(open.document));
 }
 export const CSS = [Buffer.from("b{}"), Buffer.from("c{}"), Buffer.from("d{}")];
 export const themeZip = (version, key, css = CSS[0], tamper) => packageZip(doc(version, { assets: { "m.css": sha(css) } }), [css], key, tamper);

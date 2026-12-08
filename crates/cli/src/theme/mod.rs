@@ -13,6 +13,7 @@ pub mod install;
 mod installed;
 mod motion;
 pub mod package;
+pub mod plugin;
 pub mod push;
 pub mod sample;
 mod secrets;

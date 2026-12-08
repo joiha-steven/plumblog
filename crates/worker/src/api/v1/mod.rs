@@ -560,12 +560,9 @@ pub async fn dispatch(
         id @ (RouteId::PackageList
         | RouteId::PackageBlobPut
         | RouteId::PackageThemeInstall
-        | RouteId::PackageThemeActivate) => packages::handle(ctx, p, id, &input, body).await,
-        // Its body is a stream: `dispatch_part` takes it, never this buffered path.
-        RouteId::PackageZipInstall => Err(Error::new(
-            ErrorCode::Internal,
-            "the package zip route reached the buffered dispatch",
-        )),
+        | RouteId::PackageZipInstall
+        | RouteId::PackageThemeActivate
+        | RouteId::PackagePluginActivate) => packages::handle(ctx, p, id, &input, body).await,
         RouteId::UpdateStatus => update::handle(ctx, p, "status", &input).await,
         RouteId::UpdateToken => update::handle(ctx, p, "token", &input).await,
         RouteId::UpdateRun => update::handle(ctx, p, "run", &input).await,

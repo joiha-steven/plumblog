@@ -4234,6 +4234,17 @@
     },
     {
       "expect": {
+        "count": 4,
+        "sha256": "3c4682b3d8d0324368ea0c0b0b779e7ea930ce3f07e2c245d6ff4bafd7416511"
+      },
+      "input": {
+        "migration": "0038_package_slots.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0038_package_slots.sql"
+    },
+    {
+      "expect": {
         "count": 41,
         "sha256": "8add57cb90dcfdc23867842038edaf5eaa872786bf3f8dd8e72562535a3632a3"
       },

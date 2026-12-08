@@ -34,6 +34,7 @@ const MOVES: &[RouteId] = &[
     RouteId::PluginOptionPut,
     RouteId::PluginOptionsDelete,
     RouteId::PackageThemeActivate,
+    RouteId::PackagePluginActivate,
 ];
 
 /// Routes whose writes no reader page shows, and why.

@@ -274,6 +274,8 @@ enum PluginAction {
     },
     #[command(flatten)]
     Pkg(plumblog_cli::package::pack::PluginPackage),
+    #[command(flatten)]
+    Install(plumblog_cli::theme::plugin::PluginInstall),
 }
 
 /// `blog admin`'s help texts.
@@ -447,7 +449,8 @@ fn plugin_help(c: clap::Command, text: &Text) -> clap::Command {
                         .value_name(leak(t(key!("cli.plugin.dir_value"))))
                 })
         });
-    plumblog_cli::package::pack::plugin_help(c, text)
+    let c = plumblog_cli::package::pack::plugin_help(c, text);
+    plumblog_cli::theme::plugin::help(c, text)
 }
 
 /// The clap command with every help text in `text`'s language.
@@ -1074,6 +1077,9 @@ fn theme_command(text: &Text, command: Command) -> Result<String, (Code, String)
         } => theme::check_plugin(text, &dir),
         Command::Plugin {
             action: PluginAction::Pkg(a),
+        } => a.run(text),
+        Command::Plugin {
+            action: PluginAction::Install(a),
         } => a.run(text),
         Command::Theme {
             action: ThemeAction::Pkg(a),

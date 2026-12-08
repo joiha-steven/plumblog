@@ -59,25 +59,42 @@ const mount = (kind, boot, params = PARAMS) => {
 };
 
 for (const kind of ["signin", "setup", "invite", "reset"]) {
-  test(`${kind}: the switch lists each language, the current one pressed`, () => {
+  // A menu, not a row of keys: seven keys pushed the form off a phone screen (audit 2026-12-09).
+  test(`${kind}: the switch is one menu of every language, the current one chosen`, () => {
     const root = mount(kind, { lang: "vi", langs: ["en", "vi"] });
-    const group = root.querySelector(".auth-lang [role=group]");
-    assert.ok(group, "language group");
-    assert.equal(group.getAttribute("aria-label"), en["admin.me.language"]);
-    const keys = [...group.querySelectorAll("button")];
-    assert.deepEqual(keys.map((b) => b.tagName + b.getAttribute("type")), ["BUTTONbutton", "BUTTONbutton"]);
-    assert.deepEqual(keys.map((b) => b.getAttribute("aria-pressed")), ["false", "true"]);
+    const menu = root.querySelector(".auth-lang select");
+    assert.ok(menu, "language menu");
+    assert.equal(menu.getAttribute("aria-label"), en["admin.me.language"]);
+    assert.deepEqual([...menu.options].map((o) => [o.value, o.lang]), [["en", "en"], ["vi", "vi"]]);
+    assert.equal(menu.value, "vi");
   });
 }
 
-test("picking the other language sets the cookie and reloads; the current one does nothing", () => {
+// Not on `change`: on Windows the arrow keys on a closed menu fire it at each step, a reload per step (WCAG 3.2.2).
+test("stepping through the languages reloads nothing; Apply or Enter sets the cookie and reloads", () => {
   const root = mount("setup", { lang: "en", langs: ["en", "vi"] });
-  const [enKey, viKey] = root.querySelectorAll(".auth-lang button");
-  enKey.click();
-  assert.equal(reloads, 0);
-  viKey.click();
+  const menu = root.querySelector(".auth-lang select");
+  const apply = root.querySelector(".auth-lang button");
+  const step = (v) => {
+    menu.value = v;
+    menu.dispatchEvent(new win.Event("change"));
+  };
+  assert.ok(apply.hidden, "nothing to apply on the current language");
+  step("vi");
+  step("en");
+  step("vi");
+  assert.equal(reloads, 0, "arrowing through the menu does not reload");
+  assert.ok(!apply.hidden, "Apply shows once another language is picked");
+  assert.equal(apply.textContent, en["admin.me.language_apply"]);
+  apply.click();
   assert.equal(reloads, 1);
   assert.match(document.cookie, /pb_lang=vi/);
+  menu.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
+  assert.equal(reloads, 2, "Enter applies too");
+  step("en");
+  assert.ok(apply.hidden, "back on the current language: nothing to apply");
+  menu.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
+  assert.equal(reloads, 2, "Enter on the current language does nothing");
 });
 
 for (const kind of ["signin", "setup", "invite", "reset"]) {
