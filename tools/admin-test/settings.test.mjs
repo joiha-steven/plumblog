@@ -1737,3 +1737,31 @@ test("help: the \"?\" opens and closes its text, Escape closes it and keeps the 
   assert.equal(panel.hidden, true, "a second click closes it");
   assert.equal(s.$("#set-upload_daily_bytes-help").querySelector("a"), null, "no guide, no link");
 });
+
+test("unsaved edits ask before an admin link leaves: Stay keeps them, Leave goes", async () => {
+  document.body.replaceChildren(); // earlier tests' forms, some left unsaved, stop holding links once off the page
+  for (const k of ["location", "history"]) Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
+  const s = await mount();
+  // Whether the click was let through: happy-dom's dispatchEvent answers true even when a capturing listener prevented it.
+  const click = () => {
+    const e = new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    s.$('.subnav a[href="/admin/settings/users"]').dispatchEvent(e);
+    return !e.defaultPrevented;
+  };
+  const answer = (key) => [...document.querySelectorAll(".confirm button")].find((b) => b.textContent === en[key]).click();
+  assert.equal(click(), true, "nothing unsaved: the link is not held");
+  win.history.replaceState(null, "", "/admin/settings"); // happy-dom followed that link itself
+  s.type("site_title", "Changed");
+  assert.equal(click(), false, "held: the router leaves a prevented click alone");
+  assert.equal(document.querySelector(".confirm strong").textContent, en["admin.settings.leave_title"]);
+  answer("admin.settings.leave_stay");
+  assert.equal(document.querySelector(".confirm"), null);
+  assert.equal(s.$("#set-site_title").value, "Changed", "the edit is still there");
+  assert.equal(win.location.pathname, "/admin/settings");
+  click();
+  answer("admin.settings.leave_go");
+  assert.equal(win.location.pathname, "/admin/settings/users");
+  win.history.replaceState(null, "", "/admin/settings");
+  delete globalThis.location;
+  delete globalThis.history;
+});

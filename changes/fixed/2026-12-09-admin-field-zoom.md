@@ -1,0 +1,1 @@
+- On an iPhone, tapping some admin fields zoomed the whole page: code-style fields (the update key, webhook addresses, colour codes) and the role menus in People. Every field is now large enough on touch screens that the page stays put.

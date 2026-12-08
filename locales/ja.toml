@@ -1707,6 +1707,10 @@ step_check = "6. 動作を確認します："
 never_share = "トークンをチャット、issue、コミットするファイルに貼り付けないでください。漏えいした場合は、APIトークンのページで再発行してください。"
 
 [admin.settings]
+leave_title = "保存せずに移動しますか？"
+leave_body = "このページの変更はまだ保存されていません。移動すると失われます。"
+leave_stay = "このページに残る"
+leave_go = "保存せずに移動"
 sections = "設定のセクション"
 general = "一般"
 users = "メンバー"
