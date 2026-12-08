@@ -102,7 +102,7 @@ function languageSection(host: LangHost, s: State, offered: string[], redraw: ()
     void change(host, s, c, redraw);
   };
   code.onkeydown = (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       use();
     }
@@ -153,7 +153,7 @@ function translationsSection(host: LangHost, s: State, redraw: () => void): HTML
     void add(host, s, c, redraw);
   };
   code.onkeydown = (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       go1();
     }

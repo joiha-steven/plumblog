@@ -1,6 +1,6 @@
 // The editor's picture upload card (web/admin/src/editor/index.ts) through the real editor in
 // happy-dom with a fake Api and a Map behind IndexedDB: what the card says when the daily
-// database quota is used up.
+// database quota is used up. Also: keys that belong to an input method.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -95,4 +95,26 @@ test("a picture refused on D1's daily limit says when it resets on its card, not
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
   const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
   assert.equal(box.querySelector(".cm-upload .up.fail > span").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+});
+
+test("an Enter or arrow that belongs to an input method stays in the title and the headings filter", async () => {
+  const api = { call: async () => ({ ok: true, value: { series: [], next_cursor: null } }) };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  await m.mountEditor({ root: box, api, post: undefined, user: 1, lang: "en", nonce: "", upload: true, offline: () => false });
+  const press = (el, init) => {
+    const e = new win.KeyboardEvent("keydown", { cancelable: true, bubbles: true, ...init });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const title = box.querySelector(".title-in");
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) assert.equal(press(title, { key: "Enter", ...ime }), false, `title ${JSON.stringify(ime)}`);
+  assert.equal(press(title, { key: "Enter" }), true, "a plain Enter still goes to the body");
+  // The headings list by its shortcut (editor/keys.ts: Mod-Shift-o).
+  press(box.querySelector(".cm-content"), { key: "O", code: "KeyO", keyCode: 79, ctrlKey: true, shiftKey: true });
+  const filter = document.querySelector(`input[aria-label="${en["admin.editor.jump.filter"]}"]`);
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const key of ["Enter", "ArrowDown", "Escape"]) assert.equal(press(filter, { key, ...ime }), false, `headings ${key} ${JSON.stringify(ime)}`);
+  }
+  assert.ok(filter.isConnected, "the list of headings stayed open");
 });
