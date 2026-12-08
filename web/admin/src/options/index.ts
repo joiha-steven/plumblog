@@ -74,6 +74,7 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       if (!r.ok && r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
       const themes = (panel: HTMLElement): void => void panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))));
       const settings = (panel: HTMLElement): void => {
+        panel.replaceChildren(); // the loading rows `later` left
         // The form code: its own chunk, asked for with the menu's, not with this one.
         const form = import("./form");
         form.catch(() => undefined); // awaited below only when a form is drawn
@@ -96,11 +97,17 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
           .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
           .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)));
       };
+      // The hidden tab's chunks and reads wait for the theme list's paint (#229), loading rows
+      // standing in for a tap before then; a link to this tab fills it at once.
+      const later = (panel: HTMLElement): void => {
+        if (tabFromUrl(["installed", "options"]) === "options") return settings(panel);
+        panel.append(loadingRows(3));
+        afterPaint(() => settings(panel));
+      };
       below(
         ...tabs(top, t("admin.settings.appearance"), "th", [
           { key: "installed", label: t("admin.options.tab_installed"), fill: themes },
-          // The hidden tab's chunks and reads wait for the theme list's paint (#229); a link to this tab fills it at once.
-          { key: "options", label: t("admin.options.tab_options"), fill: (panel) => (tabFromUrl(["installed", "options"]) === "options" ? settings(panel) : afterPaint(() => settings(panel))) },
+          { key: "options", label: t("admin.options.tab_options"), fill: later },
         ]),
       );
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
