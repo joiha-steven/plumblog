@@ -157,8 +157,12 @@ impl MediaStore for MemoryStore {
                 .media
                 .get_mut(&id)
                 .ok_or_else(|| not_found("media", id.0))?;
+            let changed = m.alt != alt;
             alt.clone_into(&mut m.alt);
-            s.bump();
+            // As D1's media trigger (migration 0039): only an item a reader page shows.
+            if changed && s.shown(id) {
+                s.bump();
+            }
             Ok(())
         })
     }
@@ -233,6 +237,15 @@ impl State {
     }
 
     /// Whether a published post uses `id` (its bytes and sizes are on reader pages).
+    /// On a reader page: in or the cover of a published post, or named by a setting or a theme
+    /// or plugin option (D1's `MEDIA_SHOWN_*`, `version_rules.rs`).
+    fn shown(&self, id: MediaId) -> bool {
+        let path = format!("/media/{}/", id.0);
+        self.on_published(id)
+            || self.settings.values().any(|(v, _)| v.contains(&path))
+            || self.options.values().any(|(v, _)| v.contains(&path))
+    }
+
     fn on_published(&self, id: MediaId) -> bool {
         self.media_usage(id).into_iter().any(|p| {
             self.posts

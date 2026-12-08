@@ -803,7 +803,14 @@ mod tests {
                         Param::Int(n) => Value::Integer(*n),
                     })
                     .collect();
-                c.execute(&sql, params_from_iter(values)).unwrap()
+                if sql.contains(" RETURNING ") {
+                    // Its rows are the rows it changed, as the Worker counts them.
+                    let mut st = c.prepare(&sql).unwrap();
+                    let rows = st.query_map(params_from_iter(values), |_| Ok(())).unwrap();
+                    rows.count()
+                } else {
+                    c.execute(&sql, params_from_iter(values)).unwrap()
+                }
             })
             .collect()
     }

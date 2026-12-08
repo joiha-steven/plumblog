@@ -56,6 +56,33 @@ const LIVE_OLD: &str =
 const LINK_UPDATE: &str = "EXISTS (SELECT 1 FROM posts WHERE id = OLD.post_id AND status = 'published') \
      OR EXISTS (SELECT 1 FROM posts WHERE id = NEW.post_id AND status = 'published')";
 
+/// A tag or series on a published post (`id` never changes: it is not watched).
+const TAG_LIVE: &str = "EXISTS (SELECT 1 FROM post_tags pt JOIN posts p ON p.id = pt.post_id \
+     WHERE pt.tag_id = OLD.id AND p.status = 'published')";
+// INDEXED BY: with no ANALYZE (D1 runs none) the planner takes posts_admin (status = ?),
+// a read of every live post per series row.
+const SERIES_LIVE: &str = "EXISTS (SELECT 1 FROM posts INDEXED BY posts_series \
+     WHERE series_id = OLD.id AND status = 'published')";
+
+/// Settings no reader page shows: `plumblog_store::INTERNAL_SETTING_KEYS` and the site id
+/// (only the sign-in page reads it). `hidden_settings_match_the_store` keeps the lists equal.
+macro_rules! hidden_settings {
+    () => {
+        "('setup_code_hash', 'setup_code_expires_at', 'last_backup', 'owner_reset_hash', \
+         'owner_reset_user', 'owner_reset_expires_at', 'owner_reset_at', \
+         'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'site_id')"
+    };
+}
+pub const HIDDEN_SETTINGS: &str = hidden_settings!();
+const SETTING_SHOWN_NEW: &str = concat!("NEW.key NOT IN ", hidden_settings!());
+const SETTING_SHOWN_OLD: &str = concat!("OLD.key NOT IN ", hidden_settings!());
+const SETTING_SHOWN_EITHER: &str = concat!(
+    "NEW.key NOT IN ",
+    hidden_settings!(),
+    " OR OLD.key NOT IN ",
+    hidden_settings!()
+);
+
 const SIGN_IN: &str = "sign-in state; admin only";
 
 /// Every table of the migrated schema, in name order (FTS shadow tables and SQLite's or D1's
@@ -189,7 +216,6 @@ pub const TABLES: &[(&str, Class)] = &[
                 "html",
                 "toc_json",
                 "excerpt",
-                "excerpt_auto",
                 "word_count",
                 "reading_minutes",
                 "pinned",
@@ -208,6 +234,8 @@ pub const TABLES: &[(&str, Class)] = &[
                 "version",
                 "client_id",
                 "word_goal",
+                // Whether the excerpt was written by hand: the excerpt itself is watched.
+                "excerpt_auto",
             ],
             insert: Some("NEW.status = 'published'"),
             update: Some("OLD.status = 'published' OR NEW.status = 'published'"),
@@ -241,10 +269,10 @@ pub const TABLES: &[(&str, Class)] = &[
         Class::Reader(Rule {
             watched: &["slug", "title", "description"],
             ignored: &["id"],
-            // New: in no post yet. Menus name series by slug, so any change counts.
+            // New: in no post yet. Only pages of published posts show a series.
             insert: None,
-            update: Some("1"),
-            delete: Some("1"),
+            update: Some(SERIES_LIVE),
+            delete: Some(SERIES_LIVE),
         }),
     ),
     ("series_counts", Class::Hidden(DERIVED)),
@@ -254,9 +282,9 @@ pub const TABLES: &[(&str, Class)] = &[
         Class::Reader(Rule {
             watched: &["key", "value_json"],
             ignored: &["updated_at"],
-            insert: Some("1"),
-            update: Some("1"),
-            delete: Some("1"),
+            insert: Some(SETTING_SHOWN_NEW),
+            update: Some(SETTING_SHOWN_EITHER),
+            delete: Some(SETTING_SHOWN_OLD),
         }),
     ),
     (
@@ -277,11 +305,13 @@ pub const TABLES: &[(&str, Class)] = &[
     (
         "tags",
         Class::Reader(Rule {
-            watched: &["slug", "name", "sort_key"],
-            ignored: &["id"],
+            watched: &["slug", "name"],
+            // Derived from the name, which is watched; `blog` backfills it and bumps once.
+            ignored: &["id", "sort_key"],
+            // New: in no post yet. Only pages of published posts show a tag.
             insert: None,
-            update: Some("1"),
-            delete: Some("1"),
+            update: Some(TAG_LIVE),
+            delete: Some(TAG_LIVE),
         }),
     ),
     ("upload_usage", Class::Hidden(UPLOADS)),

@@ -34,16 +34,20 @@ impl SettingsStore for MemoryStore {
                     "site_timezone: anonymity mode is on",
                 ));
             }
-            s.settings
+            let old = s
+                .settings
                 .insert(key.to_owned(), (value_json.to_owned(), now));
-            s.bump();
+            // As D1's triggers (migration 0039): a new value of a key readers see.
+            if crate::setting_moves_version(key) && old.is_none_or(|(v, _)| v != value_json) {
+                s.bump();
+            }
             Ok(())
         })
     }
 
     async fn delete_setting(&self, key: &str) -> Result<()> {
         self.write(|s| {
-            if s.settings.remove(key).is_some() {
+            if s.settings.remove(key).is_some() && crate::setting_moves_version(key) {
                 s.bump();
             }
             Ok(())
@@ -69,11 +73,14 @@ impl SettingsStore for MemoryStore {
         now: i64,
     ) -> Result<()> {
         self.write(|s| {
-            s.options.insert(
+            let old = s.options.insert(
                 (owner.as_str(), owner_id.to_owned(), key.to_owned()),
                 (value_json.to_owned(), now),
             );
-            s.bump();
+            // As D1's options trigger (migration 0039): a new value only.
+            if old.is_none_or(|(v, _)| v != value_json) {
+                s.bump();
+            }
             Ok(())
         })
     }
@@ -97,8 +104,12 @@ impl SettingsStore for MemoryStore {
 
     async fn put_plugin(&self, plugin: PluginState) -> Result<()> {
         self.write(|s| {
-            s.plugins.insert(plugin.id.clone(), plugin);
-            s.bump();
+            let on = plugin.enabled;
+            let old = s.plugins.insert(plugin.id.clone(), plugin);
+            // As D1's plugins trigger (migration 0039): readers see only whether it runs.
+            if old.is_none_or(|p| p.enabled != on) {
+                s.bump();
+            }
             Ok(())
         })
     }

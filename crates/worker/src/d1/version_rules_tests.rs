@@ -405,9 +405,21 @@ fn settings_options_redirects_and_taxa_bump_on_real_changes_only() {
     );
     assert_eq!(
         moved(&c, "UPDATE tags SET name = 'Cee' WHERE id = 3"),
-        1,
-        "menus may name it"
+        0,
+        "a tag on no published post is on no page"
     );
+    assert_eq!(
+        moved(&c, "UPDATE tags SET name = 'Ay' WHERE id = 1"),
+        1,
+        "a tag of published posts is"
+    );
+    for key in ["site_id", "update_probe", "owner_reset_hash"] {
+        let put =
+            format!("INSERT INTO settings (key, value_json, updated_at) VALUES ('{key}', '1', 0)");
+        assert_eq!(moved(&c, &put), 0, "{key}: no reader page shows it");
+        let del = format!("DELETE FROM settings WHERE key = '{key}'");
+        assert_eq!(moved(&c, &del), 0, "{key}");
+    }
     assert_eq!(
         moved(&c, "UPDATE users SET password_hash = 'h', updated_at = 9"),
         0
@@ -513,4 +525,19 @@ fn every_trigger_condition_seeks_an_index() {
             }
         }
     }
+}
+
+/// The settings the triggers skip are the store's internal keys plus the site id, no more.
+#[test]
+fn hidden_settings_match_the_store() {
+    let mut want: Vec<&str> = plumblog_store::INTERNAL_SETTING_KEYS.to_vec();
+    want.push(plumblog_store::SITE_ID_KEY);
+    want.sort_unstable();
+    let mut got: Vec<&str> = super::version_rules::HIDDEN_SETTINGS
+        .trim_matches(|c| c == '(' || c == ')')
+        .split(',')
+        .map(|k| k.trim().trim_matches('\''))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(got, want);
 }

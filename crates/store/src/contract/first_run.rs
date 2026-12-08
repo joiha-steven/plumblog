@@ -93,6 +93,8 @@ pub async fn setup_by_secret_creates_first_owner_once<S: Store>(db: &S) -> Check
         ),
         (None, None),
     )?;
+    // Pages build their links on the origin it wrote (D1: the settings trigger, 0039).
+    version_is(db, "setup by secret (origin written)", 2).await?;
     fails(
         "a second claim",
         db.create_first_owner_by_secret(new_user("second"), "\"https://b.example\"", T0 + 1)
@@ -109,7 +111,7 @@ pub async fn setup_by_secret_creates_first_owner_once<S: Store>(db: &S) -> Check
         ok("list_users", db.list_users().await)?.len(),
         1,
     )?;
-    version_is(db, "setup by secret", 1).await
+    version_is(db, "a refused second claim", 2).await
 }
 
 /// An origin already stored (a `blog setup` install) is never overwritten by the claim.
