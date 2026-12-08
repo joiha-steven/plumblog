@@ -16,8 +16,8 @@ import { resetPhrase, unitText } from "./units";
 import { browserZone, setSiteZone } from "./zone-clock";
 import { zoneField } from "./settings-zone";
 import { holdLeave } from "./settings-leave";
-import { mountJump } from "./settings-jump";
-import { clearBarPadding, saveBar } from "./settings-savebar";
+import { mountJump, stopJump } from "./settings-jump";
+import { clearBarPadding, followDiscard, saveBar } from "./settings-savebar";
 import { SITE_TITLE_EVENT } from "./settings-title";
 import { fadeEdges } from "./settings-tabs";
 import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
@@ -83,6 +83,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   const wrap = h("div", { class: "settings" }, nav, content);
   box.replaceChildren(wrap);
   clearBarPadding();
+  stopJump();
   holdLeave(wrap);
   if (active === "general") general(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);
@@ -271,12 +272,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
         content.replaceChildren(generalForm(api, v, offline, p.m, canEdit, { names, alias }, plan));
         mountJump(content.firstElementChild as HTMLElement, content.parentElement);
       };
-      content.addEventListener("pb-discard", (e) => {
-        draw((e as CustomEvent<Values>).detail);
-        const head = content.querySelector<HTMLElement>("#set-general");
-        if (head) head.tabIndex = -1;
-        head?.focus();
-      });
+      followDiscard(content, draw);
       draw(toText(r.value.settings ?? {}));
       })
       .catch((e: unknown) => {

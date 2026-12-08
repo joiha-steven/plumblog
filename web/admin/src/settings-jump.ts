@@ -19,6 +19,14 @@ const GROUPS: readonly (readonly [string, () => string])[] = [
 export const scrollMode = (): ScrollBehavior => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 /** `form` is drawn into the page; `side` is the section list's box (the one holding the open "General" link), if any. */
+let live: IntersectionObserver | undefined;
+
+/** Stops the group observer when General leaves (another section is drawn). */
+export function stopJump(): void {
+  live?.disconnect();
+  live = undefined;
+}
+
 export function mountJump(form: HTMLElement, side: Element | null): void {
   const heads = GROUPS.map(([id]) => form.querySelector<HTMLElement>(`#${id}`));
   const links = new Map<string, HTMLAnchorElement[]>();
@@ -49,6 +57,8 @@ export function mountJump(form: HTMLElement, side: Element | null): void {
   side?.querySelector(".jump-sub")?.remove();
   if (open) open.after(list("jump jump-sub", "sub"));
   mark(GROUPS[0]![0]);
+  // One live observer: a form drawn again (Discard, a retry, another section) stops the last one.
+  stopJump();
   if (typeof IntersectionObserver === "undefined") return;
   const seen = new Set<Element>();
   const io = new IntersectionObserver(
@@ -62,4 +72,5 @@ export function mountJump(form: HTMLElement, side: Element | null): void {
     { rootMargin: "0px 0px -60% 0px" },
   );
   for (const el of heads) if (el) io.observe(el);
+  live = io;
 }
