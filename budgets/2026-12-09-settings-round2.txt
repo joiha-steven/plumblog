@@ -1,0 +1,2 @@
+# why: Settings round 2: General jump list, show-when-dirty save bar, phone tab fade and compact empty image box; People compact rows with one actions menu. Measured: css app.css 22938 -> 23151 (+213).
+css 220

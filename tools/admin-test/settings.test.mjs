@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings" });
-for (const k of ["document", "Event", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
+for (const k of ["document", "Event", "Node", "HTMLElement", "CustomEvent", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -49,7 +49,8 @@ const out = await build({
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
       export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};`,
+      export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};
+      export { followSiteTitle } from ${JSON.stringify(src("settings-title.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -1764,4 +1765,113 @@ test("unsaved edits ask before an admin link leaves: Stay keeps them, Leave goes
   win.history.replaceState(null, "", "/admin/settings");
   delete globalThis.location;
   delete globalThis.history;
+});
+
+// General round 2: title to the shell, show-when-dirty save bar, jump list, tab strip.
+test("a saved site title reaches the sidebar name and the page title without a reload", async () => {
+  const side = document.createElement("div");
+  side.innerHTML = '<div class="site-id"><span>Old</span></div>';
+  document.body.append(side);
+  const boot = { site: "Old" };
+  let retitled = 0;
+  m.followSiteTitle(boot, () => retitled++);
+  const s = await mount();
+  s.type("site_title", "Brand new");
+  await s.submit();
+  assert.equal(side.querySelector(".site-id > span").textContent, "Brand new");
+  assert.equal(boot.site, "Brand new");
+  assert.equal(retitled, 1);
+  s.type("site_title", "");
+  await s.submit();
+  assert.equal(side.querySelector(".site-id > span").textContent, "Untitled site", "emptied: the server's fallback name");
+  side.remove();
+});
+
+test("the save bar shows only while there are edits; Discard restores the saved values", async () => {
+  const s = await mount();
+  const bar = () => s.$(".save-bar");
+  assert.equal(bar().hidden, true, "clean: hidden");
+  s.type("site_title", "Changed");
+  assert.equal(bar().hidden, false, "dirty: shown");
+  assert.notEqual(win.document.activeElement, s.save(), "appearing does not take focus");
+  const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
+  discard.click();
+  await tick();
+  assert.equal(s.$("#set-site_title").value, STORED.site_title);
+  assert.equal(bar().hidden, true, "clean again: hidden");
+  assert.equal(s.$(".subnav .jump-sub a") !== null, true, "the jump list is drawn again too");
+  // The unsaved-edits warning still holds, and a clean form lets the link go.
+  const form = () => s.$("form");
+  assert.equal(form().dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), true);
+  s.type("site_title", "Again");
+  assert.equal(form().dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), false);
+});
+
+test("the jump list marks the group in view and scrolls without motion when asked", async () => {
+  let observe;
+  globalThis.IntersectionObserver = class {
+    constructor(cb) {
+      observe = cb;
+    }
+    observe() {}
+    disconnect() {}
+  };
+  const s = await mount();
+  const heads = ["set-general", "set-language", "set-cf", "set-privacy"];
+  assert.equal(s.$("form .jump-row").querySelectorAll("a").length, 4);
+  assert.equal(s.$(".subnav .jump-sub").querySelectorAll("a").length, 4);
+  const cur = (nav) => [...s.$(nav).querySelectorAll("a")].filter((a) => a.getAttribute("aria-current") === "location").map((a) => a.getAttribute("href"));
+  assert.deepEqual(cur("form .jump-row"), ["#set-general"]);
+  observe([{ target: s.$("#set-cf"), isIntersecting: true }]);
+  assert.deepEqual(cur("form .jump-row"), ["#set-cf"]);
+  assert.deepEqual(cur(".subnav .jump-sub"), ["#set-cf"], "both lists follow");
+  observe([{ target: s.$("#set-language"), isIntersecting: true }]);
+  assert.deepEqual(cur("form .jump-row"), ["#set-language"], "the topmost visible group wins");
+  for (const [reduced, want] of [[true, "auto"], [false, "smooth"]]) {
+    win.matchMedia = () => ({ matches: reduced });
+    const head = s.$("#set-privacy");
+    let args;
+    head.scrollIntoView = (a) => (args = a);
+    const link = s.$('form .jump-row a[href="#set-privacy"]');
+    link.dispatchEvent(new win.Event("click", { bubbles: true, cancelable: true }));
+    assert.equal(args.behavior, want);
+    assert.equal(head.getAttribute("tabindex"), "-1");
+    assert.equal(win.document.activeElement, head, "focus moves to the heading");
+    assert.deepEqual(cur("form .jump-row"), ["#set-privacy"]);
+  }
+  void heads;
+  delete globalThis.IntersectionObserver;
+});
+
+test("the section list scrolls the open tab to the centre of the strip", async () => {
+  const seen = [];
+  const proto = win.HTMLElement.prototype;
+  const old = proto.scrollIntoView;
+  proto.scrollIntoView = function (a) {
+    seen.push([this.textContent, a]);
+  };
+  const s = await mount();
+  await tick();
+  proto.scrollIntoView = old;
+  assert.ok(seen.some(([text, a]) => text === "General" && a.inline === "center"), JSON.stringify(seen));
+  void s;
+});
+
+test("a saved form hides its bar without dropping focus; its scroll padding leaves with the form", async (t) => {
+  // The bar watches its scroll box with the page's MutationObserver (happy-dom's here, as in a browser).
+  globalThis.MutationObserver = win.MutationObserver;
+  t.after(() => delete globalThis.MutationObserver);
+  const s = await mount();
+  s.box.classList.add("main"); // the page's scroll box, as in the shell
+  s.type("site_title", "Saved now");
+  assert.notEqual(s.box.style.getPropertyValue("scroll-padding-bottom"), "", "a showing bar keeps its height clear");
+  s.save().focus();
+  await s.submit();
+  await tick();
+  assert.equal(s.$(".save-bar").hidden, true);
+  assert.equal(win.document.activeElement, s.$("form h2"), "focus moves to the form, not to <body>");
+  s.type("site_title", "Edited again");
+  s.box.replaceChildren(); // another screen drawn into the same scroll box
+  await tick();
+  assert.equal(s.box.style.getPropertyValue("scroll-padding-bottom"), "", "no padding left on the next screen");
 });
