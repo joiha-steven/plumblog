@@ -163,7 +163,7 @@ test("each area's UI text is a hashed, immutable module per language, listed in 
   }
   assert.ok(areas.includes("editor") && areas.includes("settings"), areas.join());
   assert.equal(listed.length, langs.length * areas.length, "every area of every language is precached, once");
-  assert.doesNotMatch(sw, /\/admin\/i18n\/\w+\/\w+\.js/, "no unhashed area name");
+  assert.doesNotMatch(sw, /\/admin\/i18n\/[\w-]+\/\w+\.js/, "no unhashed area name");
   const mod = async (path, cache) => {
     const res = await fetch(`${worker.url}${path}`);
     assert.equal(res.status, 200, path);
