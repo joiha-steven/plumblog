@@ -165,6 +165,8 @@
 }
 .cm-searchMatch { background: var(--hl-yellow) !important; color: var(--ink-text); }
 .cm-searchMatch-selected { background: var(--sel) !important; outline: 1px solid var(--accent); }
+/* On a match, dimmed marks and picture sources are ink: their gray fell to 4.3:1 on the match color. */
+.cm-searchMatch :is(.cm-link, .cm-url, .cm-mk) { color: var(--ink-text) !important; }
 /* The outline (editor/outline.ts): in the margin left of the text on wide screens, placed by its script.
    Its padding keeps an item's focus ring inside the scroll box, which would cut it off. */
 .outline { display: none; }
