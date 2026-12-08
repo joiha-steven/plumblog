@@ -246,6 +246,17 @@ pub trait SetupStore {
     /// `SetupInvalid` and nothing changes. Two setups racing: at most one succeeds.
     /// Comparing in constant time is the caller's job. No version bump.
     async fn create_first_owner(&self, code_hash: &str, user: NewUser, now: i64) -> Result<UserId>;
+    /// The first owner from the Worker's `SETUP_SECRET` (checked by the caller, in constant
+    /// time): creates the user as owner, deletes both setup code keys and stores `origin_json`
+    /// under [`ORIGIN_KEY`] unless an origin is already there (never overwritten), in one
+    /// atomic write, only while no user exists. Otherwise `SetupInvalid` and nothing changes.
+    /// Two claims racing: at most one succeeds. No version bump.
+    async fn create_first_owner_by_secret(
+        &self,
+        user: NewUser,
+        origin_json: &str,
+        now: i64,
+    ) -> Result<UserId>;
     /// Writes the owner reset code (`blog admin reset` writes the same rows over D1's REST
     /// API): hash first, then user, expiry, reset time (`now`) and `keep_tokens`, replacing
     /// any earlier code. No version bump.

@@ -969,6 +969,26 @@ fn search_rows_match_their_posts_when_a_post_is_edited_mid_dump() {
     assert!(page_queries(&fake, "posts").len() >= 3);
 }
 
+/// The keys a site without its secrets made for itself (`generated_keys`) unseal webhook
+/// secrets and key the limiter: no backup or export may hold them.
+#[test]
+fn a_dump_never_carries_generated_keys() {
+    let (fake, dir) = set_up();
+    seed(&fake);
+    fake.exec(
+        DB,
+        "INSERT INTO generated_keys (name, value, created_at) VALUES \
+           ('WEBHOOK_KEY', 'webhook-key-marker', 1), ('LIMIT_KEY', 'limit-key-marker', 1)",
+    );
+    let text = dumped(&fake, &dir);
+    for marker in ["webhook-key-marker", "limit-key-marker"] {
+        assert!(!text.contains(marker), "a generated key in the dump");
+    }
+    let restored = snapshot(&import_into_empty(&text));
+    assert!(restored["generated_keys"].is_empty());
+    assert!(!restored["posts"].is_empty());
+}
+
 #[test]
 fn a_dump_never_carries_sessions_or_limiter_rows_and_still_restores() {
     let (fake, dir) = set_up();

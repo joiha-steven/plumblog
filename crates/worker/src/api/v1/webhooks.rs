@@ -13,7 +13,7 @@ use super::Input;
 use super::invalid;
 use crate::api::body::{Out, object, quote};
 use crate::api::{Ctx, Principal, Reply};
-use crate::webhooks::{WebCrypto, policy, raw_key};
+use crate::webhooks::{WebCrypto, policy};
 
 /// The events of a stored row, known codes only (a row from a newer version may hold more).
 fn events(w: &Webhook) -> Vec<WebhookEvent> {
@@ -134,17 +134,23 @@ pub async fn list(ctx: &Ctx) -> Result<Reply> {
     ))
 }
 
+/// `WEBHOOK_KEY` to seal with: the Worker secret, else the one the Worker made for itself.
+async fn key(ctx: &Ctx) -> Result<String> {
+    let rid = ctx.request_id.as_str();
+    crate::generated_keys::webhook_key(&ctx.env, &ctx.store, ctx.now, rid).await
+}
+
 /// `POST /api/v1/webhooks` `{url, events}`: 201 with the webhook and its `whsec_` secret.
 /// The URL rule is the one every send checks again. Nothing is saved on any error.
 pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let url = input.str("url").unwrap_or_default();
     let events = parse_events(input)?;
     let pol = policy(&ctx.env);
-    let raw = raw_key(&ctx.env);
+    let raw = key(ctx).await?;
     let made = create_webhook(
         &ctx.store,
         &WebCrypto,
-        raw.as_deref(),
+        Some(raw.as_str()),
         url,
         &events,
         pol,
@@ -215,8 +221,8 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 /// secret, once. The old secret stops working at once (no overlap, docs/ARCHITECTURE.md).
 /// One write, no read after it: a failed read would lose the only copy of the new secret.
 pub async fn rotate(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
-    let raw = raw_key(&ctx.env);
-    let made = match rotate_secret(&ctx.store, &WebCrypto, raw.as_deref(), input.id()).await {
+    let raw = key(ctx).await?;
+    let made = match rotate_secret(&ctx.store, &WebCrypto, Some(raw.as_str()), input.id()).await {
         Ok(m) => m,
         Err(e) => {
             let rid = ctx.request_id.as_str();

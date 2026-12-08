@@ -261,6 +261,7 @@ stable_codes! {
         UpdateCannotRollback => "update.cannot_rollback",
         UpdateProbeRefused => "update.probe_refused",
         UpdateRollbackFirst => "update.rollback_first",
+        SetupSecretWeak => "setup.secret_weak",
     }
 }
 
@@ -707,6 +708,7 @@ mod tests {
         (ErrorCode::UpdateCannotRollback, "update.cannot_rollback"),
         (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
+        (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
     ];
 
     #[test]

@@ -1265,8 +1265,8 @@ fn replace(
         .unwrap_or(0)
         .saturating_add(VERSION_MARGIN);
     let present: Vec<&str> = dump.counts.iter().map(|(t, _)| t.as_str()).collect();
-    let mut sql = drops.into_bytes();
-    sql.extend_from_slice(bytes);
+    let mut sql = crate::generated_keys::restore_sql(db, drops, bytes)
+        .map_err(|e| stopped("failed", run.api(&e)))?;
     sql.extend_from_slice(import_reset_sql(&present, run.cx.now_ms).as_bytes());
     let reply = match import(run, site, clock, &sql, undo) {
         Ok(r) => r,

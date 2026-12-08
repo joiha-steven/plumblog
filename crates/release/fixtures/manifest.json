@@ -4201,6 +4201,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "c13caa80c6f20a1c304fd2ae90eecc17eabf2c84c5a6be6cfa0be240a27cf98d"
+      },
+      "input": {
+        "migration": "0035_generated_keys.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0035_generated_keys.sql"
+    },
+    {
+      "expect": {
         "count": 2,
         "sha256": "906f53990695dfae9997a0c6ccbadabbf315c66f2d498af73643f4892f1e9fd4"
       },

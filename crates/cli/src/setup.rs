@@ -638,6 +638,7 @@ pub fn run(
     let alias_zones = crate::domains::alias_zones(&run, &aliases)?;
     // 5 (looked up first). A script of that name must be ours before anything is created.
     let script = existing_script(&run, &name, recorded)?;
+    let live = script.is_some();
     run.update(|s| {
         s.account_id = Some(account);
         s.worker = Some(name.clone());
@@ -673,25 +674,8 @@ pub fn run(
         subdomain.is_some(),
         &host,
     )?;
-
-    // 6. WEBHOOK_KEY: created once, never rotated (rotating loses every webhook secret).
-    if secrets.iter().any(|s| s == WEBHOOK_KEY) {
-        secret_line(&mut run, WEBHOOK_KEY, false);
-    } else {
-        let value = run.random(new_webhook_key())?;
-        put_secret(&mut run, &name, WEBHOOK_KEY, &value)?;
-        secret_line(&mut run, WEBHOOK_KEY, true);
-    }
-
-    // 6b. LIMIT_KEY: created once; a site set up before gets it from the next `blog setup`
-    // (until then the Worker derives the same kind of key from WEBHOOK_KEY).
-    if secrets.iter().any(|s| s == LIMIT_KEY) {
-        secret_line(&mut run, LIMIT_KEY, false);
-    } else {
-        let value = run.random(new_limit_key())?;
-        put_secret(&mut run, &name, LIMIT_KEY, &value)?;
-        secret_line(&mut run, LIMIT_KEY, true);
-    }
+    // 5b, 6, 6b. WEBHOOK_KEY and LIMIT_KEY, created once ([`crate::generated_keys::put_keys`]).
+    crate::generated_keys::put_keys(&mut run, &name, &database, &secrets, (live, true))?;
 
     // 7. Turnstile.
     if opts.turnstile == Turnstile::On {
@@ -1037,7 +1021,7 @@ fn valid_label(s: &str) -> bool {
 }
 
 /// Secret names of the script, or `None` if the script does not exist yet.
-fn script_secrets(client: &Client, name: &str) -> Result<Option<Vec<String>>, ApiError> {
+pub(crate) fn script_secrets(client: &Client, name: &str) -> Result<Option<Vec<String>>, ApiError> {
     let call = Call::new(Endpoint::SecretList).param("script_name", name.to_string());
     match client.call_as::<Vec<SecretName>>(&call) {
         Ok(list) => Ok(Some(list.into_iter().map(|s| s.name).collect())),
@@ -1114,7 +1098,7 @@ fn workers_dev_enabled(client: &Client, name: &str) -> Result<bool, ApiError> {
     Ok(v.get("enabled").and_then(Value::as_bool).unwrap_or(false))
 }
 
-fn secret_line(run: &mut Run, name: &str, set: bool) {
+pub(crate) fn secret_line(run: &mut Run, name: &str, set: bool) {
     let s = run.t(
         if set {
             key!("cli.setup.status_set")
