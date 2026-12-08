@@ -582,7 +582,7 @@ function usageCall<T>(params: URLSearchParams): Result<T> {
 export function mockApi(params: URLSearchParams): Api {
   const mode = params.get("mock");
   // The shell's site name comes from the Worker's own database, empty under the mock: it takes the fixture's, so the sidebar and Settings agree.
-  if (mode !== "empty") window.dispatchEvent(new CustomEvent(SITE_TITLE_EVENT, { detail: settingsFixture.site_title }));
+  if (mode !== "empty" && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SITE_TITLE_EVENT, { detail: settingsFixture.site_title }));
   const up = params.get("upload");
   let mediaId = 100;
   const sizes = params.get("sizes");
