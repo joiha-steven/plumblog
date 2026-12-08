@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use plumblog_model::package::Version;
 use plumblog_model::package_index::{Offer, Skip};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::fetch::reason_code;
 use crate::d1::ThemeRow;
@@ -60,11 +60,11 @@ pub fn update_url(document: &str) -> Option<String> {
 
 /// The packages cache a previous run wrote, as ids to entries; anything unreadable is empty.
 #[must_use]
-pub fn previous(cache: Option<&str>) -> BTreeMap<String, Value> {
+pub fn previous(cache: Option<&str>) -> Map<String, Value> {
     cache
         .and_then(|t| serde_json::from_str::<Value>(t).ok())
         .and_then(|v| match v.get("packages")? {
-            Value::Object(m) => Some(m.clone().into_iter().collect()),
+            Value::Object(m) => Some(m.clone()),
             _ => None,
         })
         .unwrap_or_default()
@@ -72,11 +72,7 @@ pub fn previous(cache: Option<&str>) -> BTreeMap<String, Value> {
 
 /// At most `max` of `heads`, those checked longest ago first (never checked: first), then by id.
 #[must_use]
-pub fn oldest_first<'a>(
-    heads: &'a [Head],
-    prev: &BTreeMap<String, Value>,
-    max: usize,
-) -> Vec<&'a Head> {
+pub fn oldest_first<'a>(heads: &'a [Head], prev: &Map<String, Value>, max: usize) -> Vec<&'a Head> {
     // An entry made for another version (the owner moved on since) counts as never checked.
     let at = |h: &Head| {
         prev.get(&h.id)
@@ -84,10 +80,14 @@ pub fn oldest_first<'a>(
             .and_then(|e| e.get("checked_at")?.as_u64())
             .unwrap_or(0)
     };
+    // A selection, not a sort: a handful of themes, and no sort to compile into the wasm.
     let mut all: Vec<&Head> = heads.iter().collect();
-    all.sort_by(|a, b| (at(a), &a.id).cmp(&(at(b), &b.id)));
-    all.truncate(max);
-    all
+    let mut out = Vec::new();
+    while out.len() < max && !all.is_empty() {
+        let first = (0..all.len()).min_by_key(|&i| (at(all[i]), all[i].id.as_str()));
+        out.push(all.swap_remove(first.unwrap_or(0)));
+    }
+    out
 }
 
 /// What the check found for one id.
@@ -129,20 +129,20 @@ impl Found {
 /// earlier ones of ids still installed at the same version, and nothing for any other. `None` when it would equal what is stored (no write).
 #[must_use]
 pub fn merge(
-    prev: &BTreeMap<String, Value>,
-    installed: &BTreeMap<&str, &str>,
-    fresh: &BTreeMap<String, Found>,
+    prev: &Map<String, Value>,
+    installed: &[(&str, &str)],
+    fresh: &[(String, Found)],
     now: u64,
 ) -> Option<String> {
-    let mut packages: BTreeMap<String, Value> = prev
-        .iter()
-        .filter(|(id, e)| {
-            // Still installed, at the version the entry was made for, and not just rechecked.
-            installed.get(id.as_str()).copied() == e.get("from").and_then(Value::as_str)
-                && !fresh.contains_key(*id)
-        })
-        .map(|(id, v)| (id.clone(), v.clone()))
-        .collect();
+    let mut packages = Map::new();
+    for (id, e) in prev {
+        // Still installed, at the version the entry was made for, and not just rechecked.
+        let from = e.get("from").and_then(Value::as_str);
+        let current = installed.iter().any(|(i, v)| i == id && Some(*v) == from);
+        if current && !fresh.iter().any(|(f, _)| f == id) {
+            packages.insert(id.clone(), e.clone());
+        }
+    }
     let kept_all = packages.len() == prev.len();
     if fresh.is_empty() && kept_all {
         return None;
@@ -279,12 +279,11 @@ mod tests {
         let prev = previous(Some(
             r#"{"packages":{"a/keep":{"from":"1.0.0","checked_at":5},"a/gone":{"from":"1.0.0"},"a/redo":{"from":"1.0.0"}}}"#,
         ));
-        let installed: BTreeMap<&str, &str> =
-            [("a/keep", "1.0.0"), ("a/redo", "1.1.0"), ("a/new", "2.0.0")].into();
-        let fresh = BTreeMap::from([
+        let installed = [("a/keep", "1.0.0"), ("a/redo", "1.1.0"), ("a/new", "2.0.0")];
+        let fresh = [
             ("a/redo".to_owned(), found("1.1.0", Some("index_json"))),
             ("a/new".to_owned(), found("2.0.0", None)),
-        ]);
+        ];
         let out: Value =
             serde_json::from_str(&merge(&prev, &installed, &fresh, 99).unwrap()).unwrap();
         assert_eq!(out["checked_at"], 99);
@@ -301,11 +300,9 @@ mod tests {
     #[test]
     fn merge_writes_nothing_when_nothing_changed() {
         let prev = previous(Some(r#"{"packages":{"a/keep":{"from":"1.0.0"}}}"#));
-        let installed: BTreeMap<&str, &str> = [("a/keep", "1.0.0")].into();
-        assert_eq!(merge(&prev, &installed, &BTreeMap::new(), 1), None);
+        assert_eq!(merge(&prev, &[("a/keep", "1.0.0")], &[], 1), None);
         // An id that left the list is a change: the cache drops it.
-        let none: BTreeMap<&str, &str> = BTreeMap::new();
-        let out = merge(&prev, &none, &BTreeMap::new(), 1).unwrap();
+        let out = merge(&prev, &[], &[], 1).unwrap();
         assert!(out.contains(r#""packages":{}"#));
     }
 
@@ -314,12 +311,11 @@ mod tests {
         // Nine themes, eight of them with no update_url: day 1 checks the first eight and
         // records each (so they have a checked_at), day 2 must reach the ninth.
         let heads: Vec<Head> = (1..=9).map(|i| head(&format!("a/{i}"))).collect();
-        let installed: BTreeMap<&str, &str> =
-            heads.iter().map(|h| (h.id.as_str(), "1.0.0")).collect();
-        let mut prev = BTreeMap::new();
+        let installed: Vec<(&str, &str)> = heads.iter().map(|h| (h.id.as_str(), "1.0.0")).collect();
+        let mut prev = Map::new();
         let day1 = oldest_first(&heads, &prev, 8);
         assert_eq!(day1.len(), 8);
-        let fresh: BTreeMap<String, Found> = day1
+        let fresh: Vec<(String, Found)> = day1
             .iter()
             .map(|h| (h.id.clone(), Found::failed("1.0.0", "no_update_url")))
             .collect();
@@ -340,8 +336,8 @@ mod tests {
         // version now installed.
         let first = oldest_first(&heads, &prev, 1);
         assert_eq!(first[0].id, "a/one");
-        let installed: BTreeMap<&str, &str> = [("a/one", "1.0.0"), ("a/two", "1.0.0")].into();
-        let fresh = BTreeMap::from([("a/two".to_owned(), found("1.0.0", None))]);
+        let installed = [("a/one", "1.0.0"), ("a/two", "1.0.0")];
+        let fresh = [("a/two".to_owned(), found("1.0.0", None))];
         let out: Value =
             serde_json::from_str(&merge(&prev, &installed, &fresh, 1000).unwrap()).unwrap();
         assert!(
@@ -350,10 +346,7 @@ mod tests {
         );
         // Nothing to write only when every kept entry is current.
         let current = previous(Some(r#"{"packages":{"a/one":{"from":"1.0.0"}}}"#));
-        assert_eq!(
-            merge(&current, &[("a/one", "1.0.0")].into(), &BTreeMap::new(), 1),
-            None
-        );
+        assert_eq!(merge(&current, &[("a/one", "1.0.0")], &[], 1), None);
     }
 
     #[test]

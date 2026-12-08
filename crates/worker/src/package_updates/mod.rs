@@ -13,8 +13,6 @@ mod index;
 mod perf;
 mod plan;
 
-use std::collections::BTreeMap;
-
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
 use plumblog_model::package_index::pick;
@@ -126,13 +124,13 @@ async fn run(
     budget.spend();
     let cached = read(&bucket, CACHE_KEY, 1 << 20).await?;
     let prev = plan::previous(cached.as_deref());
-    let mut fresh = BTreeMap::new();
+    let mut fresh: Vec<(String, Found)> = Vec::new();
     for head in plan::oldest_first(&heads, &prev, MAX_IDS) {
         let from = head.version.clone();
         let url = match document_url(&bucket, budget, head, prefix).await {
             Doc::Url(u) => u,
             Doc::Failed(code) => {
-                fresh.insert(head.id.clone(), Found::failed(&from, code));
+                fresh.push((head.id.clone(), Found::failed(&from, code)));
                 continue;
             }
             Doc::Budget => {
@@ -151,14 +149,14 @@ async fn run(
         if let Some(why) = &found.error {
             console_error!("{prefix} package_updates failed id={} why={why}", head.id);
         }
-        fresh.insert(head.id.clone(), found);
+        fresh.push((head.id.clone(), found));
     }
-    let installed: BTreeMap<&str, &str> = heads
+    let installed: Vec<(&str, &str)> = heads
         .iter()
         .map(|h| (h.id.as_str(), h.version.as_str()))
         .collect();
     let checked = fresh.len();
-    let updates = fresh.values().filter(|f| f.update.is_some()).count();
+    let updates = fresh.iter().filter(|(_, f)| f.update.is_some()).count();
     if let Some(body) = plan::merge(&prev, &installed, &fresh, now_ms) {
         if !budget.spend_reserved() {
             return Err("no subrequest left to write the cache".to_owned());

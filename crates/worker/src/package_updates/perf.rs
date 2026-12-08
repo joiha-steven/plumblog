@@ -2,12 +2,10 @@
 //! as big as `INDEX_CAP` lets it be, parsed and picked from, then the cache merged and written.
 //! The fetches are I/O (not CPU) and are left out.
 
-use std::collections::BTreeMap;
-
 use plumblog_model::package::Version;
 use plumblog_model::package_index::pick;
 use plumblog_render::THEME_API;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::plan::{self, Found};
 use super::{INDEX_CAP, MAX_IDS, index};
@@ -38,23 +36,22 @@ fn full_index(id: &str) -> Vec<u8> {
     }
 }
 
-fn one_run(docs: &[(String, Vec<u8>)], prev: &BTreeMap<String, Value>) -> Option<String> {
+fn one_run(docs: &[(String, Vec<u8>)], prev: &Map<String, Value>) -> Option<String> {
     let active = Version::parse("1.0.0").expect("version");
-    let mut fresh = BTreeMap::new();
+    let mut fresh = Vec::new();
     for (id, bytes) in docs {
         let parsed = index::parse(bytes, id).expect("index");
         let choice = pick(&parsed.offers, &active, THEME_API);
-        fresh.insert(
+        fresh.push((
             id.clone(),
             Found {
                 from: "1.0.0".to_owned(),
                 update: choice.update,
                 error: None,
             },
-        );
+        ));
     }
-    let installed: BTreeMap<&str, &str> =
-        docs.iter().map(|(id, _)| (id.as_str(), "1.0.0")).collect();
+    let installed: Vec<(&str, &str)> = docs.iter().map(|(id, _)| (id.as_str(), "1.0.0")).collect();
     plan::merge(prev, &installed, &fresh, 1_700_000_000_000)
 }
 
@@ -71,7 +68,7 @@ fn package_updates_perf_daily_check() {
         docs.iter()
             .all(|(_, d)| d.len() > INDEX_CAP * 9 / 10 && d.len() <= INDEX_CAP)
     );
-    let prev = plan::previous(one_run(&docs, &BTreeMap::new()).as_deref());
+    let prev = plan::previous(one_run(&docs, &Map::new()).as_deref());
     assert_eq!(prev.len(), MAX_IDS);
     let best = (0..30)
         .map(|_| {
