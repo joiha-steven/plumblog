@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
 # Builds the tree of the `deploy` branch, which the "Deploy to Cloudflare" button clones
 # (docs/decisions/2026-12-08-deploy-button.md), from a release bundle:
-#   scripts/build-deploy-branch <bundle dir | plumblog-bundle-vX.Y.Z.tar.gz> <new out dir> [package-lock.json]
+#   [BUNDLE_SHA256=<hex>] scripts/build-deploy-branch <bundle dir | plumblog-bundle-vX.Y.Z.tar.gz> <new out dir>
+# BUNDLE_SHA256: the archive must hash to it, checked before anything is read from it (the
+# release job passes the hash of the copy it verified against the signature).
 # The tree: the bundle's worker/, assets/, migrations/ and bundle.json as they are (no build
 # step: Workers Builds has Node, not Rust); wrangler.jsonc, package.json, .dev.vars.example and
 # README.md from release/deploy-branch/ (wrangler.jsonc is crates/cli deploy_button.rs output,
-# pinned by its test); LICENSE, NOTICE, a .gitignore and the lockfile when given (checked by
-# scripts/deploy-branch-guard lockfile, then taken as data).
+# pinned by its test); LICENSE, NOTICE and a .gitignore. The release job adds package-lock.json.
 # Plain bash, sed and tar: the release job's write side runs it, and runs no built code.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail() { echo "build-deploy-branch: FAIL: $1" >&2; exit 1; }
-[ $# -eq 2 ] || [ $# -eq 3 ] || fail "usage: scripts/build-deploy-branch <bundle dir | bundle .tar.gz> <new out dir> [package-lock.json]"
-src=$1 out=$2 lock=${3:-}
+[ $# -eq 2 ] || fail "usage: [BUNDLE_SHA256=<hex>] scripts/build-deploy-branch <bundle dir | bundle .tar.gz> <new out dir>"
+src=$1 out=$2
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 [ ! -e "$out" ] || [ -z "$(ls -A "$out")" ] || fail "$out exists and is not empty"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+if [ -n "${BUNDLE_SHA256:-}" ]; then
+  [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "BUNDLE_SHA256 is not a sha256 in hex"
+  [ -f "$src" ] || fail "BUNDLE_SHA256 is for an archive, $src is not a file"
+  if command -v sha256sum > /dev/null; then got=$(sha256sum "$src"); else got=$(shasum -a 256 "$src"); fi
+  [ "${got%% *}" = "$BUNDLE_SHA256" ] || fail "$src does not hash to the verified release's sha256: refused, nothing read"
+fi
 if [ -f "$src" ]; then
   # Our own release archive, but still: no absolute paths, no `..`, no links (package-release
   # never writes them).
@@ -57,10 +64,6 @@ sed -e "s/@VERSION@/$version/g" "$t/README.md" > "$out/README.md"
 cp "$t/.dev.vars.example" LICENSE NOTICE "$out/"
 printf '%s\n' node_modules/ .wrangler/ .dev.vars > "$out/.gitignore"
 if grep -q '@[A-Z]*@' "$out/package.json" "$out/README.md" "$out/wrangler.jsonc"; then fail "a placeholder was left unfilled"; fi
-if [ -n "$lock" ]; then
-  scripts/deploy-branch-guard lockfile "$lock" "$out/package.json" || fail "lockfile refused (above)"
-  cp "$lock" "$out/package-lock.json"
-fi
 # Exactly these entries at the top, nothing that is not a plain file or folder anywhere.
 want=".dev.vars.example .gitignore LICENSE NOTICE README.md assets bundle.json migrations package-lock.json package.json worker wrangler.jsonc"
 got=$(cd "$out" && LC_ALL=C ls -A | tr '\n' ' ')

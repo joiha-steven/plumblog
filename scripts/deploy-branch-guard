@@ -5,8 +5,8 @@
 #     Refuses to move the branch back (an old line's patch published after a newer release).
 #     The same version passes: a re-run rebuilds the same release.
 #   scripts/deploy-branch-guard lockfile <package-lock.json> <package.json>
-#     The one file the write side takes from the build job, read as data: it must parse, name
-#     this package and version, and pin every package to the npm registry with an integrity hash.
+#     A sanity check of the lockfile the write job makes: it must parse, name this package and
+#     version, and pin every package to the npm registry with an integrity hash.
 set -euo pipefail
 
 fail() { echo "deploy-branch-guard: $1" >&2; exit 1; }

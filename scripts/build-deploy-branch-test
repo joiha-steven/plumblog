@@ -88,8 +88,7 @@ echo hi > "$tmp/evil/a"
 (cd "$tmp/evil/x" && tar -czf "$tmp/evil.tar.gz" ../a)
 if scripts/build-deploy-branch "$tmp/evil.tar.gz" "$tmp/out4" 2> /dev/null; then fail "accepted an archive with .. paths"; fi
 
-# scripts/deploy-branch-guard: never backwards, by numbers not strings; the tree's bundle files
-# are the release's own, with a lockfile.
+# scripts/deploy-branch-guard: never backwards, by numbers not strings.
 g=scripts/deploy-branch-guard
 for ok in "0.1.2 ''" "0.1.2 0.1.1" "0.10.0 0.9.9" "1.0.0 0.99.99" "0.2.0 0.2.0"; do
   eval "$g forward $ok" > /dev/null || fail "forward $ok refused"
@@ -98,7 +97,7 @@ for bad in "0.1.5 0.2.0" "0.9.0 0.10.0" "0.1.1 0.1.2" "v0.1.2 0.1.1" "0.1.2 junk
   if eval "$g forward $bad" 2> /dev/null; then fail "forward $bad accepted"; fi
 done
 
-# The lockfile: the one thing the write side takes from the build job, so it is checked as data.
+# The lockfile the write job makes: a sanity check of where every package comes from.
 wv=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([^"]*\)".*/\1/p' tools/package.json | head -1)
 lock() { # $1: resolved URL of the dependency, $2: its integrity (empty: none)
   local integ=""; [ -z "$2" ] || integ=",\"integrity\":\"$2\""
@@ -106,17 +105,16 @@ lock() { # $1: resolved URL of the dependency, $2: its integrity (empty: none)
 }
 good=$tmp/lock-good.json
 lock "https://registry.npmjs.org/wrangler/-/wrangler-$wv.tgz" "sha512-AAAA" > "$good"
-out5=$tmp/out-lock
-scripts/build-deploy-branch "$tmp/plumblog-bundle-v9.8.7.tar.gz" "$out5" "$good" > /dev/null || fail "build with a good lockfile"
-cmp -s "$good" "$out5/package-lock.json" || fail "the lockfile is not copied as it is"
+mkdir -p "$tmp/pkg"
+sed -e "s/@VERSION@/9.8.7/g" -e "s/@WRANGLER@/$wv/g" release/deploy-branch/package.json > "$tmp/pkg/package.json"
+$g lockfile "$good" "$tmp/pkg/package.json" > /dev/null || fail "a good lockfile refused"
 lock "https://evil.example/wrangler.tgz" "sha512-AAAA" > "$tmp/lock-foreign.json"
 lock "https://registry.npmjs.org/wrangler/-/wrangler-$wv.tgz" "" > "$tmp/lock-nointeg.json"
 lock "https://registry.npmjs.org.evil.example/w.tgz" "sha512-AAAA" > "$tmp/lock-lookalike.json"
 sed 's/"version":"9.8.7"/"version":"9.8.6"/' "$good" > "$tmp/lock-version.json"
 echo '{not json' > "$tmp/lock-junk.json"
 for bad in foreign nointeg lookalike version junk; do
-  if $g lockfile "$tmp/lock-$bad.json" "$out5/package.json" 2> /dev/null; then fail "lockfile $bad accepted"; fi
-  if scripts/build-deploy-branch "$b" "$tmp/out-$bad" "$tmp/lock-$bad.json" 2> /dev/null; then fail "built with lockfile $bad"; fi
+  if $g lockfile "$tmp/lock-$bad.json" "$tmp/pkg/package.json" 2> /dev/null; then fail "lockfile $bad accepted"; fi
 done
 
 # No git metadata rides in from the bundle (git would run a planted hook or config).
@@ -127,4 +125,28 @@ echo 'echo pwned' > "$gb/worker/.git/hooks/pre-commit"
 if scripts/build-deploy-branch "$gb" "$tmp/out-git" 2> /dev/null; then fail "accepted a bundle holding .git"; fi
 (cd "$gb" && tar -czf "$tmp/gitbundle.tar.gz" bundle.json worker assets migrations)
 if scripts/build-deploy-branch "$tmp/gitbundle.tar.gz" "$tmp/out-gitgz" 2> /dev/null; then fail "accepted an archive holding .git"; fi
+# The archive must hash to the verified copy's sha256, checked before it is even listed.
+a=$tmp/plumblog-bundle-v9.8.7.tar.gz
+if command -v sha256sum > /dev/null; then sum=$(sha256sum "$a"); else sum=$(shasum -a 256 "$a"); fi
+sum=${sum%% *}
+BUNDLE_SHA256=$sum scripts/build-deploy-branch "$a" "$tmp/out-sha" > /dev/null || fail "refused the right sha256"
+wrong=$(printf '%064d' 0)
+if BUNDLE_SHA256=$wrong scripts/build-deploy-branch "$a" "$tmp/out-badsha" 2> "$tmp/badsha.err"; then fail "accepted a wrong sha256"; fi
+grep -q 'nothing read' "$tmp/badsha.err" || fail "wrong sha256: not refused before reading"
+[ ! -e "$tmp/out-badsha" ] || fail "wrong sha256: wrote an output dir"
+if BUNDLE_SHA256=abc scripts/build-deploy-branch "$a" "$tmp/out-junksha" 2> /dev/null; then fail "accepted a malformed sha256"; fi
+if BUNDLE_SHA256=$sum scripts/build-deploy-branch "$b" "$tmp/out-dirsha" 2> /dev/null; then fail "accepted a sha256 for a folder"; fi
+
+# The release workflow's shape: the job holding the write token makes the lockfile itself and
+# checks the archive's hash; the build job hands on no files.
+wf=.github/workflows/release.yml
+job() { awk -v j="  $1:" '$0 == j {on=1; next} on && /^  [a-z][a-z-]*:$/ {exit} on' "$wf"; }
+tree_job=$(job deploy-verify) write_job=$(job deploy-branch)
+[ -n "$tree_job" ] && [ -n "$write_job" ] || fail "jobs deploy-verify and deploy-branch not found in $wf"
+if grep -q 'upload-artifact' <<< "$tree_job"; then fail "deploy-verify uploads files"; fi
+if grep -q 'download-artifact' <<< "$write_job"; then fail "deploy-branch takes files from another job"; fi
+grep -q 'npm install --package-lock-only --ignore-scripts' <<< "$write_job" || fail "deploy-branch does not make the lockfile"
+grep -Eq 'deploy-branch-guard"? lockfile' <<< "$write_job" || fail "deploy-branch does not check the lockfile"
+grep -q 'BUNDLE_SHA256: ${{ needs.deploy-verify.outputs.sha256 }}' <<< "$write_job" || fail "deploy-branch does not check the archive's sha256"
+if grep -Eq 'cargo|rustup' <<< "$write_job"; then fail "deploy-branch builds"; fi
 echo "build-deploy-branch-test: ok"

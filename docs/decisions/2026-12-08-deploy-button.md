@@ -20,19 +20,23 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
    - They run only on `joiha-steven/plumblog`, never on a fork, a dry run (`workflow_dispatch`),
      a draft or a pre-release, and only when the tag is the latest release and matches
      `Cargo.toml`.
-   - `deploy-tree` (read-only token) downloads the release, verifies it with `blog update
-     --verify` (signature, every hash, the update pack), runs `scripts/build-deploy-branch` on
-     the bundle archive and locks the npm packages. It hands on `package-lock.json` alone.
-     Crates' build scripts and proc-macros run here, so the write token is never on this runner.
-   - `deploy-branch` holds `contents: write` and builds nothing: it runs git, gh, node and plain
-     bash. The token is set only on the two steps that call GitHub. It trusts nothing the build
-     job made but the lockfile, which `scripts/deploy-branch-guard lockfile` reads as data (it
-     parses, names this package and version, and every package resolves from
-     `https://registry.npmjs.org/` with a sha512 integrity). It rebuilds the tree itself with
-     `scripts/build-deploy-branch` from the release archive and this tag's templates; a tree
-     with `.git` files, links or an unexpected top-level entry is refused. Git runs with its
-     own folder outside the tree, no hooks and no fsmonitor, so nothing planted in a tree could
-     run beside the token (PM re-review of #541). Then, in the same step as the push, it checks that the tag is still the
+   - `deploy-verify` (read-only token) downloads the release and takes the sha256 of its
+     bundle archive before rustup or cargo run, then verifies the release with `blog update
+     --verify` (signature, every hash, the update pack). Crates' build scripts and
+     proc-macros run here, so the write token is never on this runner. It hands on that
+     sha256 and nothing else: no files.
+   - `deploy-branch` holds `contents: write` and builds nothing: it runs git, gh, npm without
+     scripts, node and plain bash. The token is set only on the two steps that call GitHub.
+     It downloads the archive again and `scripts/build-deploy-branch` refuses it, before
+     reading anything from it, unless it hashes to the verified sha256 (`BUNDLE_SHA256`): an
+     asset swapped between the two downloads never ships. It builds the tree from that archive
+     and this tag's templates; a tree with `.git` files, links or an unexpected top-level entry
+     is refused. It makes the lockfile itself (`npm install --package-lock-only
+     --ignore-scripts` on the template `package.json`: resolves, runs no package code), and
+     `scripts/deploy-branch-guard lockfile` checks it (it parses, names this package and
+     version, every package resolves from `https://registry.npmjs.org/` with a sha512
+     integrity). Git runs with its own folder outside the tree, no hooks and no fsmonitor
+     (PM reviews of #541). Then, in the same step as the push, it checks that the tag is still the
      latest release and that its version is not below the one `bundle.json` names on
      `deploy`. A patch to an old line published after a newer release (GitHub marks it
      latest by default) never moves the branch back. The job's concurrency group
@@ -77,9 +81,13 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
   without migrations and an archive with `..` paths are refused. The guard: 0.1.5 after
   0.2.0 and 0.9.0 after 0.10.0 are refused, a re-run of the same version passes. Lockfiles
   with a foreign or look-alike registry, no integrity, another version, or not JSON are
-  refused; a bundle (folder or archive) holding `.git` files is refused.
+  refused; a bundle (folder or archive) holding `.git` files is refused. An archive whose
+  sha256 is not the given one is refused before it is read, with no output written. The
+  workflow's shape: the verify job uploads no files, the write job downloads none, makes and
+  checks the lockfile, passes the verified sha256 and never runs cargo or rustup.
 - PM reviews of #541: the write token off every runner that builds, the downgrade race, the
-  lockfile, then the write job trusting nothing of the build job's but the checked lockfile.
+  lockfile, the write job trusting nothing of the build job's files, then the archive bound to
+  the verified copy by sha256 and the lockfile made beside the token, not handed over.
 - `crates/cli/src/deploy_button.rs` tests: the config declares every binding `blog deploy`
   binds, the free plan's 30 and 300 per 60 s, and no id or site value; the checked-in
   template is its output.

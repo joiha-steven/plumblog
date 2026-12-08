@@ -264,12 +264,13 @@ jobs:
   # The `deploy` branch the Deploy to Cloudflare button clones (docs/decisions/2026-12-08-deploy-button.md):
   # the published release's own bundle, checked against its signature, as one orphan commit.
   # Never on a fork, a dry run, a pre-release, or a release that is not the latest.
-  # Two jobs: deploy-tree builds (crates' build scripts and proc-macros run there) with a
-  # read-only token; deploy-branch holds the write token, builds nothing and runs only git, gh
-  # and plain bash, so no third-party code ever runs beside it. It trusts nothing deploy-tree
-  # made but package-lock.json, checked as data: it rebuilds the tree itself from the release
-  # archive and this tag's templates, and keeps git's own files outside the tree.
-  deploy-tree:
+  # Two jobs. deploy-verify builds `blog` (crates' build scripts and proc-macros run there) with a
+  # read-only token, verifies the release with it and hands on one thing: the sha256 of the
+  # archive it verified, taken before any third-party code ran. deploy-branch holds the write
+  # token and builds nothing (git, gh, npm without scripts, plain bash): it checks its own copy
+  # of the archive against that sha256 before reading it, builds the tree from it and this tag's
+  # templates, makes the lockfile itself, and keeps git's own files outside the tree.
+  deploy-verify:
     if: >-
       github.event_name == 'release' && github.repository == 'joiha-steven/plumblog'
       && !github.event.release.draft && !github.event.release.prerelease
@@ -277,6 +278,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      sha256: ${{ steps.download.outputs.sha256 }}
     env:
       TAG: ${{ github.event.release.tag_name }}
       GH_REPO: ${{ github.repository }}
@@ -292,37 +295,26 @@ jobs:
           [ "$TAG" = "v$(scripts/package-release version)" ] || { echo "::error::$TAG does not match Cargo.toml"; exit 1; }
           latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
           [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest): the deploy branch stays"; exit 1; }
+      # The hash is taken here, before rustup and cargo: no third-party code has run yet.
       - name: Download the release
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "$TAG" -D "$RUNNER_TEMP/release"
+        run: |
+          gh release download "$TAG" -D "$RUNNER_TEMP/release"
+          sum=$(sha256sum "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz")
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
       - name: Install pinned toolchain (reads rust-toolchain.toml)
         run: rustup toolchain install
+      # Proves the file hashed above is the signed release; the job fails (and the write job
+      # never runs) otherwise.
       - name: Verify the release as blog update does
         run: |
-          cargo build -p plumblog-cli --bin blog --bin blog-release --locked
+          cargo build -p plumblog-cli --bin blog --locked
           target/debug/blog update --verify "$RUNNER_TEMP/release"
-      - name: Build the tree
-        run: scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy"
-      # One lockfile per release, so every button install gets the same wrangler and the same
-      # transitive packages. --ignore-scripts with --package-lock-only: npm resolves, runs nothing.
-      - name: Lock the npm packages
-        run: |
-          cd "$RUNNER_TEMP/deploy"
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          mkdir "$RUNNER_TEMP/lock"
-          cp package-lock.json "$RUNNER_TEMP/lock/"
-          "$GITHUB_WORKSPACE/scripts/deploy-branch-guard" lockfile "$RUNNER_TEMP/lock/package-lock.json" package.json
-      # The lockfile alone: the write job takes nothing else from this runner.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: deploy-lock
-          path: ${{ runner.temp }}/lock/package-lock.json
-          if-no-files-found: error
-          retention-days: 3
 
   deploy-branch:
-    needs: deploy-tree
+    needs: deploy-verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -339,16 +331,26 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: deploy-lock
-          path: ${{ runner.temp }}/lock
       - name: Download the release archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$TAG" -p "plumblog-bundle-$TAG.tar.gz" -D "$RUNNER_TEMP/release"
-      - name: Build the tree here, from the release archive, the templates and the checked lockfile
-        run: scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/lock/package-lock.json"
+      # BUNDLE_SHA256: this copy must be byte for byte the one deploy-verify checked against the
+      # signature (an asset swapped in between is refused before anything is read from it).
+      - name: Build the tree from the verified archive and this tag's templates
+        env:
+          BUNDLE_SHA256: ${{ needs.deploy-verify.outputs.sha256 }}
+        run: |
+          [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no verified sha256 from deploy-verify"; exit 1; }
+          scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy"
+      # One lockfile per release, so every button install gets the same wrangler and the same
+      # transitive packages. Made here from the template package.json: --package-lock-only
+      # --ignore-scripts resolves and runs no package code; no token in this step.
+      - name: Lock the npm packages
+        run: |
+          cd "$RUNNER_TEMP/deploy"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          "$GITHUB_WORKSPACE/scripts/deploy-branch-guard" lockfile package-lock.json package.json
       # The checks sit in the push step, so nothing can be published between them and the push.
       - name: Still the latest, never backwards, then write the deploy branch (one orphan commit)
         env:
