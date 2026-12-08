@@ -188,10 +188,11 @@ test("enabling and disabling a plugin shows on the next request", async () => {
 // with the whole body every time (seen on the demo's feeds and sitemap).
 test("If-None-Match matches weak, listed and star forms, cold (wasm) and warm (entry)", async () => {
   const path = "/feed.xml";
-  const strong = (await fetch(`${worker.url}${path}`)).headers.get("etag");
-  assert.match(strong, /^"[^"]+"$/);
+  const weak = (await fetch(`${worker.url}${path}`)).headers.get("etag");
+  assert.match(weak, /^W\/"[^"]+"$/, "pages carry a weak ETag: Cloudflare keeps those on HTML it rewrites");
+  const strong = weak.slice(2);
   const status = async (inm) => (await fetch(`${worker.url}${path}`, { headers: { "if-none-match": inm } })).status;
-  for (const inm of [strong, `W/${strong}`, `"other", ${strong}`, `W/"other", W/${strong}`, "*"]) {
+  for (const inm of [weak, strong, `W/${strong}`, `"other", ${strong}`, `W/"other", W/${strong}`, "*"]) {
     assert.equal(await status(inm), 304, `warm ${inm}`);
   }
   assert.equal(await status('"other"'), 200, "a different tag still gets the page");

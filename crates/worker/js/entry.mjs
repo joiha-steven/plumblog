@@ -153,7 +153,17 @@ const put = (ctx, key, res) => {
 };
 
 // If-None-Match names `etag`: a listed tag, `W/` ignored (Cloudflare weakens it), or `*`; Rust's etag_matches.
-const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => ((t = t.trim()) === "*" || t.replace(/^W\//, "") === etag));
+const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => ((t = t.trim()) === "*" || t.replace(/^W\//, "") === etag.replace(/^W\//, "")));
+
+// Larger files stay with R2: copying one for the cache would hold it in memory twice.
+const MEDIA_EDGE_MAX = 10 * 1024 * 1024;
+const notModifiedBy = (req, hit) => {
+  const etag = hit.headers.get("etag");
+  if (etag === null || !sameTag(req.headers.get("if-none-match"), etag)) return null;
+  const res = notModified(etag);
+  for (const [k, v] of [["cache-control", hit.headers.get(INTENDED)], ["content-type", hit.headers.get("content-type")]]) if (v) res.headers.set(k, v);
+  return res;
+};
 
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 
@@ -177,6 +187,11 @@ async function cached(req, url, env, ctx, q) {
   if (!hit) return q !== undefined ? [cacheKey, tag] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
   if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag);
+  return fromCache(hit);
+}
+
+// A Cache API copy as an answer: Cloudflare puts the zone's Browser Cache TTL in its Cache-Control, so the intended one comes back.
+function fromCache(hit) {
   const headers = new Headers();
   for (const [k, v] of hit.headers) if (k !== "x-plumblog-cache" && k !== "server-timing" && k !== INTENDED) headers.set(k, v);
   const cc = hit.headers.get(INTENDED);
@@ -184,6 +199,14 @@ async function cached(req, url, env, ctx, q) {
   headers.set("x-plumblog-cache", "hit");
   headers.set(MARK, "js");
   return new Response(hit.body, { status: hit.status, headers });
+}
+
+// Public media bytes sit in the edge cache under the content version, like pages: deleting or unpublishing an image bumps it, so the old copy is unreachable. Not for a signed-in reader (drafts, uncached), a Range request, or HEAD; mirrored by pages::cache's docs in crates/cache.
+async function mediaKey(req, url, env) {
+  if (req.method !== "GET" || req.headers.has("cookie") || req.headers.has("authorization") || req.headers.has("range")) return null;
+  const v = (await env.DB.prepare("SELECT content_version FROM site WHERE id = 1").first())?.content_version;
+  if (!Number.isSafeInteger(v) || v < 0) throw new Error(`content_version is ${JSON.stringify(v)}`);
+  return `${url.origin}/__media/${env.CF_VERSION_METADATA?.id ?? "-"}/v${v}${url.pathname}`;
 }
 
 /**
@@ -329,12 +352,23 @@ export default class extends WorkerEntrypoint {
         console.warn(`entry: cache or R2 fast path failed, wasm takes over: ${e}`);
       }
     }
+    let mkey = null;
+    if (url.pathname.startsWith("/media/")) {
+      try {
+        mkey = await mediaKey(req, url, env);
+        const hit = mkey && (await caches.default.match(mkey));
+        if (hit) return out(notModifiedBy(req, hit) ?? fromCache(hit));
+      } catch (e) {
+        console.warn(`entry: media cache failed, wasm takes over: ${e}`);
+      }
+    }
     const res = await run(ctx, env, `${req.method} ${url.pathname}`, (app) => app.fetch(req), req.method === "GET" || req.method === "HEAD");
     // A search wasm marked public (a 200 the store fully answered), rendered by the theme the
     // key names (a pushed or installed theme that failed to load renders the default, untagged).
     const h = res.headers;
     const p = h.get("x-plumblog-package"), t = h.get("x-plumblog-theme");
     if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (p ? `-p${p}` : t ? `-t${t}` : "") === miss[1]) put(ctx, miss[0], res);
+    if (mkey && res.status === 200 && /^public/.test(h.get("cache-control")) && Number(h.get("content-length")) <= MEDIA_EDGE_MAX) put(ctx, mkey, res);
     return out(res);
   }
 

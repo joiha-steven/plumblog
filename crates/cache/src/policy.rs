@@ -65,10 +65,12 @@ pub fn redirect_cache_control(short: bool) -> &'static str {
 }
 
 /// The `ETag` of the pages of one content version, theme and engine build: the same inputs mean
-/// the same bytes, so browsers may revalidate.
+/// the same bytes, so browsers may revalidate. Weak (`W/`): Cloudflare drops a strong `ETag` from
+/// any HTML it rewrites (the demo's pages had none, so every visit re-downloaded the page) and
+/// weakens it on compression, but keeps a weak one. The match is weak either way.
 #[must_use]
 pub fn etag(version: u64, theme_tag: &str, engine_version: &str) -> String {
-    format!("\"{version}{theme_tag}-{engine_version}\"")
+    format!("W/\"{version}{theme_tag}-{engine_version}\"")
 }
 
 /// Whether an `If-None-Match` header names `etag` (RFC 9110 weak comparison: a listed tag, `W/`
@@ -77,9 +79,11 @@ pub fn etag(version: u64, theme_tag: &str, engine_version: &str) -> String {
 #[must_use]
 pub fn etag_matches(header: Option<&str>, etag: &str) -> bool {
     header.is_some_and(|h| {
-        h.split(',').any(|t| {
-            let t = t.trim();
-            t == "*" || t.strip_prefix("W/").unwrap_or(t) == etag
-        })
+        h.split(',')
+            .any(|t| t.trim() == "*" || bare_eq(t.trim(), etag))
     })
+}
+
+fn bare_eq(a: &str, b: &str) -> bool {
+    a.strip_prefix("W/").unwrap_or(a) == b.strip_prefix("W/").unwrap_or(b)
 }

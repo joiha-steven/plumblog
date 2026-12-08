@@ -45,9 +45,14 @@ use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
 
 /// Where the default theme's `assets/` folder is served (Workers static assets).
-pub const THEME_ASSETS_URL: &str = "/theme/spring";
-/// Where bundled plugins' `assets/` folders are served: `/plugin/<name>/...`.
-pub const PLUGIN_ASSETS_URL: &str = "/plugin";
+/// The `?v=` stamp (build.rs: a hash of the bundled assets) lets them be cached for a year
+/// (`_headers`, scripts/assemble-assets): a changed file has a new URL.
+pub const THEME_ASSETS_URL: &str = concat!("/theme/spring?v=", env!("PLUMBLOG_ASSET_STAMP"));
+
+/// Where bundled plugin `name`'s `assets/` folder is served: `/plugin/<name>/...`, stamped.
+pub fn plugin_assets_url(name: &str) -> String {
+    format!("/plugin/{name}?v={}", env!("PLUMBLOG_ASSET_STAMP"))
+}
 
 /// Posts suggested on the 404 page.
 const NOT_FOUND_SUGGESTIONS: usize = 5;

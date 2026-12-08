@@ -49,7 +49,7 @@ test("home renders, then comes from the versioned cache", async () => {
 
 test("a matching ETag gets 304 with no body", async () => {
   const etag = (await get("/reading-on-screens")).headers.get("etag");
-  assert.match(etag, /^"\d+-[\d.]+"$/);
+  assert.match(etag, /^W\/"\d+-[\d.]+"$/);
   const res = await get("/reading-on-screens", { headers: { "if-none-match": etag } });
   assert.equal(res.status, 304);
   assert.equal(await res.text(), "");
@@ -114,18 +114,20 @@ test("404 is friendly, uncached and never stored", async () => {
 
 test("theme fonts and script are served as static assets", async () => {
   const html = await (await get("/")).text();
-  const font = html.match(/<link rel="preload" href="([^"]+\.woff2)"/)[1];
-  const js = html.match(/<script src="([^"]+\.js)" defer>/)[1];
+  const font = html.match(/<link rel="preload" href="([^"]+\.woff2\?v=[0-9a-f]{16})"/)[1];
+  const js = html.match(/<script src="([^"]+\.js\?v=[0-9a-f]{16})" defer>/)[1];
   for (const path of [font, js]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
+    // Stamped with a hash of the bundled assets (build.rs), so a year of caching is safe.
+    assert.equal(res.headers.get("cache-control"), "public, max-age=31536000, immutable", path);
     await res.arrayBuffer();
   }
 });
 
 test("the code highlighter loads only on posts with code", async () => {
   const code = await (await get("/code-in-many-languages")).text();
-  const src = code.match(/<script src="([^"]*highlight\.js)" defer>/)?.[1];
+  const src = code.match(/<script src="([^"]*highlight\.js\?v=[0-9a-f]{16})" defer>/)?.[1];
   assert.ok(src, "post with code links the highlighter");
   const res = await get(src);
   assert.equal(res.status, 200);

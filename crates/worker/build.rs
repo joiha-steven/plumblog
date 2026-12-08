@@ -20,6 +20,8 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=../locales_embed.rs");
 
+    stamp_assets(&root);
+
     let mut out = String::new();
 
     let mut files = Vec::new();
@@ -253,4 +255,33 @@ fn embed_admin_preload(root: &Path, out: &mut String) {
         .unwrap_or_default();
     let urls: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
     writeln!(out, "pub static ADMIN_PRELOAD: &[&str] = &{urls:?};").unwrap();
+}
+
+/// `PLUMBLOG_ASSET_STAMP`: a hash of every file the Worker serves as a bundled theme or plugin
+/// asset (themes/spring/assets, plugins/*/assets). Page links carry it as `?v=<stamp>`, so those
+/// files can be cached for a year and a changed one still reaches readers on the next deploy.
+/// FNV-1a 64 over sorted paths and bytes: no dependency, and the same on every machine.
+fn stamp_assets(root: &Path) {
+    let mut dirs = vec![root.join("themes/spring/assets")];
+    let mut plugins: Vec<PathBuf> = fs::read_dir(root.join("plugins"))
+        .map(|d| d.map(|e| e.unwrap().path().join("assets")).collect())
+        .unwrap_or_default();
+    plugins.sort();
+    dirs.extend(plugins.into_iter().filter(|p| p.is_dir()));
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for b in bytes {
+            hash = (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for dir in &dirs {
+        let mut files = Vec::new();
+        walk(dir, &mut files);
+        files.sort();
+        for p in files {
+            eat(rel(root, &p).as_bytes());
+            eat(&fs::read(&p).unwrap());
+        }
+    }
+    println!("cargo:rustc-env=PLUMBLOG_ASSET_STAMP={hash:016x}");
 }

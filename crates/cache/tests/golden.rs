@@ -45,10 +45,10 @@ fn headers_are_unchanged() {
     assert_eq!(INTENDED, "x-plumblog-cache-control");
     assert_eq!(redirect_cache_control(true), "public, max-age=3600");
     assert_eq!(redirect_cache_control(false), PAGE_CACHE_CONTROL);
-    assert_eq!(etag(2497, "", "0.1.1"), "\"2497-0.1.1\"");
+    assert_eq!(etag(2497, "", "0.1.1"), "W/\"2497-0.1.1\"");
     assert_eq!(
         etag(2497, "-t0123456789abcdef", "0.1.1"),
-        "\"2497-t0123456789abcdef-0.1.1\""
+        "W/\"2497-t0123456789abcdef-0.1.1\""
     );
 }
 

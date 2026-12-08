@@ -37,3 +37,6 @@ cp web/icons/admin-180.png "$out/admin/apple-touch-icon.png"
 # Cache rules for the admin's static files, written by admin-build; Workers static assets read
 # `_headers` at the root of the assets directory.
 mv "$out/admin/_headers" "$out/_headers"
+# The bundled theme's and plugins' files are linked as <path>?v=<hash of all of them>
+# (crates/worker/build.rs), so any change has a new URL: cache them for a year.
+printf '/theme/*\n  Cache-Control: public, max-age=31536000, immutable\n/plugin/*\n  Cache-Control: public, max-age=31536000, immutable\n' >> "$out/_headers"
