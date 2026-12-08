@@ -1,6 +1,7 @@
 //! `blog theme install | use | installed`: a theme goes into the site's R2 bucket and becomes
 //! active with no deploy (docs/decisions/2026-12-07-packages-in-r2.md). Files go first, then
-//! the document (the Worker refuses one whose files are not all there), then the switch.
+//! the document (the Worker refuses one whose files are not all there), then the switch. A zip
+//! from `blog theme pack` goes in one request (`POST /api/v1/packages/zip`), checked here first.
 //!
 //! The site's address is the state file's `origin`; the token is an owner API token
 //! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
@@ -21,15 +22,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+pub use super::installed::{installed_to, use_to};
+
 /// The API token `install`, `use` and `installed` send.
 pub const TOKEN_ENV: &str = "PLUMBLOG_TOKEN";
 
 const BLOBS: &str = "/api/v1/packages/blobs/";
 const THEMES: &str = "/api/v1/packages/themes";
 const ACTIVE: &str = "/api/v1/packages/themes/active";
+const ZIP: &str = "/api/v1/packages/zip";
 
 // Plain comments: clap prints doc comments of a derive as help text.
-// `blog theme install <folder>`.
+// `blog theme install <folder or zip>`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct InstallArgs {
     pub dir: PathBuf,
@@ -164,12 +168,12 @@ pub fn installed(text: &Text) -> std::result::Result<String, (Code, String)> {
     finish(|out| installed_to(text, Path::new("."), &Env::from_process(), out))
 }
 
-fn say(out: &mut dyn Write, text: &Text, k: Key, args: &[(&str, String)]) {
+pub(super) fn say(out: &mut dyn Write, text: &Text, k: Key, args: &[(&str, String)]) {
     let _ = writeln!(out, "{}", text.t(k, args));
 }
 
 /// The site client: address from the state file in `site`, token from `env`.
-fn open(text: &Text, site: &Path, env: &Env) -> Result<SiteApi> {
+pub(super) fn open(text: &Text, site: &Path, env: &Env) -> Result<SiteApi> {
     let saved = state::load(site).map_err(|e| state_failure(&e, text))?;
     let origin = saved.and_then(|s| s.origin).ok_or_else(|| {
         Failure::new(
@@ -197,7 +201,7 @@ fn open(text: &Text, site: &Path, env: &Env) -> Result<SiteApi> {
 
 /// A call's refusal in words an owner can act on; what is not theirs to fix keeps the
 /// generic message with its code.
-fn failure(text: &Text, e: &SiteError) -> Failure {
+pub(super) fn failure(text: &Text, e: &SiteError) -> Failure {
     let (k, args): (Key, Vec<(&str, String)>) = match e {
         SiteError::Refused {
             status: 401 | 403, ..
@@ -213,6 +217,9 @@ fn failure(text: &Text, e: &SiteError) -> Failure {
             key!("cli.theme.install.err_incomplete"),
             vec![("count", missing.len().to_string())],
         ),
+        SiteError::Refused { code, .. } if code == "package.key_changed" => {
+            (key!("cli.theme.install.err_key_changed"), vec![])
+        }
         SiteError::Refused { status: 409, .. } => (key!("cli.theme.install.err_conflict"), vec![]),
         SiteError::Network(d) => (
             key!("cli.theme.install.err_network"),
@@ -284,6 +291,9 @@ pub fn install_to(
     a: &InstallArgs,
     out: &mut dyn Write,
 ) -> Result<()> {
+    if a.dir.is_file() {
+        return install_zip(text, site, env, a, out);
+    }
     let built = pack::build(text, &a.dir, out)?;
     let (id, body) = (built.id.clone(), built.body.clone());
     let api = open(text, site, env)?;
@@ -318,18 +328,49 @@ pub fn install_to(
         other => other,
     };
     posted.map_err(|e| failure(text, &e))?;
-    let name = vec![("id", id.clone()), ("version", built.version.clone())];
+    let name = vec![("id", id), ("version", built.version)];
     say(out, text, key!("cli.theme.install.installed"), &name);
+    switch(&api, text, a, &name, out)
+}
+
+/// A zip: read with the Worker's rules here (no call when it fails), then sent in one request;
+/// the site reads it again, loads the theme and pins a signed zip's key.
+fn install_zip(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    a: &InstallArgs,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (bytes, p) = pack::checked_zip(text, &a.dir)?;
+    let api = open(text, site, env)?;
+    let answer = api.post_zip(ZIP, &bytes).map_err(|e| failure(text, &e))?;
+    let name = vec![("id", p.id), ("version", p.version)];
+    say(out, text, key!("cli.theme.install.installed"), &name);
+    if answer.get("signed") != Some(&Value::Bool(true)) {
+        say(out, text, key!("cli.theme.install.unsigned"), &[]);
+    }
+    switch(&api, text, a, &name, out)
+}
+
+/// Makes the installed `name` (`id`, `version`) active, unless `--no-activate`.
+fn switch(
+    api: &SiteApi,
+    text: &Text,
+    a: &InstallArgs,
+    name: &[(&str, String)],
+    out: &mut dyn Write,
+) -> Result<()> {
     if a.no_activate {
-        say(out, text, key!("cli.theme.install.not_active"), &name);
+        say(out, text, key!("cli.theme.install.not_active"), name);
         return Ok(());
     }
-    activate(&api, text, &json!({"id": id, "version": built.version}))?;
+    activate(api, text, &json!({"id": name[0].1, "version": name[1].1}))?;
     say(out, text, key!("cli.theme.install.active"), &[]);
     Ok(())
 }
 
-fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
+pub(super) fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
     api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
         SiteError::Refused { status: 404, .. } => Failure::new(
             Code::SiteApi,
@@ -339,87 +380,4 @@ fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
         ),
         e => failure(text, &e),
     })
-}
-
-/// `blog theme use`, with the state folder and environment given.
-///
-/// # Errors
-/// As [`install_to`].
-pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Write) -> Result<()> {
-    let body = match a.target.as_deref().map(|t| t.rsplit_once('@')) {
-        None => json!({"default": true}),
-        Some(Some((id, version))) if !id.is_empty() && !version.is_empty() => {
-            json!({"id": id, "version": version})
-        }
-        Some(_) => {
-            let t = a.target.clone().unwrap_or_default();
-            return Err(Failure::new(
-                Code::SiteApi,
-                text,
-                key!("cli.theme.use.err_target"),
-                &[("target", crate::setup::printable(&t))],
-            ));
-        }
-    };
-    activate(&open(text, site, env)?, text, &body)?;
-    let k = if a.default {
-        key!("cli.theme.use.default")
-    } else {
-        key!("cli.theme.install.active")
-    };
-    say(out, text, k, &[]);
-    Ok(())
-}
-
-fn status_words(text: &Text, status: &str) -> String {
-    match status {
-        "active" => text.t(key!("cli.theme.installed.status_active"), &[]),
-        "previous" => text.t(key!("cli.theme.installed.status_previous"), &[]),
-        "installed" => text.t(key!("cli.theme.installed.status_installed"), &[]),
-        other => other.to_string(),
-    }
-}
-
-/// `blog theme installed`, with the state folder and environment given.
-///
-/// # Errors
-/// As [`install_to`].
-pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) -> Result<()> {
-    let v = open(text, site, env)?
-        .get("/api/v1/packages")
-        .map_err(|e| failure(text, &e))?;
-    let field = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let mut rows: Vec<[String; 3]> = v
-        .get("packages")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .map(|p| {
-                    [
-                        field(p, "id"),
-                        field(p, "version"),
-                        status_words(text, &field(p, "status")),
-                    ]
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if rows.is_empty() {
-        say(out, text, key!("cli.theme.installed.empty"), &[]);
-        return Ok(());
-    }
-    rows.insert(
-        0,
-        [
-            text.t(key!("cli.theme.installed.col_id"), &[]),
-            text.t(key!("cli.theme.installed.col_version"), &[]),
-            text.t(key!("cli.theme.installed.col_status"), &[]),
-        ],
-    );
-    let width = |i: usize| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0);
-    let (w0, w1) = (width(0), width(1));
-    for r in &rows {
-        let _ = writeln!(out, "{:<w0$}  {:<w1$}  {}", r[0], r[1], r[2]);
-    }
-    Ok(())
 }

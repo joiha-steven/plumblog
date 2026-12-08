@@ -1313,6 +1313,8 @@ err_invalid_field = "網站拒絕了這個佈景主題：請檢查 theme.toml �
 err_invalid = "網站拒絕了這個佈景主題。請執行 `blog theme check`，並修正它回報的問題。"
 err_incomplete = "網站還缺少這個佈景主題的 {count} 個檔案。請再執行一次相同的指令。"
 err_conflict = "這個版本已經用不同的內容安裝過了。請調高 theme.toml 中的版本，再安裝一次。"
+err_key_changed = "這個佈景主題之前的版本來自用另一把金鑰簽署的 zip，或者這個 zip 沒有簽署。網站會拒絕它，免得有人冒用作者的名義調包佈景主題。如果作者真的換了金鑰，請他們用新的佈景主題 id 發布。"
+unsigned = "這個 zip 沒有簽署，所以無法證明是誰做的。只安裝你信任的人做的佈景主題。"
 err_network = "無法連上網站（{detail}）。請檢查網路連線，再執行一次相同的指令：已上傳的檔案不會重複傳送。"
 
 [cli.theme.use]
@@ -2838,6 +2840,7 @@ plugin_marker_failed = "外掛程式的開關沒有完全套用，請再試一�
 plugin_cleanup_pending = "外掛程式已在設定中關閉，但它的標記仍待移除"
 package_invalid = "佈景主題或外掛程式的上傳被拒絕：有檔案與檢查碼不符，或佈景主題無法載入"
 package_incomplete = "佈景主題的上傳被拒絕：部分檔案還沒有上傳"
+package_key_changed = "佈景主題的上傳被拒絕：之前的版本用另一把金鑰簽署，或者這個版本沒有簽署"
 settings_languages_over_budget = "網站語言的變更被拒絕：這會超出某個權杖或帳號的每日寫入上限"
 settings_languages_over_d1 = "網站語言的變更被拒絕：這會超出免費方案每日的資料庫寫入次數"
 settings_languages_over_save = "網站語言的變更被拒絕：重建時，單次儲存會讀取或寫入過多資料庫列"

@@ -2,7 +2,7 @@
 // Theme and plugin packages): upload files by SHA-256, install the document once every file is
 // there, activate and roll back in one batch with the content version, serve only listed files
 // under /_pkg/theme/, fall back to the default theme when the document is gone, owner only, and
-// no cron sweep touches packages/.
+// no cron sweep touches packages/; a signed zip installs in one request and pins its key.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { startWorker } from "./harness.mjs";
+import { minisignKey, packageZip } from "./package-zip.mjs";
 import { r2 } from "./r2.mjs";
 import { DAILY, NORMAL, cron } from "./subreq.mjs";
 
@@ -248,4 +249,33 @@ test("the active theme's document gone from R2: the default renders, 200, logged
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
   const log = w.log();
   assert.equal(count(log, "theme.package_invalid"), 1, log);
+});
+
+test("a zip installs in one request: its key is pinned, another key or a broken zip is refused, a body over the cap is refused unread", async () => {
+  const [mine, theirs] = [minisignKey(), minisignKey()];
+  const zipOf = (doc, key, tamper) => packageZip(Buffer.from(JSON.stringify(doc)), [MARKER_CSS], key, tamper);
+  const post = (bytes, token) => call("POST", "/packages/zip", { raw: bytes, token });
+  assert.equal((await post(zipOf(themeDoc("7.0.0", ACCENT_B), mine), TOK.writer)).status, 403);
+  const made = await post(zipOf(themeDoc("7.0.0", ACCENT_B), mine));
+  assert.equal(made.status, 201, made.text);
+  assert.deepEqual([made.json.id, made.json.version, made.json.status, made.json.signed], ["test/paper", "7.0.0", "installed", true]);
+  assert.deepEqual(w.query("SELECT id, public_key FROM package_keys").map((r) => ({ ...r })), [{ id: "test/paper", public_key: mine.key }]);
+  assert.equal((await activate({ id: "test/paper", version: "7.0.0" })).status, 200);
+  assert.equal(accentOf((await home()).html), ACCENT_B, "the zip's theme renders");
+
+  const swapped = await post(zipOf(themeDoc("7.1.0", ACCENT_A), theirs));
+  assert.deepEqual([swapped.status, swapped.json], [409, { error: "package.key_changed" }], swapped.text);
+  const unsigned = await post(zipOf(themeDoc("7.1.0", ACCENT_A), null));
+  assert.deepEqual([unsigned.status, unsigned.json], [409, { error: "package.key_changed" }], unsigned.text);
+  const tampered = await post(zipOf(themeDoc("7.1.0", ACCENT_A), mine, (m) => m.map(([n, b]) => [n, n === MARKER_SHA ? "x" : b])));
+  assert.deepEqual([tampered.status, tampered.json], [400, { error: "package.invalid", reason: "hash" }], tampered.text);
+  // A zip that passes every zip rule but whose theme does not load: refused by the wasm's load.
+  const broken = await post(zipOf(themeDoc("7.2.0", ACCENT_A, { api: { min: 2, max: 3 } }), mine));
+  assert.deepEqual([broken.status, broken.json.error], [400, "package.invalid"], broken.text);
+  assert.deepEqual(w.query("SELECT version FROM packages WHERE version LIKE '7.%' ORDER BY version").map((r) => r.version), ["7.0.0"]);
+  assert.deepEqual(keys().filter((k) => k.startsWith("packages/theme/test/paper/7.") && !k.includes("/7.0.0-")), []);
+  // Content-Length over the cap: answered before a byte of the body is read.
+  const big = await post(Buffer.alloc(25 * 1024 * 1024 + 1));
+  assert.deepEqual([big.status, big.json.error], [413, "api.body_too_large"]);
+  assert.equal((await activate({ default: true })).status, 200);
 });

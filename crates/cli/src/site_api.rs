@@ -264,6 +264,14 @@ impl SiteApi {
         self.send("PUT", path, Payload::Raw(bytes, "application/octet-stream"))
     }
 
+    /// `POST <path>` with a zip's bytes as they are (a package).
+    ///
+    /// # Errors
+    /// As [`Self::get`].
+    pub fn post_zip(&self, path: &str, bytes: &[u8]) -> Result<Value, SiteError> {
+        self.send("POST", path, Payload::Raw(bytes, "application/zip"))
+    }
+
     /// `POST <path>` with raw JSON bytes as they are (a theme document).
     ///
     /// # Errors

@@ -19,6 +19,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::PackageList
         | RouteId::PackageBlobPut
         | RouteId::PackageThemeInstall
+        | RouteId::PackageZipInstall
         | RouteId::PackageThemeActivate
         | RouteId::Reference
         | RouteId::MediaUpload

@@ -1273,8 +1273,8 @@ pushing = "Đang đẩy giao diện {name} {version} ({hash})."
 default = "Đang chuyển về giao diện mặc định."
 
 [cli.theme.install]
-about = "Đưa giao diện lên trang mà không cần deploy: kiểm tra, tải các tệp lên, rồi đặt làm giao diện đang dùng"
-dir_help = "Thư mục giao diện (được kiểm tra trước; có lỗi là dừng)"
+about = "Đưa giao diện lên trang mà không cần deploy: kiểm tra, tải lên, rồi đặt làm giao diện đang dùng"
+dir_help = "Thư mục giao diện, hoặc file zip tạo bằng `blog theme pack` (được kiểm tra trước; có lỗi là dừng)"
 no_activate_help = "Chỉ cài, chưa dùng; chuyển sang sau bằng `blog theme use`"
 uploading = "Đang tải {count} tệp lên ({size}\u00a0MB)…"
 installed = "Đã cài {id} {version}"
@@ -1287,6 +1287,8 @@ err_invalid_field = "Trang từ chối giao diện này: xem lại {field} trong
 err_invalid = "Trang từ chối giao diện này. Chạy `blog theme check` và sửa những gì nó báo."
 err_incomplete = "Trang vẫn thiếu {count} tệp của giao diện. Chạy lại đúng lệnh này."
 err_conflict = "Phiên bản này đã được cài với nội dung khác. Tăng version trong theme.toml rồi cài lại."
+err_key_changed = "Bản trước của giao diện này đến từ file zip ký bằng khoá khác, hoặc file zip này chưa ký. Trang từ chối để không ai đánh tráo giao diện dưới tên tác giả. Nếu tác giả thật sự đổi khoá, nhờ họ phát hành dưới một id giao diện mới."
+unsigned = "File zip này chưa ký, nên không có gì chứng minh ai làm ra nó. Chỉ cài giao diện từ người bạn tin."
 err_network = "Không nối được tới trang ({detail}). Kiểm tra mạng rồi chạy lại đúng lệnh này: tệp đã tải lên sẽ không tải lại."
 
 [cli.theme.use]
@@ -2792,6 +2794,7 @@ plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử 
 plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
 package_invalid = "Đã từ chối một bản tải lên giao diện hoặc tiện ích: có tệp không khớp mã kiểm tra, hoặc giao diện không nạp được"
 package_incomplete = "Đã từ chối một bản tải lên giao diện: còn tệp chưa được tải lên"
+package_key_changed = "Đã từ chối một bản tải lên giao diện: bản trước được ký bằng khoá khác, hoặc bản này chưa ký"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"

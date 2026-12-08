@@ -13,7 +13,7 @@ pub use caps::*;
 pub use menu::*;
 use packages::{
     PACKAGE_BLOB_PUT_ROUTE, PACKAGE_LIST_ROUTE, PACKAGE_THEME_ACTIVATE_ROUTE,
-    PACKAGE_THEME_INSTALL_ROUTE,
+    PACKAGE_THEME_INSTALL_ROUTE, PACKAGE_ZIP_INSTALL_ROUTE,
 };
 pub use tool_name::tool_name;
 use update::{UPDATE_PROBE_ROUTE, UPDATE_RUN_ROUTE, UPDATE_STATUS_ROUTE, UPDATE_TOKEN_ROUTE};
@@ -527,6 +527,7 @@ pub enum RouteId {
     PackageList,
     PackageBlobPut,
     PackageThemeInstall,
+    PackageZipInstall,
     PackageThemeActivate,
     UpdateStatus,
     UpdateToken,
@@ -544,6 +545,9 @@ pub enum Body {
     /// One part of an upload in parts, streamed to R2 unread; `Content-Length` must be the
     /// part's exact size.
     Part,
+    /// Raw bytes handed on as a stream the wasm never reads; `Content-Length` must be declared
+    /// and within the cap.
+    Stream,
 }
 
 impl Body {
@@ -553,6 +557,7 @@ impl Body {
             Self::Json => "json",
             Self::Original => "original",
             Self::Part => "part",
+            Self::Stream => "stream",
         }
     }
 }
@@ -1751,6 +1756,7 @@ pub const ROUTES: &[Route] = &[
     PACKAGE_LIST_ROUTE,
     PACKAGE_BLOB_PUT_ROUTE,
     PACKAGE_THEME_INSTALL_ROUTE,
+    PACKAGE_ZIP_INSTALL_ROUTE,
     PACKAGE_THEME_ACTIVATE_ROUTE,
 ];
 
@@ -1902,6 +1908,7 @@ mod tests {
                 r.max_body <= MAX_POST_BODY
                     || r.body == Body::Original
                     || r.body == Body::Part
+                    || r.body == Body::Stream
                     || (matches!(r.id, RouteId::PostCreate | RouteId::PostUpdate)
                         && r.max_body == super::MAX_POST_REQUEST)
                     || (r.id == RouteId::PluginOptionPut
@@ -2027,6 +2034,7 @@ mod tests {
                                 | RouteId::PackageList
                                 | RouteId::PackageBlobPut
                                 | RouteId::PackageThemeInstall
+                                | RouteId::PackageZipInstall
                                 | RouteId::PackageThemeActivate
                         ),
                     "{:?} is not a tool",
@@ -2053,7 +2061,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 14 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 15 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();

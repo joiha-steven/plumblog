@@ -1,0 +1,1 @@
+- Install a theme from one file. `blog theme install theme.zip` takes a zip made by `blog theme pack` and installs it in one request. Once a signed theme is installed, later versions have to be signed with the same key, so nobody can swap in a theme under its author's name. An unsigned zip still installs, with a warning (#456).

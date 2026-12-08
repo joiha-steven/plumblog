@@ -4212,6 +4212,17 @@
     },
     {
       "expect": {
+        "count": 2,
+        "sha256": "906f53990695dfae9997a0c6ccbadabbf315c66f2d498af73643f4892f1e9fd4"
+      },
+      "input": {
+        "migration": "0036_package_keys.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0036_package_keys.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

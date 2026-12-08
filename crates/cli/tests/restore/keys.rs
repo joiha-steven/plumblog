@@ -64,17 +64,23 @@ fn a_restore_keeps_the_generated_keys_and_never_shows_them() {
 
 #[test]
 fn a_restore_of_a_backup_from_before_the_table_keeps_the_keys_too() {
-    let mut old = migrations::bundled();
-    let last = old.pop().unwrap();
-    assert_eq!(last.name, "0035_generated_keys.sql", "the newest migration");
-    let (fake, dir, bundle) = set_up(&old);
+    // The backup predates the keys table; the live site has it and every later migration.
+    let all = migrations::bundled();
+    let at = all
+        .iter()
+        .position(|m| m.name == "0035_generated_keys.sql")
+        .expect("the keys migration");
+    let (old, newer) = all.split_at(at);
+    let (fake, dir, bundle) = set_up(old);
     save_backup(&fake, &dir);
-    write_migrations(&bundle, &migrations::bundled());
-    fake.exec(DB, &last.sql);
-    fake.exec(
-        DB,
-        &format!("INSERT INTO d1_migrations (name) VALUES ('{}')", last.name),
-    );
+    write_migrations(&bundle, &all);
+    for m in newer {
+        fake.exec(DB, &m.sql);
+        fake.exec(
+            DB,
+            &format!("INSERT INTO d1_migrations (name) VALUES ('{}')", m.name),
+        );
+    }
     insert_keys(&fake);
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     ok(&r);

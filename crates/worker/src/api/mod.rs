@@ -320,7 +320,7 @@ async fn part_v1(
         .inner()
         .body()
         .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "a part needs a body"))?;
-    v1::dispatch_part(ctx, principal, path, stream, len).await
+    v1::dispatch_part(ctx, principal, (method, path), stream, len).await
 }
 
 /// The request's query pairs.
