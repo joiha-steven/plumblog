@@ -15,7 +15,7 @@ import { lang, t } from "../i18n";
 import { scrub } from "../scrub/index";
 import { limitText, toast } from "../ui";
 import type { Tray, TrayRow } from "../tray";
-import { isPictureFile, isLarge, mbText, capMb, uploadMaxMb, mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote } from "./logic";
+import { isPictureFile, isLarge, mbText, capMb, uploadMaxMb, mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote, faultFor } from "./logic";
 
 export interface UploadHost {
   api: Api;
@@ -232,7 +232,7 @@ export function mountUpload(host: UploadHost): Uploader {
       if (!r.ok) {
         if (r.error.code === "auth.unauthenticated") return row.remove();
         console.error(`admin media: uploading ${file.name} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` on ${r.error.field}` : ""}`);
-        const fault = faultOf(r.error, file.size);
+        const fault = await faultFor(host.api, r.error, file.size);
         const text = faultText(fault, file.name, r.error.field, r.error, isLarge(file));
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
         if (!row.el.isConnected) return (drop(session), toast(text, 8000));

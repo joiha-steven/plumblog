@@ -486,38 +486,77 @@ describe("pushed theme", () => {
 
 // The JS entry alone, against a stand-in for worker-build's index.js: a real CPU kill that leaves
 // the instance dead cannot be made on a local Worker (seen on the Free plan, issue #347).
-test("an instance left terminated is rebuilt: a read is answered, a write only the next time", async () => {
+// As the shim does it: the flag is looked at when the next app is constructed, and a rebuild
+// moves `instanceId`. `wasm.hold` keeps calls in flight until the test lets them fail.
+const STAND_IN = `
+  const state = (globalThis.__worker_init_state = { criticalError: false, instanceId: 1 });
+  export const wasm = { dead: false, calls: [], builds: 0, error: "Module terminated", hold: null };
+  export default class {
+    constructor() { if (state.criticalError) { state.criticalError = false; state.instanceId++; wasm.dead = false; wasm.builds++; } }
+    async fetch(req) {
+      wasm.calls.push(req.method);
+      const { dead } = wasm;
+      if (wasm.hold) await wasm.hold(new URL(req.url).pathname);
+      if (dead) throw new Error(wasm.error);
+      return new Response("ok");
+    }
+  }`;
+
+async function standIn(run) {
   const dir = mkdtempSync(join(tmpdir(), "plumblog-entry-"));
   const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../crates/worker/js/entry.mjs"), "utf8");
   const stub = "class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }";
   writeFileSync(join(dir, "entry.mjs"), source.replace('import { WorkerEntrypoint } from "cloudflare:workers";', stub));
-  // As the shim does it: the flag is looked at when the next instance is constructed.
-  writeFileSync(join(dir, "index.js"), `
-    const state = (globalThis.__worker_init_state = { criticalError: false });
-    export const wasm = { dead: false, calls: [], builds: 0, error: "Module terminated" };
-    export default class {
-      constructor() { if (state.criticalError) { state.criticalError = false; wasm.dead = false; wasm.builds++; } }
-      async fetch(req) { wasm.calls.push(req.method); if (wasm.dead) throw new Error(wasm.error); return new Response("ok"); }
-    }`);
+  writeFileSync(join(dir, "index.js"), STAND_IN);
+  const logged = [];
+  const { error } = console;
+  console.error = (line) => String(line).startsWith("wasm.") && logged.push(String(line).split(":")[0]);
   try {
     const { default: Entry } = await import(join(dir, "entry.mjs"));
     const { wasm } = await import(join(dir, "index.js"));
     const entry = new Entry({ waitUntil() {} }, {});
-    const send = (method) => entry.fetch(new Request("https://blog.example/api/auth/params", { method }));
+    const send = (method, path = "/api/auth/params") => entry.fetch(new Request(`https://blog.example${path}`, { method }));
+    await run({ wasm, send, logged });
+  } finally {
+    console.error = error;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
+test("an instance left terminated is rebuilt: a read is answered, a write only the next time", () =>
+  standIn(async ({ wasm, send, logged }) => {
     wasm.dead = true;
     assert.equal((await send("GET")).status, 200);
     assert.deepEqual(wasm.calls.splice(0), ["GET", "GET"]);
+    assert.deepEqual(logged.splice(0), ["wasm.rebuilt GET /api/auth/params"]);
 
     wasm.dead = true;
-    await assert.rejects(send("POST"), /Module terminated/);
+    await assert.rejects(send("POST", "/api/v1/media"), /Module terminated/);
     assert.deepEqual(wasm.calls.splice(0), ["POST"], "a write is never sent twice");
+    assert.deepEqual(logged.splice(0), ["wasm.marked_for_rebuild POST /api/v1/media"]);
     assert.equal((await send("POST")).status, 200);
 
     Object.assign(wasm, { dead: true, error: "boom", builds: 0, calls: [] });
     await assert.rejects(send("GET"), /boom/);
     assert.deepEqual([wasm.calls.length, wasm.builds], [1, 0], "any other failure is left alone");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  }));
+
+test("a late failure from a replaced instance does not reset the new one", () =>
+  standIn(async ({ wasm, send, logged }) => {
+    const fail = {};
+    wasm.hold = (path) => new Promise((done) => (fail[path] ??= done));
+    wasm.dead = true;
+    const a = send("GET", "/api/a");
+    const b = send("GET", "/api/b");
+    const flush = () => new Promise((done) => setImmediate(done));
+    await flush();
+    wasm.hold = null;
+    fail["/api/a"]();
+    assert.equal((await a).status, 200);
+    assert.equal(wasm.builds, 1);
+    fail["/api/b"]();
+    assert.equal((await b).status, 200);
+    await send("GET");
+    assert.equal(wasm.builds, 1, "the healthy instance stays");
+    assert.deepEqual(logged, ["wasm.rebuilt GET /api/a", "wasm.replaced GET /api/b"]);
+  }));

@@ -235,3 +235,17 @@ test("a big picture stored as a file gets a picture-like icon and a label from i
   assert.equal(m.kindOf("application/octet-stream", "noext"), "FILE");
   assert.equal(m.kindOf("application/pdf", "x.pdf"), "PDF");
 });
+
+test("a large upload Cloudflare cut off names the free-plan size, but not on a paid blog", async () => {
+  const cut = { code: "bad_response", status: 503 };
+  const asked = [];
+  const api = (answer) => ({ call: async (method, path) => (asked.push(`${method} ${path}`), answer) });
+  const plan = (cloudflare_plan) => api({ ok: true, value: { settings: { cloudflare_plan } } });
+  assert.equal(await m.faultFor(plan("free"), cut, 17_000_000), "too_heavy");
+  assert.equal(await m.faultFor(plan("paid"), cut, 17_000_000), "failed");
+  assert.equal(await m.faultFor(plan(undefined), cut, 17_000_000), "too_heavy", "never chosen is Free");
+  assert.equal(await m.faultFor(api({ ok: false }), cut, 17_000_000), "too_heavy", "unread is Free");
+  asked.length = 0;
+  assert.equal(await m.faultFor(plan("paid"), { code: "network", status: 0 }, 17_000_000), "offline");
+  assert.deepEqual(asked, [], "the plan is read only for this message");
+});

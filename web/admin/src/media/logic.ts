@@ -119,6 +119,14 @@ export function faultOf(e: { code: string; status: number; field?: string }, byt
   return "failed";
 }
 
+/** The size advice is about the Free plan: a paid blog gets the plain failure. The plan is read only then; unread counts as Free. */
+export async function faultFor(api: { call: (method: "GET", path: string) => Promise<unknown> }, e: { code: string; status: number; field?: string }, bytes: number): Promise<UploadFault> {
+  const fault = faultOf(e, bytes);
+  if (fault !== "too_heavy") return fault;
+  const r = (await api.call("GET", "/api/v1/settings")) as { ok: boolean; value?: { settings?: Record<string, unknown> } };
+  return r.ok && r.value?.settings?.["cloudflare_plan"] === "paid" ? "failed" : fault;
+}
+
 const GIB = 2 ** 30;
 const MIB = 2 ** 20;
 

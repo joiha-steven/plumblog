@@ -47,7 +47,9 @@ After a burst of kills, one Worker instance answered every request that reached 
 `Module terminated` (admin, sign-in, API) for over ten minutes. wasm-bindgen marks an instance
 dead and schedules a new one from a handler; from the generated code, a CPU kill can interrupt
 the handler too (inferred), so the mark stays and nothing replaces the instance. `entry.mjs` now catches that error, sets the flag
-worker-build's own shim reads to build a new instance, and repeats a GET or HEAD (never a
-write). Live, after the fix: the state came up once more, the next request was served by a new
+worker-build's own shim reads to build a new instance, and repeats a GET or HEAD (never
+another method). Only the instance that failed is marked, so a late failure from one already
+replaced does not reset the new one. The writes a GET can make (session renewal, the page
+store, the site id, the release cache; writes.rs) are all safe to repeat. Live, after the fix: the state came up once more, the next request was served by a new
 instance, and 35 further requests had no such error. A local Worker cannot be killed for CPU,
 so the test drives `entry.mjs` against a stand-in (`tools/worker-test/entry.test.mjs`).
