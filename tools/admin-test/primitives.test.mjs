@@ -1,3 +1,4 @@
+// Shared primitives rules that the build cannot see: field sizes on touch, hidden labels.
 // iOS Safari zooms the page when a field under 16 px takes focus. Every field style (input, textarea, select,
 // in any variant) must use a field type token, and each of those is 16 px on touch. Found 2026-12-09: mono
 // fields were 12 px and `.select.key` 14 px on touch (Update token, webhook URL, colour hex, People roles).
@@ -23,4 +24,12 @@ test("each field type is 16 px on touch", () => {
   const css = read("tokens.css");
   const coarse = /@media \(pointer: coarse\), \(max-width: 599px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
   for (const t of TOKENS) assert.match(coarse, new RegExp(`${t}: var\\(--fw-[a-z]+\\) var\\(--fs-16\\)`), `${t} on touch`);
+});
+
+// Labels hidden on narrow screens stay in the accessibility tree: display: none on `.seg .lbl` left the editor's
+// Write / Preview keys nameless at 375 px (axe button-name, 2026-12-09).
+test("a segmented key's label is hidden from sight only, never display: none", () => {
+  const css = read("components.css");
+  assert.ok(!/\.seg \.lbl \{ display: none/.test(css), "display: none on .seg .lbl");
+  assert.match(css, /@media \(max-width: 380px\) \{ \.seg \.lbl \{ position: absolute;[^}]*clip: rect\(0 0 0 0\)/);
 });

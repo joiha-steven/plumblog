@@ -231,7 +231,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (hover: hover) { .seg button:hover { color: var(--text); } }
 .seg button[aria-pressed="true"], .seg button[aria-selected="true"], .seg button.is-sel { background-color: var(--key); border-color: var(--line-ctl); color: var(--text); --ov: transparent; --raise: var(--sh-rest); transform: none; }
 .seg .n { color: var(--faint); font-variant-numeric: tabular-nums; }
-@media (max-width: 380px) { .seg .lbl { display: none; } }
+/* Narrow phones show a labelled key's icon alone; the label stays for screen readers (display: none left the editor's Write/Preview keys nameless, axe button-name). */
+@media (max-width: 380px) { .seg .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
 /* Four labelled keys with counts ("999+") do not fit a phone: secondary counts (`.n.n-opt`) drop there, and `.seg.snug` trims the key padding on the narrowest screens so the rest stays inside its key. */
 @media (max-width: 479px) { .seg .n-opt { display: none; } }
 @media (max-width: 379px) { .seg.snug button { padding-inline: var(--sp-8); } }
