@@ -1313,6 +1313,8 @@ err_invalid_field = "站点拒绝了这个主题：请检查 theme.toml 中的 {
 err_invalid = "站点拒绝了这个主题。请运行 `blog theme check`，并修复它报告的问题。"
 err_incomplete = "站点上仍缺少这个主题的 {count} 个文件。请再运行一次同样的命令。"
 err_conflict = "这个版本已安装，但内容不同。请在 theme.toml 中提高版本号，然后重新安装。"
+err_key_changed = "这个主题之前的版本来自用另一个密钥签名的 zip，或者这个 zip 没有签名。网站会拒绝它，免得有人冒用作者的名义换掉主题。如果作者确实换了密钥，请让他们用新的主题 id 发布。"
+unsigned = "这个 zip 没有签名，所以无法证明是谁做的。只安装你信任的人做的主题。"
 err_network = "无法连接站点（{detail}）。请检查网络，然后重新运行同样的命令：已上传的文件不会重复发送。"
 
 [cli.theme.use]
@@ -2838,6 +2840,7 @@ plugin_marker_failed = "插件开关没有完全生效，请重试"
 plugin_cleanup_pending = "插件已在设置中关闭，但它的标记还没有移除"
 package_invalid = "主题或插件的上传被拒绝：有文件与校验和不符，或主题无法加载"
 package_incomplete = "主题上传被拒绝：它的部分文件还没有上传"
+package_key_changed = "主题上传被拒绝：之前的版本用另一个密钥签名，或者这个版本没有签名"
 settings_languages_over_budget = "站点语言的修改被拒绝：它会超出某个令牌或账号的每日写入上限"
 settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免费套餐的每日数据库写入次数"
 settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"

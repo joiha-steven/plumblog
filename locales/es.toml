@@ -1313,6 +1313,8 @@ err_invalid_field = "El sitio rechazó el tema: revisa {field} en theme.toml."
 err_invalid = "El sitio rechazó el tema. Ejecuta `blog theme check` y corrige lo que indique."
 err_incomplete = "Al sitio todavía le faltan {count} archivos del tema. Ejecuta el mismo comando de nuevo."
 err_conflict = "Esta versión ya está instalada con otro contenido. Sube el número de versión en theme.toml e instala de nuevo."
+err_key_changed = "Una versión anterior de este tema llegó en un zip firmado con otra clave, o este zip no está firmado. El sitio lo rechaza para que nadie cuele un tema con el nombre de su autor. Si el autor de verdad cambió de clave, pídele que lo publique con un id de tema nuevo."
+unsigned = "Este zip no está firmado, así que nada prueba quién lo hizo. Instala solo temas de personas en las que confíes."
 err_network = "No se pudo conectar con el sitio ({detail}). Comprueba tu conexión y ejecuta el mismo comando de nuevo: los archivos ya subidos no se envían dos veces."
 
 [cli.theme.use]
@@ -2838,6 +2840,7 @@ plugin_marker_failed = "El cambio de un plugin no se aplicó por completo; inté
 plugin_cleanup_pending = "Un plugin está desactivado en los ajustes, pero aún falta quitar su marcador"
 package_invalid = "Se rechazó la subida de un tema o plugin: un archivo no coincidía con su suma de verificación, o el tema no se cargó"
 package_incomplete = "Se rechazó la subida de un tema: aún faltaban algunos de sus archivos por subir"
+package_key_changed = "Se rechazó la subida de un tema: una versión anterior venía firmada con otra clave, o esta no estaba firmada"
 settings_languages_over_budget = "Se rechazó un cambio de idiomas del sitio: superaría el límite diario de escritura de un token o una cuenta"
 settings_languages_over_d1 = "Se rechazó un cambio de idiomas del sitio: superaría las escrituras diarias de la base de datos del plan gratuito"
 settings_languages_over_save = "Se rechazó un cambio de idiomas del sitio: su reconstrucción leería o escribiría demasiadas filas de la base de datos en un solo guardado"
