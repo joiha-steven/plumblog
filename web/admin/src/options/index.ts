@@ -62,6 +62,8 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
   const unavailable = (name?: string): HTMLElement =>
     h("div", { class: "sec", role: "alert" }, h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
+  // After a switch in the uploaded themes the section is drawn again; focus goes back to where the owner was.
+  let refocus: string | undefined;
   const load = (): void => {
     const { top, below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
     void (async () => {
@@ -82,7 +84,10 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         const uploaded = h("div");
         panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))), uploaded);
         void import("../packages/index").then(
-          (m) => m.mountPackages(uploaded, api, { offline, changed: load }),
+          (m) => {
+            m.mountPackages(uploaded, api, { offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
+            refocus = undefined;
+          },
           (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded themes", e, load, offline)),
         );
       };

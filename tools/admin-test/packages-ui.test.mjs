@@ -57,7 +57,7 @@ const ROWS = [row("ink/paper", "1.2.0", "active"), row("ink/paper", "1.1.0", "pr
  * Mounts the panel over `rows`; `answers` overrides a route's answer (a function: called for it, to hold the answer).
  * Returns the box, the calls and how often `changed` ran.
  */
-async function mount(rows = ROWS, answers = {}) {
+async function mount(rows = ROWS, answers = {}, { remount = false } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -81,7 +81,9 @@ async function mount(rows = ROWS, answers = {}) {
   };
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountPackages(box, api, { offline: () => false, changed: () => changed.n++ });
+  // `remount`: as Appearance does (options/index.ts), a switch draws the block afresh, focus passed through.
+  const o = { offline: () => false, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
+  m.mountPackages(box, api, o);
   await settle();
   return { box, calls, changed };
 }
@@ -228,15 +230,51 @@ test("one write at a time: the rows and Upload are off while an upload or a swit
 });
 
 test("after a switch, focus is on the version switched to; back to the default, on the block's heading", async () => {
-  const a = await mount();
+  // Appearance draws the block again after a switch: focus must land in the new one, not on a removed button.
+  const a = await mount(ROWS, {}, { remount: true });
   button(a.box, "Roll back").click();
   await settle();
   assert.equal(document.activeElement?.closest(".pk")?.dataset.pkg, "ink/paper@1.1.0");
   assert.equal(document.activeElement?.textContent, "Stop using");
-  const b = await mount();
+  assert.ok(a.box.contains(document.activeElement), "in the block drawn after the switch");
+  const b = await mount(ROWS, {}, { remount: true });
   button(b.box, "Stop using").click();
   await settle();
   [...b.box.querySelectorAll(".confirm button")].find((x) => x.textContent === "Use the default theme").click();
   await settle();
   assert.equal(document.activeElement?.textContent, "Uploaded themes");
+  assert.ok(b.box.contains(document.activeElement));
+});
+
+test("an upload closes an open question instead of leaving it locked for the upload's length", async () => {
+  const [hold, release] = held();
+  const { box } = await mount(ROWS, { upload: hold });
+  button(box, "Stop using").click();
+  await settle();
+  assert.ok(box.querySelector(".confirm"));
+  pickZip(box);
+  await settle();
+  assert.equal(box.querySelector(".confirm"), null, "the question is gone, not frozen");
+  assert.equal(button(box, "Stop using").disabled, true, "the row waits for the upload");
+  release({ ok: true, value: row("test/fresh", "1.0.0", "installed", false) });
+  await settle();
+  assert.equal(button(box, "Stop using").disabled, false);
+});
+
+test("a call that rejects instead of answering still frees the block, and says so", async () => {
+  const errors = [];
+  const e = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  try {
+    const { box } = await mount(ROWS, { "PUT /api/v1/packages/themes/active": () => Promise.reject(new Error("boom")), upload: () => Promise.reject(new Error("boom")) });
+    button(box, "Roll back").click();
+    await settle();
+    assert.equal(button(box, "Upload a theme").disabled, false, "after a switch");
+    pickZip(box);
+    await settle();
+    assert.equal(button(box, "Roll back").disabled, false, "after an upload");
+    assert.equal(errors.filter((x) => /failed unexpectedly/.test(x)).length, 2);
+  } finally {
+    console.error = e;
+  }
 });

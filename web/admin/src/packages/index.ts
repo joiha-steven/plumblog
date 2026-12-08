@@ -60,10 +60,37 @@ function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run:
   );
 }
 
+/** A write's end, however it ended: a rejection that is not a Result still frees the block (`done`), and is logged. */
+function ending(what: string, done: () => void): { caught: (e: unknown) => void; done: () => void } {
+  const caught = (e: unknown): void => {
+    console.error(`admin packages: ${what} failed unexpectedly`, e);
+    toast(errorHint({ code: "internal", status: 0 }));
+  };
+  return { caught, done };
+}
+
+/** What an upload installed, with the unsigned warning and Use it now (not for a version already in use). */
+function installed(r: Row, use: (b: HTMLButtonElement) => void): HTMLElement {
+  const now = h("button", { class: "btn", type: "button" }, t("admin.options.pkg_use_now"));
+  now.addEventListener("click", () => use(now));
+  return h(
+    "div",
+    { class: "confirm-q" },
+    h("strong", {}, t("admin.options.pkg_installed", { id: r.id, version: r.version })),
+    r.signed ? null : h("p", { class: "auth-alert" }, t("admin.options.pkg_unsigned_hint", { id: r.id, version: r.version })),
+    r.status === "active" ? null : h("div", { class: "btn-row" }, now),
+  );
+}
+
 export interface PackagesOptions {
   offline: () => boolean;
-  /** Called after the active theme changed, so the theme list above can be read again. */
-  changed: () => void;
+  /**
+   * Called after the active theme changed, so the theme list above can be read again. Appearance mounts this block
+   * afresh then: `focus` (the version switched to, `id@version`, or "heading") comes back as `PackagesOptions.focus`.
+   */
+  changed: (focus: string) => void;
+  /** Where focus goes once the list is drawn: after a switch, so it is not left on a button that was removed. */
+  focus?: string | undefined;
 }
 
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
@@ -74,11 +101,20 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   const heading = h("h3", { class: "grp", tabindex: "-1" }, t("admin.options.pkg_title"));
   let rows: Row[] = [];
   let busy = false;
-  /** One write at a time: every button of this block (the rows', Upload, Use it now) is off while one is in flight. */
+  /**
+   * One write at a time: every button of this block (the rows', Upload, Use it now) is off while one is in flight. An
+   * open question keeps its own buttons (activate locks them only for its own write), so Escape and Cancel still close it.
+   */
   const setBusy = (on: boolean): void => {
     busy = on;
-    for (const b of section.querySelectorAll<HTMLButtonElement>(".pk-list button, .btn-row button, [role=status] button")) b.disabled = on;
+    for (const b of section.querySelectorAll<HTMLButtonElement>(".pk-list button, .btn-row button, [role=status] button")) if (!b.closest(".confirm")) b.disabled = on;
   };
+  /** Focus on a version's action (`id@version`), else on the heading. */
+  const focusOn = (key: string): void => {
+    const at = [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key);
+    (at?.querySelector("button") ?? heading).focus();
+  };
+  const release = (what: string, more?: () => void) => ending(what, () => (setBusy(false), more?.()));
 
   const section = h(
     "section",
@@ -129,9 +165,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const asked = msg?.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
     for (const b of asked) b.disabled = true;
     setBusy(true);
+    const end = release("switching theme", () => asked.forEach((b) => (b.disabled = false)));
     void api.call<{ packages: Row[] }>("PUT", ACTIVE, body).then((x) => {
-      setBusy(false);
-      for (const b of asked) b.disabled = false;
       if (!x.ok) {
         console.error(`admin packages: switching theme failed: ${x.error.code} (${x.error.status})`);
         return void (msg?.isConnected ? (msg.textContent = explain(x.error, o.offline())) : toast(explain(x.error, o.offline())));
@@ -139,13 +174,13 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
       closePop(false);
       rows = x.value.packages;
       draw();
-      // Focus stays in the block: on the version just switched to, or the heading when the default theme came back.
-      const key = "id" in body ? `${body.id}@${body.version}` : null;
-      const at = [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key);
-      (at?.querySelector("button") ?? heading).focus();
+      // Focus stays in the block: on the version just switched to, or the heading when the default theme came back;
+      // Appearance draws the block again, and the new one takes focus there too.
+      const key = "id" in body ? `${body.id}@${body.version}` : "heading";
+      focusOn(key);
       toast(done);
-      o.changed();
-    });
+      o.changed(key);
+    }, end.caught).finally(end.done);
   }
 
   function use(r: Row, anchor: HTMLElement): void {
@@ -169,11 +204,13 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     };
     if (file.size > MAX_ZIP) return say(t("admin.options.pkg_err_large"));
     if (o.offline()) return say(t("admin.state.network_title"));
+    // A question left open would wait out the upload with its answer refused: it closes instead.
+    closePop(false);
     setBusy(true);
+    const end = release(`upload of ${file.name}`);
     say(t("admin.options.pkg_uploading", { name: file.name }), false);
     // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
     void api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
-      setBusy(false);
       if (!x.ok) {
         console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
         return say(explain(x.error, o.offline()));
@@ -181,18 +218,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
       const r = x.value;
       rows = [...rows.filter((y) => !(y.id === r.id && y.version === r.version)), r];
       draw();
-      const now = h("button", { class: "btn", type: "button" }, t("admin.options.pkg_use_now"));
-      now.addEventListener("click", () => use(r, now));
-      note.replaceChildren(
-        h(
-          "div",
-          { class: "confirm-q" },
-          h("strong", {}, t("admin.options.pkg_installed", { id: r.id, version: r.version })),
-          r.signed ? null : h("p", { class: "auth-alert" }, t("admin.options.pkg_unsigned_hint", { id: r.id, version: r.version })),
-          r.status === "active" ? null : h("div", { class: "btn-row" }, now),
-        ),
-      );
-    });
+      note.replaceChildren(installed(r, (b) => use(r, b)));
+    }, end.caught).finally(end.done);
   });
 
   const load = (): void => {
@@ -208,6 +235,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
       rows = x.value.packages;
       draw();
       box.replaceChildren(section);
+      if (o.focus) focusOn(o.focus);
     });
   };
   load();
