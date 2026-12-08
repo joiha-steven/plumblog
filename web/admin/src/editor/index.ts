@@ -315,7 +315,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     ),
   );
   const previewPane = h("div", { class: "pane ed-preview" });
-  const edBody = h("div", { class: "ed-body" }, write, previewPane);
+  const edBody = h("main", { class: "ed-body" }, write, previewPane); // the landmark the writing sits in
   const root = h(
     "div",
     { class: "ed", "data-mode": mode },
@@ -343,16 +343,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     root.classList.toggle("wide", wide());
     outline?.place();
     const opts: [Mode, IconName][] = [["write", "pen"], ...(canSplit() ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
-    modes.replaceChildren(
-      ...opts.map(([m, ic]) =>
-        h(
-          "button",
-          { type: "button", "aria-pressed": String(m === mode), onclick: () => setMode(m) },
-          phone() ? icon(ic) : null,
-          h("span", { class: "lbl" }, modeName(m)),
-        ),
-      ),
-    );
+    const had = modes.contains(document.activeElement); // rebuilt keys: focus goes to the pressed one, never the page
+    // Named on the key itself: narrow phones hide the label and show only the icon.
+    const key = ([m, ic]: [Mode, IconName]) => h("button", { type: "button", "aria-pressed": String(m === mode), "aria-label": modeName(m), onclick: () => setMode(m) }, phone() ? icon(ic) : null, h("span", { class: "lbl" }, modeName(m)));
+    modes.replaceChildren(...opts.map(key));
+    if (had) modes.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   };
   const setMode = (m: Mode) => {
     mode = m;
