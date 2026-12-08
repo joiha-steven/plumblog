@@ -327,6 +327,55 @@
       "expect": {
         "error": "document"
       },
+      "file": "dup-key-valid-values.zip",
+      "name": "dup-key-valid-values"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "dup-key-invalid-earlier.zip",
+      "name": "dup-key-invalid-earlier"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "dup-key-overflow-earlier.zip",
+      "name": "dup-key-overflow-earlier"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "dup-key-id.zip",
+      "name": "dup-key-id"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "dup-key-deep-earlier.zip",
+      "name": "dup-key-deep-earlier"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "dup-key-escaped.zip",
+      "name": "dup-key-escaped"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "dup-key-at-depth.zip",
+      "name": "dup-key-at-depth"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
       "file": "document-lone-surrogate.zip",
       "name": "document-lone-surrogate"
     },

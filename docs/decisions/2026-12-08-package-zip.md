@@ -33,7 +33,8 @@ Worker, which reads it with one set of rules.
 case, as for the updater (decision 2026-12-07-update-js).
 Where JS and Rust differ by default, the JS follows Rust, each point with a fixture: text keeps
 a leading BOM (`TextDecoder` with `ignoreBOM`, so both refuse it); JSON past 127 levels of
-nesting, a lone surrogate or a number past f64 is refused (serde_json's rules); members are
+nesting, a lone surrogate or a number past f64 is refused (serde_json's rules); a key repeated
+in any object is refused (each side would keep a different copy); members are
 checked in name order, so a zip with two faults gets the same reason from both. Every reader
 checks the size before reading: `blog theme verify` the file length, the Worker (step B) the
 `Content-Length` or the streamed count before it buffers.

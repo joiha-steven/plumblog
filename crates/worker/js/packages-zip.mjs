@@ -27,6 +27,35 @@ const wellFormed = (s) => (s.isWellFormed ? s.isWellFormed() : !/[\ud800-\udfff]
 // is byte order.
 const sorted = (members) => [...members.keys()].sort().map((n) => [n, members.get(n)]);
 
+/**
+ * Whether any object in `text` (JSON that JSON.parse accepted) repeats a key, compared decoded
+ * ("a" and "\u0061" are one key). JSON.parse keeps only the last value, so this must read the
+ * text. Iterative: no recursion at any depth.
+ */
+export function repeatsKey(text) {
+  const stack = []; // per open object: { keys: Set, wantKey } ; per array: null
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "{") stack.push({ keys: new Set(), wantKey: true });
+    else if (ch === "[") stack.push(null);
+    else if (ch === "}" || ch === "]") stack.pop();
+    else if (ch === "," && stack.at(-1)) stack.at(-1).wantKey = true;
+    else if (ch === ":" && stack.at(-1)) stack.at(-1).wantKey = false;
+    else if (ch === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const top = stack.at(-1);
+      if (top && top.wantKey) {
+        const key = JSON.parse(text.slice(i, j + 1));
+        if (top.keys.has(key)) return true;
+        top.keys.add(key);
+      }
+      i = j;
+    }
+  }
+  return false;
+}
+
 /** What serde_json would refuse in a parsed value: nesting past MAX_DEPTH, a lone surrogate, or a
  * number past f64 (JSON.parse makes it Infinity). */
 function serdeWould(v) {
@@ -139,14 +168,15 @@ async function listed(members) {
 /** mod.rs `document`: id, version and the asset SHA-256s. */
 function documentOf(bytes) {
   if (bytes.length > MAX_DOCUMENT) refuse("too_large");
-  let v;
+  let v, text;
   try {
-    v = JSON.parse(utf8.decode(bytes));
+    text = utf8.decode(bytes);
+    v = JSON.parse(text);
   } catch {
     refuse("document");
   }
   const obj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-  if (serdeWould(v)) refuse("document");
+  if (repeatsKey(text) || serdeWould(v)) refuse("document");
   if (!obj(v) || typeof v.id !== "string" || typeof v.version !== "string") refuse("document");
   if (v.assets !== undefined && !obj(v.assets)) refuse("document");
   const assets = Object.values(v.assets ?? {});

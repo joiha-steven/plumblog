@@ -4,6 +4,7 @@
 //! fixtures in crates/cli/tests/package-fixtures/, so a rule changed on one side fails the other.
 
 pub mod pack;
+mod strict;
 pub mod zip;
 
 use crate::release::minisign;
@@ -115,7 +116,7 @@ fn document(bytes: &[u8]) -> Result<(String, String, BTreeSet<String>), Reason> 
     if bytes.len() > MAX_THEME_UPLOAD {
         return Err(Reason::TooLarge);
     }
-    let v: Value = serde_json::from_slice(bytes).map_err(|_| Reason::Document)?;
+    let v = strict::parse(bytes).map_err(|_| Reason::Document)?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let (id, version) = s("id").zip(s("version")).ok_or(Reason::Document)?;
     let assets = match v.get("assets") {

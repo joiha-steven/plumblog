@@ -236,7 +236,7 @@ pub fn keygen_to(text: &Text, a: &KeygenArgs, out: &mut dyn Write) -> Result<()>
         }
     }
     let k = SecretKey::generate().map_err(|e| crate::media_clean::internal(text, &e))?;
-    let write = |p: &Path, body: String, private: bool| -> std::io::Result<()> {
+    let open = |p: &Path, private: bool| -> std::io::Result<std::fs::File> {
         let mut o = std::fs::OpenOptions::new();
         o.write(true).create_new(true);
         #[cfg(unix)]
@@ -244,16 +244,31 @@ pub fn keygen_to(text: &Text, a: &KeygenArgs, out: &mut dyn Write) -> Result<()>
             std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         }
         let _ = private;
-        o.open(p)?.write_all(body.as_bytes())
+        o.open(p)
     };
-    let saved = write(&secret, k.to_secret() + "\n", true)
-        .and_then(|()| write(&public, k.public().to_file(), false));
-    if let Err(e) = saved {
-        // Both were created by this run (create_new), so removing them loses nothing and
-        // leaves no half pair behind.
-        let _ = std::fs::remove_file(&secret);
-        let _ = std::fs::remove_file(&public);
-        let args = [("path", shown(&a.dir)), ("reason", e.to_string())];
+    let pair = [
+        (&secret, k.to_secret() + "\n", true),
+        (&public, k.public().to_file(), false),
+    ];
+    // Only files this run opened (create_new made them) are removed on failure: anything that
+    // was already there, a dangling link included, is never touched.
+    let mut made: Vec<&Path> = Vec::new();
+    let mut failed = None;
+    for (p, body, private) in &pair {
+        let wrote = open(p, *private).and_then(|mut f| {
+            made.push(p);
+            f.write_all(body.as_bytes())
+        });
+        if let Err(e) = wrote {
+            failed = Some((*p, e));
+            break;
+        }
+    }
+    if let Some((p, e)) = failed {
+        for m in made {
+            let _ = std::fs::remove_file(m);
+        }
+        let args = [("path", shown(p)), ("reason", e.to_string())];
         return Err(fail(
             Code::PackageFileFailed,
             text,

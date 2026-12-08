@@ -143,16 +143,43 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-/// `verify` refuses a file over the cap from its size alone (a sparse file: nothing is read).
+/// `verify` refuses a file over the cap from its size alone: the file is unreadable (mode 000),
+/// so any read would fail with a read error instead of "too large".
+#[cfg(unix)]
 #[test]
 fn verify_checks_the_size_first() {
     use plumblog_cli::package::pack::{VerifyArgs, verify_to};
+    use std::os::unix::fs::PermissionsExt;
     let text = plumblog_cli::text::Text::new("en");
     let tmp = Temp::new("big");
     let zip = tmp.0.join("big.zip");
     let f = std::fs::File::create(&zip).unwrap();
     f.set_len(package::MAX_ZIP as u64 + 1).unwrap();
+    std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o000)).unwrap();
     let e = verify_to(&text, &VerifyArgs { zip }, &mut Vec::new()).unwrap_err();
-    assert_eq!(e.code.as_str(), "package.invalid");
+    assert_eq!(e.code.as_str(), "package.invalid", "{}", e.message);
     assert!(e.message.contains("too large"), "{}", e.message);
+}
+
+/// A failed keygen removes only what it created: here `minisign.pub` is a dangling link (so it
+/// "does not exist", yet cannot be created). The new `package.key` goes; the link stays.
+#[cfg(unix)]
+#[test]
+fn keygen_cleanup_keeps_what_it_did_not_create() {
+    use plumblog_cli::package::pack::{KeygenArgs, keygen_to};
+    let text = plumblog_cli::text::Text::new("en");
+    let tmp = Temp::new("dangling");
+    let link = tmp.0.join("minisign.pub");
+    std::os::unix::fs::symlink(tmp.0.join("nowhere"), &link).unwrap();
+    let e = keygen_to(&text, &KeygenArgs { dir: tmp.0.clone() }, &mut Vec::new()).unwrap_err();
+    assert_eq!(e.code.as_str(), "package.file_failed", "{}", e.message);
+    assert!(e.message.contains("minisign.pub"), "{}", e.message);
+    assert!(
+        !tmp.0.join("package.key").exists(),
+        "the key this run made is removed"
+    );
+    assert!(
+        std::fs::symlink_metadata(&link).is_ok(),
+        "the user's link is kept"
+    );
 }

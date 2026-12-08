@@ -279,6 +279,41 @@ fn encoding(unsigned: &[Raw], signed: &[Raw]) -> Vec<(&'static str, Vec<u8>, Val
         ("document-depth-128", empty(nested(128)), err("document")),
         ("document-depth-200", empty(nested(200)), err("document")),
         (
+            "dup-key-valid-values",
+            empty(br#"{"id":"a/b","version":"1.2.0","assets":{},"x":1,"x":2}"#.to_vec()),
+            err("document"),
+        ),
+        (
+            "dup-key-invalid-earlier",
+            empty(br#"{"id":"a/b","version":"1.2.0","assets":{},"x":"\ud800","x":1}"#.to_vec()),
+            err("document"),
+        ),
+        (
+            "dup-key-overflow-earlier",
+            empty(br#"{"id":"a/b","version":"1.2.0","assets":{},"x":1e400,"x":1}"#.to_vec()),
+            err("document"),
+        ),
+        (
+            "dup-key-id",
+            empty(br#"{"id":"\ud800","id":"a/b","version":"1.2.0","assets":{}}"#.to_vec()),
+            err("document"),
+        ),
+        (
+            "dup-key-deep-earlier",
+            empty(deep_then_dup()),
+            err("document"),
+        ),
+        (
+            "dup-key-escaped",
+            empty(br#"{"id":"a/b","version":"1.2.0","assets":{},"x":1,"\u0078":2}"#.to_vec()),
+            err("document"),
+        ),
+        (
+            "dup-key-at-depth",
+            empty(br#"{"id":"a/b","version":"1.2.0","assets":{},"d":[[{"y":1,"y":2}]]}"#.to_vec()),
+            err("document"),
+        ),
+        (
             "document-lone-surrogate",
             empty(br#"{"id":"a/b\ud800","version":"1.2.0","assets":{}}"#.to_vec()),
             err("document"),
@@ -328,4 +363,14 @@ fn mismatch(unsigned: &[Raw]) -> Vec<(&'static str, Vec<u8>, Value)> {
         ),
         ("local-size-differs", one(&|x| x.local_size = Some(1)), err),
     ]
+}
+
+/// An `x` nested 200 levels deep, then `x` again with a plain value: only the last one survives
+/// `JSON.parse`, but the first is still past `serde_json`'s nesting limit.
+fn deep_then_dup() -> Vec<u8> {
+    let mut doc = br#"{"id":"a/b","version":"1.2.0","assets":{},"x":"#.to_vec();
+    doc.extend(std::iter::repeat_n(b'[', 199));
+    doc.extend(std::iter::repeat_n(b']', 199));
+    doc.extend_from_slice(br#","x":1}"#);
+    doc
 }
