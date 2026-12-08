@@ -19,13 +19,32 @@ Measured this way for #23, #159, #161, #173 and #175. For the admin, use `admin-
 
 ## Pages
 
-| Page | Why |
-|---|---|
-| `/` and `/en/` | language homes, LCP is text |
-| `/bang-tra-cuu-bot-mau` | long post, ~6,000 elements (content, by design) |
-| `/phong-tranh-ukiyo-e`, `/tranh-dong-ho` | image-heavy posts, LCP is the cover |
-| `/tag/toan-hoc`, `/series/nhin-cham` | list pages |
-| `/search?q=hokusai` | search; SEO 66 is the intended `noindex` |
+The demo's content changes, so pick pages by role from the live site, never by a fixed list:
+
+| Role | Why | Pick |
+|---|---|---|
+| home | text LCP | `/` |
+| long post with images | LCP is the cover | most `<img` (at least 1) among all posts, newest first |
+| post with code | code blocks, highlighting | first with a `<pre` among all posts, newest first |
+| a tag, a series | list pages | first link on `/tag` and `/series` |
+| search | SEO 66 is the intended `noindex` | `/search?q=<a word of a title>` |
+
+Newest = by `<lastmod>` in `/sitemap.xml`. This sets `$PAGES` (one path per line):
+
+```bash
+B=https://demo-plumblog.stevensdesk.com
+new=$(curl -s $B/sitemap.xml | grep -o '<loc>[^<]*</loc><lastmod>[^<]*' | awk -F'[<>]' '{print $7, $3}' \
+  | sort -r | awk '{print $2}' | sed "s|^$B||" | grep -v '^/$')
+long=; most=0; code=
+for p in $new; do h=$(curl -s "$B$p"); n=$(grep -o '<img' <<<"$h" | wc -l)
+  [ "$n" -gt "$most" ] && most=$n && long=$p; [ -z "$code" ] && grep -q '<pre' <<<"$h" && code=$p; done
+tag=$(curl -s $B/tag | grep -o 'href="/tag/[^"]*' | head -1 | cut -c7-)
+series=$(curl -s $B/series | grep -o 'href="/series/[^"]*' | head -1 | cut -c7-)
+word=$(echo "$new" | head -1 | grep -oE '[a-z]{4,}' | head -1)
+PAGES=$(printf '%s\n' / "$long" "$code" "$tag" "$series" "/search?q=$word" | grep .); echo "$PAGES"
+```
+
+If a role has no page on the demo, say so in the report instead of substituting one silently.
 
 ## Run
 
@@ -33,8 +52,7 @@ The keyless PageSpeed API (`pagespeedonline.googleapis.com/.../runPagespeed`) ru
 quota quickly (429). Local Lighthouse 12 is the default; same scoring, the machine's own network:
 
 ```bash
-B=https://demo-plumblog.stevensdesk.com
-for p in / /en/ /bang-tra-cuu-bot-mau /phong-tranh-ukiyo-e /tranh-dong-ho /tag/toan-hoc /series/nhin-cham "/search?q=hokusai"; do
+for p in $PAGES; do
   for ff in mobile desktop; do for r in 1 2 3; do
     n=$(echo "$p" | tr '/?=' '___'); pre=""; [ $ff = desktop ] && pre="--preset=desktop"
     npx -y lighthouse@12 "$B$p" --only-categories=performance,accessibility,best-practices,seo $pre \

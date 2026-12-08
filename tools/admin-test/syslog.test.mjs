@@ -339,3 +339,18 @@ test("screen: the log sits in the Settings frame with System log as the current 
   assert.ok(body.querySelector(".settings-main > .filters"), "filters inside the content column");
   assert.ok(body.querySelector(".settings-main .log-btn"), "entries inside the content column");
 });
+
+test("screen: an Enter that belongs to an input method does not search", async () => {
+  const a = fakeApi(() => ({ entries: [], next_cursor: null }));
+  const { find } = mount(a);
+  await wait();
+  const input = find.querySelector("input");
+  input.value = "nihon";
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    const e = new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...ime });
+    input.dispatchEvent(e);
+    assert.equal(e.defaultPrevented, false, JSON.stringify(ime));
+  }
+  await wait();
+  assert.equal(a.queries.length, 1, "only the first load asked");
+});

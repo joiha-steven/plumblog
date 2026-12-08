@@ -78,3 +78,16 @@ test("help: the add form's two addresses are described and the help does not rep
   assert.equal(box.querySelector("#rd-to-help").hidden, false);
   assert.equal(b.getAttribute("aria-expanded"), "true");
 });
+
+test("add form: an Enter that belongs to an input method does not save", async () => {
+  const box = await mount();
+  [...box.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false").click();
+  await settle();
+  const input = box.querySelector("#rd-from");
+  let saves = 0;
+  input.form.requestSubmit = () => saves++;
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...ime }));
+  assert.equal(saves, 0);
+  input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  assert.equal(saves, 1, "a plain Enter still saves");
+});

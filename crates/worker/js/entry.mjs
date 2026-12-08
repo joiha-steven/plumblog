@@ -29,6 +29,30 @@ const withLoadedMark = (res, env) => {
   return out;
 };
 const wasm = async () => (await load()).default;
+// A CPU kill can interrupt wasm-bindgen's own recovery and leave the instance marked dead: every
+// later request in the isolate then throws "Module terminated" (seen on the Free plan after large
+// uploads, issue #347). worker-build's shim builds a fresh instance before the next call once this
+// flag is set. Only the instance that failed is marked: a late failure from one already replaced
+// must not reset the healthy one under other requests. `again` repeats the call, only for GET and
+// HEAD: the writes they make are safe to repeat (writes.rs).
+const run = async (ctx, env, what, call, again) => {
+  const App = await wasm();
+  const app = new App(ctx, env);
+  const state = globalThis.__worker_init_state;
+  const id = state.instanceId;
+  try {
+    return await call(app);
+  } catch (e) {
+    if (e?.message !== "Module terminated") throw e;
+    const current = state.instanceId === id;
+    if (current) state.criticalError = true;
+    // The shim rebuilds inside this constructor, so "rebuilt" is only said once it has.
+    const fresh = again && new App(ctx, env);
+    console.error(`wasm.${!current ? "replaced" : again ? "rebuilt" : "marked_for_rebuild"} ${what}: the instance was left terminated`);
+    if (!again) throw e;
+    return call(fresh);
+  }
+};
 // Lazy JS modules (docs/ARCHITECTURE.md; crates/worker/src/lazy_js.rs lists each name with the
 // only bindings it gets): the wasm calls this after routing and authorizing, with a plain object
 // it built (no headers), those bindings and maybe the request body. Each is imported only then.
@@ -302,7 +326,7 @@ export default class extends WorkerEntrypoint {
         console.warn(`entry: cache or R2 fast path failed, wasm takes over: ${e}`);
       }
     }
-    const res = await new (await wasm())(ctx, env).fetch(req);
+    const res = await run(ctx, env, `${req.method} ${url.pathname}`, (app) => app.fetch(req), req.method === "GET" || req.method === "HEAD");
     // A search wasm marked public (a 200 the store fully answered), rendered by the theme the
     // key names (a pushed or installed theme that failed to load renders the default, untagged).
     const h = res.headers;
@@ -323,6 +347,6 @@ export default class extends WorkerEntrypoint {
       why = ["error"];
     }
     console.log(`cron.gate ${why.length ? `due ${why}` : "idle"} calls=${c.n}`);
-    if (why.length) return new (await wasm())(this.ctx, this.env).scheduled(event);
+    if (why.length) return run(this.ctx, this.env, "cron", (app) => app.scheduled(event));
   }
 }
