@@ -1,0 +1,1 @@
+- `blog setup owner --login <login>` creates the first owner without a browser, for scripts and AI agents. It asks for the password, or reads it from standard input with `--password-stdin` ([#451](https://github.com/joiha-steven/plumblog/issues/451)).

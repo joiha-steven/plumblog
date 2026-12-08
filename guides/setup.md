@@ -1,8 +1,7 @@
 # Setup
 
-Put a blog on Cloudflare, deploy new versions, roll back, and create the first owner. Run these in
-the site's folder (built from source: the plumblog checkout). `blog` reads the token and account id
-from the environment or `.env`; it keeps what it made in `site.local.toml`.
+Put a blog on Cloudflare, deploy new versions, roll back, and create the first owner. Run these in the site's folder (built
+from source: the plumblog checkout). `blog` reads the token and account id from the environment or `.env`; it keeps what it made in `site.local.toml`.
 
 ```sh
 blog guide token
@@ -27,13 +26,14 @@ blog deploy --bundle <dir>
    to 60 s, else the previous version returns (`deploy.smoke_failed`). Anonymity mode on: Logs and
    Logpush off, workers.dev too once the domain serves (failed: `deploy.anonymity_incomplete`, rerun).
    Steps: `deploys` in `site.local.toml`. Keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
-4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their
-   account. The code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
+4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their account. The
+   code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
+   No browser: `blog setup owner --login <login> --password-stdin` (no flag: a hidden prompt; 12+ characters; only
+   while no user exists; Deploy button: `blog setup` first). Pipe the password: never on a command line or in a chat.
 
-`--no-turnstile --yes-i-understand` turns Turnstile off (only when the owner asks: a flood of wrong
-sign-ins can then lock sign-in for everyone, and comments stay off); a run without it turns it on.
-`--rotate-limit-key` moves the sign-in limiter to a new key (counts carry over for 20 minutes): use
-it when someone else may have seen the database. Removing a site: `blog guide move`.
+`--no-turnstile --yes-i-understand` turns Turnstile off (only when the owner asks: a flood of wrong sign-ins can then
+lock sign-in for everyone, and comments stay off); a run without it turns it on. `--rotate-limit-key` moves the sign-in
+limiter to a new key (counts carry over 20 minutes): when someone else may have seen the database. Removing: `blog guide move`.
 
 ```sh
 blog rollback
