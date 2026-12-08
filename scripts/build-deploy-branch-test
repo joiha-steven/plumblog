@@ -97,9 +97,34 @@ done
 for bad in "0.1.5 0.2.0" "0.9.0 0.10.0" "0.1.1 0.1.2" "v0.1.2 0.1.1" "0.1.2 junk"; do
   if eval "$g forward $bad" 2> /dev/null; then fail "forward $bad accepted"; fi
 done
-if $g same-bundle "$out2" "$tmp/plumblog-bundle-v9.8.7.tar.gz" 2> /dev/null; then fail "same-bundle accepted a tree without package-lock.json"; fi
-echo '{}' > "$out2/package-lock.json"
-$g same-bundle "$out2" "$tmp/plumblog-bundle-v9.8.7.tar.gz" > /dev/null || fail "same-bundle refused the tree it was built from"
-echo 'export default 1' > "$out2/worker/entry.mjs"
-if $g same-bundle "$out2" "$tmp/plumblog-bundle-v9.8.7.tar.gz" 2> /dev/null; then fail "same-bundle accepted a changed worker"; fi
+
+# The lockfile: the one thing the write side takes from the build job, so it is checked as data.
+wv=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([^"]*\)".*/\1/p' tools/package.json | head -1)
+lock() { # $1: resolved URL of the dependency, $2: its integrity (empty: none)
+  local integ=""; [ -z "$2" ] || integ=",\"integrity\":\"$2\""
+  printf '{"name":"plumblog","version":"9.8.7","lockfileVersion":3,"requires":true,"packages":{"":{"name":"plumblog","version":"9.8.7","license":"AGPL-3.0-only","devDependencies":{"wrangler":"%s"}},"node_modules/wrangler":{"version":"%s","resolved":"%s"%s,"dev":true}}}\n' "$wv" "$wv" "$1" "$integ"
+}
+good=$tmp/lock-good.json
+lock "https://registry.npmjs.org/wrangler/-/wrangler-$wv.tgz" "sha512-AAAA" > "$good"
+out5=$tmp/out-lock
+scripts/build-deploy-branch "$tmp/plumblog-bundle-v9.8.7.tar.gz" "$out5" "$good" > /dev/null || fail "build with a good lockfile"
+cmp -s "$good" "$out5/package-lock.json" || fail "the lockfile is not copied as it is"
+lock "https://evil.example/wrangler.tgz" "sha512-AAAA" > "$tmp/lock-foreign.json"
+lock "https://registry.npmjs.org/wrangler/-/wrangler-$wv.tgz" "" > "$tmp/lock-nointeg.json"
+lock "https://registry.npmjs.org.evil.example/w.tgz" "sha512-AAAA" > "$tmp/lock-lookalike.json"
+sed 's/"version":"9.8.7"/"version":"9.8.6"/' "$good" > "$tmp/lock-version.json"
+echo '{not json' > "$tmp/lock-junk.json"
+for bad in foreign nointeg lookalike version junk; do
+  if $g lockfile "$tmp/lock-$bad.json" "$out5/package.json" 2> /dev/null; then fail "lockfile $bad accepted"; fi
+  if scripts/build-deploy-branch "$b" "$tmp/out-$bad" "$tmp/lock-$bad.json" 2> /dev/null; then fail "built with lockfile $bad"; fi
+done
+
+# No git metadata rides in from the bundle (git would run a planted hook or config).
+gb=$tmp/gitbundle
+cp -R "$b" "$gb"
+mkdir -p "$gb/worker/.git/hooks"
+echo 'echo pwned' > "$gb/worker/.git/hooks/pre-commit"
+if scripts/build-deploy-branch "$gb" "$tmp/out-git" 2> /dev/null; then fail "accepted a bundle holding .git"; fi
+(cd "$gb" && tar -czf "$tmp/gitbundle.tar.gz" bundle.json worker assets migrations)
+if scripts/build-deploy-branch "$tmp/gitbundle.tar.gz" "$tmp/out-gitgz" 2> /dev/null; then fail "accepted an archive holding .git"; fi
 echo "build-deploy-branch-test: ok"

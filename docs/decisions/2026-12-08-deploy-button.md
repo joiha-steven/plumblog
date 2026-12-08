@@ -22,12 +22,17 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
      `Cargo.toml`.
    - `deploy-tree` (read-only token) downloads the release, verifies it with `blog update
      --verify` (signature, every hash, the update pack), runs `scripts/build-deploy-branch` on
-     the bundle archive, locks the npm packages and hands the tree on as an artifact. Crates'
-     build scripts and proc-macros run here, so the write token is never on this runner.
-   - `deploy-branch` holds `contents: write` and builds nothing: it runs git, gh and
-     `scripts/deploy-branch-guard` (plain bash). The token is set only on the two steps that
-     call GitHub. The guard checks that the tree's bundle files are byte for byte the release
-     archive's. Then, in the same step as the push, it checks that the tag is still the
+     the bundle archive and locks the npm packages. It hands on `package-lock.json` alone.
+     Crates' build scripts and proc-macros run here, so the write token is never on this runner.
+   - `deploy-branch` holds `contents: write` and builds nothing: it runs git, gh, node and plain
+     bash. The token is set only on the two steps that call GitHub. It trusts nothing the build
+     job made but the lockfile, which `scripts/deploy-branch-guard lockfile` reads as data (it
+     parses, names this package and version, and every package resolves from
+     `https://registry.npmjs.org/` with a sha512 integrity). It rebuilds the tree itself with
+     `scripts/build-deploy-branch` from the release archive and this tag's templates; a tree
+     with `.git` files, links or an unexpected top-level entry is refused. Git runs with its
+     own folder outside the tree, no hooks and no fsmonitor, so nothing planted in a tree could
+     run beside the token (PM re-review of #541). Then, in the same step as the push, it checks that the tag is still the
      latest release and that its version is not below the one `bundle.json` names on
      `deploy`. A patch to an old line published after a newer release (GitHub marks it
      latest by default) never moves the branch back. The job's concurrency group
@@ -35,7 +40,9 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
    - It force-pushes one orphan commit to `deploy`.
 3. **The tree.** The bundle's `worker/`, `assets/`, `migrations/` and `bundle.json` as they
    are, plus:
-   - `wrangler.jsonc` from `blog-release deploy-config` (`crates/cli/src/deploy_button.rs`). It
+   - `wrangler.jsonc` from `release/deploy-branch/wrangler.jsonc`, the output of
+     `crates/cli/src/deploy_button.rs` with `@MAIN@` for the main module (a test keeps the file
+     equal to the code, so the write job needs no Rust). It
      uses the constants `blog deploy` uploads with (compatibility date, cron, version metadata,
      `RateLimit::all(Plan::Free)`), so the two cannot drift. Defaults: Worker and D1
      `plumblog`, R2 `plumblog-media`. No ids. `no_bundle` with top-level module rules, so the
@@ -68,12 +75,14 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
 - `scripts/build-deploy-branch-test` (run by `scripts/check`): a fake bundle, as a folder and
   as an archive, gives the same tree with every file and key; a non-empty output, a bundle
   without migrations and an archive with `..` paths are refused. The guard: 0.1.5 after
-  0.2.0 and 0.9.0 after 0.10.0 are refused, a re-run of the same version passes, and a tree
-  without a lockfile or with a changed worker file is refused.
-- PM review of #541: the write token off every runner that builds, the downgrade race, and
-  the lockfile.
+  0.2.0 and 0.9.0 after 0.10.0 are refused, a re-run of the same version passes. Lockfiles
+  with a foreign or look-alike registry, no integrity, another version, or not JSON are
+  refused; a bundle (folder or archive) holding `.git` files is refused.
+- PM reviews of #541: the write token off every runner that builds, the downgrade race, the
+  lockfile, then the write job trusting nothing of the build job's but the checked lockfile.
 - `crates/cli/src/deploy_button.rs` tests: the config declares every binding `blog deploy`
-  binds, the free plan's 30 and 300 per 60 s, and no id or site value.
+  binds, the free plan's 30 and 300 per 60 s, and no id or site value; the checked-in
+  template is its output.
 - Dry run on the free account, 2026-12-08 (logs kept with the owner's measurements). The
   v0.1.1 bundle from this branch, the tree from the script, then by hand what the button does:
   drill names, D1 and R2 created and the D1 id written, `SETUP_SECRET` put, `npm install`,

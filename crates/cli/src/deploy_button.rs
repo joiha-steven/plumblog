@@ -75,9 +75,32 @@ pub fn wrangler_jsonc(main_module: &str) -> String {
     format!("{:#}\n", wrangler_config(main_module))
 }
 
+/// The placeholder `scripts/build-deploy-branch` fills with the bundle's main module.
+pub const MAIN_PLACEHOLDER: &str = "@MAIN@";
+/// The checked-in template (repo-relative). The release job's write side builds nothing, so it
+/// takes this file as it is; the test below keeps it equal to [`wrangler_jsonc`].
+pub const TEMPLATE: &str = "release/deploy-branch/wrangler.jsonc";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The template is this module's output; `PLUMBLOG_BLESS_FIXTURES=1` rewrites it.
+    #[test]
+    fn template_is_generated() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(TEMPLATE);
+        let want = wrangler_jsonc(MAIN_PLACEHOLDER);
+        if std::env::var("PLUMBLOG_BLESS_FIXTURES").is_ok_and(|v| v == "1") {
+            std::fs::write(&path, &want).unwrap();
+        }
+        let got = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            got == want,
+            "{TEMPLATE} is stale: run PLUMBLOG_BLESS_FIXTURES=1 cargo test -p plumblog-cli deploy_button"
+        );
+    }
 
     /// The names `blog deploy`'s upload binds (deploy.rs `upload_version`) are all declared.
     #[test]

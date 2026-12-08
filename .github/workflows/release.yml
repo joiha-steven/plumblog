@@ -266,7 +266,9 @@ jobs:
   # Never on a fork, a dry run, a pre-release, or a release that is not the latest.
   # Two jobs: deploy-tree builds (crates' build scripts and proc-macros run there) with a
   # read-only token; deploy-branch holds the write token, builds nothing and runs only git, gh
-  # and plain bash, so no third-party code ever runs beside it.
+  # and plain bash, so no third-party code ever runs beside it. It trusts nothing deploy-tree
+  # made but package-lock.json, checked as data: it rebuilds the tree itself from the release
+  # archive and this tag's templates, and keeps git's own files outside the tree.
   deploy-tree:
     if: >-
       github.event_name == 'release' && github.repository == 'joiha-steven/plumblog'
@@ -301,8 +303,6 @@ jobs:
           cargo build -p plumblog-cli --bin blog --bin blog-release --locked
           target/debug/blog update --verify "$RUNNER_TEMP/release"
       - name: Build the tree
-        env:
-          BLOG_RELEASE: target/debug/blog-release
         run: scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy"
       # One lockfile per release, so every button install gets the same wrangler and the same
       # transitive packages. --ignore-scripts with --package-lock-only: npm resolves, runs nothing.
@@ -310,12 +310,14 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/deploy"
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          [ -f package-lock.json ] || { echo "::error::npm wrote no package-lock.json"; exit 1; }
+          mkdir "$RUNNER_TEMP/lock"
+          cp package-lock.json "$RUNNER_TEMP/lock/"
+          "$GITHUB_WORKSPACE/scripts/deploy-branch-guard" lockfile "$RUNNER_TEMP/lock/package-lock.json" package.json
+      # The lockfile alone: the write job takes nothing else from this runner.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: deploy-tree
-          path: ${{ runner.temp }}/deploy
-          include-hidden-files: true
+          name: deploy-lock
+          path: ${{ runner.temp }}/lock/package-lock.json
           if-no-files-found: error
           retention-days: 3
 
@@ -333,20 +335,20 @@ jobs:
       TAG: ${{ github.event.release.tag_name }}
       GH_REPO: ${{ github.repository }}
     steps:
-      # Only for scripts/deploy-branch-guard (plain bash).
+      # This tag's scripts and templates (plain bash, sed, tar; nothing built).
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: deploy-tree
-          path: ${{ runner.temp }}/deploy
+          name: deploy-lock
+          path: ${{ runner.temp }}/lock
       - name: Download the release archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$TAG" -p "plumblog-bundle-$TAG.tar.gz" -D "$RUNNER_TEMP/release"
-      - name: The tree carries the release's own bundle
-        run: scripts/deploy-branch-guard same-bundle "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz"
+      - name: Build the tree here, from the release archive, the templates and the checked lockfile
+        run: scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/lock/package-lock.json"
       # The checks sit in the push step, so nothing can be published between them and the push.
       - name: Still the latest, never backwards, then write the deploy branch (one orphan commit)
         env:
@@ -363,13 +365,15 @@ jobs:
             echo "::error::reading the deploy branch failed: $out"; exit 1
           fi
           scripts/deploy-branch-guard forward "${TAG#v}" "$current" || { echo "::error::refused (above): the deploy branch stays"; exit 1; }
-          cd "$RUNNER_TEMP/deploy"
-          git init -q -b deploy
-          git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+          # A new git dir outside the tree, no hooks, no fsmonitor: nothing in the tree is git's.
+          export GIT_DIR="$RUNNER_TEMP/deploy.git" GIT_WORK_TREE="$RUNNER_TEMP/deploy"
+          safe=(-c core.hooksPath=/dev/null -c core.fsmonitor=false)
+          git "${safe[@]}" init -q -b deploy
+          git "${safe[@]}" add -A
+          git "${safe[@]}" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "plumblog $TAG, built from $GITHUB_SHA"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+          git "${safe[@]}" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push --force "https://github.com/$GH_REPO.git" deploy:deploy
           echo "deploy branch: $TAG, $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
