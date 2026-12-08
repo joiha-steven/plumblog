@@ -1,0 +1,9 @@
+[meta]
+name = "閱讀進度"
+description = "每篇文章頂端的細長進度列，隨著讀者往下捲動逐漸填滿。"
+
+[options]
+thickness = "進度列粗細"
+thickness_help = "進度列的高度。"
+thickness_thin = "細"
+thickness_thick = "粗"

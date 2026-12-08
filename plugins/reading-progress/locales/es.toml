@@ -1,0 +1,9 @@
+[meta]
+name = "Progreso de lectura"
+description = "Una barra fina en la parte superior de cada entrada que se llena a medida que el lector avanza."
+
+[options]
+thickness = "Grosor de la barra"
+thickness_help = "La altura de la barra de progreso."
+thickness_thin = "Fina"
+thickness_thick = "Gruesa"

@@ -49,7 +49,7 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 ## What works today
 
 - Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized and stripped of location in your browser). Attach PDFs, Office files, ZIPs, text, and MP4 or WebM video that plays in the post. Files up to 500 MB go up in pieces, so a dropped connection picks up where it left off; a photo over 20 MB (say, a big scan) is attached as a download instead of shown in the post. On a phone, add the admin to your Home Screen, see waiting comments as a number on its icon, and share a post the moment you publish it
-- Sign in with a password or a passkey, invite other writers. Posts can be in several languages, linked to each other for search engines
+- Sign in with a password or a passkey, invite other writers. Posts can be in several languages, linked to each other for search engines. The admin, the `blog` command and the theme come in English, Vietnamese, Spanish, Japanese, Korean, and Chinese (Simplified and Traditional), each written for its readers rather than run through a translator
 - One theme, `spring`, light and dark, that you can copy and change. Tag, series and archive pages as a list or a cloud. Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks and cookieless stats
 - Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload. `blog media clean` strips the images you uploaded before you turned it on, and `blog deploy` turns off Cloudflare's Workers Logs for you
 - Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
@@ -77,7 +77,19 @@ Here is the admin you write in, on a desktop and on a phone.
 
 ## Install
 
-All you need is a Cloudflare account (the free plan is enough) and a terminal. Rust, Node.js and git are only for working on plumblog itself.
+All you need is a Cloudflare account, and the free plan is enough. There are two ways in.
+
+**With the button,** no terminal needed:
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/joiha-steven/plumblog/tree/deploy)
+
+1. Click it. Cloudflare copies plumblog into your GitHub account and deploys it to your Cloudflare account, with its database and image storage.
+2. It asks for one secret, `SETUP_SECRET`. Make up a long random value, at least 20 characters. A password manager can make one.
+3. When it's done, open `<your site>/admin/setup`, type that secret and create your account.
+
+That gets you a working blog. For your own domain, Turnstile on sign-in, analytics and updates, you'll still need the `blog` command below once.
+
+**With the `blog` command,** in a terminal. Rust, Node.js and git are only for working on plumblog itself.
 
 1. Download the `blog` file for your computer from the [latest release](https://github.com/joiha-steven/plumblog/releases/latest): macOS, Linux (arm64 or x86_64) or Windows.
 2. Unpack it into a new, empty folder and run every `blog` command from there. The folder keeps your site records and backups, and your posts never live in it. On a Mac, a file saved from a browser is blocked until you run `xattr -d com.apple.quarantine blog`. macOS does that to any program Apple hasn't checked, and plumblog's releases aren't sent to Apple. On Windows, type `.\blog.exe` wherever this page says `./blog`.

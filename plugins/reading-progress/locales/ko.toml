@@ -1,0 +1,9 @@
+[meta]
+name = "읽기 진행률"
+description = "글 맨 위에 얇은 바를 두고, 독자가 스크롤하는 만큼 채워 가요."
+
+[options]
+thickness = "바 두께"
+thickness_help = "진행률 바의 높이예요."
+thickness_thin = "얇게"
+thickness_thick = "두껍게"

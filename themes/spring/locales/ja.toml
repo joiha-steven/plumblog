@@ -1,0 +1,230 @@
+# Text of the spring theme, Japanese. Templates call t("section.key", name=value);
+# {name} placeholders are filled from those arguments.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "黒と白に1色のアクセントを添えた、落ち着いたサンセリフのテーマ。読むことを第一に考えています。"
+
+[site]
+# The page description when the site and the page have none.
+description_fallback = "{site}の投稿"
+
+[nav]
+menu = "メニュー"
+search = "検索"
+skip_to_content = "本文へ移動"
+site = "サイト"
+toggle_theme = "ライト／ダークを切り替え"
+feed = "RSS"
+
+[home]
+pinned = "固定"
+pages = "ページ"
+older_posts = "古い投稿"
+newer_posts = "新しい投稿"
+
+[post]
+page_title = "{title} - {site}"
+reading_time = "約{minutes}分で読めます"
+tag = "#{name}"
+series = "シリーズ："
+posts = "投稿"
+previous = "前へ"
+next = "次へ"
+copy_code = "コピー"
+copied = "コピーしました"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "選択済み"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "長い行を折り返す"
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "コード（横にスクロールできます）"
+scroll_table = "表（横にスクロールできます）"
+scroll_math = "数式（横にスクロールできます）"
+# {n} is filled in by the sidenote script, per note.
+show_note = "注{n}を表示"
+# reader: author
+by = "投稿者"
+
+[callout]
+# The label over a GitHub alert (> [!NOTE] ...) in a post.
+note = "注記"
+tip = "ヒント"
+important = "重要"
+warning = "警告"
+caution = "注意"
+
+[search]
+placeholder = "投稿を検索"
+close = "検索を閉じる"
+error = "検索できませんでした。接続を確認して、もう一度お試しください。"
+see_all = "すべての結果を見る"
+title = "検索"
+submit = "検索"
+hint = "すべての投稿のタイトルと本文を検索します。"
+count_one = "「{query}」に一致する投稿：1件"
+count_other = "「{query}」に一致する投稿：{count}件"
+none = "「{query}」は見つかりませんでした。キーワードを減らすか、別の言葉をお試しください。"
+count_more = "「{query}」に一致する新しい投稿{count}件を表示しています。言葉を足すと絞り込めます。"
+
+[comments]
+title = "コメント"
+owner = "投稿者"
+empty = "コメントはまだありません。"
+closed = "コメントの受け付けは終了しました。"
+name = "名前"
+body = "コメント"
+submit = "コメントを送信"
+moderated = "コメントは、著者が承認すると表示されます。"
+notice_pending = "ありがとうございます。コメントは承認後に表示されます。"
+notice_error = "コメントを送信できませんでした。接続を確認して、もう一度お試しください。入力した内容は残っています。"
+check_failed = "スパム対策の確認を読み込めなかったため、まだ送信できません。ページを再読み込みして、もう一度お試しください。"
+latest_only = "新しい{n}件のコメントだけを表示しています。"
+needs_js = "コメントの送信にはJavaScriptが必要です（スパム対策のため）。読むだけならJavaScriptなしでも利用できます。"
+error_unavailable = "現在、コメントを送信できません。しばらくしてからもう一度お試しください。"
+error_closed = "この投稿のコメント受け付けは終了しています。"
+error_name = "名前は1〜{n}文字で入力してください。"
+error_body = "コメントは1〜{n}文字で入力してください。"
+error_links = "リンクが多すぎます。1件のコメントに入れられるのは{n}件までです。"
+error_form = "フォームを読み取れませんでした。もう一度お試しください。"
+error_check = "スパム対策の確認を通過できませんでした。もう一度お試しください。入力した内容は残っています。"
+error_rate = "お使いのネットワークからのコメントが多すぎます。数分待ってからお試しください。"
+
+[date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# Post dates in lists and post headers; {month} is one of the month_N names below.
+short = "{year}年{month}{day}日"
+month_1 = "1月"
+month_2 = "2月"
+month_3 = "3月"
+month_4 = "4月"
+month_5 = "5月"
+month_6 = "6月"
+month_7 = "7月"
+month_8 = "8月"
+month_9 = "9月"
+month_10 = "10月"
+month_11 = "11月"
+month_12 = "12月"
+
+[tag]
+title = "#{name}"
+
+[series]
+# Paging runs in reading order: earlier parts first.
+earlier_posts = "前のパート"
+later_posts = "次のパート"
+
+[archive]
+title = "{year}年の投稿"
+years = "年"
+
+[notfound]
+title = "ページが見つかりません"
+text = "このページは存在しないか、移動しました。"
+home = "ホームへ戻る"
+recent = "最近の投稿"
+
+# Labels for the owner's theme options (theme.toml [options]).
+[options]
+group_look = "デザイン"
+group_reading = "読みやすさ"
+style = "スタイル"
+style_help = "サイト全体の見た目です。どのスタイルでも、読みやすさは変わりません。"
+style_writer = "Writer"
+style_book = "Book"
+style_magazine = "Magazine"
+width = "本文の幅"
+width_help = "本文の幅をピクセルで指定します（480〜1280）。スマートフォンでは常に画面いっぱいに表示されます。"
+accent = "アクセントカラー"
+accent_help = "リンク、フォーカスリング、選択したテキストに使われます。"
+list_layout = "投稿一覧"
+list_layout_help = "行で並べるリスト、または各投稿のカバーを並べたカードのグリッドです。カバーのない投稿には、タイトルの最初の文字が表示されます。グリッドでは、一覧、ヘッダー、フッターの幅が1200ピクセルに広がります。投稿の本文の幅は変わりません。"
+list_layout_list = "リスト"
+list_layout_grid_large = "グリッド（大きいカード）"
+list_layout_grid_small = "グリッド（小さいカード）"
+index_layout = "タグ、シリーズ、アーカイブのページ"
+index_layout_help = "リスト、またはクラウドを選べます。クラウドでは、投稿の多い名前ほど大きく表示されます。並び順はばらばらですが、開くたびに変わることはありません。年は新しい順のままです。クラウドではシリーズの説明は表示されません。"
+index_layout_list = "リスト"
+index_layout_cloud = "クラウド"
+list_images = "投稿一覧に画像を表示"
+list_images_help = "一覧に各投稿のカバーを表示します。オフにすると、文字だけになります。"
+excerpt_words = "抜粋の長さ"
+excerpt_words_help = "投稿に抜粋がないとき、本文の冒頭からこの長さを目安に作られます。0にすると抜粋を表示しません。"
+sidenotes = "本文の横に注を表示"
+sidenotes_help = "オフにすると、注は投稿の末尾に表示されます。"
+show_description = "サイトの説明を表示"
+show_description_help = "ホームでサイト名の下に表示される短い一文です。オフにするとホームでは非表示になります。検索エンジンには引き続き伝わります。"
+credit = "「plumblogで作成」を表示"
+credit_help = "すべてのページの最下部に、plumblogのサイトへのリンクを小さく表示します。オフにすると非表示になります。"
+credit_text = "クレジットのテキスト"
+credit_text_help = "この行を自分の言葉に変えられます。リンク先はplumblogのままです。空にすると、読者の言語で「Powered by plumblog」と表示されます。"
+show_author = "投稿に著者を表示"
+show_author_help = "投稿日の下に表示される「投稿者」の行です。オフにすると非表示になります。検索エンジンには、誰が書いた投稿かが引き続き伝わります。"
+frame = "画像にフレームを付ける"
+frame_help = "投稿内の各画像と、投稿のカバーに、実線のフレームを付けます。リンクになっている画像にはフレームが付きません。キャプションはフレームの外に表示されます。"
+frame_width = "フレームの太さ"
+frame_width_help = "ピクセル単位で、1〜60。スマートフォンでは、画面幅の約4%より太くなりません。"
+frame_color = "フレームの色"
+frame_color_help = "ライトモード用とダークモード用に1色ずつ設定します。「画像にフレームを付ける」がオンのときだけ使われます。"
+
+# reader: index pages and related posts
+[browse]
+label = "探す"
+tags = "タグ"
+series = "シリーズ"
+archive = "アーカイブ"
+posts = { other = "{count}件の投稿" }
+
+[related]
+title = "関連する投稿"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
+ru = "Русский"
+
+# the languages a post is written in: label of the group of links
+[lang_labels]
+also = "他の言語："
+
+# short label of a post in another language, in listings
+[lang_short]
+en = "EN"
+vi = "VI"
+fr = "FR"
+de = "DE"
+es = "ES"
+pt = "PT"
+it = "IT"
+ja = "JA"
+ko = "KO"
+zh = "ZH"
+zh-hans = "简中"
+zh-hant = "繁中"
+ru = "RU"
+
+[switcher]
+label = "言語"
+not_translated = "{language}にはまだ翻訳されていません。原文を表示しています。"
+
+# reader: table of contents
+[toc]
+title = "目次"
+
+# reader: page footer
+[footer]
+# The credit line; the link always goes to the plumblog website.
+credit = "plumblogで作成"

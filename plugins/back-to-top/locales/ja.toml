@@ -1,0 +1,10 @@
+[meta]
+name = "ページ上部へ戻る"
+description = "1画面分スクロールすると現れ、読者をページの先頭へ戻すボタンです。"
+
+[back_to_top]
+label = "ページの先頭へ"
+
+[options]
+posts_only = "投稿ページのみ"
+posts_only_help = "ボタンを投稿ページだけに表示します。ホームや一覧には表示されません。"

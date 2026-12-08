@@ -159,9 +159,21 @@ mod tests {
         assert_eq!(plural("it", 1_000_001), Other);
         assert_eq!(plural("es", 0), Other);
         assert_eq!(plural("unknown", 1), One);
+        // Five more shipped languages: CJK has no plural; Latin American Spanish follows es.
+        for lang in ["zh-hans", "zh-hant", "ja", "ko"] {
+            assert_eq!(
+                [0, 1, 2, 1_000_000].map(|n| plural(lang, n)),
+                [Other; 4],
+                "{lang}"
+            );
+        }
+        assert_eq!(plural("es-419", 1), One);
+        assert_eq!(plural("es-419", 2_000_000), Many);
+        assert_eq!(plural("es-419", 5), Other);
         // Every category a rule can return is one the language's files must provide.
         for lang in [
-            "en", "vi", "ru", "pl", "cs", "ar", "fr", "pt-BR", "pt-PT", "es", "it",
+            "en", "vi", "ru", "pl", "cs", "ar", "fr", "pt-BR", "pt-PT", "es", "it", "es-419", "ja",
+            "ko", "zh-hans", "zh-hant",
         ] {
             for n in (0..=200).chain([1_000_000, 3_000_000]) {
                 assert!(categories(lang).contains(&plural(lang, n)), "{lang} {n}");

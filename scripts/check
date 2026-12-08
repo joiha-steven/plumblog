@@ -96,6 +96,9 @@ scripts/check-ci-guard || fail "CI no longer runs the full suite (above)"
 step "drill teardown"
 scripts/drill-teardown-test || fail "drill teardown tests (above)"
 
+step "deploy branch"
+scripts/build-deploy-branch-test || fail "deploy branch build tests (above)"
+
 step "admin CSS check tests"
 scripts/check-admin-css-test || fail "admin CSS check tests (above)"
 
@@ -382,6 +385,8 @@ for f in "${files[@]}"; do
     guides/*.md) ;;
     # A bundled plugin's README for people (the loader allows exactly this one root file).
     plugins/*/README.md) ;;
+    # The README of the deploy branch the release writes (scripts/build-deploy-branch).
+    release/deploy-branch/README.md) ;;
     # Renderer fixtures are Markdown input, not docs; byte-exact output needs real .md files.
     crates/markdown/tests/fixtures/*.md) ;;
     # The demo's posts are content (the importer's input), not docs: posts/<group>/<lang>.md and the format note.
@@ -420,6 +425,8 @@ for f in "${files[@]}"; do
   case "$f" in
     README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
     plugins/*/README.md) printf '%s' "$f" | LC_ALL=C grep -Eq '^plugins/[a-z0-9-]+/README\.md$' && continue ;;
+    # The deploy branch's README (scripts/build-deploy-branch): GitHub shows it to people who click Deploy.
+    release/deploy-branch/README.md) continue ;;
   esac
   case "$f" in *$'\n'*) bad+="newline-in-path "; echo "  bad path (newline): ${f//$'\n'/\\n}"; continue ;; esac
   rc=0
@@ -477,6 +484,13 @@ git rev-parse -q --verify refs/remotes/origin/main > /dev/null \
   || git fetch -q --depth=200 origin main:refs/remotes/origin/main \
   || if [ -n "${CI:-}" ]; then fail "could not fetch origin/main for the code-length list"; \
      else echo "check: note: could not fetch origin/main; code-length raises not checked"; fi
+# A PR stacked on another branch: neither parent of the merge commit is on main, so the shallow
+# checkout holds no common ancestor. Fetch this commit's history until it does.
+if [ -n "${CI:-}" ] && ! git merge-base HEAD refs/remotes/origin/main > /dev/null 2>&1; then
+  git fetch -q --deepen=500 origin "$(git rev-parse HEAD)" \
+    || git fetch -q --unshallow origin \
+    || fail "could not fetch the history back to main for the code-length list"
+fi
 scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
 
@@ -492,7 +506,8 @@ limit_for() {
     .claude/skills/*/SKILL.md) echo 120 ;;
     # 90, not 80: the owner asked for measured speed and developer sections up front (2026-12-06).
     # 101: the "Made for reading" section with its pictures, asked for by the owner (2026-12-08).
-    README.md) echo 101 ;;
+    # 113: the Deploy to Cloudflare button as a second install path (#457, 2026-12-08).
+    README.md) echo 113 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac

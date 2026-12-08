@@ -53,6 +53,8 @@ pub const CLEANUP_DELETES: usize = 1000;
 const INSPECT_MAX: usize = 12;
 
 /// Every run: `content_version`, the theme fetch (`theme_runtime::prepare`), the done head.
+/// A fresh isolate also fetches the reader locale asset first: one more, taken when
+/// `reader_locales::fetch_pending`.
 const FIXED: u32 = 3;
 /// One system log write per part, kept back so a failure is always logged.
 const LOG_RESERVE: u32 = 2;
@@ -176,6 +178,9 @@ struct Report {
     unfinished: bool,
     failed: Vec<String>,
     error: Option<String>,
+    /// Why the pre-render waits for the reader text (`reader_locales::why_waiting`), logged
+    /// with the run's prefix.
+    waiting: Option<String>,
 }
 
 impl Report {
@@ -202,6 +207,10 @@ pub async fn cron(env: &Env, store: &D1Store, scope: &Scope, budget: u32) -> u32
     if !b.take(FIXED + LOG_RESERVE + DONE_PUT) {
         console_log!("{prefix} job.run {PRERENDER_JOB} skipped: {budget} subrequests left");
         return 0;
+    }
+    if crate::reader_locales::fetch_pending() && !b.take(1) {
+        console_log!("{prefix} job.run {PRERENDER_JOB} skipped: {budget} subrequests left");
+        return budget + b.1 - b.0;
     }
     crate::theme_runtime::prepare(env).await;
     let mut pre = Report::default();
@@ -245,6 +254,9 @@ async fn run(
         !clean.unfinished
     );
     let stored = prerender(env, store, &bucket, id, version, b, pre).await;
+    if let Some(why) = &pre.waiting {
+        console_log!("{prefix} job.run {PRERENDER_JOB} waiting: {why}");
+    }
     console_log!(
         "{prefix} job.run {PRERENDER_JOB} stored={stored} failed={} finished={}",
         pre.failed.len(),
@@ -279,6 +291,14 @@ async fn prerender(
     let mut languages = 1;
     let mut plan = SitePlan::Free;
     let posts = match db.settings().await {
+        // Pages in a language whose text is the asset's are not cacheable until it loads, and
+        // pages left unstored are marked handled: wait (unfinished, nothing marked) rather than
+        // lose the version's pre-render. A site in embedded languages only never waits.
+        Ok(s) if crate::reader_locales::waits_for(&s.languages) => {
+            report.waiting = Some(crate::reader_locales::why_waiting(&s.languages));
+            report.unfinished = true;
+            return 0;
+        }
         Ok(s) => match newest(&db, &s, b).await {
             Ok(posts) => {
                 plan = s.plan;

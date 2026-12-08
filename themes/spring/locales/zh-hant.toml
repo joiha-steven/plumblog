@@ -1,0 +1,230 @@
+# Text of the spring theme, Traditional Chinese (Taiwan). Templates call t("section.key", name=value);
+# {name} placeholders are filled from those arguments.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "沉靜的黑白無襯線佈景主題，搭配一種強調色，以閱讀為先。"
+
+[site]
+# The page description when the site and the page have none.
+description_fallback = "來自 {site} 的文章"
+
+[nav]
+menu = "選單"
+search = "搜尋"
+skip_to_content = "跳到主要內容"
+site = "網站"
+toggle_theme = "切換淺色或深色"
+feed = "RSS"
+
+[home]
+pinned = "置頂"
+pages = "頁面"
+older_posts = "較舊的文章"
+newer_posts = "較新的文章"
+
+[post]
+page_title = "{title} - {site}"
+reading_time = "閱讀約 {minutes} 分鐘"
+tag = "#{name}"
+series = "系列："
+posts = "文章"
+previous = "上一篇"
+next = "下一篇"
+copy_code = "複製"
+copied = "已複製"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "已選取"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "自動換行"
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "程式碼，可左右捲動"
+scroll_table = "表格，可左右捲動"
+scroll_math = "公式，可左右捲動"
+# {n} is filled in by the sidenote script, per note.
+show_note = "顯示註解 {n}"
+# reader: author
+by = "作者"
+
+[callout]
+# The label over a GitHub alert (> [!NOTE] ...) in a post.
+note = "備註"
+tip = "提示"
+important = "重要"
+warning = "警告"
+caution = "注意"
+
+[search]
+placeholder = "搜尋文章"
+close = "關閉搜尋"
+error = "搜尋失敗，請檢查網路連線後再試一次。"
+see_all = "查看所有結果"
+title = "搜尋"
+submit = "搜尋"
+hint = "搜尋所有文章的標題與內文。"
+count_one = "「{query}」共有 1 篇文章"
+count_other = "「{query}」共有 {count} 篇文章"
+none = "找不到「{query}」的相關內容，試試較少或不同的關鍵字。"
+count_more = "「{query}」的最新 {count} 篇文章。多加一個關鍵字可縮小範圍。"
+
+[comments]
+title = "留言"
+owner = "作者"
+empty = "還沒有留言。"
+closed = "留言功能已關閉。"
+name = "名稱"
+body = "留言內容"
+submit = "送出留言"
+moderated = "留言需經作者核准後才會顯示。"
+notice_pending = "謝謝你，留言核准後就會顯示。"
+notice_error = "留言沒有送出。請檢查網路連線後再試一次，你輸入的內容還在。"
+check_failed = "垃圾留言檢查無法載入，所以暫時無法送出留言。請重新整理頁面後再試一次。"
+latest_only = "只顯示最新的 {n} 則留言。"
+needs_js = "送出留言需要 JavaScript（用於垃圾留言檢查），閱讀不受影響。"
+error_unavailable = "目前無法送出留言，請稍後再試。"
+error_closed = "這篇文章的留言功能已關閉。"
+error_name = "請輸入 1 到 {n} 個字的名稱。"
+error_body = "請輸入 1 到 {n} 個字的留言。"
+error_links = "連結太多了，一則留言最多只能有 {n} 個連結。"
+error_form = "無法讀取表單內容，請再試一次。"
+error_check = "垃圾留言檢查未通過，請再試一次，你輸入的內容還在。"
+error_rate = "你的連線在短時間內送出太多留言，請等幾分鐘後再試。"
+
+[date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# Post dates in lists and post headers; {month} is one of the month_N names below.
+short = "{year}年{month}{day}日"
+month_1 = "1月"
+month_2 = "2月"
+month_3 = "3月"
+month_4 = "4月"
+month_5 = "5月"
+month_6 = "6月"
+month_7 = "7月"
+month_8 = "8月"
+month_9 = "9月"
+month_10 = "10月"
+month_11 = "11月"
+month_12 = "12月"
+
+[tag]
+title = "#{name}"
+
+[series]
+# Paging runs in reading order: earlier parts first.
+earlier_posts = "前面的篇章"
+later_posts = "後面的篇章"
+
+[archive]
+title = "{year}年的文章"
+years = "年份"
+
+[notfound]
+title = "找不到頁面"
+text = "這個頁面不存在，或已經搬到別處。"
+home = "回到首頁"
+recent = "最新文章"
+
+# Labels for the owner's theme options (theme.toml [options]).
+[options]
+group_look = "外觀"
+group_reading = "閱讀"
+style = "樣式"
+style_help = "整個網站的外觀風格。每種樣式都維持同樣舒適的閱讀體驗。"
+style_writer = "作家"
+style_book = "書籍"
+style_magazine = "雜誌"
+width = "文字欄寬度"
+width_help = "文字欄的寬度，單位為像素，範圍 480–1280。手機一律使用整個螢幕寬度。"
+accent = "強調色"
+accent_help = "用於連結、焦點外框與文字選取。"
+list_layout = "文章列表"
+list_layout_help = "以條列顯示，或以卡片格狀排列並附上每篇文章的封面。沒有封面的文章會顯示標題的第一個字。格狀排列會把列表、頁首與頁尾加寬到 1200 像素，文章本身仍維持原本的文字欄寬。"
+list_layout_list = "條列"
+list_layout_grid_large = "格狀，大卡片"
+list_layout_grid_small = "格狀，小卡片"
+index_layout = "標籤、系列與封存頁面"
+index_layout_help = "以條列顯示，或以文字雲顯示：文章越多的名稱字越大，順序混排但每次造訪都相同。年份仍由新到舊。文字雲不會顯示系列說明。"
+index_layout_list = "條列"
+index_layout_cloud = "文字雲"
+list_images = "在文章列表顯示圖片"
+list_images_help = "在列表中顯示每篇文章的封面。關閉後列表只顯示文字。"
+excerpt_words = "摘要長度（字數）"
+excerpt_words_help = "文章沒有自訂摘要時使用。設為 0 則隱藏摘要。"
+sidenotes = "側邊註解"
+sidenotes_help = "關閉後，註解會留在文章結尾。"
+show_description = "顯示網站說明"
+show_description_help = "首頁網站名稱下方的簡短一行。關閉後首頁不再顯示，但搜尋引擎仍然讀得到。"
+credit = "顯示「由 plumblog 驅動」"
+credit_help = "每個頁面底部的一行小字，連結到 plumblog 網站。關閉後隱藏。"
+credit_text = "標註文字"
+credit_text_help = "用你自己的話取代那一行文字，仍然連結到 plumblog。留空則以讀者的語言顯示「Powered by plumblog」。"
+show_author = "在文章中顯示作者"
+show_author_help = "文章日期下方的「作者」一行。關閉後隱藏，但搜尋引擎仍知道是誰寫的。"
+frame = "圖片外框"
+frame_help = "為文章中的每張圖片與文章封面加上實心外框。同時是連結的圖片不會加外框。圖說仍在外框之外。"
+frame_width = "外框寬度"
+frame_width_help = "單位為像素，範圍 1 到 60。在手機上，外框不會超過螢幕寬度的約 4%。"
+frame_color = "外框顏色"
+frame_color_help = "淺色模式與深色模式各設一種顏色。僅在開啟「圖片外框」時使用。"
+
+# reader: index pages and related posts
+[browse]
+label = "瀏覽"
+tags = "標籤"
+series = "系列"
+archive = "封存"
+posts = { other = "{count} 篇文章" }
+
+[related]
+title = "相關文章"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
+ru = "Русский"
+
+# the languages a post is written in: label of the group of links
+[lang_labels]
+also = "其他語言："
+
+# short label of a post in another language, in listings
+[lang_short]
+en = "EN"
+vi = "VI"
+fr = "FR"
+de = "DE"
+es = "ES"
+pt = "PT"
+it = "IT"
+ja = "JA"
+ko = "KO"
+zh = "ZH"
+zh-hans = "简中"
+zh-hant = "繁中"
+ru = "RU"
+
+[switcher]
+label = "語言"
+not_translated = "尚未翻譯成 {language}，目前顯示原文。"
+
+# reader: table of contents
+[toc]
+title = "目錄"
+
+# reader: page footer
+[footer]
+# The credit line; the link always goes to the plumblog website.
+credit = "由 plumblog 驅動"

@@ -1,0 +1,10 @@
+[meta]
+name = "Enlaces externos"
+description = "Marca con una flecha pequeña los enlaces a otros sitios dentro de una entrada y puede abrirlos en una pestaña nueva."
+
+[external]
+label = "abre otro sitio"
+
+[options]
+new_tab = "Abrir en una pestaña nueva"
+new_tab_help = "Los enlaces a otros sitios se abren en una pestaña nueva."

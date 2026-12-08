@@ -238,16 +238,17 @@ pub(crate) struct Catalogs {
 
 impl Catalogs {
     fn get(&self, lang: &str) -> &Catalog {
-        self.by_lang.get(lang).unwrap_or(&self.english)
+        self.resolve(lang).1
     }
 
-    /// The catalog for `lang` and the language it is: `lang` itself, else its primary
-    /// subtag (`vi-VN` -> `vi`), else English.
-    fn resolve<'a>(&'a self, lang: &'a str) -> (&'a str, &'a Catalog) {
-        let primary = lang.split('-').next().unwrap_or_default();
-        [lang, primary]
-            .into_iter()
-            .find_map(|l| self.by_lang.get_key_value(l))
+    /// The catalog for `lang` and the language it is: the nearest of ours (`vi-VN` -> `vi`,
+    /// `zh-TW` -> `zh-hant`, `plumblog_i18n::best_match`), else English.
+    fn resolve<'a>(&'a self, lang: &str) -> (&'a str, &'a Catalog) {
+        if let Some((l, c)) = self.by_lang.get_key_value(lang) {
+            return (l, c); // the usual case: a page's language is one of ours
+        }
+        plumblog_i18n::best_match_by(lang, &|c| self.by_lang.contains_key(c))
+            .and_then(|l| self.by_lang.get_key_value(&l))
             .map_or((FALLBACK_LANG, &self.english), |(l, c)| (l.as_str(), c))
     }
 }
@@ -294,11 +295,10 @@ impl Descriptions {
 }
 
 fn in_lang(map: &BTreeMap<String, String>, lang: &str) -> Option<String> {
-    let lang = lang.to_ascii_lowercase().replace('_', "-");
-    let primary = lang.split('-').next().unwrap_or_default();
-    [lang.as_str(), primary, FALLBACK_LANG]
-        .into_iter()
-        .find_map(|l| map.get(l))
+    plumblog_i18n::best_match_by(lang, &|c| map.contains_key(c))
+        .as_deref()
+        .and_then(|l| map.get(l))
+        .or_else(|| map.get(FALLBACK_LANG))
         .cloned()
 }
 

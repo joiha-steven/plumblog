@@ -2,10 +2,10 @@
 // the system Chrome under the shell's CSP (docs/ARCHITECTURE.md, Admin and editor).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { startWorker, startWorkers } from "./harness.mjs";
 
 let worker;
 before(async () => {
@@ -147,13 +147,23 @@ test("each language's UI text is a static module with English behind it", async 
 
 test("each area's UI text is a hashed, immutable module per language, listed in the service worker and named in the shell", async () => {
   const sw = await (await fetch(`${worker.url}/admin/sw.js`)).text();
-  const listed = [...sw.matchAll(/\/admin\/i18n\/(\w+)\/(\w+)-([0-9a-f]{10})\.js/g)].map((m) => [m[1], m[2], m[0]]);
+  const listed = [...sw.matchAll(/\/admin\/i18n\/([\w-]+)\/(\w+)-([0-9a-f]{10})\.js/g)].map((m) => [m[1], m[2], m[0], m[3]]);
   const langs = [...new Set(listed.map(([l]) => l))].sort();
   const areas = [...new Set(listed.map(([, a]) => a))].sort();
-  assert.deepEqual(langs, ["en", "vi"]);
+  // Every language the build has a locale file for (`zh-hans` has a hyphen).
+  const built = readdirSync(new URL("../../locales/", import.meta.url))
+    .filter((f) => f.endsWith(".toml"))
+    .map((f) => f.slice(0, -".toml".length))
+    .sort();
+  assert.deepEqual(langs, built);
+  // One hash per area, shared by every language (tools/admin-areas.mjs): the shell's map does
+  // not grow per language.
+  for (const a of areas) {
+    assert.equal(new Set(listed.filter(([, aa]) => aa === a).map(([, , , h]) => h)).size, 1, a);
+  }
   assert.ok(areas.includes("editor") && areas.includes("settings"), areas.join());
   assert.equal(listed.length, langs.length * areas.length, "every area of every language is precached, once");
-  assert.doesNotMatch(sw, /\/admin\/i18n\/\w+\/\w+\.js/, "no unhashed area name");
+  assert.doesNotMatch(sw, /\/admin\/i18n\/[\w-]+\/\w+\.js/, "no unhashed area name");
   const mod = async (path, cache) => {
     const res = await fetch(`${worker.url}${path}`);
     assert.equal(res.status, 200, path);
@@ -344,22 +354,23 @@ test("the owner reads the System log and opens an entry; a writer sees the lock 
   const SETUP_CODE = "setup-code-syslog-0123456789";
   const INVITE = "invite-writer-syslog-code";
   const at = (w, path) => `${w.url.replace("127.0.0.1", "localhost")}${path}`;
-  const [owner, invited] = await Promise.all([
-    startWorker({
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  const [owner, invited] = await startWorkers([
+    {
       seedSql: (url) => `INSERT INTO settings (key, value_json, updated_at) VALUES
         ('site_id', ${sq(JSON.stringify("site-syslog-1"))}, ${T}),
         ('origin', ${sq(JSON.stringify(url.replace("127.0.0.1", "localhost")))}, ${T}),
         ('setup_code_hash', ${sq(JSON.stringify(sha256hex(SETUP_CODE)))}, ${T}),
         ('setup_code_expires_at', '${T + 86_400_000}', ${T});
         INSERT INTO system_log (at_ms, request_id, kind, detail) VALUES (${T - 60_000}, 'req-smoke-1', 'job.run', ${sq("Smoke test entry\nrows\t3")});`,
-    }),
-    startWorker({
+    },
+    {
       seedSql: `INSERT INTO settings (key, value_json, updated_at) VALUES ('site_id', ${sq(JSON.stringify("site-syslog-2"))}, ${T});
         INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at)
           VALUES (1, 'boss', 'boss', 'Boss', 'owner', 'p1$1000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', NULL, ${T}, ${T});
         INSERT INTO invites (code_hash, role, created_by, created_at, expires_at)
           VALUES (${sq(sha256hex(INVITE))}, 'writer', 1, ${T}, ${T + 86_400_000});`,
-    }),
+    },
   ]);
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {

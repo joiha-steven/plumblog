@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { quietRoutes, startWorker } from "./harness.mjs";
+import { quietRoutes, startWorkers } from "./harness.mjs";
 
 const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
@@ -62,23 +62,24 @@ before(async () => {
     });
   });
   await new Promise((ok) => stub.listen(0, "127.0.0.1", ok));
-  [fresh, invited, guarded] = await Promise.all([
-    startWorker({
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [fresh, invited, guarded] = await startWorkers([
+    {
       seedSql: (url) => `INSERT INTO settings (key, value_json, updated_at) VALUES
         ('site_id', ${sq(JSON.stringify(SITE))}, ${T}),
         ('origin', ${sq(JSON.stringify(url.replace("127.0.0.1", "localhost")))}, ${T}),
         ('setup_code_hash', ${sq(JSON.stringify(sha256hex(SETUP_CODE)))}, ${T}),
         ('setup_code_expires_at', '${T + DAY}', ${T});`,
-    }),
-    startWorker({
+    },
+    {
       seedSql: `INSERT INTO settings (key, value_json, updated_at) VALUES ('site_id', ${sq(JSON.stringify("site-ui-2"))}, ${T});
         INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at)
           VALUES (1, 'boss', 'boss', 'Boss', 'owner', 'p1$1000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', NULL, ${T}, ${T});
         INSERT INTO invites (code_hash, role, created_by, created_at, expires_at)
           VALUES (${sq(sha256hex(INVITE))}, 'writer', 1, ${T}, ${T + DAY});`,
-    }),
+    },
     // Turnstile on; the one user's stored hash matches no password, so every sign-in fails.
-    startWorker({
+    {
       seedSql: (url) => `INSERT INTO settings (key, value_json, updated_at) VALUES
         ('site_id', ${sq(JSON.stringify("site-ui-3"))}, ${T}),
         ('origin', ${sq(JSON.stringify(url.replace("127.0.0.1", "localhost")))}, ${T}),
@@ -86,7 +87,7 @@ before(async () => {
         INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at)
           VALUES (1, 'boss', 'boss', 'Boss', 'owner', 'p1$1000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', NULL, ${T}, ${T});`,
       vars: { TURNSTILE_SECRET: "stub-secret", TURNSTILE_VERIFY_URL: `http://127.0.0.1:${stub.address().port}/verify` },
-    }),
+    },
   ]);
   browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });

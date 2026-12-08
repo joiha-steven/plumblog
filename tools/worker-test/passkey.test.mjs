@@ -10,7 +10,7 @@ import { createHash, generateKeyPairSync, pbkdf2, pbkdf2Sync, randomBytes, sign 
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
-import { limitKey, startWorker } from "./harness.mjs";
+import { limitKey, startWorkers } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -250,9 +250,10 @@ before(async () => {
   ].join("\n");
   // `plain` makes more limited attempts in one window than the site-wide cap allows; that cap
   // has its own test (globalcap.test.mjs), so it is raised out of the way here.
-  [plain, configured] = await Promise.all([
-    startWorker({ seedSql: seedPlain, vars: { PLUMBLOG_TEST_GLOBAL_CAP: "100000" } }),
-    startWorker({ seedSql: seedConfigured }),
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [plain, configured] = await startWorkers([
+    { seedSql: seedPlain, vars: { PLUMBLOG_TEST_GLOBAL_CAP: "100000" } },
+    { seedSql: seedConfigured },
   ]);
   plain.site = plain.url;
   plain.host = "127.0.0.1";

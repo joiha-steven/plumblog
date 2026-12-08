@@ -1,0 +1,11 @@
+[meta]
+name = "Barra de demo"
+description = "Una barra fina en la parte superior de un sitio de demostración público, con enlaces al panel de administración, al recorrido por las funciones y a GitHub."
+
+[demo_bar]
+nav = "Enlaces del sitio de demo"
+tag = "Demo"
+text = "Estás viendo una demo en vivo de plumblog"
+admin = "Administración"
+tour = "Recorrido por las funciones"
+github = "GitHub"

@@ -303,21 +303,27 @@ impl Text {
     }
 }
 
-/// `vi_VN.UTF-8` -> `vi`; `C` and `POSIX` -> none.
-fn base_lang(value: &str) -> Option<String> {
-    let v = value.split(['.', '@']).next().unwrap_or("");
-    let v = v
-        .split(['_', '-'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    (!v.is_empty() && v != "c" && v != "posix").then_some(v)
+/// `zh_TW.UTF-8` -> `zh_TW` (the codeset and modifier dropped); `C` and `POSIX` -> none.
+fn locale_tag(value: &str) -> Option<&str> {
+    let v = value.split(['.', '@']).next().unwrap_or("").trim();
+    (!v.is_empty() && v != "C" && v != "POSIX").then_some(v)
 }
 
 /// Language from `--lang`, else `PLUMBLOG_LANG`, else the OS locale (`LC_ALL`, `LC_MESSAGES`,
 /// `LANG`, the first one set, as POSIX does), else English. Unknown languages give English.
 #[must_use]
 pub fn pick_lang(flag: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> String {
+    let names: Vec<&str> = LOCALES.iter().map(|(name, _)| *name).collect();
+    pick_lang_in(&names, flag, env)
+}
+
+/// [`pick_lang`] among `available`, matched as `plumblog_i18n::best_match` does (`zh_TW` is
+/// `zh-hant`, `es_419` is `es`).
+fn pick_lang_in(
+    available: &[&str],
+    flag: Option<&str>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> String {
     let set = |v: Option<String>| v.filter(|v| !v.trim().is_empty());
     let chosen = flag
         .map(str::to_string)
@@ -329,9 +335,10 @@ pub fn pick_lang(flag: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> St
         });
     chosen
         .as_deref()
-        .and_then(base_lang)
-        .filter(|l| LOCALES.iter().any(|(name, _)| name == l))
-        .unwrap_or_else(|| "en".to_string())
+        .and_then(locale_tag)
+        .and_then(|tag| plumblog_i18n::best_match(tag, available))
+        .unwrap_or("en")
+        .to_string()
 }
 
 /// `n`'s digits in groups of three, joined by `sep`.
@@ -402,6 +409,20 @@ mod tests {
             "vi"
         );
         assert_eq!(pick_lang(Some("xx"), &none), "en");
+        // Regional and Chinese-script locale names (the repo ships only some of these files).
+        let all = ["en", "es", "ja", "vi", "zh-hans", "zh-hant"];
+        let pick_in = |available: &[&str], v: &str| {
+            let v = v.to_owned();
+            pick_lang_in(available, None, &move |k| (k == "LANG").then(|| v.clone()))
+        };
+        let lang = |v: &str| pick_in(&all, v);
+        assert_eq!(lang("zh_TW.UTF-8"), "zh-hant");
+        assert_eq!(lang("zh_HK"), "zh-hant");
+        assert_eq!(lang("zh_CN.UTF-8"), "zh-hans");
+        assert_eq!(lang("ja_JP.UTF-8"), "ja");
+        assert_eq!(lang("es_419.UTF-8"), "es");
+        assert_eq!(lang("de_DE.UTF-8"), "en");
+        assert_eq!(pick_in(&["en", "zh-hans"], "zh_TW"), "en");
         assert_eq!(Text::new("xx").lang(), "en");
     }
 

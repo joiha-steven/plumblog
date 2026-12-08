@@ -1,0 +1,9 @@
+[meta]
+name = "阅读进度"
+description = "每篇文章顶部的一条细线，随读者向下滚动逐渐填满。"
+
+[options]
+thickness = "进度条粗细"
+thickness_help = "进度条的高度。"
+thickness_thin = "细"
+thickness_thick = "粗"

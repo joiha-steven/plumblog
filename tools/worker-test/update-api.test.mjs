@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
 import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
-import { d1Sql, r2File, startWorker, wrangler } from "./harness.mjs";
+import { d1Sql, r2File, startWorker, startWorkers, wrangler } from "./harness.mjs";
 
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -43,10 +43,11 @@ before(async () => {
   const vars = { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub };
   // A site deployed before `blog deploy` added the account bindings.
   noDeployVars = { ...vars, CF_ACCOUNT_ID: "not-an-account" };
-  [w, noDeploy, remembered] = await Promise.all([
-    startWorker({ seedSql, vars }),
-    startWorker({ seedSql, vars: noDeployVars }),
-    startWorker({ seedSql, vars: { ...vars, UPDATE_TOKEN: STORED_TOKEN } }),
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [w, noDeploy, remembered] = await startWorkers([
+    { seedSql, vars },
+    { seedSql, vars: noDeployVars },
+    { seedSql, vars: { ...vars, UPDATE_TOKEN: STORED_TOKEN } },
   ]);
   fake.state.release = null;
   running = (await status()).json.running.version;

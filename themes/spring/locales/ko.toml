@@ -1,0 +1,230 @@
+# Text of the spring theme, Korean. Templates call t("section.key", name=value);
+# {name} placeholders are filled from those arguments.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "흑백에 포인트 색상 하나를 더한 차분한 산세리프 테마예요. 읽는 즐거움이 먼저예요."
+
+[site]
+# The page description when the site and the page have none.
+description_fallback = "{site}의 글"
+
+[nav]
+menu = "메뉴"
+search = "검색"
+skip_to_content = "본문으로 건너뛰기"
+site = "사이트"
+toggle_theme = "라이트/다크 전환"
+feed = "RSS"
+
+[home]
+pinned = "고정"
+pages = "페이지"
+older_posts = "이전 글"
+newer_posts = "최신 글"
+
+[post]
+page_title = "{title} - {site}"
+reading_time = "{minutes}분 읽기"
+tag = "#{name}"
+series = "시리즈:"
+posts = "글"
+previous = "이전"
+next = "다음"
+copy_code = "복사"
+copied = "복사됨"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "선택됨"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "긴 줄 바꿈"
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "코드, 옆으로 스크롤"
+scroll_table = "표, 옆으로 스크롤"
+scroll_math = "수식, 옆으로 스크롤"
+# {n} is filled in by the sidenote script, per note.
+show_note = "주석 {n} 보기"
+# reader: author
+by = "작성자"
+
+[callout]
+# The label over a GitHub alert (> [!NOTE] ...) in a post.
+note = "참고"
+tip = "팁"
+important = "중요"
+warning = "경고"
+caution = "주의"
+
+[search]
+placeholder = "글 검색"
+close = "검색 닫기"
+error = "검색하지 못했어요. 연결을 확인하고 다시 시도해 주세요."
+see_all = "검색 결과 모두 보기"
+title = "검색"
+submit = "검색"
+hint = "모든 글의 제목과 본문에서 찾아요."
+count_one = "“{query}” 검색 결과 1개"
+count_other = "“{query}” 검색 결과 {count}개"
+none = "“{query}” 검색 결과가 없어요. 더 적거나 다른 단어로 찾아보세요."
+count_more = "“{query}” 검색 결과 중 최신 글 {count}개예요. 단어를 더하면 좁힐 수 있어요."
+
+[comments]
+title = "댓글"
+owner = "작성자"
+empty = "아직 댓글이 없어요."
+closed = "댓글을 받지 않아요."
+name = "이름"
+body = "댓글"
+submit = "댓글 보내기"
+moderated = "작성자가 승인하면 댓글이 표시돼요."
+notice_pending = "감사합니다. 승인되면 댓글이 표시돼요."
+notice_error = "댓글을 보내지 못했어요. 연결을 확인하고 다시 시도해 주세요. 쓴 내용은 그대로 남아 있어요."
+check_failed = "스팸 확인을 불러오지 못해 아직 댓글을 보낼 수 없어요. 페이지를 새로 고치고 다시 시도해 주세요."
+latest_only = "최신 댓글 {n}개만 표시돼요."
+needs_js = "댓글을 보내려면 JavaScript가 필요해요(스팸 확인에 쓰여요). 읽기만 할 때는 필요 없어요."
+error_unavailable = "지금은 댓글을 보낼 수 없어요. 잠시 후 다시 시도해 주세요."
+error_closed = "이 글은 댓글을 받지 않아요."
+error_name = "이름은 1자에서 {n}자 사이로 입력해 주세요."
+error_body = "댓글은 1자에서 {n}자 사이로 써 주세요."
+error_links = "링크가 너무 많아요. 댓글에는 최대 {n}개까지 넣을 수 있어요."
+error_form = "양식을 읽지 못했어요. 다시 시도해 주세요."
+error_check = "스팸 확인을 통과하지 못했어요. 다시 시도해 주세요. 쓴 내용은 그대로 남아 있어요."
+error_rate = "이 연결에서 댓글을 너무 많이 보냈어요. 몇 분 뒤에 다시 시도해 주세요."
+
+[date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# Post dates in lists and post headers; {month} is one of the month_N names below.
+short = "{year}년 {month} {day}일"
+month_1 = "1월"
+month_2 = "2월"
+month_3 = "3월"
+month_4 = "4월"
+month_5 = "5월"
+month_6 = "6월"
+month_7 = "7월"
+month_8 = "8월"
+month_9 = "9월"
+month_10 = "10월"
+month_11 = "11월"
+month_12 = "12월"
+
+[tag]
+title = "#{name}"
+
+[series]
+# Paging runs in reading order: earlier parts first.
+earlier_posts = "이전 편"
+later_posts = "다음 편"
+
+[archive]
+title = "{year}년의 글"
+years = "연도"
+
+[notfound]
+title = "페이지를 찾을 수 없어요"
+text = "없는 페이지거나 주소가 바뀌었어요."
+home = "홈으로 가기"
+recent = "최근 글"
+
+# Labels for the owner's theme options (theme.toml [options]).
+[options]
+group_look = "모양"
+group_reading = "읽기"
+style = "스타일"
+style_help = "사이트 전체의 분위기를 정해요. 어떤 스타일이든 읽기 편한 건 똑같아요."
+style_writer = "Writer"
+style_book = "Book"
+style_magazine = "Magazine"
+width = "본문 너비"
+width_help = "본문 영역의 너비예요(픽셀, 480~1280). 휴대폰에서는 항상 화면 전체를 써요."
+accent = "강조 색상"
+accent_help = "링크, 포커스 표시, 선택한 텍스트에 쓰여요."
+list_layout = "글 목록"
+list_layout_help = "행으로 보여 주거나, 글마다 커버를 넣은 카드 격자로 보여 줘요. 커버가 없는 글에는 제목의 첫 글자가 표시돼요. 격자를 쓰면 목록, 헤더, 푸터가 1200픽셀로 넓어지고 글은 본문 너비를 유지해요."
+list_layout_list = "목록"
+list_layout_grid_large = "격자, 큰 카드"
+list_layout_grid_small = "격자, 작은 카드"
+index_layout = "태그, 시리즈, 보관함 페이지"
+index_layout_help = "목록으로 보여 주거나 클라우드로 보여 줘요. 클라우드는 글이 많은 이름일수록 크게 표시하고, 순서는 섞여 있지만 방문할 때마다 같아요. 연도는 항상 최신순이에요. 클라우드에서는 시리즈 설명이 빠져요."
+index_layout_list = "목록"
+index_layout_cloud = "클라우드"
+list_images = "글 목록에 이미지 표시"
+list_images_help = "목록에 글마다 커버를 보여 줘요. 끄면 텍스트만 표시돼요."
+excerpt_words = "요약 길이(단어)"
+excerpt_words_help = "글에 직접 쓴 요약이 없을 때 쓰여요. 0이면 요약을 숨겨요."
+sidenotes = "본문 옆 주석"
+sidenotes_help = "끄면 주석이 글 끝에 모여요."
+show_description = "사이트 설명 표시"
+show_description_help = "홈에서 사이트 이름 아래에 나오는 짧은 한 줄이에요. 끄면 홈에서만 숨기고, 검색 엔진에는 그대로 전달돼요."
+credit = "“plumblog 기반” 표시"
+credit_help = "모든 페이지 맨 아래에 plumblog 웹사이트로 연결되는 작은 문구를 보여 줘요. 끄면 숨겨요."
+credit_text = "문구 직접 입력"
+credit_text_help = "그 줄에 넣을 문구를 직접 정해요. 링크는 그대로 plumblog로 연결돼요. 비워 두면 독자의 언어로 “Powered by plumblog”가 표시돼요."
+show_author = "글에 작성자 표시"
+show_author_help = "글 날짜 아래에 작성자를 보여 줘요. 끄면 숨기지만, 검색 엔진은 누가 썼는지 알 수 있어요."
+frame = "이미지 테두리"
+frame_help = "글 속 이미지와 글의 커버 둘레에 단색 테두리를 둘러요. 링크가 걸린 이미지에는 테두리가 없어요. 캡션은 테두리 밖에 있어요."
+frame_width = "테두리 두께"
+frame_width_help = "픽셀 단위로 1에서 60 사이예요. 휴대폰에서는 화면 너비의 약 4%보다 두꺼워지지 않아요."
+frame_color = "테두리 색상"
+frame_color_help = "라이트 모드와 다크 모드에 각각 하나씩 정해요. 이미지 테두리를 켰을 때만 쓰여요."
+
+# reader: index pages and related posts
+[browse]
+label = "둘러보기"
+tags = "태그"
+series = "시리즈"
+archive = "보관함"
+posts = { other = "글 {count}개" }
+
+[related]
+title = "관련 글"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
+ru = "Русский"
+
+# the languages a post is written in: label of the group of links
+[lang_labels]
+also = "다른 언어:"
+
+# short label of a post in another language, in listings
+[lang_short]
+en = "EN"
+vi = "VI"
+fr = "FR"
+de = "DE"
+es = "ES"
+pt = "PT"
+it = "IT"
+ja = "JA"
+ko = "KO"
+zh = "ZH"
+zh-hans = "简中"
+zh-hant = "繁中"
+ru = "RU"
+
+[switcher]
+label = "언어"
+not_translated = "아직 {language} 번역이 없어요. 원문을 보여 드려요."
+
+# reader: table of contents
+[toc]
+title = "목차"
+
+# reader: page footer
+[footer]
+# The credit line; the link always goes to the plumblog website.
+credit = "plumblog 기반"

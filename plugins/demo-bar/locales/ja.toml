@@ -1,0 +1,11 @@
+[meta]
+name = "デモバー"
+description = "公開デモサイトの上部に表示される細いバーです。管理画面、機能紹介、GitHubへのリンクが並びます。"
+
+[demo_bar]
+nav = "デモサイトのリンク"
+tag = "デモ"
+text = "plumblogのライブデモを表示しています"
+admin = "管理画面"
+tour = "機能紹介"
+github = "GitHub"

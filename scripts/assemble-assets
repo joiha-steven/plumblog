@@ -23,6 +23,10 @@ for dir in plugins/*/; do
   mkdir -p "$out/plugin"
   cp -R "$dir/assets" "$out/plugin/$name"
 done
+# Reader text of the languages the wasm does not embed, one document the Worker loads once per
+# isolate (crates/locales_embed.rs). An empty object while only the embedded languages exist.
+cargo run -q -p plumblog-render --example reader_locales -- . "$out/_i18n/reader.json" \
+  || fail "reader locale asset (above)"
 # The admin under /admin/.
 cp -R "$admin" "$out/admin"
 # The default icons (scripts/icon-render.mjs). The reader's sit under /_icon/, not at the URLs

@@ -1,0 +1,7 @@
+[meta]
+name = "统计"
+description = "不使用 Cookie，统计浏览量和读者读到哪里。数据在“统计”页面查看。"
+
+[options]
+respect_dnt = "遵循“请勿跟踪”和 GPC"
+respect_dnt_help = "发送这些信号的浏览器不会被统计。开启或关闭统计最多需要一分钟生效。"

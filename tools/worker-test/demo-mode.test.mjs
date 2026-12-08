@@ -7,7 +7,7 @@ import { createHash, pbkdf2, pbkdf2Sync, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
-import { seedSample, startWorker } from "./harness.mjs";
+import { seedSample, startWorker, startWorkers } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -68,7 +68,8 @@ async function seed(w, withFlag) {
 }
 
 before(async () => {
-  [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1", DEMO_PASSWORD: PHRASE } }), startWorker({ vars: { DEMO_PASSWORD: PHRASE } })]);
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [on, off] = await startWorkers([{ vars: { DEMO_MODE: "1", DEMO_PASSWORD: PHRASE } }, { vars: { DEMO_PASSWORD: PHRASE } }]);
   claim = await startWorker({ vars: { DEMO_MODE: "1" } });
   await Promise.all([seed(on, true), seed(off, false)]);
   await seedSample(claim);

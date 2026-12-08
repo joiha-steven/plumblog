@@ -1,0 +1,18 @@
+[meta]
+name = "HTML personalizado"
+description = "Tu propio HTML y tus scripts en el head y el body de todas las páginas de lectura."
+
+[custom_html]
+preview_hidden = "El HTML personalizado está activado, pero no se muestra en la vista previa."
+
+[groups]
+code = "Código"
+code_help = "El código de aquí se ejecuta para todos los visitantes, incluido tú mientras tienes la sesión iniciada. Pega solo código de fuentes de confianza. Las páginas de lectura bloquean <object>, <embed> y <base>, así que el código que los necesite no funcionará aquí."
+
+[options]
+head = "Dentro de <head>"
+head_help = "Se añade tal cual al <head> de todas las páginas de lectura, nunca al panel de administración: etiquetas meta, estilos, analítica u otros scripts. Los scripts se ejecutan para todos los lectores."
+start = "Inicio de <body>"
+start_help = "Se añade tal cual justo después de abrir <body>, antes de la cabecera de la página. Un HTML roto aquí puede estropear el diseño; vacía el cuadro o desactiva el plugin para deshacerlo."
+tail = "Final de <body>"
+tail_help = "Se añade tal cual justo antes de cerrar </body>, después del pie de página: un buen sitio para los scripts. Los scripts se ejecutan para todos los lectores."

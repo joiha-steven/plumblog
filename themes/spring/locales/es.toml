@@ -1,0 +1,230 @@
+# Text of the spring theme, Spanish. Templates call t("section.key", name=value);
+# {name} placeholders are filled from those arguments.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "Un tema sereno, con tipografía sin serifa, en blanco y negro y con un solo color de acento. La lectura es lo primero."
+
+[site]
+# The page description when the site and the page have none.
+description_fallback = "Entradas de {site}"
+
+[nav]
+menu = "Menú"
+search = "Buscar"
+skip_to_content = "Ir al contenido"
+site = "Sitio"
+toggle_theme = "Cambiar entre claro y oscuro"
+feed = "RSS"
+
+[home]
+pinned = "Fijadas"
+pages = "Páginas"
+older_posts = "Entradas anteriores"
+newer_posts = "Entradas más recientes"
+
+[post]
+page_title = "{title} - {site}"
+reading_time = "{minutes} min de lectura"
+tag = "#{name}"
+series = "Serie:"
+posts = "Entradas"
+previous = "Anterior"
+next = "Siguiente"
+copy_code = "Copiar"
+copied = "Copiado"
+# On the copy key when the browser refuses the clipboard: the code is selected for a manual copy instead.
+code_selected = "Seleccionado"
+# A key on a long code block: wraps its lines instead of scrolling sideways, and back.
+wrap_code = "Ajustar líneas largas"
+# Names a code block, table or formula that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "Código, se desplaza en horizontal"
+scroll_table = "Tabla, se desplaza en horizontal"
+scroll_math = "Fórmula, se desplaza en horizontal"
+# {n} is filled in by the sidenote script, per note.
+show_note = "Mostrar nota {n}"
+# reader: author
+by = "Por"
+
+[callout]
+# The label over a GitHub alert (> [!NOTE] ...) in a post.
+note = "Nota"
+tip = "Consejo"
+important = "Importante"
+warning = "Aviso"
+caution = "Precaución"
+
+[search]
+placeholder = "Buscar entradas"
+close = "Cerrar búsqueda"
+error = "No se pudo completar la búsqueda. Revisa tu conexión e inténtalo de nuevo."
+see_all = "Ver todos los resultados"
+title = "Buscar"
+submit = "Buscar"
+hint = "Busca en los títulos y el texto de todas las entradas."
+count_one = "1 entrada para “{query}”"
+count_other = "{count} entradas para “{query}”"
+none = "No hay resultados para “{query}”. Prueba con menos palabras o con otras."
+count_more = "Las {count} entradas más recientes para “{query}”. Añade una palabra para afinar la búsqueda."
+
+[comments]
+title = "Comentarios"
+owner = "Autor"
+empty = "Aún no hay comentarios."
+closed = "Los comentarios están cerrados."
+name = "Nombre"
+body = "Comentario"
+submit = "Enviar comentario"
+moderated = "Los comentarios aparecen cuando el autor los aprueba."
+notice_pending = "Gracias. Tu comentario aparecerá en cuanto se apruebe."
+notice_error = "No se envió tu comentario. Revisa tu conexión e inténtalo de nuevo; tu texto sigue aquí."
+check_failed = "No se pudo cargar la comprobación antispam, así que el comentario aún no se puede enviar. Recarga la página e inténtalo de nuevo."
+latest_only = "Solo se muestran los {n} comentarios más recientes."
+needs_js = "Para enviar un comentario se necesita JavaScript (por la comprobación antispam). Leer funciona sin él."
+error_unavailable = "Ahora mismo no se pueden enviar comentarios. Inténtalo de nuevo más tarde."
+error_closed = "Los comentarios están cerrados en esta entrada."
+error_name = "Escribe un nombre de 1 a {n} caracteres."
+error_body = "Escribe un comentario de 1 a {n} caracteres."
+error_links = "Demasiados enlaces: un comentario puede tener {n} como máximo."
+error_form = "No se pudo leer el formulario. Inténtalo de nuevo."
+error_check = "No se superó la comprobación antispam. Inténtalo de nuevo; tu texto sigue aquí."
+error_rate = "Se han enviado demasiados comentarios desde tu conexión. Espera unos minutos."
+
+[date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# Post dates in lists and post headers; {month} is one of the month_N names below.
+short = "{day} {month} {year}"
+month_1 = "ene"
+month_2 = "feb"
+month_3 = "mar"
+month_4 = "abr"
+month_5 = "may"
+month_6 = "jun"
+month_7 = "jul"
+month_8 = "ago"
+month_9 = "sep"
+month_10 = "oct"
+month_11 = "nov"
+month_12 = "dic"
+
+[tag]
+title = "#{name}"
+
+[series]
+# Paging runs in reading order: earlier parts first.
+earlier_posts = "Partes anteriores"
+later_posts = "Partes siguientes"
+
+[archive]
+title = "Entradas de {year}"
+years = "Años"
+
+[notfound]
+title = "Página no encontrada"
+text = "Esta página no existe o se ha movido."
+home = "Ir a la página de inicio"
+recent = "Entradas recientes"
+
+# Labels for the owner's theme options (theme.toml [options]).
+[options]
+group_look = "Aspecto"
+group_reading = "Lectura"
+style = "Estilo"
+style_help = "Cómo se ve todo el sitio. Todos los estilos ofrecen la misma comodidad de lectura."
+style_writer = "Escritor"
+style_book = "Libro"
+style_magazine = "Revista"
+width = "Ancho de la columna de texto"
+width_help = "Ancho de la columna de texto en píxeles, de 480 a 1280. En pantallas pequeñas siempre se usa todo el ancho."
+accent = "Color de acento"
+accent_help = "Se usa en los enlaces, el anillo de foco y la selección de texto."
+list_layout = "Lista de entradas"
+list_layout_help = "Filas, o una cuadrícula de tarjetas con la portada de cada entrada. Una entrada sin portada muestra la primera letra de su título. La cuadrícula ensancha las listas, la cabecera y el pie a 1200 píxeles; las entradas conservan su columna de texto."
+list_layout_list = "Lista"
+list_layout_grid_large = "Cuadrícula, tarjetas grandes"
+list_layout_grid_small = "Cuadrícula, tarjetas pequeñas"
+index_layout = "Páginas de etiquetas, series y archivo"
+index_layout_help = "Lista, o una nube: los nombres se muestran más grandes cuanto más entradas tienen, en un orden mezclado que es el mismo en cada visita. Los años siguen de más reciente a más antiguo. La nube omite las descripciones de las series."
+index_layout_list = "Lista"
+index_layout_cloud = "Nube"
+list_images = "Mostrar imágenes en la lista de entradas"
+list_images_help = "Muestra la portada de cada entrada en las listas. Si lo desactivas, las listas solo llevan texto."
+excerpt_words = "Longitud del extracto (palabras)"
+excerpt_words_help = "Se usa cuando una entrada no tiene extracto propio. Con 0 se ocultan los extractos."
+sidenotes = "Notas junto al texto"
+sidenotes_help = "Desactivado: las notas quedan al final de la entrada."
+show_description = "Mostrar la descripción del sitio"
+show_description_help = "La línea breve bajo el nombre del sitio en la página de inicio. Desactivado, se oculta ahí; los buscadores la siguen recibiendo."
+credit = "Mostrar “Con tecnología de plumblog”"
+credit_help = "Una línea pequeña al final de cada página que enlaza al sitio web de plumblog. Desactivado, se oculta."
+credit_text = "Texto de la línea de crédito"
+credit_text_help = "Tus propias palabras para esa línea, que seguirá enlazando a plumblog. Déjalo vacío para mostrar “Con tecnología de plumblog” en el idioma del lector."
+show_author = "Mostrar el autor en las entradas"
+show_author_help = "La línea “Por” bajo la fecha de una entrada. Desactivado, se oculta; los buscadores siguen sabiendo quién la escribió."
+frame = "Enmarcar imágenes"
+frame_help = "Añade un marco sólido a cada imagen de una entrada y a su portada. Una imagen que además es un enlace no lleva marco. Los pies de foto quedan fuera del marco."
+frame_width = "Grosor del marco"
+frame_width_help = "En píxeles, de 1 a 60. En pantallas pequeñas el marco nunca supera el 4 % del ancho de la pantalla, aproximadamente."
+frame_color = "Color del marco"
+frame_color_help = "Un color para el modo claro y otro para el oscuro. Solo se usa si Enmarcar imágenes está activado."
+
+# reader: index pages and related posts
+[browse]
+label = "Explorar"
+tags = "Etiquetas"
+series = "Series"
+archive = "Archivo"
+posts = { one = "{count} entrada", many = "{count} de entradas", other = "{count} entradas" }
+
+[related]
+title = "Entradas relacionadas"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+zh-hans = "简体中文"
+zh-hant = "繁體中文"
+ru = "Русский"
+
+# the languages a post is written in: label of the group of links
+[lang_labels]
+also = "También en:"
+
+# short label of a post in another language, in listings
+[lang_short]
+en = "EN"
+vi = "VI"
+fr = "FR"
+de = "DE"
+es = "ES"
+pt = "PT"
+it = "IT"
+ja = "JA"
+ko = "KO"
+zh = "ZH"
+zh-hans = "简中"
+zh-hant = "繁中"
+ru = "RU"
+
+[switcher]
+label = "Idiomas"
+not_translated = "Aún no hay traducción a {language}. Se muestra el original."
+
+# reader: table of contents
+[toc]
+title = "Contenido"
+
+# reader: page footer
+[footer]
+# The credit line; the link always goes to the plumblog website.
+credit = "Con tecnología de plumblog"

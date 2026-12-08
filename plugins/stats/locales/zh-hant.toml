@@ -1,0 +1,7 @@
+[meta]
+name = "統計"
+description = "不使用 Cookie，統計瀏覽次數與讀者讀到哪裡。資料在「統計」畫面查看。"
+
+[options]
+respect_dnt = "尊重「不要追蹤」與 GPC"
+respect_dnt_help = "送出這些訊號的瀏覽器將不會被計入。開啟或關閉統計最多需要一分鐘才會生效。"

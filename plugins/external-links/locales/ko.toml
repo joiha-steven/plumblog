@@ -1,0 +1,10 @@
+[meta]
+name = "외부 링크"
+description = "글 속에서 다른 사이트로 가는 링크에 작은 화살표를 붙이고, 새 탭에서 열 수도 있어요."
+
+[external]
+label = "다른 사이트로 이동"
+
+[options]
+new_tab = "새 탭에서 열기"
+new_tab_help = "다른 사이트로 가는 링크를 새 탭에서 열어요."
