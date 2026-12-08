@@ -5,9 +5,12 @@
 
 use crate::pages::source::{ALL_LANGS, CORE_LOCALES, EMBEDDED_LANGS};
 use crate::theme_runtime::{Fetched, LogKind, fetch_asset, log_once};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Poll, Waker};
 use worker::Env;
 
 /// Where scripts/assemble-assets puts the document.
@@ -31,6 +34,14 @@ thread_local! {
     /// Tests: the language list [`all_langs`] reports on this thread.
     static TEST_LANGS: std::cell::RefCell<Option<Vec<&'static str>>> =
         const { std::cell::RefCell::new(None) };
+    /// Tests: the asset [`loaded`] reports on this thread.
+    static TEST_LOADED: Cell<Option<&'static ReaderLocales>> = const { Cell::new(None) };
+}
+
+/// Tests: pretends the asset is in (`None`: the real state) on this thread.
+#[cfg(test)]
+pub fn set_test_loaded(r: Option<&'static ReaderLocales>) {
+    TEST_LOADED.with(|t| t.set(r));
 }
 
 /// Tests: pretends the build has these languages on this thread. `None`, the default: the
@@ -57,10 +68,29 @@ pub fn embedded_lang(lang: &str) -> bool {
     plumblog_i18n::best_match(lang, EMBEDDED_LANGS).is_some()
 }
 
-/// Whether pages in any of `languages` cannot be cached yet: the asset is not in and one of
-/// them is not embedded.
+/// Whether pages in any of `languages` cannot be cached yet: the theme lacks the asset's text
+/// (not in, or a pushed theme built before it came) and one of them is not embedded.
 pub fn waits_for(languages: &[String]) -> bool {
-    waits_for_in(locales_ready(), languages)
+    waits_for_in(crate::theme_runtime::choose().ready, languages)
+}
+
+/// Why a site in `languages` waits ([`waits_for`]), as one plain log line.
+pub fn why_waiting(languages: &[String]) -> String {
+    let beyond: Vec<&str> = languages
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !embedded_lang(l))
+        .collect();
+    let state = if gave_up() {
+        "could not be loaded in this isolate (see i18n.reader_locales_failed); pre-rendering \
+         resumes after the next deploy"
+    } else {
+        "is not loaded yet; the next run tries again"
+    };
+    format!(
+        "the site's languages {} need the reader text {ASSET_PATH}, which {state}",
+        beyond.join(",")
+    )
 }
 
 fn waits_for_in(ready: bool, languages: &[String]) -> bool {
@@ -84,13 +114,17 @@ fn needs_asset() -> bool {
 
 /// The asset, once [`load`] has fetched it.
 pub fn loaded() -> Option<&'static ReaderLocales> {
+    #[cfg(test)]
+    if let Some(r) = TEST_LOADED.with(Cell::get) {
+        return Some(r);
+    }
     LOADED.get()
 }
 
 /// True when every language's text is at hand: the asset is in, or nothing lives in it.
 /// A page built while this is false lacks some language's text and must not be cached.
 pub fn locales_ready() -> bool {
-    LOADED.get().is_some() || !needs_asset()
+    loaded().is_some() || !needs_asset()
 }
 
 /// Set when the asset cannot be had in this isolate (missing, too large, invalid): final,
@@ -101,6 +135,11 @@ static GAVE_UP: AtomicBool = AtomicBool::new(false);
 /// Whether a fetch of the asset is still worth making (a pre-render run budgets for it).
 pub fn fetch_pending() -> bool {
     !locales_ready() && !GAVE_UP.load(Ordering::Relaxed)
+}
+
+/// Whether this isolate gave up on the asset (missing, too large, invalid): final.
+pub fn gave_up() -> bool {
+    GAVE_UP.load(Ordering::Relaxed)
 }
 
 /// What a fetch of the asset settled.
@@ -122,8 +161,56 @@ fn settle(fetched: Fetched) -> Settled {
         Fetched::TooLarge(n) => {
             Settled::Final(format!("{ASSET_PATH} is {n} bytes, over the limit"))
         }
+        Fetched::NotText => Settled::Final(format!("{ASSET_PATH} is not UTF-8")),
         Fetched::Failed(e) => Settled::Retry(e),
     }
+}
+
+/// One fetch of the asset in flight. Requests that arrive while it runs wait for its answer
+/// instead of each fetching the same ~65 KB and spending a subrequest of their own.
+#[derive(Default)]
+struct Flight {
+    done: Cell<Option<bool>>,
+    wakers: RefCell<Vec<Waker>>,
+}
+
+thread_local! {
+    static FLIGHT: RefCell<Option<Rc<Flight>>> = const { RefCell::new(None) };
+}
+
+/// Held by the request that fetches. Dropped when it finishes or when its request is dropped
+/// mid-fetch (the client left): the waiters then get `false` (try again) and never hang.
+struct Lead(Rc<Flight>);
+
+impl Drop for Lead {
+    fn drop(&mut self) {
+        if self.0.done.get().is_none() {
+            self.0.done.set(Some(false));
+        }
+        FLIGHT.with(|f| *f.borrow_mut() = None);
+        for w in self.0.wakers.borrow_mut().drain(..) {
+            w.wake();
+        }
+    }
+}
+
+/// Runs `fetch` unless one is in flight, else waits for that one's answer.
+async fn shared(fetch: impl Future<Output = bool>) -> bool {
+    if let Some(flight) = FLIGHT.with(|f| f.borrow().clone()) {
+        return std::future::poll_fn(|cx| {
+            if let Some(done) = flight.done.get() {
+                return Poll::Ready(done);
+            }
+            flight.wakers.borrow_mut().push(cx.waker().clone());
+            Poll::Pending
+        })
+        .await;
+    }
+    let lead = Lead(Rc::default());
+    FLIGHT.with(|f| *f.borrow_mut() = Some(Rc::clone(&lead.0)));
+    let done = fetch.await;
+    lead.0.done.set(Some(done));
+    done
 }
 
 /// Fetches the asset once per isolate. True when there is nothing more to wait for: the asset
@@ -135,6 +222,11 @@ pub async fn load(env: &Env) -> bool {
     if locales_ready() || GAVE_UP.load(Ordering::Relaxed) {
         return true;
     }
+    // Boxed: the fetch future is large, and every route that prepares a theme holds this one.
+    shared(Box::pin(fetch_and_settle(env))).await
+}
+
+async fn fetch_and_settle(env: &Env) -> bool {
     let (problem, done) = match settle(fetch_asset(env, ASSET_PATH).await) {
         Settled::Loaded(r) => {
             // Two requests may race through the await; the first copy stands.
@@ -167,7 +259,7 @@ pub fn core_strings(lang: &str) -> HashMap<String, String> {
         .iter()
         .find(|(name, _)| *name == lang)
         .map(|(_, src)| *src)
-        .or_else(|| LOADED.get()?.core(lang));
+        .or_else(|| loaded()?.core(lang));
     // Built by the build script or checked at load: a parse error here cannot happen.
     src.and_then(|s| plumblog_i18n::parse(s).ok())
         .unwrap_or_default()
@@ -255,6 +347,10 @@ mod tests {
         assert!(is_final(Fetched::Missing));
         assert!(is_final(Fetched::TooLarge(9)));
         assert!(is_final(Fetched::Body("nope".into())));
+        assert!(
+            is_final(Fetched::NotText),
+            "the same bytes come back: never refetched"
+        );
         assert!(matches!(
             settle(Fetched::Failed("HTTP 500".into())),
             Settled::Retry(_)
@@ -280,6 +376,74 @@ mod tests {
         assert!(super::waits_for(&site(&["ja"])));
         // Loaded: nothing waits.
         assert!(!super::waits_for_in(true, &site(&["en", "ja"])));
+        set_test_langs(None);
+    }
+
+    /// A fetch that stays pending until `gate` opens, then answers `answer`; counts its runs.
+    fn gated(
+        gate: &std::rc::Rc<std::cell::Cell<bool>>,
+        runs: &std::rc::Rc<std::cell::Cell<u32>>,
+        answer: bool,
+    ) -> impl Future<Output = bool> {
+        let (gate, runs) = (gate.clone(), runs.clone());
+        async move {
+            runs.set(runs.get() + 1);
+            std::future::poll_fn(|_| {
+                if gate.get() {
+                    std::task::Poll::Ready(answer)
+                } else {
+                    std::task::Poll::Pending
+                }
+            })
+            .await
+        }
+    }
+
+    #[test]
+    fn concurrent_cold_requests_share_one_fetch() {
+        use std::task::{Context, Poll, Waker};
+        let mut cx = Context::from_waker(Waker::noop());
+        let gate = std::rc::Rc::new(std::cell::Cell::new(false));
+        let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut first = Box::pin(super::shared(gated(&gate, &runs, true)));
+        let mut second = Box::pin(super::shared(gated(&gate, &runs, true)));
+        assert!(first.as_mut().poll(&mut cx).is_pending());
+        assert!(second.as_mut().poll(&mut cx).is_pending());
+        gate.set(true);
+        assert_eq!(first.as_mut().poll(&mut cx), Poll::Ready(true));
+        assert_eq!(second.as_mut().poll(&mut cx), Poll::Ready(true));
+        assert_eq!(runs.get(), 1, "one fetch, one subrequest");
+        // Done: the next cold request (after a retryable failure, say) fetches again.
+        let mut third = Box::pin(super::shared(gated(&gate, &runs, false)));
+        assert_eq!(third.as_mut().poll(&mut cx), Poll::Ready(false));
+        assert_eq!(runs.get(), 2);
+    }
+
+    #[test]
+    fn a_waiter_never_hangs_when_the_fetching_request_goes_away() {
+        use std::task::{Context, Poll, Waker};
+        let mut cx = Context::from_waker(Waker::noop());
+        let gate = std::rc::Rc::new(std::cell::Cell::new(false));
+        let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut lead = Box::pin(super::shared(gated(&gate, &runs, true)));
+        let mut waiter = Box::pin(super::shared(gated(&gate, &runs, true)));
+        assert!(lead.as_mut().poll(&mut cx).is_pending());
+        assert!(waiter.as_mut().poll(&mut cx).is_pending());
+        drop(lead); // the client left mid-fetch
+        assert_eq!(
+            waiter.as_mut().poll(&mut cx),
+            Poll::Ready(false),
+            "try again later"
+        );
+        assert_eq!(runs.get(), 1);
+    }
+
+    #[test]
+    fn the_pre_render_says_why_it_waits() {
+        set_test_langs(Some(&["en", "vi", "ja"]));
+        let line = super::why_waiting(&["en".to_owned(), "ja".to_owned()]);
+        assert!(line.contains("languages ja need"), "{line}");
+        assert!(line.contains("/_i18n/reader.json"), "{line}");
         set_test_langs(None);
     }
 }
