@@ -1,0 +1,2 @@
+# why: the unused error.* strings left the admin's core text (#506): shell 27185 -> 26179. The cap comes down with it and keeps 640 B of headroom.
+shell -367

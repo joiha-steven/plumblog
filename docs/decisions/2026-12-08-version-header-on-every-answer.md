@@ -1,0 +1,1 @@
+- 2026-12-08 `x-plumblog-version` on every Worker answer, set by the JS entry at serve time, not only on `/healthz` and the API: during a rollout a reader page shows which version answered (#505). Set there because the Cache API and R2 hold pages without it, and the entry already copies each answer for the security headers.
