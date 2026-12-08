@@ -234,8 +234,10 @@ fn build(doc: Option<&Doc>, set: &Set, quiet: bool) -> Option<Loaded> {
     .ok()
 }
 
-/// `load` with the set's plugins, else (logged) without them: a build that fails only with
-/// them never takes the theme down.
+/// `load` with the set's plugins. A build that fails only with them never takes the theme
+/// down, nor the good plugins with it: the base is tried alone (its own failure is the error,
+/// no plugin is blamed), then the plugins are added one at a time in the set's order, each
+/// one whose build fails left out and logged. At most `len + 2` builds, on failure only.
 fn with_or_without(
     set: &Set,
     quiet: bool,
@@ -244,15 +246,27 @@ fn with_or_without(
     if set.is_empty() {
         return load(Vec::new());
     }
-    load(set.plugins()).or_else(|e| {
-        if !quiet {
-            log(&format!(
-                "plugin.package_invalid package={} detail={e}; pages render without them",
-                set.refs()
-            ));
+    if let Ok(l) = load(set.plugins()) {
+        return Ok(l);
+    }
+    let mut best = load(Vec::new())?;
+    let mut kept = Vec::new();
+    for i in 0..set.len() {
+        kept.push(i);
+        match load(set.plugins_at(&kept)) {
+            Ok(l) => best = l,
+            Err(e) => {
+                kept.pop();
+                if !quiet {
+                    log(&format!(
+                        "plugin.package_invalid package={} detail={e}; pages render without it",
+                        set.ref_at(i)
+                    ));
+                }
+            }
         }
-        load(Vec::new())
-    })
+    }
+    Ok(best)
 }
 
 /// Parses an installed theme's document and checks its hash.

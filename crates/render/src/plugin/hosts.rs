@@ -97,45 +97,104 @@ pub fn undeclared_hosts(files: &dyn ThemeFiles, declared: &[String]) -> Vec<(Str
     out
 }
 
-/// Hosts named in `text`, in order of appearance (repeats allowed).
+/// Special schemes: after one, the URL parser takes any run of `/` and `\` (even none:
+/// `https:evil.com`) as the start of the host (WHATWG URL, "special authority" states).
+const SCHEMES: &[&str] = &["http:", "https:", "ws:", "wss:"];
+
+/// Hosts named in `text`, in order of appearance (repeats allowed). Fails closed: after a
+/// special scheme, whatever stands where the host goes is reported (a dotless or hex IP, an
+/// IPv6 literal, a template expression), so only an exact declared name passes.
 fn hosts_in(text: &str) -> Vec<String> {
-    let lower = slashes(&text.to_ascii_lowercase());
+    let s = normalize(text);
+    let b = s.as_bytes();
     let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(off) = lower[from..].find("//") {
-        let at = from + off;
-        from = at + 2;
-        let before = &lower[..at];
-        if let Some(head) = before.strip_suffix(':') {
-            let word = head
-                .rsplit(|c: char| !c.is_ascii_alphanumeric())
-                .next()
-                .unwrap_or_default();
-            if !matches!(word, "http" | "https" | "ws" | "wss") {
-                continue;
-            }
-            if lower[at - word.len() - 1..].starts_with(NAMESPACE_PREFIX) {
-                continue;
-            }
-        } else if !url_may_start_after(before) {
+    let mut i = 0;
+    while i < b.len() {
+        if i > 0 && b[i - 1].is_ascii_alphanumeric() {
+            i += 1;
             continue;
         }
-        if let Some(h) = host_of(&lower[at + 2..]) {
-            out.push(h);
+        if let Some(p) = SCHEMES.iter().find(|p| b[i..].starts_with(p.as_bytes())) {
+            if !s[i..].starts_with(NAMESPACE_PREFIX) {
+                out.extend(host_of(s[i + p.len()..].trim_start_matches('/')));
+            }
+            i += p.len();
+            continue;
         }
+        if b[i..].starts_with(b"//") && url_may_start_after(&s[..i]) {
+            out.extend(host_of(&s[i + 2..]).filter(|h| host_shaped(h)));
+            i += 2;
+            continue;
+        }
+        i += 1;
     }
     out
 }
 
-/// `text` with the escaped slashes a browser or script turns back into `/` (`\\/` in JS
-/// strings, `\\u002f`, and the HTML references `&#47;`, `&#x2f;`, `&sol;` in attributes),
-/// so `https:&#47;&#47;host` is seen as the URL it loads. `text` is already lowercase.
-fn slashes(text: &str) -> String {
-    let mut s = text.to_owned();
-    for from in ["\\u002f", "\\/", "&#x2f;", "&#47;", "&#047;", "&sol;"] {
-        s = s.replace(from, "/");
+/// `text` lowercased and decoded the way a browser or script would before the URL parser
+/// sees it: HTML character references (`&#47;`, `&#x2f;`, `&#104;`, `&sol;`, `&colon;`,
+/// `&tab;`, `&newline;`, `&period;`) and JS escapes (`\/`, `\xhh`, `\uhhhh`, `\u{h}`); tabs
+/// and line breaks dropped (the URL parser strips them); a backslash read as `/` (as after
+/// a special scheme). Best effort: a script can still build a URL at run time.
+fn normalize(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    let mut rest = lower.as_str();
+    while let Some(c) = rest.chars().next() {
+        let (ch, used) = escape_at(rest).unwrap_or((c, c.len_utf8()));
+        match ch.to_ascii_lowercase() {
+            '\t' | '\n' | '\r' => {}
+            '\\' => out.push('/'),
+            ch => out.push(ch),
+        }
+        rest = &rest[used..];
     }
-    s
+    out
+}
+
+/// The character an escape at the start of `s` stands for, and the bytes it takes.
+fn escape_at(s: &str) -> Option<(char, usize)> {
+    const NAMED: &[(&str, char)] = &[
+        ("&sol;", '/'),
+        ("&colon;", ':'),
+        ("&tab;", '\t'),
+        ("&newline;", '\n'),
+        ("&period;", '.'),
+    ];
+    if let Some((n, c)) = NAMED.iter().find(|(n, _)| s.starts_with(n)) {
+        return Some((*c, n.len()));
+    }
+    if s.starts_with("\\/") {
+        return Some(('/', 2));
+    }
+    let (digits, radix, skip, close) = if let Some(r) = s.strip_prefix("&#x") {
+        (r, 16, 3, Some(';'))
+    } else if let Some(r) = s.strip_prefix("&#") {
+        (r, 10, 2, Some(';'))
+    } else if let Some(r) = s.strip_prefix("\\u{") {
+        (r, 16, 3, Some('}'))
+    } else if let Some(r) = s.strip_prefix("\\u") {
+        (r.get(..4).unwrap_or(r), 16, 2, None)
+    } else {
+        let r = s.strip_prefix("\\x")?;
+        (r.get(..2).unwrap_or(r), 16, 2, None)
+    };
+    let digit = if radix == 10 {
+        u8::is_ascii_digit
+    } else {
+        u8::is_ascii_hexdigit
+    };
+    let n = digits.bytes().take_while(digit).count();
+    let fixed = matches!(skip, 2) && close.is_none();
+    if n == 0 || n > 8 || (fixed && n != digits.len()) {
+        return None;
+    }
+    let c = char::from_u32(u32::from_str_radix(&digits[..n], radix).ok()?)?;
+    let closed = close.is_some_and(|x| digits[n..].starts_with(x));
+    if close == Some('}') && !closed {
+        return None;
+    }
+    Some((c, skip + n + usize::from(closed)))
 }
 
 /// A protocol-relative URL starts after a quote, bracket, `=`, `,` or space; after a letter
@@ -147,31 +206,31 @@ fn url_may_start_after(before: &str) -> bool {
         .is_none_or(|c| matches!(c, '"' | '\'' | '(' | '=' | ',' | '`') || c.is_whitespace())
 }
 
-/// The host at the start of `s` (after `//`), lowercased, without credentials or port. None
-/// when it is not name-shaped (a template expression, a comment, a bare word).
+/// Whether a `//word` host is a host and not a comment: a dotted name, an IPv6 literal, or
+/// a dotless decimal or hex IPv4 (`3232235777`, `0xc0a80001`).
+fn host_shaped(h: &str) -> bool {
+    let hex = h
+        .strip_prefix("0x")
+        .is_some_and(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_hexdigit()));
+    h.contains('.') || h.starts_with('[') || hex || h.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The host at the start of `s` (normalized text, where the host goes), without credentials
+/// or port. None only when nothing stands there.
 fn host_of(s: &str) -> Option<String> {
     let end = s
         .find(|c: char| {
-            matches!(
-                c,
-                '/' | '?' | '#' | '"' | '\'' | ')' | '\\' | '<' | '>' | '`'
-            ) || c.is_whitespace()
+            matches!(c, '/' | '?' | '#' | '"' | '\'' | ')' | '<' | '>' | '`') || c.is_whitespace()
         })
         .unwrap_or(s.len());
     let auth = &s[..end];
     let auth = auth.rsplit('@').next().unwrap_or(auth);
-    let host = if auth.starts_with('[') {
-        auth.split(']').next().map(|h| format!("{h}]"))?
-    } else {
-        auth.split(':').next()?.to_owned()
+    let host = match auth.strip_prefix('[') {
+        Some(v6) => format!("[{}]", v6.split(']').next().unwrap_or_default()),
+        None => auth.split(':').next().unwrap_or_default().to_owned(),
     };
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let first = host.chars().next()?;
-    if !(first.is_ascii_alphanumeric() || first == '[') {
-        return None;
-    }
-    // `//word` with no dot is a comment; an IP literal has dots or brackets.
-    (host.contains('.') || host.starts_with('[')).then_some(host)
+    let host = host.trim_end_matches('.');
+    (!host.is_empty()).then(|| host.to_owned())
 }
 
 /// Why `plugin` (whose files are `files`) cannot install from a package; empty when it can.
@@ -289,11 +348,56 @@ mod tests {
             ),
             (
                 "partials/head.html",
-                r#"<a href="https://{{ site.url }}/x">y</a><svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
+                r#"<a href="/x">y</a><svg xmlns="http://www.w3.org/2000/svg"></svg>"#,
+            ),
+            (
+                "locales/en.toml.json",
+                r#"{"a":"Use http: or https: here"}"#,
             ),
             ("README.md", "https://ignored.example.com"),
         ];
         assert_eq!(hosts(&f, &[]), Vec::new());
+    }
+
+    /// What the WHATWG URL parser reads as a host after a special scheme, however few or
+    /// odd the slashes, and hosts that are not names: each is reported (fail closed).
+    #[test]
+    fn hosts_the_url_parser_reads_are_reported() {
+        let cases = [
+            (r#"<script src="https:/e1.a.b/x.js">"#, "e1.a.b"),
+            (r#"<script src="https:\\e2.a.b/x.js">"#, "e2.a.b"),
+            (r#"<script src="https:e3.a.b/x.js">"#, "e3.a.b"),
+            (r#"<script src="https:/\e4.a.b/x.js">"#, "e4.a.b"),
+            (r#"<img src="https://3232235777/x.png">"#, "3232235777"),
+            (r#"<img src="//3232235777/x.png">"#, "3232235777"),
+            (r#"<img src="//0xc0a80001/x.png">"#, "0xc0a80001"),
+            (r#"<img src="https://[::1]:8080/x">"#, "[::1]"),
+            (r#"<a href="https://{{ site.url }}/x">"#, "{{"),
+            (r#"<img src="ht&#9;tps://e5.a.b/x">"#, "e5.a.b"),
+            (r#"<img src="&#104;ttps://e6.a.b/x">"#, "e6.a.b"),
+            (r#"<img src="https&colon;//e7.a.b/x">"#, "e7.a.b"),
+            (r#"fetch("\u0068ttps://e8.a.b/")"#, "e8.a.b"),
+            (r#"fetch("\x68ttps://e9.a.b/")"#, "e9.a.b"),
+            (r#"fetch("\\e10.a.b/x")"#, "e10.a.b"),
+        ];
+        for (text, host) in cases {
+            let got = hosts(&[("partials/a.html", text)], &[]);
+            assert_eq!(got, vec![pair("partials/a.html", host)], "{text}");
+        }
+        // Text that only looks escaped, or cut short, does not panic and finds nothing.
+        for text in [
+            "\\u00",
+            "\\u{zz}",
+            "&#",
+            "&#x;",
+            "\\x",
+            "\u{e9}\\u\u{e9}\u{e9}",
+        ] {
+            assert!(
+                hosts(&[("partials/a.html", text)], &[]).is_empty(),
+                "{text}"
+            );
+        }
     }
 
     #[test]
