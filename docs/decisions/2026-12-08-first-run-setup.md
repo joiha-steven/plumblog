@@ -20,6 +20,9 @@ the button does none of what `blog setup` does.
        and a repeated block are removed.
    - The setup page then explains how to set a stronger one in the Cloudflare dashboard. A CLI
      setup code still works beside a weak secret.
+   - A weak-secret refusal is not counted as a guess (the attempt is given back): it says
+     nothing about the secret, and an owner retrying while fixing it must not lock their own
+     address out (PM review of #539).
    - The claim is one D1 batch guarded by "no user row exists". The last owner can never be
      deleted, so once any owner exists the path is closed for good. A second claim, even with
      the right secret, is `setup.invalid`.

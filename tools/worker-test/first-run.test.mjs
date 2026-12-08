@@ -76,6 +76,23 @@ test("a weak SETUP_SECRET is refused with its own message, whatever is sent, and
   assert.match(weak.log(), /setup\.secret_weak: SETUP_SECRET refused/);
 });
 
+test("weak-secret refusals never lock: after 8 of them, the fixed secret claims at once", async () => {
+  let w = await startWorker({ vars: { SETUP_SECRET: WEAK, LIMIT_KEY: null, WEBHOOK_KEY: "" } });
+  try {
+    for (let i = 0; i < 8; i++) {
+      refused(await api(w, "POST", "/api/auth/setup", { body: await account(w, WEAK), ip: "198.51.100.9" }), 403, "setup.secret_weak");
+    }
+    // The owner sets a strong secret in the dashboard: a new version, the same database.
+    await w.stop({ keepState: true });
+    w = await startWorker({ state: w.state, vars: { SETUP_SECRET: SECRET, LIMIT_KEY: null, WEBHOOK_KEY: "" } });
+    const r = await api(w, "POST", "/api/auth/setup", { body: await account(w, SECRET), ip: "198.51.100.9" });
+    assert.equal(r.status, 201, r.text);
+    assert.equal(users(w), 1);
+  } finally {
+    await w.stop();
+  }
+});
+
 test("the CLI setup code keeps working beside a weak SETUP_SECRET", async () => {
   const r = await api(weak, "POST", "/api/auth/setup", { body: await account(weak, CODE), ip: "198.51.100.2" });
   assert.equal(r.status, 201, r.text);

@@ -88,7 +88,10 @@ pub(super) async fn claim(ctx: &Ctx, p: &Principal, c: Claim<'_>) -> Result<Opti
             ctx.request_id.as_str(),
             weakness_text(w)
         );
-        code_failed(ctx, c.attempt, "setup secret weak").await?;
+        // Not a guess: the refusal is the same whatever was sent, so it tells nothing of the
+        // secret. Give the attempt back, or an owner retrying while they fix the secret in the
+        // dashboard would lock their own address out.
+        limit::succeeded(ctx, c.keys).await?;
         return Err(Error::new(
             ErrorCode::SetupSecretWeak,
             "SETUP_SECRET is too weak: no owner can be created with it",
