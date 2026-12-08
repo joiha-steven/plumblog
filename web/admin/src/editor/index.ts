@@ -1246,7 +1246,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   });
   // Enter moves into the body: a title is one paragraph.
   titleIn.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       view.focus();
       view.dispatch({ selection: { anchor: 0 } });

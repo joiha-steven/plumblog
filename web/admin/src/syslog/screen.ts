@@ -305,7 +305,7 @@ export function mountSyslog({ find, body, api, nav }: Mount): void {
     timer = setTimeout(() => search("replace"), DEBOUNCE_MS);
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       search("push");
     }

@@ -242,3 +242,22 @@ test("row menu: opens into the first item, items are tab stops, Escape handler c
   assert.deepEqual(hits, [2]);
   assert.equal(pop(), null);
 });
+
+test("series merge picker: an Enter that belongs to an input method picks nothing", async () => {
+  const rows = TAGS.map((x) => ({ id: x.id, slug: x.slug, title: x.name, description: "" }));
+  const api = fakeApi({ "GET /api/v1/series": ok({ series: rows, next_cursor: null }), "GET /api/v1/series/1/usage": ok({ posts: 2 }) });
+  const box = mount("series", api);
+  await settle();
+  await openMerge(box);
+  type("hanoi");
+  await settle();
+  const input = document.querySelector("#tx-into");
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    const e = new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...ime });
+    input.dispatchEvent(e);
+    assert.equal(e.defaultPrevented, false, JSON.stringify(ime));
+  }
+  const plain = new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true });
+  input.dispatchEvent(plain);
+  assert.equal(plain.defaultPrevented, true, "a plain Enter still picks");
+});
