@@ -93,7 +93,7 @@ fn if_none_match_uses_weak_comparison() {
         "Cloudflare weakens a compressed answer's tag"
     );
     assert!(m(Some("\"x\", W/\"7-0.1\"")));
-    assert!(m(Some("*")));
+    assert!(!m(Some("*")), "`*` would match any path, missing ones too");
     assert!(!m(Some("\"7-0.2\"")));
     assert!(!m(Some("")));
     assert!(!m(None));
