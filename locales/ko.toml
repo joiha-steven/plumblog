@@ -109,6 +109,7 @@ writer = "글쓴이"
 [admin.me]
 colors = "라이트 및 다크"
 language = "관리자 화면 언어"
+language_apply = "적용"
 
 [admin.theme]
 light = "라이트"
@@ -1442,7 +1443,7 @@ served_other = "사이트는 {served} 테마를 쓰는데, 배포 기록에는 {
 document_too_large = "theme.json이 {size}바이트가 되는데, 한도는 {max}바이트예요(Worker가 불러오지 못해요)"
 
 [cli.plugin]
-about = "플러그인을 점검해요(check)"
+about = "플러그인 검사, 패키징, 설치"
 dir_value = "FOLDER"
 
 [cli.plugin.check]
@@ -1467,6 +1468,34 @@ dir_help = "package.key와 minisign.pub를 저장할 폴더 (플러그인 폴더
 about = "블로그가 설치 전에 하는 것과 같은 방식으로 패키지 zip을 검사합니다"
 zip_help = "패키지 zip"
 
+[cli.plugin.install]
+about = "배포 없이 플러그인 패키지를 사이트에 올리고 그 버전을 활성화합니다"
+zip_help = "`blog plugin pack`으로 만든 zip (먼저 검사하며, 오류가 있으면 설치를 멈춥니다)"
+no_activate_help = "설치만 하고, 나중에 `blog plugin use`로 활성화합니다"
+hosts = "다음 외부 사이트에서 불러오거나 그곳으로 보냅니다: {hosts}"
+no_hosts = "선언한 외부 사이트가 없습니다."
+signed = "키 {key}로 서명되었습니다."
+unsigned = "이 zip은 서명되지 않아 누가 만들었는지 증명할 수 없습니다. 플러그인은 블로그의 모든 페이지에서 실행됩니다. 믿을 수 있는 사람의 플러그인만 설치하세요."
+not_active = "아직 활성화되지 않았습니다. `blog plugin use {id}@{version}`으로 활성화하세요."
+active = "활성화되었습니다. 아직 켜지 않았다면 설정 > 플러그인에서 켜세요."
+err_folder = "{path}은(는) 폴더입니다. 먼저 `blog plugin pack`으로 패키징한 뒤 zip을 설치하세요."
+err_forbidden = "사이트가 이 토큰을 받지 않았거나, 이 토큰으로는 플러그인을 관리할 수 없습니다(theme.manage와 plugin.manage 권한이 필요합니다). `blog token create`로 만든 소유자 토큰을 쓰세요."
+
+[cli.plugin.use]
+about = "설치된 플러그인 버전을 활성화합니다(이전 버전으로 돌아갈 때도 씁니다). 또는 플러그인 사용을 멈춥니다"
+target_help = "설치된 플러그인, id@version 형식 (`blog plugin installed` 참고)"
+off_help = "이 플러그인(id로 지정) 사용을 멈춥니다. 버전은 설치된 채로 남아 다시 돌아갈 수 있습니다"
+off_value = "ID"
+off = "{id} 사용을 멈췄습니다. `blog plugin use`로 다시 쓸 수 있습니다."
+err_target = "\"{target}\"은(는) id@version 형식이 아닙니다. you/my-plugin@1.2.0처럼 쓰세요."
+err_not_installed = "그 플러그인 버전은 사이트에 설치되어 있지 않습니다. `blog plugin installed`를 보세요."
+err_conflict = "활성화할 수 없습니다. 같은 이름의 다른 플러그인이 활성화되어 있거나, 이미 플러그인 16개가 활성화되어 있습니다. `blog plugin use --off <id>`로 하나의 사용을 멈추세요 (`blog plugin installed` 참고)."
+
+[cli.plugin.installed]
+about = "사이트에 설치된 플러그인 목록을 보여 줍니다"
+empty = "사이트에 설치된 플러그인이 없습니다."
+col_id = "플러그인"
+
 [cli.package.kind]
 theme = "테마"
 plugin = "플러그인"
@@ -1474,6 +1503,8 @@ plugin = "플러그인"
 [cli.package.wrong]
 not_theme = "{path}은(는) 테마가 아니라 플러그인입니다. `blog plugin pack`을 쓰세요."
 not_plugin = "{path}은(는) 플러그인이 아니라 테마입니다. `blog theme pack`을 쓰세요."
+zip_not_theme = "{path}은(는) 플러그인 패키지입니다. `blog plugin install`로 설치하세요."
+zip_not_plugin = "{path}은(는) 테마 패키지입니다. `blog theme install`로 설치하세요."
 
 [cli.finding]
 error = "오류"
@@ -1677,6 +1708,10 @@ step_check = "6. 확인해 보세요:"
 never_share = "토큰을 채팅, 이슈, 커밋할 파일에 붙여 넣지 마세요. 유출되면 API 토큰 페이지에서 새로 발급하세요."
 
 [admin.settings]
+leave_title = "저장하지 않고 나갈까요?"
+leave_body = "이 페이지의 변경 사항이 아직 저장되지 않았습니다. 나가면 사라집니다."
+leave_stay = "머무르기"
+leave_go = "저장하지 않고 나가기"
 sections = "설정 섹션"
 general = "일반"
 users = "사용자"

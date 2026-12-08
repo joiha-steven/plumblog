@@ -1,5 +1,5 @@
 // The packages admin API (docs/ARCHITECTURE.md, Theme and plugin packages; issue #456): file
-// upload, theme install, activation and the list. Loaded only for those routes through
+// upload, theme and plugin install, activation and the list. Loaded only for those routes through
 // entry.mjs `__plumblogLazy("packages", ...)` (crates/worker/src/lazy_js.rs): the wasm routes the
 // request, checks the owner, `theme.manage` and CSRF, and for an install loads the theme as the
 // site would (Theme::load: templates, options, styles); this module gets plain values, never a
@@ -8,7 +8,7 @@
 // The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
-import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, plainObject, themeRef } from "./packages.mjs";
+import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
@@ -28,6 +28,33 @@ const DEACTIVATE = [
   "UPDATE site SET theme_package = NULL, content_version = content_version + 1 WHERE id = 1 AND (theme_package IS NOT NULL OR EXISTS (SELECT 1 FROM packages WHERE kind = 'theme' AND status = 'active'))",
   "UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND status = 'previous' AND EXISTS (SELECT 1 FROM packages WHERE kind = 'theme' AND status = 'active')",
   "UPDATE packages SET status = 'previous' WHERE kind = 'theme' AND status = 'active'",
+];
+
+// Plugins (migration 0038: one active and one previous row per plugin id). `site.plugin_packages`
+// is recomputed from the active rows (sorted by id) in the same batch, with `content_version + 1`
+// only when it changes; the reader loads at most MAX_ACTIVE_PLUGINS (plugin_package.rs).
+const MAX_ACTIVE_PLUGINS = 16;
+// group_concat's order over an ordered subquery is not guaranteed (and `group_concat(x, ','
+// ORDER BY x)` needs SQLite 3.44): the walk below joins the refs in id order by construction,
+// so a repeated activation compares equal and leaves the content version alone. One active row
+// per id (0038), at most 16 of them.
+const PLUGIN_REFS = "(WITH RECURSIVE a(id, r) AS (SELECT id, id || '@' || version || '#' || substr(hash, 1, 16) FROM packages WHERE kind = 'plugin' AND status = 'active'), w(id, s) AS (SELECT id, r FROM a WHERE id = (SELECT min(id) FROM a) UNION ALL SELECT a.id, w.s || ',' || a.r FROM w JOIN a ON a.id = (SELECT min(id) FROM a WHERE id > w.id)) SELECT s FROM w WHERE id = (SELECT max(id) FROM a))";
+const PLUGIN_SET = `UPDATE site SET plugin_packages = ${PLUGIN_REFS}, content_version = content_version + 1 WHERE id = 1 AND plugin_packages IS NOT ${PLUGIN_REFS}`;
+// ?1 id, ?2 version: that row exists and is not active, no other active plugin has its name
+// (the part after the slash), and the active set has room for it.
+const PLUGIN_FITS = `EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND status <> 'active') AND NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1 AND substr(id, instr(id, '/')) = substr(?1, instr(?1, '/'))) AND (SELECT count(*) FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1) < ${MAX_ACTIVE_PLUGINS}`;
+// The same order as ACTIVATE, within one plugin id; the last takes no binding.
+const PLUGIN_ACTIVATE = [
+  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active' AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'active' WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND ${PLUGIN_FITS}`,
+  PLUGIN_SET,
+];
+// Stop using a plugin: its active row becomes `previous` (activate it again to roll back).
+const PLUGIN_OFF = [
+  "UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND status = 'active')",
+  "UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
+  PLUGIN_SET,
 ];
 
 const invalid = (field, why) => new Fail("input.invalid", `${field}: ${why}`, field);
@@ -88,8 +115,9 @@ const listJson = (DB) =>
     return { packages: r.results.map(rowJson) };
   });
 
-// System log lines the wasm writes (crates/syslog EventKind::ThemeChanged), as the Rust handlers did.
-const logged = (action, subject) => [{ kind: "theme.changed", subject, fields: [["action", action]] }];
+// System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as
+// the Rust handlers did.
+const logged = (action, subject, kind = "theme") => [{ kind: `${kind}.changed`, subject, fields: [["action", action]] }];
 
 /** Of `want` (sorted SHA-256s), those with no blob in R2: one list call per 1,000 stored files. */
 async function missingBlobs(MEDIA, want) {
@@ -135,30 +163,31 @@ async function storeBlob(MEDIA, sha, bytes) {
   return { body: null };
 }
 
-// The author key pinned to a theme id by its first signed install (migration 0036).
-const pinOf = (DB, id) =>
+// The author key pinned to a package id by its first signed install (migration 0036).
+const pinOf = (DB, kind, id) =>
   d1("package_key", async () => {
-    const r = await DB.prepare("SELECT key_id, public_key FROM package_keys WHERE kind = 'theme' AND id = ?1").bind(id).all();
+    const r = await DB.prepare("SELECT key_id, public_key FROM package_keys WHERE kind = ?2 AND id = ?1").bind(id, kind).all();
     return r.results.at(-1) ?? null;
   });
 
 /** Refuses an install of `id` that its pinned key did not sign (`signer`: null when unsigned). */
-async function checkPin(DB, id, signer) {
-  const pin = await pinOf(DB, id);
+async function checkPin(DB, kind, id, signer) {
+  const pin = await pinOf(DB, kind, id);
   if (!pin) return;
   if (!signer) throw keyChanged(id, `its key ${pin.key_id} signed it before and this upload is not signed`);
   if (signer.key !== pin.public_key) throw keyChanged(id, `its key ${pin.key_id} signed it before and key ${signer.keyId} signed this upload`);
 }
 
 // The row, only if no other key is pinned to the id (?6: the signer's key, or NULL when unsigned,
-// which no pinned key matches), so a pin made by a concurrent install still holds.
-const INSERT = "INSERT INTO packages (kind, id, version, hash, status, installed_at, signed) SELECT 'theme', ?1, ?2, ?3, 'installed', ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = 'theme' AND id = ?1 AND public_key IS NOT ?6) ON CONFLICT DO NOTHING";
+// which no pinned key matches), so a pin made by a concurrent install still holds. The kind is
+// the last binding of each.
+const INSERT = "INSERT INTO packages (kind, id, version, hash, status, installed_at, signed) SELECT ?7, ?1, ?2, ?3, 'installed', ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = ?7 AND id = ?1 AND public_key IS NOT ?6) ON CONFLICT DO NOTHING";
 // The same content installed unsigned before, now proven signed (?4: the signer's key).
-const SIGN = "UPDATE packages SET signed = 1 WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND hash = ?3 AND signed = 0 AND NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = 'theme' AND id = ?1 AND public_key IS NOT ?4)";
+const SIGN = "UPDATE packages SET signed = 1 WHERE kind = ?5 AND id = ?1 AND version = ?2 AND hash = ?3 AND signed = 0 AND NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = ?5 AND id = ?1 AND public_key IS NOT ?4)";
 // The pin, only when this content's row stands signed after the statements before it: a row an
 // unsigned install wrote first never gets a key pinned beside it.
-const PIN = "INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) SELECT 'theme', ?1, ?2, ?3, ?4 FROM packages WHERE kind = 'theme' AND id = ?1 AND version = ?5 AND hash = ?6 AND signed = 1 ON CONFLICT DO NOTHING";
-const pinFor = (DB, id, version, hash, signer, now) => DB.prepare(PIN).bind(id, signer.keyId, signer.key, now, version, hash);
+const PIN = "INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) SELECT ?7, ?1, ?2, ?3, ?4 FROM packages WHERE kind = ?7 AND id = ?1 AND version = ?5 AND hash = ?6 AND signed = 1 ON CONFLICT DO NOTHING";
+const pinFor = (DB, kind, id, version, hash, signer, now) => DB.prepare(PIN).bind(id, signer.keyId, signer.key, now, version, hash, kind);
 
 /**
  * An install of content already installed: the same row, its document put back if it is gone (an
@@ -168,23 +197,29 @@ const pinFor = (DB, id, version, hash, signer, now) => DB.prepare(PIN).bind(id, 
 async function again(DB, row, hash, signer, ensure) {
   if (row.hash === hash) await ensure();
   if (row.hash !== hash || !signer || row.signed === 1) return sameVersion(row, hash);
-  const sign = DB.prepare(SIGN).bind(row.id, row.version, hash, signer.key);
-  await d1("sign_package", () => DB.batch([sign, pinFor(DB, row.id, row.version, hash, signer, Date.now())]));
-  await checkPin(DB, row.id, signer);
-  return sameVersion((await packageRow(DB, "theme", row.id, row.version)) ?? row, hash);
+  const sign = DB.prepare(SIGN).bind(row.id, row.version, hash, signer.key, row.kind);
+  await d1("sign_package", () => DB.batch([sign, pinFor(DB, row.kind, row.id, row.version, hash, signer, Date.now())]));
+  await checkPin(DB, row.kind, row.id, signer);
+  return sameVersion((await packageRow(DB, row.kind, row.id, row.version)) ?? row, hash);
 }
 
 /**
- * Installs the theme document `bytes` (its files already stored): checked, stored as sent, then
+ * Installs the `kind` document `bytes` (its files already stored): checked, stored as sent, then
  * its row (and, when signed, the key pin) in one batch. A document this call stored is removed
  * again when no row of that content ends up naming it; see `forget` for the race with an install
- * of the same content.
+ * of the same content. A plugin's answer adds the hosts and slots it declares.
  */
-async function install({ DB, MEDIA }, bytes, signer) {
-  const doc = await checkedDocument(bytes);
-  const { id, version, hash, ref } = doc;
+async function install(b, bytes, signer, kind) {
+  const doc = await checkedDocument(bytes, kind);
+  const out = await installChecked(b, bytes, signer, doc);
+  if (kind === "plugin" && plainObject(out.body)) out.body = { ...out.body, hosts: doc.hosts, slots: doc.slots };
+  return out;
+}
+
+async function installChecked({ DB, MEDIA }, bytes, signer, doc) {
+  const { kind, id, version, hash, ref } = doc;
   // The pin first: a pinned id is refused whether or not this version is installed.
-  await checkPin(DB, id, signer);
+  await checkPin(DB, kind, id, signer);
   const r2 = (run) => run().catch((e) => {
     throw storage(ref.docKey, e?.message ?? e);
   });
@@ -193,14 +228,14 @@ async function install({ DB, MEDIA }, bytes, signer) {
   const ensure = async () => {
     if ((await r2(() => MEDIA.head(ref.docKey))) === null) await put();
   };
-  const existing = await packageRow(DB, "theme", id, version);
+  const existing = await packageRow(DB, kind, id, version);
   if (existing) return again(DB, existing, hash, signer, ensure);
   const want = [...new Set(Object.values(doc.assets))].sort();
   const missing = await missingBlobs(MEDIA, want);
   if (missing.length) throw new Fail("package.incomplete", `${missing.length} file(s) not uploaded yet`, undefined, { missing });
   const had = (await r2(() => MEDIA.head(ref.docKey))) !== null;
   await put();
-  const named = async () => (await packageRow(DB, "theme", id, version).catch(() => ({ hash })))?.hash === hash;
+  const named = async () => (await packageRow(DB, kind, id, version).catch(() => ({ hash })))?.hash === hash;
   // Removes the document this call stored when no row of this content names it. An install of
   // the same content may commit its row between the check and the delete: so the row is checked
   // again after the delete and the bytes put back if it came (the winner also checks its
@@ -212,8 +247,8 @@ async function install({ DB, MEDIA }, bytes, signer) {
     return gone;
   };
   const now = Date.now();
-  const batch = [DB.prepare(INSERT).bind(id, version, hash, now, signer ? 1 : 0, signer?.key ?? null)];
-  if (signer) batch.push(pinFor(DB, id, version, hash, signer, now));
+  const batch = [DB.prepare(INSERT).bind(id, version, hash, now, signer ? 1 : 0, signer?.key ?? null, kind)];
+  if (signer) batch.push(pinFor(DB, kind, id, version, hash, signer, now));
   let ins;
   try {
     ins = (await DB.batch(batch))[0];
@@ -222,36 +257,36 @@ async function install({ DB, MEDIA }, bytes, signer) {
   }
   if (ins.meta.changes !== 1) {
     // Another install won the race: its row, or the key it pinned, decides.
-    const row = await packageRow(DB, "theme", id, version);
+    const row = await packageRow(DB, kind, id, version);
     if (row?.hash === hash) return again(DB, row, hash, signer, ensure);
     const note = await forget();
     if (row) return sameVersion(row, hash);
-    await checkPin(DB, id, signer);
+    await checkPin(DB, kind, id, signer);
     throw storage("insert_package", `row not written${note}`);
   }
   // A failed install of the same content may have deleted the document before this row
   // committed: put it back.
   await ensure();
-  const row = await packageRow(DB, "theme", id, version);
+  const row = await packageRow(DB, kind, id, version);
   if (!row) throw storage("package", "row missing after insert");
-  return { body: rowJson(row), logs: logged("install", ref.value) };
+  return { body: rowJson(row), logs: logged("install", ref.value, kind) };
 }
 
-const themePost = async (_input, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), null);
+const themePost = async (_input, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), null, "theme");
 
 /**
  * A package zip, read as `blog theme verify` does (packages-zip.mjs). Its files are stored (named
  * by their content, so a refused install leaves only bytes a later one may reuse) once its key
- * passes the pin; the document and signer go back to the wasm, which loads the theme and then
- * calls `zip_post`.
+ * passes the pin; the kind, document and signer go back to the wasm, which loads the theme or
+ * plugin and then calls `zip_post` with the kind it checked.
  */
 async function zipOpen(_input, { DB, MEDIA }, body) {
   const r = await readPackage(await readCapped(body, MAX_FILE_BYTES));
   if (r.error) throw new Fail("package.invalid", `zip: ${r.error}`, undefined, { reason: r.error });
-  const { id, document, files, signer } = r.ok;
-  await checkPin(DB, id, signer);
+  const { kind, id, document, files, signer } = r.ok;
+  await checkPin(DB, kind, id, signer);
   for (const [sha, bytes] of files) await storeBlob(MEDIA, sha, bytes);
-  return { document: new TextDecoder("utf-8", { ignoreBOM: true }).decode(document), signer: signer && { keyId: signer.keyId, key: signer.key } };
+  return { kind, document: new TextDecoder("utf-8", { ignoreBOM: true }).decode(document), signer: signer && { keyId: signer.keyId, key: signer.key } };
 }
 
 // The signer zip_open answered, as the wasm hands it back.
@@ -261,7 +296,12 @@ function signerIn(v) {
   throw new Fail("internal", `packages: bad signer ${JSON.stringify(v)}`);
 }
 
-const zipPost = async ({ json }, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), signerIn(json?.signer));
+function kindIn(v) {
+  if (v === "theme" || v === "plugin") return v;
+  throw new Fail("internal", `packages: bad kind ${JSON.stringify(v)}`);
+}
+
+const zipPost = async ({ json }, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), signerIn(json?.signer), kindIn(json?.kind));
 
 async function activate({ json: j }, { DB }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
@@ -274,7 +314,7 @@ async function activate({ json: j }, { DB }) {
   } else if (!isDefault && id !== undefined && version !== undefined) {
     const row = await packageRow(DB, "theme", id, version);
     if (!row) throw new Fail("store.not_found", `theme ${id}@${version} is not installed`);
-    const r = themeRef(row.id, row.version, row.hash);
+    const r = packageRef("theme", row.id, row.version, row.hash);
     if (!r) throw storage("package", `bad row ${id}@${version}`);
     await d1("activate_theme", () =>
       DB.batch(ACTIVATE.map((sql, i) => DB.prepare(sql).bind(...(i === 0 ? [row.id, row.version, r.value] : [row.id, row.version])))),
@@ -286,6 +326,41 @@ async function activate({ json: j }, { DB }) {
   return { body: await listJson(DB), logs: logged("activate", subject) };
 }
 
+/** Why `id`@`version` did not become active (PLUGIN_FITS failed, or a concurrent change). */
+async function pluginRefusal(DB, id, version) {
+  const name = id.slice(id.indexOf("/"));
+  const active = await d1("packages", async () => (await DB.prepare("SELECT id FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1").bind(id).all()).results);
+  const twin = active.find((r) => r.id.slice(r.id.indexOf("/")) === name);
+  if (twin) return new Fail("store.conflict", `another active plugin is called ${name.slice(1)} (${twin.id}); stop using it first`);
+  if (active.length >= MAX_ACTIVE_PLUGINS) return new Fail("store.conflict", `${MAX_ACTIVE_PLUGINS} plugins are active already; stop using one first`);
+  return new Fail("store.conflict", `plugin ${id}@${version} changed while it was being activated; try again`);
+}
+
+/** `{id, version}`: that installed plugin version becomes active; `{id, off: true}`: none of `id` is. */
+async function pluginActivate({ json: j }, { DB }) {
+  const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
+  const [id, version, off] = [str("id"), str("version"), j?.off === true];
+  if (id === undefined || (off ? version !== undefined : version === undefined)) {
+    throw invalid("id", "send id and version of an installed plugin, or id and off: true");
+  }
+  const bind = (sql, args) => (sql === PLUGIN_SET ? DB.prepare(sql) : DB.prepare(sql).bind(...args));
+  if (off) {
+    const rows = await d1("packages", async () => (await DB.prepare("SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 LIMIT 1").bind(id).all()).results);
+    if (rows.length === 0) throw new Fail("store.not_found", `plugin ${id} is not installed`);
+    await d1("activate_plugin", () => DB.batch(PLUGIN_OFF.map((sql) => bind(sql, [id]))));
+    return { body: await listJson(DB), logs: logged("deactivate", id, "plugin") };
+  }
+  const row = await packageRow(DB, "plugin", id, version);
+  if (!row) throw new Fail("store.not_found", `plugin ${id}@${version} is not installed`);
+  const r = packageRef("plugin", row.id, row.version, row.hash);
+  if (!r) throw storage("package", `bad row ${id}@${version}`);
+  // Run even when the row is active already: the last statement then only mends a site value
+  // a restore left behind.
+  await d1("activate_plugin", () => DB.batch(PLUGIN_ACTIVATE.map((sql) => bind(sql, [id, version]))));
+  if ((await packageRow(DB, "plugin", id, version))?.status !== "active") throw await pluginRefusal(DB, id, version);
+  return { body: await listJson(DB), logs: logged("activate", r.value, "plugin") };
+}
+
 const ROUTES = {
   list: async (_input, { DB }) => ({ body: await listJson(DB) }),
   blob_put: blobPut,
@@ -293,6 +368,7 @@ const ROUTES = {
   zip_open: zipOpen,
   zip_post: zipPost,
   activate,
+  plugin_activate: pluginActivate,
 };
 
 /**

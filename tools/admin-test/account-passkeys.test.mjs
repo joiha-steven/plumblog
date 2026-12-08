@@ -1,5 +1,6 @@
 // The passkeys section of the account page (web/admin/src/auth/account.ts) in happy-dom with a fake Api:
-// the generic label and silent last-use of an unnamed passkey, and no name field under anonymity mode.
+// the generic label and silent last-use of an unnamed passkey, no name field under anonymity mode (also when
+// Add is clicked before that setting is read), and the tokens section's own chunk failing and coming back.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -51,9 +52,12 @@ const en = {};
 
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+// The tokens section is a chunk of its own: its import goes through `globalThis.__tokens`, so a test can make it fail as a gone chunk does.
+const tokensChunk = { fail: false };
 const out = await build({
   stdin: {
     contents: `export { mountAccount } from ${JSON.stringify(src("auth/account.ts"))};
+      export * as tokensModule from ${JSON.stringify(src("auth/tokens.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
       export { loadExtra } from ${JSON.stringify(src("ui.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
@@ -64,9 +68,24 @@ const out = await build({
   format: "esm",
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
+  plugins: [
+    {
+      name: "tokens-chunk",
+      setup: (b) =>
+        b.onLoad({ filter: /web\/admin\/src\/auth\/account\.ts$/ }, (a) => {
+          const text = readFileSync(a.path, "utf8");
+          if (!text.includes('import("./tokens")')) throw new Error("account.ts no longer imports ./tokens lazily: update this test");
+          return { contents: text.replace('import("./tokens")', "globalThis.__tokens()"), loader: "ts" };
+        }),
+    },
+  ],
 });
 const shut = (e) => e.hidden === true; // what an inline question stands in for is hidden while it is open
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+globalThis.__tokens = async () => {
+  if (tokensChunk.fail) throw new TypeError("Failed to fetch dynamically imported module");
+  return m.tokensModule;
+};
 await m.loadExtra(); // the part that places an inline question, as after the first paint
 m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
 
@@ -136,4 +155,75 @@ test("adding a passkey shows no name field while anonymity mode is on", async ()
   assert.equal(box.querySelector(".acct-panel button[type=submit]").textContent, "Add passkey");
   // As with the name field while off, the first field the panel shows has the focus.
   assert.equal(document.activeElement, box.querySelector(".acct-panel input"), "the first field has the focus");
+});
+
+// Anonymity mode is read after the first paint: a click on Add before it lands must wait for it, not draw the name field.
+test("Add clicked before anonymity mode is read waits for that one read, then shows no name field", async () => {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  let reads = 0;
+  const call = async (_method, path) => {
+    if (path === "/api/auth/passkey") return { ok: true, value: { passkeys: [] } };
+    if (path === "/api/auth/tokens") return { ok: true, value: { tokens: [] } };
+    if (path === "/api/v1/settings") {
+      reads++;
+      await gate;
+      return { ok: true, value: { settings: { anonymity: true } } };
+    }
+    return { ok: false, error: { code: "network", status: 0 } };
+  };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  m.mountAccount(box, { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "owner" }, { call });
+  await settle();
+  const add = [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.account.add"]);
+  add.click();
+  await settle();
+  assert.equal(box.querySelector("form"), null, "no form while the setting is unknown");
+  assert.equal(add.disabled, true, "Add waits");
+  await new Promise((r) => setTimeout(r, 200)); // past the after-paint start of the same read
+  release();
+  await settle();
+  assert.ok(box.querySelector("form"), "the form, once the setting is in");
+  assert.equal(box.querySelector("#pk-name"), null, "no name field under anonymity mode");
+  assert.equal(reads, 1, "one read: the click and the after-paint start share it");
+});
+
+test("the tokens chunk failing: hidden until the passkeys settle, then the network message, logged, and Try again brings it back", async () => {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const call = async (_method, path) => {
+    if (path === "/api/auth/passkey") return gate.then(() => ({ ok: true, value: { passkeys: [] } }));
+    if (path === "/api/auth/tokens") return { ok: true, value: { tokens: [] } };
+    if (path === "/api/v1/settings") return { ok: true, value: { settings: {} } };
+    return { ok: false, error: { code: "network", status: 0 } };
+  };
+  const logged = [];
+  const log = console.error;
+  console.error = (...a) => void logged.push(a.map(String).join(" "));
+  tokensChunk.fail = true;
+  online = false; // offline, Try again loads the chunk again (online it reloads the page: a new deploy)
+  try {
+    const box = document.createElement("div");
+    document.body.replaceChildren(box);
+    m.mountAccount(box, { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "owner" }, { call });
+    await settle();
+    const last = () => [...box.querySelectorAll("section.sec")].at(-1);
+    assert.match(last().textContent, new RegExp(en["admin.state.network_title"]), "the network message is in place");
+    assert.equal(last().hidden, true, "but out of the layout while the passkeys may still change height");
+    assert.ok(logged.some((l) => /API tokens failed to load/.test(l)), "the failure is logged");
+    release();
+    await settle();
+    assert.equal(last().hidden, false, "shown once the passkeys settled");
+    tokensChunk.fail = false;
+    online = true;
+    [...last().querySelectorAll("button")].find((b) => b.textContent === en["admin.state.retry"]).click();
+    await settle();
+    assert.ok(box.querySelector("[aria-labelledby=acct-tok]"), "the tokens section is back");
+    assert.equal(box.querySelector("[aria-labelledby=acct-tok]").hidden, false);
+  } finally {
+    console.error = log;
+    tokensChunk.fail = false;
+    online = true;
+  }
 });

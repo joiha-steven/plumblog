@@ -7,6 +7,7 @@
 
 import type { Api, ApiError, JsonBody } from "../api/client";
 import { h } from "../dom";
+import { getOnce } from "../early";
 import { t } from "../i18n";
 import { failed, loadingRows } from "../ui";
 import { confirmDismiss } from "./dismiss";
@@ -85,7 +86,8 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   /** `quiet`: read the run again behind the message on screen (no loading rows, a failure ignored). */
   async function load(quiet = false): Promise<void> {
     if (!quiet) body.replaceChildren(loadingRows(3));
-    const r = await api.call<UpdateInfo>("GET", INFO_PATH);
+    // The first read may already be on its way (main.ts starts it beside `me`); later ones ask again.
+    const r = await getOnce<UpdateInfo>(api, INFO_PATH);
     if (!alive() || (quiet && (!r.ok || driving))) return;
     if (!r.ok) {
       console.error(`admin update: loading failed: ${r.error.code} (${r.error.status})`);

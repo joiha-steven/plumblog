@@ -109,6 +109,7 @@ writer = "撰稿人"
 [admin.me]
 colors = "浅色与深色"
 language = "后台语言"
+language_apply = "应用"
 
 [admin.theme]
 light = "浅色"
@@ -1442,7 +1443,7 @@ served_other = "站点正在使用主题 {served}，但部署记录写的是 {re
 document_too_large = "theme.json 将有 {size} 字节，上限是 {max}（Worker 无法加载它）"
 
 [cli.plugin]
-about = "检查插件（check）"
+about = "检查、打包和安装插件"
 dir_value = "文件夹"
 
 [cli.plugin.check]
@@ -1467,6 +1468,34 @@ dir_help = "写入 package.key 和 minisign.pub 的文件夹（请放在插件�
 about = "像博客安装前那样检查一个包 zip"
 zip_help = "包 zip"
 
+[cli.plugin.install]
+about = "无需部署,把插件包放到站点上,并启用这个版本"
+zip_help = "用 `blog plugin pack` 生成的 zip(先检查,有任何错误就停止安装)"
+no_activate_help = "只安装;之后用 `blog plugin use` 启用"
+hosts = "它会从这些外部站点加载内容或向其发送数据:{hosts}"
+no_hosts = "它没有声明任何外部站点。"
+signed = "已用密钥 {key} 签名。"
+unsigned = "这个 zip 没有签名,无法证明是谁制作的。插件会在博客的每个页面上运行:只安装你信任的人做的插件。"
+not_active = "还没有启用。用 `blog plugin use {id}@{version}` 启用。"
+active = "已启用这个版本。如果还没打开,请在 设置 > 插件 中打开。"
+err_folder = "{path} 是一个文件夹。先用 `blog plugin pack` 打包,再安装生成的 zip。"
+err_forbidden = "站点不接受这个令牌,或者它不能管理插件(需要 theme.manage 和 plugin.manage 权限)。请使用 `blog token create` 创建的站长令牌。"
+
+[cli.plugin.use]
+about = "启用一个已安装的插件版本(也用来退回旧版本),或停用一个插件"
+target_help = "已安装的插件,格式为 id@version(见 `blog plugin installed`)"
+off_help = "停用这个插件(填写它的 id);各个版本仍保留安装,可以随时回到它"
+off_value = "ID"
+off = "已停用 {id}。用 `blog plugin use` 可以重新启用。"
+err_target = "\"{target}\" 不是 id@version 格式。请写成 you/my-plugin@1.2.0 这样。"
+err_not_installed = "站点上没有安装这个插件版本。见 `blog plugin installed`。"
+err_conflict = "无法启用:另一个已启用的插件同名,或者已经启用了 16 个插件。用 `blog plugin use --off <id>` 停用一个(见 `blog plugin installed`)。"
+
+[cli.plugin.installed]
+about = "列出站点上已安装的插件"
+empty = "站点上还没有安装插件。"
+col_id = "插件"
+
 [cli.package.kind]
 theme = "主题"
 plugin = "插件"
@@ -1474,6 +1503,8 @@ plugin = "插件"
 [cli.package.wrong]
 not_theme = "{path} 是插件，不是主题。请用 `blog plugin pack`。"
 not_plugin = "{path} 是主题，不是插件。请用 `blog theme pack`。"
+zip_not_theme = "{path} 是插件包。请用 `blog plugin install` 安装。"
+zip_not_plugin = "{path} 是主题包。请用 `blog theme install` 安装。"
 
 [cli.finding]
 error = "错误"
@@ -1677,6 +1708,10 @@ step_check = "6. 检查一下："
 never_share = "不要把令牌粘贴到聊天、issue 或会提交的文件中。如果泄露了，请在 API tokens 页面上轮换它。"
 
 [admin.settings]
+leave_title = "不保存就离开？"
+leave_body = "此页面的更改尚未保存。离开后将丢失。"
+leave_stay = "留下"
+leave_go = "不保存，离开"
 sections = "设置分区"
 general = "通用"
 users = "成员"
