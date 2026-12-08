@@ -1,0 +1,4 @@
+# why: plugin install and activation (#456 step D part 2, decision 2026-12-09-plugin-install). Measured as scripts/check does (worker-build --release, worker-entry strip, Python zlib 9) on this branch merged with main 472275e0. wasm: the install check of a plugin document (PushedPlugin parse, hash, plugin_package::check) and the kind on the zip route, 1,621,032 B against a cap of 1,620,754 (#555 measured 1,620,653 on its tree): 380 leaves ~100 B. packages-check.mjs: the document checks by kind plus the declared hosts and slots, 2,013 B on main, 2,260 B here (+247; cap 2,030). guides-*.mjs: the new plugin-install guide, 43,262 B here against a cap of 42,529.
+wasm-gzip 380
+packages-check 240
+guides-js 740
