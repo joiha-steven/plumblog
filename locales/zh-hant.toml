@@ -1441,7 +1441,7 @@ served_other = "網站正在提供佈景主題 {served}，但部署紀錄記的�
 document_too_large = "theme.json 會達到 {size} bytes，上限是 {max}（Worker 將無法載入）"
 
 [cli.plugin]
-about = "檢查外掛程式（check）"
+about = "檢查、打包和安裝外掛"
 dir_value = "資料夾"
 
 [cli.plugin.check]
@@ -1466,6 +1466,34 @@ dir_help = "寫入 package.key 和 minisign.pub 的資料夾（請放在外掛�
 about = "像部落格安裝前那樣檢查一個套件 zip"
 zip_help = "套件 zip"
 
+[cli.plugin.install]
+about = "無需部署,把外掛套件放到網站上,並啟用這個版本"
+zip_help = "用 `blog plugin pack` 產生的 zip(先檢查,有任何錯誤就停止安裝)"
+no_activate_help = "只安裝;之後用 `blog plugin use` 啟用"
+hosts = "它會從這些外部網站載入內容或向其傳送資料:{hosts}"
+no_hosts = "它沒有宣告任何外部網站。"
+signed = "已用金鑰 {key} 簽署。"
+unsigned = "這個 zip 沒有簽署,無法證明是誰製作的。外掛會在部落格的每個頁面上執行:只安裝你信任的人做的外掛。"
+not_active = "還沒有啟用。用 `blog plugin use {id}@{version}` 啟用。"
+active = "已啟用這個版本。如果還沒開啟,請在 設定 > 外掛 中開啟。"
+err_folder = "{path} 是一個資料夾。先用 `blog plugin pack` 打包,再安裝產生的 zip。"
+err_forbidden = "網站不接受這個權杖,或者它不能管理外掛(需要 theme.manage 和 plugin.manage 權限)。請使用 `blog token create` 建立的站長權杖。"
+
+[cli.plugin.use]
+about = "啟用一個已安裝的外掛版本(也用來退回舊版本),或停用一個外掛"
+target_help = "已安裝的外掛,格式為 id@version(見 `blog plugin installed`)"
+off_help = "停用這個外掛(填寫它的 id);各個版本仍保留安裝,可以隨時回到它"
+off_value = "ID"
+off = "已停用 {id}。用 `blog plugin use` 可以重新啟用。"
+err_target = "\"{target}\" 不是 id@version 格式。請寫成 you/my-plugin@1.2.0 這樣。"
+err_not_installed = "網站上沒有安裝這個外掛版本。見 `blog plugin installed`。"
+err_conflict = "無法啟用:另一個已啟用的外掛同名,或者已經啟用了 16 個外掛。用 `blog plugin use --off <id>` 停用一個(見 `blog plugin installed`)。"
+
+[cli.plugin.installed]
+about = "列出網站上已安裝的外掛"
+empty = "網站上還沒有安裝外掛。"
+col_id = "外掛"
+
 [cli.package.kind]
 theme = "主題"
 plugin = "外掛"
@@ -1473,6 +1501,8 @@ plugin = "外掛"
 [cli.package.wrong]
 not_theme = "{path} 是外掛，不是主題。請用 `blog plugin pack`。"
 not_plugin = "{path} 是主題，不是外掛。請用 `blog theme pack`。"
+zip_not_theme = "{path} 是外掛套件。請用 `blog plugin install` 安裝。"
+zip_not_plugin = "{path} 是主題套件。請用 `blog theme install` 安裝。"
 
 [cli.finding]
 error = "錯誤"
