@@ -135,7 +135,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
 }
 
-fn finish(
+pub(crate) fn finish(
     f: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> std::result::Result<String, (Code, String)> {
     let mut out = std::io::stdout().lock();

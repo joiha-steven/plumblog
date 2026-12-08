@@ -13,7 +13,7 @@ use crate::setup::Run;
 use crate::state::ThemeRecord;
 use crate::text::Text;
 use plumblog_i18n::key;
-use plumblog_model::package_store::ThemeRef;
+use plumblog_model::package_store::{PackageKind, ThemeRef};
 use serde_json::Value;
 use std::cell::Cell;
 
@@ -48,7 +48,7 @@ pub(crate) fn active(run: &mut Run, site: &Site) -> Active {
     if value.is_empty() {
         return Active::None;
     }
-    if let Some(r) = ThemeRef::parse(value) {
+    if let Some(r) = ThemeRef::parse(PackageKind::Theme, value) {
         Active::Package(r.value(), r.hash16, Cell::new(false))
     } else {
         // The Worker renders the bundled theme for a value it cannot read, and logs it.

@@ -108,7 +108,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
       input.value = value;
       // One line of text: Enter saves instead of starting a new line.
       input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
           e.preventDefault();
           input.form?.requestSubmit();
         }

@@ -264,6 +264,7 @@ up_offline = "無法連線到部落格，所以沒有加入 {name}。"
 up_size_max = "{name} 超過 {max} MB，這是這個部落格接受的檔案大小上限。擁有者可以在設定中調高上限。"
 up_anonymity_big = "未加入 {name}：匿名模式已開啟，而超過 20 MB 的檔案無法清除其中的姓名或位置資訊。請改加入小於 20 MB 的版本，或關閉匿名模式。"
 up_scrub = "無法移除 {name} 中的位置資訊，所以沒有上傳。請試著另存為小於 20 MB 的 JPEG。"
+up_heavy = "未能新增 {name}：部落格的處理時間用完了。Cloudflare 免費方案不一定能處理這麼大的檔案。請改用小於 8 MB 的檔案。"
 up_big = "{name} 超過 20 MB，會以檔案形式附加，不會顯示在文章中。若要在文章中顯示，請加入小於 20 MB 的版本。"
 up_big_go = "以檔案附加"
 up_big_row = "已以檔案形式附加，不會顯示在文章中。若要在文章中顯示，請加入小於 20 MB 的版本。"
@@ -1388,8 +1389,8 @@ err_half = "{path} 存在，但沒有 {other}：先前的 keygen 在中途停止
 [cli.theme.verify]
 about = "以部落格安裝前的檢查方式，檢查套件 zip"
 zip_help = "套件 zip"
-signed = "{id} {version}：{count} 個檔案，已以金鑰 {key} 簽署。"
-unsigned = "{id} {version}：{count} 個檔案，未簽署。"
+signed = "{kind} {id} {version}：{count} 個檔案，已以金鑰 {key} 簽署。"
+unsigned = "{kind} {id} {version}：{count} 個檔案，未簽署。"
 err_invalid = "{path} 不是部落格可安裝的套件：{reason}"
 
 [cli.package.bad]
@@ -1447,6 +1448,32 @@ dir_value = "資料夾"
 [cli.plugin.check]
 about = "依 blog 載入的方式檢查外掛程式資料夾，並確認它能在預設佈景主題上正常顯示"
 dir_help = "外掛程式資料夾（資料夾名稱就是外掛程式的名稱）"
+
+[cli.plugin.pack]
+about = "檢查外掛並打包成一個 zip，用於分享或安裝；提供金鑰則會簽署"
+dir_help = "外掛資料夾（會先檢查，有錯誤就停止打包）"
+key_help = "用 `blog plugin keygen` 產生的私密金鑰檔；不提供則 zip 不簽署"
+out_help = "寫入 zip 的資料夾（預設：目前位置）"
+err_invalid = "無法打包外掛：{reason}"
+err_problems = "無法打包外掛：{problems}"
+err_build = "無法打包外掛：{path}：{reason}。"
+no_id = "plugin.toml 需要形如 `author/name` 的 `id` 才能打包。"
+
+[cli.plugin.keygen]
+about = "產生用於替套件簽署的作者金鑰：一個要保管的私密檔和一個要公開的公開金鑰"
+dir_help = "寫入 package.key 和 minisign.pub 的資料夾（請放在外掛資料夾之外）"
+
+[cli.plugin.verify]
+about = "像部落格安裝前那樣檢查一個套件 zip"
+zip_help = "套件 zip"
+
+[cli.package.kind]
+theme = "主題"
+plugin = "外掛"
+
+[cli.package.wrong]
+not_theme = "{path} 是外掛，不是主題。請用 `blog plugin pack`。"
+not_plugin = "{path} 是主題，不是外掛。請用 `blog theme pack`。"
 
 [cli.finding]
 error = "錯誤"
@@ -1592,6 +1619,14 @@ fix = "請設定 api = { min = N, max = N }，兩者都是從 1 開始的整數�
 what = "`update_url` 無效。"
 fix = "請使用一般的 https:// 網址（公開主機，不可是 localhost 或私有位址，不含使用者名稱或密碼、空格或 #片段，最多 512 個字元），或是移除這一行：沒有它的話，這個套件就不會檢查更新。"
 
+[cli.finding.package_host]
+what = "{file} 中出現了未宣告的主機：{host}。"
+fix = "請把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\"]），或刪除該連結或請求。只有完全相同的名稱才算：example.com 不包含 a.example.com。"
+
+[cli.finding.package_requires]
+what = "此外掛不能作為套件安裝：它需要 Worker 綁定。"
+fix = "`requires` 代表伺服器程式碼，而套件不會攜帶伺服器程式碼。該外掛仍可隨部落格一起內建發布。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必須是像 \"jane/spring\" 這樣的文字，但收到的是 {got}。"
@@ -1616,6 +1651,7 @@ update_url_userinfo = "`update_url` 不可包含使用者名稱或密碼：「{g
 update_url_control = "`update_url` 不可包含空格或控制字元：「{got}」。"
 update_url_fragment = "`update_url` 不可包含 #片段：「{got}」。"
 update_url_length = "`update_url` 超過 512 個字元。"
+host_invalid = "`[capabilities] hosts` 無效：{detail}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -1718,6 +1754,7 @@ plan_link_pricing = "價格"
 plan_unknown = "我們無法判斷你的帳號使用哪種方案，請在這裡自行選擇。付費帳號選免費會多限制不必要的部分；免費帳號選付費則會碰到 Cloudflare 的每日上限。當 `blog` 的權杖可以讀取帳單時，它能幫你查出來。"
 plan_override = "Cloudflare 顯示為付費方案，但你選了免費，所以網站會遵守免費方案的上限。"
 plan_anon = "付費方案會把付款卡，也就是你的身分，連結到 Cloudflare 帳號。D1 也會保留 30 天的 Time Travel 備份。"
+plan_anon_free = "使用免費方案並開啟匿名模式時，請將照片控制在 8 MB 以內。部落格必須自行清理每張照片，較大的照片可能失敗。"
 plan_changes = "不同方案的差異"
 plan_col_free = "免費"
 plan_col_paid = "付費"

@@ -264,6 +264,7 @@ up_offline = "블로그에 연결할 수 없어서 {name} 파일을 추가하지
 up_size_max = "{name} 파일이 {max} MB를 넘어요. 이 블로그가 받는 가장 큰 파일 크기예요. 소유자가 설정에서 한도를 올릴 수 있어요."
 up_anonymity_big = "{name} 파일을 추가하지 못했어요. 익명 모드가 켜져 있는데, 20 MB가 넘는 파일에서는 이름이나 위치를 지울 수 없어요. 20 MB 이하 버전을 추가하거나 모드를 꺼 주세요."
 up_scrub = "{name}에서 위치 정보를 지우지 못해서 업로드하지 않았어요. 20 MB 이하 JPEG로 저장해서 다시 시도해 보세요."
+up_heavy = "{name}을(를) 추가하지 못했어요. 블로그의 처리 시간이 모자랐어요. Cloudflare 무료 요금제는 이렇게 큰 파일을 처리하지 못할 때가 있어요. 8 MB보다 작은 파일로 해 보세요."
 up_big = "{name} 파일이 20 MB를 넘어서 파일로 첨부되고, 글에는 표시되지 않아요. 글에 보여 주려면 20 MB 이하 버전을 추가해 주세요."
 up_big_go = "파일로 첨부"
 up_big_row = "파일로 첨부됐고 글에는 표시되지 않아요. 글에 보여 주려면 20 MB 이하 버전을 추가해 주세요."
@@ -1388,8 +1389,8 @@ err_half = "{path} 파일은 있는데 {other} 파일이 없어요. 앞선 keyge
 [cli.theme.verify]
 about = "블로그가 설치하기 전에 하는 것과 같은 방식으로 패키지 zip을 확인해요"
 zip_help = "패키지 zip"
-signed = "{id} {version}: 파일 {count}개, 서명한 키 {key}."
-unsigned = "{id} {version}: 파일 {count}개, 서명 없음."
+signed = "{kind} {id} {version}: 파일 {count}개, 서명한 키 {key}."
+unsigned = "{kind} {id} {version}: 파일 {count}개, 서명 없음."
 err_invalid = "{path} 파일은 블로그가 설치할 수 있는 패키지가 아니에요: {reason}"
 
 [cli.package.bad]
@@ -1447,6 +1448,32 @@ dir_value = "FOLDER"
 [cli.plugin.check]
 about = "블로그가 불러오는 방식 그대로 플러그인 폴더를 점검하고, 기본 테마에서 제대로 그려지는지 확인해요"
 dir_help = "플러그인 폴더(폴더 이름이 플러그인 이름이에요)"
+
+[cli.plugin.pack]
+about = "플러그인을 검사하고 공유하거나 설치할 수 있도록 zip 하나로 묶습니다. 키를 주면 서명합니다"
+dir_help = "플러그인 폴더 (먼저 검사하며, 오류가 있으면 묶기를 멈춥니다)"
+key_help = "`blog plugin keygen`으로 만든 비밀 키 파일. 없으면 zip은 서명되지 않습니다"
+out_help = "zip을 저장할 폴더 (기본값: 현재 폴더)"
+err_invalid = "플러그인을 묶을 수 없습니다: {reason}"
+err_problems = "플러그인을 묶을 수 없습니다: {problems}"
+err_build = "플러그인을 묶을 수 없습니다: {path}: {reason}."
+no_id = "묶으려면 plugin.toml에 `author/name` 형태의 `id`가 필요합니다."
+
+[cli.plugin.keygen]
+about = "패키지에 서명할 작성자 키를 만듭니다. 보관할 비밀 파일과 공개할 공개 키가 생깁니다"
+dir_help = "package.key와 minisign.pub를 저장할 폴더 (플러그인 폴더 밖에 두세요)"
+
+[cli.plugin.verify]
+about = "블로그가 설치 전에 하는 것과 같은 방식으로 패키지 zip을 검사합니다"
+zip_help = "패키지 zip"
+
+[cli.package.kind]
+theme = "테마"
+plugin = "플러그인"
+
+[cli.package.wrong]
+not_theme = "{path}은(는) 테마가 아니라 플러그인입니다. `blog plugin pack`을 쓰세요."
+not_plugin = "{path}은(는) 플러그인이 아니라 테마입니다. `blog theme pack`을 쓰세요."
 
 [cli.finding]
 error = "오류"
@@ -1592,6 +1619,14 @@ fix = "이렇게 쓰세요: api = { min = N, max = N }. 1부터 시작하는 정
 what = "`update_url`이 올바르지 않아요."
 fix = "일반 https:// 주소를 쓰세요(공개 호스트여야 하고, localhost나 사설 주소, 사용자 이름이나 비밀번호, 공백, #프래그먼트는 안 되며 512자 이하여야 해요). 아니면 이 줄을 지우세요. 없으면 패키지의 업데이트를 확인하지 않아요."
 
+[cli.finding.package_host]
+what = "{file}에 선언되지 않은 호스트가 있습니다: {host}."
+fix = "plugin.toml의 [capabilities] hosts에 추가하거나(hosts = [\"{host}\"]) 해당 링크나 요청을 지우세요. 이름이 정확히 같아야 하며, example.com은 a.example.com을 포함하지 않습니다."
+
+[cli.finding.package_requires]
+what = "이 플러그인은 패키지로 설치할 수 없습니다: Worker 바인딩이 필요합니다."
+fix = "`requires`는 서버 코드를 뜻하며 패키지에는 담을 수 없습니다. 블로그에 내장하는 방식으로는 계속 쓸 수 있습니다."
+
 [cli.finding.package]
 id_missing = "`id`가 없어요."
 id_type = "`id`는 \"jane/spring\" 같은 텍스트여야 해요. 받은 값: {got}."
@@ -1616,6 +1651,7 @@ update_url_userinfo = "`update_url`에는 사용자 이름이나 비밀번호를
 update_url_control = "`update_url`에는 공백이나 제어 문자를 넣을 수 없어요: \"{got}\"."
 update_url_fragment = "`update_url`에는 #프래그먼트를 넣을 수 없어요: \"{got}\"."
 update_url_length = "`update_url`이 512자보다 길어요."
+host_invalid = "`[capabilities] hosts`가 올바르지 않습니다: {detail}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -1718,6 +1754,7 @@ plan_link_pricing = "요금 안내"
 plan_unknown = "계정의 요금제를 알아내지 못했어요. 여기서 직접 골라 주세요. Paid 계정에서 Free를 고르면 필요 이상으로 제한되고, Free 계정에서 Paid를 고르면 Cloudflare의 하루 한도에 걸려요. 토큰이 결제 정보를 읽을 수 있으면 `blog` 명령이 알아낼 수 있어요."
 plan_override = "Cloudflare에서는 Paid로 확인돼요. Free를 골랐기 때문에 사이트는 Free 한도를 지켜요."
 plan_anon = "Paid 요금제는 결제 카드를 연결해서, 카드와 내 신원이 Cloudflare 계정에 이어져요. D1은 Time Travel 백업도 30일 동안 보관해요."
+plan_anon_free = "무료 요금제에서 익명 모드를 켠 동안에는 사진을 8 MB보다 작게 올려 주세요. 블로그가 사진마다 직접 정보를 지우기 때문에 더 큰 사진은 실패할 수 있어요."
 plan_changes = "요금제에 따라 달라지는 점"
 plan_col_free = "Free"
 plan_col_paid = "Paid"

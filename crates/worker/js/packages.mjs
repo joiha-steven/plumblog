@@ -1,5 +1,5 @@
 // Package rules shared by the reader and the admin (docs/ARCHITECTURE.md, Theme and plugin
-// packages; issue #456), and an installed theme's files under /_pkg/theme/ (`serveAsset`), which
+// packages; issue #456), and an installed theme's or plugin's files under /_pkg/ (`serveAsset`), which
 // entry.mjs imports for that prefix alone: no wasm, and never the admin code (packages-api.mjs).
 // Rules shared with Rust (ids, versions, asset paths, content types) are pinned by
 // crates/model/tests/package-cases.json, which Rust tests and tools/worker-test/packages-js.test.mjs
@@ -68,20 +68,23 @@ export function packageId(s) {
   return part(author) && part(name) ? { author, name } : null;
 }
 
-/** crates/model/src/package_store.rs ThemeRef::new(..).value(), or null. */
-export function themeRef(id, version, hash) {
+/** crates/model/src/package_store.rs PackageRef::new(kind, ..): `{value, docKey}`, or null. */
+export function packageRef(kind, id, version, hash) {
   const hash16 = typeof hash === "string" ? hash.slice(0, 16) : "";
-  if (!packageId(id) || !isVersion(version) || !isHex(hash16, 16)) return null;
-  return { value: `${id}@${version}#${hash16}`, docKey: `${PREFIX}theme/${id}/${version}-${hash16}.json` };
+  if (!KINDS.includes(kind) || !packageId(id) || !isVersion(version) || !isHex(hash16, 16)) return null;
+  return { value: `${id}@${version}#${hash16}`, docKey: `${PREFIX}${kind}/${id}/${version}-${hash16}.json` };
 }
+/** A theme's reference (`site.theme_package`). */
+export const themeRef = (id, version, hash) => packageRef("theme", id, version, hash);
 
 export const utf8 = new TextEncoder();
 export const plainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-// --- Installed theme files (/_pkg/theme/) ----------------------------------------------------
+// --- Installed package files (/_pkg/theme/, /_pkg/plugin/) ------------------------------------
 
-// crates/model/src/package_store.rs THEME_ASSETS_PREFIX.
-const THEME_ASSETS_PREFIX = "/_pkg/theme/";
+// crates/model/src/package_store.rs ASSETS_PREFIX and PackageKind.
+const ASSETS_PREFIX = "/_pkg/";
+const KINDS = ["theme", "plugin"];
 
 // crates/model/src/package_store.rs percent_decode: `%` and two characters u8::from_str_radix
 // takes (it allows a leading `+`), the result UTF-8.
@@ -107,17 +110,19 @@ function percentDecode(s) {
   }
 }
 
-/** crates/model/src/package_store.rs ThemeRef::parse_asset_path: `{docKey, hash16, file}`, or null. */
+/** crates/model/src/package_store.rs PackageRef::parse_asset_path: `{kind, docKey, hash16, file}`, or null. */
 export function parseAssetPath(path) {
-  if (!path.startsWith(THEME_ASSETS_PREFIX)) return null;
-  const parts = path.slice(THEME_ASSETS_PREFIX.length).split("/");
+  if (!path.startsWith(ASSETS_PREFIX)) return null;
+  const [kind, ...rest] = path.slice(ASSETS_PREFIX.length).split("/");
+  if (!KINDS.includes(kind)) return null;
+  const parts = rest;
   if (parts.length < 4) return null;
   const [author, name, at] = parts;
   const dash = at.lastIndexOf("-");
   if (dash < 0) return null;
   const [version, hash16] = [at.slice(0, dash), at.slice(dash + 1)];
   if (!isHex(hash16, 16)) return null;
-  const ref = themeRef(`${author}/${name}`, version, hash16);
+  const ref = packageRef(kind, `${author}/${name}`, version, hash16);
   if (!ref) return null;
   const file = [];
   for (const seg of parts.slice(3)) {
@@ -125,7 +130,7 @@ export function parseAssetPath(path) {
     if (d === null || d === "" || d === "." || d === ".." || d.includes("\\") || d.includes("/")) return null;
     file.push(d);
   }
-  return { docKey: ref.docKey, hash16, file: file.join("/") };
+  return { kind, docKey: ref.docKey, hash16, file: file.join("/") };
 }
 
 // crates/model/src/package_store.rs content_type; unknown is application/octet-stream.
@@ -167,7 +172,7 @@ const notFound = () => new Response(null, { status: 404 });
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
 /**
- * `GET|HEAD /_pkg/theme/<author>/<name>/<version>-<hash16>/<path>`: a file the document lists
+ * `GET|HEAD /_pkg/<theme|plugin>/<author>/<name>/<version>-<hash16>/<path>`: a file the document lists
  * under `assets`, from its blob, and nothing else under the prefix, so no URL reads an
  * arbitrary R2 key. The bytes behind a URL never change: cached for a year, at the edge too
  * (a Worker answer's Cache-Control alone does not put it in the CDN cache on workers.dev).

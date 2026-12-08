@@ -21,6 +21,10 @@ pub const THEME_API: u32 = 2;
 /// `theme.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushedTheme {
+    /// Absent in a theme's own `theme.json`; `"theme"` in a package install document. Anything
+    /// else (`"plugin"`) is not a theme: a hash must never load as the other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     pub api: u32,
     pub name: String,
     /// `theme.toml` `version`, for the log and the admin.
@@ -149,6 +153,9 @@ impl PushedTheme {
     /// hex digits, or an unsafe file path.
     pub fn parse(json: &str, expected_name: &str) -> Result<Self, String> {
         let t: Self = serde_json::from_str(json).map_err(|e| format!("theme.json: {e}"))?;
+        if t.kind.as_deref().is_some_and(|k| k != "theme") {
+            return Err(format!("theme.json: kind {:?} is not a theme", t.kind));
+        }
         if t.api != THEME_API {
             return Err(format!(
                 "theme.json: api {} is not {THEME_API}; push the theme again with a matching blog",
@@ -181,14 +188,14 @@ impl PushedTheme {
     }
 }
 
-fn is_hex64(h: &str) -> bool {
+pub(crate) fn is_hex64(h: &str) -> bool {
     h.len() == 64
         && h.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// `a/b.css`: no empty, `.` or `..` segment, no backslash or leading `/`.
-fn safe_path(p: &str) -> bool {
+pub(crate) fn safe_path(p: &str) -> bool {
     !p.contains('\\') && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
 }
 
@@ -213,6 +220,12 @@ mod tests {
         .to_string()
     }
 
+    /// The theme document with its `kind` set to the JSON text `kind`.
+    fn kinded(kind: &str) -> String {
+        doc(THEME_API, "paper", HASH, "a")
+            .replace("{\"api\"", &format!("{{\"kind\":{kind},\"api\""))
+    }
+
     const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     #[test]
@@ -220,12 +233,16 @@ mod tests {
         let ok =
             PushedTheme::parse(&doc(THEME_API, "paper", HASH, "theme.toml.json"), "paper").unwrap();
         assert_eq!(ok.files["theme.toml.json"], "x");
+        assert!(PushedTheme::parse(&kinded("\"theme\""), "paper").is_ok());
         let bad = [
             (doc(THEME_API + 1, "paper", HASH, "theme.toml.json"), "api"),
             (doc(THEME_API, "other", HASH, "theme.toml.json"), "name"),
             (doc(THEME_API, "paper", "ABC", "theme.toml.json"), "hash"),
             (doc(THEME_API, "paper", &HASH.to_uppercase(), "a"), "hash"),
             (doc(THEME_API, "paper", HASH, "../x"), "path"),
+            (kinded("\"plugin\""), "kind"),
+            (kinded("\"widget\""), "kind"),
+            (kinded("7"), "invalid type"),
             (doc(THEME_API, "paper", HASH, "/x"), "path"),
             (doc(THEME_API, "paper", HASH, "a//b"), "path"),
             ("{".to_owned(), "theme.json"),
@@ -283,6 +300,7 @@ mod tests {
             serde_json::from_str(include_str!("../../model/tests/package-cases.json")).unwrap();
         for c in all["hash"].as_array().unwrap() {
             let t = PushedTheme {
+                kind: None,
                 api: THEME_API,
                 name: "paper".into(),
                 version: "1.0.0".into(),
@@ -301,6 +319,7 @@ mod tests {
     fn hash_input_tells_every_split_apart() {
         let t = |files: &[(&str, &str)], assets: &[(&str, &str)]| {
             PushedTheme {
+                kind: None,
                 api: THEME_API,
                 name: "paper".into(),
                 version: "1".into(),

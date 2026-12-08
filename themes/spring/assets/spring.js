@@ -167,7 +167,7 @@ for (const r of document.querySelectorAll(".prose :is(msqrt, mroot)")) {
     d.addEventListener("keydown", (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
       if (e.key === "/" && !typing && panel.hidden) { e.preventDefault(); open(); return; }
-      if (panel.hidden) return;
+      if (panel.hidden || e.isComposing || e.keyCode === 229) return; // composing: these keys work the candidates
       if (e.key === "Escape") { close(true); return; }
       // Arrow keys walk from the field through the results.
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

@@ -264,6 +264,7 @@ up_offline = "No se pudo conectar con el blog, así que no se añadió {name}."
 up_size_max = "{name} supera los {max} MB, el archivo más grande que admite este blog. El propietario puede subir el límite en Ajustes."
 up_anonymity_big = "No se añadió {name}: el modo anónimo está activado y un archivo de más de 20 MB no se puede limpiar de tu nombre ni de tu ubicación. Añade una versión de menos de 20 MB o desactiva el modo."
 up_scrub = "No pudimos quitar la ubicación de {name}, así que no se subió. Prueba a guardarlo como JPEG de menos de 20 MB."
+up_heavy = "No se añadió {name}: al blog se le acabó el tiempo de proceso. El plan gratuito de Cloudflare no siempre puede con un archivo tan grande. Prueba con uno de menos de 8 MB."
 up_big = "{name} supera los 20 MB, así que se adjuntará como archivo y no se verá en la entrada. Para mostrarlo en una entrada, añade una versión de menos de 20 MB."
 up_big_go = "Adjuntar como archivo"
 up_big_row = "Adjunto como archivo, no se muestra en la entrada. Añade una versión de menos de 20 MB para mostrarlo en una entrada."
@@ -1388,8 +1389,8 @@ err_half = "{path} existe sin {other}: un keygen anterior se detuvo a medias. El
 [cli.theme.verify]
 about = "Revisa el zip de un paquete como lo hará un blog antes de instalarlo"
 zip_help = "El zip del paquete"
-signed = "{id} {version}: {count} archivos, firmado con la clave {key}."
-unsigned = "{id} {version}: {count} archivos, sin firmar."
+signed = "{kind} {id} {version}: {count} archivos, firmado con la clave {key}."
+unsigned = "{kind} {id} {version}: {count} archivos, sin firmar."
 err_invalid = "{path} no es un paquete que un blog instalaría: {reason}"
 
 [cli.package.bad]
@@ -1447,6 +1448,32 @@ dir_value = "CARPETA"
 [cli.plugin.check]
 about = "Revisa la carpeta de un plugin como lo carga el blog, y comprueba que se muestra bien con el tema predeterminado"
 dir_help = "La carpeta del plugin (su nombre es el del plugin)"
+
+[cli.plugin.pack]
+about = "Revisa un plugin y lo empaqueta en un zip para compartir o instalar, firmado con tu clave si das una"
+dir_help = "La carpeta del plugin (se revisa primero; cualquier error detiene el empaquetado)"
+key_help = "Tu archivo de clave secreta de `blog plugin keygen`; sin él, el zip queda sin firmar"
+out_help = "La carpeta donde escribir el zip (por defecto: aquí)"
+err_invalid = "No se puede empaquetar el plugin: {reason}"
+err_problems = "No se puede empaquetar el plugin: {problems}"
+err_build = "No se puede empaquetar el plugin: {path}: {reason}."
+no_id = "plugin.toml necesita un `id` como `autor/nombre` para empaquetarse."
+
+[cli.plugin.keygen]
+about = "Crea tu clave de autor para firmar paquetes: un archivo secreto que guardas y una clave pública que publicas"
+dir_help = "La carpeta donde escribir package.key y minisign.pub (mantenla fuera de la carpeta de tu plugin)"
+
+[cli.plugin.verify]
+about = "Revisa un zip de paquete como lo hará un blog antes de instalarlo"
+zip_help = "El zip del paquete"
+
+[cli.package.kind]
+theme = "tema"
+plugin = "plugin"
+
+[cli.package.wrong]
+not_theme = "{path} es un plugin, no un tema. Usa `blog plugin pack`."
+not_plugin = "{path} es un tema, no un plugin. Usa `blog theme pack`."
 
 [cli.finding]
 error = "error"
@@ -1592,6 +1619,14 @@ fix = "Define api = { min = N, max = N } con números enteros desde 1, con min n
 what = "`update_url` no es válida."
 fix = "Usa una dirección https:// normal (un host público, no localhost ni una dirección privada, sin usuario ni contraseña, sin espacios, sin #fragmento, de 512 caracteres como máximo), o quita la línea: sin ella, nunca se buscan actualizaciones del paquete."
 
+[cli.finding.package_host]
+what = "Un archivo ({file}) nombra un host sin declarar: {host}."
+fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o quita el enlace o la petición. Solo cuenta el nombre exacto: example.com no cubre a.example.com."
+
+[cli.finding.package_requires]
+what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
+fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
+
 [cli.finding.package]
 id_missing = "Falta `id`."
 id_type = "`id` debe ser texto como \"jane/spring\", pero es {got}."
@@ -1616,6 +1651,7 @@ update_url_userinfo = "`update_url` no debe contener usuario ni contraseña: \"{
 update_url_control = "`update_url` no debe contener espacios ni caracteres de control: \"{got}\"."
 update_url_fragment = "`update_url` no debe contener un #fragmento: \"{got}\"."
 update_url_length = "`update_url` tiene más de 512 caracteres."
+host_invalid = "`[capabilities] hosts` no es válido: {detail}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -1718,6 +1754,7 @@ plan_link_pricing = "precios"
 plan_unknown = "No pudimos saber en qué plan está tu cuenta, así que elígelo aquí. Free en una cuenta de pago limita más de lo necesario; Paid en una cuenta gratuita choca con los límites diarios de Cloudflare. El comando `blog` puede averiguarlo si su token puede leer la facturación."
 plan_override = "Cloudflare indica que es de pago. Elegiste Free, así que el sitio respeta los límites del plan gratuito."
 plan_anon = "Un plan de pago vincula una tarjeta de pago, y con ella tu identidad, a la cuenta de Cloudflare. Además, D1 guarda 30 días de copias de Time Travel."
+plan_anon_free = "En el plan gratuito, mantén las fotos por debajo de 8 MB con el modo de anonimato activado. El blog tiene que limpiar cada una, y las más grandes pueden fallar."
 plan_changes = "Qué cambia con el plan"
 plan_col_free = "Free"
 plan_col_paid = "Paid"

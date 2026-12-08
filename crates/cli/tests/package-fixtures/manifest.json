@@ -5,6 +5,7 @@
         "ok": {
           "files": 2,
           "id": "test/paper",
+          "kind": "theme",
           "signer": "747365746D756C70",
           "version": "1.2.0"
         }
@@ -17,6 +18,7 @@
         "ok": {
           "files": 2,
           "id": "test/paper",
+          "kind": "theme",
           "signer": null,
           "version": "1.2.0"
         }
@@ -79,6 +81,59 @@
       },
       "file": "bad-public-key.zip",
       "name": "bad-public-key"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": 2,
+          "id": "test/paper",
+          "kind": "plugin",
+          "signer": null,
+          "version": "1.2.0"
+        }
+      },
+      "file": "plugin.zip",
+      "name": "plugin"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": 2,
+          "id": "test/paper",
+          "kind": "plugin",
+          "signer": "747365746D756C70",
+          "version": "1.2.0"
+        }
+      },
+      "file": "plugin-signed.zip",
+      "name": "plugin-signed"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": 2,
+          "id": "test/paper",
+          "kind": "theme",
+          "signer": null,
+          "version": "1.2.0"
+        }
+      },
+      "file": "kind-theme.zip",
+      "name": "kind-theme"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "kind-widget.zip",
+      "name": "kind-widget"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "kind-number.zip",
+      "name": "kind-number"
     },
     {
       "expect": {
@@ -302,6 +357,7 @@
         "ok": {
           "files": 0,
           "id": "test/paper",
+          "kind": "theme",
           "signer": null,
           "version": "1.2.0"
         }

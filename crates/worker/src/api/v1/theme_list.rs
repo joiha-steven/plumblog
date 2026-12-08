@@ -30,7 +30,8 @@ pub async fn themes(ctx: &Ctx, input: &Input) -> Result<Reply> {
             ("available", Out::Bool(t.is_some())),
         ])
     };
-    let installed = crate::theme_package::selected();
+    // Installed plugins alone keep the pushed or embedded theme: not an installed theme.
+    let installed = crate::theme_package::selected().filter(|p| p.installed);
     let mut items: Vec<String> = (installed.iter())
         .map(|p| entry(Some(&p.theme), p.theme.name(), true, "installed"))
         .collect();

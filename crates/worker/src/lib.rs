@@ -16,6 +16,7 @@ mod mark;
 mod media;
 mod package_updates;
 mod pages;
+mod plugin_package;
 mod reader_locales;
 mod stats;
 mod subrequests;

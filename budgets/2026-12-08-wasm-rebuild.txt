@@ -1,0 +1,2 @@
+# why: the entry rebuilds a wasm instance left dead by a CPU kill (#347), 4013 -> 4277 B
+entry 267

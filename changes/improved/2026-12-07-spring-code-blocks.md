@@ -1,0 +1,1 @@
+- Code blocks in Spring read as code. They have a clear edge, a slim header with the language and the copy button, a button to wrap long lines, fades where the code scrolls, and terminal prompts you cannot select by accident (#477).

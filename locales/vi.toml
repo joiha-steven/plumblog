@@ -246,6 +246,7 @@ up_offline = "Không kết nối được với blog nên chưa thêm {name}."
 up_size_max = "{name} lớn hơn {max} MB, mức lớn nhất blog này nhận. Chủ blog có thể nâng mức này trong Cài đặt."
 up_anonymity_big = "Chưa thêm {name}: chế độ ẩn danh đang bật, mà tệp trên 20 MB thì không xoá được tên hay vị trí của bạn. Hãy tải lên bản dưới 20 MB, hoặc tắt chế độ này."
 up_scrub = "Chưa tải {name} lên vì không xoá được vị trí chụp trong ảnh. Hãy thử lưu ảnh dạng JPEG dưới 20 MB."
+up_heavy = "Chưa thêm được {name}: blog hết thời gian xử lý tệp này. Gói miễn phí của Cloudflare không phải lúc nào cũng xử lý nổi tệp lớn như vậy. Hãy thử tệp dưới 8 MB."
 up_big = "{name} lớn hơn 20 MB nên sẽ được đính kèm dạng tệp, không hiện trong bài. Muốn ảnh hiện trong bài, hãy tải lên bản dưới 20 MB."
 up_big_go = "Đính kèm dạng tệp"
 up_big_row = "Đính kèm dạng tệp, không hiện trong bài. Muốn ảnh hiện trong bài, hãy tải lên bản dưới 20 MB."
@@ -1362,8 +1363,8 @@ err_half = "{path} có mà thiếu {other}: lần keygen trước dừng giữa 
 [cli.theme.verify]
 about = "Kiểm tra một gói zip theo đúng cách blog kiểm trước khi cài"
 zip_help = "File gói zip"
-signed = "{id} {version}: {count} file, ký bằng khoá {key}."
-unsigned = "{id} {version}: {count} file, chưa ký."
+signed = "{kind} {id} {version}: {count} file, ký bằng khoá {key}."
+unsigned = "{kind} {id} {version}: {count} file, chưa ký."
 err_invalid = "{path} không phải gói mà blog sẽ cài: {reason}"
 
 [cli.package.bad]
@@ -1421,6 +1422,32 @@ dir_value = "THƯ MỤC"
 [cli.plugin.check]
 about = "Kiểm tra thư mục plugin như blog sẽ nạp nó, và xem nó có hiển thị được trên giao diện mặc định"
 dir_help = "Thư mục plugin (tên thư mục là tên plugin)"
+
+[cli.plugin.pack]
+about = "Kiểm tra một plugin rồi đóng thành một file zip để chia sẻ hoặc cài, ký bằng khoá của bạn nếu bạn đưa khoá"
+dir_help = "Thư mục plugin (được kiểm tra trước; có lỗi là dừng đóng gói)"
+key_help = "File khoá bí mật của bạn từ `blog plugin keygen`; không có thì zip không được ký"
+out_help = "Thư mục để ghi file zip (mặc định: thư mục hiện tại)"
+err_invalid = "Không đóng gói được plugin: {reason}"
+err_problems = "Không đóng gói được plugin: {problems}"
+err_build = "Không đóng gói được plugin: {path}: {reason}."
+no_id = "plugin.toml cần có `id` dạng `tác-giả/tên` để đóng gói."
+
+[cli.plugin.keygen]
+about = "Tạo khoá tác giả để ký gói: một file bí mật để giữ và một khoá công khai để đăng"
+dir_help = "Thư mục để ghi package.key và minisign.pub (để ngoài thư mục plugin của bạn)"
+
+[cli.plugin.verify]
+about = "Kiểm tra file zip của gói như blog sẽ làm trước khi cài"
+zip_help = "File zip của gói"
+
+[cli.package.kind]
+theme = "giao diện"
+plugin = "plugin"
+
+[cli.package.wrong]
+not_theme = "{path} là plugin, không phải giao diện. Hãy dùng `blog plugin pack`."
+not_plugin = "{path} là giao diện, không phải plugin. Hãy dùng `blog theme pack`."
 
 [cli.finding]
 error = "lỗi"
@@ -1566,6 +1593,14 @@ fix = "Đặt api = { min = N, max = N } với số nguyên từ 1, min không l
 what = "`update_url` không hợp lệ."
 fix = "Dùng địa chỉ https:// thường (có tên miền công khai, không phải localhost hay địa chỉ nội bộ, không có tên đăng nhập hay mật khẩu, không có khoảng trắng, không có #phần-neo, tối đa 512 ký tự), hoặc xoá dòng này: không có nó thì gói không bao giờ được kiểm tra cập nhật."
 
+[cli.finding.package_host]
+what = "Tệp {file} nhắc tới một máy chủ chưa khai báo: {host}."
+fix = "Thêm nó vào [capabilities] hosts trong plugin.toml (hosts = [\"{host}\"]), hoặc bỏ liên kết hay yêu cầu đó. Chỉ tên khớp hoàn toàn mới tính: example.com không bao gồm a.example.com."
+
+[cli.finding.package_requires]
+what = "Plugin này không thể cài dưới dạng gói: nó cần Worker binding."
+fix = "`requires` nghĩa là có mã chạy trên máy chủ, mà gói thì không bao giờ mang mã đó. Plugin vẫn có thể được đóng sẵn cùng blog."
+
 [cli.finding.package]
 id_missing = "Thiếu `id`."
 id_type = "`id` phải là chữ dạng \"jane/spring\", đang là {got}."
@@ -1590,6 +1625,7 @@ update_url_userinfo = "`update_url` không được chứa tên đăng nhập ha
 update_url_control = "`update_url` không được chứa khoảng trắng hay ký tự điều khiển: \"{got}\"."
 update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
 update_url_length = "`update_url` dài quá 512 ký tự."
+host_invalid = "`[capabilities] hosts` không hợp lệ: {detail}."
 
 [cli.guide_token]
 title = "# API token Cloudflare"
@@ -1690,6 +1726,7 @@ plan_link_pricing = "bảng giá"
 plan_unknown = "Chúng tôi không biết tài khoản của bạn đang dùng gói nào, nên bạn tự chọn ở đây. Chọn Miễn phí khi đang trả phí thì trang dè dặt hơn mức cần; chọn Trả phí khi đang dùng gói miễn phí thì sẽ chạm giới hạn hằng ngày của Cloudflare. Lệnh `blog` có thể tự tra khi token của nó được đọc phần thanh toán."
 plan_override = "Cloudflare cho biết bạn đang trả phí. Bạn chọn Miễn phí, nên trang giữ trong giới hạn của gói miễn phí."
 plan_anon = "Gói trả phí gắn một thẻ thanh toán, và qua đó là danh tính của bạn, vào tài khoản Cloudflare. D1 cũng giữ 30 ngày bản sao lưu Time Travel."
+plan_anon_free = "Ở gói miễn phí, hãy giữ ảnh dưới 8 MB khi bật chế độ ẩn danh. Blog phải tự làm sạch từng ảnh, nên ảnh lớn hơn có thể lỗi."
 plan_changes = "Gói thay đổi những gì"
 plan_col_free = "Miễn phí"
 plan_col_paid = "Trả phí"

@@ -264,6 +264,7 @@ up_offline = "ブログに接続できないため、{name}を追加できませ
 up_size_max = "{name}は{max} MBを超えています。このブログで扱える最大サイズです。オーナーは設定で上限を引き上げられます。"
 up_anonymity_big = "{name}を追加できませんでした。匿名モードがオンで、20 MBを超えるファイルからは名前や位置情報を取り除けません。20 MB未満のものを追加するか、モードをオフにしてください。"
 up_scrub = "{name}から位置情報を取り除けなかったため、アップロードしませんでした。20 MB未満のJPEGとして保存し直してお試しください。"
+up_heavy = "{name}は追加できませんでした。ブログの処理時間が足りなくなりました。Cloudflareの無料プランでは、この大きさのファイルは処理できないことがあります。8 MB未満のものを試してください。"
 up_big = "{name}は20 MBを超えているため、ファイルとして添付され、投稿には表示されません。投稿に表示するには、20 MB未満のものを追加してください。"
 up_big_go = "ファイルとして添付"
 up_big_row = "ファイルとして添付済みで、投稿には表示されません。投稿に表示するには、20 MB未満のものを追加してください。"
@@ -1388,8 +1389,8 @@ err_half = "{path}はありますが、{other}がありません。以前のkeyg
 [cli.theme.verify]
 about = "パッケージのzipを、ブログがインストール前に行うのと同じ方法でチェックします"
 zip_help = "パッケージのzip"
-signed = "{id} {version}：{count}個のファイル、キー{key}で署名済み。"
-unsigned = "{id} {version}：{count}個のファイル、署名なし。"
+signed = "{kind} {id} {version}：{count}個のファイル、キー{key}で署名済み。"
+unsigned = "{kind} {id} {version}：{count}個のファイル、署名なし。"
 err_invalid = "{path}は、ブログがインストールできるパッケージではありません：{reason}"
 
 [cli.package.bad]
@@ -1447,6 +1448,32 @@ dir_value = "フォルダー"
 [cli.plugin.check]
 about = "プラグインのフォルダーを、ブログが読み込むのと同じ方法でチェックし、デフォルトテーマで表示できることも確認します"
 dir_help = "プラグインのフォルダー（フォルダー名がプラグイン名になります）"
+
+[cli.plugin.pack]
+about = "プラグインをチェックして1つのzipにまとめます。共有やインストール用で、キーを指定すれば署名されます"
+dir_help = "プラグインのフォルダー（先にチェックされ、エラーがあるとパックは止まります）"
+key_help = "`blog plugin keygen`で作った秘密鍵ファイル。指定しないとzipは署名なしになります"
+out_help = "zipを書き出すフォルダー（既定：今のフォルダー）"
+err_invalid = "プラグインをパックできません：{reason}"
+err_problems = "プラグインをパックできません：{problems}"
+err_build = "プラグインをパックできません：{path}：{reason}。"
+no_id = "パックするには、plugin.tomlに`author/name`の形の`id`が必要です。"
+
+[cli.plugin.keygen]
+about = "パッケージに署名する作者キーを作ります。保管する秘密鍵ファイルと、公開する公開鍵ができます"
+dir_help = "package.keyとminisign.pubを書き出すフォルダー（プラグインのフォルダーの外にしてください）"
+
+[cli.plugin.verify]
+about = "パッケージのzipを、ブログがインストール前に行うのと同じ方法でチェックします"
+zip_help = "パッケージのzip"
+
+[cli.package.kind]
+theme = "テーマ"
+plugin = "プラグイン"
+
+[cli.package.wrong]
+not_theme = "{path}はテーマではなくプラグインです。`blog plugin pack`を使ってください。"
+not_plugin = "{path}はプラグインではなくテーマです。`blog theme pack`を使ってください。"
 
 [cli.finding]
 error = "エラー"
@@ -1592,6 +1619,14 @@ fix = "api = { min = N, max = N }を、1以上の整数で設定してくださ�
 what = "`update_url`が正しくありません。"
 fix = "「https://」で始まる通常のアドレスを使ってください（公開ホストであること。localhostやプライベートアドレス、ユーザー名やパスワード、スペース、#フラグメントは不可。512文字以内）。使わない場合は行ごと削除してください。ない場合、パッケージの更新は確認されません。"
 
+[cli.finding.package_host]
+what = "{file} に宣言されていないホストがあります：{host}。"
+fix = "plugin.toml の [capabilities] hosts に追加するか（hosts = [\"{host}\"]）、そのリンクやリクエストを削除してください。名前が完全に一致した場合のみ有効で、example.com は a.example.com を含みません。"
+
+[cli.finding.package_requires]
+what = "このプラグインはパッケージとしてインストールできません：Worker バインディングが必要です。"
+fix = "`requires` はサーバーコードを意味し、パッケージには含められません。ブログに同梱する形なら引き続き使えます。"
+
 [cli.finding.package]
 id_missing = "`id`がありません。"
 id_type = "`id`は\"jane/spring\"のようなテキストでなければなりませんが、{got}でした。"
@@ -1616,6 +1651,7 @@ update_url_userinfo = "`update_url`にユーザー名やパスワードを含め
 update_url_control = "`update_url`にスペースや制御文字を含めることはできません：「{got}」。"
 update_url_fragment = "`update_url`に#フラグメントを含めることはできません：「{got}」。"
 update_url_length = "`update_url`が512文字を超えています。"
+host_invalid = "`[capabilities] hosts` が正しくありません：{detail}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -1718,6 +1754,7 @@ plan_link_pricing = "料金"
 plan_unknown = "アカウントのプランを判別できなかったため、ここで選んでください。PaidのアカウントでFreeを選ぶと必要以上に制限され、FreeのアカウントでPaidを選ぶとCloudflareの1日の上限に達します。`blog`コマンドは、トークンに請求情報の読み取り権限があれば、プランを調べられます。"
 plan_override = "CloudflareではPaidになっていますが、Freeが選ばれているため、サイトはFreeの上限内で動作します。"
 plan_anon = "Paidプランでは、支払いカード、つまり本人の情報がCloudflareアカウントに紐づきます。また、D1には30日分のTime Travelバックアップが保存されます。"
+plan_anon_free = "無料プランで匿名モードを使う間は、写真を8 MB未満にしてください。ブログが1枚ずつ情報を取り除くため、それより大きい写真は失敗することがあります。"
 plan_changes = "プランによる違い"
 plan_col_free = "Free"
 plan_col_paid = "Paid"

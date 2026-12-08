@@ -112,6 +112,16 @@ fn publish_search_rename_and_failed_save() {
 
     let id = run(s.save_post(post(a, "da-lat", PostStatus::Published))).unwrap();
     assert_eq!(run(s.content_version()).unwrap(), 2);
+    // The in-memory site has no installed packages: the head is the content version alone.
+    let head = run(s.site_head()).unwrap();
+    assert_eq!(
+        (
+            head.content_version,
+            head.theme_package,
+            head.plugin_packages
+        ),
+        (2, None, None)
+    );
     let found = run(s.search("vi", "duong nguoi \"da\" OR", 10)).unwrap();
     assert!(found.is_empty(), "OR is a word the post lacks");
     let found = run(s.search("vi", "\u{0111}uong NGUOI lat", 10)).unwrap();
