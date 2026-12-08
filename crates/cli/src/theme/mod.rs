@@ -9,6 +9,7 @@ mod embed;
 pub mod files;
 pub mod finding;
 mod hardtext;
+pub mod install;
 mod motion;
 pub mod package;
 pub mod push;

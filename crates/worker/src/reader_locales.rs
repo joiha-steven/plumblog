@@ -81,12 +81,11 @@ pub fn why_waiting(languages: &[String]) -> String {
         .map(String::as_str)
         .filter(|l| !embedded_lang(l))
         .collect();
-    let state = if gave_up() {
-        "could not be loaded in this isolate (see i18n.reader_locales_failed); pre-rendering \
-         resumes after the next deploy"
-    } else {
-        "is not loaded yet; the next run tries again"
-    };
+    let state = waiting_state(
+        gave_up(),
+        loaded().is_some(),
+        crate::theme_runtime::rebuild_failed(),
+    );
     format!(
         "the site's languages {} need the reader text {ASSET_PATH}, which {state}",
         beyond.join(",")
@@ -95,6 +94,22 @@ pub fn why_waiting(languages: &[String]) -> String {
 
 fn waits_for_in(ready: bool, languages: &[String]) -> bool {
     !ready && !languages.iter().all(|l| embedded_lang(l))
+}
+
+/// The second half of [`why_waiting`]: what keeps the asset's languages uncached.
+fn waiting_state(gave_up: bool, loaded: bool, rebuild_failed: bool) -> &'static str {
+    if gave_up {
+        "could not be loaded in this isolate (see i18n.reader_locales_failed); pre-rendering \
+         resumes after the next deploy"
+    } else if !loaded {
+        "is not loaded yet; the next run tries again"
+    } else if rebuild_failed {
+        "is loaded, but rebuilding the pushed theme with it failed (see theme.pushed_invalid); \
+         pre-rendering resumes after the next deploy"
+    } else {
+        "is loaded, but the theme was built before it came; the next request rebuilds it and \
+         the next run goes on"
+    }
 }
 
 /// Every language the build has a locale file for: what the admin offers.
@@ -444,6 +459,11 @@ mod tests {
         let line = super::why_waiting(&["en".to_owned(), "ja".to_owned()]);
         assert!(line.contains("languages ja need"), "{line}");
         assert!(line.contains("/_i18n/reader.json"), "{line}");
+        assert!(super::waiting_state(true, false, false).contains("could not be loaded"));
+        assert!(super::waiting_state(false, false, false).contains("not loaded yet"));
+        assert!(super::waiting_state(false, true, true).contains("rebuilding the pushed theme"));
+        assert!(super::waiting_state(false, true, true).contains("next deploy"));
+        assert!(super::waiting_state(false, true, false).contains("next request rebuilds"));
         set_test_langs(None);
     }
 }

@@ -15,14 +15,14 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
   (5 million, free plan). The file opens with the bookmark taken just before and ends with the
   rows per table. `blog deploy` writes one when migrations are pending, or with `--export`.
 - **`blog backup`**: a dump without deploying, plus every media file (pictures with their sizes,
-  PDF, Office, ZIP, text, video) from R2 to `backups/media/<r2 key>`. Long rows go in pieces under
+  PDF, Office, ZIP, text, video) from R2 to `backups/media/<r2 key>`, installed themes to `backups/packages/`. Long rows go in pieces under
   D1's 100,000-byte statement limit; a row added during the copy brings the rows it points to.
 
 ```sh
 blog backup
 ```
 
-`--no-media` copies only the database; `--out <dir>` picks another folder. Media comes 6 files
+`--no-media` copies only the database (no media, no themes); `--out <dir>` picks another folder. Media comes 6 files
 at a time and resumes: `backups/media/manifest.json` has each file's size and SHA-256, so a re-run
 fetches only what is missing or changed. A file that fails the size the database records, or R2's
 checksum, is not saved; the run goes on and exits 1 (`backup.incomplete`) with a list: run it

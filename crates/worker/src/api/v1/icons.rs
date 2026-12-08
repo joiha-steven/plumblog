@@ -48,6 +48,7 @@ pub fn content_type(value: Option<&str>) -> Result<()> {
 /// object carry the hash, so an upload cut off between the two is drawn again.
 pub async fn status(ctx: &Ctx, p: &Principal) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
+    crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     let (pngs, settings) = icon_status(&ctx.store)
         .await
         .map_err(|e| Error::new(ErrorCode::Storage, format!("icon status: {e}")))?;

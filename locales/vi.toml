@@ -1114,6 +1114,30 @@ theme_push_pending = "Gói này có các bản cập nhật cơ sở dữ liệu
 theme_rollback_unknown = "Phiên bản {version} không do một lần đẩy giao diện được ghi trong thư mục này tạo ra. Các phiên bản gần đây có giao diện: {list}. Xem `blog theme list`."
 theme_rollback_no_record = "Trong {path} không có lần đẩy giao diện nào, nên không có giao diện nào để quay lại. `blog rollback` quay về phiên bản trước lần đưa lên gần nhất."
 
+[cli.deploy_package]
+unread = "Không đọc được giao diện cài đặt nào đang bật ({error}), nên / được kiểm với bất kỳ giao diện nào."
+invalid = "Giao diện cài đặt đang bật {value} không phải tham chiếu hợp lệ, nên trang dùng giao diện đi kèm; / được kiểm theo giao diện đó."
+label_default = "giao diện mặc định"
+label_pushed = "giao diện đã đẩy lên {tag}"
+label_installed = "giao diện đã cài {hash}"
+fallback = "Cảnh báo: giao diện đã cài {package} đang bật, nhưng / được dựng bằng giao diện đi kèm: trang không dùng được nó (thiếu tệp trong kho lưu trữ, hoặc bản plumblog này không còn hỗ trợ nó). Bản deploy vẫn giữ. Nhật ký hệ thống ghi lý do ở mục theme.package_invalid; chạy blog theme use để chọn giao diện khác, hoặc blog theme install để cài lại hay cài bản mới hơn."
+seen_other = "/ được dựng bằng {got}, không phải {want}"
+
+[cli.backup_packages]
+start = "Đang sao chép giao diện và plugin đã cài vào bản sao lưu."
+done = "Giao diện và plugin đã cài: bản sao lưu có {objects} tệp ({bytes} byte), trong đó {copied} tệp mới chép và {kept} tệp đã có sẵn và đã kiểm tra."
+incomplete = "Bản sao lưu chưa đủ: {failed} tệp của giao diện hoặc plugin đã cài bị lỗi. Các dòng trên nói tệp nào; chạy lại blog backup để thử lại."
+blob_mismatch = "{key}: {reason}, nên bản này bị hỏng. Không lưu."
+missing = "Cảnh báo: {count} tệp mà cơ sở dữ liệu ghi cho giao diện đã cài không có trong bản sao lưu: {list}. Trang khôi phục từ bản này sẽ dùng giao diện đi kèm cho tới khi bạn cài lại các giao diện đó."
+refs_unread = "Không kiểm được các tệp giao diện đã cài mà cơ sở dữ liệu ghi ({error})."
+reason_name = "SHA-256 của nó là {sha}, không khớp với tên"
+
+[cli.restore_packages]
+plan = "Kế hoạch cho giao diện và plugin đã cài: {ready} tệp ({bytes} byte) có trong bản sao lưu và đã kiểm tra."
+done = "Giao diện và plugin đã cài: đã đưa lại {put} tệp, bỏ qua {skipped} tệp trang đã có, {failed} tệp lỗi."
+missing = "Cảnh báo: {count} tệp mà cơ sở dữ liệu ghi cho giao diện đã cài không có trong bản sao lưu lẫn trên trang: {list}. Trang dùng giao diện đi kèm cho tới khi bạn cài lại các giao diện đó."
+readback_other = "R2 giữ nội dung khác ở đó"
+
 [cli.lock]
 unknown = "không rõ"
 reason_empty = "tệp trống"
@@ -1210,7 +1234,7 @@ sums_unsafe_name = "dòng {line}: tên file không được phép"
 sums_duplicate = "{name} được liệt kê hai lần"
 
 [cli.theme]
-about = "Tạo, kiểm tra và đưa giao diện lên (new, dev, check, push, rollback, list)"
+about = "Tạo, kiểm tra và đưa giao diện lên (new, dev, check, push, install, use, installed, rollback, list)"
 dir_value = "THƯ MỤC"
 name_value = "TÊN"
 port_value = "CỔNG"
@@ -1245,6 +1269,42 @@ dir_help = "Thư mục giao diện (được kiểm tra trước; có lỗi là 
 default_help = "Quay về giao diện mặc định"
 pushing = "Đang đẩy giao diện {name} {version} ({hash})."
 default = "Đang chuyển về giao diện mặc định."
+
+[cli.theme.install]
+about = "Đưa giao diện lên trang mà không cần deploy: kiểm tra, tải các tệp lên, rồi đặt làm giao diện đang dùng"
+dir_help = "Thư mục giao diện (được kiểm tra trước; có lỗi là dừng)"
+no_activate_help = "Chỉ cài, chưa dùng; chuyển sang sau bằng `blog theme use`"
+uploading = "Đang tải {count} tệp lên ({size}\u00a0MB)…"
+installed = "Đã cài {id} {version}"
+not_active = "Chưa dùng giao diện này. Chuyển sang bằng `blog theme use {id}@{version}`."
+active = "Đang dùng giao diện này"
+no_id = "theme.toml chưa có id. Thêm một dòng như id = \"ban/giao-dien\" (tên bạn, dấu gạch chéo, tên giao diện)."
+err_token = "Không thấy mã truy cập của trang. Tạo mã chủ trang bằng `blog token create`, đặt vào biến {var} rồi chạy lại."
+err_forbidden = "Trang không nhận mã này, hoặc mã không được quản lý giao diện (cần quyền theme.manage). Dùng mã chủ trang tạo bằng `blog token create`."
+err_invalid_field = "Trang từ chối giao diện này: xem lại {field} trong theme.toml."
+err_invalid = "Trang từ chối giao diện này. Chạy `blog theme check` và sửa những gì nó báo."
+err_incomplete = "Trang vẫn thiếu {count} tệp của giao diện. Chạy lại đúng lệnh này."
+err_conflict = "Phiên bản này đã được cài với nội dung khác. Tăng version trong theme.toml rồi cài lại."
+err_network = "Không nối được tới trang ({detail}). Kiểm tra mạng rồi chạy lại đúng lệnh này: tệp đã tải lên sẽ không tải lại."
+
+[cli.theme.use]
+about = "Chuyển sang một giao diện đã cài (cũng là cách quay về bản cũ), hoặc về giao diện mặc định"
+target_help = "Giao diện đã cài, dạng id@version (xem `blog theme installed`)"
+target_value = "ID@VERSION"
+default_help = "Chuyển về giao diện mặc định đi kèm plumblog"
+default = "Đang dùng giao diện mặc định"
+err_target = "\"{target}\" không phải id@version. Viết như ban/giao-dien@1.2.0."
+err_not_installed = "Phiên bản giao diện này chưa được cài trên trang. Xem `blog theme installed`."
+
+[cli.theme.installed]
+about = "Liệt kê các giao diện đã cài trên trang"
+empty = "Trang chưa cài giao diện nào."
+col_id = "Giao diện"
+col_version = "Phiên bản"
+col_status = "Trạng thái"
+status_active = "đang dùng"
+status_previous = "bản trước"
+status_installed = "đã cài"
 
 [cli.theme.rollback]
 about = "Quay về phiên bản trước lần đẩy giao diện gần nhất, hoặc về một phiên bản do lần đẩy giao diện trước đó tạo ra"
@@ -2677,6 +2737,8 @@ media_daily_quota = "Đã chạm giới hạn tải lên trong ngày"
 api_daily_write_limit = "Một token hay tài khoản đã chạm giới hạn ghi trong ngày"
 plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử lại"
 plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
+package_invalid = "Đã từ chối một bản tải lên giao diện hoặc tiện ích: có tệp không khớp mã kiểm tra, hoặc giao diện không nạp được"
+package_incomplete = "Đã từ chối một bản tải lên giao diện: còn tệp chưa được tải lên"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"

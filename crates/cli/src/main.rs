@@ -7,7 +7,9 @@ use plumblog_cli::{
 };
 use plumblog_cli::{
     guides::{GENERATED, GUIDES},
-    help, token as api_token_cmd,
+    help,
+    help::leak,
+    token as api_token_cmd,
 };
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
@@ -241,6 +243,8 @@ enum ThemeAction {
         #[arg(long, default_value_t = 4321)]
         port: u16,
     },
+    #[command(flatten)]
+    Pkg(theme::install::PackageAction),
     Push {
         #[arg(required_unless_present = "default", conflicts_with = "default")]
         dir: Option<std::path::PathBuf>,
@@ -263,12 +267,6 @@ enum ThemeAction {
 #[derive(Subcommand)]
 enum PluginAction {
     Check { dir: std::path::PathBuf },
-}
-
-/// clap takes value names only as `&'static str` without its `string` feature; a few bytes,
-/// once per run.
-fn leak(s: String) -> &'static str {
-    s.leak()
 }
 
 /// `blog admin`'s help texts.
@@ -500,7 +498,7 @@ fn command(text: &Text) -> clap::Command {
                         .value_name(leak(t(key!("cli.update.verify_value"))))
                 })
         })
-        .mut_subcommand("theme", |c| theme_help(c, text))
+        .mut_subcommand("theme", |c| theme::install::help(theme_help(c, text), text))
         .mut_subcommand("plugin", |c| plugin_help(c, text))
         .mut_subcommand("admin", |c| admin_help(c, text))
         .mut_subcommand("token", |c| token_help(c, text))
@@ -1094,6 +1092,9 @@ fn theme_command(text: &Text, command: Command) -> Result<String, (Code, String)
         Command::Plugin {
             action: PluginAction::Check { dir },
         } => theme::check_plugin(text, &dir),
+        Command::Theme {
+            action: ThemeAction::Pkg(a),
+        } => a.run(text),
         _ => Ok(String::new()),
     }
 }

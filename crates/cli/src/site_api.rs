@@ -43,6 +43,10 @@ pub enum SiteError {
         limit_objects: Option<i64>,
         objects: Option<i64>,
     },
+    /// 400 `package.invalid`: the site refused a theme; `field` names what, if it said.
+    PackageInvalid { field: Option<String> },
+    /// 409 `package.incomplete`: files the theme lists are not on the site yet (their SHA-256s).
+    PackageIncomplete { missing: Vec<String> },
     /// Any other error answer: its status and stable code (`auth.forbidden`, `input.invalid`...).
     Refused { status: u16, code: String },
     /// An answer that is not the API's JSON (a proxy page, a cut body): status and an excerpt.
@@ -74,6 +78,10 @@ impl fmt::Display for SiteError {
                 f,
                 "413 media.clean_too_many (items {items:?}, files {objects:?})"
             ),
+            Self::PackageInvalid { field } => write!(f, "400 package.invalid (field {field:?})"),
+            Self::PackageIncomplete { missing } => {
+                write!(f, "409 package.incomplete ({} missing)", missing.len())
+            }
             Self::Refused { status, code } => write!(f, "{status} {code}"),
             Self::BadReply { status, excerpt } => {
                 write!(f, "{status}: not the API's JSON: {excerpt}")
@@ -118,6 +126,21 @@ pub fn parse_error(status: u16, body: &str, retry_after: Option<&str>) -> SiteEr
             limit_objects: number(&v, "limit_objects"),
             objects: number(&v, "objects"),
         },
+        Some(ErrorCode::PackageInvalid) => SiteError::PackageInvalid {
+            field: v.get("field").and_then(Value::as_str).map(str::to_string),
+        },
+        Some(ErrorCode::PackageIncomplete) => SiteError::PackageIncomplete {
+            missing: v
+                .get("missing")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+        },
         _ => SiteError::Refused {
             status,
             code: code.to_string(),
@@ -135,6 +158,15 @@ pub struct CleanStatus {
     pub trash_queued: i64,
     /// Files and videos the clean leaves alone (they carry metadata it cannot remove).
     pub files_kept: i64,
+}
+
+/// What a call sends.
+#[derive(Clone, Copy)]
+enum Payload<'a> {
+    None,
+    Json(&'a Value),
+    /// Bytes as they are, with their content type.
+    Raw(&'a [u8], &'static str),
 }
 
 /// The site's API with one bearer token, held in memory only.
@@ -205,7 +237,7 @@ impl SiteApi {
     /// # Errors
     /// [`SiteError`] for an error answer, an unreadable one, or none.
     pub fn get(&self, path: &str) -> Result<Value, SiteError> {
-        self.send("GET", path, None)
+        self.send("GET", path, Payload::None)
     }
 
     /// `POST <path>` with a JSON body (`None`: no body).
@@ -213,7 +245,31 @@ impl SiteApi {
     /// # Errors
     /// As [`Self::get`]. Never retried: a write could land twice.
     pub fn post(&self, path: &str, body: Option<&Value>) -> Result<Value, SiteError> {
-        self.send("POST", path, body)
+        self.send("POST", path, body.map_or(Payload::None, Payload::Json))
+    }
+
+    /// `PUT <path>` with a JSON body (`None`: no body). Never retried by this client.
+    ///
+    /// # Errors
+    /// As [`Self::get`].
+    pub fn put(&self, path: &str, body: Option<&Value>) -> Result<Value, SiteError> {
+        self.send("PUT", path, body.map_or(Payload::None, Payload::Json))
+    }
+
+    /// `PUT <path>` with raw bytes as they are (a package file).
+    ///
+    /// # Errors
+    /// As [`Self::get`].
+    pub fn put_raw(&self, path: &str, bytes: &[u8]) -> Result<Value, SiteError> {
+        self.send("PUT", path, Payload::Raw(bytes, "application/octet-stream"))
+    }
+
+    /// `POST <path>` with raw JSON bytes as they are (a theme document).
+    ///
+    /// # Errors
+    /// As [`Self::get`].
+    pub fn post_raw_json(&self, path: &str, bytes: &[u8]) -> Result<Value, SiteError> {
+        self.send("POST", path, Payload::Raw(bytes, "application/json"))
     }
 
     /// What is left to clean; `cost` also gives `rows_per_batch`, the D1 rows one commit reads
@@ -248,7 +304,7 @@ impl SiteApi {
         })
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, SiteError> {
+    fn send(&self, method: &str, path: &str, body: Payload) -> Result<Value, SiteError> {
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.token.as_str());
         let sent = if method == "GET" {
@@ -258,16 +314,19 @@ impl SiteApi {
                 .header("Accept", "application/json")
                 .call()
         } else {
-            let req = self
-                .agent
-                .post(&url)
-                .header("Authorization", &auth)
-                .header("Accept", "application/json");
+            let req = if method == "PUT" {
+                self.agent.put(&url)
+            } else {
+                self.agent.post(&url)
+            }
+            .header("Authorization", &auth)
+            .header("Accept", "application/json");
             match body {
-                Some(v) => req
+                Payload::Json(v) => req
                     .content_type("application/json")
                     .send(v.to_string().as_bytes()),
-                None => req.send_empty(),
+                Payload::Raw(b, kind) => req.content_type(kind).send(b),
+                Payload::None => req.send_empty(),
             }
         };
         // ureq's errors name the URL and the cause, never a request header.
@@ -345,6 +404,22 @@ mod tests {
             SiteError::Refused {
                 status: 403,
                 code: "auth.forbidden".into()
+            }
+        );
+        assert_eq!(
+            parse_error(
+                409,
+                r#"{"error":"package.incomplete","missing":["ab","cd"]}"#,
+                None
+            ),
+            SiteError::PackageIncomplete {
+                missing: vec!["ab".into(), "cd".into()]
+            }
+        );
+        assert_eq!(
+            parse_error(400, r#"{"error":"package.invalid","field":"id"}"#, None),
+            SiteError::PackageInvalid {
+                field: Some("id".into())
             }
         );
         assert!(matches!(

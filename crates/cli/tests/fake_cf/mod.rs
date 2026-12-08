@@ -127,6 +127,9 @@ pub struct Site {
     /// Pretend this version's `PLUMBLOG_THEME_TAG` binding holds this value (`None`: unset),
     /// instead of what it was uploaded with.
     pub binding_tag: Option<(String, Option<String>)>,
+    /// `/` is rendered by an installed theme from R2 (issue #456): `x-plumblog-package` with
+    /// this hash prefix and no `x-plumblog-theme`, whatever version is active.
+    pub package: Option<String>,
     /// The active version at each `/` request so far.
     pub home_seen: Vec<String>,
     pub hits: usize,
@@ -564,10 +567,13 @@ fn serve_public(st: &mut State, req: &Recorded) -> Option<(u16, String, String)>
             // A real JS entry answers from the page cache only when the key its binding
             // builds equals the one wasm stored under (the Rust tag); then it copies the
             // stored headers and adds its own. Any other binding is a miss into wasm.
-            let mut header = tag
-                .as_ref()
-                .map(|t| format!("x-plumblog-theme: {t}\r\n"))
-                .unwrap_or_default();
+            let mut header = match &st.site.package {
+                Some(h) => format!("x-plumblog-package: {h}\r\n"),
+                None => tag
+                    .as_ref()
+                    .map(|t| format!("x-plumblog-theme: {t}\r\n"))
+                    .unwrap_or_default(),
+            };
             if let Some(a) = a {
                 let stored = st.site.home_seen.contains(&a);
                 let binding = match &st.site.binding_tag {

@@ -190,7 +190,12 @@ fn each_log_kind_is_logged_once_without_hiding_the_others() {
     // A later render failure still logs, once.
     assert!(once(LogKind::RenderFailed));
     assert!(!once(LogKind::RenderFailed));
-    for k in [LogKind::Missing, LogKind::Invalid, LogKind::TooLarge] {
+    for k in [
+        LogKind::Missing,
+        LogKind::Invalid,
+        LogKind::TooLarge,
+        LogKind::PackageFetchFailed,
+    ] {
         assert!(once(k));
     }
 }
@@ -285,4 +290,36 @@ fn a_pushed_theme_built_before_the_reader_asset_is_not_cached_in_its_languages_u
 #[test]
 fn a_theme_json_that_is_not_utf8_is_final() {
     assert!(matches!(decide("paper", Fetched::NotText), Ok(None)));
+}
+
+#[test]
+fn prepare_rebuilds_the_pushed_theme_once_the_reader_asset_comes_in() {
+    use crate::reader_locales::{ReaderLocales, locales_ready, set_test_langs, set_test_loaded};
+    let key = crate::keys::PAGE_FAILED;
+    set_test_langs(Some(&["en", "vi", "ja"]));
+    let slots: &'static super::Slots = Box::leak(Box::new(super::Slots::new()));
+    // The first request: the asset fetch failed (retryable), the push loaded without it.
+    let body = pushed(|_| {}).to_json();
+    let choice = now(super::steps("paper", async { false }, async {
+        Fetched::Body(body)
+    }))
+    .unwrap();
+    slots.settle(choice);
+    let p = slots.active().expect("the pushed theme");
+    assert!(!super::ready_with(p, locales_ready()));
+    // A later request: `prepare` runs the asset step, which succeeds this time.
+    let asset = r#"{"theme/locales/ja.toml.json":"{\"error\":{\"page_failed\":\"JA\"}}"}"#;
+    let asset: &'static ReaderLocales = Box::leak(Box::new(ReaderLocales::parse(asset).unwrap()));
+    now(slots.after_asset(async {
+        set_test_loaded(Some(asset));
+        true
+    }));
+    let p = slots.active().expect("the pushed theme");
+    assert!(
+        super::ready_with(p, locales_ready()),
+        "after the asset came in, the request renders with the rebuilt theme"
+    );
+    assert_eq!(p.theme.text("ja", key, &[]), "JA");
+    set_test_loaded(None);
+    set_test_langs(None);
 }

@@ -6,10 +6,15 @@ use crate::Permission;
 
 mod caps;
 mod menu;
+mod packages;
 mod tool_name;
 mod update;
 pub use caps::*;
 pub use menu::*;
+use packages::{
+    PACKAGE_BLOB_PUT_ROUTE, PACKAGE_LIST_ROUTE, PACKAGE_THEME_ACTIVATE_ROUTE,
+    PACKAGE_THEME_INSTALL_ROUTE,
+};
 pub use tool_name::tool_name;
 use update::{UPDATE_PROBE_ROUTE, UPDATE_RUN_ROUTE, UPDATE_STATUS_ROUTE, UPDATE_TOKEN_ROUTE};
 
@@ -519,6 +524,10 @@ pub enum RouteId {
     PluginOptions,
     PluginOptionPut,
     PluginOptionsDelete,
+    PackageList,
+    PackageBlobPut,
+    PackageThemeInstall,
+    PackageThemeActivate,
     UpdateStatus,
     UpdateToken,
     UpdateRun,
@@ -1739,6 +1748,10 @@ pub const ROUTES: &[Route] = &[
     UPDATE_TOKEN_ROUTE,
     UPDATE_RUN_ROUTE,
     UPDATE_PROBE_ROUTE,
+    PACKAGE_LIST_ROUTE,
+    PACKAGE_BLOB_PUT_ROUTE,
+    PACKAGE_THEME_INSTALL_ROUTE,
+    PACKAGE_THEME_ACTIVATE_ROUTE,
 ];
 
 /// Path field values of a matched route, in pattern order.
@@ -2011,6 +2024,10 @@ mod tests {
                                 | RouteId::MediaOriginal
                                 | RouteId::MediaVariant
                                 | RouteId::SiteIconPut
+                                | RouteId::PackageList
+                                | RouteId::PackageBlobPut
+                                | RouteId::PackageThemeInstall
+                                | RouteId::PackageThemeActivate
                         ),
                     "{:?} is not a tool",
                     r.id
@@ -2036,7 +2053,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 10 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 14 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();

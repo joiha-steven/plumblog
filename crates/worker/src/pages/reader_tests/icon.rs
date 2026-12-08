@@ -249,7 +249,7 @@ fn current_hash(db: &MemoryStore) -> String {
     use crate::pages::source::ReaderSource;
     let theme = crate::theme_runtime::current().unwrap();
     let s = run(crate::pages::db::Db(db).settings()).unwrap();
-    crate::pages::docs::icon_pngs(theme, &s).hash
+    crate::pages::docs::icon_pngs(&theme, &s).hash
 }
 
 fn store_hashes(db: &MemoryStore, hash: &str) {

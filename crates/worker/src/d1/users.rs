@@ -245,6 +245,20 @@ impl SiteStore for D1Store {
             .ok_or_else(|| storage("content_version", "site row is missing"))?
             .int()
     }
+
+    // 1 query.
+    async fn site_head(&self) -> Result<(i64, Option<String>)> {
+        let s = self.stmt(
+            "site_head",
+            "SELECT content_version, theme_package FROM site WHERE id = 1",
+            &[],
+        )?;
+        let mut row = self
+            .row(s)
+            .await?
+            .ok_or_else(|| storage("site_head", "site row is missing"))?;
+        Ok((row.int()?, row.opt_text()?))
+    }
 }
 
 impl UserStore for D1Store {
