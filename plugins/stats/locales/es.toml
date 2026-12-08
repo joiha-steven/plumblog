@@ -1,0 +1,7 @@
+[meta]
+name = "Estadísticas"
+description = "Cuenta las visitas y hasta dónde llega la gente al leer, sin cookies. Los números están en la pantalla de Estadísticas."
+
+[options]
+respect_dnt = "Respetar No rastrear y GPC"
+respect_dnt_help = "Los navegadores que envían estas señales no se cuentan. Activar o desactivar las estadísticas tarda hasta un minuto en aplicarse."

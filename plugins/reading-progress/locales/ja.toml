@@ -1,0 +1,9 @@
+[meta]
+name = "読み進み表示"
+description = "各投稿の上部に細いバーを表示します。読み進めるにつれて、バーが伸びていきます。"
+
+[options]
+thickness = "バーの太さ"
+thickness_help = "進捗バーの高さです。"
+thickness_thin = "細い"
+thickness_thick = "太い"

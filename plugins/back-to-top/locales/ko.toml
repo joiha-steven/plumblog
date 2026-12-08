@@ -1,0 +1,10 @@
+[meta]
+name = "맨 위로"
+description = "한 화면만큼 스크롤하면 나타나서 독자를 맨 위로 데려다주는 버튼이에요."
+
+[back_to_top]
+label = "맨 위로"
+
+[options]
+posts_only = "글에서만"
+posts_only_help = "홈이나 목록에는 표시하지 않고 글 페이지에서만 버튼을 보여 줘요."

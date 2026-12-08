@@ -1,0 +1,10 @@
+[meta]
+name = "外部連結"
+description = "在文章中通往其他網站的連結旁加上小箭頭，也可以讓它們在新分頁開啟。"
+
+[external]
+label = "會開啟其他網站"
+
+[options]
+new_tab = "在新分頁開啟"
+new_tab_help = "通往其他網站的連結會在新分頁開啟。"

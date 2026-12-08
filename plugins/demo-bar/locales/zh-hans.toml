@@ -1,0 +1,11 @@
+[meta]
+name = "演示栏"
+description = "公开演示站点顶部的一条细栏，带有管理后台、功能导览和 GitHub 的链接。"
+
+[demo_bar]
+nav = "演示站点链接"
+tag = "演示"
+text = "你正在看的是 plumblog 的在线演示"
+admin = "管理后台"
+tour = "功能导览"
+github = "GitHub"

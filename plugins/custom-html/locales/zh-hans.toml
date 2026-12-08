@@ -1,0 +1,18 @@
+[meta]
+name = "自定义 HTML"
+description = "在每个读者页面的头部和正文中加入你自己的 HTML 和脚本。"
+
+[custom_html]
+preview_hidden = "自定义 HTML 已开启，但预览中不显示。"
+
+[groups]
+code = "代码"
+code_help = "这里的代码会在每位访客的浏览器中运行，包括已登录的你自己。只粘贴来源可信的代码。读者页面会拦截 <object>、<embed> 和 <base>，需要它们的代码在这里无法工作。"
+
+[options]
+head = "<head> 内"
+head_help = "原样加入每个读者页面的 <head>，不会用于管理后台：可放 meta 标签、样式、统计或其他脚本。脚本会在每位读者的浏览器中运行。"
+start = "<body> 开头"
+start_help = "原样加入 <body> 刚打开之后、页头之前。这里的 HTML 有误可能破坏版面；清空输入框或关闭插件即可撤销。"
+tail = "<body> 末尾"
+tail_help = "原样加入 </body> 关闭之前、页脚之后：适合放脚本。脚本会在每位读者的浏览器中运行。"

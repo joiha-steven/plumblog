@@ -23,6 +23,11 @@ fn theme(extra: &[(&str, &str)]) -> Theme {
                     .unwrap()
                     .to_string_lossy()
                     .replace('\\', "/");
+                // Only English from disk: the test brings its own catalogs, and the shipped
+                // ones would answer for them.
+                if rel.starts_with("locales/") && rel != "locales/en.toml" {
+                    continue;
+                }
                 files.push((rel, text));
             }
         }

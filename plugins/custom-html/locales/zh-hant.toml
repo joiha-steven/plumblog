@@ -1,0 +1,18 @@
+[meta]
+name = "自訂 HTML"
+description = "在每個讀者頁面的 head 與 body 中加入你自己的 HTML 與指令碼。"
+
+[custom_html]
+preview_hidden = "自訂 HTML 已開啟，但預覽中不會顯示。"
+
+[groups]
+code = "程式碼"
+code_help = "這裡的程式碼會對每位訪客執行，包括登入中的你。請只貼上你信任的來源的程式碼。讀者頁面會封鎖 <object>、<embed> 與 <base>，因此需要它們的程式碼在這裡無法運作。"
+
+[options]
+head = "<head> 內"
+head_help = "原樣加入每個讀者頁面的 <head>，不會用於管理後台：meta 標籤、樣式、分析工具或其他指令碼。指令碼會對每位讀者執行。"
+start = "<body> 開頭"
+start_help = "原樣加入 <body> 開始標籤之後、頁首之前。這裡的 HTML 有誤可能讓版面跑掉；清空欄位或關閉外掛程式即可復原。"
+tail = "<body> 結尾"
+tail_help = "原樣加入 </body> 結束標籤之前、頁尾之後，很適合放指令碼。指令碼會對每位讀者執行。"

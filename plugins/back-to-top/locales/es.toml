@@ -1,0 +1,10 @@
+[meta]
+name = "Volver arriba"
+description = "Un botón que aparece tras una pantalla de desplazamiento y lleva al lector de vuelta al principio."
+
+[back_to_top]
+label = "Volver arriba"
+
+[options]
+posts_only = "Solo en entradas"
+posts_only_help = "Muestra el botón solo en las entradas, no en la página de inicio ni en las listas."
