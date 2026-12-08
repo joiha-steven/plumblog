@@ -217,6 +217,22 @@ describe("embedded theme", () => {
     assert.equal(admin.headers.get("x-frame-options"), null);
   });
 
+  test("reader answers name the version that served them: misses, cache hits, 304s, 404s, feeds, search", async () => {
+    const id = await versionId(w);
+    assert.match(id ?? "", /^[0-9a-f-]{8,}$/i);
+    const want = (res, what) => assert.equal(res.headers.get("x-plumblog-version"), id, what);
+    const miss = await read(w, "/page/2?fresh=version");
+    want(miss.res, "page");
+    const h = await hit(w, "/");
+    assert.equal(h.res.headers.get(MARK), "js");
+    want(h.res, "cache hit");
+    const nm = await get(w, "/", { headers: { "if-none-match": h.res.headers.get("etag") } });
+    assert.equal(nm.status, 304);
+    want(nm, "304");
+    for (const path of ["/no-such-post", "/feed.xml", "/search?q=a"]) want((await read(w, path)).res, path);
+    want((await hit(w, "/feed.xml")).res, "feed cache hit");
+  });
+
   // Search hits come from the entry since 2026-11-29: search-cache.test.mjs.
   test("admin, API, MCP and writes never come from the entry", async () => {
     await hit(w, "/");
