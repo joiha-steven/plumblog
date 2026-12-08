@@ -10,7 +10,7 @@ import type { OptionDeclarations, ThemeInfo, ThemeList } from "../api/model.gen"
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, loadArea, t } from "../i18n";
-import { tabs } from "./tabs";
+import { tabFromUrl, tabs } from "./tabs";
 import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 const themeRow = (x: ThemeInfo): HTMLElement =>
@@ -69,10 +69,6 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
     void (async () => {
       // The alias answers for the active theme without the theme list, so the two reads run side by
       // side (both started at boot): the list only names themes, and any theme that did not load.
-      // The form code: its own chunk, kept off the largest paint's path (measured: fetched beside
-      // this one at boot it delayed the theme list on a slow link).
-      const form = import("./form");
-      form.catch(() => undefined); // awaited below only when a form is drawn
       const [r, list] = await Promise.all([loadOptions(api, "", activeThemePaths() as [string, string]), getOnce<ThemeList>(api, listPath("themes"))]);
       if (!list.ok && list.error.code === "auth.forbidden") return box.replaceChildren(forbidden());
       // The list only names themes: when it fails the options still show, with the error and a Retry in its place.
@@ -95,6 +91,10 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         );
       };
       const settings = (panel: HTMLElement): void => {
+        panel.replaceChildren(); // the loading rows `later` left
+        // The form code: its own chunk, asked for with the menu's, not with this one.
+        const form = import("./form");
+        form.catch(() => undefined); // awaited below only when a form is drawn
         // The theme's form and the main menu fail and retry apart; the form sits above the menu, its divider between them.
         const menuBox = h("div");
         // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
@@ -114,10 +114,17 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
           .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
           .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)));
       };
+      // The hidden tab's chunks and reads wait for the theme list's paint (#229), loading rows
+      // standing in for a tap before then; a link to this tab fills it at once.
+      const later = (panel: HTMLElement): void => {
+        if (tabFromUrl(["installed", "options"]) === "options") return settings(panel);
+        panel.append(loadingRows(3));
+        afterPaint(() => settings(panel));
+      };
       below(
         ...tabs(top, t("admin.settings.appearance"), "th", [
           { key: "installed", label: t("admin.options.tab_installed"), fill: themes },
-          { key: "options", label: t("admin.options.tab_options"), fill: settings },
+          { key: "options", label: t("admin.options.tab_options"), fill: later },
         ]),
       );
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));

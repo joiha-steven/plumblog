@@ -1296,3 +1296,35 @@ test("help: a declared option's help sits behind a \"?\" instead of showing all 
   b.click();
   assert.equal(s.$("#app-style-help").hidden, false);
 });
+
+// The hidden Options tab fills after the theme list's paint (#229): a tap before that must not meet an empty panel.
+test("Appearance: Options tapped before the first paint shows loading rows, then the form", async () => {
+  const real = globalThis.PerformanceObserver;
+  // Every observer hears the paint, as in a browser: the uploaded-themes block waits for it too.
+  const observers = [];
+  const painted = () => observers.forEach((run) => run());
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(run) {
+      observers.push(run);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    win.history.replaceState(null, "", "/admin/settings/appearance");
+    const s = await mount("appearance");
+    s.click(s.box.querySelectorAll("[role=tab]")[1]);
+    const panel = s.$("#th-p-options");
+    assert.equal(panel.hidden, false);
+    assert.ok(panel.querySelector("[aria-busy=true]"), "loading rows, not an empty panel");
+    assert.equal(panel.querySelector("form"), null);
+    painted();
+    await new Promise((r) => setTimeout(r, 250)); // afterPaint's pause
+    await settle();
+    assert.ok(panel.querySelector("form"), "the form is there");
+    assert.equal(panel.querySelector(":scope > [aria-busy=true]"), null, "and the placeholder is gone");
+  } finally {
+    globalThis.PerformanceObserver = real;
+  }
+});

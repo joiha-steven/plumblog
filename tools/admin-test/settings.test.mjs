@@ -77,7 +77,7 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, zoneNames = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -105,6 +105,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
       // The one list of zones the Worker accepts.
       if (path.startsWith("/api/v1/timezones")) {
         zoneReads.push(path);
+        if (aliasGate && path.includes("resolve=")) await aliasGate;
         const asked = decodeURIComponent(path.split("resolve=")[1] ?? "");
         const names = zoneNames ?? ["America/New_York", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "UTC"];
         return { ok: true, value: { timezones: names, resolved: names.includes(asked) ? asked : ({ "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata" }[asked] ?? null) } };
@@ -1439,6 +1440,21 @@ test("anonymity: while on, the browser's zone is never sent; while off, an alias
   await inZone("Asia/Kolkata", async () => {
     const known = await mount();
     assert.deepEqual(known.zoneReads, ["/api/v1/timezones"], "a zone in the list needs no second read");
+  });
+});
+
+// The alias lookup only fills the note's button: the form's first paint must not wait for it (#229).
+test("an alias zone does not hold the General form back; its button keeps its room until it is named", async () => {
+  await inZone("Asia/Saigon", async () => {
+    let name;
+    const s = await mount({ aliasGate: new Promise((r) => (name = r)) });
+    const button = () => s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
+    assert.ok(s.$("#set-site_timezone"), "the form is up while the lookup is still out");
+    assert.equal(button().style.visibility, "hidden");
+    name();
+    for (let i = 0; i < 4; i++) await tick();
+    assert.equal(button().style.visibility, "");
+    assert.match(button().textContent, /Ho Chi Minh/);
   });
 });
 
