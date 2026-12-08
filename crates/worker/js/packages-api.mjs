@@ -43,17 +43,20 @@ const PLUGIN_SET = `UPDATE site SET plugin_packages = ${PLUGIN_REFS}, content_ve
 // ?1 id, ?2 version: that row exists and is not active, no other active plugin has its name
 // (the part after the slash), and the active set has room for it.
 const PLUGIN_FITS = `EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND status <> 'active') AND NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1 AND substr(id, instr(id, '/')) = substr(?1, instr(?1, '/'))) AND (SELECT count(*) FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1) < ${MAX_ACTIVE_PLUGINS}`;
-// The same order as ACTIVATE, within one plugin id; the last takes no binding.
+const PLUGIN_ON = "EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND status = 'active')";
+// The same order as ACTIVATE, within one plugin id; the last takes no binding. The previous row
+// gives way only to an active one: after a stop nothing is active, so it stays the roll-back target.
 const PLUGIN_ACTIVATE = [
-  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_ON} AND ${PLUGIN_FITS}`,
   `UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active' AND ${PLUGIN_FITS}`,
   `UPDATE packages SET status = 'active' WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND ${PLUGIN_FITS}`,
   PLUGIN_SET,
 ];
-// Stop using a plugin: its active row becomes `previous` (activate it again to roll back).
+// Stop using a plugin. A previous row stays the roll-back target and the active row becomes
+// installed; with no previous row, the active one becomes it (use it again to start over).
 const PLUGIN_OFF = [
-  "UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND status = 'active')",
-  "UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
+  "UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND status = 'previous')",
+  "UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
   PLUGIN_SET,
 ];
 

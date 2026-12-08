@@ -144,6 +144,43 @@ test("the same set of three active plugins activated again: content version and 
   assert.equal(site().pp, ref(V1));
 });
 
+test("stop, then use the same version again: the roll-back target survives the stop", async () => {
+  const [G1, G11] = [pluginDoc("test/gauge", "1.0.0", "gauge one"), pluginDoc("test/gauge", "1.1.0", "gauge two")];
+  for (const d of [G1, G11]) assert.equal((await post(d)).status, 201);
+  const gauge = () => Object.fromEntries(Object.entries(statuses()).filter(([v]) => v.startsWith("test/gauge@")));
+  const step = async (body, rows, moved, label) => {
+    const before = site();
+    const r = await use(body);
+    assert.equal(r.status, 200, `${label}: ${r.text}`);
+    assert.deepEqual(gauge(), rows, label);
+    assert.equal(site().cv, before.cv + (moved ? 1 : 0), `${label}: content version`);
+  };
+  await step({ id: "test/gauge", version: "1.0.0" }, { "test/gauge@1.0.0": "active", "test/gauge@1.1.0": "installed" }, true, "use 1.0.0");
+  assert.equal((await call("PUT", "/plugins/gauge", { body: { enabled: true } })).status, 204);
+  await step({ id: "test/gauge", version: "1.1.0" }, { "test/gauge@1.0.0": "previous", "test/gauge@1.1.0": "active" }, true, "use 1.1.0");
+  assert.ok(marks((await page()).html).includes("gauge two"));
+
+  const stopped = { "test/gauge@1.0.0": "previous", "test/gauge@1.1.0": "installed" };
+  await step({ id: "test/gauge", off: true }, stopped, true, "stop");
+  assert.ok(!marks((await page()).html).some((m) => m.startsWith("gauge")), "stopped: not on the page");
+  assert.ok(!site().pp.includes("test/gauge"));
+  await step({ id: "test/gauge", off: true }, stopped, false, "stop again");
+
+  const restored = { "test/gauge@1.0.0": "previous", "test/gauge@1.1.0": "active" };
+  await step({ id: "test/gauge", version: "1.1.0" }, restored, true, "use 1.1.0 again");
+  assert.ok(marks((await page()).html).includes("gauge two"));
+  await step({ id: "test/gauge", version: "1.1.0" }, restored, false, "use 1.1.0 a third time");
+
+  // Roll back after a stop: the previous version becomes active.
+  await step({ id: "test/gauge", off: true }, stopped, true, "stop before roll back");
+  await step({ id: "test/gauge", version: "1.0.0" }, { "test/gauge@1.0.0": "active", "test/gauge@1.1.0": "installed" }, true, "roll back");
+  assert.ok(marks((await page()).html).includes("gauge one"));
+  await step({ id: "test/gauge", version: "1.1.0" }, restored, true, "forward again");
+  // 0038: one active and one previous row per id, whatever the order of calls.
+  assert.deepEqual(w.query("SELECT id, status, count(*) n FROM packages WHERE kind = 'plugin' AND status <> 'installed' GROUP BY id, status HAVING n > 1"), []);
+  await step({ id: "test/gauge", off: true }, stopped, true, "leave it stopped");
+});
+
 test("refusals change nothing: same name from another author, wrong kind, server code, undeclared host, bundled name, bad body", async () => {
   const twin = pluginDoc("other/badge", "1.0.0", "impostor");
   assert.equal((await post(twin, { key: minisignKey() })).status, 201, "installs: only activation is refused");
