@@ -94,7 +94,8 @@ jobs:
   webkit:
     name: admin in WebKit
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # A cold run measured ~26 min (22 of them apt); it must finish once to leave a cache.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain (reads rust-toolchain.toml)
@@ -115,14 +116,32 @@ jobs:
             target
           key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/worker-test') }}-webkit
           restore-keys: cargo-
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # Restore and save are separate steps, so the save runs right after the install: a job
+      # cancelled at its cap skips post steps, and a cold run left no cache behind (#537). The apt
+      # packages are the slow part (176 MB in 22 min from a slow mirror); WebKit takes seconds.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: webkit-deps
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-webkit-${{ hashFiles('tools/package-lock.json') }}
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/apt-debs
+          key: webkit-deps-${{ hashFiles('tools/package-lock.json') }}
       - name: WebKit and its system libraries
         run: |
+          mkdir -p ~/.cache/apt-debs
+          # apt checks each package against the index, so a stale copy is downloaded again.
+          find ~/.cache/apt-debs -name '*.deb' -exec sudo cp -t /var/cache/apt/archives {} +
           scripts/tools-install
-          cd tools && npx playwright-core install --with-deps webkit
+          (cd tools && npx playwright-core install --with-deps webkit)
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/apt-debs {} +
+          echo "packages kept for the next run: $(find ~/.cache/apt-debs -name '*.deb' | wc -l)"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.webkit-deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/apt-debs
+          key: ${{ steps.webkit-deps.outputs.cache-primary-key }}
       - name: Admin in WebKit
         run: scripts/webkit-smoke
 
