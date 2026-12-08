@@ -640,6 +640,7 @@ reason_variant_no_key = "una variante no tiene clave"
 reason_variant_no_bytes = "una variante no tiene tamaño (bytes)"
 
 [cli.owner]
+cost_mismatch = "estira las contraseñas {theirs} veces y este blog {ours}, así que uno de los dos es anterior (`blog deploy` o `blog update`)"
 about = "Crea el primer propietario sin navegador, para un sitio ya desplegado"
 login_help = "El usuario del propietario"
 login_value = "USUARIO"
@@ -1017,7 +1018,9 @@ owner_exists = "Este sitio ya tiene un usuario, así que no se creó ningún pro
 owner_invalid = "No se puede usar {flag}: el usuario tiene de 1 a 64 caracteres, el nombre de 1 a 100, y el slug son minúsculas o cifras unidas por un solo guion. No se cambió nada."
 owner_password_short = "La contraseña es demasiado corta: usa al menos {min} caracteres. No se creó el propietario."
 owner_password_empty = "No llegó ninguna contraseña por la entrada estándar. No se creó el propietario."
-owner_password_terminal = "No se pudo leer la contraseña del terminal: {detail}. No se creó el propietario."
+owner_password_read = "No se pudo leer la contraseña: {detail}. No se creó el propietario."
+owner_password_long = "La primera línea de la entrada estándar supera los {max} bytes, demasiado para una contraseña. No se creó el propietario."
+owner_password_not_text = "La contraseña de la entrada estándar no es texto UTF-8. No se creó el propietario."
 owner_password_mismatch = "Las dos contraseñas no coinciden. No se creó el propietario."
 owner_password_stdin_terminal = "--password-stdin lee de una tubería, y la entrada estándar es un terminal que mostraría la contraseña. Quita la opción para que se te pida."
 owner_password_no_terminal = "No hay terminal donde pedir la contraseña. Añade --password-stdin y envíala por una tubería."

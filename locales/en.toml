@@ -640,6 +640,7 @@ reason_variant_no_key = "a variant has no key"
 reason_variant_no_bytes = "a variant has no size (bytes)"
 
 [cli.owner]
+cost_mismatch = "it stretches passwords {theirs} times and this blog {ours}, so one of the two is older (`blog deploy` or `blog update`)"
 about = "Create the first owner without a browser, for a deployed site"
 login_help = "The owner's login"
 login_value = "LOGIN"
@@ -1017,7 +1018,9 @@ owner_exists = "This site already has a user, so no owner was created. Sign in, 
 owner_invalid = "{flag} cannot be used: a login is 1 to 64 characters, a name 1 to 100, and a slug is lowercase letters or digits joined by single hyphens. Nothing was changed."
 owner_password_short = "The password is too short: use at least {min} characters. No owner was created."
 owner_password_empty = "No password came in on standard input. No owner was created."
-owner_password_terminal = "The password could not be read from the terminal: {detail}. No owner was created."
+owner_password_read = "The password could not be read: {detail}. No owner was created."
+owner_password_long = "The first line of standard input is over {max} bytes, too long for a password. No owner was created."
+owner_password_not_text = "The password on standard input is not UTF-8 text. No owner was created."
 owner_password_mismatch = "The two passwords are not the same. No owner was created."
 owner_password_stdin_terminal = "--password-stdin reads a pipe, and standard input is a terminal, which would show the password. Leave the flag out to be asked."
 owner_password_no_terminal = "There is no terminal to ask for the password. Add --password-stdin and pipe it in."

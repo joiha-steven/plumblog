@@ -640,6 +640,7 @@ reason_variant_no_key = "有個變體沒有 key"
 reason_variant_no_bytes = "有個變體沒有大小（bytes）"
 
 [cli.owner]
+cost_mismatch = "網站把密碼延展 {theirs} 次，而這個 blog 是 {ours} 次，兩者之一版本較舊（`blog deploy` 或 `blog update`）"
 about = "不需瀏覽器，為已部署的網站建立第一位擁有者"
 login_help = "擁有者的登入名稱"
 login_value = "登入名稱"
@@ -1017,7 +1018,9 @@ owner_exists = "這個網站已經有使用者，因此沒有建立擁有者。�
 owner_invalid = "{flag} 無法使用：登入名稱為 1 到 64 個字元，名字為 1 到 100 個字元，slug 為以單一連字號串接的小寫字母或數字。未做任何變更。"
 owner_password_short = "密碼太短：至少需要 {min} 個字元。沒有建立擁有者。"
 owner_password_empty = "標準輸入沒有傳入密碼。沒有建立擁有者。"
-owner_password_terminal = "無法從終端機讀取密碼：{detail}。沒有建立擁有者。"
+owner_password_read = "無法讀取密碼：{detail}。沒有建立擁有者。"
+owner_password_long = "標準輸入的第一行超過 {max} 位元組，作為密碼太長。沒有建立擁有者。"
+owner_password_not_text = "標準輸入中的密碼不是 UTF-8 文字。沒有建立擁有者。"
 owner_password_mismatch = "兩次輸入的密碼不一致。沒有建立擁有者。"
 owner_password_stdin_terminal = "--password-stdin 用於讀取管線，而標準輸入是終端機，密碼會顯示出來。拿掉這個選項就會提示你輸入。"
 owner_password_no_terminal = "沒有可以詢問密碼的終端機。請加上 --password-stdin 並透過管線傳入。"

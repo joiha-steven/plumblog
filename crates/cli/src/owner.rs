@@ -4,30 +4,30 @@
 //! one-owner guard all apply. The code lives only in this process: never printed, never saved.
 //! The password is stretched here as the browser does, so the site never sees it either.
 
+mod password;
+
 use crate::cloudflare::Client;
 use crate::d1::{self, Database};
 use crate::deploy::{self, Lock};
 use crate::setup::{self, Context, Failure, Run, code_hash, printable};
 use crate::site_api::{self, SiteError};
 use crate::text::{Code, Text};
+use password::long_enough;
 use plumblog_auth::password::{STRETCH_ITERATIONS, STRETCHED_LEN, stretch_salt};
 use plumblog_i18n::{Key, key};
 use serde_json::{Value, json};
-use std::io::{BufRead, Read, Write};
+use std::io::Write;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-/// As the setup page asks (`MIN_PASSWORD`, web/admin/src/auth/screens.ts). The site only ever
-/// sees the stretched value, so the length can only be checked where the password is typed.
-pub const MIN_PASSWORD: usize = 12;
-/// More than any password manager makes; a bound so a wrong pipe is not read whole.
-const MAX_PASSWORD_BYTES: u64 = 4096;
 /// As crates/worker/src/api/fields.rs.
 const MAX_LOGIN: usize = 64;
 const MAX_NAME: usize = 100;
 /// How long the new code lives (ms): it is used seconds later, by this process only.
 const CODE_TTL_MS: i64 = 10 * 60 * 1000;
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+pub use password::{MIN_PASSWORD, password_line, password_prompt};
 
 /// The account to create.
 #[derive(Clone, Debug, Default)]
@@ -52,71 +52,6 @@ struct Account {
 
 fn fail(text: &Text, code: Code, k: Key, args: &[(&str, String)]) -> Failure {
     Failure::new(code, text, k, args)
-}
-
-/// The password on the first line of `input` (`--password-stdin`): the line ending is not part
-/// of it, spaces are.
-///
-/// # Errors
-/// `setup.password_input` when there is none, or it is not UTF-8 text.
-pub fn password_line(input: &mut dyn BufRead, text: &Text) -> Result<String, Failure> {
-    let mut line = String::new();
-    let read = input.take(MAX_PASSWORD_BYTES).read_line(&mut line);
-    let line = line.strip_suffix('\n').unwrap_or(&line);
-    let line = line.strip_suffix('\r').unwrap_or(line);
-    if read.is_err() || line.is_empty() {
-        return Err(fail(
-            text,
-            Code::OwnerPasswordInput,
-            key!("cli.error.owner_password_empty"),
-            &[],
-        ));
-    }
-    Ok(line.to_string())
-}
-
-/// The password typed twice at a terminal; `ask` shows its prompt and reads without echo.
-///
-/// # Errors
-/// `setup.password_input` when the terminal cannot be read or the two differ.
-pub fn password_prompt(
-    ask: &mut dyn FnMut(&str) -> std::io::Result<String>,
-    text: &Text,
-) -> Result<String, Failure> {
-    let mut one = |k: Key| {
-        ask(&text.t(k, &[("min", MIN_PASSWORD.to_string())])).map_err(|e| {
-            fail(
-                text,
-                Code::OwnerPasswordInput,
-                key!("cli.error.owner_password_terminal"),
-                &[("detail", e.to_string())],
-            )
-        })
-    };
-    let first = one(key!("cli.owner.prompt"))?;
-    // Said before it is typed again.
-    long_enough(&first, text)?;
-    if one(key!("cli.owner.prompt_again"))? != first {
-        return Err(fail(
-            text,
-            Code::OwnerPasswordInput,
-            key!("cli.error.owner_password_mismatch"),
-            &[],
-        ));
-    }
-    Ok(first)
-}
-
-fn long_enough(password: &str, text: &Text) -> Result<(), Failure> {
-    if password.chars().count() >= MIN_PASSWORD {
-        return Ok(());
-    }
-    Err(fail(
-        text,
-        Code::OwnerPasswordShort,
-        key!("cli.error.owner_password_short"),
-        &[("min", MIN_PASSWORD.to_string())],
-    ))
 }
 
 /// An author address from the login: lowercase letters and digits, single hyphens.
@@ -269,16 +204,24 @@ fn site_id(run: &Run, site: &Site) -> Result<String, Failure> {
     match id {
         // A different cost would make a password nobody can sign in with.
         Some(id) if iterations == Some(u64::from(STRETCH_ITERATIONS)) => Ok(id.to_string()),
-        _ => Err(unreachable(
-            run,
-            &site.origin,
-            &SiteError::BadReply {
-                status: 200,
-                excerpt: format!(
-                    "stretch_iterations {iterations:?}, this blog uses {STRETCH_ITERATIONS}: \
-                     run blog deploy, or update blog"
+        // The site's own words go through the locale files, like every message.
+        _ => Err(fail(
+            run.cx.text,
+            Code::OwnerSiteUnreachable,
+            key!("cli.error.owner_site"),
+            &[
+                ("site", site.origin.clone()),
+                (
+                    "detail",
+                    run.t(
+                        key!("cli.owner.cost_mismatch"),
+                        &[
+                            ("theirs", iterations.map_or("?".into(), |n| n.to_string())),
+                            ("ours", STRETCH_ITERATIONS.to_string()),
+                        ],
+                    ),
                 ),
-            },
+            ],
         )),
     }
 }
@@ -395,7 +338,7 @@ fn create(
 mod tests {
     use super::{slug_from, stretch};
 
-    /// The same value web/admin/src/auth/stretch.ts gives (tools/worker-test/owner-cli.test.mjs
+    /// The same value web/admin/src/auth/stretch.ts gives (tools/worker-test/first-run.test.mjs
     /// asserts it too), so a password set here signs in on the sign-in page.
     #[test]
     fn the_password_is_stretched_as_the_browser_does() {

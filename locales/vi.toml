@@ -620,6 +620,7 @@ reason_variant_no_key = "có một biến thể không có key"
 reason_variant_no_bytes = "có một biến thể không ghi kích thước (bytes)"
 
 [cli.owner]
+cost_mismatch = "trang kéo giãn mật khẩu {theirs} lần còn blog này {ours} lần, nên một trong hai đã cũ (`blog deploy` hoặc `blog update`)"
 about = "Tạo chủ trang đầu tiên không cần trình duyệt, cho trang đã deploy"
 login_help = "Tên đăng nhập của chủ trang"
 login_value = "TÊN_ĐĂNG_NHẬP"
@@ -992,7 +993,9 @@ owner_exists = "Trang đã có người dùng nên không tạo chủ trang. Hã
 owner_invalid = "{flag} không dùng được: tên đăng nhập dài 1 đến 64 ký tự, tên hiển thị 1 đến 100, slug gồm chữ thường hoặc số nối bằng một dấu gạch ngang. Chưa thay đổi gì."
 owner_password_short = "Mật khẩu quá ngắn: dùng ít nhất {min} ký tự. Chưa tạo chủ trang."
 owner_password_empty = "Đầu vào chuẩn không có mật khẩu. Chưa tạo chủ trang."
-owner_password_terminal = "Không đọc được mật khẩu từ terminal: {detail}. Chưa tạo chủ trang."
+owner_password_read = "Không đọc được mật khẩu: {detail}. Chưa tạo chủ trang."
+owner_password_long = "Dòng đầu của đầu vào chuẩn dài hơn {max} byte, quá dài cho một mật khẩu. Chưa tạo chủ trang."
+owner_password_not_text = "Mật khẩu trên đầu vào chuẩn không phải văn bản UTF-8. Chưa tạo chủ trang."
 owner_password_mismatch = "Hai mật khẩu không giống nhau. Chưa tạo chủ trang."
 owner_password_stdin_terminal = "--password-stdin đọc từ pipe, còn đầu vào chuẩn đang là terminal nên mật khẩu sẽ hiện ra. Bỏ cờ này để được hỏi."
 owner_password_no_terminal = "Không có terminal để hỏi mật khẩu. Thêm --password-stdin và truyền mật khẩu qua pipe."

@@ -640,6 +640,7 @@ reason_variant_no_key = "변형 항목에 key가 없어요"
 reason_variant_no_bytes = "변형 항목에 크기(bytes)가 없어요"
 
 [cli.owner]
+cost_mismatch = "사이트는 비밀번호를 {theirs}번, 이 blog는 {ours}번 늘여요. 둘 중 하나가 예전 버전이에요 (`blog deploy` 또는 `blog update`)"
 about = "배포한 사이트에 브라우저 없이 첫 소유자를 만들어요"
 login_help = "소유자의 로그인 ID"
 login_value = "로그인_ID"
@@ -1017,7 +1018,9 @@ owner_exists = "이 사이트에는 이미 사용자가 있어서 소유자를 �
 owner_invalid = "{flag} 값을 쓸 수 없어요. 로그인 ID는 1~64자, 이름은 1~100자, slug는 소문자나 숫자를 하이픈 하나로 이은 것이에요. 아무것도 바꾸지 않았어요."
 owner_password_short = "비밀번호가 너무 짧아요. {min}자 이상으로 해 주세요. 소유자를 만들지 않았어요."
 owner_password_empty = "표준 입력으로 비밀번호가 들어오지 않았어요. 소유자를 만들지 않았어요."
-owner_password_terminal = "터미널에서 비밀번호를 읽지 못했어요: {detail}. 소유자를 만들지 않았어요."
+owner_password_read = "비밀번호를 읽지 못했어요: {detail}. 소유자를 만들지 않았어요."
+owner_password_long = "표준 입력의 첫 줄이 {max}바이트를 넘어서 비밀번호로는 너무 길어요. 소유자를 만들지 않았어요."
+owner_password_not_text = "표준 입력의 비밀번호가 UTF-8 텍스트가 아니에요. 소유자를 만들지 않았어요."
 owner_password_mismatch = "두 비밀번호가 서로 달라요. 소유자를 만들지 않았어요."
 owner_password_stdin_terminal = "--password-stdin은 파이프에서 읽어요. 지금 표준 입력은 터미널이라 비밀번호가 화면에 보여요. 이 옵션을 빼면 직접 물어봐요."
 owner_password_no_terminal = "비밀번호를 물어볼 터미널이 없어요. --password-stdin을 붙이고 파이프로 넘겨 주세요."

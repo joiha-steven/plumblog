@@ -37,6 +37,10 @@ struct FakeSite {
 
 impl FakeSite {
     fn start(setup_reply: (u16, &'static str)) -> Self {
+        Self::start_with_cost(setup_reply, 600_000)
+    }
+
+    fn start_with_cost(setup_reply: (u16, &'static str), cost: u32) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -68,7 +72,7 @@ impl FakeSite {
                 let (status, reply, extra) = match line.as_str() {
                     "GET /api/auth/params" => (
                         200,
-                        json!({"site_id": "site-1", "stretch_iterations": 600_000}).to_string(),
+                        json!({"site_id": "site-1", "stretch_iterations": cost}).to_string(),
                         "",
                     ),
                     "POST /api/auth/setup" => (
@@ -290,6 +294,20 @@ fn a_site_that_is_not_deployed_yet_is_said_before_the_password() {
 }
 
 #[test]
+fn a_site_with_another_stretch_cost_is_refused_before_the_password() {
+    let (fake, dir) = set_up();
+    let site = FakeSite::start_with_cost((201, "{}"), 1000);
+    let r = create(&fake, &dir, &site.base, PASSWORD, "steven");
+    assert_eq!(r.code(), Code::OwnerSiteUnreachable, "{}", r.said());
+    assert!(
+        r.said().contains("1000") && r.said().contains("600000"),
+        "{}",
+        r.said()
+    );
+    assert_eq!(r.asked, 0);
+}
+
+#[test]
 fn the_password_comes_from_one_line_or_two_matching_prompts() {
     let text = en();
     let line = |s: &str| owner::password_line(&mut s.as_bytes(), &text);
@@ -301,6 +319,20 @@ fn the_password_comes_from_one_line_or_two_matching_prompts() {
     for empty in ["", "\n"] {
         assert_eq!(line(empty).unwrap_err().code, Code::OwnerPasswordInput);
     }
+    // The bound refuses; it never cuts a password short.
+    let fits = "x".repeat(4096);
+    assert_eq!(line(&format!("{fits}\r\n")).unwrap(), fits);
+    for long in ["x".repeat(4097), format!("{}\n", "x".repeat(10_000))] {
+        let e = line(&long).unwrap_err();
+        assert_eq!(e.code, Code::OwnerPasswordInput);
+        assert!(
+            e.message.contains("4096") && !e.message.contains("xxx"),
+            "{}",
+            e.message
+        );
+    }
+    let binary = owner::password_line(&mut &b"\xff\xfe not text at all\n"[..], &text).unwrap_err();
+    assert!(binary.message.contains("UTF-8"), "{}", binary.message);
     let prompt = |answers: [&str; 2]| {
         let mut it = answers.into_iter();
         owner::password_prompt(&mut |_| Ok(it.next().unwrap().to_string()), &text)

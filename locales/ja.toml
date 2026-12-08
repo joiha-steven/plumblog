@@ -640,6 +640,7 @@ reason_variant_no_key = "キーのないバリアントがあります"
 reason_variant_no_bytes = "サイズ（bytes）のないバリアントがあります"
 
 [cli.owner]
+cost_mismatch = "サイトはパスワードを{theirs}回、このblogは{ours}回ストレッチします。どちらかが古い版です（`blog deploy` または `blog update`）"
 about = "デプロイ済みのサイトに、ブラウザーを使わず最初のオーナーを作成します"
 login_help = "オーナーのログインID"
 login_value = "ログインID"
@@ -1017,7 +1018,9 @@ owner_exists = "このサイトにはすでにユーザーがいるため、オ�
 owner_invalid = "{flag} は使えません。ログインIDは1〜64文字、名前は1〜100文字、slugは小文字や数字を1つのハイフンでつないだものです。何も変更していません。"
 owner_password_short = "パスワードが短すぎます。{min}文字以上にしてください。オーナーは作成していません。"
 owner_password_empty = "標準入力からパスワードが届きませんでした。オーナーは作成していません。"
-owner_password_terminal = "端末からパスワードを読み取れませんでした: {detail}。オーナーは作成していません。"
+owner_password_read = "パスワードを読み取れませんでした: {detail}。オーナーは作成していません。"
+owner_password_long = "標準入力の1行目が{max}バイトを超えていて、パスワードとしては長すぎます。オーナーは作成していません。"
+owner_password_not_text = "標準入力のパスワードがUTF-8のテキストではありません。オーナーは作成していません。"
 owner_password_mismatch = "2回のパスワードが一致しません。オーナーは作成していません。"
 owner_password_stdin_terminal = "--password-stdin はパイプから読むためのものです。標準入力が端末だとパスワードが表示されます。このオプションを外すと入力を求めます。"
 owner_password_no_terminal = "パスワードを尋ねる端末がありません。--password-stdin を付けてパイプで渡してください。"
