@@ -4234,6 +4234,17 @@
     },
     {
       "expect": {
+        "count": 41,
+        "sha256": "8add57cb90dcfdc23867842038edaf5eaa872786bf3f8dd8e72562535a3632a3"
+      },
+      "input": {
+        "migration": "0039_version_triggers.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0039_version_triggers.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

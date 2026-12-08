@@ -189,10 +189,10 @@ BEGIN
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
 
-CREATE TRIGGER version_posts_update AFTER UPDATE OF kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, toc_json, excerpt, excerpt_auto, word_count, reading_minutes, pinned, comments_enabled, cover_media_id, series_id, series_position
+CREATE TRIGGER version_posts_update AFTER UPDATE OF kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, toc_json, excerpt, word_count, reading_minutes, pinned, comments_enabled, cover_media_id, series_id, series_position
   ON posts
   WHEN (OLD.status = 'published' OR NEW.status = 'published')
-    AND (OLD.kind IS NOT NEW.kind OR OLD.translation_group IS NOT NEW.translation_group OR OLD.lang IS NOT NEW.lang OR OLD.slug IS NOT NEW.slug OR OLD.status IS NOT NEW.status OR OLD.published_at IS NOT NEW.published_at OR OLD.author_id IS NOT NEW.author_id OR OLD.title IS NOT NEW.title OR OLD.markdown IS NOT NEW.markdown OR OLD.html IS NOT NEW.html OR OLD.toc_json IS NOT NEW.toc_json OR OLD.excerpt IS NOT NEW.excerpt OR OLD.excerpt_auto IS NOT NEW.excerpt_auto OR OLD.word_count IS NOT NEW.word_count OR OLD.reading_minutes IS NOT NEW.reading_minutes OR OLD.pinned IS NOT NEW.pinned OR OLD.comments_enabled IS NOT NEW.comments_enabled OR OLD.cover_media_id IS NOT NEW.cover_media_id OR OLD.series_id IS NOT NEW.series_id OR OLD.series_position IS NOT NEW.series_position)
+    AND (OLD.kind IS NOT NEW.kind OR OLD.translation_group IS NOT NEW.translation_group OR OLD.lang IS NOT NEW.lang OR OLD.slug IS NOT NEW.slug OR OLD.status IS NOT NEW.status OR OLD.published_at IS NOT NEW.published_at OR OLD.author_id IS NOT NEW.author_id OR OLD.title IS NOT NEW.title OR OLD.markdown IS NOT NEW.markdown OR OLD.html IS NOT NEW.html OR OLD.toc_json IS NOT NEW.toc_json OR OLD.excerpt IS NOT NEW.excerpt OR OLD.word_count IS NOT NEW.word_count OR OLD.reading_minutes IS NOT NEW.reading_minutes OR OLD.pinned IS NOT NEW.pinned OR OLD.comments_enabled IS NOT NEW.comments_enabled OR OLD.cover_media_id IS NOT NEW.cover_media_id OR OLD.series_id IS NOT NEW.series_id OR OLD.series_position IS NOT NEW.series_position)
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
@@ -247,19 +247,22 @@ END;
 
 CREATE TRIGGER version_series_update AFTER UPDATE OF slug, title, description
   ON series
-  WHEN (OLD.slug IS NOT NEW.slug OR OLD.title IS NOT NEW.title OR OLD.description IS NOT NEW.description)
+  WHEN (EXISTS (SELECT 1 FROM posts INDEXED BY posts_series WHERE series_id = OLD.id AND status = 'published'))
+    AND (OLD.slug IS NOT NEW.slug OR OLD.title IS NOT NEW.title OR OLD.description IS NOT NEW.description)
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
 
 CREATE TRIGGER version_series_delete BEFORE DELETE ON series
+  WHEN (EXISTS (SELECT 1 FROM posts INDEXED BY posts_series WHERE series_id = OLD.id AND status = 'published'))
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
 
 CREATE TRIGGER version_settings_insert AFTER INSERT ON settings
+  WHEN (NEW.key NOT IN ('setup_code_hash', 'setup_code_expires_at', 'last_backup', 'owner_reset_hash', 'owner_reset_user', 'owner_reset_expires_at', 'owner_reset_at', 'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'site_id'))
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
@@ -267,13 +270,15 @@ END;
 
 CREATE TRIGGER version_settings_update AFTER UPDATE OF key, value_json
   ON settings
-  WHEN (OLD.key IS NOT NEW.key OR OLD.value_json IS NOT NEW.value_json)
+  WHEN (NEW.key NOT IN ('setup_code_hash', 'setup_code_expires_at', 'last_backup', 'owner_reset_hash', 'owner_reset_user', 'owner_reset_expires_at', 'owner_reset_at', 'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'site_id') OR OLD.key NOT IN ('setup_code_hash', 'setup_code_expires_at', 'last_backup', 'owner_reset_hash', 'owner_reset_user', 'owner_reset_expires_at', 'owner_reset_at', 'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'site_id'))
+    AND (OLD.key IS NOT NEW.key OR OLD.value_json IS NOT NEW.value_json)
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
 
 CREATE TRIGGER version_settings_delete BEFORE DELETE ON settings
+  WHEN (OLD.key NOT IN ('setup_code_hash', 'setup_code_expires_at', 'last_backup', 'owner_reset_hash', 'owner_reset_user', 'owner_reset_expires_at', 'owner_reset_at', 'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'site_id'))
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
@@ -288,15 +293,17 @@ BEGIN
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
 
-CREATE TRIGGER version_tags_update AFTER UPDATE OF slug, name, sort_key
+CREATE TRIGGER version_tags_update AFTER UPDATE OF slug, name
   ON tags
-  WHEN (OLD.slug IS NOT NEW.slug OR OLD.name IS NOT NEW.name OR OLD.sort_key IS NOT NEW.sort_key)
+  WHEN (EXISTS (SELECT 1 FROM post_tags pt JOIN posts p ON p.id = pt.post_id WHERE pt.tag_id = OLD.id AND p.status = 'published'))
+    AND (OLD.slug IS NOT NEW.slug OR OLD.name IS NOT NEW.name)
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
 
 CREATE TRIGGER version_tags_delete BEFORE DELETE ON tags
+  WHEN (EXISTS (SELECT 1 FROM post_tags pt JOIN posts p ON p.id = pt.post_id WHERE pt.tag_id = OLD.id AND p.status = 'published'))
 BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
