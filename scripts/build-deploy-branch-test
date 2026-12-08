@@ -9,6 +9,11 @@ fail() { echo "build-deploy-branch-test: FAIL: $1" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# The templates are in git, not only on this disk (a .gitignore rule once hid wrangler.jsonc).
+for f in package.json README.md .dev.vars.example wrangler.jsonc; do
+  git ls-files --error-unmatch "release/deploy-branch/$f" > /dev/null 2>&1 || fail "release/deploy-branch/$f is not tracked by git"
+done
+
 # A fake bundle: the layout package-release packs, with tiny files.
 b=$tmp/bundle
 mkdir -p "$b/worker/worker" "$b/assets/admin" "$b/migrations"
