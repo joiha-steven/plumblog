@@ -15,9 +15,9 @@ const MIN = 4.5;
 // seen on any surface; a field (input, select, checkbox) is known by its edge alone (--line-field).
 const NON_TEXT = ["--sw-edge", "--signal", "--ring", "--line-field"];
 const MIN_NON_TEXT = 3;
-// Markdown marks off the caret's lines (editor.css): findable, so 3:1, on the surfaces they sit on.
-// Never on a highlight, a find match or the selection: there they keep ink or --mark (selected lines
-// are lit), so a light faint color stays possible.
+// Markdown marks off the caret's lines (editor.css) are text people read and type (`**`, `##`, `|`), so
+// 4.5:1 like any text, on the surfaces they sit on (never a highlight, a find match or the selection,
+// where they keep ink or --mark). Was 3:1 until axe flagged it (writing audit, 2026-12-09).
 const FAINT = "--mark-faint";
 const FAINT_ON = ["--paper", "--bg", "--field", "--code-bg"];
 
@@ -64,8 +64,8 @@ for (const [name, t] of Object.entries(themes)) {
 for (const [name, t] of Object.entries(themes)) {
   for (const bg of FAINT_ON) {
     const r = t[FAINT] && t[bg] ? ratio(t[FAINT], t[bg]) : 0;
-    if (r < MIN_NON_TEXT) {
-      console.log(`  ${name}: ${FAINT} ${t[FAINT]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN_NON_TEXT}`);
+    if (r < MIN) {
+      console.log(`  ${name}: ${FAINT} ${t[FAINT]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN}`);
       bad++;
     }
   }
