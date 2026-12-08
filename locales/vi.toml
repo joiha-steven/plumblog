@@ -1266,8 +1266,8 @@ pushing = "Đang đẩy giao diện {name} {version} ({hash})."
 default = "Đang chuyển về giao diện mặc định."
 
 [cli.theme.install]
-about = "Đưa giao diện lên trang mà không cần deploy: kiểm tra, tải các tệp lên, rồi đặt làm giao diện đang dùng"
-dir_help = "Thư mục giao diện (được kiểm tra trước; có lỗi là dừng)"
+about = "Đưa giao diện lên trang mà không cần deploy: kiểm tra, tải lên, rồi đặt làm giao diện đang dùng"
+dir_help = "Thư mục giao diện, hoặc file zip tạo bằng `blog theme pack` (được kiểm tra trước; có lỗi là dừng)"
 no_activate_help = "Chỉ cài, chưa dùng; chuyển sang sau bằng `blog theme use`"
 uploading = "Đang tải {count} tệp lên ({size}\u00a0MB)…"
 installed = "Đã cài {id} {version}"
@@ -1280,6 +1280,8 @@ err_invalid_field = "Trang từ chối giao diện này: xem lại {field} trong
 err_invalid = "Trang từ chối giao diện này. Chạy `blog theme check` và sửa những gì nó báo."
 err_incomplete = "Trang vẫn thiếu {count} tệp của giao diện. Chạy lại đúng lệnh này."
 err_conflict = "Phiên bản này đã được cài với nội dung khác. Tăng version trong theme.toml rồi cài lại."
+err_key_changed = "Bản trước của giao diện này đến từ file zip ký bằng khoá khác, hoặc file zip này chưa ký. Trang từ chối để không ai đánh tráo giao diện dưới tên tác giả. Nếu tác giả thật sự đổi khoá, nhờ họ phát hành dưới một id giao diện mới."
+unsigned = "File zip này chưa ký, nên không có gì chứng minh ai làm ra nó. Chỉ cài giao diện từ người bạn tin."
 err_network = "Không nối được tới trang ({detail}). Kiểm tra mạng rồi chạy lại đúng lệnh này: tệp đã tải lên sẽ không tải lại."
 
 [cli.theme.use]

@@ -1,6 +1,7 @@
 //! `blog theme install | use | installed`: a theme goes into the site's R2 bucket and becomes
 //! active with no deploy (docs/decisions/2026-12-07-packages-in-r2.md). Files go first, then
-//! the document (the Worker refuses one whose files are not all there), then the switch.
+//! the document (the Worker refuses one whose files are not all there), then the switch. A zip
+//! from `blog theme pack` goes in one request (`POST /api/v1/packages/zip`), checked here first.
 //!
 //! The site's address is the state file's `origin`; the token is an owner API token
 //! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
@@ -27,9 +28,10 @@ pub const TOKEN_ENV: &str = "PLUMBLOG_TOKEN";
 const BLOBS: &str = "/api/v1/packages/blobs/";
 const THEMES: &str = "/api/v1/packages/themes";
 const ACTIVE: &str = "/api/v1/packages/themes/active";
+const ZIP: &str = "/api/v1/packages/zip";
 
 // Plain comments: clap prints doc comments of a derive as help text.
-// `blog theme install <folder>`.
+// `blog theme install <folder or zip>`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct InstallArgs {
     pub dir: PathBuf,
@@ -213,6 +215,9 @@ fn failure(text: &Text, e: &SiteError) -> Failure {
             key!("cli.theme.install.err_incomplete"),
             vec![("count", missing.len().to_string())],
         ),
+        SiteError::Refused { code, .. } if code == "package.key_changed" => {
+            (key!("cli.theme.install.err_key_changed"), vec![])
+        }
         SiteError::Refused { status: 409, .. } => (key!("cli.theme.install.err_conflict"), vec![]),
         SiteError::Network(d) => (
             key!("cli.theme.install.err_network"),
@@ -284,6 +289,9 @@ pub fn install_to(
     a: &InstallArgs,
     out: &mut dyn Write,
 ) -> Result<()> {
+    if a.dir.is_file() {
+        return install_zip(text, site, env, a, out);
+    }
     let built = pack::build(text, &a.dir, out)?;
     let (id, body) = (built.id.clone(), built.body.clone());
     let api = open(text, site, env)?;
@@ -318,13 +326,44 @@ pub fn install_to(
         other => other,
     };
     posted.map_err(|e| failure(text, &e))?;
-    let name = vec![("id", id.clone()), ("version", built.version.clone())];
+    let name = vec![("id", id), ("version", built.version)];
     say(out, text, key!("cli.theme.install.installed"), &name);
+    switch(&api, text, a, &name, out)
+}
+
+/// A zip: read with the Worker's rules here (no call when it fails), then sent in one request;
+/// the site reads it again, loads the theme and pins a signed zip's key.
+fn install_zip(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    a: &InstallArgs,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (bytes, p) = pack::checked_zip(text, &a.dir)?;
+    let api = open(text, site, env)?;
+    let answer = api.post_zip(ZIP, &bytes).map_err(|e| failure(text, &e))?;
+    let name = vec![("id", p.id), ("version", p.version)];
+    say(out, text, key!("cli.theme.install.installed"), &name);
+    if answer.get("signed") != Some(&Value::Bool(true)) {
+        say(out, text, key!("cli.theme.install.unsigned"), &[]);
+    }
+    switch(&api, text, a, &name, out)
+}
+
+/// Makes the installed `name` (`id`, `version`) active, unless `--no-activate`.
+fn switch(
+    api: &SiteApi,
+    text: &Text,
+    a: &InstallArgs,
+    name: &[(&str, String)],
+    out: &mut dyn Write,
+) -> Result<()> {
     if a.no_activate {
-        say(out, text, key!("cli.theme.install.not_active"), &name);
+        say(out, text, key!("cli.theme.install.not_active"), name);
         return Ok(());
     }
-    activate(&api, text, &json!({"id": id, "version": built.version}))?;
+    activate(api, text, &json!({"id": name[0].1, "version": name[1].1}))?;
     say(out, text, key!("cli.theme.install.active"), &[]);
     Ok(())
 }

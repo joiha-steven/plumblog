@@ -1,0 +1,2 @@
+# why: the package key error (`package.key_changed`, #456 step B: a signed theme's key is pinned, another key or none is refused) joins ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer: shell 26991 -> 26995, editor load 187825 over a cap of 187821.
+editor-load 10

@@ -34,6 +34,8 @@ ENTRY_GZIP_BUDGET_BYTES=3440 # base; growth goes in budgets/. History: 3246 unti
 STATS_GZIP_BUDGET_BYTES=3580 # base; growth goes in budgets/. History: 3347 measured when it left entry.mjs, with the #233 review fixes, until the "stats on" check (R2 marker; its answer shares the salt's Cache API entry: +233 B measured; docs/ARCHITECTURE.md budgets)
 # The packages admin API (crates/worker/js/packages-api.mjs): parsed only by package installs and switches.
 PACKAGES_GZIP_BUDGET_BYTES=5200 # base; growth goes in budgets/. History: 5,131 B measured when the API left the wasm with the asset route in the same file (#456 step 2a); 4,407 once the asset route moved to packages.mjs
+# The package zip reader (crates/worker/js/packages-zip.mjs): parsed only by a zip install.
+PACKAGES_ZIP_GZIP_BUDGET_BYTES=2830 # base; growth goes in budgets/. History: 2,814 B measured when zip installs shipped (#456 step B)
 # Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
 PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
@@ -212,7 +214,7 @@ size=$(gz target/worker-release/stats.mjs)
 cap_txt=$(scripts/budget --show stats "$STATS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: stats.mjs gzip = $size bytes (budget $cap_txt)"
 [ "$size" -le "${cap_txt%% *}" ] || fail "stats.mjs gzip $size > budget ${cap_txt%% *}"
-for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
+for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages-zip packages-zip $PACKAGES_ZIP_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
   read -r file key base <<< "$m"
   node --check "target/worker-release/$file.mjs" || fail "the shipped $file.mjs does not parse"
   size=$(gz "target/worker-release/$file.mjs")

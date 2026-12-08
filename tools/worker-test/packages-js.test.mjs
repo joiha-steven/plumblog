@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { checkApi, handle, hashInput, sha256 } from "../../crates/worker/js/packages-api.mjs";
+import { minisignKey, packageZip } from "./package-zip.mjs";
 import { contentType, isSha256, isVersion, packageId, parseAssetPath, serveAsset } from "../../crates/worker/js/packages.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -40,11 +41,12 @@ test("shared cases: ids, versions, sha256, api ranges and the hash input agree w
   }
 });
 
-/** D1 as the Worker sees it, over node:sqlite with migration 0033. */
+/** D1 as the Worker sees it, over node:sqlite with migrations 0033 and 0036. */
 function fakeD1() {
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE site (id INTEGER PRIMARY KEY, content_version INTEGER NOT NULL DEFAULT 0); INSERT INTO site (id) VALUES (1);");
   db.exec(readFileSync(resolve(ROOT, "migrations/0033_packages.sql"), "utf8"));
+  db.exec(readFileSync(resolve(ROOT, "migrations/0036_package_keys.sql"), "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     all: async () => ({ results: db.prepare(sql).all(...args) }),
@@ -86,6 +88,9 @@ function fakeR2(page = 2) {
       puts++;
       objects.set(k, { bytes: Buffer.from(bytes), type: opts?.httpMetadata?.contentType });
     },
+    delete: async (k) => {
+      objects.delete(k);
+    },
     list: async ({ prefix, cursor }) => {
       const keys = [...objects.keys()].filter((k) => k.startsWith(prefix)).sort();
       const from = cursor ? Number(cursor) : 0;
@@ -97,8 +102,8 @@ function fakeR2(page = 2) {
 
 // What crates/worker/src/lazy_js.rs `answer` makes of a module's answer: the route's success
 // status, or the error code's status (crates/worker/src/api/mod.rs) with `field` and `extra`.
-const OK = { list: 200, blob_put: 204, theme_post: 201, activate: 200 };
-const STATUS = { "input.invalid": 400, "package.invalid": 400, "store.not_found": 404, "store.conflict": 409, "package.incomplete": 409, "api.body_too_large": 413, "store.failed": 500, internal: 500 };
+const OK = { list: 200, blob_put: 204, theme_post: 201, zip_post: 201, activate: 200 };
+const STATUS = { "input.invalid": 400, "package.invalid": 400, "store.not_found": 404, "store.conflict": 409, "package.incomplete": 409, "package.key_changed": 409, "api.body_too_large": 413, "store.failed": 500, internal: 500 };
 const call = async (b, route, extra = {}, body) => {
   const out = await handle({ route, params: {}, ...extra }, b, body);
   assert.equal(typeof out, "object");
@@ -189,7 +194,7 @@ test("theme_post: refusals store nothing; missing files are named; the bytes are
   const r = await install(b, body);
   assert.equal(r.status, 201);
   const hash = JSON.parse(body).hash;
-  assert.deepEqual({ ...r.json, installed_at: 0 }, { kind: "theme", id: "test/paper", version: "1.0.0", hash, status: "installed", installed_at: 0 });
+  assert.deepEqual({ ...r.json, installed_at: 0 }, { kind: "theme", id: "test/paper", version: "1.0.0", hash, status: "installed", installed_at: 0, signed: false });
   assert.deepEqual(r.log, [{ kind: "theme.changed", subject: `test/paper@1.0.0#${hash.slice(0, 16)}`, fields: [["action", "install"]] }]);
   const stored = b.MEDIA.objects.get(`packages/theme/test/paper/1.0.0-${hash.slice(0, 16)}.json`);
   assert.deepEqual(stored, { bytes: body, type: "application/json" });
@@ -207,7 +212,7 @@ test("theme_post: a concurrent install of the same version decides by its row", 
     const prepare = b.DB.prepare;
     b.DB.prepare = (sql) => {
       if (sql.startsWith("INSERT")) {
-        b.DB.db.prepare("INSERT INTO packages VALUES ('theme', 'test/paper', '1.0.0', ?, 'installed', 1)").run(other.hash);
+        b.DB.db.prepare("INSERT INTO packages (kind, id, version, hash, status, installed_at) VALUES ('theme', 'test/paper', '1.0.0', ?, 'installed', 1)").run(other.hash);
         b.DB.prepare = prepare;
       }
       return prepare(sql);
@@ -263,7 +268,7 @@ test("list: every row in order; an unknown route or a D1 failure is a logged 500
   await install(b, doc("1.0.0"));
   await install(b, doc("1.1.0", { text: "c{}" }));
   const l = await call(b, "list");
-  assert.deepEqual(l.json.packages.map((p) => Object.keys(p).join()), ["kind,id,version,hash,status,installed_at", "kind,id,version,hash,status,installed_at"]);
+  assert.deepEqual(l.json.packages.map((p) => Object.keys(p).join()), ["kind,id,version,hash,status,installed_at,signed", "kind,id,version,hash,status,installed_at,signed"]);
   const [unknown, lines] = await quiet(() => call(b, "nope"));
   assert.deepEqual([unknown.status, unknown.json], [500, { error: "internal" }]);
   const broken = { DB: { prepare: () => ({ bind: () => ({ all: async () => { throw new Error("D1 down"); } }) }) }, MEDIA: fakeR2() };
@@ -324,4 +329,109 @@ test("the asset path never loads the admin code", () => {
   assert.doesNotMatch(assets, /^\s*import\b/m, "packages.mjs imports nothing");
   const api = readFileSync(resolve(ROOT, "crates/worker/js/packages-api.mjs"), "utf8");
   assert.match(api, /^import \{[^}]*\} from "\.\/packages\.mjs";$/m);
+});
+
+// --- Package zips (#456 step B) -----------------------------------------------------------
+
+/** What crates/worker/src/api/v1/packages.rs `zip` does: zip_open on the stream, then zip_post
+ * with the document and signer it answered (`between` runs in the gap, as a concurrent request could). */
+async function zipInstall(b, zip, between = async () => {}) {
+  const open = await handle({ route: "zip_open", params: {} }, b, stream(zip));
+  if (open.error !== undefined) {
+    lines.push(`${open.error}: ${open.detail}`);
+    return { status: STATUS[open.error], json: { error: open.error, ...open.extra } };
+  }
+  assert.deepEqual(Object.keys(open).sort(), ["document", "signer"]);
+  await between();
+  return call(b, "zip_post", { json: { signer: open.signer } }, Buffer.from(open.document));
+}
+const CSS = [Buffer.from("b{}"), Buffer.from("c{}"), Buffer.from("d{}")];
+const themeZip = (version, key, css = CSS[0], tamper) => packageZip(doc(version, { assets: { "m.css": sha(css) } }), [css], key, tamper);
+const notBlobs = (b) => [...b.MEDIA.objects.keys()].filter((k) => !k.startsWith("packages/blobs/")).sort();
+const keys = (b) => b.DB.db.prepare("SELECT kind, id, public_key FROM package_keys").all().map((r) => ({ ...r }));
+const versions = (b) => b.DB.db.prepare("SELECT version, signed FROM packages ORDER BY version").all().map((r) => [r.version, r.signed]);
+
+test("zip: a signed zip pins its key; another key, no key or the document route is refused and stores nothing", async () => {
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const [mine, theirs] = [minisignKey(), minisignKey()];
+  const first = await zipInstall(b, themeZip("1.0.0", mine));
+  assert.equal(first.status, 201, JSON.stringify(first.json));
+  assert.equal(first.json.signed, true);
+  assert.deepEqual(keys(b), [{ kind: "theme", id: "test/paper", public_key: mine.key }]);
+  assert.ok(b.MEDIA.objects.has(`packages/blobs/${sha(CSS[0])}`));
+  const stored = [...b.MEDIA.objects.keys()].sort();
+  for (const [what, zip] of [["another key", themeZip("1.0.1", theirs, CSS[1])], ["no key", themeZip("1.0.1", null, CSS[1])]]) {
+    const [r, log] = await quiet(() => zipInstall(b, zip));
+    assert.deepEqual([r.status, r.json], [409, { error: "package.key_changed" }], what);
+    assert.match(log[0], /^package\.key_changed: test\/paper: its key [0-9A-F]{16} signed it before and (key [0-9A-F]{16} signed this upload|this upload is not signed); nothing was stored$/, what);
+    assert.deepEqual([...b.MEDIA.objects.keys()].sort(), stored, `${what}: not even its files`);
+  }
+  await putBlob(b, CSS[1]);
+  const [viaDoc] = await quiet(() => install(b, doc("1.0.1", { assets: { "m.css": sha(CSS[1]) } })));
+  assert.deepEqual([viaDoc.status, viaDoc.json], [409, { error: "package.key_changed" }]);
+  assert.deepEqual(versions(b), [["1.0.0", 1]]);
+  const again = await zipInstall(b, themeZip("1.0.1", mine, CSS[1]));
+  assert.deepEqual([again.status, again.json.signed], [201, true]);
+  assert.deepEqual(keys(b), [{ kind: "theme", id: "test/paper", public_key: mine.key }]);
+});
+
+test("zip: an unsigned zip of an unpinned id installs as signed: false, and pins nothing", async () => {
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const r = await zipInstall(b, themeZip("1.0.0", null));
+  assert.deepEqual([r.status, r.json.signed, r.json.version], [201, false, "1.0.0"]);
+  assert.deepEqual(keys(b), []);
+  const list = await call(b, "list");
+  assert.deepEqual(list.json.packages.map((p) => [p.version, p.signed]), [["1.0.0", false]]);
+  // A repeat of the same zip is the same row, as for a sent document.
+  assert.deepEqual((await zipInstall(b, themeZip("1.0.0", null))).status, 201);
+  assert.deepEqual(versions(b), [["1.0.0", 0]]);
+});
+
+test("zip: a zip that breaks a rule is refused with the rule's name and stores nothing", async () => {
+  const key = minisignKey();
+  const swap = (name, bytes) => (m) => m.map(([n, b]) => [n, n === name ? bytes : b]);
+  const cases = [
+    ["a file changed after signing", themeZip("1.0.0", key, CSS[0], swap(sha(CSS[0]), "e{}")), "hash"],
+    ["a path trick", themeZip("1.0.0", key, CSS[0], (m) => [...m, ["../evil", "x"]]), "name"],
+    ["signed for another version", themeZip("1.0.0", key, CSS[0], swap("SHA256SUMS.minisig", key.sign(Buffer.from(`${sha(doc("1.0.0", { assets: { "m.css": sha(CSS[0]) } }))}  package.json\n${sha(CSS[0])}  ${sha(CSS[0])}\n`), "package:test/paper\tversion:9.9.9"))), "comment"],
+    ["a key without a signature", themeZip("1.0.0", key, CSS[0], (m) => m.filter(([n]) => n !== "SHA256SUMS.minisig")), "half_signed"],
+    ["not a zip", Buffer.from("PK not really"), "not_zip"],
+  ];
+  for (const [what, zip, reason] of cases) {
+    const b = { DB: fakeD1(), MEDIA: fakeR2() };
+    const [r] = await quiet(() => zipInstall(b, zip));
+    assert.deepEqual([r.status, r.json], [400, { error: "package.invalid", reason }], what);
+    assert.deepEqual([b.MEDIA.objects.size, versions(b), keys(b)], [0, [], []], what);
+  }
+  // Past the cap: refused while streaming, before the zip is read.
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const [big] = await quiet(() => zipInstall(b, Buffer.alloc(25 * 1024 * 1024 + 1)));
+  assert.deepEqual([big.status, big.json], [413, { error: "api.body_too_large" }]);
+  assert.equal(b.MEDIA.objects.size, 0);
+});
+
+test("zip_post: a key pinned while the theme loaded still wins, and the document is not left behind", async () => {
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const [mine, theirs] = [minisignKey(), minisignKey()];
+  const pin = () => b.DB.db.prepare("INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) VALUES ('theme', 'test/paper', 'AAAAAAAAAAAAAAAA', ?, 1)").run(theirs.key);
+  const [r] = await quiet(() => zipInstall(b, themeZip("1.0.0", mine), async () => pin()));
+  assert.deepEqual([r.status, r.json], [409, { error: "package.key_changed" }]);
+  assert.deepEqual([notBlobs(b), versions(b)], [[], []]);
+});
+
+test("install: a D1 failure after the document is stored leaves no document behind", async () => {
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  await putBlob(b, CSS[0]);
+  const prepare = b.DB.prepare;
+  b.DB.prepare = (sql) => {
+    const st = prepare(sql);
+    if (!sql.startsWith("INSERT INTO packages")) return st;
+    const failing = { bind: () => failing, all: st.all, run: async () => Promise.reject(new Error("D1 is down")) };
+    return failing;
+  };
+  b.DB.batch = async () => Promise.reject(new Error("D1 is down"));
+  const [r, log] = await quiet(() => install(b, doc("1.0.0", { assets: { "m.css": sha(CSS[0]) } })));
+  assert.deepEqual([r.status, r.json], [500, { error: "store.failed" }]);
+  assert.match(log[0], /D1 is down/);
+  assert.deepEqual([notBlobs(b), versions(b)], [[], []]);
 });

@@ -314,14 +314,15 @@ pub fn reason_words(text: &Text, r: Reason) -> String {
     text.t(k, &[])
 }
 
-/// `blog theme verify`: reads a zip with the Worker's rules and says what it holds.
+/// The zip at `zip` read with the Worker's rules: its bytes and what it holds. Its size is
+/// checked before a byte is read.
 ///
 /// # Errors
 /// An unreadable file, or the zip's [`Reason`] in plain words.
-pub fn verify_to(text: &Text, a: &VerifyArgs, out: &mut dyn Write) -> Result<()> {
-    let path = ("path", a.zip.display().to_string());
+pub fn checked_zip(text: &Text, zip: &Path) -> Result<(Vec<u8>, super::Package)> {
+    let path = ("path", zip.display().to_string());
     // The cap first: the file is never read past what a blog would take.
-    let len = std::fs::metadata(&a.zip).map(|m| m.len());
+    let len = std::fs::metadata(zip).map(|m| m.len());
     if len.is_ok_and(|n| n > super::MAX_ZIP as u64) {
         let args = [
             path.clone(),
@@ -334,7 +335,7 @@ pub fn verify_to(text: &Text, a: &VerifyArgs, out: &mut dyn Write) -> Result<()>
             &args,
         ));
     }
-    let bytes = std::fs::read(&a.zip).map_err(|e| {
+    let bytes = std::fs::read(zip).map_err(|e| {
         fail(
             Code::PackageFileFailed,
             text,
@@ -350,6 +351,15 @@ pub fn verify_to(text: &Text, a: &VerifyArgs, out: &mut dyn Write) -> Result<()>
             &[path.clone(), ("reason", reason_words(text, r))],
         )
     })?;
+    Ok((bytes, p))
+}
+
+/// `blog theme verify`: reads a zip with the Worker's rules and says what it holds.
+///
+/// # Errors
+/// As [`checked_zip`].
+pub fn verify_to(text: &Text, a: &VerifyArgs, out: &mut dyn Write) -> Result<()> {
+    let (_, p) = checked_zip(text, &a.zip)?;
     let mut args = vec![
         ("id", p.id),
         ("version", p.version),

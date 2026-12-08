@@ -8,9 +8,10 @@
 // Rules shared with Rust (the api range, the theme hash) are pinned by
 // crates/model/tests/package-cases.json (tools/worker-test/packages-js.test.mjs reads it too).
 // scripts/worker-entry ships this file with whole-line comments stripped.
+import { readPackage } from "./packages-zip.mjs";
 import { API, BLOBS, MAX_DOCUMENT, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, THEME_API, isSha256, packageId, plainObject, themeRef, utf8 } from "./packages.mjs";
 
-const COLUMNS = "kind, id, version, hash, status, installed_at";
+const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
 // Each holds only while that row exists and is not already active, so a repeated request
 // changes nothing. In this order the partial unique indexes hold after every statement: the
 // previous slot is freed before the active one moves into it, and the active slot before the
@@ -42,6 +43,7 @@ class Fail extends Error {
 const invalid = (field, why) => new Fail("input.invalid", `${field}: ${why}`, field);
 const packageInvalid = (detail) => new Fail("package.invalid", detail);
 const storage = (what, e) => new Fail("store.failed", `${what}: ${e}`);
+const keyChanged = (id, why) => new Fail("package.key_changed", `${id}: ${why}; nothing was stored`);
 
 
 /** crates/render/src/contract.rs check_api: a missing range passes, else it must include API. */
@@ -178,7 +180,7 @@ async function readCapped(body, max) {
   return out;
 }
 
-const rowJson = (r) => ({ kind: r.kind, id: r.id, version: r.version, hash: r.hash, status: r.status, installed_at: r.installed_at });
+const rowJson = (r) => ({ kind: r.kind, id: r.id, version: r.version, hash: r.hash, status: r.status, installed_at: r.installed_at, signed: r.signed === 1 });
 
 async function d1(what, run) {
   try {
@@ -232,6 +234,11 @@ async function blobPut({ params }, { MEDIA }, body) {
   const bytes = await readCapped(body, MAX_FILE_BYTES);
   const got = await sha256(bytes);
   if (got !== sha) throw packageInvalid(`the body's SHA-256 is ${got}, not ${sha}; nothing was stored`);
+  return storeBlob(MEDIA, sha, bytes);
+}
+
+/** `bytes` (whose SHA-256 is `sha`) under packages/blobs/. */
+async function storeBlob(MEDIA, sha, bytes) {
   const key = BLOBS + sha;
   const r2 = (run) => run().catch((e) => {
     throw storage(key, e?.message ?? e);
@@ -242,34 +249,101 @@ async function blobPut({ params }, { MEDIA }, body) {
   return { body: null };
 }
 
-async function themePost(_input, { DB, MEDIA }, body) {
-  const bytes = await readCapped(body, MAX_THEME_UPLOAD);
+// The author key pinned to a theme id by its first signed install (migration 0036).
+const pinOf = (DB, id) =>
+  d1("package_key", async () => {
+    const r = await DB.prepare("SELECT key_id, public_key FROM package_keys WHERE kind = 'theme' AND id = ?1").bind(id).all();
+    return r.results.at(-1) ?? null;
+  });
+
+/** Refuses an install of `id` that its pinned key did not sign (`signer`: null when unsigned). */
+async function checkPin(DB, id, signer) {
+  const pin = await pinOf(DB, id);
+  if (!pin) return;
+  if (!signer) throw keyChanged(id, `its key ${pin.key_id} signed it before and this upload is not signed`);
+  if (signer.key !== pin.public_key) throw keyChanged(id, `its key ${pin.key_id} signed it before and key ${signer.keyId} signed this upload`);
+}
+
+// The row, only if no other key is pinned to the id (?6: the signer's key, or NULL when unsigned,
+// which no pinned key matches), so a pin made by a concurrent install still holds.
+const INSERT = "INSERT INTO packages (kind, id, version, hash, status, installed_at, signed) SELECT 'theme', ?1, ?2, ?3, 'installed', ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = 'theme' AND id = ?1 AND public_key IS NOT ?6) ON CONFLICT DO NOTHING";
+const PIN = "INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) VALUES ('theme', ?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING";
+
+/**
+ * Installs the theme document `bytes` (its files already stored): checked, stored as sent, then
+ * its row (and, when signed, the key pin) in one batch. A document this call stored is removed
+ * again when no row of that content ends up naming it.
+ */
+async function install({ DB, MEDIA }, bytes, signer) {
   const doc = await checkedDocument(bytes);
   const { id, version, hash, ref } = doc;
   const existing = await packageRow(DB, "theme", id, version);
   if (existing) return sameVersion(existing, hash);
+  await checkPin(DB, id, signer);
   const want = [...new Set(Object.values(doc.assets))].sort();
   const missing = await missingBlobs(MEDIA, want);
   if (missing.length) throw new Fail("package.incomplete", `${missing.length} file(s) not uploaded yet`, undefined, { missing });
-  // The bytes as sent.
-  await MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }).catch((e) => {
+  const r2 = (run) => run().catch((e) => {
     throw storage(ref.docKey, e?.message ?? e);
   });
-  const ins = await d1("insert_package", () =>
-    DB.prepare("INSERT INTO packages (kind, id, version, hash, status, installed_at) VALUES (?1, ?2, ?3, ?4, 'installed', ?5) ON CONFLICT DO NOTHING")
-      .bind("theme", id, version, hash, Date.now())
-      .run(),
-  );
+  const had = (await r2(() => MEDIA.head(ref.docKey))) !== null;
+  // The bytes as sent.
+  await r2(() => MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }));
+  // Left alone when a row of this content names it, or when that cannot be read.
+  const forget = async () => {
+    if (had) return "";
+    const row = await packageRow(DB, "theme", id, version).catch(() => ({ hash }));
+    if (row?.hash === hash) return "";
+    return MEDIA.delete(ref.docKey).then(() => "", (e) => `; the document ${ref.docKey} is left: ${e?.message ?? e}`);
+  };
+  const now = Date.now();
+  const batch = [DB.prepare(INSERT).bind(id, version, hash, now, signer ? 1 : 0, signer?.key ?? null)];
+  if (signer) batch.unshift(DB.prepare(PIN).bind(id, signer.keyId, signer.key, now));
+  let ins;
+  try {
+    ins = (await DB.batch(batch)).at(-1);
+  } catch (e) {
+    throw storage("insert_package", `${e?.message ?? e}${await forget()}`);
+  }
   if (ins.meta.changes !== 1) {
-    // Another install of this version won the race; its row decides.
+    // Another install won the race: its row, or the key it pinned, decides.
     const row = await packageRow(DB, "theme", id, version);
-    if (!row) throw storage("insert_package", "row vanished");
-    return sameVersion(row, hash);
+    if (row?.hash === hash) return sameVersion(row, hash);
+    const note = await forget();
+    if (row) return sameVersion(row, hash);
+    await checkPin(DB, id, signer);
+    throw storage("insert_package", `row not written${note}`);
   }
   const row = await packageRow(DB, "theme", id, version);
   if (!row) throw storage("package", "row missing after insert");
   return { body: rowJson(row), logs: logged("install", ref.value) };
 }
+
+const themePost = async (_input, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), null);
+
+/**
+ * A package zip, read as `blog theme verify` does (packages-zip.mjs). Its files are stored (named
+ * by their content, so a refused install leaves only bytes a later one may reuse) once its key
+ * passes the pin; the document and signer go back to the wasm, which loads the theme and then
+ * calls `zip_post`.
+ */
+async function zipOpen(_input, { DB, MEDIA }, body) {
+  const r = await readPackage(await readCapped(body, MAX_FILE_BYTES));
+  if (r.error) throw new Fail("package.invalid", `zip: ${r.error}`, undefined, { reason: r.error });
+  const { id, document, files, signer } = r.ok;
+  await checkPin(DB, id, signer);
+  for (const [sha, bytes] of files) await storeBlob(MEDIA, sha, bytes);
+  return { document: new TextDecoder("utf-8", { ignoreBOM: true }).decode(document), signer: signer && { keyId: signer.keyId, key: signer.key } };
+}
+
+// The signer zip_open answered, as the wasm hands it back.
+function signerIn(v) {
+  if (v == null) return null;
+  if (plainObject(v) && /^[0-9A-F]{16}$/.test(v.keyId) && isSha256(v.key)) return { keyId: v.keyId, key: v.key };
+  throw new Fail("internal", `packages: bad signer ${JSON.stringify(v)}`);
+}
+
+const zipPost = async ({ json }, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), signerIn(json?.signer));
 
 async function activate({ json: j }, { DB }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
@@ -298,14 +372,17 @@ const ROUTES = {
   list: async (_input, { DB }) => ({ body: await listJson(DB) }),
   blob_put: blobPut,
   theme_post: themePost,
+  zip_open: zipOpen,
+  zip_post: zipPost,
   activate,
 };
 
 /**
  * `input`: `{route, params, json, body?}`; `bindings`: `{DB, MEDIA}`; `body`: the request body (a
- * stream or bytes) for blob_put and theme_post, else `input.body` (the wasm hands the bytes it
- * already read there). Answers `{body, logs?}` (the wasm sends the route's
- * success status) or `{error, detail, field?, extra?}`: the same codes and shapes as the API.
+ * stream or bytes) for blob_put, theme_post and zip_open, else `input.body` (the wasm hands the
+ * bytes it already read there). Answers `{body, logs?}` (the wasm sends the route's success
+ * status; zip_open answers `{document, signer}` to the wasm instead) or
+ * `{error, detail, field?, extra?}`: the same codes and shapes as the API.
  */
 export async function handle(input, bindings, body) {
   const run = ROUTES[input?.route];

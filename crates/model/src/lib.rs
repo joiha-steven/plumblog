@@ -161,6 +161,9 @@ stable_codes! {
         // A theme document lists files not uploaded yet: the error names their SHA-256s
         // (`missing`). Nothing was stored; upload them, then send the document again.
         PackageIncomplete => "package.incomplete",
+        // A package id's author key is pinned by its first signed install: a zip signed by
+        // another key, or not signed, is refused. Nothing was stored.
+        PackageKeyChanged => "package.key_changed",
         // D1 refused because the Free plan's daily row read or write limit is used up: every
         // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
         DailyLimit => "store.daily_limit",
@@ -656,6 +659,7 @@ mod tests {
         (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
         (ErrorCode::PackageInvalid, "package.invalid"),
         (ErrorCode::PackageIncomplete, "package.incomplete"),
+        (ErrorCode::PackageKeyChanged, "package.key_changed"),
         (ErrorCode::DailyLimit, "store.daily_limit"),
         (
             ErrorCode::LanguagesOverBudget,

@@ -56,8 +56,10 @@ export function repeatsKey(text) {
   return false;
 }
 
-/** What serde_json would refuse in a parsed value: nesting past MAX_DEPTH, a lone surrogate, or a
- * number past f64 (JSON.parse makes it Infinity). */
+/**
+ * What serde_json would refuse in a parsed value: nesting past MAX_DEPTH, a lone surrogate, or a
+ * number past f64 (JSON.parse makes it Infinity).
+ */
 function serdeWould(v) {
   const stack = [[v, 1]];
   while (stack.length) {
@@ -204,12 +206,14 @@ async function signerOf(members, id, version) {
   const checked = await verifyMinisig(pk.ok, sigText, members.get(SUMS));
   if (checked.error) refuse("signature");
   if (trustedField(checked.ok, "package") !== id || trustedField(checked.ok, "version") !== version) refuse("comment");
-  return { keyId: keyIdHex(pk.ok.keyId), publicKey: keyText };
+  // `key`: the Ed25519 key as lowercase hex, what a site pins (the id is the author's pick).
+  const hex = [...pk.ok.key].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { keyId: keyIdHex(pk.ok.keyId), publicKey: keyText, key: hex };
 }
 
 /**
  * Reads a package zip (bytes): `{ ok: { id, version, document, files: Map<sha256, bytes>, signer:
- * { keyId, publicKey } | null } }` or `{ error: <reason> }`. Rules in mod.rs `read`'s order.
+ * { keyId, publicKey, key } | null } }` or `{ error: <reason> }`. Rules in mod.rs `read`'s order.
  */
 export async function readPackage(bytes) {
   try {

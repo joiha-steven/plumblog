@@ -471,3 +471,109 @@ fn installed_lists_id_version_and_status() {
     );
     assert!(lines[2].contains("1.1.0") && lines[2].contains("active"));
 }
+
+// --- Package zips (#456 step B) ----------------------------------------------------------------
+
+/// The site's theme folder packed into a zip in the site folder, signed with a fresh key unless
+/// `signed` is false.
+fn packed(t: &Temp, dir: &Path, signed: bool) -> PathBuf {
+    use plumblog_cli::package::pack::{KeygenArgs, PackArgs, keygen_to, pack_to};
+    let mut out = Vec::new();
+    let key = signed.then(|| {
+        let keys = t.0.join("keys");
+        std::fs::create_dir_all(&keys).unwrap();
+        keygen_to(&en(), &KeygenArgs { dir: keys.clone() }, &mut out).unwrap();
+        keys.join("package.key")
+    });
+    let a = PackArgs {
+        dir: dir.to_path_buf(),
+        key,
+        out: t.0.clone(),
+    };
+    pack_to(&en(), &a, &mut out).unwrap()
+}
+
+/// The zip install's answer: the row, `signed` as given.
+fn zip_answer(signed: bool) -> Answer {
+    Box::new(move |_, c| match c.method.as_str() {
+        "POST" => (
+            201,
+            ROW.replace(
+                "\"installed_at\":1",
+                &format!("\"installed_at\":1,\"signed\":{signed}"),
+            ),
+        ),
+        _ => (200, r#"{"packages":[]}"#.to_string()),
+    })
+}
+
+#[test]
+fn a_zip_goes_in_one_request_then_switches() {
+    let f = Fake::start(zip_answer(true));
+    let (t, dir) = setup(&f.base);
+    let zip = packed(&t, &dir, true);
+    let (r, out) = install(&t.0, &env(&f.base), &zip, false);
+    r.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(f.shape(), ["POST zip", "PUT themes/active"]);
+    let calls = f.calls();
+    assert_eq!(
+        calls[0].body,
+        std::fs::read(&zip).unwrap(),
+        "the zip as it is"
+    );
+    assert!(calls.iter().all(|c| c.bearer));
+    assert!(
+        out.contains("Installed ") && out.contains("Now active"),
+        "{out}"
+    );
+    assert!(!out.contains("isn't signed"), "{out}");
+}
+
+#[test]
+fn an_unsigned_zip_installs_with_a_warning() {
+    let f = Fake::start(zip_answer(false));
+    let (t, dir) = setup(&f.base);
+    let zip = packed(&t, &dir, false);
+    let (r, out) = install(&t.0, &env(&f.base), &zip, true);
+    r.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(f.shape(), ["POST zip"]);
+    assert!(out.contains("This zip isn't signed"), "{out}");
+}
+
+#[test]
+fn a_broken_zip_sends_nothing_and_says_why() {
+    let f = Fake::start(zip_answer(true));
+    let (t, dir) = setup(&f.base);
+    let zip = packed(&t, &dir, true);
+    let mut bytes = std::fs::read(&zip).unwrap();
+    // A byte of the first member's data (the document) changed: its CRC no longer matches.
+    let at = 30 + "package.json".len() + 5;
+    bytes[at] ^= 1;
+    std::fs::write(&zip, &bytes).unwrap();
+    let (r, _) = install(&t.0, &env(&f.base), &zip, false);
+    let e = r.unwrap_err();
+    assert_eq!(e.code, Code::PackageInvalid, "{}", e.message);
+    assert!(
+        e.message.contains("is not a package a blog will install"),
+        "{}",
+        e.message
+    );
+    assert!(f.calls().is_empty(), "no call at all");
+}
+
+#[test]
+fn a_changed_key_gets_a_plain_message() {
+    let f = Fake::start(Box::new(|_, _| {
+        (409, r#"{"error":"package.key_changed"}"#.to_string())
+    }));
+    let (t, dir) = setup(&f.base);
+    let zip = packed(&t, &dir, true);
+    let (r, _) = install(&t.0, &env(&f.base), &zip, false);
+    let e = r.unwrap_err();
+    assert!(
+        e.message.contains("signed with a different key"),
+        "{}",
+        e.message
+    );
+    assert_eq!(f.shape(), ["POST zip"], "nothing after the refusal");
+}

@@ -1292,8 +1292,8 @@ pushing = "Pushing theme {name} {version} ({hash})."
 default = "Switching to the default theme."
 
 [cli.theme.install]
-about = "Put a theme on the site with no deploy: check it, upload its files, then make it the active theme"
-dir_help = "The theme folder (checked first; any error stops the install)"
+about = "Put a theme on the site with no deploy: check it, upload it, then make it the active theme"
+dir_help = "The theme folder, or a zip made by `blog theme pack` (checked first; any error stops the install)"
 no_activate_help = "Install only; switch to it later with `blog theme use`"
 uploading = "Uploading {count} files ({size}\u00a0MB)…"
 installed = "Installed {id} {version}"
@@ -1306,6 +1306,8 @@ err_invalid_field = "The site refused the theme: check {field} in theme.toml."
 err_invalid = "The site refused the theme. Run `blog theme check` and fix what it reports."
 err_incomplete = "The site is still missing {count} of the theme's files. Run the same command again."
 err_conflict = "This version is already installed with other content. Raise the version in theme.toml and install again."
+err_key_changed = "An earlier version of this theme came in a zip signed with a different key, or this zip isn't signed. The site refuses it so nobody can slip in a theme under the author's name. If the author really changed keys, ask them to publish it under a new theme id."
+unsigned = "This zip isn't signed, so nothing proves who made it. Only install themes from people you trust."
 err_network = "Could not reach the site ({detail}). Check your connection and run the same command again: files already uploaded are not sent twice."
 
 [cli.theme.use]

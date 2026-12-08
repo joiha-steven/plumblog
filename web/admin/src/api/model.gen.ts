@@ -54,6 +54,7 @@ export const ERROR_CODES = [
   "plugin.cleanup_pending",
   "package.invalid",
   "package.incomplete",
+  "package.key_changed",
   "store.daily_limit",
   "settings.languages_over_budget",
   "settings.languages_over_d1",

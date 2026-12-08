@@ -15,6 +15,7 @@ use plumblog_render::PushedTheme;
 use plumblog_render::pushed::MAX_DOCUMENT;
 use worker::js_sys::{JSON, Object, Reflect, Uint8Array};
 use worker::wasm_bindgen::JsValue;
+use worker::web_sys::ReadableStream;
 
 use super::Input;
 use crate::api::{Ctx, Principal, Reply};
@@ -56,7 +57,7 @@ async fn checked(ctx: &Ctx, body: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// The four package routes: `GET /api/v1/packages`, `PUT .../blobs/{sha}`, `POST .../themes`
+/// The four buffered package routes: `GET /api/v1/packages`, `PUT .../blobs/{sha}`, `POST .../themes`
 /// and `PUT .../themes/active`.
 ///
 /// # Errors
@@ -96,9 +97,42 @@ pub async fn handle(
     // The body the route table capped, as bytes: the wasm already holds it (an install's
     // document was loaded above), so it is not streamed.
     set(&handed, "body", &Uint8Array::from(body.as_slice()).into());
-    let out = lazy_js::call(&ctx.env, "packages", &handed, None)
-        .await
-        .map_err(|e| Error::new(ErrorCode::Internal, format!("packages module: {e}")))?;
+    let out = module(ctx, &handed, None).await?;
     let reply = lazy_js::answer(ctx, p, &out, ok, &[]).await?;
     Ok(if ok == 204 { Reply::empty() } else { reply })
+}
+
+async fn module(ctx: &Ctx, input: &Object, body: Option<ReadableStream>) -> Result<JsValue> {
+    lazy_js::call(&ctx.env, "packages", input, body)
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("packages module: {e}")))
+}
+
+/// `POST /api/v1/packages/zip`, its body a stream the wasm never reads (the route table checked
+/// `Content-Length` against the cap first; the module counts the stream again). The module reads
+/// and verifies the zip, checks the key pin and stores the files (`zip_open`); the document is
+/// then loaded here as [`checked`] loads a sent one, and installed (`zip_post`) with the signer
+/// `zip_open` found.
+///
+/// # Errors
+/// As [`handle`], and `package.invalid` with `reason` (a zip rule, `blog theme verify`'s names)
+/// or `package.key_changed`.
+pub async fn zip(ctx: &Ctx, p: &Principal, stream: ReadableStream) -> Result<Reply> {
+    let open = Object::new();
+    set(&open, "route", &"zip_open".into());
+    let out = module(ctx, &open, Some(stream)).await?;
+    if lazy_js::field(&out, "error").is_string() {
+        return lazy_js::answer(ctx, p, &out, 201, &[]).await;
+    }
+    let document = lazy_js::field(&out, "document")
+        .as_string()
+        .ok_or_else(|| Error::new(ErrorCode::Internal, "packages module: no document"))?;
+    checked(ctx, document.as_bytes()).await?;
+    let (post, json) = (Object::new(), Object::new());
+    set(&json, "signer", &lazy_js::field(&out, "signer"));
+    set(&post, "route", &"zip_post".into());
+    set(&post, "json", &json);
+    set(&post, "body", &Uint8Array::from(document.as_bytes()).into());
+    let out = module(ctx, &post, None).await?;
+    lazy_js::answer(ctx, p, &out, 201, &[]).await
 }

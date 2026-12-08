@@ -36,9 +36,10 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
 3. `blog theme check paper` must end with no errors (warnings are fine); each finding names a fix.
-4. `blog theme install paper` installs and activates it, no deploy (`--no-activate`: install only;
-   token: `PLUMBLOG_TOKEN`). `blog theme use <id>@<version>` switches or rolls back (`--default`:
-   the bundled one); `blog theme installed` lists them. No MCP tool installs code, by design.
+4. `blog theme install paper` (or `paper.zip` from step 5) installs and activates it, no deploy
+   (`--no-activate`: install only; token: `PLUMBLOG_TOKEN`); a signed zip pins its key, so other
+   keys or no key are refused (`package.key_changed`). `blog theme use <id>@<version>` switches or
+   rolls back (`--default`: bundled); `blog theme installed` lists them. No MCP tool installs code.
 5. To share it, sign it with a key made once outside the theme (`blog theme verify` checks a zip):
    ```sh
    blog theme keygen ~/keys
@@ -46,10 +47,9 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
    ```
 6. Deploy-based: `blog theme push`, `blog theme rollback` (`--to <id>`), `push --default`.
 
-Every file of a pushed theme is public on the site: never put tokens, keys or private notes in
-the folder (check refuses the obvious ones). Later `blog deploy` runs keep the pushed theme; if
-one says it cannot (`deploy.theme_unrecoverable`), push the folder again, or deploy with
-`--theme-default` only if the owner wants the default theme back.
+Every theme file is public: no tokens, keys or private notes (check refuses the obvious ones).
+Deploys keep a pushed theme; on `deploy.theme_unrecoverable` push again (`--theme-default` only
+if the owner asks). If an installed theme fails to load, the default shows: install a new version.
 
 Rules a theme must keep: colors only through tokens with light and dark values, no text outside
 its `locales/`, PageSpeed 100 and no layout shift. Every file it uses (`asset()`, fonts, scripts,
