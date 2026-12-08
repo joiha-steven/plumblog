@@ -52,6 +52,7 @@ const LOADS = {
   "options/extra.ts": ["settings", "options"],
   "options/code.ts": ["settings", "options"],
   "options/menu.ts": ["settings", "options"],
+  "packages/index.ts": ["settings", "options", "packages"], // uploaded themes, drawn inside Appearance (options/index.ts)
   "syslog/screen.ts": ["syslog", "settings"],
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],
@@ -150,6 +151,30 @@ test("the shell draws core keys only, and CORE_KEYS is exactly what it uses of t
 test("every error.* key the admin draws is listed in AREA_KEYS, and none is listed unused", () => {
   const used = new Set(tsFiles(new Set(Object.keys(inputs))).flatMap((f) => [...keysOf(f)]).filter((k) => k.startsWith("error.")));
   assert.deepEqual([...used].sort(), [...AREA_KEYS.keys()].filter((k) => k.startsWith("error.")).sort());
+});
+
+// A key built at run time would pass the test above (it only sees literals) and then show raw.
+// A key on a line after its `t(` counts too: the tests here read line by line and would miss it.
+const BUILT = /(?<![\w.])t\(\s*(?:`error\.|`\$\{|[^\s"`)]|"[^"\n]*"\s*\+|(?<=\n[ \t]*)["`])/g;
+/** The 1-based lines of `text` where such a call starts, comment lines left out. */
+const builtKeys = (text) => {
+  const code = text.replace(/^[ \t]*(\/\/|\*|\/\*).*$/gm, "");
+  return [...code.matchAll(BUILT)].map((m) => code.slice(0, m.index).split("\n").length);
+};
+
+test("the guard against built keys catches each way to write one", () => {
+  for (const bad of ['t(`error.${x}`)', "t(key)", 't("error." + x)', "t(`${key}`)", "t(`${ns}.title`)", "t(\n  key,\n)", 't(\n  "error.x",\n)']) assert.equal(builtKeys(bad).length, 1, bad);
+  for (const fine of ['t("admin.a")', "t(`admin.x.${y}`)", " * t(key) in a comment", "// t(key)", "format(value)"]) assert.deepEqual(builtKeys(fine), [], fine);
+});
+
+test("no t() call builds an error.* key, or takes its key from a variable", () => {
+  const bad = [];
+  for (const f of tsFiles(new Set(Object.keys(inputs)))) {
+    if (f === `${SRC}i18n.ts`) continue; // t() itself
+    const lines = readFileSync(rootPath + f, "utf8").split("\n");
+    for (const n of builtKeys(lines.join("\n"))) bad.push(`${f}:${n}: ${lines[n - 1].trim()}`);
+  }
+  assert.deepEqual(bad, [], "write the key out on the line of its t( (a template needs an admin.* prefix and its // i18n: list)");
 });
 
 test("a lazy entry's modules use only core keys and the keys of the areas it loads", () => {

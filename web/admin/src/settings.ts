@@ -13,7 +13,8 @@ import { redirectsSection, updateSection, usersSection, webhooksSection } from "
 import { getOnce } from "./early";
 import { helpPair, labelRow, type Help } from "./help";
 import { resetPhrase, unitText } from "./units";
-import { browserZone, setSiteZone, zoneCity, zoneNice } from "./zone-clock";
+import { browserZone, setSiteZone } from "./zone-clock";
+import { zoneField } from "./settings-zone";
 import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
 
 interface Entry {
@@ -229,9 +230,9 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
     // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
     // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
     type Zones = { timezones: string[]; resolved: string | null };
-    const zones = api.call<Zones>("GET", "/api/v1/timezones");
+    const zones = getOnce<Zones>(api, "/api/v1/timezones");
     void Promise.all([getOnce<{ settings: Record<string, unknown>; plans?: Plans }>(api, "/api/v1/settings"), parts, zones])
-      .then(async ([r, p, z]) => {
+      .then(([r, p, z]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -242,13 +243,12 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
       }
       const names = z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [];
       const mine = browserZone();
-      let here = names.includes(mine) ? mine : undefined;
-      // An alias ("Asia/Saigon") needs the Worker to name its zone: asked only while the mode is off.
-      if (!here && names.length > 0 && r.value.settings?.["anonymity"] !== true) {
-        const a = await api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`);
-        if (a.ok && typeof a.value?.resolved === "string" && names.includes(a.value.resolved)) here = a.value.resolved;
-      }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, here }, { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans }));
+      // An alias ("Asia/Saigon") needs the Worker to name its zone: asked only while the mode is
+      // off, and after the form has painted, since it only fills the note's button (#229).
+      const alias = !names.includes(mine) && names.length > 0 && r.value.settings?.["anonymity"] !== true
+        ? (): Promise<string | undefined> => api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`).then((a) => (a.ok ? (a.value?.resolved ?? undefined) : undefined))
+        : undefined;
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, alias }, { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans }));
       })
       .catch((e: unknown) => {
         // Whatever throws while the form is built must not leave the skeleton up for good.
@@ -337,7 +337,7 @@ function rich(text: string): (HTMLElement | string)[] {
   return text.split("`").map((p, i) => (i % 2 ? h("code", {}, p) : p)).filter((p) => p !== "");
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; here: string | undefined }, plan: PlanInfo): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; alias: (() => Promise<string | undefined>) | undefined }, plan: PlanInfo): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
@@ -425,31 +425,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   };
   const icon = image("site_icon");
   const social = image("site_image");
-  // The zone: no row is UTC for readers. Only the Worker's own list is offered, plus a stored name that is not in it.
-  const here = zones.here;
-  const tzNames = [...new Set([...zones.names, ...(initial.site_timezone ? [initial.site_timezone] : [])])];
-  // As people read a zone ("Ho Chi Minh (UTC+7)", the way the schedule picker names it), the IANA name after it.
-  const now = Date.now();
-  const tzOptions = tzNames.map((n) => ({ n, label: `${zoneNice(n, now)} \u00b7 ${n}`, key: zoneCity(n) })).sort((a, b) => a.key.localeCompare(b.key, lang()) || a.n.localeCompare(b.n));
-  const tz = h(
-    "select",
-    { class: "select" },
-    h("option", { value: "", selected: initial.site_timezone === "" }, t("admin.settings.timezone_unset")),
-    ...tzOptions.map((o) => h("option", { value: o.n, selected: o.n === initial.site_timezone }, o.label)),
-  );
-  tz.value = initial.site_timezone;
-  // While none is stored: say what that means here, and offer this browser's zone in one click (never set for them).
-  // Stacked: the text across the whole field and the button under it, never squeezed beside it.
-  const tzNote = h("div", { class: "tzhint" }, h("p", { class: "hint" }, t("admin.settings.timezone_unset_note", { zone: here ? zoneNice(here) : zoneCity(browserZone()) })));
-  if (here) {
-    const useBtn = h("button", { class: "btn", type: "button" }, t("admin.settings.timezone_use", { zone: zoneNice(here) }));
-    useBtn.addEventListener("click", () => {
-      tz.value = here;
-      tz.dispatchEvent(new Event("change"));
-      tz.focus();
-    });
-    tzNote.append(useBtn);
-  }
+  const { tz, tzNote, offer } = zoneField(initial.site_timezone, zones.names, zones.alias !== undefined);
   // Anonymity mode (saved value): the site is on UTC, the zone cannot be set, and this admin uses the browser's own.
   const anonOn = (): boolean => base.anonymity === "true";
   // A switch-on whose answer and re-read were both lost: the mode may be on, so the zone stays locked until a reload tells.
@@ -984,6 +960,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   afterPaint(form, () => {
     paint();
     showUsage(loadUsage(api));
+    void zones.alias?.().then(offer);
     if (!offline()) icons(api, status, iconBeside);
   });
   return form;

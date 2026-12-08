@@ -279,7 +279,9 @@ describe("R2 page store", () => {
     assert.equal(r.res.headers.get(MARK), "js");
     assert.equal(r.res.headers.get(WASM), null, "an R2 hit on a new isolate loaded wasm");
     assert.equal(r.body, feed.body);
-    assert.deepEqual(headersOf(r.res), headersOf(feed.res));
+    // The same headers but one: an answer names the version that served it, never the one that
+    // rendered the stored copy (#505).
+    assert.deepEqual(headersOf(r.res), { ...headersOf(feed.res), "x-plumblog-version": newId });
 
     const page = await read(w, PATH);
     assert.equal(page.res.headers.get(CACHE), "miss", "neither the old Cache API entry nor the old R2 object is served");

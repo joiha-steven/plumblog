@@ -145,6 +145,8 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
         // Only the `?lang=` URLs answer: the screens must ask for the list in the UI language.
         if (path === "/api/v1/themes?lang=en") return ok({ themes });
         if (path === "/api/v1/plugins?lang=en") return ok({ plugins });
+        // The uploaded-themes panel under the theme list (packages/index.ts, its own tests).
+        if (path === "/api/v1/packages") return ok({ packages: [] });
         let hit = /^\/api\/v1\/themes\/([^/]+)\/declarations/.exec(path);
         if (hit) return ok(decls);
         if (/^\/api\/v1\/themes\/[^/]+\/options$/.test(path)) return ok({ options: stored });
@@ -285,7 +287,7 @@ test("Appearance: only changed keys are sent, with typed values", async () => {
   assert.deepEqual(sent, { accent: { light: "#112233", dark: "#e2a3d2" }, dense: false, links: ["x", "second"], logo: 7, size: 35, style: "b", title: "Hi there" });
   assert.ok(w.every((c) => c.method === "PUT" && c.path.startsWith("/api/v1/themes/spring/options/")));
   assert.equal(typeof w.find((c) => c.path.endsWith("/size")).body.value, "number");
-  assert.match(s.$("[role=status]").textContent, /Saved/);
+  assert.match(s.$("form [role=status]").textContent, /Saved/);
   assert.equal(s.save().disabled, true, "saved: nothing left to send");
   await s.submit();
   assert.equal(s.writes().length, 7, "a second save sends nothing");
@@ -323,7 +325,7 @@ test("Appearance: a server error lands on its field, the other keys still save",
   assert.equal(s.$("#app-title").getAttribute("aria-invalid"), "true");
   assert.match(s.$("#app-title").getAttribute("aria-describedby"), /app-title-err/);
   assert.equal(s.$("#app-dense-err").hidden, true);
-  assert.match(s.$("[role=status]").textContent, /not saved/);
+  assert.match(s.$("form [role=status]").textContent, /not saved/);
   assert.equal(s.save().disabled, false, "the failed key can be sent again");
 });
 
@@ -358,20 +360,20 @@ test("Appearance: reset all asks first, then deletes every stored option", async
   assert.deepEqual(s.writes().map((c) => [c.method, c.path]), [["DELETE", "/api/v1/themes/spring/options"]]);
   assert.equal(s.$("#app-size").value, "55");
   assert.equal(s.$("#app-title").value, "Hello");
-  assert.match(s.$("[role=status]").textContent, /back to its default/);
+  assert.match(s.$("form [role=status]").textContent, /back to its default/);
 });
 
 test("Appearance: offline turns Save off with a message, and back on when the network returns", async () => {
   const s = await mount("appearance", { offline: true });
-  assert.match(s.$("[role=status]").textContent, /offline/i);
+  assert.match(s.$("form [role=status]").textContent, /offline/i);
   s.type("#app-title", "x");
   assert.equal(s.save().disabled, true);
   s.go(false);
-  assert.equal(s.$("[role=status]").textContent, "");
+  assert.equal(s.$("form [role=status]").textContent, "");
   assert.equal(s.save().disabled, false);
   s.go(true);
   assert.equal(s.save().disabled, true);
-  assert.match(s.$("[role=status]").textContent, /offline/i);
+  assert.match(s.$("form [role=status]").textContent, /offline/i);
 });
 
 test("Appearance: a list takes up to max_items and drops blank lines", async () => {
@@ -595,13 +597,13 @@ test("Appearance: the color control on a failed save, offline and without permis
   s.type("#app-accent-light", "#123456");
   await s.submit();
   assert.equal(s.$("#app-accent-err").hidden, false);
-  assert.match(s.$("[role=status]").textContent, /not saved/);
+  assert.match(s.$("form [role=status]").textContent, /not saved/);
 
   s = await mount("appearance", { offline: true, stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
   s.click(swatches(s, "light").theme);
   assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "offline, the swatches still work on the page");
   assert.equal(s.save().disabled, true);
-  assert.match(s.$("[role=status]").textContent, /offline/i);
+  assert.match(s.$("form [role=status]").textContent, /offline/i);
 });
 
 test("Appearance: one offered choice is shown as text, with nothing to pick or reset", async () => {
@@ -754,7 +756,8 @@ test("Plugins: a principal without plugin.manage reads the list, every switch is
 test("Appearance: the themes list and the options block have different headings", async () => {
   const a = await mount("appearance");
   const heads = [...a.box.querySelectorAll("h2, h3")].map((x) => x.textContent);
-  assert.deepEqual(heads.slice(0, 3), ["Appearance", "Themes", "Customize the active theme"]);
+  // Uploaded themes (packages/index.ts) sit under the list, before the active theme's options.
+  assert.deepEqual(heads.slice(0, 4), ["Appearance", "Themes", "Uploaded themes", "Customize the active theme"]);
   // The theme's own groups sit one level below that block, in the caption style; no group is an h3.
   const groups = [...a.box.querySelectorAll(".grp[id^='app-g-']")];
   assert.ok(groups.length > 0);
@@ -945,7 +948,8 @@ test("Appearance: the active theme is asked for by the alias, beside the list, a
   assert.ok(box.querySelector("form"), "the form is drawn from the early answers");
   // The Main menu section (options/menu.ts) reads the settings and the published pages it can add
   // (#449): its own reads, not a repeat of the theme's.
-  const menuReads = ["/api/v1/settings", "/api/v1/posts?kind=page&status=published&limit=100"];
+  // The uploaded-themes panel reads its own list too.
+  const menuReads = ["/api/v1/settings", "/api/v1/posts?kind=page&status=published&limit=100", "/api/v1/packages"];
   assert.equal(calls.filter((p) => !menuReads.includes(p)).length, 3, "nothing was fetched again");
   assert.ok(box.querySelector("section[aria-label=Themes]"), "the list is drawn from its early answer");
 });
@@ -1291,4 +1295,36 @@ test("help: a declared option's help sits behind a \"?\" instead of showing all 
   assert.equal(s.$("#app-style-hint"), null, "no always-visible copy of the help");
   b.click();
   assert.equal(s.$("#app-style-help").hidden, false);
+});
+
+// The hidden Options tab fills after the theme list's paint (#229): a tap before that must not meet an empty panel.
+test("Appearance: Options tapped before the first paint shows loading rows, then the form", async () => {
+  const real = globalThis.PerformanceObserver;
+  // Every observer hears the paint, as in a browser: the uploaded-themes block waits for it too.
+  const observers = [];
+  const painted = () => observers.forEach((run) => run());
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(run) {
+      observers.push(run);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    win.history.replaceState(null, "", "/admin/settings/appearance");
+    const s = await mount("appearance");
+    s.click(s.box.querySelectorAll("[role=tab]")[1]);
+    const panel = s.$("#th-p-options");
+    assert.equal(panel.hidden, false);
+    assert.ok(panel.querySelector("[aria-busy=true]"), "loading rows, not an empty panel");
+    assert.equal(panel.querySelector("form"), null);
+    painted();
+    await new Promise((r) => setTimeout(r, 250)); // afterPaint's pause
+    await settle();
+    assert.ok(panel.querySelector("form"), "the form is there");
+    assert.equal(panel.querySelector(":scope > [aria-busy=true]"), null, "and the placeholder is gone");
+  } finally {
+    globalThis.PerformanceObserver = real;
+  }
 });

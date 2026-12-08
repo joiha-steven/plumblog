@@ -1,0 +1,1 @@
+- Spring: on tablets and small windows, opening search no longer slices the line under the header in half. The search field now sits on the header, as it does on phones (#518).

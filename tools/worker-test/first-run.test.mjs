@@ -225,3 +225,47 @@ test("generated keys never leave the Worker: no API route, MCP tool or export re
   assert.ok(bare.length > 3, tools.map((t) => t.name).join(" "));
   for (const t of bare) assert.deepEqual(leaks(await mcp("tools/call", { name: t.name, arguments: {} })), [], t.name);
 });
+
+// `blog setup owner` (crates/cli/src/owner.rs): a code it stored itself, then this one request
+// with the configured site origin as `Origin` (not the address dialled), and no browser.
+test("blog setup owner's request creates the owner once, and its password signs in", async () => {
+  const ORIGIN = "https://blog.example";
+  const CLI_PASSWORD = "correct horse battery";
+  const w = await startWorker({ seedSql: `${codeSeed}
+    INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', ${sq(JSON.stringify(ORIGIN))}, ${T}), ('site_id', '"site-1"', ${T});` });
+  try {
+    const post = async (path, body, ip, origin = ORIGIN) => {
+      const res = await fetch(w.url + path, {
+        method: "POST",
+        headers: { "cf-connecting-ip": ip, origin, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      return { status: res.status, text, json: text ? JSON.parse(text) : null };
+    };
+    // The value the Rust CLI's own unit test pins for this site id, login and password.
+    const login = "\u00dcnal Owner";
+    const stretched = (await pbkdf2Async(CLI_PASSWORD, "plumblog:site-1:\u00fcnal owner", 600000, 32, "sha256")).toString("base64url");
+    assert.equal(stretched, "ckHgsSDWB0R4OIaW8GXRYuZ8Y_CywCPYpKxIj6MdeaA");
+    const body = { code: CODE, login, slug: "\u00fcnal-owner", display_name: login, password: stretched };
+
+    refused(await post("/api/auth/setup", body, "198.51.100.20", w.url), 403, "auth.forbidden");
+    refused(await post("/api/auth/setup", { ...body, code: "WRONG-CODE0-00000-00000" }, "198.51.100.21"), 403, "setup.invalid");
+    assert.equal(users(w), 0);
+
+    const made = await post("/api/auth/setup", body, "198.51.100.22");
+    assert.equal(made.status, 201, made.text);
+    assert.equal(users(w), 1);
+    assert.equal(w.query("SELECT role FROM users")[0].role, "owner");
+
+    // A second run, even with the same code, creates nobody.
+    refused(await post("/api/auth/setup", { ...body, login: "other", slug: "other" }, "198.51.100.23"), 403, "setup.invalid");
+    assert.equal(users(w), 1);
+    // What the sign-in page sends for the same password.
+    const signed = await post("/api/auth/login", { login, password: stretched }, "198.51.100.24");
+    assert.equal(signed.status, 200, signed.text);
+    for (const secret of [CODE, CLI_PASSWORD, stretched]) assert.ok(!w.log().includes(secret), "a secret reached the log");
+  } finally {
+    await w.stop();
+  }
+});
