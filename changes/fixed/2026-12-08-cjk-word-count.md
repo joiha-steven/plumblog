@@ -1,0 +1,1 @@
+- Word counts, reading times and automatic excerpts now count Chinese and Japanese text by character, so a Japanese post no longer shows one word or gets cut too short. A lone ellipsis is no longer a word, and an excerpt drops a full stop right before its closing ellipsis (#535).

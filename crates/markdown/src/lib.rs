@@ -17,7 +17,7 @@ mod text;
 
 pub use comment::{COMMENT_LINK_REL, CommentHtml, render_comment};
 pub use marks::HIGHLIGHT_COLORS;
-pub use text::{heading_id, word_count};
+pub use text::{excerpt, heading_id, word_count};
 
 /// A TeX formula that did not render.
 pub const MATH_INVALID: &str = "markdown.math_invalid";

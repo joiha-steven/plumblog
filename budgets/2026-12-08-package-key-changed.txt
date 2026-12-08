@@ -1,3 +1,3 @@
-# why: the package key error (`package.key_changed`, #456 step B: a signed theme's key is pinned, another key or none is refused) joins ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer: shell 26991 -> 26995, editor load 187825 over a cap of 187821. After merging main with setup.secret_weak (#539) the shell is 26998 over a cap of 26997.
+# why: the package key error (`package.key_changed`, #456 step B: a signed theme's key is pinned, another key or none is refused) joins ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer: shell 26991 -> 26995, editor load 187825 over a cap of 187821. After merging main with setup.secret_weak (#539) the shell is 26998 over a cap of 26997; after main with the five locales (#531) and #545, 27185 over 27184.
 editor-load 10
-shell 4
+shell 6

@@ -1,0 +1,221 @@
+{
+ "counts": [
+  {
+   "name": "editor title and body: a hyphenated title is one word",
+   "text": "goal-post One two three four.",
+   "words": 5,
+   "minutes": 1
+  },
+  {
+   "name": "en",
+   "text": "one two  three\nfour",
+   "words": 4,
+   "minutes": 1
+  },
+  {
+   "name": "vi",
+   "text": "Vi\u1ec7t Nam \u0111\u1eb9p l\u1eafm",
+   "words": 4,
+   "minutes": 1
+  },
+  {
+   "name": "ko spaced words stay words",
+   "text": "\uc548\ub155\ud558\uc138\uc694 \uc138\uacc4\ub294 \uc544\ub984\ub2f5\ub2e4",
+   "words": 3,
+   "minutes": 1
+  },
+  {
+   "name": "ja",
+   "text": "\u543e\u8f29\u306f\u732b\u3067\u3042\u308b\u3002\u540d\u524d\u306f\u307e\u3060\u7121\u3044\u3002",
+   "words": 14,
+   "minutes": 1
+  },
+  {
+   "name": "zh-hans",
+   "text": "\u4f60\u597d\uff0c\u4e16\u754c\uff01\u4eca\u5929\u5929\u6c14\u5f88\u597d\u3002",
+   "words": 10,
+   "minutes": 1
+  },
+  {
+   "name": "zh-hant",
+   "text": "\u6f22\u5b57\u8207\u6a19\u9ede\uff0c\u9084\u6709\u300c\u5f15\u865f\u300d\u3002",
+   "words": 9,
+   "minutes": 1
+  },
+  {
+   "name": "mixed ja and English",
+   "text": "Rust \u306f\u901f\u3044\u3002Fast!",
+   "words": 5,
+   "minutes": 1
+  },
+  {
+   "name": "cjk punctuation only",
+   "text": "\u300c\u3002\u300d\u3001\uff01\uff1f",
+   "words": 0,
+   "minutes": 0
+  },
+  {
+   "name": "halfwidth katakana",
+   "text": "\uff76\uff80\uff76\uff85",
+   "words": 4,
+   "minutes": 1
+  },
+  {
+   "name": "empty",
+   "text": "",
+   "words": 0,
+   "minutes": 0
+  },
+  {
+   "name": "1000 ja characters read in 2 minutes",
+   "text": "\u5b57",
+   "words": 1000,
+   "minutes": 2,
+   "repeat": 1000
+  },
+  {
+   "name": "1000 English words read in 5 minutes",
+   "text": "word ",
+   "words": 1000,
+   "minutes": 5,
+   "repeat": 1000
+  },
+  {
+   "name": "230 words plus 500 characters make 2 minutes",
+   "text": "word ",
+   "words": 730,
+   "minutes": 2,
+   "repeat": 230,
+   "tail": "\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57\u5b57"
+  },
+  {
+   "name": "thai with spaces counts per character too",
+   "text": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 ",
+   "words": 160,
+   "minutes": 1,
+   "repeat": 40
+  },
+  {
+   "name": "thai without spaces counts per character",
+   "text": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35\u0e04\u0e23\u0e31\u0e1a",
+   "words": 7,
+   "minutes": 1
+  },
+  {
+   "name": "lao and khmer count per character",
+   "text": "\u0eaa\u0eb0\u0e9a\u0eb2\u0e8d\u0e94\u0eb5 \u17a2\u17d2\u1793\u1780 \u1791\u17b6\u17c6\u1784",
+   "words": 11,
+   "minutes": 1
+  },
+  {
+   "name": "NFD kana voicing mark stays on its letter",
+   "text": "\u304b\u3099\u304d",
+   "words": 2,
+   "minutes": 1
+  },
+  {
+   "name": "ideographic variation sequence is one character",
+   "text": "\u8fba\udb40\udd00",
+   "words": 1,
+   "minutes": 1
+  },
+  {
+   "name": "hyphenated word is one word",
+   "text": "well-known fact",
+   "words": 2,
+   "minutes": 1
+  },
+  {
+   "name": "url is one word",
+   "text": "see https://example.com/a?b=1 now",
+   "words": 3,
+   "minutes": 1
+  },
+  {
+   "name": "CJK Extension G and H",
+   "text": "\ud880\udc00\ud888\udfaf",
+   "words": 2,
+   "minutes": 1
+  },
+  {
+   "name": "Kana Supplement",
+   "text": "\ud82c\udc00\ud82c\udd6f",
+   "words": 2,
+   "minutes": 1
+  },
+  {
+   "name": "Katakana Phonetic Extensions",
+   "text": "\u31f0\u31ff",
+   "words": 2,
+   "minutes": 1
+  },
+  {
+   "name": "Kangxi and CJK Radicals Supplement",
+   "text": "\u2e80\u2f00\u2fdf",
+   "words": 3,
+   "minutes": 1
+  }
+ ],
+ "excerpts": [
+  {
+   "name": "en cut at 2 words",
+   "text": "one two three",
+   "max": 2,
+   "excerpt": "one two\u2026"
+  },
+  {
+   "name": "en short enough",
+   "text": "one two",
+   "max": 5,
+   "excerpt": "one two"
+  },
+  {
+   "name": "ja cut by character, 2 per word",
+   "text": "\u3042\u3044\u3046\u3048\u304a\u304b\u304d\u304f\u3051\u3053\u3055\u3057\u3059\u305b\u305d",
+   "max": 5,
+   "excerpt": "\u3042\u3044\u3046\u3048\u304a\u304b\u304d\u304f\u3051\u3053\u2026"
+  },
+  {
+   "name": "ja cut falls back to a sentence end near the limit",
+   "text": "\u4eca\u65e5\u306f\u6674\u308c\u3067\u3057\u305f\u3002\u660e\u65e5\u306f\u96e8\u306b\u306a\u308b\u3002",
+   "max": 5,
+   "excerpt": "\u4eca\u65e5\u306f\u6674\u308c\u3067\u3057\u305f\u3002\u2026"
+  },
+  {
+   "name": "ja sentence end too early is ignored",
+   "text": "\u6674\u308c\u3002\u660e\u65e5\u306f\u96e8\u306b\u306a\u308b\u3067\u3057\u3087\u3046",
+   "max": 5,
+   "excerpt": "\u6674\u308c\u3002\u660e\u65e5\u306f\u96e8\u306b\u306a\u308b\u3067\u2026"
+  },
+  {
+   "name": "zh whole text fits",
+   "text": "\u4f60\u597d\uff0c\u4e16\u754c\uff01",
+   "max": 5,
+   "excerpt": "\u4f60\u597d\uff0c\u4e16\u754c\uff01"
+  },
+  {
+   "name": "mixed ja and English",
+   "text": "Rust \u306f\u901f\u3044\u3002Fast and safe",
+   "max": 3,
+   "excerpt": "Rust \u306f\u901f\u3044\u3002\u2026"
+  },
+  {
+   "name": "zero hides the excerpt",
+   "text": "one two",
+   "max": 0,
+   "excerpt": ""
+  },
+  {
+   "name": "thai cut by character, spaces or not",
+   "text": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 \u0e04\u0e23\u0e31\u0e1a",
+   "max": 4,
+   "excerpt": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35\u2026"
+  },
+  {
+   "name": "thai tone and vowel marks stay on their letter",
+   "text": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35",
+   "max": 2,
+   "excerpt": "\u0e2a\u0e27\u0e31\u2026"
+  }
+ ]
+}

@@ -20,7 +20,7 @@ import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
-import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefixes, wrap } from "./commands";
+import { HIGHLIGHTS, heading, highlight, highlightAt, link, linePrefixes, wrap } from "./commands";
 import { appKey, editorKeys, shortcutOf, withKey } from "./keys";
 import { openSheet } from "./sheet";
 import { openHeadings } from "./jump";
@@ -671,9 +671,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
 
   const text = (): Text => [titleIn.value, view.state.doc.toString(), fields];
   const count = () => {
-    const words = countWords(`${titleIn.value} ${view.state.doc.toString()}`);
-    wc.show(words, fields.word_goal);
-    wc2.show(words, fields.word_goal);
+    const all = `${titleIn.value} ${view.state.doc.toString()}`;
+    wc.show(all, fields.word_goal);
+    wc2.show(all, fields.word_goal);
     pubState();
   };
   /** The word goal popover, from the word count: saved with the post like a field (meta.ts). */

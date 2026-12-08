@@ -478,28 +478,10 @@ pub(crate) fn civil(unix: i64) -> (i32, u32, u32) {
     )
 }
 
-/// First `max` words of `text`; an ellipsis marks a cut. 0 means no excerpt.
+/// First `max` words of `text`; an ellipsis marks a cut. 0 means no excerpt. The markdown
+/// crate's rule, so CJK text (no spaces) is cut by characters, half a word each.
 pub(crate) fn cut_words(text: &str, max: usize) -> String {
-    if max == 0 {
-        return String::new();
-    }
-    let mut seen = 0;
-    for (i, _) in text.match_indices(char::is_whitespace) {
-        if !text[..i].ends_with(char::is_whitespace) {
-            seen += 1;
-            if seen == max {
-                let rest = text[i..].trim();
-                if rest.is_empty() {
-                    break;
-                }
-                return format!(
-                    "{}\u{2026}",
-                    text[..i].trim_end_matches([',', ';', ':', '.'])
-                );
-            }
-        }
-    }
-    text.trim().to_owned()
+    plumblog_markdown::excerpt(text, max)
 }
 
 /// The first letter or digit of `title`, upper-cased: a leading quote, bracket, emoji or flag
@@ -569,5 +551,13 @@ mod tests {
         assert_eq!(cut_words("one two", 2), "one two");
         assert_eq!(cut_words("one two", 5), "one two");
         assert_eq!(cut_words("one two", 0), "");
+        // No spaces in Japanese: cut by character, two to a word.
+        assert_eq!(
+            cut_words(
+                "\u{3042}\u{3044}\u{3046}\u{3048}\u{304a}\u{304b}\u{304d}\u{304f}\u{3051}\u{3053}\u{3055}\u{3057}\u{3059}",
+                5
+            ),
+            "\u{3042}\u{3044}\u{3046}\u{3048}\u{304a}\u{304b}\u{304d}\u{304f}\u{3051}\u{3053}\u{2026}"
+        );
     }
 }

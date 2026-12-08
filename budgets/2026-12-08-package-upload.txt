@@ -1,3 +1,2 @@
-# why: Appearance uploads a theme zip (#456 step C): the API client's raw-body call takes POST as well as PUT and answers the installed row, so the admin needs no second upload path; the panel itself is a lazy chunk. Measured: shell 26995 -> 26999 (cap 26997), editor load 187832 (cap 187831).
-shell 10
-editor-load 10
+# why: Appearance uploads a theme zip (#456 step C): the API client's raw-body call takes POST as well as PUT and answers the installed row, so the admin needs no second upload path; the panel itself is a lazy chunk. Measured on main after #540: shell 27185 -> 27203 (cap 27186); editor load 188158 needs no raise.
+shell 18
