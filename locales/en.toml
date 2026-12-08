@@ -1707,6 +1707,10 @@ step_check = "6. Check it:"
 never_share = "Never paste the token into a chat, an issue or a committed file. If it leaks, roll it on the API tokens page."
 
 [admin.settings]
+leave_title = "Leave without saving?"
+leave_body = "Your changes on this page are not saved yet. Leaving drops them."
+leave_stay = "Stay"
+leave_go = "Leave without saving"
 sections = "Settings sections"
 general = "General"
 users = "People"

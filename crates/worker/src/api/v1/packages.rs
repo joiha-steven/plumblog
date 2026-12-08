@@ -13,7 +13,7 @@ use plumblog_model::api::RouteId;
 use plumblog_model::package_store::{MAX_THEME_UPLOAD, PackageKind, PackageRef};
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_render::pushed::MAX_DOCUMENT;
-use plumblog_render::{PushedPlugin, PushedTheme};
+use plumblog_render::{DocumentHead, PushedPlugin, PushedTheme};
 use worker::js_sys::{JSON, Object, Reflect, Uint8Array};
 use worker::wasm_bindgen::JsValue;
 use worker::web_sys::ReadableStream;
@@ -38,49 +38,48 @@ fn set(o: &Object, key: &str, v: &JsValue) {
 /// storing.
 async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result<()> {
     let text = std::str::from_utf8(body).map_err(|_| package_invalid("the body is not UTF-8"))?;
-    let v: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| package_invalid(format!("document: {e}")))?;
-    let field = |k: &str| v.get(k).and_then(serde_json::Value::as_str);
-    let id = field("id").unwrap_or_default();
+    // Only `id` and `kind`: the document is parsed once more below, as its kind.
+    let head = DocumentHead::parse(text).map_err(package_invalid)?;
+    let id = head.id.as_deref().unwrap_or_default();
     let pid = plumblog_model::package::PackageId::parse(id)
         .map_err(|e| package_invalid(format!("id {id:?} is not <author>/<name>: {e:?}")))?;
-    let sent = field("kind").unwrap_or("theme");
+    let sent = head.kind.as_deref().unwrap_or("theme");
     if PackageKind::parse(sent) != Some(kind) {
         return Err(package_invalid(format!(
             "document: kind {sent:?} is not a {}",
             kind.as_str()
         )));
     }
-    let (version, hash, input) = match kind {
-        PackageKind::Theme => {
-            let doc = PushedTheme::parse(text, &pid.name).map_err(package_invalid)?;
-            let input = doc.hash_input();
-            (doc.version, doc.hash, input)
-        }
-        PackageKind::Plugin => {
-            let doc = PushedPlugin::parse(text, &pid.name).map_err(package_invalid)?;
-            let input = doc.hash_input();
-            (doc.version, doc.hash, input)
-        }
-    };
-    let r = PackageRef::new(kind, id, &version, &hash)
-        .ok_or_else(|| package_invalid(format!("version {version:?} is not semver")))?;
-    let got = hex(&ctx.crypto.sha256(&input).await?);
-    if got != hash {
-        return Err(package_invalid(format!(
-            "hash {hash} does not match the content ({got})"
-        )));
-    }
     match kind {
         PackageKind::Theme => {
             let doc = PushedTheme::parse(text, &pid.name).map_err(package_invalid)?;
+            let r = package_ref(kind, id, &doc.version, &doc.hash)?;
+            hash_matches(ctx, &doc.hash, &doc.hash_input()).await?;
             crate::theme_runtime::load_theme(&pid.name, &doc, &r.assets_url())
                 .map_err(package_invalid)?;
         }
         PackageKind::Plugin => {
+            let doc = PushedPlugin::parse(text, &pid.name).map_err(package_invalid)?;
+            let r = package_ref(kind, id, &doc.version, &doc.hash)?;
+            hash_matches(ctx, &doc.hash, &doc.hash_input()).await?;
             let bundled: Vec<&str> = source::PLUGIN_FILES.iter().map(|(n, _)| *n).collect();
-            crate::plugin_package::check(&r, text, &bundled).map_err(package_invalid)?;
+            crate::plugin_package::check_parsed(&r, &doc, &bundled).map_err(package_invalid)?;
         }
+    }
+    Ok(())
+}
+
+fn package_ref(kind: PackageKind, id: &str, version: &str, hash: &str) -> Result<PackageRef> {
+    PackageRef::new(kind, id, version, hash)
+        .ok_or_else(|| package_invalid(format!("version {version:?} is not semver")))
+}
+
+async fn hash_matches(ctx: &Ctx, hash: &str, input: &[u8]) -> Result<()> {
+    let got = hex(&ctx.crypto.sha256(input).await?);
+    if got != hash {
+        return Err(package_invalid(format!(
+            "hash {hash} does not match the content ({got})"
+        )));
     }
     Ok(())
 }

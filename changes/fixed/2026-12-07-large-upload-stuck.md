@@ -1,0 +1,1 @@
+- A large upload could get stuck when the last step failed. Every retry answered with an error until the upload expired. Trying again now finishes it without sending the file a second time (#495).

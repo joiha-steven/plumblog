@@ -34,7 +34,11 @@ const DEACTIVATE = [
 // is recomputed from the active rows (sorted by id) in the same batch, with `content_version + 1`
 // only when it changes; the reader loads at most MAX_ACTIVE_PLUGINS (plugin_package.rs).
 const MAX_ACTIVE_PLUGINS = 16;
-const PLUGIN_REFS = "(SELECT group_concat(r, ',') FROM (SELECT id || '@' || version || '#' || substr(hash, 1, 16) AS r FROM packages WHERE kind = 'plugin' AND status = 'active' ORDER BY id))";
+// group_concat's order over an ordered subquery is not guaranteed (and `group_concat(x, ','
+// ORDER BY x)` needs SQLite 3.44): the walk below joins the refs in id order by construction,
+// so a repeated activation compares equal and leaves the content version alone. One active row
+// per id (0038), at most 16 of them.
+const PLUGIN_REFS = "(WITH RECURSIVE a(id, r) AS (SELECT id, id || '@' || version || '#' || substr(hash, 1, 16) FROM packages WHERE kind = 'plugin' AND status = 'active'), w(id, s) AS (SELECT id, r FROM a WHERE id = (SELECT min(id) FROM a) UNION ALL SELECT a.id, w.s || ',' || a.r FROM w JOIN a ON a.id = (SELECT min(id) FROM a WHERE id > w.id)) SELECT s FROM w WHERE id = (SELECT max(id) FROM a))";
 const PLUGIN_SET = `UPDATE site SET plugin_packages = ${PLUGIN_REFS}, content_version = content_version + 1 WHERE id = 1 AND plugin_packages IS NOT ${PLUGIN_REFS}`;
 // ?1 id, ?2 version: that row exists and is not active, no other active plugin has its name
 // (the part after the slash), and the active set has room for it.
