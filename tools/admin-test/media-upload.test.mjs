@@ -76,6 +76,10 @@ test("a failed upload is named by what the writer can do about it", () => {
   assert.equal(m.faultOf({ code: "input.invalid", status: 0 }), "unreadable", "the client could not read it");
   assert.equal(m.faultOf({ code: "input.invalid", status: 400 }), "refused", "the server refused it");
   assert.equal(m.faultOf({ code: "internal", status: 500 }), "failed");
+  // Cloudflare's error page for a Worker out of CPU: the limit is named only for a large file.
+  for (const status of [503, 500]) assert.equal(m.faultOf({ code: "bad_response", status }, 17_000_000), "too_heavy");
+  assert.equal(m.faultOf({ code: "bad_response", status: 503 }, 3_000_000), "failed");
+  assert.equal(m.faultOf({ code: "internal", status: 500 }, 17_000_000), "failed", "the blog's own error is not about size");
   assert.equal(m.faultOf({ code: "store.daily_limit", status: 503 }), "db_limit", "D1's daily limit says so, not a plain failure");
 });
 
@@ -230,4 +234,18 @@ test("a big picture stored as a file gets a picture-like icon and a label from i
   assert.equal(m.kindOf("application/octet-stream", "scan.TIFF"), "TIFF");
   assert.equal(m.kindOf("application/octet-stream", "noext"), "FILE");
   assert.equal(m.kindOf("application/pdf", "x.pdf"), "PDF");
+});
+
+test("a large upload Cloudflare cut off names the free-plan size, but not on a paid blog", async () => {
+  const cut = { code: "bad_response", status: 503 };
+  const asked = [];
+  const api = (answer) => ({ call: async (method, path) => (asked.push(`${method} ${path}`), answer) });
+  const plan = (cloudflare_plan) => api({ ok: true, value: { settings: { cloudflare_plan } } });
+  assert.equal(await m.faultFor(plan("free"), cut, 17_000_000), "too_heavy");
+  assert.equal(await m.faultFor(plan("paid"), cut, 17_000_000), "failed");
+  assert.equal(await m.faultFor(plan(undefined), cut, 17_000_000), "too_heavy", "never chosen is Free");
+  assert.equal(await m.faultFor(api({ ok: false }), cut, 17_000_000), "too_heavy", "unread is Free");
+  asked.length = 0;
+  assert.equal(await m.faultFor(plan("paid"), { code: "network", status: 0 }, 17_000_000), "offline");
+  assert.deepEqual(asked, [], "the plan is read only for this message");
 });

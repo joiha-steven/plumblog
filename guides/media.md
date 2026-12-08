@@ -18,6 +18,7 @@ parts and kept as a file: `blog guide media-files`). Use the answer's `src` in M
 `sha256`, the lowercase hex SHA-256 of the bytes you send: if it matches one of your items, that
 item is the answer (200, unchanged, these bytes not checked); else R2 checks it (wrong: 400).
 Always write `alt` (later: `PATCH /api/v1/media/{id}`). Delete own uploads only (owner: any); used: 409.
+Free plan: keep each upload under 8 MB, and resize a bigger photo first (`blog guide limits`).
 
 ## Sizes
 

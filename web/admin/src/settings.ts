@@ -337,6 +337,10 @@ function rich(text: string): (HTMLElement | string)[] {
   return text.split("`").map((p, i) => (i % 2 ? h("code", {}, p) : p)).filter((p) => p !== "");
 }
 
+/** Under the plan, with anonymity on. Paid: what paying tells Cloudflare. Free: the server reads every picture, within its CPU limit. */
+const anonPlanNote = (paid: boolean): HTMLElement =>
+  h("p", { class: "hint", id: paid ? "set-plan-anon" : "set-plan-anon-free" }, paid ? t("admin.settings.plan_anon") : t("admin.settings.plan_anon_free"));
+
 function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; alias: (() => Promise<string | undefined>) | undefined }, plan: PlanInfo): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
@@ -544,7 +548,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     if (plan.detected === "free") notes.push(h("p", { class: "hint", id: "set-plan-note" }, ...lockedNote()));
     else if (plan.detected === "paid") notes.push(h("p", { class: "hint", id: "set-plan-note" }, cur.cloudflare_plan === "free" ? t("admin.settings.plan_override") : t("admin.settings.plan_detected_paid")));
     else notes.push(h("p", { class: "hint", id: "set-plan-note" }, ...rich(t("admin.settings.plan_unknown"))));
-    if (anonOn() && cur.cloudflare_plan === "paid") notes.push(h("p", { class: "hint", id: "set-plan-anon" }, t("admin.settings.plan_anon")));
+    if (anonOn()) notes.push(anonPlanNote(cur.cloudflare_plan === "paid"));
     planNotes.replaceChildren(...notes);
     for (const el of planTable.querySelectorAll("[data-plan]")) el.classList.toggle("now", el.getAttribute("data-plan") === cur.cloudflare_plan);
   };

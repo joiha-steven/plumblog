@@ -92,6 +92,8 @@ export function picker(api: Api, key: "tags" | "series", skip: number, show: (x:
   };
   input.addEventListener("input", () => void run());
   input.addEventListener("keydown", (e) => {
+    // While an input method composes, Enter and the arrows work its candidates, not our list.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (hits.length) at = (at + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length;

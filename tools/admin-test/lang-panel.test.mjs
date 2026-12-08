@@ -147,3 +147,13 @@ test("a post that does not exist yet keeps the chosen language for its first sav
   assert.deepEqual(events.follow, ["fr"]);
   assert.deepEqual(events.setLang, [], "nothing to update yet");
 });
+
+test("code field: an Enter that belongs to an input method sends nothing", async () => {
+  const { box, calls } = await panel();
+  [...box.querySelectorAll(".lang-adds button")].at(-1).click();
+  const field = box.querySelector("#pf-tr-code");
+  field.value = "pt-BR";
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) field.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...ime }));
+  await wait();
+  assert.equal(calls.length, 0);
+});

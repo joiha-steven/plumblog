@@ -374,6 +374,13 @@ const STATES = [
     await page.waitForFunction(() => document.querySelectorAll(".up-row.is-err").length === 2);
     await settle(page, ".tray");
   }],
+  // A large file the Worker ran out of CPU on (Free plan): the row names the size that works.
+  ["media-upload-heavy", "/admin/media?upload=heavy", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, { name: "panorama.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(9_000_000, "%PDF-1.7 ") });
+    await page.waitForSelector(".up-row.is-err");
+    await settle(page, ".tray");
+  }],
   // The daily upload cap is reached: the row says so and has no Retry button.
   ["media-daily-quota", "/admin/media?upload=quota", MEDIA_GRID, async (page) => {
     await mediaLoaded(page);
@@ -448,6 +455,7 @@ const STATES = [
   ["settings-plan-unknown", "/admin/settings?plan=unknown", "#set-plan-note", toPlan],
   ["settings-plan-override", "/admin/settings?plan=override", "#set-plan-note", toPlan],
   ["settings-plan-anon-paid", "/admin/settings?plan=paid&settings=anon", "#set-plan-anon", toPlan],
+  ["settings-plan-anon-free", "/admin/settings?plan=free&settings=anon", "#set-plan-anon-free", toPlan],
   ["settings-help-general", "/admin/settings", "#set-site_title-help-btn", openHelp("#set-site_title-help-btn")],
   ["settings-help-language", "/admin/settings", "#set-multilang-help-btn", openHelp("#set-multilang-help-btn")],
   ["settings-help-cloudflare", "/admin/settings?plan=free", "#set-cloudflare_plan-help-btn", openHelp("#set-cloudflare_plan-help-btn")],
