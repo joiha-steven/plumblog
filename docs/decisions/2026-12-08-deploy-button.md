@@ -15,14 +15,24 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
      shares no history with `main` and its single commit stays small to clone.
    - A branch in the URL is not documented by Cloudflare; `tree/<branch>` is the documented
      form for a subdirectory. Only the owner's real click proves it (below).
-2. **What the release writes.** Publishing a release (`release: published`) runs the job
-   `deploy-branch` in `.github/workflows/release.yml`, and nothing else in that workflow:
-   - It runs only on `joiha-steven/plumblog`, never on a fork, a dry run (`workflow_dispatch`),
+2. **What the release writes.** Publishing a release (`release: published`) runs two jobs in
+   `.github/workflows/release.yml`, and nothing else in that workflow:
+   - They run only on `joiha-steven/plumblog`, never on a fork, a dry run (`workflow_dispatch`),
      a draft or a pre-release, and only when the tag is the latest release and matches
-     `Cargo.toml`. An older patch published later never rolls the branch back.
-   - It downloads the release, verifies it with `blog update --verify` (signature, every hash,
-     the update pack), then runs `scripts/build-deploy-branch` on that bundle archive.
-   - It force-pushes one orphan commit to `deploy`. Only this job has `contents: write`.
+     `Cargo.toml`.
+   - `deploy-tree` (read-only token) downloads the release, verifies it with `blog update
+     --verify` (signature, every hash, the update pack), runs `scripts/build-deploy-branch` on
+     the bundle archive, locks the npm packages and hands the tree on as an artifact. Crates'
+     build scripts and proc-macros run here, so the write token is never on this runner.
+   - `deploy-branch` holds `contents: write` and builds nothing: it runs git, gh and
+     `scripts/deploy-branch-guard` (plain bash). The token is set only on the two steps that
+     call GitHub. The guard checks that the tree's bundle files are byte for byte the release
+     archive's. Then, in the same step as the push, it checks that the tag is still the
+     latest release and that its version is not below the one `bundle.json` names on
+     `deploy`. A patch to an old line published after a newer release (GitHub marks it
+     latest by default) never moves the branch back. The job's concurrency group
+     `deploy-branch` keeps two releases from writing at once (the workflow's group is per tag).
+   - It force-pushes one orphan commit to `deploy`.
 3. **The tree.** The bundle's `worker/`, `assets/`, `migrations/` and `bundle.json` as they
    are, plus:
    - `wrangler.jsonc` from `blog-release deploy-config` (`crates/cli/src/deploy_button.rs`). It
@@ -34,6 +44,9 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
      deploy`, wrangler pinned to `tools/package.json`'s version, and the `SETUP_SECRET`
      description the button shows. `.dev.vars.example` holds `SETUP_SECRET=`.
    - A short README, LICENSE, NOTICE and a `.gitignore`. Templates: `release/deploy-branch/`.
+   - `package-lock.json`, made at release time with `npm install --package-lock-only
+     --ignore-scripts` (resolves, runs nothing). Every install of one release gets the same
+     wrangler and the same transitive packages, each with its integrity hash.
 4. **Left out on purpose:** `PLUMBLOG_SITE_ID`, `CF_ACCOUNT_ID` and `CF_SCRIPT_NAME`. They name
    one site and one account, which the branch cannot know. Without them the admin updater
    says to run `blog deploy` once, and analytics stay off. Turnstile stays off as well.
@@ -54,7 +67,11 @@ with `SETUP_SECRET`; the Worker makes its own `WEBHOOK_KEY` and `LIMIT_KEY`).
 
 - `scripts/build-deploy-branch-test` (run by `scripts/check`): a fake bundle, as a folder and
   as an archive, gives the same tree with every file and key; a non-empty output, a bundle
-  without migrations and an archive with `..` paths are refused.
+  without migrations and an archive with `..` paths are refused. The guard: 0.1.5 after
+  0.2.0 and 0.9.0 after 0.10.0 are refused, a re-run of the same version passes, and a tree
+  without a lockfile or with a changed worker file is refused.
+- PM review of #541: the write token off every runner that builds, the downgrade race, and
+  the lockfile.
 - `crates/cli/src/deploy_button.rs` tests: the config declares every binding `blog deploy`
   binds, the free plan's 30 and 300 per 60 s, and no id or site value.
 - Dry run on the free account, 2026-12-08 (logs kept with the owner's measurements). The

@@ -264,41 +264,105 @@ jobs:
   # The `deploy` branch the Deploy to Cloudflare button clones (docs/decisions/2026-12-08-deploy-button.md):
   # the published release's own bundle, checked against its signature, as one orphan commit.
   # Never on a fork, a dry run, a pre-release, or a release that is not the latest.
-  deploy-branch:
+  # Two jobs: deploy-tree builds (crates' build scripts and proc-macros run there) with a
+  # read-only token; deploy-branch holds the write token, builds nothing and runs only git, gh
+  # and plain bash, so no third-party code ever runs beside it.
+  deploy-tree:
     if: >-
       github.event_name == 'release' && github.repository == 'joiha-steven/plumblog'
       && !github.event.release.draft && !github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
     env:
       TAG: ${{ github.event.release.tag_name }}
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: The latest release, matching this checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $TAG is not vX.Y.Z"; exit 1; }
           [ "$TAG" = "v$(scripts/package-release version)" ] || { echo "::error::$TAG does not match Cargo.toml"; exit 1; }
           latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
           [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest): the deploy branch stays"; exit 1; }
+      - name: Download the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -D "$RUNNER_TEMP/release"
       - name: Install pinned toolchain (reads rust-toolchain.toml)
         run: rustup toolchain install
-      - name: Download the release and verify it as blog update does
+      - name: Verify the release as blog update does
         run: |
           cargo build -p plumblog-cli --bin blog --bin blog-release --locked
-          gh release download "$TAG" -D "$RUNNER_TEMP/release"
           target/debug/blog update --verify "$RUNNER_TEMP/release"
       - name: Build the tree
         env:
           BLOG_RELEASE: target/debug/blog-release
         run: scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy"
-      - name: Write the deploy branch (one orphan commit per release)
+      # One lockfile per release, so every button install gets the same wrangler and the same
+      # transitive packages. --ignore-scripts with --package-lock-only: npm resolves, runs nothing.
+      - name: Lock the npm packages
         run: |
+          cd "$RUNNER_TEMP/deploy"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          [ -f package-lock.json ] || { echo "::error::npm wrote no package-lock.json"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deploy-tree
+          path: ${{ runner.temp }}/deploy
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy-branch:
+    needs: deploy-tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One writer at a time across releases (the workflow's group is per tag), never cancelled.
+    concurrency:
+      group: deploy-branch
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Only for scripts/deploy-branch-guard (plain bash).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: deploy-tree
+          path: ${{ runner.temp }}/deploy
+      - name: Download the release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -p "plumblog-bundle-$TAG.tar.gz" -D "$RUNNER_TEMP/release"
+      - name: The tree carries the release's own bundle
+        run: scripts/deploy-branch-guard same-bundle "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz"
+      # The checks sit in the push step, so nothing can be published between them and the push.
+      - name: Still the latest, never backwards, then write the deploy branch (one orphan commit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          [ "$latest" = "$TAG" ] || { echo "::error::$TAG is no longer the latest release ($latest): the deploy branch stays"; exit 1; }
+          if out=$(gh api "repos/$GH_REPO/contents/bundle.json?ref=deploy" -H "Accept: application/vnd.github.raw" 2>&1); then
+            current=$(printf '%s' "$out" | sed -n 's/^{"version":"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
+            [ -n "$current" ] || { echo "::error::cannot read the version on deploy: $out"; exit 1; }
+          elif printf '%s' "$out" | grep -q 'HTTP 404'; then
+            current=""
+          else
+            echo "::error::reading the deploy branch failed: $out"; exit 1
+          fi
+          scripts/deploy-branch-guard forward "${TAG#v}" "$current" || { echo "::error::refused (above): the deploy branch stays"; exit 1; }
           cd "$RUNNER_TEMP/deploy"
           git init -q -b deploy
           git add -A

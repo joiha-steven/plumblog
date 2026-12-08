@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# The checks the release job runs with the write token, right before it pushes `deploy`
+# (docs/decisions/2026-12-08-deploy-button.md). Plain bash, git-free, no third-party code:
+#   scripts/deploy-branch-guard forward <new X.Y.Z> <X.Y.Z on deploy, or "" when there is none>
+#     Refuses to move the branch back (an old line's patch published after a newer release).
+#     The same version passes: a re-run rebuilds the same release.
+#   scripts/deploy-branch-guard same-bundle <tree> <plumblog-bundle-vX.Y.Z.tar.gz>
+#     The tree's bundle files are byte for byte the release archive's, and the tree has a
+#     package-lock.json: the tree was built on a runner that ran crate code, this job did not.
+set -euo pipefail
+
+fail() { echo "deploy-branch-guard: $1" >&2; exit 1; }
+semver() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "not an X.Y.Z version: '$1'"; }
+
+case "${1:-}" in
+  forward)
+    [ $# -eq 3 ] || fail "usage: forward <new> <current or empty>"
+    new=$2 cur=$3
+    semver "$new"
+    if [ -z "$cur" ]; then echo "deploy branch: none yet, writing $new"; exit 0; fi
+    semver "$cur"
+    IFS=. read -ra nv <<< "$new"
+    IFS=. read -ra cv <<< "$cur"
+    for i in 0 1 2; do
+      # 10#: numbers, not strings (0.10.0 is after 0.9.0) and never octal.
+      n=$((10#${nv[i]})) c=$((10#${cv[i]}))
+      if [ "$n" -gt "$c" ]; then echo "deploy branch: $cur to $new"; exit 0; fi
+      if [ "$n" -lt "$c" ]; then fail "refusing to move the deploy branch back from $cur to $new"; fi
+    done
+    echo "deploy branch: $new again (a re-run)"
+    ;;
+  same-bundle)
+    [ $# -eq 3 ] || fail "usage: same-bundle <tree> <archive>"
+    tree=$2 archive=$3
+    [ -f "$tree/package-lock.json" ] || fail "the tree has no package-lock.json"
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    if tar -tzf "$archive" | grep -Eq '^/|(^|/)\.\.(/|$)'; then fail "$archive has unsafe paths"; fi
+    tar -xzf "$archive" -C "$tmp" || fail "unpacking $archive"
+    for p in worker assets migrations bundle.json; do
+      [ -e "$tmp/$p" ] || fail "$archive has no $p"
+      diff -r "$tmp/$p" "$tree/$p" > /dev/null || fail "the tree's $p differs from the release's"
+    done
+    echo "deploy tree: bundle files match the release"
+    ;;
+  *) fail "usage: deploy-branch-guard forward|same-bundle ..." ;;
+esac

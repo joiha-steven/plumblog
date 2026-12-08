@@ -87,4 +87,19 @@ mkdir -p "$tmp/evil/x"
 echo hi > "$tmp/evil/a"
 (cd "$tmp/evil/x" && tar -czf "$tmp/evil.tar.gz" ../a)
 if scripts/build-deploy-branch "$tmp/evil.tar.gz" "$tmp/out4" 2> /dev/null; then fail "accepted an archive with .. paths"; fi
+
+# scripts/deploy-branch-guard: never backwards, by numbers not strings; the tree's bundle files
+# are the release's own, with a lockfile.
+g=scripts/deploy-branch-guard
+for ok in "0.1.2 ''" "0.1.2 0.1.1" "0.10.0 0.9.9" "1.0.0 0.99.99" "0.2.0 0.2.0"; do
+  eval "$g forward $ok" > /dev/null || fail "forward $ok refused"
+done
+for bad in "0.1.5 0.2.0" "0.9.0 0.10.0" "0.1.1 0.1.2" "v0.1.2 0.1.1" "0.1.2 junk"; do
+  if eval "$g forward $bad" 2> /dev/null; then fail "forward $bad accepted"; fi
+done
+if $g same-bundle "$out2" "$tmp/plumblog-bundle-v9.8.7.tar.gz" 2> /dev/null; then fail "same-bundle accepted a tree without package-lock.json"; fi
+echo '{}' > "$out2/package-lock.json"
+$g same-bundle "$out2" "$tmp/plumblog-bundle-v9.8.7.tar.gz" > /dev/null || fail "same-bundle refused the tree it was built from"
+echo 'export default 1' > "$out2/worker/entry.mjs"
+if $g same-bundle "$out2" "$tmp/plumblog-bundle-v9.8.7.tar.gz" 2> /dev/null; then fail "same-bundle accepted a changed worker"; fi
 echo "build-deploy-branch-test: ok"
