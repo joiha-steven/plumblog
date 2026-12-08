@@ -1677,6 +1677,10 @@ step_check = "6. 檢查是否可用："
 never_share = "絕對不要把權杖貼到聊天、議題或要提交的檔案中。如果外洩了，請到 API tokens 頁面輪換它。"
 
 [admin.settings]
+leave_title = "不儲存就離開？"
+leave_body = "此頁面的變更尚未儲存。離開後將會遺失。"
+leave_stay = "留下"
+leave_go = "不儲存，離開"
 sections = "設定分區"
 general = "一般"
 users = "使用者"
