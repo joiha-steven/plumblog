@@ -1,0 +1,1 @@
+- On phones, the General settings screen in the admin opens faster, and so does Appearance (#229).

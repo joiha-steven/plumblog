@@ -152,6 +152,19 @@ test("every error.* key the admin draws is listed in AREA_KEYS, and none is list
   assert.deepEqual([...used].sort(), [...AREA_KEYS.keys()].filter((k) => k.startsWith("error.")).sort());
 });
 
+// A key built at run time would pass the test above (it only sees literals) and then show raw.
+test("no t() call builds an error.* key, or takes its key from a variable", () => {
+  const built = /(?<![\w.])t\(\s*(?:`error\.|[^\s"`)]|"[^"\n]*"\s*\+)/;
+  const bad = [];
+  for (const f of tsFiles(new Set(Object.keys(inputs)))) {
+    if (f === `${SRC}i18n.ts`) continue; // t() itself
+    readFileSync(rootPath + f, "utf8").split("\n").forEach((line, n) => {
+      if (built.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)) bad.push(`${f}:${n + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(bad, [], "write the key out (a template needs an admin.* prefix and its // i18n: list)");
+});
+
 test("a lazy entry's modules use only core keys and the keys of the areas it loads", () => {
   const bad = new Set();
   for (const [target, files] of closures) {

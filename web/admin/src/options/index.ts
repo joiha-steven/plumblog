@@ -10,8 +10,8 @@ import type { OptionDeclarations, ThemeInfo, ThemeList } from "../api/model.gen"
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
-import { tabs } from "./tabs";
-import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { tabFromUrl, tabs } from "./tabs";
+import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 const themeRow = (x: ThemeInfo): HTMLElement =>
   extRow({
@@ -67,10 +67,6 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
     void (async () => {
       // The alias answers for the active theme without the theme list, so the two reads run side by
       // side (both started at boot): the list only names themes, and any theme that did not load.
-      // The form code: its own chunk, kept off the largest paint's path (measured: fetched beside
-      // this one at boot it delayed the theme list on a slow link).
-      const form = import("./form");
-      form.catch(() => undefined); // awaited below only when a form is drawn
       const [r, list] = await Promise.all([loadOptions(api, "", activeThemePaths() as [string, string]), getOnce<ThemeList>(api, listPath("themes"))]);
       if (!list.ok && list.error.code === "auth.forbidden") return box.replaceChildren(forbidden());
       // The list only names themes: when it fails the options still show, with the error and a Retry in its place.
@@ -78,6 +74,9 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       if (!r.ok && r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
       const themes = (panel: HTMLElement): void => void panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))));
       const settings = (panel: HTMLElement): void => {
+        // The form code: its own chunk, asked for with the menu's, not with this one.
+        const form = import("./form");
+        form.catch(() => undefined); // awaited below only when a form is drawn
         // The theme's form and the main menu fail and retry apart; the form sits above the menu, its divider between them.
         const menuBox = h("div");
         // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
@@ -100,7 +99,8 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       below(
         ...tabs(top, t("admin.settings.appearance"), "th", [
           { key: "installed", label: t("admin.options.tab_installed"), fill: themes },
-          { key: "options", label: t("admin.options.tab_options"), fill: settings },
+          // The hidden tab's chunks and reads wait for the theme list's paint (#229); a link to this tab fills it at once.
+          { key: "options", label: t("admin.options.tab_options"), fill: (panel) => (tabFromUrl(["installed", "options"]) === "options" ? settings(panel) : afterPaint(() => settings(panel))) },
         ]),
       );
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
