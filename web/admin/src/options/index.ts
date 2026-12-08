@@ -9,7 +9,7 @@ import type { Api, ApiError, Result } from "../api/client";
 import type { OptionDeclarations, ThemeInfo, ThemeList } from "../api/model.gen";
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
-import { lang, t } from "../i18n";
+import { lang, loadArea, t } from "../i18n";
 import { tabs } from "./tabs";
 import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
@@ -85,8 +85,8 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))), uploaded);
         // After the first large paint: its chunk and its list read would otherwise count against Appearance's LCP.
         afterPaint(() =>
-          void import("../packages/index").then(
-            (m) => {
+          void Promise.all([import("../packages/index"), loadArea("packages")]).then(
+            ([m]) => {
               m.mountPackages(uploaded, api, { offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
               refocus = undefined;
             },

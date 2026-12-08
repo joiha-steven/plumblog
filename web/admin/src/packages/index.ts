@@ -29,15 +29,15 @@ function explain(e: ApiError, offline: boolean): string {
   if (offline || e.code === "network") return t("admin.state.network_title");
   switch (e.code) {
     case "package.invalid":
-      return t("admin.options.pkg_err_invalid");
+      return t("admin.packages.err_invalid");
     case "package.key_changed":
-      return t("admin.options.pkg_err_key");
+      return t("admin.packages.err_key");
     case "store.conflict":
-      return t("admin.options.pkg_err_conflict");
+      return t("admin.packages.err_conflict");
     case "api.body_too_large":
-      return t("admin.options.pkg_err_large");
+      return t("admin.packages.err_large");
     case "store.not_found":
-      return t("admin.options.pkg_err_gone");
+      return t("admin.packages.err_gone");
     default:
       return errorHint(e);
   }
@@ -71,13 +71,13 @@ function ending(what: string, done: () => void): { caught: (e: unknown) => void;
 
 /** What an upload installed, with the unsigned warning and Use it now (not for a version already in use). */
 function installed(r: Row, use: (b: HTMLButtonElement) => void): HTMLElement {
-  const now = h("button", { class: "btn", type: "button" }, t("admin.options.pkg_use_now"));
+  const now = h("button", { class: "btn", type: "button" }, t("admin.packages.use_now"));
   now.addEventListener("click", () => use(now));
   return h(
     "div",
     { class: "confirm-q" },
-    h("strong", {}, t("admin.options.pkg_installed", { id: r.id, version: r.version })),
-    r.signed ? null : h("p", { class: "auth-alert" }, t("admin.options.pkg_unsigned_hint", { id: r.id, version: r.version })),
+    h("strong", {}, t("admin.packages.installed", { id: r.id, version: r.version })),
+    r.signed ? null : h("p", { class: "auth-alert" }, t("admin.packages.unsigned_hint", { id: r.id, version: r.version })),
     r.status === "active" ? null : h("div", { class: "btn-row" }, now),
   );
 }
@@ -97,8 +97,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   const list = h("div", { class: "pk-list", role: "list" });
   const note = h("div", { role: "status" });
   const pick = h("input", { type: "file", accept: ".zip,application/zip", hidden: true });
-  const upload = h("button", { class: "btn", type: "button", onclick: () => pick.click() }, t("admin.options.pkg_upload"));
-  const heading = h("h3", { class: "grp", tabindex: "-1" }, t("admin.options.pkg_title"));
+  const upload = h("button", { class: "btn", type: "button", onclick: () => pick.click() }, t("admin.packages.upload"));
+  const heading = h("h3", { class: "grp", tabindex: "-1" }, t("admin.packages.title"));
   let rows: Row[] = [];
   let busy = false;
   /**
@@ -118,17 +118,17 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   const section = h(
     "section",
-    { class: "sec", "aria-label": t("admin.options.pkg_title") },
+    { class: "sec", "aria-label": t("admin.packages.title") },
     heading,
     list,
     note,
     h("div", { class: "btn-row" }, upload, pick),
-    h("p", { class: "hint" }, ...withCode((a) => t("admin.options.pkg_hint", a), { command: "blog theme pack" })),
+    h("p", { class: "hint" }, ...withCode((a) => t("admin.packages.hint", a), { command: "blog theme pack" })),
   );
 
   const draw = (): void => {
     const themes = rows.filter((r) => r.kind === "theme");
-    if (themes.length === 0) return void list.replaceChildren(h("p", { class: "hint" }, t("admin.options.pkg_none")));
+    if (themes.length === 0) return void list.replaceChildren(h("p", { class: "hint" }, t("admin.packages.none")));
     list.replaceChildren(...themes.map(rowOf));
   };
 
@@ -136,8 +136,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const meta = h(
       "div",
       { class: "pk-meta" },
-      r.status === "active" ? h("span", {}, t("admin.options.active")) : r.status === "previous" ? h("span", {}, t("admin.options.pkg_previous")) : null,
-      r.signed ? null : h("span", {}, t("admin.options.pkg_unsigned")),
+      r.status === "active" ? h("span", {}, t("admin.options.active")) : r.status === "previous" ? h("span", {}, t("admin.packages.previous")) : null,
+      r.signed ? null : h("span", {}, t("admin.packages.unsigned")),
     );
     const act = (label: string, run: (b: HTMLButtonElement) => void): HTMLButtonElement => {
       const b = h("button", { class: "btn", type: "button", "aria-describedby": `pkg-${i}` }, label);
@@ -147,8 +147,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
     const end =
       r.status === "active"
-        ? act(t("admin.options.pkg_stop"), (b) => stop(b))
-        : act(r.status === "previous" ? t("admin.options.pkg_rollback") : t("admin.options.pkg_use"), (b) => use(r, b));
+        ? act(t("admin.packages.stop"), (b) => stop(b))
+        : act(r.status === "previous" ? t("admin.packages.rollback") : t("admin.packages.use"), (b) => use(r, b));
     const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: null, author: null, state: meta.childNodes.length ? meta : null, end });
     row.dataset.pkg = `${r.id}@${r.version}`;
     return row;
@@ -185,14 +185,14 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   function use(r: Row, anchor: HTMLElement): void {
     const body = { id: r.id, version: r.version };
-    const done = t("admin.options.pkg_now", { id: r.id, version: r.version });
+    const done = t("admin.packages.now", { id: r.id, version: r.version });
     // An unsigned theme runs only after the owner says so: nothing proves who made it.
     if (r.signed) return activate(body, done);
-    ask(anchor, t("admin.options.pkg_unsigned_q"), t("admin.options.pkg_unsigned_hint", { id: r.id, version: r.version }), t("admin.options.pkg_use_anyway"), (msg) => activate(body, done, msg));
+    ask(anchor, t("admin.packages.unsigned_q"), t("admin.packages.unsigned_hint", { id: r.id, version: r.version }), t("admin.packages.use_anyway"), (msg) => activate(body, done, msg));
   }
 
   function stop(anchor: HTMLElement): void {
-    ask(anchor, t("admin.options.pkg_stop_q"), t("admin.options.pkg_stop_hint"), t("admin.options.pkg_stop_yes"), (msg) => activate({ default: true }, t("admin.options.pkg_now_default"), msg));
+    ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), msg));
   }
 
   pick.addEventListener("change", () => {
@@ -202,13 +202,13 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const say = (text: string, alert = true): void => {
       note.replaceChildren(h("p", { class: alert ? "auth-alert" : "hint", role: alert ? "alert" : null }, text));
     };
-    if (file.size > MAX_ZIP) return say(t("admin.options.pkg_err_large"));
+    if (file.size > MAX_ZIP) return say(t("admin.packages.err_large"));
     if (o.offline()) return say(t("admin.state.network_title"));
     // A question left open would wait out the upload with its answer refused: it closes instead.
     closePop(false);
     setBusy(true);
     const end = release(`upload of ${file.name}`);
-    say(t("admin.options.pkg_uploading", { name: file.name }), false);
+    say(t("admin.packages.uploading", { name: file.name }), false);
     // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
     void api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
       if (!x.ok) {
