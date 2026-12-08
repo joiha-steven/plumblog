@@ -50,11 +50,12 @@ export function openHeadings(view: EditorView, anchor: HTMLElement, at?: DOMRect
   };
   input.addEventListener("input", () => ((sel = 0), draw()));
   input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (shown.length) sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
       draw();
-    } else if (e.key === "Enter" && !e.isComposing) {
+    } else if (e.key === "Enter") {
       e.preventDefault();
       go(sel);
     } else if (e.key === "Escape") {
