@@ -2670,6 +2670,7 @@ delete_hint = "{posts} 會從系列中移出，文章本身不受影響。{path}
 merge_hint = "{posts} 會從 {from} 移到 {into} 的最後面。{from} 隨後會被刪除，{path} 會重新導向到 {to}。"
 
 [admin.redirects]
+finish_first = "請先儲存或取消目前開啟的變更。"
 delete = "刪除"
 save = "儲存"
 # The row's "⋯" button.

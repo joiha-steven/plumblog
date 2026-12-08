@@ -2670,6 +2670,7 @@ delete_hint = "시리즈에서 빠지는 글: {posts}. 글 자체는 그대로 �
 merge_hint = "{from} 시리즈에 속한 글({posts})이 {into} 시리즈의 끝으로 옮겨져요. 그다음 {from} 시리즈는 삭제되고, {path}에 접속하면 {to} 페이지로 이동해요."
 
 [admin.redirects]
+finish_first = "먼저 열려 있는 변경을 저장하거나 취소하세요."
 delete = "삭제"
 save = "저장"
 # The row's "⋯" button.

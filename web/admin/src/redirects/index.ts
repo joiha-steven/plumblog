@@ -52,14 +52,22 @@ export function explain(e: ApiError): { field: "from" | "to" | null; text: strin
   }
 }
 
+/** Add sits in the page header, so it stays clickable over an open edit: a form whose fields changed is never dropped; it says so and takes focus instead. */
+function keepOpen(addBox: HTMLElement): boolean {
+  const msg = addBox.querySelector<HTMLElement>("[role=alert]");
+  if (!msg || ![...addBox.querySelectorAll("textarea")].some((x) => x.value !== x.defaultValue)) return false;
+  msg.textContent = t("admin.redirects.finish_first");
+  msg.focus();
+  return true;
+}
+
 export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions): void {
   const list = h("div", { class: "rd-list" });
   const tail = h("div", { class: "more" });
   const addBox = h("div", { class: "rd-add" });
   const addBtn = h("button", { class: "btn primary", type: "button", "data-act": "add", "aria-expanded": "false", "aria-label": t("admin.redirects.add"), onclick: () => edit(null, addBtn) }, icon("plus"), h("span", { class: "new-label" }, t("admin.redirects.add")));
   let items: Redirect[] = [];
-  let cursor: string | null = null;
-  let busy = false;
+  let [cursor, busy]: [string | null, boolean] = [null, false];
 
   const draw = (): void => {
     list.replaceChildren(items.length ? h("div", { class: "rows flush inset" }, ...items.map(row)) : empty({ icon: "link", title: t("admin.redirects.empty"), hint: t("admin.redirects.empty_hint") }));
@@ -103,11 +111,12 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
 
   /** Add (`r` null) or edit, inline under the list. A changed "from" is a new row, then the old one goes. */
   function edit(r: Redirect | null, anchor: HTMLElement): void {
+    if (keepOpen(addBox)) return;
     const field = (id: string, label: string, value: string, hint: string, helpText: string) => {
       const help = helpPair(id, label, { text: helpText });
       // A textarea that grows with its text: a long imported path shows in full, also on touch (no hover there).
       const input = h("textarea", { class: "textarea line mono", id, rows: 1, autocomplete: "off", spellcheck: false, placeholder: "/", "aria-describedby": `${id}-hint ${id}-help` });
-      input.value = value;
+      input.value = input.defaultValue = value;
       // One line of text: Enter saves instead of starting a new line.
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
@@ -185,7 +194,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
       msg,
       h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: close }, t("admin.common.cancel")), save),
     );
-    addBtn.setAttribute("aria-expanded", "true");
+    addBtn.setAttribute("aria-expanded", String(r === null));
     addBox.replaceChildren(form);
     form.scrollIntoView({ block: "nearest" });
     (r ? to : from).input.focus();
