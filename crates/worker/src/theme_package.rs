@@ -62,12 +62,18 @@ pub async fn select(value: Option<&str>) {
     }) {
         return;
     }
-    let got = match read(value).await {
-        Read::Settled(l) => Some((value.to_owned(), l)),
-        // Not settled: this request renders the default, the next tries again.
-        Read::Failed => None,
-    };
-    SLOT.with(|s| *s.borrow_mut() = got);
+    match read(value).await {
+        Read::Settled(l) => SLOT.with(|s| *s.borrow_mut() = Some((value.to_owned(), l))),
+        Read::Failed => SLOT.with(|s| {
+            let mut s = s.borrow_mut();
+            // A stale copy of this value stays: it renders (its pages in the asset's languages
+            // still uncached), and the next request reads again. A new value that failed
+            // renders the default; the next request tries again.
+            if s.as_ref().is_none_or(|(v, _)| v != value) {
+                *s = None;
+            }
+        }),
+    }
 }
 
 /// Whether `loaded` lacks the reader asset's languages that have come in since: loading it
@@ -222,6 +228,31 @@ mod tests {
         // No value: nothing selected, nothing kept.
         futures_lite_block(select(None));
         assert!(SLOT.with(|s| s.borrow().is_none()));
+    }
+
+    #[test]
+    fn a_failed_reload_of_a_stale_theme_keeps_it() {
+        use crate::reader_locales::{ReaderLocales, set_test_langs, set_test_loaded};
+        const VALUE: &str = "steven/paper@1.0.0#a1b2c3d4e5f60718";
+        set_test_langs(Some(&["en", "vi", "ja"]));
+        // Loaded while the reader asset was not in: partial.
+        let l = load(&ThemeRef::parse(VALUE).unwrap(), &doc()).unwrap();
+        assert!(l.partial);
+        SLOT.with(|s| *s.borrow_mut() = Some((VALUE.to_owned(), Some(Rc::new(l)))));
+        // The asset came in, so the copy is stale; the reload's read fails (no R2 natively,
+        // as a transient error would in a Worker).
+        let asset: &'static ReaderLocales =
+            Box::leak(Box::new(ReaderLocales::parse("{}").unwrap()));
+        set_test_loaded(Some(asset));
+        futures_lite_block(select(Some(VALUE)));
+        let kept = selected().expect("the partial theme still renders, not the default");
+        assert!(kept.partial, "and its pages stay uncached");
+        // A different value that fails to read renders the default, as before.
+        futures_lite_block(select(Some("steven/ink@1.0.0#a1b2c3d4e5f60718")));
+        assert!(selected().is_none());
+        set_test_loaded(None);
+        set_test_langs(None);
+        SLOT.with(|s| *s.borrow_mut() = None);
     }
 
     /// Polls a future that never waits (no I/O happens on these paths).
