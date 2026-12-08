@@ -292,6 +292,17 @@ test("functions: typed and curried arrows count once; names from assignments", (
   assert.deepEqual(found(`const h = ok ? () => {\n${b}\n} : null;`), ["h:12"]);
 });
 
+// `function f(): () => Promise<boolean> {` was read as an arrow running to the end of the file (2026-12-09).
+test("functions: a return type that is a function type is not an arrow", () => {
+  const b = body(10);
+  const after = `\nexport function next() {\n${b}\n}\n`;
+  assert.deepEqual(found(`function f(api: Api): () => Promise<boolean> {\n${b}\n}${after}`), ["f:12", "next:12"]);
+  assert.deepEqual(found(`const o = {\n  get(): (x: number) => void {\n${b}\n  },\n};${after}`), ["get:12", "next:12"]);
+  assert.deepEqual(found(`export async function g(): Promise<() => void> {\n${b}\n}${after}`), ["g:12", "next:12"]);
+  // A ternary that ends in an arrow is still an arrow.
+  assert.deepEqual(found(`const h = ok ? f(a) : () => {\n${b}\n};`), ["h:12"]);
+});
+
 test("rust test modules: all(test, ..), same line, brace on the next line, raw C strings, pub(in ..)", () => {
   const cases = {
     "all.rs": `#[cfg(all(test, feature = "x"))]\nmod t {\n${body(900)}\n}\n`,

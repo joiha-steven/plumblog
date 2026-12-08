@@ -327,7 +327,7 @@ function functions(src) {
       return (unclosed(h) > 0 && !/(=>|\))\s*$/.test(h)) || /\)\s*:\s*$/.test(h);
     };
     if (c === ";" && !inType()) boundary = k + 1;
-    if (c === "=" && text[k + 1] === ">") {
+    if (c === "=" && text[k + 1] === ">" && !inReturnType(text.slice(boundary, k))) {
       // An arrow with an expression body (`() => ({ ... })`, `() => html\`...\``): it ends at the
       // first `,` or `;` outside brackets, or at the bracket that closes around it.
       const start = k + 2 + text.slice(k + 2).search(/\S|$/);
@@ -403,6 +403,15 @@ function functions(src) {
     found.push(entry);
     return entry;
   }
+}
+
+/**
+ * True when an `=>` is part of a function or method's return type (`function f(): () => T {`,
+ * `get(): () => T {`), not an arrow function: read as one, it ran to the end of the file.
+ */
+function inReturnType(h) {
+  const t = h.replace(/\s+/g, " ").trim();
+  return /\bfunction\b[^=]*\)\s*:[^={]*$/.test(t) || /^(?:(?:async|static|public|private|protected|get|set)\s+)*[\w$]+\s*\([^()]*\)\s*:[^={]*$/.test(t);
 }
 
 /** The function name a block's header gives, or null when the block is not a function body. */
