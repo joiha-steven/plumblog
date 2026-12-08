@@ -14,7 +14,6 @@ for (const c of shared.counts) {
     const text = c.text.repeat(c.repeat ?? 1) + (c.tail ?? "");
     assert.deepEqual(editor(text), { words: c.words, minutes: c.minutes });
     assert.deepEqual(frame(text), { words: c.words, minutes: c.minutes });
-    assert.deepEqual(frame(text), { words: c.words, minutes: c.minutes });
   });
 }
 

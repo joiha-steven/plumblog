@@ -125,7 +125,7 @@ pub fn plain_text(html: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// Words as the renderer counts them for reading time: each Han or Kana character is
+/// Words as the renderer counts them for reading time: each Han, Kana or Thai-like character is
 /// one, so unspaced scripts are not counted as a single word per sentence.
 #[must_use]
 pub fn words(text: &str) -> i64 {
