@@ -27,7 +27,11 @@ page until some other edit, and nothing checked it. Scheduled posts went live on
 
 ## Why not
 
-- A bump per row: a tag rename on 1,000 posts would write 1,000 extra rows (D1 Free: 100k a day).
+- A bump per row everywhere: a title edit on 1,000 posts would write 1,000 extra rows (D1 Free:
+  100k a day). It remains for rows whose other triggers write too (tag and media links, through
+  their counters): no SQL value tells a trigger that the next row is still the same statement,
+  and remembering one costs the same write. A merge of a tag on 15k posts writes 14.8k more rows
+  (59.3k before); typical tags hold tens of posts.
 - A Worker-side wrapper that bumps on every write: the CLI and SQL consoles bypass it.
 - Publishing from search or API requests: only page views; search reads no page cache.
 
