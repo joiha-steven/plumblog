@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 
 import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
-import { d1Sql, startWorker } from "./harness.mjs";
+import { d1Sql, startWorkers } from "./harness.mjs";
 
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -28,7 +28,8 @@ const seedSql = [
 
 let w, noKey;
 before(async () => {
-  [w, noKey] = await Promise.all([startWorker({ seedSql }), startWorker({ seedSql, vars: { WEBHOOK_KEY: "not-a-key" } })]);
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  [w, noKey] = await startWorkers([{ seedSql }, { seedSql, vars: { WEBHOOK_KEY: "not-a-key" } }]);
 });
 after(async () => {
   await Promise.all([w?.stop(), noKey?.stop()]);

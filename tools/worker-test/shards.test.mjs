@@ -1,6 +1,7 @@
 // The CI shards (shards.mjs) run every test file exactly once between them, shards.json names
 // every file with its measured time and only files that exist, and every test shard's wall time
-// stays under 75% of the 600 s cap (#288). rebalance.mjs, which writes shards.json, is checked here too.
+// stays under 75% of the 600 s cap (#288). rebalance.mjs, which writes shards.json, is checked here
+// too, and that no file starts its Workers concurrently.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -97,4 +98,39 @@ test("WORKER_TEST_SHARD is parsed strictly", () => {
   const n = SHARD_COUNT;
   assert.equal(parseShard(`${n}/${n}`), n);
   for (const bad of [`0/${n}`, `${n + 1}/${n}`, `1/${n + 1}`, "x", "1"]) assert.throws(() => parseShard(bad), /WORKER_TEST_SHARD/, bad);
+});
+
+/** The text of the call opened at `open` (its "("), strings skipped: to its matching ")". */
+function callText(src, open) {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === "`") {
+      for (i++; i < src.length && src[i] !== c; i++) if (src[i] === "\\") i++;
+    } else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return src.slice(open, i + 1);
+  }
+  return src.slice(open);
+}
+
+/** `file:line` of every Promise.all whose call starts a Worker. */
+export function concurrentStarts(sources) {
+  const found = [];
+  for (const [file, src] of sources) {
+    for (const m of src.matchAll(/Promise\.all\(/g)) {
+      if (/\bstartWorker\(/.test(callText(src, m.index + m[0].length - 1))) found.push(`${file}:${src.slice(0, m.index).split("\n").length}`);
+    }
+  }
+  return found;
+}
+
+// Shards run three files at once: a file that also starts its Workers at once missed the 60 s
+// ready window on CI (limit-key.test.mjs, theme.test.mjs, entry.test.mjs). harness.test.mjs starts
+// three at once on purpose, to test the port lock; this file names the pattern in its own check.
+test("no test file starts Workers concurrently: harness.mjs startWorkers starts them in turn", () => {
+  const sources = files.filter((f) => f !== "harness.test.mjs" && f !== "shards.test.mjs").map((f) => [f, readFileSync(join(here, f), "utf8")]);
+  assert.deepEqual(concurrentStarts(sources), [], "use startWorkers([...configs]) from harness.mjs");
+  const batched = "for (const b of batches) {\n  await Promise.all(\n    b.map(async (o) => {\n      const t0 = Date.now();\n      w.push(await startWorker(o));\n    }),\n  );\n}";
+  const plain = "a;\n[p, q] = await Promise.all([startWorker({ seedSql: `x);` }), startWorker({})]);\nawait Promise.all(ws.map((w) => w.stop()));";
+  assert.deepEqual(concurrentStarts([["x.test.mjs", plain], ["y.test.mjs", batched]]), ["x.test.mjs:2", "y.test.mjs:2"]);
 });

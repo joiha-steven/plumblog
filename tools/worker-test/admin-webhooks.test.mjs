@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { startWorkers } from "./harness.mjs";
 
 const sq = (v) => `'${String(v).replaceAll("'", "''")}'`;
 const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
@@ -46,21 +46,22 @@ test("the owner creates a webhook, sees its secret once, and deletes it; a write
   const SETUP_CODE = "setup-code-webhooks-0123456789";
   const INVITE = "invite-writer-webhooks-code";
   const at = (w, path) => `${w.url.replace("127.0.0.1", "localhost")}${path}`;
-  const [owner, invited] = await Promise.all([
-    startWorker({
+  // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found.
+  const [owner, invited] = await startWorkers([
+    {
       seedSql: (url) => `INSERT INTO settings (key, value_json, updated_at) VALUES
         ('site_id', ${sq(JSON.stringify("site-webhooks-1"))}, ${T}),
         ('origin', ${sq(JSON.stringify(url.replace("127.0.0.1", "localhost")))}, ${T}),
         ('setup_code_hash', ${sq(JSON.stringify(sha256hex(SETUP_CODE)))}, ${T}),
         ('setup_code_expires_at', '${T + 86_400_000}', ${T});`,
-    }),
-    startWorker({
+    },
+    {
       seedSql: `INSERT INTO settings (key, value_json, updated_at) VALUES ('site_id', ${sq(JSON.stringify("site-webhooks-2"))}, ${T});
         INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at)
           VALUES (1, 'boss', 'boss', 'Boss', 'owner', 'p1$1000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', NULL, ${T}, ${T});
         INSERT INTO invites (code_hash, role, created_by, created_at, expires_at)
           VALUES (${sq(sha256hex(INVITE))}, 'writer', 1, ${T}, ${T + 86_400_000});`,
-    }),
+    },
   ]);
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
