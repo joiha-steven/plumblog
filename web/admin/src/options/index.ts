@@ -9,7 +9,7 @@ import type { Api, ApiError, Result } from "../api/client";
 import type { OptionDeclarations, ThemeInfo, ThemeList } from "../api/model.gen";
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
-import { lang, t } from "../i18n";
+import { lang, loadArea, t } from "../i18n";
 import { tabFromUrl, tabs } from "./tabs";
 import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
@@ -62,6 +62,8 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
   const unavailable = (name?: string): HTMLElement =>
     h("div", { class: "sec", role: "alert" }, h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
+  // After a switch in the uploaded themes the section is drawn again; focus goes back to where the owner was.
+  let refocus: string | undefined;
   const load = (): void => {
     const { top, below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
     void (async () => {
@@ -72,7 +74,22 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       // The list only names themes: when it fails the options still show, with the error and a Retry in its place.
       // Any other failed options read is the whole section's error, with one Retry for both reads.
       if (!r.ok && r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
-      const themes = (panel: HTMLElement): void => void panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))));
+      const themes = (panel: HTMLElement): void => {
+        // The uploaded themes: their own chunk, drawn under the list. A switch there changes the active theme, so the
+        // whole section is read again (the Options tab's form belongs to the active theme).
+        const uploaded = h("div");
+        panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))), uploaded);
+        // After the first large paint: its chunk and its list read would otherwise count against Appearance's LCP.
+        afterPaint(() =>
+          void Promise.all([import("../packages/index"), loadArea("packages")]).then(
+            ([m]) => {
+              m.mountPackages(uploaded, api, { offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
+              refocus = undefined;
+            },
+            (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded themes", e, load, offline)),
+          ),
+        );
+      };
       const settings = (panel: HTMLElement): void => {
         panel.replaceChildren(); // the loading rows `later` left
         // The form code: its own chunk, asked for with the menu's, not with this one.

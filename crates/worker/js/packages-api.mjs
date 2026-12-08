@@ -160,8 +160,13 @@ const SIGN = "UPDATE packages SET signed = 1 WHERE kind = 'theme' AND id = ?1 AN
 const PIN = "INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) SELECT 'theme', ?1, ?2, ?3, ?4 FROM packages WHERE kind = 'theme' AND id = ?1 AND version = ?5 AND hash = ?6 AND signed = 1 ON CONFLICT DO NOTHING";
 const pinFor = (DB, id, version, hash, signer, now) => DB.prepare(PIN).bind(id, signer.keyId, signer.key, now, version, hash);
 
-/** An install of content already installed: the same row; a signed one pins its key now. */
-async function again(DB, row, hash, signer) {
+/**
+ * An install of content already installed: the same row, its document put back if it is gone (an
+ * earlier try may have failed between its row and its document check); a signed one pins its
+ * key now.
+ */
+async function again(DB, row, hash, signer, ensure) {
+  if (row.hash === hash) await ensure();
   if (row.hash !== hash || !signer || row.signed === 1) return sameVersion(row, hash);
   const sign = DB.prepare(SIGN).bind(row.id, row.version, hash, signer.key);
   await d1("sign_package", () => DB.batch([sign, pinFor(DB, row.id, row.version, hash, signer, Date.now())]));
@@ -180,17 +185,20 @@ async function install({ DB, MEDIA }, bytes, signer) {
   const { id, version, hash, ref } = doc;
   // The pin first: a pinned id is refused whether or not this version is installed.
   await checkPin(DB, id, signer);
-  const existing = await packageRow(DB, "theme", id, version);
-  if (existing) return again(DB, existing, hash, signer);
-  const want = [...new Set(Object.values(doc.assets))].sort();
-  const missing = await missingBlobs(MEDIA, want);
-  if (missing.length) throw new Fail("package.incomplete", `${missing.length} file(s) not uploaded yet`, undefined, { missing });
   const r2 = (run) => run().catch((e) => {
     throw storage(ref.docKey, e?.message ?? e);
   });
-  const put = () => r2(() => MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }));
-  const had = (await r2(() => MEDIA.head(ref.docKey))) !== null;
   // The bytes as sent.
+  const put = () => r2(() => MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }));
+  const ensure = async () => {
+    if ((await r2(() => MEDIA.head(ref.docKey))) === null) await put();
+  };
+  const existing = await packageRow(DB, "theme", id, version);
+  if (existing) return again(DB, existing, hash, signer, ensure);
+  const want = [...new Set(Object.values(doc.assets))].sort();
+  const missing = await missingBlobs(MEDIA, want);
+  if (missing.length) throw new Fail("package.incomplete", `${missing.length} file(s) not uploaded yet`, undefined, { missing });
+  const had = (await r2(() => MEDIA.head(ref.docKey))) !== null;
   await put();
   const named = async () => (await packageRow(DB, "theme", id, version).catch(() => ({ hash })))?.hash === hash;
   // Removes the document this call stored when no row of this content names it. An install of
@@ -215,7 +223,7 @@ async function install({ DB, MEDIA }, bytes, signer) {
   if (ins.meta.changes !== 1) {
     // Another install won the race: its row, or the key it pinned, decides.
     const row = await packageRow(DB, "theme", id, version);
-    if (row?.hash === hash) return again(DB, row, hash, signer);
+    if (row?.hash === hash) return again(DB, row, hash, signer, ensure);
     const note = await forget();
     if (row) return sameVersion(row, hash);
     await checkPin(DB, id, signer);
@@ -223,7 +231,7 @@ async function install({ DB, MEDIA }, bytes, signer) {
   }
   // A failed install of the same content may have deleted the document before this row
   // committed: put it back.
-  if ((await r2(() => MEDIA.head(ref.docKey))) === null) await put();
+  await ensure();
   const row = await packageRow(DB, "theme", id, version);
   if (!row) throw storage("package", "row missing after insert");
   return { body: rowJson(row), logs: logged("install", ref.value) };

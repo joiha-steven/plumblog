@@ -42,6 +42,8 @@ mod build {
         ("admin.account.", "account"),
         ("admin.tokens.", "account"),
         ("admin.options.", "options"),
+        // Appearance's uploaded themes, loaded with their chunk after the first paint.
+        ("admin.packages.", "packages"),
         ("admin.settings.", "settings"),
         ("admin.comments.", "comments"),
         ("admin.install.", "install"),
@@ -79,6 +81,7 @@ mod build {
         "tags",
         "find",
         "onboarding",
+        "packages",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the

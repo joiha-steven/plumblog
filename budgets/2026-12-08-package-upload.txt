@@ -1,0 +1,2 @@
+# why: Appearance uploads a theme zip (#456 step C): the API client's raw-body call takes POST as well as PUT and answers the installed row, so the admin needs no second upload path; the panel itself is a lazy chunk. A raw-body upload also gets time for its bytes (a slow uplink must not abort a big zip at 20 s, #546 review). Measured on main after #540: shell 27185 -> 27226 (cap 27186); editor load needs no raise.
+shell 41
