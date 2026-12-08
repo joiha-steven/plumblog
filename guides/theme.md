@@ -4,11 +4,7 @@ Change how the blog looks: theme options, styles and colors through the API.
 
 The blog ships one theme, `spring` (sans-serif, light and dark). Writing options needs a token
 with `theme.manage` (owner); `blog guide write` has the token and request conventions, and
-`blog guide options` every field type and the checks a value must pass:
-
-```sh
-blog guide options
-```
+`blog guide options` every field type and the checks a value must pass.
 
 ## Change options
 
@@ -29,7 +25,7 @@ option names; `toggle` `true`/`false`; `number` within its limits; `image` a med
 The API checks only the key's shape, not the declaration. A value that fails it is not refused:
 pages use the default and log `option.invalid`. So check each value against the declarations
 before writing, then load the home page and a post and confirm the change shows. Every option
-write bumps the content version, so cached pages refresh at once. Field types: the command above.
+write bumps the content version, so cached pages refresh at once.
 
 ## Making or changing a theme
 
@@ -39,12 +35,16 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
 1. `blog theme new paper` copies the default theme into `paper/` as theme `paper`.
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
-3. `blog theme check paper` must end with no errors (warnings are allowed). It lists each
-   problem with file, line and a fix.
+3. `blog theme check paper` must end with no errors (warnings are fine); each finding names a fix.
 4. `blog theme install paper` installs and activates it, no deploy (`--no-activate`: install only;
    token: `PLUMBLOG_TOKEN`). `blog theme use <id>@<version>` switches or rolls back (`--default`:
    the bundled one); `blog theme installed` lists them. No MCP tool installs code, by design.
-5. Deploy-based: `blog theme push`, `blog theme rollback` (`--to <id>`), `push --default`.
+5. To share it, sign it with a key made once outside the theme (`blog theme verify` checks a zip):
+   ```sh
+   blog theme keygen ~/keys
+   blog theme pack paper --key ~/keys/package.key
+   ```
+6. Deploy-based: `blog theme push`, `blog theme rollback` (`--to <id>`), `push --default`.
 
 Every file of a pushed theme is public on the site: never put tokens, keys or private notes in
 the folder (check refuses the obvious ones). Later `blog deploy` runs keep the pushed theme; if

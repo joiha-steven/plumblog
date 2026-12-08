@@ -200,6 +200,10 @@ codes! {
     ThemeRollbackNoRecord => "theme.rollback_no_record",
     ThemeRollbackUnknown => "theme.rollback_unknown",
     RerenderReleaseMismatch => "rerender.release_mismatch",
+    PackageInvalid => "package.invalid",
+    PackageKeyInvalid => "package.key_invalid",
+    PackageKeyExists => "package.key_exists",
+    PackageFileFailed => "package.file_failed",
 }
 
 /// One language's `[cli]` text, English behind it.

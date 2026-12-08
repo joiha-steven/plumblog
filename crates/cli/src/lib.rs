@@ -20,6 +20,7 @@ pub mod media_clean;
 pub mod media_clean_run;
 pub mod media_orphans;
 pub mod migrations;
+pub mod package;
 pub(crate) mod packages_backup;
 pub(crate) mod plan;
 pub mod region;
