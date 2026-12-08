@@ -346,7 +346,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
       ),
       h("div", { class: "ed-actions", inert: "" }, h("span", { class: "saved" }), h("button", { type: "button", class: "ib", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings") }, icon("panel")), pubBtn),
     ),
-    h("main", { class: "ed-body" }, write, h("div", { class: "pane ed-preview" })),
+    h("div", { class: "ed-body" }, write, h("div", { class: "pane ed-preview" })),
     say,
   );
   root.replaceChildren(ed);

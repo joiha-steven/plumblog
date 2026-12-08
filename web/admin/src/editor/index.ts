@@ -39,6 +39,7 @@ import type { Sync } from "./sync";
 import type { Ctx, FrameStart } from "./frame";
 import { wordCount } from "./goal";
 import { previewProblem } from "./preview";
+import { roving } from "./roving";
 import { postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
@@ -791,12 +792,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         { class: "bubble", role: "toolbar", "aria-label": t("admin.editor.selection_bar") },
         ...items.map(([id, ic]) => h("button", { class: "ib", type: "button", "aria-label": toolName(id), title: withKey(toolName(id), id), "data-tool": id }, icon(ic))),
       );
+      roving(bubble);
       bubble.addEventListener("mousedown", (e) => e.preventDefault());
       bubble.addEventListener("click", (e) => {
         const id = (e.target as Element).closest<HTMLElement>("[data-tool]")?.dataset["tool"];
         if (id) runTool(id, bubble);
       });
-      document.body.append(bubble);
+      edBody.append(bubble); // inside the main landmark (axe region)
     }
     const vw = document.documentElement.clientWidth;
     const w = bubble.offsetWidth;
@@ -1424,6 +1426,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     ),
   );
   for (const g of groups) if (g instanceof Node) toolbar.append(g);
+  roving(toolbar);
   // Keep the text selection when a tool is pressed.
   toolbar.addEventListener("mousedown", (e) => {
     if ((e.target as Element).closest(".ib")) e.preventDefault();
