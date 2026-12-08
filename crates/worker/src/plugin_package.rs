@@ -116,15 +116,21 @@ pub async fn read(value: Option<&str>, fetch: Fetch<'_>, quiet: bool) -> Set {
 /// undeclared host, not a bundled plugin's name).
 pub fn check(r: &PackageRef, json: &str, bundled: &[&str]) -> Result<PushedPlugin, String> {
     let doc = PushedPlugin::parse(json, &r.id.name)?;
+    check_parsed(r, &doc, bundled)?;
+    Ok(doc)
+}
+
+/// [`check`] of a document already parsed (install parses it once to hash it).
+pub fn check_parsed(r: &PackageRef, doc: &PushedPlugin, bundled: &[&str]) -> Result<(), String> {
     if !doc.hash.starts_with(&r.hash16) {
         return Err(format!("document hash {} is not {}", doc.hash, r.hash16));
     }
-    let plugin = Plugin::load(&r.id.name, &doc, &r.assets_url()).map_err(|e| e.detail)?;
-    let problems = package_problems(&plugin, &doc, bundled);
+    let plugin = Plugin::load(&r.id.name, doc, &r.assets_url()).map_err(|e| e.detail)?;
+    let problems = package_problems(&plugin, doc, bundled);
     if !problems.is_empty() {
         return Err(problems.join("; "));
     }
-    Ok(doc)
+    Ok(())
 }
 
 #[cfg(test)]

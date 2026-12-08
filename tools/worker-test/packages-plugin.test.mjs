@@ -125,6 +125,25 @@ test("install v1, use it, use v2, roll back to v1, stop using it: rows, site val
   assert.deepEqual(marks((await page()).html), ["badge one"]);
 });
 
+test("the same set of three active plugins activated again: content version and site value stay put", async () => {
+  const DIAL = pluginDoc("test/dial", "1.0.0", "dial");
+  assert.equal((await post(DIAL)).status, 201);
+  // Activated out of id order, so the value cannot follow the order of the calls.
+  for (const [id, version] of [["test/dial", "1.0.0"], ["test/clock", "1.0.0"], ["test/badge", "1.0.0"]]) {
+    assert.equal((await use({ id, version })).status, 200);
+  }
+  const set = site();
+  assert.equal(set.pp, [V1, CLOCK, DIAL].map(ref).join(","), "sorted by id");
+  for (const [id, version] of [["test/clock", "1.0.0"], ["test/badge", "1.0.0"], ["test/dial", "1.0.0"]]) {
+    assert.equal((await use({ id, version })).status, 200);
+    assert.deepEqual(site(), set, `${id} again`);
+  }
+  // Back to the state the next tests expect: only test/badge 1.0.0 active.
+  assert.equal((await use({ id: "test/clock", off: true })).status, 200);
+  assert.equal((await use({ id: "test/dial", off: true })).status, 200);
+  assert.equal(site().pp, ref(V1));
+});
+
 test("refusals change nothing: same name from another author, wrong kind, server code, undeclared host, bundled name, bad body", async () => {
   const twin = pluginDoc("other/badge", "1.0.0", "impostor");
   assert.equal((await post(twin, { key: minisignKey() })).status, 201, "installs: only activation is refused");
