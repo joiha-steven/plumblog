@@ -183,6 +183,38 @@ test("enabling and disabling a plugin shows on the next request", async () => {
   await expectNow({ "/gamma": lacks("back-to-top") });
 });
 
+test("renaming a tag and a series shows on the next request", async () => {
+  await create({ slug: "delta", title: "Delta here" });
+  await warm(["/", "/delta", "/tag/plums", "/series/orchard", "/tag", "/series"]);
+  ok(await api("PATCH", `/tags/${tag.id}`, { name: "Plum Trees" }));
+  ok(await api("PATCH", `/series/${series.id}`, { title: "The Big Orchard" }));
+  await expectNow({
+    "/tag/plums": has("Plum Trees"),
+    "/tag": has("Plum Trees"),
+    "/delta": (r) => r.status === 200 && r.body.includes("Plum Trees") && r.body.includes("The Big Orchard"),
+    "/series/orchard": has("The Big Orchard"),
+    "/series": has("The Big Orchard"),
+  });
+});
+
+test("a new post is found by search on the next request, a trashed one is not", async () => {
+  await warm(["/search?q=zebrafish"]);
+  const z = await create({ slug: "zebra", title: "Zebrafish notes", markdown: "Zebrafish swim." });
+  await expectNow({ "/search?q=zebrafish": has("Zebrafish notes") });
+  ok(await api("POST", `/posts/${z.id}/trash`));
+  await expectNow({ "/search?q=zebrafish": gone("Zebrafish notes") });
+});
+
+test("adding and removing a redirect shows on the next request", async () => {
+  const before = await read("/old-plums");
+  assert.equal(before.status, 404);
+  ok(await api("PUT", "/redirects", { from: "/old-plums", to: "/delta" }));
+  const r = await fetch(`${worker.url}/old-plums`, { redirect: "manual" });
+  assert.equal(r.status, 301, "the new redirect answers at once, not the cached 404");
+  ok(await api("DELETE", "/redirects?from=%2Fold-plums"));
+  assert.equal((await read("/old-plums")).status, 404, "and removing it is as quick");
+});
+
 // Cloudflare turns a strong ETag into a weak one (`W/"..."`) when it compresses the answer, so a
 // browser sends that form back; a Worker that only matches the exact strong string answers 200
 // with the whole body every time (seen on the demo's feeds and sitemap).
