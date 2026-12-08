@@ -160,6 +160,17 @@ pub fn pack_to(text: &Text, a: &PackArgs, out: &mut dyn Write) -> Result<PathBuf
     let key = a.key.as_deref().map(|p| read_key(text, p)).transpose()?;
     let built = build(text, &a.dir, out)?;
     let bytes = zip(&built, key.as_ref());
+    // What a blog would refuse (over 500 files, a document over the install cap) fails here, not
+    // at install.
+    super::read(&bytes).map_err(|r| {
+        let args = [("reason", reason_words(text, r))];
+        fail(
+            Code::PackageInvalid,
+            text,
+            key!("cli.theme.pack.err_invalid"),
+            &args,
+        )
+    })?;
     let name = format!("{}-{}.zip", built.id.replace('/', "-"), built.version);
     let path = a.out.join(name);
     std::fs::write(&path, &bytes).map_err(|e| {
@@ -196,13 +207,30 @@ pub fn pack_to(text: &Text, a: &PackArgs, out: &mut dyn Write) -> Result<PathBuf
 /// A key file already there, or a file not written.
 pub fn keygen_to(text: &Text, a: &KeygenArgs, out: &mut dyn Write) -> Result<()> {
     let (secret, public) = (a.dir.join(SECRET_FILE), a.dir.join(PUBLIC_KEY));
-    for p in [&secret, &public] {
-        if p.exists() {
-            let args = [("path", p.display().to_string())];
+    let shown = |p: &Path| p.display().to_string();
+    match (secret.exists(), public.exists()) {
+        (false, false) => {}
+        // A pair: keep it. One alone: an earlier run stopped halfway; say which file to remove.
+        (true, true) => {
+            let args = [("path", shown(&secret)), ("public", shown(&public))];
             return Err(fail(
                 Code::PackageKeyExists,
                 text,
                 key!("cli.theme.keygen.err_exists"),
+                &args,
+            ));
+        }
+        (s, _) => {
+            let (lone, other) = if s {
+                (&secret, &public)
+            } else {
+                (&public, &secret)
+            };
+            let args = [("path", shown(lone)), ("other", shown(other))];
+            return Err(fail(
+                Code::PackageKeyExists,
+                text,
+                key!("cli.theme.keygen.err_half"),
                 &args,
             ));
         }
@@ -218,20 +246,21 @@ pub fn keygen_to(text: &Text, a: &KeygenArgs, out: &mut dyn Write) -> Result<()>
         let _ = private;
         o.open(p)?.write_all(body.as_bytes())
     };
-    write(&secret, k.to_secret() + "\n", true)
-        .and_then(|()| write(&public, k.public().to_file(), false))
-        .map_err(|e| {
-            let args = [
-                ("path", a.dir.display().to_string()),
-                ("reason", e.to_string()),
-            ];
-            fail(
-                Code::PackageFileFailed,
-                text,
-                key!("cli.theme.pack.err_write"),
-                &args,
-            )
-        })?;
+    let saved = write(&secret, k.to_secret() + "\n", true)
+        .and_then(|()| write(&public, k.public().to_file(), false));
+    if let Err(e) = saved {
+        // Both were created by this run (create_new), so removing them loses nothing and
+        // leaves no half pair behind.
+        let _ = std::fs::remove_file(&secret);
+        let _ = std::fs::remove_file(&public);
+        let args = [("path", shown(&a.dir)), ("reason", e.to_string())];
+        return Err(fail(
+            Code::PackageFileFailed,
+            text,
+            key!("cli.theme.pack.err_write"),
+            &args,
+        ));
+    }
     let args = [
         ("key", key_id_hex(&k.public().key_id)),
         ("secret", secret.display().to_string()),
@@ -276,6 +305,20 @@ pub fn reason_words(text: &Text, r: Reason) -> String {
 /// An unreadable file, or the zip's [`Reason`] in plain words.
 pub fn verify_to(text: &Text, a: &VerifyArgs, out: &mut dyn Write) -> Result<()> {
     let path = ("path", a.zip.display().to_string());
+    // The cap first: the file is never read past what a blog would take.
+    let len = std::fs::metadata(&a.zip).map(|m| m.len());
+    if len.is_ok_and(|n| n > super::MAX_ZIP as u64) {
+        let args = [
+            path.clone(),
+            ("reason", reason_words(text, Reason::TooLarge)),
+        ];
+        return Err(fail(
+            Code::PackageInvalid,
+            text,
+            key!("cli.theme.verify.err_invalid"),
+            &args,
+        ));
+    }
     let bytes = std::fs::read(&a.zip).map_err(|e| {
         fail(
             Code::PackageFileFailed,

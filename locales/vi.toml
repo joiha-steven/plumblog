@@ -1312,12 +1312,14 @@ unsigned = "Đã ghi {path}, chưa ký: blog sẽ cảnh báo trước khi cài.
 err_read = "Không đọc được {path}: {reason}"
 err_write = "Không ghi được {path}: {reason}"
 err_key = "{path} không phải khoá tạo bằng `blog theme keygen`."
+err_invalid = "Không đóng gói được giao diện: {reason}"
 
 [cli.theme.keygen]
 about = "Tạo khoá tác giả để ký gói: một file bí mật để giữ và một khoá công khai để công bố"
 dir_help = "Thư mục ghi package.key và minisign.pub (để ngoài thư mục giao diện)"
 done = "Khoá mới {key}. Bí mật: {secret} (giữ riêng và sao lưu; ai có nó cũng ký được như bạn). Công khai: {public} (công bố kèm giao diện của bạn)."
-err_exists = "{path} đã có. Dùng tiếp khoá đó, hoặc chọn thư mục khác cho khoá mới."
+err_exists = "{path} và {public} đã có. Dùng tiếp khoá đó, hoặc chọn thư mục khác cho khoá mới."
+err_half = "{path} có mà thiếu {other}: lần keygen trước dừng giữa chừng. Xoá {path} rồi chạy lại."
 
 [cli.theme.verify]
 about = "Kiểm tra một gói zip theo đúng cách blog kiểm trước khi cài"

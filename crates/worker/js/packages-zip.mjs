@@ -17,8 +17,33 @@ export const MAX_DOCUMENT = 257 * 1024;
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM: keep a leading BOM in the text, as Rust's from_utf8 does, so both refuse it.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const isHash = (s) => /^[0-9a-f]{64}$/.test(s);
+// serde_json's nesting limit: 127 levels pass, the 128th is refused.
+const MAX_DEPTH = 127;
+const wellFormed = (s) => (s.isWellFormed ? s.isWellFormed() : !/[\ud800-\udfff]/.test(s.replace(/[\ud800-\udbff][\udc00-\udfff]/g, "")));
+// Members in name order, as Rust's BTreeMap holds them; names are ASCII by then, so UTF-16 order
+// is byte order.
+const sorted = (members) => [...members.keys()].sort().map((n) => [n, members.get(n)]);
+
+/** What serde_json would refuse in a parsed value: nesting past MAX_DEPTH, a lone surrogate, or a
+ * number past f64 (JSON.parse makes it Infinity). */
+function serdeWould(v) {
+  const stack = [[v, 1]];
+  while (stack.length) {
+    const [x, depth] = stack.pop();
+    if (typeof x === "string" && !wellFormed(x)) return true;
+    if (typeof x === "number" && !Number.isFinite(x)) return true;
+    if (x === null || typeof x !== "object") continue;
+    if (depth > MAX_DEPTH) return true;
+    for (const [k, y] of Object.entries(x)) {
+      if (!wellFormed(k)) return true;
+      stack.push([y, depth + 1]);
+    }
+  }
+  return false;
+}
 
 class Refused extends Error {
   constructor(reason) {
@@ -103,7 +128,7 @@ async function listed(members) {
   }
   const sums = parseSums(text);
   if (sums.error) refuse("sums");
-  for (const [name, bytes] of members) {
+  for (const [name, bytes] of sorted(members)) {
     if (!signedMember(name)) continue;
     const want = sumsGet(sums.ok, name) ?? refuse("unlisted");
     if ((await sha256Hex(bytes)) !== want) refuse("hash");
@@ -121,6 +146,7 @@ function documentOf(bytes) {
     refuse("document");
   }
   const obj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  if (serdeWould(v)) refuse("document");
   if (!obj(v) || typeof v.id !== "string" || typeof v.version !== "string") refuse("document");
   if (v.assets !== undefined && !obj(v.assets)) refuse("document");
   const assets = Object.values(v.assets ?? {});
@@ -167,7 +193,7 @@ export async function readPackage(bytes) {
     const doc = members.get(DOCUMENT) ?? refuse("missing");
     const { id, version, assets } = documentOf(doc);
     const files = new Map();
-    for (const [name, body] of members) {
+    for (const [name, body] of sorted(members)) {
       if (!isHash(name)) continue;
       if ((await sha256Hex(body)) !== name) refuse("hash");
       if (!assets.has(name)) refuse("asset_extra");

@@ -268,6 +268,102 @@
       },
       "file": "document-too-large.zip",
       "name": "document-too-large"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "bom-document.zip",
+      "name": "bom-document"
+    },
+    {
+      "expect": {
+        "error": "sums"
+      },
+      "file": "bom-sums.zip",
+      "name": "bom-sums"
+    },
+    {
+      "expect": {
+        "error": "key"
+      },
+      "file": "bom-public-key.zip",
+      "name": "bom-public-key"
+    },
+    {
+      "expect": {
+        "error": "signature"
+      },
+      "file": "bom-signature.zip",
+      "name": "bom-signature"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": 0,
+          "id": "test/paper",
+          "signer": null,
+          "version": "1.2.0"
+        }
+      },
+      "file": "document-depth-127.zip",
+      "name": "document-depth-127"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "document-depth-128.zip",
+      "name": "document-depth-128"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "document-depth-200.zip",
+      "name": "document-depth-200"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "document-lone-surrogate.zip",
+      "name": "document-lone-surrogate"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "document-number-overflow.zip",
+      "name": "document-number-overflow"
+    },
+    {
+      "expect": {
+        "error": "unlisted"
+      },
+      "file": "two-faults-name-order.zip",
+      "name": "two-faults-name-order"
+    },
+    {
+      "expect": {
+        "error": "layout"
+      },
+      "file": "local-method-differs.zip",
+      "name": "local-method-differs"
+    },
+    {
+      "expect": {
+        "error": "layout"
+      },
+      "file": "local-name-differs.zip",
+      "name": "local-name-differs"
+    },
+    {
+      "expect": {
+        "error": "layout"
+      },
+      "file": "local-size-differs.zip",
+      "name": "local-size-differs"
     }
   ]
 }

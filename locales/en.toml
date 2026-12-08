@@ -1338,12 +1338,14 @@ unsigned = "Wrote {path}, unsigned: blogs will warn before installing it. Sign i
 err_read = "Could not read {path}: {reason}"
 err_write = "Could not write {path}: {reason}"
 err_key = "{path} is not a key from `blog theme keygen`."
+err_invalid = "The theme cannot be packed: {reason}"
 
 [cli.theme.keygen]
 about = "Make your author key for signing packages: a secret file to keep and a public key to publish"
 dir_help = "The folder to write package.key and minisign.pub in (keep it outside your theme folder)"
 done = "New key {key}. Secret: {secret} (keep it private and backed up; anyone with it can sign as you). Public: {public} (publish it with your themes)."
-err_exists = "{path} already exists. Keep using that key, or pick another folder for a new one."
+err_exists = "{path} and {public} already exist. Keep using that key, or pick another folder for a new one."
+err_half = "{path} exists without {other}: an earlier keygen stopped halfway. Delete {path} and run this again."
 
 [cli.theme.verify]
 about = "Check a package zip the way a blog will before installing it"
