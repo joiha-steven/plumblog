@@ -109,6 +109,7 @@ writer = "Writer"
 [admin.me]
 colors = "Light & dark"
 language = "Admin language"
+language_apply = "Apply"
 
 [admin.theme]
 light = "Light"

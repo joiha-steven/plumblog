@@ -92,6 +92,7 @@ writer = "Người viết"
 [admin.me]
 colors = "Sáng / tối"
 language = "Ngôn ngữ quản trị"
+language_apply = "Áp dụng"
 
 [admin.theme]
 light = "Sáng"

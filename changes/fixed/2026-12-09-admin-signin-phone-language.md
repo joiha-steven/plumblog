@@ -1,0 +1,1 @@
+- On a phone, the sign-in and first-run setup forms ran off the right edge of the screen, pushed by the row of seven language keys. Language is now one menu with an Apply button (moving through the menu with the arrow keys no longer reloads the page at each step), and the form fits at every width.
