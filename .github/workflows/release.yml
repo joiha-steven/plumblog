@@ -2,11 +2,15 @@
 # A tag vX.Y.Z on main makes a DRAFT GitHub Release; a human publishes it.
 # workflow_dispatch is a dry run: everything is built and uploaded as workflow artifacts,
 # nothing is signed and no release is created.
+# Publishing that release runs only `deploy-branch` (every other job starts from `verify`,
+# which skips on it).
 name: release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
+  release:
+    types: [published]
 
 # Nothing by default; each job asks for what it needs.
 permissions: {}
@@ -22,6 +26,8 @@ defaults:
 
 jobs:
   verify:
+    # The publish event is for deploy-branch alone; skipping here skips every build job.
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -254,3 +260,52 @@ jobs:
           title="$TAG"
           case "$VERSION" in 0.*) title="$TAG Alpha" ;; esac
           gh release create "$TAG" --draft --verify-tag --title "$title" --generate-notes dist/*
+
+  # The `deploy` branch the Deploy to Cloudflare button clones (docs/decisions/2026-12-08-deploy-button.md):
+  # the published release's own bundle, checked against its signature, as one orphan commit.
+  # Never on a fork, a dry run, a pre-release, or a release that is not the latest.
+  deploy-branch:
+    if: >-
+      github.event_name == 'release' && github.repository == 'joiha-steven/plumblog'
+      && !github.event.release.draft && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The latest release, matching this checkout
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $TAG is not vX.Y.Z"; exit 1; }
+          [ "$TAG" = "v$(scripts/package-release version)" ] || { echo "::error::$TAG does not match Cargo.toml"; exit 1; }
+          latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
+          [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest): the deploy branch stays"; exit 1; }
+      - name: Install pinned toolchain (reads rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Download the release and verify it as blog update does
+        run: |
+          cargo build -p plumblog-cli --bin blog --bin blog-release --locked
+          gh release download "$TAG" -D "$RUNNER_TEMP/release"
+          target/debug/blog update --verify "$RUNNER_TEMP/release"
+      - name: Build the tree
+        env:
+          BLOG_RELEASE: target/debug/blog-release
+        run: scripts/build-deploy-branch "$RUNNER_TEMP/release/plumblog-bundle-$TAG.tar.gz" "$RUNNER_TEMP/deploy"
+      - name: Write the deploy branch (one orphan commit per release)
+        run: |
+          cd "$RUNNER_TEMP/deploy"
+          git init -q -b deploy
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "plumblog $TAG, built from $GITHUB_SHA"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push --force "https://github.com/$GH_REPO.git" deploy:deploy
+          echo "deploy branch: $TAG, $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"

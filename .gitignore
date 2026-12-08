@@ -4,6 +4,8 @@ target/
 !.env.example
 .dev.vars
 .dev.vars*
+# The deploy branch's template for the button's secret form (scripts/build-deploy-branch); holds no value.
+!release/deploy-branch/.dev.vars.example
 site.local.toml
 backups/
 wrangler.toml

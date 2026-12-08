@@ -9,6 +9,8 @@
 //!   `git rev-parse HEAD`. `--bundle <tar.gz>` (after `--commit`) also checks the pack against
 //!   the release bundle archive, as `blog update --verify` will after signing.
 //! - `guides-module <file>`: the Worker's `guides-text.mjs` (`scripts/worker-entry`).
+//! - `deploy-config <main module> <file>`: the `deploy` branch's `wrangler.jsonc`
+//!   (`scripts/build-deploy-branch`).
 
 use plumblog_cli::release::minisign;
 use plumblog_cli::release::minisign::{KeyError, PublicKey, SecretKey, key_id_hex};
@@ -243,6 +245,11 @@ fn run(text: &Text, args: &[String]) -> Result<String, Fail> {
         ["guides-module", file] => fs::write(file, plumblog_cli::guides::module())
             .map(|()| String::new())
             .map_err(|e| file_failed(text, Path::new(file), &e)),
+        ["deploy-config", main, file] => {
+            fs::write(file, plumblog_cli::deploy_button::wrangler_jsonc(main))
+                .map(|()| String::new())
+                .map_err(|e| file_failed(text, Path::new(file), &e))
+        }
         _ => Err(usage(text)),
     }
 }

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Builds the tree of the `deploy` branch, which the "Deploy to Cloudflare" button clones
+# (docs/decisions/2026-12-08-deploy-button.md), from a release bundle:
+#   scripts/build-deploy-branch <bundle dir | plumblog-bundle-vX.Y.Z.tar.gz> <new out dir>
+# The tree: the bundle's worker/, assets/, migrations/ and bundle.json as they are (no build
+# step: Workers Builds has Node, not Rust); wrangler.jsonc from `blog-release deploy-config`
+# (the constants `blog deploy` uses); package.json, .dev.vars.example and README.md from
+# release/deploy-branch/; LICENSE, NOTICE and a .gitignore.
+# BLOG_RELEASE: a built blog-release binary (CI); default `cargo run`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "build-deploy-branch: FAIL: $1" >&2; exit 1; }
+[ $# -eq 2 ] || fail "usage: scripts/build-deploy-branch <bundle dir | bundle .tar.gz> <new out dir>"
+src=$1 out=$2
+case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+[ ! -e "$out" ] || [ -z "$(ls -A "$out")" ] || fail "$out exists and is not empty"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if [ -f "$src" ]; then
+  # Our own release archive, but still: no absolute paths, no `..`, no links (package-release
+  # never writes them).
+  list=$(tar -tzf "$src") || fail "$src is not a .tar.gz"
+  if printf '%s\n' "$list" | grep -Eq '^/|(^|/)\.\.(/|$)'; then fail "$src has unsafe paths"; fi
+  tar -xzf "$src" -C "$tmp" || fail "unpacking $src"
+  [ -z "$(find "$tmp" ! -type f ! -type d)" ] || fail "$src holds links or special files"
+  src=$tmp
+fi
+[ -d "$src" ] || fail "$src is neither a bundle dir nor a file"
+for d in worker assets migrations; do [ -d "$src/$d" ] || fail "bundle has no $d/"; done
+main=$(sed -n 's/^[[:space:]]*"main":[[:space:]]*"\([A-Za-z0-9._-]*\)".*/\1/p' "$src/worker/package.json" 2> /dev/null | head -1)
+[ -n "$main" ] || fail "$src/worker/package.json names no main module"
+[ -f "$src/worker/$main" ] || fail "main module worker/$main is missing"
+ls "$src"/migrations/*.sql > /dev/null 2>&1 || fail "bundle has no migrations"
+# The release's version: bundle.json when the archive carries it, else this checkout's.
+if [ -f "$src/bundle.json" ]; then
+  version=$(sed -n 's/^{"version":"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' "$src/bundle.json")
+else
+  version=$(scripts/package-release version)
+fi
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no X.Y.Z version in $src/bundle.json"
+# The wrangler the repo runs its Worker tests with, pinned exactly.
+wrangler=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' tools/package.json | head -1)
+[ -n "$wrangler" ] || fail "no pinned wrangler version in tools/package.json"
+
+mkdir -p "$out"
+cp -R "$src/worker" "$src/assets" "$src/migrations" "$out/"
+[ ! -f "$src/bundle.json" ] || cp "$src/bundle.json" "$out/"
+if [ -n "${BLOG_RELEASE:-}" ]; then
+  "$BLOG_RELEASE" deploy-config "$main" "$out/wrangler.jsonc" || fail "deploy-config (above)"
+else
+  cargo run -q -p plumblog-cli --bin blog-release -- deploy-config "$main" "$out/wrangler.jsonc" \
+    || fail "deploy-config (above)"
+fi
+t=release/deploy-branch
+sed -e "s/@VERSION@/$version/g" -e "s/@WRANGLER@/$wrangler/g" "$t/package.json" > "$out/package.json"
+sed -e "s/@VERSION@/$version/g" "$t/README.md" > "$out/README.md"
+cp "$t/.dev.vars.example" LICENSE NOTICE "$out/"
+printf '%s\n' node_modules/ .wrangler/ .dev.vars > "$out/.gitignore"
+if grep -rq '@[A-Z]*@' "$out/package.json" "$out/README.md"; then fail "a placeholder was left unfilled"; fi
+echo "$out"

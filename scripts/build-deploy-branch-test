@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Tests scripts/build-deploy-branch on a tiny fake bundle, as a dir and as a release archive:
+# the files of the branch and the keys the button and wrangler read. No network. Run by
+# scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "build-deploy-branch-test: FAIL: $1" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# A fake bundle: the layout package-release packs, with tiny files.
+b=$tmp/bundle
+mkdir -p "$b/worker/worker" "$b/assets/admin" "$b/migrations"
+printf '{\n  "main": "entry.mjs",\n  "type": "module"\n}\n' > "$b/worker/package.json"
+echo 'export default {}' > "$b/worker/entry.mjs"
+echo 'export {}' > "$b/worker/index.js"
+printf '\0asm\1\0\0\0' > "$b/worker/index_bg.wasm"
+echo 'export {}' > "$b/worker/worker/shim.mjs"
+echo '/*' > "$b/assets/_headers"
+echo 'x' > "$b/assets/admin/a.js"
+echo 'CREATE TABLE t (x);' > "$b/migrations/0001_init.sql"
+printf '{"version":"9.8.7","commit":"%040d","files":{}}\n' 0 > "$b/bundle.json"
+
+# The checks every built tree must pass. $1: tree, $2: the version it must name.
+check_tree() {
+  local o=$1 v=$2
+  for f in wrangler.jsonc package.json .dev.vars.example README.md LICENSE NOTICE .gitignore \
+    worker/entry.mjs worker/index_bg.wasm assets/_headers assets/admin/a.js migrations/0001_init.sql; do
+    [ -f "$o/$f" ] || fail "$f missing in $o"
+  done
+  cmp -s LICENSE "$o/LICENSE" || fail "LICENSE is not the repo's"
+  grep -qx 'SETUP_SECRET=' "$o/.dev.vars.example" || fail ".dev.vars.example has no empty SETUP_SECRET="
+  grep -qx '.dev.vars' "$o/.gitignore" || fail ".gitignore does not ignore .dev.vars"
+  grep -q "$v" "$o/README.md" || fail "README.md does not name $v"
+  grep -q 'github.com/joiha-steven/plumblog#readme' "$o/README.md" || fail "README.md has no link to main's README"
+  if grep -rq '@[A-Z]*@' "$o/package.json" "$o/README.md"; then fail "unfilled placeholder"; fi
+  wrangler=$(sed -n 's/^[[:space:]]*"wrangler":[[:space:]]*"\([^"]*\)".*/\1/p' tools/package.json | head -1)
+  node - "$o" "$v" "$wrangler" << 'JS' || fail "keys (above)"
+const fs = require("node:fs");
+const [o, v, wrangler] = process.argv.slice(2);
+const bad = [];
+const want = (ok, what) => { if (!ok) bad.push(what); };
+const w = JSON.parse(fs.readFileSync(`${o}/wrangler.jsonc`, "utf8"));
+want(w.name === "plumblog", "wrangler name plumblog");
+want(w.main === "worker/entry.mjs", "main from worker/package.json");
+want(w.no_bundle === true && w.find_additional_modules === true && w.base_dir === "worker", "no_bundle, modules from worker/");
+want(JSON.stringify(w.rules.map((r) => r.type)) === '["ESModule","CompiledWasm"]', "module rules");
+want(w.assets.directory === "assets" && w.assets.binding === "ASSETS", "assets");
+want(w.triggers.crons.length === 1, "one cron");
+want(w.workers_dev === true && w.preview_urls === false, "workers.dev on, preview URLs off");
+want(w.d1_databases[0].binding === "DB" && w.d1_databases[0].database_name === "plumblog" && w.d1_databases[0].migrations_dir === "migrations", "D1 DB");
+want(w.r2_buckets[0].binding === "MEDIA" && w.r2_buckets[0].bucket_name === "plumblog-media", "R2 MEDIA");
+want(w.version_metadata.binding === "CF_VERSION_METADATA", "version metadata");
+const rl = Object.fromEntries(w.ratelimits.map((r) => [r.name, r.simple]));
+want(rl.SEARCH_LIMIT?.limit === 30 && rl.SEARCH_LIMIT?.period === 60, "SEARCH_LIMIT 30/60");
+want(rl.WRITE_LIMIT?.limit === 300 && rl.WRITE_LIMIT?.period === 60, "WRITE_LIMIT 300/60");
+const text = fs.readFileSync(`${o}/wrangler.jsonc`, "utf8");
+for (const id of ["account_id", "database_id", "bucket_id", "vars"]) want(!text.includes(id), `no ${id}`);
+const p = JSON.parse(fs.readFileSync(`${o}/package.json`, "utf8"));
+want(p.version === v, `package version ${v}`);
+want(p.scripts.deploy === "wrangler d1 migrations apply DB --remote && wrangler deploy", "deploy script: migrations, then deploy");
+want(p.devDependencies.wrangler === wrangler, `wrangler pinned to ${wrangler}`);
+const d = p.cloudflare?.bindings?.SETUP_SECRET?.description ?? "";
+want(d.includes("20 characters") && d.includes("/admin/setup"), "SETUP_SECRET description: 20 characters, /admin/setup");
+if (bad.length) { console.error("wrong: " + bad.join("; ")); process.exit(1); }
+JS
+}
+
+out1=$tmp/out-dir
+scripts/build-deploy-branch "$b" "$out1" > /dev/null || fail "build from a dir"
+check_tree "$out1" 9.8.7
+
+# From the archive, as the release job does.
+(cd "$b" && tar -czf "$tmp/plumblog-bundle-v9.8.7.tar.gz" bundle.json worker assets migrations)
+out2=$tmp/out-tgz
+scripts/build-deploy-branch "$tmp/plumblog-bundle-v9.8.7.tar.gz" "$out2" > /dev/null || fail "build from a .tar.gz"
+check_tree "$out2" 9.8.7
+diff -r "$out1" "$out2" > /dev/null || fail "dir and archive give different trees"
+
+# Refusals: a non-empty out dir, a bundle without migrations, an archive with `..`.
+if scripts/build-deploy-branch "$b" "$out1" 2> /dev/null; then fail "wrote into a non-empty dir"; fi
+mkdir -p "$tmp/nomig/worker" "$tmp/nomig/assets" "$tmp/nomig/migrations"
+cp "$b/worker/package.json" "$b/worker/entry.mjs" "$tmp/nomig/worker/"
+if scripts/build-deploy-branch "$tmp/nomig" "$tmp/out3" 2> /dev/null; then fail "accepted a bundle without migrations"; fi
+mkdir -p "$tmp/evil/x"
+echo hi > "$tmp/evil/a"
+(cd "$tmp/evil/x" && tar -czf "$tmp/evil.tar.gz" ../a)
+if scripts/build-deploy-branch "$tmp/evil.tar.gz" "$tmp/out4" 2> /dev/null; then fail "accepted an archive with .. paths"; fi
+echo "build-deploy-branch-test: ok"
