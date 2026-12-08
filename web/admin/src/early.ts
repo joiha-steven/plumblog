@@ -7,9 +7,23 @@ import type { Post } from "./api/model.gen";
 import { lang } from "./i18n";
 
 const started = new Map<string, Promise<Result<unknown>>>();
+/** Set by the first in-app navigation: from then on nothing is started early. */
+let closed = false;
 
 export function startEarly(api: Api, paths: readonly string[]): void {
+  if (closed) return;
   for (const p of paths) started.set(p, api.call("GET", p));
+}
+
+/**
+ * The boot screen's early answers are for that screen only: the first in-app navigation drops the
+ * ones not read yet, and any started later (`me` answering after it), as `earlyPost` is dropped.
+ * Kept, a later open of that screen would show the state from page load (an update applied or
+ * dismissed in another tab meanwhile).
+ */
+export function dropEarly(): void {
+  closed = true;
+  started.clear();
 }
 
 /** The early answer for `path` if one was started, else a new GET. */

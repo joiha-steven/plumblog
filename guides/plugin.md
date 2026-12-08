@@ -3,9 +3,9 @@
 Turn plugins on and off and set their options through the API.
 
 Plugins are declarative: HTML partials for theme slots, browser CSS/JS and locale files, never
-server code. They come only from `plugins/` in the repository, built into the Worker; a disabled
-plugin costs nothing. Needs an owner token (`plugin.manage`); see `blog guide write` for the
-token and request conventions, `blog guide api` for every field.
+server code. They come from `plugins/` (built into the Worker) or from a package zip the owner
+installs (`blog guide plugin-install`); a disabled plugin costs nothing. Needs an owner token
+(`plugin.manage`); `blog guide write` has the request conventions, `blog guide api` every field.
 
 ```sh
 blog guide api
@@ -20,7 +20,7 @@ them. If the one wanted is missing, tell the owner it is not in this build.
 | Do | Request |
 |---|---|
 | List every bundled plugin (`name`, `version`, `description` in `?lang=`, `author`, `enabled`, `available`); stored states of removed plugins follow with `available: false` | `GET /api/v1/plugins` |
-| Enable or disable (enabling a name that is not bundled is 404) | `PUT /api/v1/plugins/{name}` `{"enabled": true}` |
+| Enable or disable (a name that is neither bundled nor an active installed plugin is 404) | `PUT /api/v1/plugins/{name}` `{"enabled": true}` |
 | Read options (owner only: may hold secrets) | `GET /api/v1/plugins/{name}/options` |
 | Set one option | `PUT /api/v1/plugins/{name}/options/{key}` `{"value": ...}` |
 | Reset all options to defaults | `DELETE /api/v1/plugins/{name}/options` |
