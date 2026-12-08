@@ -22,6 +22,12 @@ curl -sI "$ORIGIN/some-post" | grep -iE 'x-plumblog-(cache|version)|etag|cache-c
 - A page the owner sees but readers do not: drafts, scheduled and trashed posts are visible only
   signed in. Images follow the post: an image used only by a draft is a 404 for readers.
 
+To read the system log for `pages.store_failed` and other errors:
+
+```sh
+blog guide troubleshoot
+```
+
 Never work around the cache by adding query strings to links, or by editing files by hand. If a
 published change is still missing after a minute, report it: URL, the two `etag` values and
 `x-plumblog-version`, so the owner can send them to the plumblog project.
