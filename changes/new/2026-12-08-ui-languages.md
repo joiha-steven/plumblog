@@ -1,0 +1,1 @@
+- The admin, the `blog` tool and the Spring theme now speak Spanish, Japanese, Korean, Simplified Chinese and Traditional Chinese, on top of English and Vietnamese. Readers get the language that matches their browser, and a site with both Chinese scripts labels them in their own names so it never shows two identical "Chinese" links (#530, #531, #544).

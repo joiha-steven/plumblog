@@ -1,0 +1,1 @@
+- Spring now ends its footer with "Powered by plumblog". If you would rather not show it, turn off "credit" in the theme settings after you update (#454).
