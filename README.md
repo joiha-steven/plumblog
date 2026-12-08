@@ -52,10 +52,10 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 - Sign in with a password or a passkey, invite other writers. Posts can be in several languages, linked to each other for search engines. The admin, the `blog` command and the theme come in English, Vietnamese, Spanish, Japanese, Korean, and Chinese (Simplified and Traditional), each written for its readers rather than run through a translator. Word counts and excerpts count Chinese and Japanese by character, so a Japanese post isn't one word
 - One bundled theme, `spring`, light and dark, that you can copy and change. Install another from a zip, either with `blog theme install theme.zip` or under Appearance in the admin. It's live in seconds with no deploy, you can go back to the previous one in a click, and if an installed theme fails to load, readers get `spring` instead of an error. Tag, series and archive pages as a list or a cloud. Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks and cookieless stats
 - Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload. `blog media clean` strips the images you uploaded before you turned it on, and `blog deploy` turns off Cloudflare's Workers Logs for you
-- Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
+- Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails. Settings > Update installs the newest release the same way, tested first. It's new, and nobody has tried it yet on a blog made with the button
 - Settings has a "?" help on every option and a Free or Paid plan switch that sets plumblog's own limits
 - Demo mode, for a public showcase: set the Worker secret `DEMO_MODE` to `1` and the writer named `demo` can read the whole admin but save nothing
-- **Not yet:** plugin packages (plugins still ship with a deploy), a one-click core update from the admin that's finished, and a second bundled theme. Installing from the button works, but your own domain still needs the `blog` command once
+- **Not yet:** plugin packages (plugins still ship with a deploy) and a second bundled theme
 
 ## Made for reading
 
@@ -87,7 +87,7 @@ All you need is a Cloudflare account, and the free plan is enough. There are two
 2. It asks for one secret, `SETUP_SECRET`. Make up a long random value, at least 20 characters. A password manager can make one.
 3. When it's done, open `<your site>/admin/setup`, type that secret and create your account.
 
-That gets you a working blog. If you'd rather make the owner without a browser, say for a script or an AI agent, run `blog setup owner --login <login>`. For your own domain, Turnstile on sign-in, analytics and updates, you'll still need the `blog` command below once.
+That gets you a working blog. For your own domain, Turnstile on sign-in, analytics and updates, you'll still need the `blog` command below once.
 
 **With the `blog` command,** in a terminal. Rust, Node.js and git are only for working on plumblog itself.
 
@@ -100,7 +100,7 @@ That gets you a working blog. If you'd rather make the owner without a browser, 
    ```
 4. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
 5. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain. It also asks where to keep your data (`--region asia`, for example); that can't be changed later.
-6. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account.
+6. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account. For a script or an AI agent, `blog setup owner --login <login>` does that without a browser.
 
 To update, run `./blog update`, which downloads a signed release and checks it before it replaces `blog`, then `./blog deploy`. Every deploy backs up first. When the release notes say posts render differently now, `./blog posts rerender` brings your old posts up to date without touching their edit dates. To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the code is small Rust crates, and only `worker` touches the network and the database. Build from source with [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and git: `git clone https://github.com/joiha-steven/plumblog.git && cd plumblog`, then `cargo install --path crates/cli --locked` and `blog deploy --build`. The one check is `scripts/check` (it also needs `jq`).
 
