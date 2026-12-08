@@ -44,3 +44,12 @@ day which version a site may update to. The check only finds and caches; nothing
   the whole run against a local stand-in in `tools/worker-test/package-updates.test.mjs`. A test
   build moves each checked address onto `PLUMBLOG_TEST_PACKAGE_BASE` after the rules ran on the
   published address; a release build reads no variable.
+
+**Rules for the install step (decided here, built in the next PR, not by this check).**
+- Never a downgrade: only `pick`'s strictly newer offer is installed, and `min_from` is honoured.
+- Auto-update touches only a package pinned to a signed key whose update is signed by that key;
+  a manual update of an unsigned package asks first, like an unsigned switch. Auto-update is off by default.
+- The zip is fetched with the helper above (every hop checked, `Content-Length` first, size and time caps).
+- CPU of install plus a smoke render is measured on a throwaway site; if it nears the budget, the
+  smoke render becomes a separate "pending check" step.
+- A theme that fails its smoke render after activation reverts by itself and the admin shows a notice.
