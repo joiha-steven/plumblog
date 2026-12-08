@@ -1,0 +1,273 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "ok": {
+          "files": 2,
+          "id": "test/paper",
+          "signer": "747365746D756C70",
+          "version": "1.2.0"
+        }
+      },
+      "file": "signed.zip",
+      "name": "signed"
+    },
+    {
+      "expect": {
+        "ok": {
+          "files": 2,
+          "id": "test/paper",
+          "signer": null,
+          "version": "1.2.0"
+        }
+      },
+      "file": "unsigned.zip",
+      "name": "unsigned"
+    },
+    {
+      "expect": {
+        "error": "hash"
+      },
+      "file": "tampered-file.zip",
+      "name": "tampered-file"
+    },
+    {
+      "expect": {
+        "error": "hash"
+      },
+      "file": "tampered-document.zip",
+      "name": "tampered-document"
+    },
+    {
+      "expect": {
+        "error": "signature"
+      },
+      "file": "tampered-sums-old-signature.zip",
+      "name": "tampered-sums-old-signature"
+    },
+    {
+      "expect": {
+        "error": "signature"
+      },
+      "file": "signed-by-other-key.zip",
+      "name": "signed-by-other-key"
+    },
+    {
+      "expect": {
+        "error": "comment"
+      },
+      "file": "comment-other-package.zip",
+      "name": "comment-other-package"
+    },
+    {
+      "expect": {
+        "error": "comment"
+      },
+      "file": "comment-other-version.zip",
+      "name": "comment-other-version"
+    },
+    {
+      "expect": {
+        "error": "half_signed"
+      },
+      "file": "half-signed.zip",
+      "name": "half-signed"
+    },
+    {
+      "expect": {
+        "error": "key"
+      },
+      "file": "bad-public-key.zip",
+      "name": "bad-public-key"
+    },
+    {
+      "expect": {
+        "error": "name"
+      },
+      "file": "path-dotdot.zip",
+      "name": "path-dotdot"
+    },
+    {
+      "expect": {
+        "error": "name"
+      },
+      "file": "path-absolute.zip",
+      "name": "path-absolute"
+    },
+    {
+      "expect": {
+        "error": "name"
+      },
+      "file": "path-folder.zip",
+      "name": "path-folder"
+    },
+    {
+      "expect": {
+        "error": "name"
+      },
+      "file": "path-backslash.zip",
+      "name": "path-backslash"
+    },
+    {
+      "expect": {
+        "error": "name"
+      },
+      "file": "path-uppercase-hash.zip",
+      "name": "path-uppercase-hash"
+    },
+    {
+      "expect": {
+        "error": "duplicate"
+      },
+      "file": "duplicate-member.zip",
+      "name": "duplicate-member"
+    },
+    {
+      "expect": {
+        "error": "method"
+      },
+      "file": "zip-bomb-deflate.zip",
+      "name": "zip-bomb-deflate"
+    },
+    {
+      "expect": {
+        "error": "flags"
+      },
+      "file": "encrypted.zip",
+      "name": "encrypted"
+    },
+    {
+      "expect": {
+        "error": "zip64"
+      },
+      "file": "zip64-marker.zip",
+      "name": "zip64-marker"
+    },
+    {
+      "expect": {
+        "error": "layout"
+      },
+      "file": "size-claim-huge.zip",
+      "name": "size-claim-huge"
+    },
+    {
+      "expect": {
+        "error": "crc"
+      },
+      "file": "crc-wrong.zip",
+      "name": "crc-wrong"
+    },
+    {
+      "expect": {
+        "error": "layout"
+      },
+      "file": "overlapping-entries.zip",
+      "name": "overlapping-entries"
+    },
+    {
+      "expect": {
+        "error": "layout"
+      },
+      "file": "hidden-bytes.zip",
+      "name": "hidden-bytes"
+    },
+    {
+      "expect": {
+        "error": "not_zip"
+      },
+      "file": "archive-comment.zip",
+      "name": "archive-comment"
+    },
+    {
+      "expect": {
+        "error": "not_zip"
+      },
+      "file": "trailing-bytes.zip",
+      "name": "trailing-bytes"
+    },
+    {
+      "expect": {
+        "error": "not_zip"
+      },
+      "file": "not-a-zip.zip",
+      "name": "not-a-zip"
+    },
+    {
+      "expect": {
+        "error": "too_many"
+      },
+      "file": "too-many-members.zip",
+      "name": "too-many-members"
+    },
+    {
+      "expect": {
+        "error": "missing"
+      },
+      "file": "missing-sums.zip",
+      "name": "missing-sums"
+    },
+    {
+      "expect": {
+        "error": "missing"
+      },
+      "file": "missing-document.zip",
+      "name": "missing-document"
+    },
+    {
+      "expect": {
+        "error": "unlisted"
+      },
+      "file": "listed-file-absent.zip",
+      "name": "listed-file-absent"
+    },
+    {
+      "expect": {
+        "error": "unlisted"
+      },
+      "file": "unlisted-file.zip",
+      "name": "unlisted-file"
+    },
+    {
+      "expect": {
+        "error": "asset_extra"
+      },
+      "file": "unused-file.zip",
+      "name": "unused-file"
+    },
+    {
+      "expect": {
+        "error": "asset_missing"
+      },
+      "file": "asset-not-in-zip.zip",
+      "name": "asset-not-in-zip"
+    },
+    {
+      "expect": {
+        "error": "sums"
+      },
+      "file": "sums-malformed.zip",
+      "name": "sums-malformed"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "document-not-json.zip",
+      "name": "document-not-json"
+    },
+    {
+      "expect": {
+        "error": "document"
+      },
+      "file": "document-no-id.zip",
+      "name": "document-no-id"
+    },
+    {
+      "expect": {
+        "error": "too_large"
+      },
+      "file": "document-too-large.zip",
+      "name": "document-too-large"
+    }
+  ]
+}

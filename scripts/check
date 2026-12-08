@@ -331,6 +331,8 @@ step "theme script tests (node)"
 node --test "tools/theme-test/*.test.mjs" || fail "theme script tests (run: node --test 'tools/theme-test/*.test.mjs')"
 step "update rules: JS twin against the shared fixtures (node)"
 node --test "tools/update-test/*.test.mjs" || fail "update fixtures: JS and the Rust rules disagree (run: node --test 'tools/update-test/*.test.mjs'; the Rust side: cargo test -p plumblog-cli --test release_fixtures)"
+step "package zip rules: JS twin against the shared fixtures (node)"
+node --test "tools/package-test/*.test.mjs" || fail "package zip fixtures: JS and the Rust rules disagree (run: node --test 'tools/package-test/*.test.mjs'; the Rust side: cargo test -p plumblog-cli --test package_fixtures)"
 step "update counter worker (node)"
 node --test "tools/update-counter/*.test.mjs" || fail "update counter tests (run: node --test 'tools/update-counter/*.test.mjs')"
 fi

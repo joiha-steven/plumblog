@@ -1301,6 +1301,54 @@ status_active = "đang dùng"
 status_previous = "bản trước"
 status_installed = "đã cài"
 
+
+[cli.theme.pack]
+about = "Kiểm tra giao diện rồi đóng gói thành một file zip để chia sẻ hoặc cài, ký bằng khoá của bạn nếu có"
+dir_help = "Thư mục giao diện (được kiểm tra trước; có lỗi là dừng đóng gói)"
+key_help = "File khoá bí mật từ `blog theme keygen`; không có thì zip không được ký"
+out_help = "Thư mục để ghi file zip (mặc định: thư mục hiện tại)"
+signed = "Đã ghi {path}, ký bằng khoá {key}. SHA-256: {sha256}"
+unsigned = "Đã ghi {path}, chưa ký: blog sẽ cảnh báo trước khi cài. Ký bằng --key (tạo khoá bằng `blog theme keygen`). SHA-256: {sha256}"
+err_read = "Không đọc được {path}: {reason}"
+err_write = "Không ghi được {path}: {reason}"
+err_key = "{path} không phải khoá tạo bằng `blog theme keygen`."
+
+[cli.theme.keygen]
+about = "Tạo khoá tác giả để ký gói: một file bí mật để giữ và một khoá công khai để công bố"
+dir_help = "Thư mục ghi package.key và minisign.pub (để ngoài thư mục giao diện)"
+done = "Khoá mới {key}. Bí mật: {secret} (giữ riêng và sao lưu; ai có nó cũng ký được như bạn). Công khai: {public} (công bố kèm giao diện của bạn)."
+err_exists = "{path} đã có. Dùng tiếp khoá đó, hoặc chọn thư mục khác cho khoá mới."
+
+[cli.theme.verify]
+about = "Kiểm tra một gói zip theo đúng cách blog kiểm trước khi cài"
+zip_help = "File gói zip"
+signed = "{id} {version}: {count} file, ký bằng khoá {key}."
+unsigned = "{id} {version}: {count} file, chưa ký."
+err_invalid = "{path} không phải gói mà blog sẽ cài: {reason}"
+
+[cli.package.bad]
+not_zip = "đây không phải file zip."
+too_large = "gói quá lớn (25\u00a0MB mỗi gói, 257\u00a0KB cho tài liệu của gói)."
+too_many = "gói có hơn 500 file."
+layout = "cấu trúc zip không giống cách `blog theme pack` ghi. Đóng gói lại bằng `blog theme pack`."
+zip64 = "gói dùng zip64, điều gói không bao giờ cần. Đóng gói lại bằng `blog theme pack`."
+flags = "gói bị mã hoá hoặc dùng tuỳ chọn zip mà gói không cần. Đóng gói lại bằng `blog theme pack`."
+method = "các file trong gói bị nén. Gói lưu file nguyên trạng: đóng gói lại bằng `blog theme pack`."
+crc = "một file bên trong bị hỏng (checksum không khớp). Tải lại gói."
+name = "gói có một file mà gói không bao giờ có. Đóng gói lại bằng `blog theme pack`."
+duplicate = "gói có cùng một file hai lần."
+missing = "thiếu package.json hoặc SHA256SUMS."
+sums = "file SHA256SUMS sai định dạng."
+unlisted = "một file bên trong không có trong SHA256SUMS, hoặc một file được liệt kê bị thiếu."
+hash = "một file bên trong không khớp SHA-256: gói đã bị sửa sau khi đóng gói."
+document = "package.json thiếu id, phiên bản hoặc danh sách file."
+asset_missing = "gói thiếu một file mà giao diện cần."
+asset_extra = "gói có một file mà giao diện không dùng."
+half_signed = "gói có khoá công khai hoặc chữ ký, nhưng không có đủ cả hai."
+key = "khoá công khai sai định dạng."
+signature = "chữ ký không khớp nội dung: gói đã bị sửa sau khi ký, hoặc được ký bằng khoá khác."
+comment = "chữ ký dành cho gói hoặc phiên bản khác."
+
 [cli.theme.rollback]
 about = "Quay về phiên bản trước lần đẩy giao diện gần nhất, hoặc về một phiên bản do lần đẩy giao diện trước đó tạo ra"
 to_help = "Một phiên bản do lần đẩy giao diện trước đó tạo ra (xem `blog theme list`)"
