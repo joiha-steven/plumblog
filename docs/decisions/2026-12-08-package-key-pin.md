@@ -13,16 +13,22 @@ unpinned id may install unsigned: the row says `signed: false` and the CLI and t
 - No route removes a pin. A real key change means a new package id. A route that lets the owner
   accept a new key needs a screen that says what that means, and that belongs with the admin
   (step C or later), not here.
-- The pin is checked twice: before the zip's files are stored (a refused zip stores nothing),
-  and again in the D1 batch that writes the row, as `NOT EXISTS` on another key. So two
-  installs racing with different keys cannot both land.
+- The pin is checked first, before anything else, even for a version already installed. It is
+  checked again in the D1 batch that writes the row, as `NOT EXISTS` on another key, so two
+  installs racing with different keys cannot both land. The pin itself is written in that batch
+  only when this content's row stands signed after it: a row an unsigned install wrote first
+  never gets a key pinned beside it. A signed install of content already installed unsigned
+  marks that row signed and pins its key.
 - The zip never passes through the wasm. The route's body is a stream (`Body::Stream`).
   `Content-Length` is checked against 25 MiB before the body is touched, and the module counts
   the stream again. Only the document (at most 257 KiB) comes back to the wasm, which loads it
   with the theme engine as for the document route. A 25 MiB buffer in wasm memory would stay
   for the isolate's life.
 - A document stored for an install whose row is not written (a D1 failure, a lost race, a pin
-  that changed in between) is deleted again, unless a row of the same content names it.
+  that changed in between) is deleted again, unless a row of the same content names it. An
+  install of the same content can commit between that check and the delete, so the deleting
+  install checks the row again after the delete and puts the bytes back if it came, and every
+  install that writes its row checks its document afterwards and puts it back if it is gone.
 
 **Why.** Trust on first use is all a self-hosted blog can do without a central registry. It
 still stops the case that matters: someone who gets a zip onto the owner's screen cannot replace

@@ -29,10 +29,11 @@ strip() { awk '
 ' "$1"; }
 # stats.mjs: the analytics module entry.mjs import()s only for hits and feeds; packages.mjs: an
 # installed theme's files (/_pkg/theme/); packages-api.mjs: the packages admin API, a lazy module
-# (crates/worker/src/lazy_js.rs), and packages-zip.mjs, its zip reader. Every .mjs here is uploaded as a module by `blog deploy`
+# (crates/worker/src/lazy_js.rs), with packages-check.mjs (its document checks) and
+# packages-zip.mjs (its zip reader). Every .mjs here is uploaded as a module by `blog deploy`
 # (crates/cli bundle.rs) and bundled by wrangler dev.
 # update-*.mjs: the admin updater, import()ed only on /api/v1/update* (docs/decisions/2026-12-07-update-js.md).
-for f in entry stats packages packages-api packages-zip; do
+for f in entry stats packages packages-api packages-check packages-zip; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
 done
 # guides-*.mjs: the guides MCP serves, import()ed only for its resource calls; guides-text.mjs

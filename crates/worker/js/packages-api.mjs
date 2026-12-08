@@ -5,11 +5,11 @@
 // site would (Theme::load: templates, options, styles); this module gets plain values, never a
 // cookie or a token, and answers `{body, logs?}` or `{error, detail, field?, extra?, logs?}`,
 // which the wasm turns into the API's answer and system log lines.
-// Rules shared with Rust (the api range, the theme hash) are pinned by
-// crates/model/tests/package-cases.json (tools/worker-test/packages-js.test.mjs reads it too).
+// The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
-import { API, BLOBS, MAX_DOCUMENT, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, THEME_API, isSha256, packageId, plainObject, themeRef, utf8 } from "./packages.mjs";
+import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, plainObject, themeRef } from "./packages.mjs";
+import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -30,123 +30,9 @@ const DEACTIVATE = [
   "UPDATE packages SET status = 'previous' WHERE kind = 'theme' AND status = 'active'",
 ];
 
-// A refusal with an API error code (crates/model/src/lib.rs ErrorCode::as_str); the wasm picks
-// the status and logs `detail`. `extra`: fields the error body carries besides `error`.
-class Fail extends Error {
-  constructor(code, detail, field, extra) {
-    super(detail);
-    this.code = code;
-    this.field = field;
-    this.extra = extra;
-  }
-}
 const invalid = (field, why) => new Fail("input.invalid", `${field}: ${why}`, field);
-const packageInvalid = (detail) => new Fail("package.invalid", detail);
 const storage = (what, e) => new Fail("store.failed", `${what}: ${e}`);
 const keyChanged = (id, why) => new Fail("package.key_changed", `${id}: ${why}; nothing was stored`);
-
-
-/** crates/render/src/contract.rs check_api: a missing range passes, else it must include API. */
-export function checkApi(v) {
-  if (v === undefined) return null;
-  const whole = v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).every((k) => k === "min" || k === "max");
-  const bound = (k) => (whole && Number.isSafeInteger(v[k]) && v[k] >= 0 && v[k] <= 0xffffffff ? v[k] : null);
-  const [min, max] = [bound("min"), bound("max")];
-  if (min === null || max === null) return `api: expected { min = N, max = N } with whole numbers from 1, got ${JSON.stringify(v)}`;
-  if (min < 1 || max < 1 || min > max) return `api: min ${min} and max ${max} must be from 1, with min not above max`;
-  if (min <= API && API <= max) return null;
-  return `api: this package runs on API ${min} to ${max}; this blog's API is ${API}`;
-}
-
-// Rust orders map keys by their UTF-8 bytes; JS's default sort is by UTF-16 units, which
-// differs past U+FFFF.
-function byteOrder(a, b) {
-  const [x, y] = [utf8.encode(a), utf8.encode(b)];
-  for (let i = 0; i < x.length && i < y.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
-  return x.length - y.length;
-}
-
-/** crates/render/src/pushed.rs PushedTheme::hash_input, as bytes. */
-export function hashInput(files, assets) {
-  const parts = ["plumblog-theme 1\n"];
-  const len = (s) => utf8.encode(s).length;
-  for (const p of Object.keys(files).sort(byteOrder)) parts.push(`f ${len(p)} ${p} ${len(files[p])}\n`, files[p], "\n");
-  for (const p of Object.keys(assets).sort(byteOrder)) parts.push(`a ${len(p)} ${p} ${assets[p]}\n`);
-  return utf8.encode(parts.join(""));
-}
-
-const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-export const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
-
-const safePath = (p) => !p.includes("\\") && p.split("/").every((s) => s !== "" && s !== "." && s !== "..");
-// serde_json refuses a lone surrogate escape; JSON.parse keeps it.
-const wellFormed = (s) => typeof s === "string" && (s.isWellFormed ? s.isWellFormed() : !/[\ud800-\udfff]/.test(s.replace(/[\ud800-\udbff][\udc00-\udfff]/g, "")));
-function stringMap(v, what) {
-  if (!plainObject(v) || !Object.entries(v).every(([k, s]) => wellFormed(k) && wellFormed(s))) {
-    throw packageInvalid(`theme.json: ${what} is not a map of strings`);
-  }
-  return v;
-}
-
-/**
- * The install body checked as crates/worker/src/api/v1/packages.rs `checked` does, up to the
- * theme load itself (templates, options, styles), which only Rust can run.
- * Returns the parsed document and its reference.
- */
-export async function checkedDocument(bytes) {
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw packageInvalid("the body is not UTF-8");
-  }
-  let v;
-  try {
-    v = JSON.parse(text);
-  } catch (e) {
-    throw packageInvalid(`theme.json: ${e.message}`);
-  }
-  if (!plainObject(v)) throw packageInvalid("theme.json: not an object");
-  const id = typeof v.id === "string" ? v.id : "";
-  const pid = packageId(id);
-  if (!pid) throw packageInvalid(`id ${JSON.stringify(id)} is not <author>/<name>`);
-  // PushedTheme::parse.
-  const { api, name, version, hash } = v;
-  if (!Number.isInteger(api) || api < 0 || api > 0xffffffff || !wellFormed(name) || !wellFormed(version) || !wellFormed(hash)) {
-    throw packageInvalid("theme.json: api, name, version and hash must be a number and strings");
-  }
-  const files = stringMap(v.files, "files");
-  const assets = v.assets === undefined ? {} : stringMap(v.assets, "assets");
-  if (api !== THEME_API) throw packageInvalid(`theme.json: api ${api} is not ${THEME_API}; push the theme again with a matching blog`);
-  if (name !== pid.name) throw packageInvalid(`theme.json: name ${JSON.stringify(name)} is not the active theme ${JSON.stringify(pid.name)}`);
-  if (!isSha256(hash)) throw packageInvalid("theme.json: hash is not 64 lowercase hex digits");
-  const bad = [...Object.keys(files), ...Object.keys(assets)].find((p) => !safePath(p));
-  if (bad !== undefined) throw packageInvalid(`theme.json: file path ${JSON.stringify(bad)} is not a plain relative path`);
-  const noSha = Object.keys(assets).find((p) => !isSha256(assets[p]));
-  if (noSha !== undefined) throw packageInvalid(`theme.json: asset ${JSON.stringify(noSha)} has no SHA-256`);
-  const ref = themeRef(id, version, hash);
-  if (!ref) throw packageInvalid(`version ${JSON.stringify(version)} is not semver`);
-  // manifest_matches: the contract fields an install needs in theme.toml.
-  let m = null;
-  try {
-    m = files["theme.toml.json"] === undefined ? null : JSON.parse(files["theme.toml.json"]);
-  } catch {
-    m = null;
-  }
-  const field = (k) => (plainObject(m) && typeof m[k] === "string" ? m[k] : undefined);
-  if (field("id") !== id) throw packageInvalid(`theme.toml id ${JSON.stringify(field("id") ?? null)} is not ${JSON.stringify(id)}`);
-  if (field("version") !== version) throw packageInvalid(`theme.toml version ${JSON.stringify(field("version") ?? null)} is not ${JSON.stringify(version)}`);
-  if (!plainObject(m) || m.api === undefined) throw packageInvalid("theme.toml has no api range");
-  const got = await sha256(hashInput(files, assets));
-  if (got !== hash) throw packageInvalid(`hash ${hash} does not match the content (${got})`);
-  // Stored as sent (the reader ignores `id`), so it must fit the reader's cap as it is.
-  if (bytes.byteLength > MAX_DOCUMENT) throw packageInvalid(`over ${MAX_DOCUMENT} bytes`);
-  // The parts of Theme::load that need no theme engine: the api range and the manifest name.
-  const apiError = checkApi(m.api);
-  if (apiError) throw packageInvalid(`theme.toml: ${apiError}`);
-  if (m.name !== pid.name) throw packageInvalid(`theme name ${JSON.stringify(m.name ?? null)} is not the active theme ${JSON.stringify(pid.name)}`);
-  return { id, version, hash, assets, ref };
-}
 
 // --- I/O ----------------------------------------------------------------------------------
 
@@ -267,53 +153,77 @@ async function checkPin(DB, id, signer) {
 // The row, only if no other key is pinned to the id (?6: the signer's key, or NULL when unsigned,
 // which no pinned key matches), so a pin made by a concurrent install still holds.
 const INSERT = "INSERT INTO packages (kind, id, version, hash, status, installed_at, signed) SELECT 'theme', ?1, ?2, ?3, 'installed', ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = 'theme' AND id = ?1 AND public_key IS NOT ?6) ON CONFLICT DO NOTHING";
-const PIN = "INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) VALUES ('theme', ?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING";
+// The same content installed unsigned before, now proven signed (?4: the signer's key).
+const SIGN = "UPDATE packages SET signed = 1 WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND hash = ?3 AND signed = 0 AND NOT EXISTS (SELECT 1 FROM package_keys WHERE kind = 'theme' AND id = ?1 AND public_key IS NOT ?4)";
+// The pin, only when this content's row stands signed after the statements before it: a row an
+// unsigned install wrote first never gets a key pinned beside it.
+const PIN = "INSERT INTO package_keys (kind, id, key_id, public_key, pinned_at) SELECT 'theme', ?1, ?2, ?3, ?4 FROM packages WHERE kind = 'theme' AND id = ?1 AND version = ?5 AND hash = ?6 AND signed = 1 ON CONFLICT DO NOTHING";
+const pinFor = (DB, id, version, hash, signer, now) => DB.prepare(PIN).bind(id, signer.keyId, signer.key, now, version, hash);
+
+/** An install of content already installed: the same row; a signed one pins its key now. */
+async function again(DB, row, hash, signer) {
+  if (row.hash !== hash || !signer || row.signed === 1) return sameVersion(row, hash);
+  const sign = DB.prepare(SIGN).bind(row.id, row.version, hash, signer.key);
+  await d1("sign_package", () => DB.batch([sign, pinFor(DB, row.id, row.version, hash, signer, Date.now())]));
+  await checkPin(DB, row.id, signer);
+  return sameVersion((await packageRow(DB, "theme", row.id, row.version)) ?? row, hash);
+}
 
 /**
  * Installs the theme document `bytes` (its files already stored): checked, stored as sent, then
  * its row (and, when signed, the key pin) in one batch. A document this call stored is removed
- * again when no row of that content ends up naming it.
+ * again when no row of that content ends up naming it; see `forget` for the race with an install
+ * of the same content.
  */
 async function install({ DB, MEDIA }, bytes, signer) {
   const doc = await checkedDocument(bytes);
   const { id, version, hash, ref } = doc;
-  const existing = await packageRow(DB, "theme", id, version);
-  if (existing) return sameVersion(existing, hash);
+  // The pin first: a pinned id is refused whether or not this version is installed.
   await checkPin(DB, id, signer);
+  const existing = await packageRow(DB, "theme", id, version);
+  if (existing) return again(DB, existing, hash, signer);
   const want = [...new Set(Object.values(doc.assets))].sort();
   const missing = await missingBlobs(MEDIA, want);
   if (missing.length) throw new Fail("package.incomplete", `${missing.length} file(s) not uploaded yet`, undefined, { missing });
   const r2 = (run) => run().catch((e) => {
     throw storage(ref.docKey, e?.message ?? e);
   });
+  const put = () => r2(() => MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }));
   const had = (await r2(() => MEDIA.head(ref.docKey))) !== null;
   // The bytes as sent.
-  await r2(() => MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }));
-  // Left alone when a row of this content names it, or when that cannot be read.
+  await put();
+  const named = async () => (await packageRow(DB, "theme", id, version).catch(() => ({ hash })))?.hash === hash;
+  // Removes the document this call stored when no row of this content names it. An install of
+  // the same content may commit its row between the check and the delete: so the row is checked
+  // again after the delete and the bytes put back if it came (the winner also checks its
+  // document after its commit, below). A row that cannot be read counts as naming it.
   const forget = async () => {
-    if (had) return "";
-    const row = await packageRow(DB, "theme", id, version).catch(() => ({ hash }));
-    if (row?.hash === hash) return "";
-    return MEDIA.delete(ref.docKey).then(() => "", (e) => `; the document ${ref.docKey} is left: ${e?.message ?? e}`);
+    if (had || (await named())) return "";
+    const gone = await MEDIA.delete(ref.docKey).then(() => "", (e) => `; the document ${ref.docKey} is left: ${e?.message ?? e}`);
+    if (!gone && (await named())) await put();
+    return gone;
   };
   const now = Date.now();
   const batch = [DB.prepare(INSERT).bind(id, version, hash, now, signer ? 1 : 0, signer?.key ?? null)];
-  if (signer) batch.unshift(DB.prepare(PIN).bind(id, signer.keyId, signer.key, now));
+  if (signer) batch.push(pinFor(DB, id, version, hash, signer, now));
   let ins;
   try {
-    ins = (await DB.batch(batch)).at(-1);
+    ins = (await DB.batch(batch))[0];
   } catch (e) {
     throw storage("insert_package", `${e?.message ?? e}${await forget()}`);
   }
   if (ins.meta.changes !== 1) {
     // Another install won the race: its row, or the key it pinned, decides.
     const row = await packageRow(DB, "theme", id, version);
-    if (row?.hash === hash) return sameVersion(row, hash);
+    if (row?.hash === hash) return again(DB, row, hash, signer);
     const note = await forget();
     if (row) return sameVersion(row, hash);
     await checkPin(DB, id, signer);
     throw storage("insert_package", `row not written${note}`);
   }
+  // A failed install of the same content may have deleted the document before this row
+  // committed: put it back.
+  if ((await r2(() => MEDIA.head(ref.docKey))) === null) await put();
   const row = await packageRow(DB, "theme", id, version);
   if (!row) throw storage("package", "row missing after insert");
   return { body: rowJson(row), logs: logged("install", ref.value) };

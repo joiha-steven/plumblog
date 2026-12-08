@@ -1,0 +1,122 @@
+// The theme document's checks for the packages admin API (packages-api.mjs): pure, no I/O. The
+// install route runs them before storing anything; the theme load itself (templates, options,
+// styles) only Rust can run, in crates/worker/src/api/v1/packages.rs `checked`.
+// Rules shared with Rust (the api range, the theme hash) are pinned by
+// crates/model/tests/package-cases.json (tools/worker-test/packages-js.test.mjs reads it too).
+// scripts/worker-entry ships this file with whole-line comments stripped.
+import { API, MAX_DOCUMENT, THEME_API, isSha256, packageId, plainObject, themeRef, utf8 } from "./packages.mjs";
+
+// A refusal with an API error code (crates/model/src/lib.rs ErrorCode::as_str); the wasm picks
+// the status and logs `detail`. `extra`: fields the error body carries besides `error`.
+export class Fail extends Error {
+  constructor(code, detail, field, extra) {
+    super(detail);
+    this.code = code;
+    this.field = field;
+    this.extra = extra;
+  }
+}
+export const packageInvalid = (detail) => new Fail("package.invalid", detail);
+
+
+/** crates/render/src/contract.rs check_api: a missing range passes, else it must include API. */
+export function checkApi(v) {
+  if (v === undefined) return null;
+  const whole = v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).every((k) => k === "min" || k === "max");
+  const bound = (k) => (whole && Number.isSafeInteger(v[k]) && v[k] >= 0 && v[k] <= 0xffffffff ? v[k] : null);
+  const [min, max] = [bound("min"), bound("max")];
+  if (min === null || max === null) return `api: expected { min = N, max = N } with whole numbers from 1, got ${JSON.stringify(v)}`;
+  if (min < 1 || max < 1 || min > max) return `api: min ${min} and max ${max} must be from 1, with min not above max`;
+  if (min <= API && API <= max) return null;
+  return `api: this package runs on API ${min} to ${max}; this blog's API is ${API}`;
+}
+
+// Rust orders map keys by their UTF-8 bytes; JS's default sort is by UTF-16 units, which
+// differs past U+FFFF.
+function byteOrder(a, b) {
+  const [x, y] = [utf8.encode(a), utf8.encode(b)];
+  for (let i = 0; i < x.length && i < y.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return x.length - y.length;
+}
+
+/** crates/render/src/pushed.rs PushedTheme::hash_input, as bytes. */
+export function hashInput(files, assets) {
+  const parts = ["plumblog-theme 1\n"];
+  const len = (s) => utf8.encode(s).length;
+  for (const p of Object.keys(files).sort(byteOrder)) parts.push(`f ${len(p)} ${p} ${len(files[p])}\n`, files[p], "\n");
+  for (const p of Object.keys(assets).sort(byteOrder)) parts.push(`a ${len(p)} ${p} ${assets[p]}\n`);
+  return utf8.encode(parts.join(""));
+}
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
+
+const safePath = (p) => !p.includes("\\") && p.split("/").every((s) => s !== "" && s !== "." && s !== "..");
+// serde_json refuses a lone surrogate escape; JSON.parse keeps it.
+const wellFormed = (s) => typeof s === "string" && (s.isWellFormed ? s.isWellFormed() : !/[\ud800-\udfff]/.test(s.replace(/[\ud800-\udbff][\udc00-\udfff]/g, "")));
+function stringMap(v, what) {
+  if (!plainObject(v) || !Object.entries(v).every(([k, s]) => wellFormed(k) && wellFormed(s))) {
+    throw packageInvalid(`theme.json: ${what} is not a map of strings`);
+  }
+  return v;
+}
+
+/**
+ * The install body checked as crates/worker/src/api/v1/packages.rs `checked` does, up to the
+ * theme load itself (templates, options, styles), which only Rust can run.
+ * Returns the parsed document and its reference.
+ */
+export async function checkedDocument(bytes) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw packageInvalid("the body is not UTF-8");
+  }
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    throw packageInvalid(`theme.json: ${e.message}`);
+  }
+  if (!plainObject(v)) throw packageInvalid("theme.json: not an object");
+  const id = typeof v.id === "string" ? v.id : "";
+  const pid = packageId(id);
+  if (!pid) throw packageInvalid(`id ${JSON.stringify(id)} is not <author>/<name>`);
+  // PushedTheme::parse.
+  const { api, name, version, hash } = v;
+  if (!Number.isInteger(api) || api < 0 || api > 0xffffffff || !wellFormed(name) || !wellFormed(version) || !wellFormed(hash)) {
+    throw packageInvalid("theme.json: api, name, version and hash must be a number and strings");
+  }
+  const files = stringMap(v.files, "files");
+  const assets = v.assets === undefined ? {} : stringMap(v.assets, "assets");
+  if (api !== THEME_API) throw packageInvalid(`theme.json: api ${api} is not ${THEME_API}; push the theme again with a matching blog`);
+  if (name !== pid.name) throw packageInvalid(`theme.json: name ${JSON.stringify(name)} is not the active theme ${JSON.stringify(pid.name)}`);
+  if (!isSha256(hash)) throw packageInvalid("theme.json: hash is not 64 lowercase hex digits");
+  const bad = [...Object.keys(files), ...Object.keys(assets)].find((p) => !safePath(p));
+  if (bad !== undefined) throw packageInvalid(`theme.json: file path ${JSON.stringify(bad)} is not a plain relative path`);
+  const noSha = Object.keys(assets).find((p) => !isSha256(assets[p]));
+  if (noSha !== undefined) throw packageInvalid(`theme.json: asset ${JSON.stringify(noSha)} has no SHA-256`);
+  const ref = themeRef(id, version, hash);
+  if (!ref) throw packageInvalid(`version ${JSON.stringify(version)} is not semver`);
+  // manifest_matches: the contract fields an install needs in theme.toml.
+  let m = null;
+  try {
+    m = files["theme.toml.json"] === undefined ? null : JSON.parse(files["theme.toml.json"]);
+  } catch {
+    m = null;
+  }
+  const field = (k) => (plainObject(m) && typeof m[k] === "string" ? m[k] : undefined);
+  if (field("id") !== id) throw packageInvalid(`theme.toml id ${JSON.stringify(field("id") ?? null)} is not ${JSON.stringify(id)}`);
+  if (field("version") !== version) throw packageInvalid(`theme.toml version ${JSON.stringify(field("version") ?? null)} is not ${JSON.stringify(version)}`);
+  if (!plainObject(m) || m.api === undefined) throw packageInvalid("theme.toml has no api range");
+  const got = await sha256(hashInput(files, assets));
+  if (got !== hash) throw packageInvalid(`hash ${hash} does not match the content (${got})`);
+  // Stored as sent (the reader ignores `id`), so it must fit the reader's cap as it is.
+  if (bytes.byteLength > MAX_DOCUMENT) throw packageInvalid(`over ${MAX_DOCUMENT} bytes`);
+  // The parts of Theme::load that need no theme engine: the api range and the manifest name.
+  const apiError = checkApi(m.api);
+  if (apiError) throw packageInvalid(`theme.toml: ${apiError}`);
+  if (m.name !== pid.name) throw packageInvalid(`theme name ${JSON.stringify(m.name ?? null)} is not the active theme ${JSON.stringify(pid.name)}`);
+  return { id, version, hash, assets, ref };
+}

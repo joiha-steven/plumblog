@@ -2786,6 +2786,7 @@ plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử 
 plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
 package_invalid = "Đã từ chối một bản tải lên giao diện hoặc tiện ích: có tệp không khớp mã kiểm tra, hoặc giao diện không nạp được"
 package_incomplete = "Đã từ chối một bản tải lên giao diện: còn tệp chưa được tải lên"
+package_key_changed = "Đã từ chối một bản tải lên giao diện: bản trước được ký bằng khoá khác, hoặc bản này chưa ký"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"

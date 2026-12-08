@@ -1,4 +1,4 @@
-// crates/worker/js/packages.mjs and packages-api.mjs on their own (no Worker needed): the rules it shares with Rust
+// crates/worker/js/packages.mjs, packages-api.mjs and packages-check.mjs on their own (no Worker needed): the rules it shares with Rust
 // (crates/model/tests/package-cases.json, which Rust tests read too) and every route against an
 // in-memory D1 (node:sqlite, migration 0033) and R2. packages.test.mjs runs the real Worker.
 import assert from "node:assert/strict";
@@ -9,7 +9,8 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkApi, handle, hashInput, sha256 } from "../../crates/worker/js/packages-api.mjs";
+import { handle } from "../../crates/worker/js/packages-api.mjs";
+import { checkApi, hashInput, sha256 } from "../../crates/worker/js/packages-check.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
 import { contentType, isSha256, isVersion, packageId, parseAssetPath, serveAsset } from "../../crates/worker/js/packages.mjs";
 
@@ -434,4 +435,71 @@ test("install: a D1 failure after the document is stored leaves no document behi
   assert.deepEqual([r.status, r.json], [500, { error: "store.failed" }]);
   assert.match(log[0], /D1 is down/);
   assert.deepEqual([notBlobs(b), versions(b)], [[], []]);
+});
+
+test("a pinned id is refused even for a version already installed; a signed copy of unsigned content pins its key", async () => {
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const mine = minisignKey();
+  assert.equal((await zipInstall(b, themeZip("1.0.0", mine))).status, 201);
+  const [resent] = await quiet(() => install(b, doc("1.0.0", { assets: { "m.css": sha(CSS[0]) } })));
+  assert.deepEqual([resent.status, resent.json], [409, { error: "package.key_changed" }], "the same version, unsigned");
+  const c = { DB: fakeD1(), MEDIA: fakeR2() };
+  assert.equal((await zipInstall(c, themeZip("1.0.0", null))).json.signed, false);
+  const signed = await zipInstall(c, themeZip("1.0.0", mine));
+  assert.deepEqual([signed.status, signed.json.signed], [201, true]);
+  assert.deepEqual(keys(c), [{ kind: "theme", id: "test/paper", public_key: mine.key }]);
+});
+
+/** `b`'s next batch first runs `before` (another install committing in between). */
+function beforeBatch(b, before) {
+  const batch = b.DB.batch;
+  b.DB.batch = async (stmts) => {
+    b.DB.batch = batch;
+    before();
+    return batch(stmts);
+  };
+}
+const rawRow = (b, hash, signed) =>
+  b.DB.db.prepare("INSERT INTO packages (kind, id, version, hash, status, installed_at, signed) VALUES ('theme', 'test/paper', '1.0.0', ?, 'installed', 1, ?)").run(hash, signed);
+
+test("zip_post: an unsigned row that lands first is never pinned beside; the same content is signed with it", async () => {
+  const mine = minisignKey();
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const [other] = await quiet(() => zipInstall(b, themeZip("1.0.0", mine), async () => beforeBatch(b, () => rawRow(b, "f".repeat(64), 0))));
+  assert.deepEqual([other.status, other.json.error], [409, "store.conflict"]);
+  assert.deepEqual(keys(b), [], "no key beside an unsigned row of other content");
+  const c = { DB: fakeD1(), MEDIA: fakeR2() };
+  const sameHash = JSON.parse(doc("1.0.0", { assets: { "m.css": sha(CSS[0]) } })).hash;
+  const same = await zipInstall(c, themeZip("1.0.0", mine), async () => beforeBatch(c, () => rawRow(c, sameHash, 0)));
+  assert.deepEqual([same.status, same.json.signed], [201, true]);
+  assert.deepEqual(keys(c), [{ kind: "theme", id: "test/paper", public_key: mine.key }]);
+});
+
+test("install: two installs of the same content racing never leave a row without its document", async () => {
+  const body = doc("1.0.0", { assets: { "m.css": sha(CSS[0]) } });
+  const docKeys = (b) => notBlobs(b).filter((k) => k.endsWith(".json"));
+  // This install's batch fails; the other one commits its row while this one deletes.
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  await putBlob(b, CSS[0]);
+  b.DB.batch = async () => Promise.reject(new Error("D1 is down"));
+  const del = b.MEDIA.delete;
+  b.MEDIA.delete = async (k) => {
+    await del(k);
+    rawRow(b, JSON.parse(body).hash, 0);
+  };
+  const [lost] = await quiet(() => install(b, body));
+  assert.equal(lost.status, 500);
+  assert.deepEqual([versions(b), docKeys(b).length], [[["1.0.0", 0]], 1], "the row came: the document is back");
+  // This install commits; the other one's delete lands after the commit.
+  const c = { DB: fakeD1(), MEDIA: fakeR2() };
+  await putBlob(c, CSS[0]);
+  const batch = c.DB.batch;
+  c.DB.batch = async (stmts) => {
+    const out = await batch(stmts);
+    for (const k of docKeys(c)) c.MEDIA.objects.delete(k);
+    return out;
+  };
+  const won = await install(c, body);
+  assert.equal(won.status, 201);
+  assert.equal(docKeys(c).length, 1, "the winner puts its document back");
 });
