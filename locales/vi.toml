@@ -1614,6 +1614,10 @@ step_check = "6. Kiểm tra token:"
 never_share = "Đừng dán token vào khung chat, issue hay file nào được commit. Nếu lỡ để lộ, hãy đổi mới token (Roll) ở trang API tokens."
 
 [admin.settings]
+leave_title = "Rời đi mà không lưu?"
+leave_body = "Các thay đổi trên trang này chưa được lưu. Rời đi thì chúng sẽ mất."
+leave_stay = "Ở lại"
+leave_go = "Rời đi, không lưu"
 sections = "Các mục cài đặt"
 general = "Chung"
 users = "Thành viên"

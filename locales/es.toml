@@ -1642,6 +1642,10 @@ step_check = "6. Compruébalo:"
 never_share = "No pegues nunca el token en un chat, una incidencia ni un archivo que vayas a confirmar en git. Si se filtra, renuévalo en la página de tokens de API."
 
 [admin.settings]
+leave_title = "¿Salir sin guardar?"
+leave_body = "Los cambios de esta página aún no se han guardado. Si sales, se perderán."
+leave_stay = "Quedarme"
+leave_go = "Salir sin guardar"
 sections = "Secciones de ajustes"
 general = "General"
 users = "Personas"

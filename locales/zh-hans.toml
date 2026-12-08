@@ -1642,6 +1642,10 @@ step_check = "6. 检查一下："
 never_share = "不要把令牌粘贴到聊天、issue 或会提交的文件中。如果泄露了，请在 API tokens 页面上轮换它。"
 
 [admin.settings]
+leave_title = "不保存就离开？"
+leave_body = "此页面的更改尚未保存。离开后将丢失。"
+leave_stay = "留下"
+leave_go = "不保存，离开"
 sections = "设置分区"
 general = "通用"
 users = "成员"
