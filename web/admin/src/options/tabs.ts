@@ -2,8 +2,9 @@
  * Two or more tabs over their panels, drawn as the segmented control (components.css `.seg`).
  * The open tab is `?tab=<key>` (absent for the first), so a refresh keeps it. It replaces the
  * history entry instead of adding one: Back makes the router redraw the screen (popstate), which
- * would drop unsaved edits in a form without a word, as a single-page app gets no beforeunload. Every panel is filled at once (the screens already ask for both reads at
- * boot), so a switch is instant and unsaved edits in a hidden form survive it.
+ * would drop unsaved edits in a form without a word, as a single-page app gets no beforeunload. Every panel is filled when the tabs are drawn
+ * (a panel's `fill` may put its content off, with a placeholder meanwhile) and none is rebuilt on a switch, so
+ * unsaved edits in a hidden form survive it.
  */
 
 import { h } from "../dom";

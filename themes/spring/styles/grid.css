@@ -11,7 +11,10 @@
 /* body.has-cards comes from the template, not from :has(.posts.cards): known at the first paint. */
 .has-cards :is(.site-head, .site-foot).wrap, .has-cards main.wrap { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
 /* The search panel stays a reading width, under the search button (at the inline end). */
-.search-panel { inset-inline-start: auto; inset-inline-end: var(--gutter); width: min(calc(100% - 2 * var(--gutter)), 40rem); }
+/* Wide screens only: narrower, the panel covers the header, and part of it would cut the site name. */
+@media (min-width: 64.0625rem) {
+  .search-panel { inset-inline-start: auto; inset-inline-end: var(--gutter); width: min(calc(100% - 2 * var(--gutter)), 40rem); }
+}
 /* Columns follow the room the list has (a container query), not the screen. @container is
    baseline 2023; an older browser shows 1 (large) or 2 (small) columns inside the
    text column, under a 75rem header: still readable. */

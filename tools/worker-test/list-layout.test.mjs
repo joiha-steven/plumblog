@@ -191,8 +191,8 @@ test("header: one row from 320 to 1440 px; languages in the menu", async () => {
 // click closes it, and the menu and the search panel are never open together.
 test("header menu: keyboard, Esc, outside click, one popover at a time", async () => {
   await api("PUT", "/settings/site_languages", { value: ["vi", "en"] });
-  const page = await browser.newPage({ viewport: { width: 768, height: 700 } });
-  // 768: on phones the search panel covers the header, as designed.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 700 } });
+  // 1280: up to 64rem the search panel covers the header, as designed.
   try {
     await page.goto(`${worker.url}/`, { waitUntil: "networkidle" });
     const state = () => page.evaluate(() => ({
