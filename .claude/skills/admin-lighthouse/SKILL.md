@@ -82,6 +82,8 @@ time: here removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s, more
 
 ## Traps
 
+- General depends on the machine's time zone: an alias such as `Asia/Saigon` takes a second lookup. Measure also with `TZ=America/New_York` before the `lighthouse` command.
+
 - Only the performance category is the goal. SEO shows 54 by design (`noindex` on the admin).
 - localhost is HTTP/1.1 (6 connections per origin); production is HTTP/2. Scores can differ there.
   The shell is 12 requests (CSS, app.js, the locale, 9 shared chunks), so Lantern queues them in
