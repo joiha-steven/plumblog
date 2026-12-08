@@ -109,6 +109,7 @@ writer = "글쓴이"
 [admin.me]
 colors = "라이트 및 다크"
 language = "관리자 화면 언어"
+language_apply = "적용"
 
 [admin.theme]
 light = "라이트"

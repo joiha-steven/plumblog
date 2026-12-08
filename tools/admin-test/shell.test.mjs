@@ -231,7 +231,23 @@ test("the rail hides the nav labels from sight only, and every link has a name a
     assert.ok(a.querySelector(".lbl")?.textContent, `${a.getAttribute("href")}: a label`);
     if (a.getAttribute("href") !== "/") assert.equal(a.getAttribute("title"), a.querySelector(".lbl").textContent);
   }
-  assert.ok([...app.querySelectorAll(".side ul.nav > li")].length >= 7, "the nav is a list");
+  // Explicit roles: WebKit drops a `list-style: none` list's semantics when its items are `display: contents`.
+  assert.ok([...app.querySelectorAll('.side ul.nav[role="list"] > li[role="listitem"]')].length >= 7, "the nav is a list");
+  assert.ok(app.querySelector('.side ul.nav-subs[role="list"] > li[role="listitem"] > a.sub'), "the status sub-items are a list");
+});
+
+// At full width the label is on screen: a title there made screen readers read the name twice ("Posts 42, link, Posts").
+test("the nav links have a tooltip on the rail only", () => {
+  const stub = globalThis.matchMedia;
+  globalThis.matchMedia = (q) => ({ matches: !q.includes("max-width: 1099px"), addEventListener() {} });
+  try {
+    const app = draw("posts");
+    const links = [...app.querySelectorAll(".side ul.nav:not(.foot) > li > a")];
+    assert.ok(links.length >= 7);
+    for (const a of links) assert.equal(a.getAttribute("title"), null, `${a.getAttribute("href")}: no title at full width`);
+  } finally {
+    globalThis.matchMedia = stub;
+  }
 });
 
 test("More opens the sheet with the rest in sidebar order, and Escape closes it and gives focus back", async () => {

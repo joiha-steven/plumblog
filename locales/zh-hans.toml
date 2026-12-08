@@ -109,6 +109,7 @@ writer = "撰稿人"
 [admin.me]
 colors = "浅色与深色"
 language = "后台语言"
+language_apply = "应用"
 
 [admin.theme]
 light = "浅色"

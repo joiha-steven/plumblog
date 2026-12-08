@@ -109,6 +109,7 @@ writer = "Redactor"
 [admin.me]
 colors = "Claro y oscuro"
 language = "Idioma del panel"
+language_apply = "Aplicar"
 
 [admin.theme]
 light = "Claro"

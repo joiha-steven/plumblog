@@ -190,7 +190,7 @@ export function postsCount(): HTMLElement[] {
  */
 export function sideNav(screen: Screen): { subs: HTMLElement } {
   const onPosts = screen === "posts";
-  const subs = h("ul", { class: "nav-subs" });
+  const subs = h("ul", { class: "nav-subs", role: "list" });
   const draw = (): void => {
     const f = onPosts ? navFilter() : { status: null, tag: null, series: null };
     const c = state.counts;
@@ -199,7 +199,7 @@ export function sideNav(screen: Screen): { subs: HTMLElement } {
       ...SUB_STATUSES.map((s) =>
         h(
           "li",
-          {},
+          { role: "listitem" },
           h(
             "a",
             { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null && f.series === null ? "page" : null },

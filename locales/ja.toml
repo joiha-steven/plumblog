@@ -109,6 +109,7 @@ writer = "ライター"
 [admin.me]
 colors = "ライト／ダーク"
 language = "管理画面の言語"
+language_apply = "適用"
 
 [admin.theme]
 light = "ライト"
