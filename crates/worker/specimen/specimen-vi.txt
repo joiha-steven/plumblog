@@ -68,6 +68,14 @@ Bảng dưới đây có bảy cột, nhiều hơn cột chữ có thể chứa.
 | Book | 18–20 px | 1,65 | 60 ký tự | 400 | 0,005 em | Chữ có chân, giấy ấm |
 | Magazine | 17–19 px | 1,6 | 70 ký tự | 400 | 0 | Tiêu đề lớn, cột rộng hơn |
 
+## Một bảng nhỏ
+Một bảng ngắn nằm gọn trong cột, kể cả ngay sau một ghi chú dài.[^ngan]
+
+| Mục | Giá trị |
+|:--|--:|
+| Độ cao dòng | 1,7 |
+| Độ rộng dòng | 66 ký tự |
+
 ## Mã
 Khối không ghi ngôn ngữ thì không có thanh đầu:
 
@@ -124,3 +132,4 @@ Hai chú thích bên dưới gắn với phần chữ ở trên.[^hai]
 [^dorong]: Độ rộng dòng là bề ngang của một dòng chữ, tính bằng số ký tự.
 [^hai]: Chú thích thứ hai, dài hơn chú thích đầu, để ghi chú bên lề hay ghi chú cuối trang có nhiều hơn một dòng và xem được cách nó xuống dòng.
 [^cho]: Ghi chú này nằm ở lề cạnh câu trên màn hình rộng, đúng chỗ bảng bên dưới muốn mở ra, nên hai thứ không được đè lên nhau. Nó dài có chủ ý, để chiếm vài dòng ở lề.
+[^ngan]: Ghi chú này dài có chủ ý. Nó nằm ở lề cạnh câu trên và kéo dài hơn câu nhiều, để cho thấy một bảng vừa cột không bị đẩy xuống để chờ nó. Chỉ bảng thật sự tràn vào lề mới phải bắt đầu dưới ghi chú, còn bảng này thì không.

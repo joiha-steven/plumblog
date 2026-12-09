@@ -32,20 +32,20 @@ html:has(.prose > figure:is(.wide, .full)) { overflow-x: clip; } /* 100vw counts
   .prose > figure.wide img { border-radius: 0; }
 }
 
-/* A table or block of code wider than the column scrolls inside a box that reaches --lay-x. The
+/* A `table.wide` (five columns or a long row, marked when the page is built) or block of code wider than the column scrolls inside a box that reaches --lay-x. The
    table's padding keeps its own edges on the column, so a narrow one does not move. */
-.prose > .table { margin-inline: calc((100% - var(--lay-x)) / 2); padding-inline: calc((var(--lay-x) - 100%) / 2); }
+.prose > .table.wide { margin-inline: calc((100% - var(--lay-x)) / 2); padding-inline: calc((var(--lay-x) - 100%) / 2); }
 .prose > .code.wide { margin-inline: calc((100% - var(--lay-x)) / 2); }
 
 /* A breakout starts below anything floated beside the column (a theme's sidenote, whose margin
    box has no width), so its wide box never runs under it. Both sides: a float may be physical. */
-.prose > :is(figure.wide, figure.full, .table, .code.wide) { clear: both; }
+.prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { clear: both; }
 
 /* An unfolded foldable shows two screens with a hinge between: nothing crosses it. */
 @media (horizontal-viewport-segments: 2) {
-  .prose > :is(figure.wide, figure.full, .table, .code.wide) { margin-inline: 0; padding-inline: 0; }
+  .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { margin-inline: 0; padding-inline: 0; }
   .prose > figure.full img { border-radius: inherit; }
 }
 @media print {
-  .prose > :is(figure.wide, figure.full, .table, .code.wide) { margin-inline: 0; padding-inline: 0; }
+  .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { margin-inline: 0; padding-inline: 0; }
 }

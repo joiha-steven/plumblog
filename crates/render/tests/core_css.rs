@@ -103,7 +103,7 @@ fn the_layout_sheet_styles_what_the_renderer_writes() {
     for part in [
         ".prose > figure.wide{margin-inline:calc((100% - var(--lay-x)) / 2)}",
         ".prose > figure.full{margin-inline:calc(50% - 50vw)}",
-        ".prose > .table{margin-inline:calc((100% - var(--lay-x)) / 2);padding-inline:calc((var(--lay-x) - 100%) / 2)}",
+        ".prose > .table.wide{margin-inline:calc((100% - var(--lay-x)) / 2);padding-inline:calc((var(--lay-x) - 100%) / 2)}",
         ".prose > .code.wide{margin-inline:calc((100% - var(--lay-x)) / 2)}",
         "@media (horizontal-viewport-segments:2)",
         "env(safe-area-inset-left,0px)",

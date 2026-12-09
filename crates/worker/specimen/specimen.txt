@@ -67,6 +67,14 @@ The table below has seven columns, more than the text column can hold.[^room]
 | Book | 18–20 px | 1.65 | 60 ch | 400 | 0.005 em | Serif, warm paper |
 | Magazine | 17–19 px | 1.6 | 70 ch | 400 | 0 | Display titles, wider column |
 
+## A small table
+A short table stays in the column, even right after a long note.[^short]
+
+| Item | Value |
+|:--|--:|
+| Line height | 1.7 |
+| Measure | 66 ch |
+
 ## Code
 A block with no language has no header:
 
@@ -123,3 +131,4 @@ The two notes below are tied to the text above.[^second]
 [^measure]: The measure is the width of a line of text, counted in characters.
 [^second]: A second note, longer than the first, so that a margin note or a bottom note has more than one line to show, and the way it wraps can be seen.
 [^room]: This note sits in the margin beside the sentence on a wide screen, right where the table below wants to spread out, so the two must not run into each other. It is long on purpose, to fill several lines of the margin.
+[^short]: This note is long on purpose. It sits in the margin beside the sentence and runs well past it, to show that a table which fits the column is not pushed down to wait for it. Only a table that really reaches into the margin has to start below a note, and this one does not.

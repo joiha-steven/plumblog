@@ -55,7 +55,7 @@ fn the_layout_sheet_is_within_its_budget() {
         .unwrap()
         .len();
     println!("typography-sheet-layout: {size} B");
-    check("typography-sheet-layout", 3_250, size);
+    check("typography-sheet-layout", 3_330, size);
 }
 
 #[test]

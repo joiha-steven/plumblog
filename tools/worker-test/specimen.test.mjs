@@ -86,10 +86,14 @@ test("a breakout never runs under a sidenote", async () => {
             const a = box(n), b = box(w);
             if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hits.push(w.className || w.tagName);
           }
-          return { notes: notes.length, wide: wide.length, hits };
+          // A table that fits the column stays beside a long note: no gap under its paragraph.
+          const small = document.querySelector(".prose > .table:not(.wide)");
+          const gap = box(small).top - box(small.previousElementSibling).bottom;
+          return { notes: notes.length, wide: wide.length, hits, gap };
         });
         assert.ok(r.notes >= 2 && r.wide >= 4, `${lang} ${width}: notes ${r.notes}, breakouts ${r.wide}`);
         assert.deepEqual(r.hits, [], `${lang} at ${width}px: ${r.hits} under a sidenote`);
+        assert.ok(r.gap < 60, `${lang} at ${width}px: ${r.gap}px of empty column above the small table`);
       } finally {
         await ctx.close();
       }

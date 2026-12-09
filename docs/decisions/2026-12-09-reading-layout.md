@@ -11,12 +11,12 @@ word on notches. A second theme would have to redo all of it, and the editor has
   breakouts a single width, `--lay-x`, never past the margins or a notch (`env(safe-area-inset-*)`).
 - The author asks for room with the address: `![alt](src#wide "caption")` or `#full`. A hint in the
   address needs no new syntax, survives any editor, and is stripped before the address is stored in
-  the page. Stored posts have none, so they do not change. Tables and code ask for nothing: a table
-  always scrolls inside the wider box, and the renderer marks a code block `wide` when a line is
-  over 72 characters (about a column of mono text), so only content that would scroll uses the room.
+  the page. Stored posts have none, so they do not change. Tables and code ask for nothing: when the page is built (so stored posts get it) a code block is
+  `wide` when a line is over 72 columns (CJK letters count two) and a table when it has five or
+  more columns or a row of over 72 columns of text. Only those use the room, and only they clear a sidenote.
 - Only top-level children of `.prose` break out: a table in a list or a callout stays in its box.
-- Wide tables use a negative margin with equal padding, not a wider table: a narrow table keeps its
-  width and place, so no existing page moves.
+- A wide table uses a negative margin with equal padding, not a wider table: its content keeps the
+  column and only scrolls over the margins. Every other table is untouched.
 - Phones show `wide` edge to edge. `full` clips the page's horizontal overflow (`100vw` counts a
   classic scrollbar); a hinge (`horizontal-viewport-segments: 2`) and print switch breakouts off.
 - One specimen post in six languages (en, vi, ja, zh-hans, ru, el) holds every element the

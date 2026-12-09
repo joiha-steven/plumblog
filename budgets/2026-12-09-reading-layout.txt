@@ -1,2 +1,4 @@
-# why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured about 49,600 B (largest option set) by crates/render/tests/extensions.rs on a branch from main ff74b4eb (cap 48,142 before this file)
-theme-css 1470
+# why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured 49,616 B by crates/render/tests/extensions.rs on a merge with main 639a1ea2 (cap 48,142 before this file)
+theme-css 1477
+# why: page-build marking of wide code and tables (render/body.rs) and the specimen seed route; CI measured wasm-gzip 1,644,022 against 1,643,174 (+848) on the merge with main 639a1ea2, before the table marking was added
+wasm-gzip 851

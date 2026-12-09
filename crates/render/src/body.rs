@@ -10,7 +10,7 @@ pub(crate) fn html(
     sizes: &str,
     cover: bool,
 ) -> String {
-    wide_code(&math_boxes(&sized(src, media, sizes, cover)))
+    wide_tables(&wide_code(&math_boxes(&sized(src, media, sizes, cover))))
 }
 
 /// Each display formula in a box of its own, the one that scrolls: `WebKit` ignores `overflow`
@@ -94,9 +94,95 @@ fn wide_code(html: &str) -> String {
     out
 }
 
+/// A table with at least this many columns is `wide`.
+const WIDE_TABLE_COLUMNS: usize = 5;
+
+/// Marks each table box that is likely wider than the column `class="table wide"`: five or more
+/// columns, or a row whose cells hold more than [`WIDE_COLUMNS`] columns of text. The browser
+/// decides the real width, so a flagged table that fits only loses nothing; a plain one is left
+/// exactly as it was. Done here so posts stored earlier get it too.
+fn wide_tables(html: &str) -> String {
+    const OPEN: &str = "<div class=\"table\">";
+    const CLOSE: &str = "</table></div>";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find(OPEN) {
+        let Some(len) = rest[start..].find(CLOSE) else {
+            break;
+        };
+        let table = &rest[start..start + len];
+        let wide = table.split("<tr>").skip(1).any(|row| {
+            let row = row.replace("</th>", "</td>");
+            let cells: Vec<&str> = row.split("</td>").collect();
+            let text: usize = cells
+                .iter()
+                .map(|c| code_text(c).chars().map(columns).sum::<usize>())
+                .sum();
+            cells.len() > WIDE_TABLE_COLUMNS || text > WIDE_COLUMNS
+        });
+        out.push_str(&rest[..start]);
+        out.push_str(if wide {
+            "<div class=\"table wide\">"
+        } else {
+            OPEN
+        });
+        out.push_str(&rest[start + OPEN.len()..start + len + CLOSE.len()]);
+        rest = &rest[start + len + CLOSE.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{math_boxes, wide_code};
+    use super::{math_boxes, wide_code, wide_tables};
+
+    fn table(rows: &[&[&str]]) -> String {
+        use std::fmt::Write;
+        let mut body = String::new();
+        for r in rows {
+            body.push_str("<tr>");
+            for c in *r {
+                write!(body, "<td>{c}</td>").unwrap();
+            }
+            body.push_str("</tr>");
+        }
+        format!("<div class=\"table\"><table><tbody>{body}</tbody></table></div>\n")
+    }
+
+    #[test]
+    fn five_columns_or_a_long_row_make_a_table_wide() {
+        let small = table(&[&["a", "b"], &["c", "d"]]);
+        assert_eq!(wide_tables(&small), small);
+        let four = table(&[&["a", "b", "c", "d"]]);
+        assert_eq!(wide_tables(&four), four);
+        assert!(
+            wide_tables(&table(&[&["a", "b", "c", "d", "e"]]))
+                .starts_with("<div class=\"table wide\">")
+        );
+        let long = "word ".repeat(15);
+        assert!(wide_tables(&table(&[&[&long, "x"]])).contains("table wide"));
+        // CJK letters count two columns each: 37 of them are 74.
+        assert!(wide_tables(&table(&[&[&"\u{4e2d}".repeat(37)]])).contains("table wide"));
+        assert_eq!(
+            wide_tables(&table(&[&[&"\u{4e2d}".repeat(36)]])),
+            table(&[&[&"\u{4e2d}".repeat(36)]])
+        );
+    }
+
+    #[test]
+    fn only_the_wide_table_changes() {
+        let wide = table(&[&["1", "2", "3", "4", "5"]]);
+        let html = format!("<p>a</p>{}{wide}<p>b</p>", table(&[&["x", "y"]]));
+        let want = format!(
+            "<p>a</p>{}{}<p>b</p>",
+            table(&[&["x", "y"]]),
+            wide.replacen("table\"", "table wide\"", 1)
+        );
+        assert_eq!(wide_tables(&html), want);
+        let cut = "<div class=\"table\"><table><tr><td>unfinished";
+        assert_eq!(wide_tables(cut), cut);
+    }
 
     fn block(code: &str) -> String {
         format!("<div class=\"code\" data-lang=\"rust\"><pre><code>{code}\n</code></pre></div>\n")
