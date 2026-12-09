@@ -3,7 +3,7 @@
 const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require("node:fs");
 const { join, dirname } = require("node:path");
 const { tmpdir } = require("node:os");
-const { check } = require("./check-comments-boundary");
+const { check, legacyGrowth } = require("./check-comments-boundary");
 
 const bad = {
   "plain sql": 'fn f() { q("SELECT id FROM comments"); }',
@@ -17,14 +17,26 @@ const bad = {
   "error code in a use": "use plumblog_model::ErrorCode::CommentName as N;",
   "alias of render_comment": "use plumblog_markdown::render_comment as r;",
   "bare render_comment": "fn f() { let g = render_comment; }",
+  "backslash continuation": 'fn f() { q("SELECT 1 FROM \\\n    comments c"); }',
+  "schema prefix": 'fn f() { q("SELECT 1 FROM main.comments"); }',
+  "comma join": 'fn f() { q("SELECT 1 FROM posts p, comments c"); }',
+  "comma join on a new line": 'fn f() { q("SELECT 1 FROM posts p,\n  comments c"); }',
+  "inline block comment": 'fn f() { q("SELECT 1 FROM /* x */ comments"); }',
+  "use ErrorCode self + code": "use plumblog_model::ErrorCode::{self, CommentBody};",
+  "glob use": "fn f() { use ErrorCode::*; let c = CommentName; }",
+  "alias then code": "use plumblog_model::ErrorCode as E;\nfn f() { let c = E::CommentRateLimited; }",
   "tests.rs is not exempt": 'fn t() { q("SELECT * FROM comments"); }',
 };
 const good = {
+  "crates/other/src/trailing.rs": 'fn f() { x(); // FROM comments, render_comment, CommentBody\n  let u = "https://example.com/FROM"; }',
   "crates/comments/src/x.rs": 'fn f() { q("SELECT 1 FROM comments"); render_comment("a"); }',
   "crates/worker/src/comments/d1.rs": 'fn f() { q("UPDATE comments SET a = 1"); ErrorCode::CommentBody; }',
   "crates/store/src/comments.rs": "fn f() { render_comment(b); }",
   "crates/worker/src/pages/db.rs": "// comments are read in the page; from comments of the post\nfn f() {}",
 };
+
+// The code names come from the model's table, so the temp tree needs one.
+good["crates/model/src/lib.rs"] = 'CommentBody => "comments.body_invalid",\nCommentName => "comments.name_invalid",\nCommentRateLimited => "comments.rate_limited",';
 
 const root = mkdtempSync(join(tmpdir(), "cbound-"));
 const put = (rel, src) => {
@@ -45,5 +57,9 @@ try {
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
+// LEGACY may only shrink.
+const base = '  "crates/a.rs": "x",\n  "crates/b.rs": "y",';
+if (legacyGrowth(base, ["crates/a.rs"]).length) { failed++; console.error("a kept entry was flagged"); }
+if (legacyGrowth(base, ["crates/a.rs", "crates/c.rs"]).join() !== "crates/c.rs") { failed++; console.error("a new LEGACY entry was not flagged"); }
 if (failed) process.exit(1);
 console.log("comments boundary tests: ok");

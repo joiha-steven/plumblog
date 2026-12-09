@@ -3,13 +3,18 @@
 // Why: comment rules (limits, status, SQL on the `comments` table) live in one module so phases
 // C2-C6 change one place (issue #621, docs/decisions/2026-12-09-comments-module.md). In Rust
 // outside the allowed places this refuses
-//   A. SQL on the `comments` table (any case, any whitespace or newline, quoted or not),
-//   B. any use of an `ErrorCode::Comment*` code,
+//   A. SQL on the `comments` table (any case, any whitespace, `\` line continuation, inline
+//      `/* */`, `main.comments`, a comma join, quoted or not),
+//   B. any `ErrorCode::Comment*` code, or a bare code name (aliases, `use ErrorCode::{...}`);
+//      the names are read from the code table in crates/model/src/lib.rs,
 //   C. any mention of `render_comment` (calls and aliases alike).
+// Line comments (whole-line and trailing) are prose and ignored.
 // Allowed: the comment module itself (ALLOWED) and the LEGACY list: places that predate the
-// module and touch comments for another reason. LEGACY may only shrink: never add to it, move
-// the code instead. Tests are not exempt; only the module's own tests are, as part of ALLOWED.
+// module and touch comments for another reason. LEGACY may only shrink: the check fails on an
+// entry that origin/main's copy of this file does not list (skipped with a note when origin/main
+// is not available or does not have the file yet). Never add to it, move the code instead. Tests are not exempt; only the module's own tests are, as part of ALLOWED.
 const { readFileSync, readdirSync, statSync } = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const { join, resolve, relative } = require("node:path");
 
 const ALLOWED = [
@@ -28,15 +33,55 @@ const LEGACY = {
   "crates/worker/src/d1/selftest.rs": "deploy self-test row",
   "crates/worker/src/d1/version_rules_tests.rs": "the version-bump triggers fire on comment writes",
   "crates/worker/src/pages/tests.rs": "page tests that seed comments",
-  "crates/worker/src/pages/off_tests.rs": "page tests for the comment target",
   "crates/cli/src/theme/sample.rs": "renders the sample comments of `blog theme check`",
   "crates/cli/tests/dump/mod.rs": "the dump test seeds comments",
 };
-const RULES = [
-  ["SQL on the comments table", /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+[\\"'`\[]*comments\b/i],
-  ["ErrorCode::Comment*", /ErrorCode::Comment[A-Za-z]*/],
-  ["render_comment", /render_comment/],
-];
+const KW = String.raw`\b(?:FROM|INTO|UPDATE|JOIN|TABLE)`;
+// Between the keyword and the name: whitespace, a Rust `\` line continuation, `/* */`.
+const GAP = String.raw`(?:\s|\\|/\*[\s\S]*?\*/)+`;
+const NAME = String.raw`[\\"'\`\[]*(?:\w+\.)?comments\b`;
+
+// The comment error codes, read from the code table so a new one is covered at once.
+function codeNames(root) {
+  try {
+    const src = readFileSync(join(root, "crates/model/src/lib.rs"), "utf8");
+    return [...src.matchAll(/^\s*(Comments?\w*)\s*=>\s*"comments\./gm)].map((m) => m[1]);
+  } catch {
+    return [];
+  }
+}
+
+function rules(root) {
+  const names = codeNames(root);
+  const list = [
+    ["SQL on the comments table", new RegExp(`${KW}${GAP}${NAME}`, "i")],
+    ["SQL on the comments table (comma join)", new RegExp(String.raw`\bFROM\b[^;"]{0,300}?,${GAP}?(?:\w+\.)?comments\b`, "i")],
+    ["ErrorCode::Comment*", /ErrorCode::Comment[A-Za-z]*/],
+    ["render_comment", /render_comment/],
+  ];
+  if (names.length) list.push(["a comment error code name", new RegExp(`\\b(?:${names.join("|")})\\b`)]);
+  return list;
+}
+
+// Whole-line and trailing `//` comments blanked (a `//` inside a string, like a URL, stays).
+function stripLineComments(src) {
+  return src
+    .split("\n")
+    .map((line) => {
+      for (let i = line.indexOf("//"); i >= 0; i = line.indexOf("//", i + 2)) {
+        const quotes = (line.slice(0, i).match(/(?<!\\)"/g) || []).length;
+        if (quotes % 2 === 0) return line.slice(0, i);
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+// LEGACY entries that the base copy of this file does not have.
+function legacyGrowth(baseSrc, legacyKeys) {
+  const base = new Set([...baseSrc.matchAll(/^\s*"(crates\/[^"]+)":/gm)].map((m) => m[1]));
+  return legacyKeys.filter((k) => !base.has(k));
+}
 
 function* rust(dir) {
   for (const name of readdirSync(dir)) {
@@ -49,11 +94,11 @@ function* rust(dir) {
 
 function check(root) {
   const errors = [];
+  const RULES = rules(root);
   for (const file of rust(join(root, "crates"))) {
     const rel = relative(root, file).split("\\").join("/");
     if (ALLOWED.some((a) => rel.startsWith(a)) || rel in LEGACY) continue;
-    // Line comments are prose ("reads from comments"), not code.
-    const src = readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, (m) => m.replace(/[^\n]/g, " "));
+    const src = stripLineComments(readFileSync(file, "utf8"));
     for (const [what, re] of RULES) {
       const m = re.exec(src);
       if (m) {
@@ -65,9 +110,18 @@ function check(root) {
   return errors;
 }
 
-module.exports = { check };
+module.exports = { check, legacyGrowth, LEGACY, stripLineComments };
 if (require.main === module) {
-  const errors = check(resolve(process.argv[2] || "."));
+  const root = resolve(process.argv[2] || ".");
+  const errors = check(root);
+  try {
+    const base = execFileSync("git", ["show", "origin/main:scripts/check-comments-boundary"], {
+      cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    });
+    for (const k of legacyGrowth(base, Object.keys(LEGACY))) errors.push(`${k}: LEGACY grew (it may only shrink; move the code instead)`);
+  } catch {
+    console.log("comments boundary: note: origin/main has no copy of this check yet; LEGACY growth not checked");
+  }
   if (errors.length) {
     for (const e of errors) console.error(`comments boundary: ${e}`);
     console.error("comments boundary: comment SQL and rules belong in crates/comments, the store's comment files or crates/worker/src/comments/ (see scripts/check-comments-boundary)");

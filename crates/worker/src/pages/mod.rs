@@ -2527,9 +2527,6 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 }
 
-#[cfg(test)]
-pub(crate) use crate::comments::comment_target;
-
 /// The hreflang set of page 1 of the home of `lang` (site-relative), the same in a page head
 /// and in the sitemap: the default language's home and every other site language's that has
 /// a post (`with_posts`), this page first, then `x-default` = `/`. Empty when no other home
@@ -2685,7 +2682,7 @@ mod menu_items_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
-mod off_tests;
+pub(crate) mod off_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]
@@ -2705,6 +2702,6 @@ mod switcher_tests;
 #[cfg(test)]
 mod taxon_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 use tests as tests_support;

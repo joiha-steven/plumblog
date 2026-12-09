@@ -10,6 +10,8 @@
 
 mod rate;
 mod target;
+#[cfg(test)]
+mod target_tests;
 
 pub(crate) use target::comment_target;
 
