@@ -9,6 +9,7 @@ pub mod contract;
 #[cfg(feature = "toml")]
 pub mod convert;
 mod core_css;
+mod core_js;
 mod css;
 mod data;
 mod date;
@@ -28,6 +29,7 @@ mod theme_css;
 
 pub use contract::API;
 pub use core_css::core_css_names;
+pub use core_js::core_js_len;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
     Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,

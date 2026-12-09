@@ -42,6 +42,9 @@ pub trait CommentStore {
     ) -> Result<(Vec<Comment>, bool)>;
     /// Oldest first (`created_at`, id).
     async fn list_comments(&self, post: PostId, status: CommentStatus) -> Result<Vec<Comment>>;
+    /// The pending and approved comments `commenter` wrote on `post`, oldest first (`created_at`,
+    /// id), at most [`OWN_MAX`]: what the reader's own browser may be shown back.
+    async fn own_comments(&self, post: PostId, commenter: CommenterId) -> Result<Vec<Comment>>;
     /// Moderation queue, oldest first (`created_at`, id), each comment with what a moderator
     /// needs of its post (one query: the post is joined). `after` is the `(created_at, id)`
     /// of the last comment of the previous page; the page starts strictly after it. At most
@@ -306,6 +309,20 @@ async fn own_comment<S: CommentStore>(
     Ok(comment)
 }
 
+/// The sanitized HTML a comment with this body would be stored with: the same limits and the
+/// same renderer as [`submit_as`], so a preview shows what will be posted. Stores nothing.
+///
+/// # Errors
+/// `comments.body_invalid` (empty or over the limit) and `comments.too_many_links`.
+pub fn preview_html(body: &str) -> Result<String> {
+    // The name is not part of a preview; any valid one passes the shared check.
+    let checked = check("preview", body)?;
+    Ok(render_comment(&checked.body).html)
+}
+
+/// The most own comments one browser gets back for one post.
+pub const OWN_MAX: u32 = 50;
+
 /// Whether the browser behind `key_hash` wrote comment `id` and is not blocked: two reads, no
 /// write. The Worker asks it before the limiter, so a junk key or another browser's comment is
 /// refused without a limiter row (the limiter counts only real attempts).
@@ -323,6 +340,25 @@ pub async fn is_own<S: CommentStore>(store: &S, key_hash: &str, id: CommentId) -
         .get_comment(id)
         .await
         .is_ok_and(|c| trust::is_author(&c, browser.id)))
+}
+
+/// The browser's own live comments on `post`, or `None` for an unknown or blocked browser
+/// (the Worker answers both with the same empty 204, so a blocked browser is not tipped off).
+///
+/// # Errors
+/// The store reads.
+pub async fn own_on_post<S: CommentStore>(
+    store: &S,
+    key_hash: &str,
+    post: PostId,
+) -> Result<Option<Vec<Comment>>> {
+    let Some(browser) = store.commenter_by_key_hash(key_hash).await? else {
+        return Ok(None);
+    };
+    if browser.status == CommenterStatus::Blocked {
+        return Ok(None);
+    }
+    store.own_comments(post, browser.id).await.map(Some)
 }
 
 /// Replaces the text of the author's own comment within [`trust::EDIT_WINDOW_MS`] of posting.

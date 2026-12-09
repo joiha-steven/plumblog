@@ -176,3 +176,15 @@ fn the_comment_update_trigger_body_seeks_the_site_row() {
         "SEARCH site USING INTEGER PRIMARY KEY (rowid=?)",
     );
 }
+
+/// `GET <post>/comments/mine`: one browser's comments on one post come from the partial
+/// `comments_commenter` index, never a scan of every comment.
+#[test]
+fn a_browsers_own_comments_seek_the_commenter_index() {
+    let c = db();
+    seeks(
+        &c,
+        "SELECT id FROM comments WHERE commenter_id = ?1 AND post_id = ?2 AND status IN ('pending', 'approved') ORDER BY created_at, id LIMIT 50",
+        "comments_commenter",
+    );
+}

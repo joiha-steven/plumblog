@@ -66,7 +66,7 @@ function sourceKind(path, readFile = () => null) {
     return "rust";
   }
   if (!/\.(ts|mjs|js)$/.test(base) || base.endsWith(".d.ts") || base.includes(".gen.") || /\.test\./.test(base)) return null;
-  const inScope = ["web", "themes", "plugins"].includes(parts[0]) || (parts[0] === "crates" && parts[2] === "js");
+  const inScope = ["web", "themes", "plugins"].includes(parts[0]) || (parts[0] === "crates" && ["js", "core-js"].includes(parts[2]));
   return inScope ? "script" : null;
 }
 

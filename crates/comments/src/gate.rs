@@ -30,6 +30,13 @@ pub const COMMENTS_WINDOW_MS: i64 = 10 * 60 * 1000;
 /// need (5 comments per 10 min, `COMMENTS_PER_WINDOW`, plus typos), even several
 /// readers behind one shared address.
 pub const CHECKS_PER_WINDOW: u32 = 20;
+/// Markdown previews one address may ask for per [`CHECKS_WINDOW_MS`] in one isolate: a click
+/// each, so far above what a person writing needs. No token and no D1 (a preview stores
+/// nothing); the cost it bounds is the render.
+pub const PREVIEWS_PER_WINDOW: u32 = 60;
+/// Own-comment lookups (`/comments/mine`) one address may make per window in one isolate: one
+/// per page view of a post it commented on, plus one per send. Checked before D1.
+pub const MINE_PER_WINDOW: u32 = 120;
 /// The window of [`CHECKS_PER_WINDOW`]: as long as the comment window.
 pub const CHECKS_WINDOW_MS: i64 = COMMENTS_WINDOW_MS;
 /// Addresses the counter remembers; past it, ended windows go first, then everything (a
@@ -47,6 +54,11 @@ pub struct CheckCounts(pub(crate) std::collections::HashMap<String, (i64, u32)>)
 impl CheckCounts {
     /// Whether `key` may cause one more check at `now`; counts it when so.
     pub fn take(&mut self, key: &str, now: i64) -> bool {
+        self.take_up_to(key, now, CHECKS_PER_WINDOW)
+    }
+
+    /// [`Self::take`] with its own cap per [`CHECKS_WINDOW_MS`] (the Markdown preview).
+    pub fn take_up_to(&mut self, key: &str, now: i64, cap: u32) -> bool {
         if self.0.len() >= CHECKS_KEYS && !self.0.contains_key(key) {
             self.0
                 .retain(|_, (start, _)| *start + CHECKS_WINDOW_MS > now);
@@ -58,7 +70,7 @@ impl CheckCounts {
         if entry.0 + CHECKS_WINDOW_MS <= now {
             *entry = (now, 0);
         }
-        if entry.1 >= CHECKS_PER_WINDOW {
+        if entry.1 >= cap {
             return false;
         }
         entry.1 += 1;

@@ -121,6 +121,21 @@ impl CommentStore for MemoryStore {
         }))
     }
 
+    async fn own_comments(&self, post: PostId, commenter: CommenterId) -> Result<Vec<Comment>> {
+        Ok(self.read(|s| {
+            let mut rows: Vec<Comment> = s
+                .comments
+                .values()
+                .filter(|c| c.post_id == post && c.links.commenter_id == Some(commenter))
+                .filter(|c| matches!(c.status, CommentStatus::Pending | CommentStatus::Approved))
+                .cloned()
+                .collect();
+            rows.sort_by_key(|c| (c.created_at, c.id));
+            rows.truncate(crate::comments::OWN_MAX as usize);
+            rows
+        }))
+    }
+
     async fn list_comments_by_status(
         &self,
         status: CommentStatus,
