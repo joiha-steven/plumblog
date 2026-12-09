@@ -388,6 +388,12 @@ export interface CommentQueuePage {
   comments: CommentQueueItem[];
   next_cursor: string | null;
 }
+export interface CommentSetup {
+  turnstile: string;
+  edit_minutes: number;
+  rate_count: number;
+  rate_minutes: number;
+}
 export interface Commenter {
   id: number;
   status: CommenterStatus;
@@ -1000,6 +1006,12 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "comment_queue_page": {
     "comments": "shape:comment_queue_item[]",
     "next_cursor": "string|null",
+  },
+  "comment_setup": {
+    "turnstile": "string",
+    "edit_minutes": "integer",
+    "rate_count": "integer",
+    "rate_minutes": "integer",
   },
   "commenter": {
     "id": "integer",

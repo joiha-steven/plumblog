@@ -338,13 +338,15 @@ err_reply = "Chưa được. Câu trả lời của bạn vẫn còn đây."
 err_reply_forbidden = "Bạn không thể trả lời bình luận này."
 err_reply_target = "Hiện không thể trả lời bình luận này."
 reply_opened = "Đã mở khung trả lời"
-settings_err = "Chưa lưu được. Thử lại nhé."
 rules_title = "Cách xử lý bình luận"
+notify_title = "Thông báo và email"
+notify_hint = "Gửi email báo bình luận mới cần một tên miền gửi thư trên Cloudflare Email. Chưa dùng được; khi có, bạn sẽ cài ở đây."
 browser = "Trình duyệt"
 browser_named = "Tin cậy hoặc chặn trình duyệt của {name}"
 browser_title = "Trình duyệt của người bình luận này"
 err_browser = "Chưa được. Thử lại nhé."
 browser_bulk = "Áp dụng luôn cho {n} bình luận đang chờ của nó (duyệt khi tin cậy, đánh dấu spam khi chặn)"
+undo = "Hoàn tác"
 browser_moved = "Đã xử lý {n} bình luận đang chờ."
 
 [admin.comments.browser_state]
@@ -368,13 +370,20 @@ trusted = "Trình duyệt tin cậy"
 replies = "Trả lời"
 edit = "Chỉnh sửa"
 rate = "Giới hạn"
+turnstile = "Chống spam"
 
 [admin.comments.rule]
 new = "Bình luận từ trình duyệt chưa được duyệt sẽ chờ bạn."
 trusted = "Khi một bình luận của nó được duyệt, trình duyệt đó đăng ngay; bạn cũng có thể tin cậy hoặc chặn nó từ một bình luận."
 replies = "Một cấp: trả lời chỉ dành cho bình luận gốc, và trả lời của bạn có nhãn Tác giả."
-edit = "Người viết được sửa hoặc xoá bình luận trong 15 phút sau khi đăng."
-rate = "5 bình luận mỗi 10 phút từ một địa chỉ."
+edit = "Người bình luận được sửa hoặc xoá bình luận trong {n} phút sau khi đăng."
+rate = "{n} bình luận mỗi {m} phút từ một địa chỉ."
+
+[admin.comments.turnstile]
+ready = "Turnstile đang bật: người đọc qua một bước kiểm tra trước khi bình luận."
+site_key = "Chưa thiết lập Turnstile (thiếu site key), nên bình luận mới bị từ chối. Chạy blog setup."
+secret = "Đã có Turnstile site key nhưng thiếu khoá bí mật, nên bình luận mới bị từ chối. Chạy blog setup."
+origin = "Chưa đặt địa chỉ của site, nên bình luận mới bị từ chối. Chạy blog setup."
 
 [admin.comments.tab]
 pending = "Chờ duyệt"

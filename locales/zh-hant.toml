@@ -356,13 +356,15 @@ err_reply = "沒有成功。你的回覆仍然保留。"
 err_reply_forbidden = "你不能回覆此留言。"
 err_reply_target = "目前無法回覆此留言。"
 reply_opened = "已開啟回覆框"
-settings_err = "沒有儲存成功，請重試。"
 rules_title = "留言如何處理"
+notify_title = "通知與電子郵件"
+notify_hint = "以電子郵件通知你新留言需要 Cloudflare Email 上的寄信網域。目前尚不可用，可用後會在這裡設定。"
 browser = "瀏覽器"
 browser_named = "信任或封鎖 {name} 的瀏覽器"
 browser_title = "該留言者的瀏覽器"
 err_browser = "沒有成功，請重試。"
 browser_bulk = "同時套用於其 {n} 則待審留言（信任時核准，封鎖時標為垃圾）"
+undo = "復原"
 browser_moved = "已處理 {n} 則待審留言。"
 
 [admin.comments.browser_state]
@@ -386,13 +388,20 @@ trusted = "受信任的瀏覽器"
 replies = "回覆"
 edit = "編輯"
 rate = "限制"
+turnstile = "垃圾檢查"
 
 [admin.comments.rule]
 new = "尚未獲准的瀏覽器所發的留言會等待你審核。"
 trusted = "其留言一旦獲准，該瀏覽器之後會直接發布；你也可以在留言上信任或封鎖它。"
 replies = "一層：回覆只針對頂層留言，你的回覆帶有作者標記。"
-edit = "留言者發布後 15 分鐘內可編輯或刪除。"
-rate = "同一位址 10 分鐘內最多 5 則留言。"
+edit = "留言者發布後 {n} 分鐘內可編輯或刪除。"
+rate = "同一位址 {m} 分鐘內最多 {n} 則留言。"
+
+[admin.comments.turnstile]
+ready = "Turnstile 已開啟：讀者留言前需通過一次檢查。"
+site_key = "Turnstile 尚未設定（沒有網站金鑰），新留言會被拒絕。請執行 blog setup。"
+secret = "已設定 Turnstile 網站金鑰但缺少其密鑰，新留言會被拒絕。請執行 blog setup。"
+origin = "尚未設定網站位址，新留言會被拒絕。請執行 blog setup。"
 
 [admin.comments.tab]
 pending = "待審核"

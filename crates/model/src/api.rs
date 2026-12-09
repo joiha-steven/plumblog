@@ -463,6 +463,7 @@ pub enum RouteId {
     CommentQueue,
     CommentCounts,
     CommentReply,
+    CommentSetup,
     CommenterShow,
     CommenterSetStatus,
     CommentModerate,
@@ -1309,6 +1310,18 @@ pub const ROUTES: &[Route] = &[
         &[path("id"), req("body", Type::Str)],
         201,
         "comment_queue_item",
+    ),
+    // What the admin's Comments settings show as read-only facts: whether Turnstile is fully set
+    // up (and the first missing piece) and the limits the Worker enforces, so no number is typed
+    // into a locale file.
+    route(
+        RouteId::CommentSetup,
+        Method::Get,
+        "/api/v1/comments/setup",
+        SETTINGS,
+        &[],
+        200,
+        "comment_setup",
     ),
     // One browser behind comments: its trust state and how many of its comments wait.
     route(

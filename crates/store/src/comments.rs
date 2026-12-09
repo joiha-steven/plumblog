@@ -503,7 +503,7 @@ pub struct BrowserChange {
 /// Trusts, blocks or resets one browser (`commenter`), and with `bulk` also moves its pending
 /// comments: blocked sends them to spam, trusted approves them (`new` has nothing to move, so
 /// `bulk` is refused there). Only that browser's pending rows are touched, at most
-/// `BROWSER_BULK_MAX` per call. Records one `commenter.moderated` event with ids and counts.
+/// `BROWSER_BULK_MAX` per call. Records one `commenter.moderated` event with ids, the old and new state and a count.
 ///
 /// # Errors
 /// `auth.forbidden` without the permission, `input.invalid` for `bulk` on a reset, `store.not_found`
@@ -531,7 +531,7 @@ pub async fn set_browser_status<S: CommentStore + LogSink>(
             ));
         }
     };
-    store.commenter(id).await?;
+    let old = store.commenter(id).await?.status;
     store.set_commenter_status(id, status).await?;
     let moved = match to {
         Some(to) => store.move_pending_of(id, to, BROWSER_BULK_MAX).await?,
@@ -542,6 +542,7 @@ pub async fn set_browser_status<S: CommentStore + LogSink>(
         .event(EventKind::CommenterModerated, now_ms)
         .actor(actor.map(|a| a.id))
         .field("commenter", &id.0.to_string())
+        .field("old", old.as_str())
         .field("status", status.as_str())
         .field("moved", &moved.to_string());
     record(store, event, report).await;

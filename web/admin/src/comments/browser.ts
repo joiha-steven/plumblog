@@ -56,7 +56,7 @@ function ask(btn: HTMLButtonElement, id: number, b: Commenter, api: Api, o: Brow
     const r = await api.call<CommenterChange>("PUT", `/api/v1/commenters/${id}/status`, { status: to, bulk: tick.checked && to !== "new" });
     if (!r.ok) {
       set(o.offline());
-      if (r.error.code === "auth.unauthenticated") return;
+      // A 401 is already handled by the api client (it sends the writer to sign in); the toast is for every other failure.
       console.error(`admin comments: changing browser ${id} failed: ${r.error.code} (${r.error.status})`);
       toast(r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.comments.err_browser")), 6000);
       return;
@@ -64,7 +64,20 @@ function ask(btn: HTMLButtonElement, id: number, b: Commenter, api: Api, o: Brow
     closePop(false);
     // i18n: admin.comments.browser_done.trusted admin.comments.browser_done.blocked admin.comments.browser_done.new
     const base = t(`admin.comments.browser_done.${r.value.status}`);
-    toast(r.value.moved > 0 ? `${base} ${t("admin.comments.browser_moved", { n: String(r.value.moved) })}` : base);
+    const text = r.value.moved > 0 ? `${base} ${t("admin.comments.browser_moved", { n: String(r.value.moved) })}` : base;
+    // Undo puts the browser's state back and nothing else: comments that moved with it stay where they went.
+    toast(text, { ms: 10_000, action: { label: t("admin.comments.undo"), run: () => void undo(b.status) } });
+    o.done();
+  }
+  async function undo(prev: Next): Promise<void> {
+    const r = await api.call<CommenterChange>("PUT", `/api/v1/commenters/${id}/status`, { status: prev, bulk: false });
+    if (!r.ok) {
+      console.error(`admin comments: undoing browser ${id} failed: ${r.error.code} (${r.error.status})`);
+      toast(r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.comments.err_browser")), 6000);
+      return;
+    }
+    // i18n: admin.comments.browser_done.trusted admin.comments.browser_done.blocked admin.comments.browser_done.new
+    toast(t(`admin.comments.browser_done.${prev}`));
     o.done();
   }
   // i18n: admin.comments.browser_state.new admin.comments.browser_state.trusted admin.comments.browser_state.blocked

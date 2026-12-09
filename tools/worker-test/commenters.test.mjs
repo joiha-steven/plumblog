@@ -98,20 +98,20 @@ test("block with bulk: only that browser's pending comments go to spam; its appr
   const b = browser(503, "new");
   const other = browser(504, "new");
   const [p1, p2] = [add("pending", b), add("pending", b)];
-  const keep = { approved: add("approved", b), spam: add("spam", b), theirs: add("pending", other), old: add("pending", null) };
+  const keep = { approved: add("approved", b), spam: add("spam", b), trashed: add("trashed", b), theirs: add("pending", other), old: add("pending", null) };
   const before = version();
   const r = await api("PUT", `/commenters/${b}/status`, { body: { status: "blocked", bulk: true } });
   assert.equal(r.status, 200);
   assert.deepEqual(checkShape(SHAPES, lists, "commenter_change", r.json), []);
   assert.deepEqual([r.json.status, r.json.moved, r.json.pending], ["blocked", 2, 0]);
   assert.deepEqual([statusOf(p1), statusOf(p2)], ["spam", "spam"]);
-  assert.deepEqual([statusOf(keep.approved), statusOf(keep.spam), statusOf(keep.theirs), statusOf(keep.old)], ["approved", "spam", "pending", "pending"]);
+  assert.deepEqual([statusOf(keep.approved), statusOf(keep.spam), statusOf(keep.trashed), statusOf(keep.theirs), statusOf(keep.old)], ["approved", "spam", "trashed", "pending", "pending"]);
   assert.equal(sql(`SELECT status FROM commenters WHERE id = ${b}`)[0].status, "blocked");
   assert.equal(sql(`SELECT status FROM commenters WHERE id = ${other}`)[0].status, "new");
   assert.equal(version(), before, "pending to spam changes nothing readers see");
   const log = sql("SELECT actor_id, detail FROM system_log WHERE kind = 'commenter.moderated' ORDER BY id DESC LIMIT 1")[0];
   assert.equal(log.actor_id, 901);
-  assert.equal(log.detail, `\ncommenter\t${b}\nstatus\tblocked\nmoved\t2`);
+  assert.equal(log.detail, `\ncommenter\t${b}\nold\tnew\nstatus\tblocked\nmoved\t2`);
 });
 
 test("block without bulk changes the browser only", async () => {
@@ -167,4 +167,29 @@ test("one press moves at most 500; the answer says how many still wait", async (
   assert.equal(sql(`SELECT count(*) AS n FROM comments WHERE commenter_id = ${b} AND status = 'spam'`)[0].n, 500);
   // The oldest go first.
   assert.equal(sql(`SELECT min(created_at) AS m FROM comments WHERE commenter_id = ${b} AND status = 'pending'`)[0].m, t + 501);
+});
+
+test("the setup read says the limits the Worker enforces and the first missing Turnstile piece; owners only", async () => {
+  sql("DELETE FROM settings WHERE key = 'turnstile_site_key'");
+  const r = await api("GET", "/comments/setup");
+  assert.equal(r.status, 200);
+  assert.deepEqual(checkShape(SHAPES, lists, "comment_setup", r.json), []);
+  assert.deepEqual([r.json.turnstile, r.json.edit_minutes, r.json.rate_count, r.json.rate_minutes], ["site_key", 15, 5, 10]);
+  sql(`INSERT INTO settings (key, value_json, updated_at) VALUES ('turnstile_site_key', '"0x4AAA"', ${T})`);
+  assert.notEqual((await api("GET", "/comments/setup")).json.turnstile, "site_key", "a key moves it on to the next missing piece");
+  assert.equal((await api("GET", "/comments/setup", { token: TOK.writer })).status, 403);
+  assert.equal((await api("GET", "/comments/setup", { token: TOK.read })).status, 403);
+});
+
+test("undo is a status-only call back to the old state, and each press leaves the old state in the log", async () => {
+  const b = browser(510, "trusted");
+  const c = add("pending", b);
+  await api("PUT", `/commenters/${b}/status`, { body: { status: "blocked", bulk: true } });
+  assert.equal(statusOf(c), "spam");
+  const back = await api("PUT", `/commenters/${b}/status`, { body: { status: "trusted" } });
+  assert.deepEqual([back.status, back.json.status, back.json.moved], [200, "trusted", 0]);
+  assert.equal(sql(`SELECT status FROM commenters WHERE id = ${b}`)[0].status, "trusted");
+  assert.equal(statusOf(c), "spam", "rows that moved with the block stay where they went");
+  const log = sql("SELECT detail FROM system_log WHERE kind = 'commenter.moderated' ORDER BY id DESC LIMIT 1")[0];
+  assert.equal(log.detail, `\ncommenter\t${b}\nold\tblocked\nstatus\ttrusted\nmoved\t0`);
 });

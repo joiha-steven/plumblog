@@ -357,7 +357,7 @@ test("Block without the tick sends bulk false; with the tick bulk true; the queu
     await settle();
     assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/commenters/7/status", body: { status: "blocked", bulk } }]);
     assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.includes("/queue")).length, before + 1, "the queue is read again");
-    assert.equal(toast(), tick ? `${en["admin.comments.browser_done.blocked"]} ${en["admin.comments.browser_moved"].replace("{n}", "3")}` : en["admin.comments.browser_done.blocked"]);
+    assert.equal(document.querySelector(".toast").firstChild.textContent, tick ? `${en["admin.comments.browser_done.blocked"]} ${en["admin.comments.browser_moved"].replace("{n}", "3")}` : en["admin.comments.browser_done.blocked"]);
     assert.equal(pop(), null, "the question is closed");
   }
 });
@@ -377,4 +377,20 @@ test("a failed change says why, keeps the question open and gives the keys back;
   await settle();
   assert.equal(pop(), null);
   assert.equal(toast(), en["admin.comments.err_browser"]);
+});
+
+test("Undo after a block puts the browser's previous state back (status only, no bulk), and the queue is read again", async () => {
+  const s = await ready({ rows: [withBrowser(1, "Mia")], commenter: { ok: true, value: { id: 7, status: "trusted", created_at: 1, pending: 2, bulk_max: 500 } }, answer: () => ({ ok: true, value: { id: 7, status: "blocked", moved: 2, pending: 0, bulk_max: 500 } }) });
+  act(s.box, "Mia", "browser").click();
+  await settle();
+  pop().querySelector("input.cb").click();
+  pop().querySelector("[data-to=blocked]").click();
+  await settle();
+  const undo = [...document.querySelectorAll(".toast button")].find((b) => b.textContent === en["admin.comments.undo"]);
+  assert.ok(undo, "the toast offers Undo");
+  const before = s.calls.filter((c) => c.method === "GET" && c.path.includes("/queue")).length;
+  undo.click();
+  await settle();
+  assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/commenters/7/status", body: { status: "trusted", bulk: false } });
+  assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.includes("/queue")).length, before + 1);
 });

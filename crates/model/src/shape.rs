@@ -301,6 +301,15 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
     p("thread_more", Ty::Bool),
 ];
 
+/// `GET /api/v1/comments/setup`: `turnstile` is `ready`, or the first missing piece (`site_key`,
+/// `secret`, `origin`); the limits are the ones the Worker enforces.
+const COMMENT_SETUP: &[Prop] = &[
+    p("turnstile", Ty::Str),
+    p("edit_minutes", Ty::Int),
+    p("rate_count", Ty::Int),
+    p("rate_minutes", Ty::Int),
+];
+
 /// A browser that comments (`GET /api/v1/commenters/{id}`): its trust state and how many of its
 /// comments wait. `pending` counts up to `bulk_max + 1`, so more than `bulk_max` means "more than
 /// one move takes".
@@ -748,6 +757,11 @@ pub const SHAPES: &[Shape] = &[
         name: "comment_queue_page",
         extends: None,
         props: COMMENT_QUEUE_PAGE,
+    },
+    Shape {
+        name: "comment_setup",
+        extends: None,
+        props: COMMENT_SETUP,
     },
     Shape {
         name: "commenter",

@@ -356,13 +356,15 @@ err_reply = "うまくいきませんでした。返信は残っています。"
 err_reply_forbidden = "このコメントには返信できません。"
 err_reply_target = "このコメントには今は返信できません。"
 reply_opened = "返信欄を開きました"
-settings_err = "保存できませんでした。もう一度お試しください。"
 rules_title = "コメントの扱い"
+notify_title = "通知とメール"
+notify_hint = "新しいコメントをメールで受け取るには、Cloudflare Email の送信ドメインが必要です。まだ使えません。使えるようになったらここで設定します。"
 browser = "ブラウザ"
 browser_named = "{name} のブラウザを信頼またはブロック"
 browser_title = "このコメント者のブラウザ"
 err_browser = "うまくいきませんでした。もう一度お試しください。"
 browser_bulk = "承認待ちの {n} 件にも適用する（信頼なら承認、ブロックならスパム）"
+undo = "元に戻す"
 browser_moved = "承認待ちの {n} 件を移動しました。"
 
 [admin.comments.browser_state]
@@ -386,13 +388,20 @@ trusted = "信頼済みブラウザ"
 replies = "返信"
 edit = "編集"
 rate = "制限"
+turnstile = "スパム対策"
 
 [admin.comments.rule]
 new = "未承認のブラウザからのコメントは、承認待ちになります。"
 trusted = "コメントが一度承認されると、そのブラウザはすぐに投稿できます。コメントから信頼・ブロックもできます。"
 replies = "1階層：返信はトップレベルのコメントに付き、あなたの返信には著者バッジが付きます。"
-edit = "投稿者は投稿後15分間、コメントを編集・削除できます。"
-rate = "同じアドレスから10分間に5件まで。"
+edit = "コメント者は投稿後{n}分間、コメントを編集・削除できます。"
+rate = "同じアドレスから{m}分間に{n}件まで。"
+
+[admin.comments.turnstile]
+ready = "Turnstile はオンです。読者はコメント前に確認を通ります。"
+site_key = "Turnstile が未設定です（サイトキーなし）。新しいコメントは受け付けません。blog setup を実行してください。"
+secret = "Turnstile のサイトキーはありますがシークレットがありません。新しいコメントは受け付けません。blog setup を実行してください。"
+origin = "サイトのアドレスが未設定です。新しいコメントは受け付けません。blog setup を実行してください。"
 
 [admin.comments.tab]
 pending = "承認待ち"

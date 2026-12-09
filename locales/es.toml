@@ -356,13 +356,15 @@ err_reply = "No funcionó. Tu respuesta sigue aquí."
 err_reply_forbidden = "No puedes responder a este comentario."
 err_reply_target = "Ahora no se puede responder a este comentario."
 reply_opened = "Cuadro de respuesta abierto"
-settings_err = "No se guardó. Inténtalo de nuevo."
 rules_title = "Cómo se gestionan los comentarios"
+notify_title = "Avisos y correo"
+notify_hint = "Enviarte un correo por cada comentario nuevo requiere un dominio de envío en Cloudflare Email. Aún no está disponible; cuando lo esté, se configurará aquí."
 browser = "Navegador"
 browser_named = "Confiar o bloquear el navegador de {name}"
 browser_title = "El navegador de este comentarista"
 err_browser = "No funcionó. Inténtalo de nuevo."
 browser_bulk = "Aplicar también a sus {n} comentarios en espera (aprobados al confiar, marcados como spam al bloquear)"
+undo = "Deshacer"
 browser_moved = "{n} comentarios en espera movidos."
 
 [admin.comments.browser_state]
@@ -386,13 +388,20 @@ trusted = "Navegadores de confianza"
 replies = "Respuestas"
 edit = "Edición"
 rate = "Límite"
+turnstile = "Control antispam"
 
 [admin.comments.rule]
 new = "Los comentarios de un navegador aún no aprobado esperan tu revisión."
 trusted = "Cuando se aprueba uno de sus comentarios, el navegador publica al instante; también puedes confiar o bloquear desde un comentario."
 replies = "Un nivel: una respuesta contesta a un comentario principal y las tuyas llevan la insignia de Autor."
-edit = "Quien escribe puede editar o borrar su comentario durante 15 minutos."
-rate = "5 comentarios cada 10 minutos desde una misma dirección."
+edit = "Quien comenta puede editar o borrar su comentario durante {n} minutos."
+rate = "{n} comentarios cada {m} minutos desde una misma dirección."
+
+[admin.comments.turnstile]
+ready = "Turnstile está activo: los lectores superan una comprobación antes de comentar."
+site_key = "Turnstile no está configurado (falta la clave del sitio), así que se rechazan los comentarios nuevos. Ejecuta blog setup."
+secret = "La clave del sitio de Turnstile está puesta pero falta su secreto, así que se rechazan los comentarios nuevos. Ejecuta blog setup."
+origin = "No se ha fijado la dirección del sitio, así que se rechazan los comentarios nuevos. Ejecuta blog setup."
 
 [admin.comments.tab]
 pending = "Pendientes"

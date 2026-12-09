@@ -18,6 +18,14 @@ only trust one indirectly, by approving a comment, and could not block one at al
 - **The version moves only when it must.** Trust with `bulk` approves rows (readers see them): the
   content version bumps. Block, reset and no-bulk change nothing a reader sees.
 - **Log.** `commenter.moderated` (ids and counts only, never a key hash or name).
+- **Undo.** The toast after a press has Undo for ten seconds: it sets the browser's state back
+  (status only). Rows a bulk press moved are not moved back: that would be a second bulk with its own
+  question. The log line carries the old state, so a mistake can be read afterwards.
+- **Read-only facts come from the server.** `GET /api/v1/comments/setup` reports Turnstile's real state
+  (site key, secret, site address) and the limits the Worker enforces; the page prints them with `{n}`
+  placeholders, so a limit changed in code shows up on the page without a locale edit.
+- **A home for the next steps.** The page ends with a "Notifications and email" block: text and a guide
+  link only, no fields, until a sending domain exists (C5, C6 fill it in).
 - **Settings > Comments.** The site switch moved from General: same key `site_comments`, same
   request. It saves as it is flipped (a section with one switch needs no Save bar) and goes back with
   the reason when refused. General keeps a link. The rest of the page is read-only text (a `dl`, not

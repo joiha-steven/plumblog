@@ -515,6 +515,7 @@ pub async fn dispatch(
         RouteId::CommentQueue => comments::queue(ctx, &input).await,
         RouteId::CommentCounts => comments::counts(ctx).await,
         RouteId::CommentReply => comments::reply(ctx, p, &input).await,
+        RouteId::CommentSetup => comments::setup(ctx, p, &input).await,
         RouteId::CommenterShow => comments::commenter(ctx, p, &input).await,
         RouteId::CommenterSetStatus => comments::set_commenter(ctx, p, &input).await,
         RouteId::CommentModerate => comments::set_status(ctx, p, &input).await,

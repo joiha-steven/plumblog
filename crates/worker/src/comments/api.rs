@@ -4,18 +4,20 @@
 //! a difference (an approved comment shows on the post page at once).
 
 use plumblog_auth::base64url;
+use plumblog_comments::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, trust::EDIT_WINDOW_MS};
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, ErrorCode, Result};
 use plumblog_store::comment::{moderate, set_browser_status};
 use plumblog_store::{
     Actor, BROWSER_BULK_MAX, CommentStatus, CommentStore, CommenterId, CommenterStatus, Moderation,
-    PostStatus, PostStore, QueuedComment,
+    PostStatus, PostStore, QueuedComment, SettingsStore, TURNSTILE_SITE_KEY,
 };
 use plumblog_syslog::Scope;
 
 use super::Input;
 use super::invalid;
-use crate::api::body::{Out, object};
+use crate::api::body::{Out, json_string, object};
+use crate::api::site;
 use crate::api::{Ctx, Principal, Reply};
 
 const STATUSES: &str = "pending, approved, spam or trashed";
@@ -253,6 +255,33 @@ pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         comment: c,
     };
     Ok(Reply::json(201, item_json(&q, url, false, false)))
+}
+
+/// `GET /api/v1/comments/setup`: Turnstile's state (the first missing piece, from the real
+/// settings and secret) and the limits the Worker enforces, for the read-only Comments settings.
+pub async fn setup(ctx: &Ctx, _p: &Principal, _input: &Input) -> Result<Reply> {
+    let key = ctx.store.get_setting(TURNSTILE_SITE_KEY).await?;
+    let has_key = key.is_some_and(|v| json_string(&v).is_some_and(|k| !k.is_empty()));
+    let has_secret = ctx
+        .env
+        .secret("TURNSTILE_SECRET")
+        .is_ok_and(|s| !s.to_string().is_empty());
+    let has_origin = site::configured(ctx).await.is_ok_and(|s| s.is_some());
+    let state = match (has_key, has_secret, has_origin) {
+        (false, _, _) => "site_key",
+        (_, false, _) => "secret",
+        (_, _, false) => "origin",
+        _ => "ready",
+    };
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("turnstile", Out::Str(state.to_owned())),
+            ("edit_minutes", Out::Int(EDIT_WINDOW_MS / 60_000)),
+            ("rate_count", Out::Int(COMMENTS_PER_WINDOW)),
+            ("rate_minutes", Out::Int(COMMENTS_WINDOW_MS / 60_000)),
+        ]),
+    ))
 }
 
 /// `GET /api/v1/commenters/{id}`: the browser's trust state and how many of its comments wait.

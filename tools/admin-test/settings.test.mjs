@@ -78,7 +78,7 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", section = undefined, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", section = undefined, setup = { turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 }, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
@@ -122,6 +122,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
         if (clean === "throw") throw new Error("boom");
         return clean === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { left: clean } };
       }
+      if (path === "/api/v1/comments/setup") return { ok: true, value: setup };
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
       // `usageReads`: one function per read, in order, each answering when it likes (out-of-order tests).
@@ -382,8 +383,30 @@ test("a refused save puts the switch back", async () => {
 test("the how-it-works rows are text, not fields", async () => {
   const s = await mountComments();
   const rows = [...s.box.querySelectorAll("dl.kv dt")].map((d) => d.textContent);
-  assert.deepEqual(rows, ["New browsers", "Trusted browsers", "Replies", "Editing", "Limit"]);
+  assert.deepEqual(rows, ["New browsers", "Trusted browsers", "Replies", "Editing", "Limit", "Spam check"]);
+  const vals = [...s.box.querySelectorAll("dl.kv dd")].map((d) => d.textContent);
+  assert.match(vals[3], /^The commenter can edit or delete a comment for 15 minutes/);
+  assert.equal(vals[4], "5 comments per 10 minutes from one address.");
   assert.equal(s.box.querySelectorAll("dl.kv input, dl.kv select, dl.kv textarea").length, 0);
+});
+
+test("the spam-check row shows the real state: ready says so, each missing piece says what and links the guide", async () => {
+  const ok = await mountComments();
+  assert.match(ok.$("dl.kv dd:last-child").textContent, /Turnstile is on/);
+  assert.equal(ok.$("dl.kv dd:last-child a"), null, "nothing to fix");
+  for (const [state, text] of [["site_key", /no site key/], ["secret", /secret is missing/], ["origin", /site address is not set/]]) {
+    const s = await mountComments({ setup: { turnstile: state, edit_minutes: 15, rate_count: 5, rate_minutes: 10 } });
+    assert.match(s.$("dl.kv dd:last-child").textContent, text);
+    assert.match(s.$("dl.kv dd:last-child a").getAttribute("href"), /guides\/setup\.md$/);
+  }
+});
+
+test("the Notifications and email block is text with a guide link, not fields", async () => {
+  const s = await mountComments();
+  const sec = s.$("[aria-labelledby=set-comments-notify]");
+  assert.equal(sec.querySelector("h3").textContent, "Notifications and email");
+  assert.ok(sec.querySelector("a[href$='guides/setup.md']"));
+  assert.equal(sec.querySelectorAll("input, select, textarea, button").length, 0);
 });
 
 test("offline turns the Comments switch off", async () => {
@@ -1838,13 +1861,16 @@ test("the save bar shows only while there are edits; Discard restores the saved 
   const s = await mount();
   const bar = () => s.$(".save-bar");
   assert.equal(bar().hidden, true, "clean: hidden");
-  const saved = () => ({ title: s.$("#set-site_title").value, zone: s.$("#set-site_timezone").value, icon: s.$("#set-site_icon").value });
+  const saved = () => ({ title: s.$("#set-site_title").value, zone: s.$("#set-site_timezone").value, multilang: s.$("#set-multilang").checked, icon: s.$("#set-site_icon").value });
   const before = saved();
   s.type("site_title", "Changed");
   assert.equal(bar().hidden, false, "dirty: shown");
   assert.notEqual(win.document.activeElement, s.save(), "appearing does not take focus");
-  // A select and an image field change too: Discard puts every kind back.
+  // A select, a checkbox and an image field change too: Discard puts every kind back.
   s.type("site_timezone", [...s.$("#set-site_timezone").options].map((o) => o.value).find((v) => v !== before.zone));
+  const ml = s.$("#set-multilang");
+  ml.checked = !ml.checked;
+  ml.dispatchEvent(new win.Event("change", { bubbles: true }));
   s.type("site_icon", "/media/9/icon.png");
   assert.notDeepEqual(saved(), before);
   const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
