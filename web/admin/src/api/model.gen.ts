@@ -70,6 +70,7 @@ export const ERROR_CODES = [
   "media.clean_conflict",
   "media.clean_missing",
   "media.clean_too_many",
+  "media.clean_update_blog",
   "demo.read_only",
   "update.token_missing",
   "update.token_invalid",

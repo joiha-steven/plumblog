@@ -149,11 +149,27 @@ impl Reads {
     }
 }
 
-/// What is left, in items, files and bytes.
+/// What is left, in items, files and bytes, and the posts that show those items.
 pub(super) struct Shape {
     pub(super) items: usize,
     pub(super) files: usize,
     pub(super) bytes: u64,
+    pub(super) refs: usize,
+}
+
+/// D1 rows the run writes, rounded up from the drill (2 images, 2 files, 2 post refs: D1
+/// counted 18 for the batch). D1 counts each index entry a write touches, so every part is
+/// a few rows: per batch its log row and guard; per item its row and indexes; per file its
+/// upload-cap reserve, trash insert and trash delete; per post that shows an item its row,
+/// search row and revision; and the backup's `last_backup` setting. None of these go through
+/// the Worker's own write counter.
+fn writes(shape: &Shape, n_batches: usize) -> usize {
+    n_batches
+        .saturating_mul(3)
+        .saturating_add(shape.items.saturating_mul(4))
+        .saturating_add(shape.files.saturating_mul(3))
+        .saturating_add(shape.refs.saturating_mul(4))
+        .saturating_add(1)
 }
 
 pub(super) fn estimate(
@@ -170,6 +186,7 @@ pub(super) fn estimate(
         items,
         files,
         bytes,
+        ..
     } = shape;
     let per_batch = usize::try_from(per_batch).unwrap_or(0);
     let rows = n_batches.saturating_mul(per_batch);
@@ -180,6 +197,9 @@ pub(super) fn estimate(
         .saturating_add(reads.finish);
     let free = usize::try_from(FREE.d1_daily_reads).unwrap_or(usize::MAX);
     let days = total.div_ceil(free);
+    let written = writes(shape, n_batches);
+    let free_writes = usize::try_from(FREE.d1_daily_rows).unwrap_or(usize::MAX);
+    let write_days = written.div_ceil(free_writes);
     let cap_u = u64::try_from(cap.max(1)).unwrap_or(1);
     let upload_days = usize::try_from(bytes.div_ceil(cap_u)).unwrap_or(usize::MAX);
     let files_text = text.t(key!("cli.media_clean.files"), &counted(text, files));
@@ -211,11 +231,17 @@ pub(super) fn estimate(
     let mut args = counted(text, days.max(1)).to_vec();
     args.push(("free", num(text, free)));
     run.line(key!("cli.media_clean.estimate_free"), &args);
+    let mut args = counted(text, write_days.max(1)).to_vec();
+    args.extend([
+        ("rows", num(text, written)),
+        ("free", num(text, free_writes)),
+    ]);
+    run.line(key!("cli.media_clean.estimate_writes"), &args);
     run.line(key!("cli.media_clean.estimate_paid"), &[]);
     let mut args = counted(text, upload_days.max(1)).to_vec();
     args.push(("cap", text.bytes(cap_u)));
     run.line(key!("cli.media_clean.estimate_upload"), &args);
-    if days > 1 || upload_days > 1 {
+    if days > 1 || write_days > 1 || upload_days > 1 {
         run.line(key!("cli.media_clean.estimate_days"), &[]);
     }
     run.line(

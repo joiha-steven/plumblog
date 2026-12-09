@@ -792,6 +792,7 @@ estimate_batches = { one = "{n} batch, at most {max_items} images and {max_files
 estimate_rows = "About {per_batch} database rows read per batch, {rows} for the batches."
 estimate_reads = "With the backup ({backup}), this estimate ({estimate}) and deleting the old files ({finish}): about {total} rows read in all."
 estimate_free = { one = "On the Free plan ({free} rows read a day), that fits in {n} day.", other = "On the Free plan ({free} rows read a day), that takes {n} days." }
+estimate_writes = { one = "About {rows} rows written in all; on the Free plan ({free} rows written a day) that fits in {n} day.", other = "About {rows} rows written in all; on the Free plan ({free} rows written a day) that takes {n} days." }
 estimate_paid = "Paid plans include 25 billion rows read a month: there it costs time, not money."
 estimate_upload = { one = "Cleaned copies count against the upload cap of {cap} a day: this fits in {n} day.", other = "Cleaned copies count against the upload cap of {cap} a day: this needs {n} days." }
 estimate_days = "Each day the run stops at the limit; run it again the next day and it picks up where it stopped."
@@ -3062,6 +3063,7 @@ media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
 media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
 media_clean_missing = "Deleting an image's old files was stopped: a file the image uses now is missing, so nothing was deleted"
 media_clean_too_many = "Cleaning images was refused: one request named too many files, so nothing was changed"
+media_clean_update_blog = "An older blog tried to clean images through the site. blog media clean now does that work itself: update blog (blog update), then run it again"
 media_type_refused = "Cleaning a file was refused: a PDF, Office file or video cannot be cleaned"
 media_anonymity_files = "An upload was refused: anonymity mode is on, and this file type can carry a name or location that cannot be removed"
 demo_read_only = "A change was refused: this is a demo site, nothing is saved"

@@ -79,6 +79,7 @@ fn the_estimate_gives_the_numbers_and_stops_without_yes() {
         "2 batches, each at most 6 images and 18 files.",
         "database rows read per batch",
         "On the Free plan (5,000,000 rows read a day)",
+        "rows written in all; on the Free plan (100,000 rows written a day) that fits in 1 day.",
         "upload cap of 2\u{a0}GB a day: this fits in 1 day.",
         "Before anything changes, everything is backed up to backups/.",
     ] {
@@ -247,6 +248,10 @@ fn a_full_run_points_everything_at_the_cleaned_copies_and_deletes_the_old_files(
     assert_eq!(logs.len(), 1);
     assert!(text(&logs[0]["request_id"]).starts_with("cli-media-clean-"));
     assert_eq!(logs[0]["kind"], "content.changed");
+    assert_eq!(
+        logs[0]["actor_id"], 1,
+        "the owner is the actor, as the Worker route wrote it"
+    );
     let detail = text(&logs[0]["detail"]);
     assert!(
         detail.contains("media.clean") && detail.contains("1,2") && detail.contains("cli"),

@@ -490,6 +490,7 @@ fn cost_estimate(
             items: items.len(),
             files: objects,
             bytes,
+            refs: usize::try_from(n("refs")).unwrap_or(0),
         },
         n_batches,
         per_batch,

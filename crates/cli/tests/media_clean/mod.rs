@@ -287,7 +287,7 @@ fn trash_keys(fake: &Fake) -> Vec<String> {
 fn commit_logs(fake: &Fake) -> Vec<Map<String, Value>> {
     fake.sql(
         DB,
-        "SELECT request_id, kind, detail FROM system_log \
+        "SELECT request_id, kind, actor_id, detail FROM system_log \
          WHERE request_id LIKE 'cli-media-clean-%' ORDER BY rowid",
     )
 }

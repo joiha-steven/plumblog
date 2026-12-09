@@ -223,6 +223,10 @@ stable_codes! {
         // request can check under the Free plan's subrequest limit: nothing was changed; send
         // the items in smaller commits.
         MediaCleanTooMany => "media.clean_too_many",
+        // A `blog` older than 0.1.2 called a media-clean route the Worker no longer has: the
+        // clean runs inside `blog` now (docs/decisions/2026-12-09-media-clean-cli.md). The old
+        // CLI prints only the code, so the code itself says what to do.
+        MediaCleanUpdateBlog => "media.clean_update_blog",
         // The demo account (`DEMO_MODE`, docs/decisions/2026-12-06-demo-mode.md) tried to
         // write: nothing was saved. Answered before any route runs, so the text is one
         // plain sentence the admin shows as a toast.
@@ -686,6 +690,7 @@ mod tests {
         (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
         (ErrorCode::MediaCleanMissing, "media.clean_missing"),
         (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
+        (ErrorCode::MediaCleanUpdateBlog, "media.clean_update_blog"),
         (ErrorCode::DemoReadOnly, "demo.read_only"),
         (ErrorCode::UpdateTokenMissing, "update.token_missing"),
         (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),

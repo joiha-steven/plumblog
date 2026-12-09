@@ -791,6 +791,7 @@ estimate_batches = { other = "배치 {n}개, 배치마다 이미지 최대 {max_
 estimate_rows = "배치마다 데이터베이스 행을 약 {per_batch}개 읽고, 전체 배치로는 {rows}개를 읽어요."
 estimate_reads = "백업({backup}), 이 예상({estimate}), 옛 파일 삭제({finish})를 합치면 총 약 {total}행을 읽어요."
 estimate_free = { other = "무료 요금제(하루 읽기 {free}행)로는 {n}일 걸려요." }
+estimate_writes = { other = "모두 약 {rows}행을 써요. 무료 요금제(하루 쓰기 {free}행)에서는 {n}일이 걸려요." }
 estimate_paid = "유료 요금제는 한 달에 읽기 250억 행이 포함돼요. 그쪽에서는 돈이 아니라 시간이 들어요."
 estimate_upload = { other = "정리된 사본은 하루 업로드 한도 {cap}에 포함돼요. {n}일 걸려요." }
 estimate_days = "하루치 한도에 닿으면 실행이 멈춰요. 다음 날 다시 실행하면 멈춘 곳부터 이어서 해요."
@@ -3060,6 +3061,7 @@ media_anonymity_off = "이미지 정리가 거부됐어요. 익명 모드가 꺼
 media_clean_conflict = "이미지 정리가 거부됐어요. 다른 정리가 먼저 끝났거나 이미지가 바뀌었어요"
 media_clean_missing = "이미지의 이전 파일 삭제를 중단했어요. 이미지가 지금 쓰는 파일이 없어서 아무것도 삭제하지 않았어요"
 media_clean_too_many = "이미지 정리가 거부됐어요. 한 요청에 파일이 너무 많아서 아무것도 바꾸지 않았어요"
+media_clean_update_blog = "예전 blog가 사이트를 통해 이미지를 정리하려고 했어요. 이제 blog media clean이 직접 처리해요. blog를 업데이트(blog update)한 뒤 다시 실행해 주세요"
 media_type_refused = "파일 정리가 거부됐어요. PDF, Office 파일, 동영상은 정리할 수 없어요"
 media_anonymity_files = "업로드가 거부됐어요. 익명 모드가 켜져 있는데, 이 파일 형식에는 지울 수 없는 이름이나 위치 정보가 들어 있을 수 있어요"
 demo_read_only = "변경이 거부됐어요. 데모 사이트라서 아무것도 저장되지 않아요"

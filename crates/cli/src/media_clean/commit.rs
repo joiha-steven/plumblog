@@ -176,7 +176,7 @@ fn plan(cx: &Ctx, staged: &[&Staged]) -> Result<Vec<Item>, CleanError> {
 
 /// The commit's `system_log` row: the Worker's `content.changed` with action `media.clean` and
 /// the ids, the owner and `via: cli` as `blog` logs.
-fn log_row(cx: &Ctx, request_id: &str, items: &[Item]) -> [String; 4] {
+fn log_row(cx: &Ctx, request_id: &str, items: &[Item]) -> [String; 5] {
     let ids: Vec<String> = items.iter().map(|it| it.id.to_string()).collect();
     let now = u64::try_from((cx.now_ms)()).unwrap_or(0);
     let rid = RequestId::parse(request_id).unwrap_or_else(RequestId::unknown);
@@ -189,6 +189,8 @@ fn log_row(cx: &Ctx, request_id: &str, items: &[Item]) -> [String; 4] {
         event.at_ms().to_string(),
         event.request_id().as_str().to_string(),
         event.kind().as_str().to_string(),
+        // The owner as the actor, as the Worker's route wrote it, so a filter by user finds it.
+        cx.owner.to_string(),
         event.detail(),
     ]
 }

@@ -791,6 +791,7 @@ estimate_batches = { other = "{n}バッチ（1バッチあたり最大で画像{
 estimate_rows = "1バッチあたり約{per_batch}行、全バッチで{rows}行をデータベースから読み取ります。"
 estimate_reads = "バックアップ（{backup}）、この見積もり（{estimate}）、古いファイルの削除（{finish}）を合わせて、読み取りは合計で約{total}行です。"
 estimate_free = { other = "無料プラン（1日{free}行まで読み取り可）では、{n}日かかります。" }
+estimate_writes = { other = "書き込みは合計で約{rows}行です。無料プラン（1日{free}行まで書き込み）では{n}日かかります。" }
 estimate_paid = "有料プランには月間250億行の読み取りが含まれます。その場合、かかるのはお金ではなく時間だけです。"
 estimate_upload = { other = "クリーンアップしたコピーは、1日{cap}のアップロード上限に含まれます。完了までに{n}日かかります。" }
 estimate_days = "毎日、上限に達した時点で実行が止まります。翌日にもう一度実行すると、止まったところから再開します。"
@@ -3060,6 +3061,7 @@ media_anonymity_off = "画像のクリーニングは拒否されました。匿
 media_clean_conflict = "画像のクリーニングは拒否されました。別のクリーニングが先に完了したか、画像が変更されました"
 media_clean_missing = "画像の古いファイルの削除を中止しました。画像が現在使っているファイルが見つからないため、何も削除していません"
 media_clean_too_many = "画像のクリーニングは拒否されました。1回のリクエストで指定されたファイルが多すぎたため、何も変更していません"
+media_clean_update_blog = "古いblogがサイト経由で画像のクリーンアップを試みました。現在はblog media clean自身がその処理を行います。blogを更新（blog update）してから、もう一度実行してください"
 media_type_refused = "ファイルのクリーニングは拒否されました。PDF、Officeファイル、動画はクリーニングできません"
 media_anonymity_files = "アップロードは拒否されました。匿名モードがオンのため、名前や位置情報を取り除けない種類のファイルは受け付けられません"
 demo_read_only = "変更は拒否されました。これはデモサイトのため、何も保存されません"

@@ -771,6 +771,7 @@ estimate_batches = { other = "{n} đợt, mỗi đợt tối đa {max_items} ả
 estimate_rows = "Mỗi đợt đọc khoảng {per_batch} dòng cơ sở dữ liệu, các đợt cộng lại {rows} dòng."
 estimate_reads = "Tính cả bản sao lưu ({backup}), lần ước tính này ({estimate}) và việc xoá tệp cũ ({finish}): tổng cộng khoảng {total} dòng đọc."
 estimate_free = { other = "Trên gói Free ({free} dòng đọc mỗi ngày), việc này mất {n} ngày." }
+estimate_writes = { other = "Khoảng {rows} dòng được ghi tổng cộng; trên gói Free ({free} dòng ghi mỗi ngày) cần {n} ngày." }
 estimate_paid = "Gói trả phí có sẵn 25 tỷ dòng đọc mỗi tháng: ở đó chỉ tốn thời gian, không tốn tiền."
 estimate_upload = { other = "Bản đã làm sạch tính vào hạn mức tải lên {cap} mỗi ngày: việc này cần {n} ngày." }
 estimate_days = "Mỗi ngày lệnh dừng khi chạm hạn mức; hôm sau chạy lại, lệnh sẽ làm tiếp từ chỗ đã dừng."
@@ -3013,6 +3014,7 @@ media_anonymity_off = "Làm sạch một ảnh bị từ chối: chế độ ẩ
 media_clean_conflict = "Làm sạch một ảnh bị từ chối: một lần làm sạch khác xong trước, hoặc ảnh đã đổi"
 media_clean_missing = "Đã dừng xoá tệp cũ của một ảnh: một tệp ảnh đang dùng bị thiếu, nên không xoá gì"
 media_clean_too_many = "Làm sạch ảnh bị từ chối: một yêu cầu nêu quá nhiều tệp, nên không đổi gì"
+media_clean_update_blog = "Một bản blog cũ đã thử làm sạch ảnh qua trang. Giờ blog media clean tự làm việc đó: hãy cập nhật blog (blog update), rồi chạy lại"
 media_type_refused = "Làm sạch một tệp bị từ chối: tệp PDF, Office hay video không làm sạch được"
 media_anonymity_files = "Một lần tải lên bị từ chối: chế độ ẩn danh đang bật, mà loại tệp này có thể mang tên hay vị trí không xoá được"
 demo_read_only = "Một thay đổi bị từ chối: đây là trang demo, không có gì được lưu"

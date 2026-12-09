@@ -42,14 +42,14 @@ pub struct Item {
 }
 
 /// One commit of one or more items as one D1 batch, and the random `run` its row updates write
-/// into `media.clean_run`. `log` is the `system_log` row (`at_ms, request_id, kind, detail`)
+/// into `media.clean_run`. `log` is the `system_log` row (`at_ms, request_id, kind, actor_id, detail`)
 /// the batch writes last: it lands only with the whole batch, so its `request_id` tells a
 /// batch that landed from one that did not.
 pub struct Commit<'a> {
     pub run: &'a str,
     pub items: &'a [Item],
     pub now: i64,
-    pub log: &'a [String; 4],
+    pub log: &'a [String; 5],
 }
 
 /// `(sql, params)` of one statement.
@@ -340,7 +340,7 @@ pub fn commit_sql(c: &Commit<'_>) -> Vec<Sql> {
     out.push((
         format!(
             "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
-             SELECT CAST(?4 AS INTEGER), ?5, ?6, NULL, NULL, ?7 WHERE {GUARD}"
+             SELECT CAST(?4 AS INTEGER), ?5, ?6, CAST(?7 AS INTEGER), NULL, ?8 WHERE {GUARD}"
         ),
         p,
     ));

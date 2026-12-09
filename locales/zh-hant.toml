@@ -791,6 +791,7 @@ estimate_batches = { other = "共 {n} 批，每批最多 {max_items} 張圖片�
 estimate_rows = "每批約讀取 {per_batch} 列資料庫資料，全部批次共 {rows} 列。"
 estimate_reads = "加上備份（{backup}）、這次預估（{estimate}）與刪除舊檔案（{finish}）：總共約讀取 {total} 列。"
 estimate_free = { other = "以免費方案（每天讀取 {free} 列）來看，需要 {n} 天。" }
+estimate_writes = { other = "總共約寫入 {rows} 列；以免費方案（每天寫入 {free} 列）需要 {n} 天。" }
 estimate_paid = "付費方案每月包含 250 億列讀取：在那裡只會花時間，不會多花錢。"
 estimate_upload = { other = "清理後的副本會計入每天 {cap} 的上傳上限：這需要 {n} 天。" }
 estimate_days = "每天執行到上限就會停下；隔天再執行，就會從停下的地方繼續。"
@@ -3060,6 +3061,7 @@ media_anonymity_off = "清理圖片被拒絕：匿名模式已關閉"
 media_clean_conflict = "清理圖片被拒絕：另一次清理已先完成，或圖片已變更"
 media_clean_missing = "已中止刪除圖片的舊檔案：圖片目前使用的某個檔案遺失，因此沒有刪除任何檔案"
 media_clean_too_many = "清理圖片被拒絕：單次請求指定的檔案太多，因此沒有變更任何內容"
+media_clean_update_blog = "舊版 blog 試圖透過網站清理圖片。現在 blog media clean 會自行完成這項工作：請更新 blog（blog update），再重新執行"
 media_type_refused = "清理檔案被拒絕：無法清理 PDF、Office 檔案或影片"
 media_anonymity_files = "上傳被拒絕：匿名模式已開啟，而這種檔案類型可能帶有無法移除的姓名或位置資訊"
 demo_read_only = "變更被拒絕：這是示範網站，不會儲存任何內容"

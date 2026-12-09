@@ -54,4 +54,10 @@ The backup is the way back, as above.
 - Existence checks are a list with `prefix = key` (the REST API has no HEAD).
 - Commits no longer count against the Worker's `api.daily_write_limit` (that limit guards the
   Worker's own writes); D1's daily row limit and the upload cap still stop the run, as before.
+- The estimate counts D1 rows written too, against the plan's day (100,000 on Free), rounded up
+  from the drill. These writes go to D1 directly, so the Worker's `rate_counts.day_rows` never
+  sees them: on a day with a clean, the admin's "spent today" (#631) undercounts by that much.
+- The log row's `actor_id` is the owner, as the route's `Principal::event` wrote it.
+- The old routes answer 410 `media.clean_update_blog` (`no_route` in `api/v1/mod.rs`), not a
+  bare 404: a `blog` older than 0.1.2 prints only the code, so the code says to update.
 - The trash deletes key by key (the REST API has no multi-key delete); each failed key stays queued.

@@ -426,6 +426,12 @@ test("a media_clean token row reaches nothing, and the admin cannot mint one", a
     assert.equal(r.status, 403, path);
     assert.equal((await r.json()).error, "auth.forbidden", path);
   }
+  // The routes that token was for are gone: an older blog is told to update, not a bare 404.
+  for (const [method, path] of [["GET", "/api/v1/media/clean/status"], ["POST", "/api/v1/media/clean/commit"], ["POST", "/api/v1/media/3/clean/stage"]]) {
+    const r = await fetch(`${w.url}${path}`, { method, headers: { authorization: `Bearer ${token}`, origin: w.url, "content-type": "application/json" }, body: method === "GET" ? undefined : "{}" });
+    assert.equal(r.status, 410, path);
+    assert.deepEqual(await r.json(), { error: "media.clean_update_blog" }, path);
+  }
   assert.equal((await setAnon(false)).status, 204);
   const tokens = w.query("SELECT COUNT(*) AS n FROM api_tokens")[0].n;
   const mint = await call("POST", "/api/auth/tokens", { body: { name: "x", scope: "media_clean" } });

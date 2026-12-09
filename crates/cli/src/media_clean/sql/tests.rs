@@ -3,11 +3,12 @@ use rusqlite::{Connection, params_from_iter};
 use std::sync::LazyLock;
 
 /// The commit's log row, as the run builds it.
-static LOG: LazyLock<[String; 4]> = LazyLock::new(|| {
+static LOG: LazyLock<[String; 5]> = LazyLock::new(|| {
     [
         "5".into(),
         "cli-media-clean-r".into(),
         "content.changed".into(),
+        "1".into(),
         "{}".into(),
     ]
 });
