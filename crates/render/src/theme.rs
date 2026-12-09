@@ -94,6 +94,14 @@ struct Fonts {
     faces_css: Option<String>,
     #[serde(default)]
     vars_css: Option<String>,
+    /// What the admin's editor needs when `vars_css` is not there to give it (level 0, which
+    /// writes no reader CSS): the declared values as variables.
+    #[serde(default)]
+    editor_css: Option<String>,
+    /// The editor already has this set's font files (the admin ships the writer set): its CSS
+    /// leaves the rules out, so the files load once.
+    #[serde(default)]
+    editor_baked: bool,
     #[serde(default)]
     preload: Vec<String>,
     #[serde(default)]
@@ -130,6 +138,8 @@ pub(crate) struct Shared {
     /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
     /// theme's core sheets in front of it.
     faces_css: String,
+    /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
+    pub(crate) editor_css: String,
     style_css: String,
     /// Minified stylesheet of each style choice, by path.
     styles: BTreeMap<String, String>,
@@ -368,6 +378,7 @@ impl Theme {
             &schema,
             &asset,
         )?;
+        let editor_css = editor_css(&manifest.fonts, &faces_css);
         // The engine's variables: after the core sheets (which hold the defaults), before the
         // theme's own rules, which read them.
         style_css.insert_str(0, manifest.fonts.vars_css.as_deref().unwrap_or_default());
@@ -408,6 +419,7 @@ impl Theme {
                 .unwrap_or_else(|| crate::images::DEFAULT_SIZES.to_owned()),
             colors: manifest.colors,
             faces_css,
+            editor_css,
             style_css,
             styles,
             preload: manifest.fonts.preload.iter().map(|p| asset(p)).collect(),
@@ -1385,6 +1397,17 @@ fn add_templates(
         env.add_template_owned(name.to_owned(), src.to_owned())?;
     }
     Ok(())
+}
+
+/// The type the admin editor takes from the theme: the engine's rules and variables (the rules
+/// left out when the admin has the set's files), or the variables of a level 0 declaration.
+fn editor_css(fonts: &Fonts, faces_css: &str) -> String {
+    match (&fonts.editor_css, &fonts.vars_css) {
+        (Some(css), _) => css.clone(),
+        (None, Some(vars)) if fonts.editor_baked => vars.clone(),
+        (None, Some(vars)) => format!("{faces_css}{vars}"),
+        (None, None) => String::new(),
+    }
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped

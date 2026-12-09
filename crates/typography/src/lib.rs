@@ -18,6 +18,9 @@ mod vars;
 
 pub use core::core_profile;
 pub use declaration::{Declaration, ENGINE_VERSION, LEVEL0_VERSION};
+
+/// The font set whose files the admin ships, so its editor does not load them twice.
+pub const ADMIN_SET: &str = "writer";
 pub use error::Error;
 pub use faces::Scope;
 pub use floor::{Finding, FindingCode, MIN_BODY_PX, measure_chars};
@@ -26,7 +29,7 @@ pub use profile::{Families, Profile, ProfileFace, Track, Weights};
 pub use set::{Metrics, set_files, set_json, set_label, set_names};
 pub use size::Ramp;
 
-pub use tokens::{Token, admin_map_ts, tokens};
+pub use tokens::{Token, tokens};
 
 use lang::{Coverage, coverage};
 
@@ -102,6 +105,32 @@ impl Prepared {
             prepared.set = Some(set);
         }
         Ok(prepared)
+    }
+
+    /// The variables the admin editor reads: [`Self::vars_css`], or at level 0 the declared
+    /// values (which the reader never gets from the engine).
+    #[must_use]
+    pub fn editor_vars(&self) -> String {
+        if self.set.is_some() {
+            self.vars_css.clone()
+        } else {
+            // The admin puts this in its page: a font stack that could end the rule (a level 0
+            // theme writes it as free text) is not used there.
+            let mut profile = self.profile.clone();
+            let core = core_profile();
+            let safe = |f: &str| {
+                f.chars()
+                    .all(|c| c.is_alphanumeric() || " ,'\"._-".contains(c))
+            };
+            if !safe(&profile.families.text) {
+                profile.families.text.clone_from(&core.families.text);
+            }
+            if !safe(&profile.families.head) {
+                profile.families.head.clone_from(&core.families.head);
+            }
+            let css = vars::vars_css(&profile, &core);
+            if css == ":root{}" { String::new() } else { css }
+        }
     }
 
     /// The `:root{...}` block and the per-script `:lang()` rules; empty at level 0. Goes after

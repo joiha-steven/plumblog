@@ -33,6 +33,8 @@ use worker::{Context, Env, Request, Response, Result, ScheduleContext, Scheduled
 
 #[event(fetch)]
 async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
+    let ctx = std::rc::Rc::new(ctx);
+    theme_log::keep_ctx(&ctx);
     // Test builds only: /__contract empties the database, so it never exists in a release build.
     #[cfg(feature = "contract-tests")]
     if let Some(res) = contract::instance(&req, &env) {

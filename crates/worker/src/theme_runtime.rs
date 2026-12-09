@@ -609,11 +609,12 @@ pub async fn prepare(env: &Env) {
                     (
                         p.theme.name().to_owned(),
                         p.theme.version().map(str::to_owned),
+                        p.tag.clone(),
                     )
                 });
             SLOTS.settle(choice);
-            if let Some((n, v)) = unbuilt {
-                crate::theme_log::engine_output_missing(env, &n, v.as_deref()).await;
+            if let Some((n, v, h)) = unbuilt {
+                crate::theme_log::engine_output_missing(env, &n, v.as_deref(), &h);
             }
         }
         Err(e) => {

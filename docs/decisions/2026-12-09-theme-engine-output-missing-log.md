@@ -16,3 +16,5 @@ the row, an unfixed theme is logged again.
 **How the Worker tells.** A converted manifest always carries `fonts.vars_css` when the engine ran
 (a set with no font files, such as `system`, has variables and no faces); level 0 writes nothing
 and declares no `engine`, so neither is flagged.
+
+**Later (step 2).** The row is written after the answer (`ctx.wait_until`), so a cold isolate on a flagged theme does not wait on D1. The detail carries the document's hash beside the version, so a theme with no version logs again after a fix and a re-break.

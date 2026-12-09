@@ -1,0 +1,1 @@
+- The editor's writing column now uses the active theme's own type: its font, text size, line height and column width, so what you write looks like what readers see.

@@ -1,0 +1,4 @@
+# why: the editor reads the engine's --ty-* variables, so the admin sheet carries the core's type defaults (generated from the text sheet, schema tokens only, 330 B raw) while the admin's own copies of those values are gone; measured on a merge with main afd3caa8: css app.css 23630 vs cap 23552 (the admin build prints it, and CI computes it the same way)
+css 78
+# why: the editor's load counts the admin stylesheet, which grew by the defaults above; measured 189437 vs cap 189360 on the same merge
+editor-load 77

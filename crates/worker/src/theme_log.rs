@@ -6,8 +6,10 @@
 
 use plumblog_model::RequestId;
 use plumblog_syslog::{Event, EventKind};
-use worker::Env;
+use std::cell::RefCell;
+use std::rc::Rc;
 use worker::wasm_bindgen::JsValue;
+use worker::{Context, Env};
 
 /// One row per theme version, however many isolates see it: a single statement that inserts
 /// only when no row of the kind has this detail, so two isolates cannot both write. Once
@@ -16,9 +18,20 @@ const INSERT_ONCE: &str = "INSERT INTO system_log (at_ms, request_id, kind, acto
     SELECT ?1, ?2, ?3, NULL, NULL, ?4 \
     WHERE NOT EXISTS (SELECT 1 FROM system_log WHERE kind = ?3 AND detail = ?4)";
 
-/// The row for the pushed theme `name` at `version`. A failed write is only logged: the page
-/// renders either way.
-pub(crate) async fn engine_output_missing(env: &Env, name: &str, version: Option<&str>) {
+thread_local! {
+    /// This request's context, kept by [`keep_ctx`], so the insert can finish after the answer.
+    static CTX: RefCell<Option<Rc<Context>>> = const { RefCell::new(None) };
+}
+
+/// Keeps the request's `ctx` for [`engine_output_missing`].
+pub(crate) fn keep_ctx(ctx: &Rc<Context>) {
+    CTX.with(|c| *c.borrow_mut() = Some(Rc::clone(ctx)));
+}
+
+/// The row for the pushed theme `name` at `version`, told apart from its other pushes by `hash`
+/// (a theme with no version still logs again after a fix and a re-break). Runs after the
+/// answer (`wait_until`), so a cold isolate does not wait on D1; a failed write is only logged.
+pub(crate) fn engine_output_missing(env: &Env, name: &str, version: Option<&str>, hash: &str) {
     // No `name@version` subject: the log reads an `@` with a dot after it as an email.
     let subject = format!("{name} {}", version.unwrap_or("-"));
     let event = Event::new(
@@ -26,25 +39,33 @@ pub(crate) async fn engine_output_missing(env: &Env, name: &str, version: Option
         RequestId::unknown(),
         worker::Date::now().as_millis(),
     )
-    .subject(&subject);
+    .subject(&subject)
+    .field("hash", hash);
     crate::theme_runtime::log(&format!(
         "theme.engine_output_missing name={name}; pushed with an older blog, so it renders \
          without its fonts: push it again with a current blog"
     ));
-    let write = async {
+    let db = env.d1("DB");
+    let write = async move {
         let params = [
             crate::d1::ubound(event.at_ms()),
             JsValue::from_str(event.request_id().as_str()),
             JsValue::from_str(event.kind().as_str()),
             JsValue::from_str(&event.detail()),
         ];
-        env.d1("DB")?
-            .prepare(INSERT_ONCE)
-            .bind(&params)?
-            .run()
-            .await
+        let result = match db {
+            Ok(db) => match db.prepare(INSERT_ONCE).bind(&params) {
+                Ok(q) => q.run().await.map(|_| ()),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        };
+        if let Err(e) = result {
+            crate::theme_runtime::log(&format!("theme.engine_output_missing log failed: {e}"));
+        }
     };
-    if let Err(e) = write.await {
-        crate::theme_runtime::log(&format!("theme.engine_output_missing log failed: {e}"));
+    match CTX.with(|c| c.borrow().clone()) {
+        Some(ctx) => ctx.wait_until(write),
+        None => worker::wasm_bindgen_futures::spawn_local(write),
     }
 }

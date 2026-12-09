@@ -233,10 +233,26 @@ describe("pushed theme", () => {
     const rows = () => w.query("SELECT kind, detail FROM system_log WHERE kind = 'theme.engine_output_missing'");
     for (let i = 0; i < 40 && rows().length === 0; i++) await new Promise((r) => setTimeout(r, 250));
     assert.equal(rows().length, 1, JSON.stringify(rows()));
-    assert.equal(rows()[0].detail, "paper 0.2.0");
+    // The version and the document's hash, so an unversioned theme logs again after a fix and a re-break.
+    assert.match(rows()[0].detail, /^paper 0\.2\.0\nhash\t-t[0-9a-f]{16}$/);
     assert.equal(count(w.log(), "theme.engine_output_missing name=paper"), 1, w.log());
     // A theme with its engine output (the pushed one) writes nothing.
     assert.equal(workers.pushed.query("SELECT count(*) AS n FROM system_log WHERE kind = 'theme.engine_output_missing'")[0].n, 0);
+  });
+
+  test("the editor's shell carries the active theme's type as one nonced style, and only the editor's", async () => {
+    for (const w of [workers.pushed, workers.embedded]) {
+      const res = await fetch(`${w.url}/admin/posts/new`);
+      const html = await res.text();
+      const nonce = /style-src 'self' 'nonce-([0-9a-f]{32})';/.exec(res.headers.get("content-security-policy"))?.[1];
+      const style = new RegExp(`<style nonce="${nonce}">(:root\\{--ty-font:Inter[^<]*)</style>`).exec(html)?.[1];
+      assert.ok(style, html);
+      assert.ok(!style.includes("@font-face"), "the admin already ships the writer set's files");
+      assert.equal(html.match(/<style/g).length, 1);
+      assert.ok(!(await (await fetch(`${w.url}/admin/settings`)).text()).includes("<style"), "no theme type outside the editor");
+    }
+    // A theme from an older blog has none: the editor keeps the core defaults.
+    assert.ok(!(await (await fetch(`${workers.oldblog.url}/admin/posts/new`)).text()).includes("--ty-font"));
   });
 
   test("a pushed theme without series.html shows series pages with the default template, cached", async () => {

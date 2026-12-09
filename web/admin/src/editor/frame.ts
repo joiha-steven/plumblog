@@ -52,13 +52,13 @@ export async function openEditor(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
-  // The column is 64ch of the writing face (--read), so a frame drawn while that face is still
+  // The column is as wide as the theme measures, in the writing face (--ty-font), so a frame drawn while that face is still
   // loading takes the fallback's width and jumps when it lands (font-display: optional swaps it in
   // within 100 ms of first use). A new post paints before the face on a slow line: wait for it,
   // a second at most. Already in (a post, usually): no wait.
   // The first family only: load() of the whole list rejects at once when any face in it fails,
   // and Inter-fallback (local Arial or Liberation Sans) fails where neither is installed (some Linux).
-  const face = getComputedStyle(document.documentElement).getPropertyValue("--read").split(",")[0];
+  const face = getComputedStyle(document.documentElement).getPropertyValue("--ty-font").split(",")[0];
   await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
   if (!c.live()) return;
   // A new post is written in the site's main language, which may not be the admin's.

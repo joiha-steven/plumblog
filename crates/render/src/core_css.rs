@@ -37,6 +37,14 @@ pub fn core_css_names() -> Vec<&'static str> {
 }
 
 impl Theme {
+    /// The font rules and variables the admin's editor takes its type from: the theme's typography
+    /// as the reader sees it. Empty for a theme with no `[typography]`: the editor then keeps
+    /// the core defaults.
+    #[must_use]
+    pub fn editor_css(&self) -> &str {
+        &self.shared.editor_css
+    }
+
     /// The theme declares `[typography] engine` but was converted by a `blog` that did not run
     /// it (an older one), so its fonts are missing: re-push with a current `blog`.
     #[must_use]
