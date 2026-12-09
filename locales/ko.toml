@@ -791,6 +791,7 @@ estimate_batches = { other = "배치 {n}개, 배치마다 이미지 최대 {max_
 estimate_rows = "배치마다 데이터베이스 행을 약 {per_batch}개 읽고, 전체 배치로는 {rows}개를 읽어요."
 estimate_reads = "백업({backup}), 이 예상({estimate}), 옛 파일 삭제({finish})를 합치면 총 약 {total}행을 읽어요."
 estimate_free = { other = "무료 요금제(하루 읽기 {free}행)로는 {n}일 걸려요." }
+estimate_writes = { other = "모두 약 {rows}행을 써요. 무료 요금제(하루 쓰기 {free}행)에서는 {n}일이 걸려요." }
 estimate_paid = "유료 요금제는 한 달에 읽기 250억 행이 포함돼요. 그쪽에서는 돈이 아니라 시간이 들어요."
 estimate_upload = { other = "정리된 사본은 하루 업로드 한도 {cap}에 포함돼요. {n}일 걸려요." }
 estimate_days = "하루치 한도에 닿으면 실행이 멈춰요. 다음 날 다시 실행하면 멈춘 곳부터 이어서 해요."
@@ -803,7 +804,6 @@ d1_total_no_estimate = "D1 집계: 배치 {batches}개 중 {measured}개에서 �
 already_clean = "이미지 {id}: 이미 정리돼 있어서 건너뛰었어요."
 gone = "이미지 {id}: 실행 중에 삭제돼서 건너뛰었어요."
 conflict = "이미지 {id}: 다른 정리 작업이 먼저 처리했거나 이미지가 바뀌어서 건너뛰었어요. 다시 실행하면 처리해요."
-rate_wait = "사이트가 속도를 늦춰 달라고 요청해서 {secs}초 기다려요."
 trash_wait = "옛 파일이 생긴 지 2분이 지나기를 {secs}초 기다리는 중이에요. Ctrl-C로 멈춰도 안전해요. 다시 실행하면 이어서 마무리해요."
 trash_failed = { other = "옛 파일 {n}개를 삭제하지 못했어요. 다시 실행하면 다시 시도해요." }
 trash_left = "아직 너무 새로워서 삭제하지 못한 옛 파일이 있어요. 몇 분 뒤에 다시 실행해 주세요."
@@ -818,7 +818,6 @@ mismatch_missing = "{key}: 백업에 없어요"
 mismatch_size = "{key}: 백업과 데이터베이스의 크기가 달라요(백업 {backup}, 데이터베이스 {database})"
 limit_upload = "오늘의 업로드 한도"
 limit_d1 = "D1의 일일 행 한도"
-limit_write = "사이트의 일일 쓰기 한도"
 midnight_utc = "UTC 자정"
 
 [cli.number]
@@ -1078,15 +1077,17 @@ token_user_changed = "아무것도 만들지 않았어요. 이 명령이 사이�
 token_not_found = "아무것도 바꾸지 않았어요. {id} 토큰이 없어요. blog token list로 확인해 주세요."
 token_unconfirmed = "아무것도 바꾸지 않았어요. 정말 하려는 거라면 같은 명령에 --yes를 붙여 다시 실행해 주세요."
 token_not_shown = "{id} 토큰은 만들어졌지만 blog가 출력하지 못해서({error}) 아무도 그 값을 갖고 있지 않아요. 이 명령으로 폐기해 주세요: `blog token revoke {id} --yes`. 그다음 출력을 읽을 수 있는 곳으로 보내면서 blog token create를 다시 실행해 주세요."
-media_clean_revoke_failed = "이번 실행의 토큰({id})을 폐기하지 못했어요({error}). 1시간 안에 저절로 쓸 수 없게 돼요. 지금 막으려면 이 명령을 실행해 주세요: {command}"
 media_clean_anonymity_off = "blog media clean은 익명 모드가 켜져 있을 때만 쓸 수 있는데, 지금은 꺼져 있어요. 아무것도 바꾸지 않았어요. 관리자 화면(설정)에서 켠 뒤 다시 실행해 주세요."
 media_orphans_unconfirmed = "아무것도 삭제하지 않았어요. 목록을 소유자에게 보여 준 뒤 blog media clean --orphans --yes를 실행해 주세요."
 media_orphans_kept = { other = "파일 {n}개를 복사하거나 삭제하지 못해서 R2에 그대로 있어요. 다시 실행해 주세요." }
 media_clean_unconfirmed = "아무것도 바꾸지 않았어요. 진행하려면 blog media clean --yes를 실행해 주세요."
 media_clean_row_invalid = "미디어 행 {id}: {reason}. 아무것도 바꾸지 않았어요. 그 행을 고치거나 항목을 삭제한 뒤 blog media clean을 다시 실행해 주세요."
 media_clean_backup_mismatch = "아무것도 바꾸기 전에 멈췄어요. {path}의 백업이 이번 실행이 정리할 파일과 맞지 않아요(파일 {total}개 중 {found}개만 일치): {list}. blog media clean을 다시 실행해서 새 백업을 받아 주세요."
-media_clean_stopped = "{limit}에 도달해서 멈췄어요. 정리함: {done}, 남음: {left}. 매일 초기화된 뒤에 blog media clean을 다시 실행하면 멈춘 곳부터 이어서 해요."
 media_clean_stopped_at = "{limit}에 도달해서 멈췄어요. 정리함: {done}, 남음: {left}. {at}에 초기화돼요. 그때 blog media clean을 다시 실행하면 멈춘 곳부터 이어서 해요."
+media_clean_unreadable = "이미지 {id}: 메타데이터를 읽을 수 없어서 정리할 수 없어요. 이 이미지는 아무것도 바꾸지 않았어요. 이미지를 바꾸거나 삭제한 뒤 blog media clean을 다시 실행해 주세요."
+media_clean_copy_mismatch = "이미지 {id}: 정리한 사본 {key}이 없거나 쓴 내용과 달라서 이 이미지는 아무것도 바꾸지 않았어요. blog media clean을 다시 실행해 주세요."
+media_clean_missing = "오래된 파일을 삭제하기 전에 멈췄어요: 이미지가 지금 쓰는 파일이 없어요({list}). 오래된 파일은 하나도 삭제하지 않았어요. blog restore --media로 되돌린 뒤 blog media clean을 다시 실행해 주세요."
+media_clean_unrecovered = "배치가 중간에 멈췄고 되돌리지 못했어요({error}). 실행 {run}, 이미지 {ids}: 일부 글이 아직 오래된 파일({keys})을 가리켜서 이미지가 깨져 보일 수 있어요. 그 파일은 남겨 두었어요. 이번 실행이 만든 백업을 blog restore로 복원한 뒤 blog media clean을 다시 실행해 주세요."
 site_api = "사이트가 blog에 필요한 답을 주지 않았어요: {detail}."
 restore_unconfirmed = "아무것도 바꾸지 않았어요. {path} 파일로 복원하면 위에 나온 대로 데이터베이스 전체가 바뀌고 실행 중인 쿼리가 취소돼요. 정말 하려는 거라면 같은 명령에 --yes를 붙여 다시 실행해 주세요."
 restore_unreadable = "{path} 파일을 읽을 수 없어요: {reason}. 아무것도 바꾸지 않았어요."
@@ -3073,6 +3074,7 @@ media_anonymity_off = "이미지 정리가 거부됐어요. 익명 모드가 꺼
 media_clean_conflict = "이미지 정리가 거부됐어요. 다른 정리가 먼저 끝났거나 이미지가 바뀌었어요"
 media_clean_missing = "이미지의 이전 파일 삭제를 중단했어요. 이미지가 지금 쓰는 파일이 없어서 아무것도 삭제하지 않았어요"
 media_clean_too_many = "이미지 정리가 거부됐어요. 한 요청에 파일이 너무 많아서 아무것도 바꾸지 않았어요"
+media_clean_update_blog = "예전 blog가 사이트를 통해 이미지를 정리하려고 했어요. 이제 blog media clean이 직접 처리해요. blog를 업데이트(blog update)한 뒤 다시 실행해 주세요"
 media_type_refused = "파일 정리가 거부됐어요. PDF, Office 파일, 동영상은 정리할 수 없어요"
 media_anonymity_files = "업로드가 거부됐어요. 익명 모드가 켜져 있는데, 이 파일 형식에는 지울 수 없는 이름이나 위치 정보가 들어 있을 수 있어요"
 demo_read_only = "변경이 거부됐어요. 데모 사이트라서 아무것도 저장되지 않아요"

@@ -223,6 +223,10 @@ stable_codes! {
         // request can check under the Free plan's subrequest limit: nothing was changed; send
         // the items in smaller commits.
         MediaCleanTooMany => "media.clean_too_many",
+        // A `blog` older than 0.1.2 called a media-clean route the Worker no longer has: the
+        // clean runs inside `blog` now (docs/decisions/2026-12-09-media-clean-cli.md). The old
+        // CLI prints only the code, so the code itself says what to do.
+        MediaCleanUpdateBlog => "media.clean_update_blog",
         // The demo account (`DEMO_MODE`, docs/decisions/2026-12-06-demo-mode.md) tried to
         // write: nothing was saved. Answered before any route runs, so the text is one
         // plain sentence the admin shows as a toast.
@@ -510,9 +514,9 @@ impl Role {
 stable_codes! {
     /// What an API token may do, stored in `api_tokens.scope`. Ordered `MediaClean < Read <
     /// Writer < Owner` ([`TokenScope::rank`]), so the effective scope is a plain `min`.
-    /// `MediaClean` is the one-hour token `blog media clean` mints for itself: it reaches only
-    /// the media-clean routes ([`crate::api::MEDIA_CLEAN_ROUTES`]), of an owner, and nothing
-    /// else, not even a read (docs/decisions/2026-12-06-clean-existing-media.md).
+    /// `MediaClean` is the one-hour token older `blog media clean` runs minted for themselves.
+    /// The routes it reached are gone, so it reaches nothing, not even a read; the code stays so
+    /// rows minted earlier still parse (migration 0030's CHECK names it).
     pub enum TokenScope {
         Read => "read",
         Writer => "writer",
@@ -569,7 +573,7 @@ impl TokenScope {
 
     /// `Read` holds no permission at all (every [`Permission`] is a write or an owner
     /// action); `Writer` and `Owner` hold exactly what the role of the same name holds.
-    /// `MediaClean` holds none either: its routes check it by name, nothing else accepts it.
+    /// `MediaClean` holds none either, and no route accepts it.
     #[must_use]
     pub fn can(self, permission: Permission) -> bool {
         match self {
@@ -686,6 +690,7 @@ mod tests {
         (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
         (ErrorCode::MediaCleanMissing, "media.clean_missing"),
         (ErrorCode::MediaCleanTooMany, "media.clean_too_many"),
+        (ErrorCode::MediaCleanUpdateBlog, "media.clean_update_blog"),
         (ErrorCode::DemoReadOnly, "demo.read_only"),
         (ErrorCode::UpdateTokenMissing, "update.token_missing"),
         (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),

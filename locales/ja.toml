@@ -791,6 +791,7 @@ estimate_batches = { other = "{n}バッチ（1バッチあたり最大で画像{
 estimate_rows = "1バッチあたり約{per_batch}行、全バッチで{rows}行をデータベースから読み取ります。"
 estimate_reads = "バックアップ（{backup}）、この見積もり（{estimate}）、古いファイルの削除（{finish}）を合わせて、読み取りは合計で約{total}行です。"
 estimate_free = { other = "無料プラン（1日{free}行まで読み取り可）では、{n}日かかります。" }
+estimate_writes = { other = "書き込みは合計で約{rows}行です。無料プラン（1日{free}行まで書き込み）では{n}日かかります。" }
 estimate_paid = "有料プランには月間250億行の読み取りが含まれます。その場合、かかるのはお金ではなく時間だけです。"
 estimate_upload = { other = "クリーンアップしたコピーは、1日{cap}のアップロード上限に含まれます。完了までに{n}日かかります。" }
 estimate_days = "毎日、上限に達した時点で実行が止まります。翌日にもう一度実行すると、止まったところから再開します。"
@@ -803,7 +804,6 @@ d1_total_no_estimate = "D1の集計：{batches}バッチ中{measured}バッチ�
 already_clean = "画像{id}はすでにクリーンなため、スキップしました。"
 gone = "画像{id}は実行中に削除されたため、スキップしました。"
 conflict = "画像{id}をスキップしました：別のクリーンアップが先に実行されたか、画像が変更されました。再実行すると処理されます。"
-rate_wait = "サイトから速度を落とすよう求められました。{secs}秒待機します。"
 trash_wait = "古いファイルが作成から2分たつまで{secs}秒待機します。Ctrl-Cで止めても安全です。もう一度実行すると完了します。"
 trash_failed = { other = "古いファイル{n}件を削除できませんでした。再実行すると、もう一度試します。" }
 trash_left = "削除するには新しすぎる古いファイルが残っています。数分後にもう一度実行してください。"
@@ -818,7 +818,6 @@ mismatch_missing = "{key}がバックアップにありません"
 mismatch_size = "{key}のサイズは、バックアップでは{backup}、データベースでは{database}です"
 limit_upload = "本日のアップロード上限"
 limit_d1 = "D1の1日の行数上限"
-limit_write = "サイトの1日の書き込み上限"
 midnight_utc = "UTCの0時"
 
 [cli.number]
@@ -1078,15 +1077,17 @@ token_user_changed = "何も作成していません。このコマンドがサ�
 token_not_found = "何も変更していません。APIトークン{id}はありません。blog token listをご覧ください。"
 token_unconfirmed = "何も変更していません。それで構わない場合は、同じコマンドに--yesを付けてもう一度実行してください。"
 token_not_shown = "トークン{id}は作成されましたが、blogが出力できなかったため（{error}）、誰も持っていません。`blog token revoke {id} --yes`で失効させてから、出力を読める場所に向けて、blog token createをもう一度実行してください。"
-media_clean_revoke_failed = "この実行のトークン{id}を失効できませんでした（{error}）。1時間以内に自動で使えなくなります。今すぐ止めるには、次を実行してください：{command}"
 media_clean_anonymity_off = "blog media cleanが使えるのは匿名モードがオンのときだけで、現在はオフです。何も変更していません。管理画面（設定）でオンにしてから、もう一度実行してください。"
 media_orphans_unconfirmed = "何も削除していません。一覧をオーナーに見せてから、blog media clean --orphans --yesを実行してください。"
 media_orphans_kept = { other = "ファイル{n}件はコピーも削除もできず、R2に残っています。もう一度実行してください。" }
 media_clean_unconfirmed = "何も変更していません。実行するには、blog media clean --yesを実行してください。"
 media_clean_row_invalid = "メディアの行{id}：{reason}。何も変更していません。その行を直すか、項目を削除してから、blog media cleanをもう一度実行してください。"
 media_clean_backup_mismatch = "何も変更する前に止まりました。{path}のバックアップが、今回クリーンアップするものと一致しません（{total}件中{found}件が一致）：{list}。blog media cleanをもう一度実行して、新しいバックアップを取ってください。"
-media_clean_stopped = "{limit}に達して止まりました。クリーンアップ済み：{done}件、残り：{left}件。毎日のリセット後にblog media cleanをもう一度実行すると、止まったところから続きます。"
 media_clean_stopped_at = "{limit}に達して止まりました。クリーンアップ済み：{done}件、残り：{left}件。{at}にリセットされます。その後にblog media cleanをもう一度実行すると、止まったところから続きます。"
+media_clean_unreadable = "画像{id}：メタデータを読み取れないため、クリーンアップできません。この画像は何も変更していません。画像を差し替えるか削除してから、blog media cleanをもう一度実行してください。"
+media_clean_copy_mismatch = "画像{id}：クリーンアップ済みのコピー{key}が見つからないか、書き込んだ内容と違っていたため、この画像は何も変更していません。blog media cleanをもう一度実行してください。"
+media_clean_missing = "古いファイルを削除する前に止まりました：画像が現在使っているファイルが見つかりません（{list}）。古いファイルは1つも削除していません。blog restore --mediaで戻してから、blog media cleanをもう一度実行してください。"
+media_clean_unrecovered = "バッチが途中で止まり、元に戻せませんでした（{error}）。実行{run}、画像{ids}：一部の投稿がまだ古いファイル（{keys}）を参照していて、画像が壊れて表示される場合があります。それらのファイルは残してあります。この実行で取ったバックアップをblog restoreで復元してから、blog media cleanをもう一度実行してください。"
 site_api = "サイトから、blogに必要な応答が返されませんでした：{detail}。"
 restore_unconfirmed = "何も変更していません。{path}を復元すると、上に挙げたとおり、データベース全体が置き換えられ、実行中のクエリが取り消されます。それで構わない場合は、同じコマンドに--yesを付けてもう一度実行してください。"
 restore_unreadable = "{path}を読み取れません：{reason}。何も変更していません。"
@@ -3073,6 +3074,7 @@ media_anonymity_off = "画像のクリーニングは拒否されました。匿
 media_clean_conflict = "画像のクリーニングは拒否されました。別のクリーニングが先に完了したか、画像が変更されました"
 media_clean_missing = "画像の古いファイルの削除を中止しました。画像が現在使っているファイルが見つからないため、何も削除していません"
 media_clean_too_many = "画像のクリーニングは拒否されました。1回のリクエストで指定されたファイルが多すぎたため、何も変更していません"
+media_clean_update_blog = "古いblogがサイト経由で画像のクリーンアップを試みました。現在はblog media clean自身がその処理を行います。blogを更新（blog update）してから、もう一度実行してください"
 media_type_refused = "ファイルのクリーニングは拒否されました。PDF、Officeファイル、動画はクリーニングできません"
 media_anonymity_files = "アップロードは拒否されました。匿名モードがオンのため、名前や位置情報を取り除けない種類のファイルは受け付けられません"
 demo_read_only = "変更は拒否されました。これはデモサイトのため、何も保存されません"

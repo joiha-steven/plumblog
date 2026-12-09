@@ -1,5 +1,9 @@
 # Cleaning existing media (anonymity mode, part A: the Worker routes)
 
+> Since 2026-12-09 the work below runs in the CLI, not the Worker, and there is no token
+> (2026-12-09-media-clean-cli.md). The rules still hold; the routes, the token and Ctrl-C revoke
+> are gone.
+
 Decided 2026-12-06 for anonymity mode (2026-12-05-anonymity-mode.md): an item uploaded while the mode
 was off keeps its metadata and the file name it had on the owner's device, in R2 and in every URL that
 names it. This adds the Worker side of cleaning one item; the CLI and the admin screen are later
