@@ -51,6 +51,8 @@ WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024))
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
+# cap_ok <key> <size> <cap> <what>: fails with the exact budgets/ line to add (scripts/budget --over).
+cap_ok() { [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 gzip $2 > budget $3 (line to add above)"; }; }
 
 mode=full
 crates=""
@@ -150,6 +152,13 @@ for c in $crates; do
     cargo test -q -p "$c" || fail "tests failed in $c"
   fi
 done
+# Guides: embedded in `blog` and checked by its tests (every fenced `blog ...` line is a real
+# command, every guide shows one, topics match). guides/ selects no crate, so a guide-only commit
+# ran none of them and the failure showed only in CI (the cache guide, 2026-12-09).
+if printf '%s\n' "$changed" | grep -q '^guides/' && ! printf '%s\n' "$crates" | grep -qx plumblog-cli; then
+  step "guide tests (blog)"
+  cargo test -q -p plumblog-cli --bin blog -- guide || fail "guide tests in crates/cli/src/main.rs (above)"
+fi
 # Admin code: its types and the lazy-text check are seconds, and a new import() missing from
 # locale-areas' LOADS was only caught in CI twice on 2026-12-05.
 if printf '%s\n' "$changed" | grep -q '^web/admin/'; then
@@ -202,7 +211,7 @@ WASM_FILE=target/worker-release/index_bg.wasm
 size=$(gz "$WASM_FILE")
 cap_txt=$(scripts/budget --show wasm-gzip "$WASM_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: worker.wasm gzip = $size bytes (budget $cap_txt; deployed form, after wasm-opt)"
-[ "$size" -le "${cap_txt%% *}" ] || fail "worker wasm gzip $size > budget ${cap_txt%% *}; to raise it, add budgets/<YYYY-MM-DD>-<slug>.txt with a '# why: ...' line and 'wasm-gzip <bytes>'"
+cap_ok wasm-gzip "$size" "${cap_txt%% *}" "worker wasm"
 raw=$(wc -c < "$WASM_FILE" | tr -d ' ')
 echo "check: worker.wasm raw = $raw bytes (budget $WASM_RAW_BUDGET_BYTES)"
 [ "$raw" -le "$WASM_RAW_BUDGET_BYTES" ] || fail "worker wasm raw $raw > budget $WASM_RAW_BUDGET_BYTES"
@@ -213,19 +222,19 @@ node --check target/worker-release/entry.mjs || fail "the shipped entry.mjs does
 size=$(gz target/worker-release/entry.mjs)
 cap_txt=$(scripts/budget --show entry "$ENTRY_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: entry.mjs gzip = $size bytes (budget $cap_txt)"
-[ "$size" -le "${cap_txt%% *}" ] || fail "entry.mjs gzip $size > budget ${cap_txt%% *}"
+cap_ok entry "$size" "${cap_txt%% *}" entry.mjs
 node --check target/worker-release/stats.mjs || fail "the shipped stats.mjs does not parse"
 size=$(gz target/worker-release/stats.mjs)
 cap_txt=$(scripts/budget --show stats "$STATS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: stats.mjs gzip = $size bytes (budget $cap_txt)"
-[ "$size" -le "${cap_txt%% *}" ] || fail "stats.mjs gzip $size > budget ${cap_txt%% *}"
+cap_ok stats "$size" "${cap_txt%% *}" stats.mjs
 for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages-check packages-check $PACKAGES_CHECK_GZIP_BUDGET_BYTES" "packages-zip packages-zip $PACKAGES_ZIP_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
   read -r file key base <<< "$m"
   node --check "target/worker-release/$file.mjs" || fail "the shipped $file.mjs does not parse"
   size=$(gz "target/worker-release/$file.mjs")
   cap_txt=$(scripts/budget --show "$key" "$base") || fail "size budget files (above)"
   echo "check: $file.mjs gzip = $size bytes (budget $cap_txt)"
-  [ "$size" -le "${cap_txt%% *}" ] || fail "$file.mjs gzip $size > budget ${cap_txt%% *}"
+  cap_ok "$key" "$size" "${cap_txt%% *}" "$file.mjs"
 done
 size=0
 for f in target/worker-release/update-*.mjs; do
@@ -235,7 +244,7 @@ for f in target/worker-release/update-*.mjs; do
 done
 cap_txt=$(scripts/budget --show update-js "$UPDATE_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: update-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
-[ "$size" -le "${cap_txt%% *}" ] || fail "update-*.mjs gzip $size > budget ${cap_txt%% *}"
+cap_ok update-js "$size" "${cap_txt%% *}" "update-*.mjs (summed)"
 size=0
 for f in target/worker-release/guides-*.mjs; do
   node --check "$f" || fail "the shipped $(basename "$f") does not parse"
@@ -243,7 +252,7 @@ for f in target/worker-release/guides-*.mjs; do
 done
 cap_txt=$(scripts/budget --show guides-js "$GUIDES_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: guides-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
-[ "$size" -le "${cap_txt%% *}" ] || fail "guides-*.mjs gzip $size > budget ${cap_txt%% *}"
+cap_ok guides-js "$size" "${cap_txt%% *}" "guides-*.mjs (summed)"
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"
@@ -457,6 +466,24 @@ for f in "${files[@]}"; do
 done
 [ -z "$bad" ] || fail "non-ASCII characters outside locales/, themes/*/locales/, plugins/*/locales/ and guides/: $bad"
 
+step "no English literals in the admin's UI code"
+# AGENTS.md: every user-facing string, English included, is a locale key (t("...")); a literal
+# shows English to every reader in every language (#576's "+N" slipped through). Catches text
+# assigned to an element, set as an attribute, or written between tags in an HTML string. The
+# mock API's sample data (src/api/mock-*.ts) and tests are content, not UI text.
+q="[\"'\`]" # any JS quote
+word='[A-Za-z][a-z]{2,}'
+lit=$(grep -rnE \
+  -e "\\.(textContent|innerText|title|placeholder|ariaLabel|alt) *= *$q$word" \
+  -e "setAttribute\\($q(aria-label|title|placeholder|alt)$q, *$q$word" \
+  -e "(aria-label|title|placeholder|alt)=\\\\?\"$word" \
+  -e '>[A-Z][a-z]+( [A-Za-z]+)*[.!?]?</' \
+  web/admin/src --include='*.ts' | grep -vE '^web/admin/src/(api/mock-[^:]*|[^:]*\.test)\.ts:') || true
+if [ -n "$lit" ]; then
+  echo "$lit" | sed 's/^/  /'
+  fail "English text in admin code: add the string to locales/en.toml (and every locale) and use t(\"key\")"
+fi
+
 step "no uppercase styling in web/ and themes/"
 # All-caps and small-caps are hard to read, worst for Vietnamese diacritics; write words in normal case.
 bad=""
@@ -576,6 +603,18 @@ for f in "${manifests[@]}"; do
   if [ -n "$out" ]; then bad+="$f "; echo "$out" | sed 's/^/  /'; fi
 done
 [ -z "$bad" ] || fail "dependency not using workspace = true: $bad"
+# Each external crate in the workspace table carries its reason (AGENTS.md): a comment block
+# directly above it, which may cover a run of crates added together (jiff and jiff-tzdb).
+# Internal crates (path = ...) need none.
+bad=$(awk '
+  /^\[/ { ws = ($0 ~ /^\[workspace\.dependencies\]/); covered = 0; next }
+  !ws { next }
+  /^[ \t]*#/ { covered = 1; next }
+  /^[ \t]*$/ { covered = 0; next }
+  /path *= *"/ { next }
+  /^[A-Za-z0-9_-]+ *=/ { if (!covered) print "  Cargo.toml:" NR ": " $0; next }
+' Cargo.toml) || fail "awk failed on Cargo.toml"
+[ -z "$bad" ] || { echo "$bad"; fail "workspace dependency without a '# why' comment directly above it (AGENTS.md: a reason that beats writing the code)"; }
 
 # --- release pipeline (issue #21) ---
 step "workflow actions pinned to commit SHAs"
