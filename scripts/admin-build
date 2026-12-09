@@ -240,10 +240,18 @@ gz() { python3 -c 'import gzip, sys; print(len(gzip.compress(open(sys.argv[1], "
 over=""
 # over_add key size cap label: records a cap failure and prints the exact budgets/ line to add.
 over_add() { over+="$4 $2 > $3; "; scripts/budget --over "$1" "$2" "$3" >&2; }
+# The chunk cap holds for each chunk: several over it need one budgets line, sized by the largest.
+chunk_max=0 chunk_cap=0
 check_size() { # file budget label key
   local size; size=$(gz "$1")
   echo "admin-build: $3 $(basename "$1") gzip = $size bytes (budget ${5:-$2})"
-  [ "$size" -le "$2" ] || over_add "$4" "$size" "$2" "$3 $(basename "$1")"
+  [ "$size" -le "$2" ] && return 0
+  if [ "$4" = chunk ]; then
+    over+="$3 $(basename "$1") $size > $2; "
+    [ "$size" -le "$chunk_max" ] || { chunk_max=$size; chunk_cap=$2; }
+  else
+    over_add "$4" "$size" "$2" "$3 $(basename "$1")"
+  fi
 }
 # The shell is app.js plus every chunk it imports statically (code splitting moves shared code
 # into chunks that load with it); lazy chunks are what only a dynamic import() reaches.
@@ -422,6 +430,10 @@ node -e '
   const leaked = Object.keys(require(process.argv[2]).inputs).filter((f) => codec.test(f));
   if (enc.length < 2 || leaked.length) { console.error("encoder inputs:", enc.length, "in the admin bundle:", leaked.join(", ")); process.exit(1); }
 ' "$PWD/$encmeta" "$PWD/$meta" || fail "the image encoder leaked into the admin script bundle (shell or chunks)"
+if [ "$chunk_max" -gt 0 ]; then
+  echo "  (chunk: one line covers every chunk over the cap; sized by the largest, $chunk_max)" >&2
+  scripts/budget --over chunk "$chunk_max" "$chunk_cap" >&2
+fi
 [ -z "$over" ] || fail "over budget: $over"
 # The shell's static chunks become part of app.js (tools/admin-merge.mjs): one script request on the
 # first load. The sizes above are the separate files', which the merge only joins. The mock build keeps

@@ -468,20 +468,35 @@ done
 
 step "no English literals in the admin's UI code"
 # AGENTS.md: every user-facing string, English included, is a locale key (t("...")); a literal
-# shows English to every reader in every language (#576's "+N" slipped through). Catches text
-# assigned to an element, set as an attribute, or written between tags in an HTML string. The
-# mock API's sample data (src/api/mock-*.ts) and tests are content, not UI text.
+# shows English to every reader in every language (#576). What it catches, in web/admin/src/*.ts:
+# text assigned to an element (.textContent = "Save"), set as an attribute (setAttribute, an h()
+# attribute object, or title="..." in an HTML string), written between tags (">Save</"), or a
+# capitalized phrase as a ternary branch or object value (? "Save changes" :, label: "Save it",).
+# Not caught: text under 3 letters or not a word ("+N"), a lowercase word alone, a string built
+# from pieces. Exempt: comments, the mock API's sample data (src/api/mock*.ts), generated tables
+# (*.gen.ts) and tests.
 q="[\"'\`]" # any JS quote
 word='[A-Za-z][a-z]{2,}'
+phrase="$q[A-Z][a-z]+ [A-Za-z][^\"'\`]*$q"
+# macOS grep exits 1, not 2, for a missing folder when --include is given: check it first.
+[ -d web/admin/src ] || fail "web/admin/src is missing; the English-literal scan has nothing to read"
+set +e
 lit=$(grep -rnE \
   -e "\\.(textContent|innerText|title|placeholder|ariaLabel|alt) *= *$q$word" \
   -e "setAttribute\\($q(aria-label|title|placeholder|alt)$q, *$q$word" \
+  -e "(title|placeholder|\"aria-label\"|alt): *$q[A-Z][a-z]{2,}" \
   -e "(aria-label|title|placeholder|alt)=\\\\?\"$word" \
   -e '>[A-Z][a-z]+( [A-Za-z]+)*[.!?]?</' \
-  web/admin/src --include='*.ts' | grep -vE '^web/admin/src/(api/mock-[^:]*|[^:]*\.test)\.ts:') || true
+  -e "\\? *$phrase *:" -e ": *$phrase *[,);}]" \
+  web/admin/src --include='*.ts')
+rc=$?
+set -e
+[ "$rc" -le 1 ] || fail "grep error while scanning web/admin/src for English literals"
+lit=$(printf '%s\n' "$lit" | grep -vE '^web/admin/src/(api/mock[^:]*|[^:]*\.(test|gen))\.ts:' \
+  | grep -vE '^[^:]+:[0-9]+: *(//|/?\*)' || true)
 if [ -n "$lit" ]; then
   echo "$lit" | sed 's/^/  /'
-  fail "English text in admin code: add the string to locales/en.toml (and every locale) and use t(\"key\")"
+  fail "English text in admin code: add a key to locales/en.toml and every other locale, then use t(\"admin.<area>.<key>\") (docs/ARCHITECTURE.md, Principle 7)"
 fi
 
 step "no uppercase styling in web/ and themes/"
@@ -603,16 +618,16 @@ for f in "${manifests[@]}"; do
   if [ -n "$out" ]; then bad+="$f "; echo "$out" | sed 's/^/  /'; fi
 done
 [ -z "$bad" ] || fail "dependency not using workspace = true: $bad"
-# Each external crate in the workspace table carries its reason (AGENTS.md): a comment block
-# directly above it, which may cover a run of crates added together (jiff and jiff-tzdb).
+# Each external crate in the workspace table carries its reason (AGENTS.md): a comment on the
+# line directly above it, so a crate added under another's comment does not pass on its reason.
 # Internal crates (path = ...) need none.
 bad=$(awk '
   /^\[/ { ws = ($0 ~ /^\[workspace\.dependencies\]/); covered = 0; next }
   !ws { next }
   /^[ \t]*#/ { covered = 1; next }
-  /^[ \t]*$/ { covered = 0; next }
-  /path *= *"/ { next }
-  /^[A-Za-z0-9_-]+ *=/ { if (!covered) print "  Cargo.toml:" NR ": " $0; next }
+  /path *= *"/ { covered = 0; next }
+  /^[A-Za-z0-9_-]+ *=/ { if (!covered) print "  Cargo.toml:" NR ": " $0; covered = 0; next }
+  { covered = 0 }
 ' Cargo.toml) || fail "awk failed on Cargo.toml"
 [ -z "$bad" ] || { echo "$bad"; fail "workspace dependency without a '# why' comment directly above it (AGENTS.md: a reason that beats writing the code)"; }
 

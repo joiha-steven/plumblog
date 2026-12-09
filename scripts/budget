@@ -20,9 +20,12 @@ if [ "${1:-}" = --over ]; then
   case "$keys" in *" $2 "*) ;; *) bad "unknown key '$2' (known:$keys)" ;; esac
   [[ "$3$4" =~ ^[0-9]+$ ]] || bad "--over: size and cap must be non-negative integers"
   d=$(($3 - $4))
-  echo "  $2: measured $3 > cap $4 (+$d B). If the growth is intended, add the line '$2 $((d + 3))'"
-  echo "  to this PR's budgets/<YYYY-MM-DD>-<slug>.txt (or add $((d + 3)) to its '$2' line); +3 is the margin."
-  echo "  Use the size CI measured on a merge with current main, never a guess (skill land-pr, size caps)."
+  echo "  $2: measured $3 > cap $4 (+$d B). If the growth is intended, this PR's one budgets file"
+  echo "  (budgets/<YYYY-MM-DD>-<slug>.txt) holds, or gets, these lines (+3 is the margin):"
+  echo "    # why: <what grew and why>; measured $3 by CI on a merge with main <sha>"
+  echo "    $2 $((d + 3))"
+  echo "  A file that already has a '$2' line: add $((d + 3)) to it. Use the size CI measured on a merge"
+  echo "  with current main, never a guess (skill land-pr, size caps)."
   exit 0
 fi
 
