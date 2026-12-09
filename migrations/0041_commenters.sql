@@ -18,7 +18,7 @@ ALTER TABLE comments ADD COLUMN commenter_id INTEGER REFERENCES commenters (id) 
 ALTER TABLE comments ADD COLUMN author_user_id INTEGER REFERENCES users (id) ON DELETE SET NULL;
 ALTER TABLE comments ADD COLUMN reply_to_id INTEGER REFERENCES comments (id) ON DELETE SET NULL;
 ALTER TABLE comments ADD COLUMN edited_at INTEGER;
--- 1 once a moderator approved the comment while it was pending: its author may not edit it
+-- 1 once a moderator approved the comment from any other status (pending, spam, trashed): its author may not edit it
 -- after that (approving made the browser trusted; an edit would reach the page unseen). A
 -- comment a trusted browser posted straight to the page is never locked. Written by the same
 -- UPDATE that sets the status, so there is no window between the two.

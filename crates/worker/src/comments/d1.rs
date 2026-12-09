@@ -229,7 +229,7 @@ impl CommentStore for D1Store {
         let up = self.stmt(
             "set_comment_status",
             "UPDATE comments SET status = ?1, \
-             edit_locked = CASE WHEN status = 'pending' AND ?1 = 'approved' THEN 1 ELSE edit_locked END \
+             edit_locked = CASE WHEN status != 'approved' AND ?1 = 'approved' THEN 1 ELSE edit_locked END \
              WHERE id = ?2",
             &[text(status.as_str()), bound(id.0)],
         )?;
@@ -335,12 +335,20 @@ impl CommentStore for D1Store {
     ) -> Result<()> {
         let up = self.stmt(
             "edit_comment",
-            "UPDATE comments SET body = ?, body_html = ?, edited_at = ? WHERE id = ?",
+            // The lock and the status are checked in the write itself: an edit that was read
+            // before a moderator approved the comment cannot land after it.
+            "UPDATE comments SET body = ?, body_html = ?, edited_at = ? WHERE id = ? \
+             AND edit_locked = 0 AND status IN ('pending', 'approved')",
             &[text(body), text(body_html), bound(edited_at), bound(id.0)],
         )?;
         let results = self.batch("edit_comment", vec![up]).await?;
         if Self::changes("edit_comment", &results[0])? == 0 {
-            return Err(not_found("comment", id.0));
+            // Gone, or no longer the author's to change.
+            self.get_comment(id).await?;
+            return Err(plumblog_model::Error::new(
+                plumblog_model::ErrorCode::CommentsClosed,
+                "edit window closed",
+            ));
         }
         Ok(())
     }

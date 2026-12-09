@@ -77,7 +77,9 @@ pub trait CommentStore {
     /// Makes a `new` browser `trusted`; any other status is left alone. Not an error when the
     /// browser is already trusted or blocked, or gone.
     async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()>;
-    /// `NotFound`. Replaces the text and sets `edited_at`; the status stays. Bumps the content
+    /// `NotFound`; `comments.closed` once the comment is locked, spam or trashed (judged in the
+    /// write itself, so an edit read before an approval cannot land after it). Replaces the
+    /// text and sets `edited_at`; the status stays. Bumps the content
     /// version if the comment is approved.
     async fn edit_comment(
         &self,

@@ -402,5 +402,85 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
         .await,
         ErrorCode::CommentForm,
     )?;
+    // Every way back to approved closes the author's window, not only pending -> approved: a
+    // comment marked spam by mistake and approved from the spam queue, or trashed by its author
+    // and restored by the owner. In each case the browser is trusted by that approval.
+    for (route, key) in [("spam", "gus"), ("trash", "hal")] {
+        let (k, r, pid, at) = send(key, None, p);
+        let cmt = ok(
+            "post",
+            submit_as(
+                db,
+                &scope,
+                pid,
+                say("Gus", "original").unwrap(),
+                k,
+                r,
+                ms(at),
+                |_| {},
+            )
+            .await,
+        )?;
+        if route == "spam" {
+            ok(
+                "spam",
+                moderate(
+                    db,
+                    &scope,
+                    actor,
+                    cmt.id,
+                    Moderation::Spam,
+                    ms(at + 1),
+                    |_| {},
+                )
+                .await,
+            )?;
+        } else {
+            ok(
+                "author trashes",
+                delete_own(db, key, p, cmt.id, ms(at + 1)).await,
+            )?;
+        }
+        ok(
+            "approve",
+            moderate(
+                db,
+                &scope,
+                actor,
+                cmt.id,
+                Moderation::Approve,
+                ms(at + 2),
+                |_| {},
+            )
+            .await,
+        )?;
+        eq!(
+            "that approval trusted the browser",
+            ok("by hash", db.commenter_by_key_hash(key).await)?.map(|b| b.status),
+            Some(CommenterStatus::Trusted)
+        )?;
+        fails(
+            &format!("{route}: edit after the approval"),
+            edit_own(db, key, p, cmt.id, "swapped", ms(at + 3)).await,
+            ErrorCode::CommentsClosed,
+        )?;
+        // And the write itself refuses, for an edit that was read before the approval.
+        fails(
+            &format!("{route}: a late edit write"),
+            db.edit_comment(cmt.id, "swapped", "<p>swapped</p>", at + 3)
+                .await,
+            ErrorCode::CommentsClosed,
+        )?;
+        eq!(
+            &format!("{route}: the approved text stands"),
+            ok("get", db.get_comment(cmt.id).await)?.body.as_str(),
+            "original"
+        )?;
+    }
+    fails(
+        "an edit write for a missing comment",
+        db.edit_comment(CommentId(999_999), "x", "x", 1).await,
+        ErrorCode::NotFound,
+    )?;
     Ok(())
 }

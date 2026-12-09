@@ -82,12 +82,12 @@ fn comment_reads_and_writes_seek_by_key() {
     seeks(&c, "SELECT id FROM comments WHERE id = ?", pk);
     seeks(
         &c,
-        "UPDATE comments SET body = ?, body_html = ?, edited_at = ? WHERE id = ?",
+        "UPDATE comments SET body = ?, body_html = ?, edited_at = ? WHERE id = ? AND edit_locked = 0 AND status IN ('pending', 'approved')",
         pk,
     );
     seeks(
         &c,
-        "UPDATE comments SET status = ?, edit_locked = CASE WHEN status = 'pending' AND ? = 'approved' THEN 1 ELSE edit_locked END WHERE id = ?",
+        "UPDATE comments SET status = ?, edit_locked = CASE WHEN status != 'approved' AND ? = 'approved' THEN 1 ELSE edit_locked END WHERE id = ?",
         pk,
     );
     // The reply's same-post guard.

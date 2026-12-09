@@ -173,8 +173,8 @@ impl CommentStore for MemoryStore {
                 .get_mut(&id)
                 .ok_or_else(|| not_found("comment", id.0))?;
             let visible = c.status == CommentStatus::Approved || status == CommentStatus::Approved;
-            // Approving a comment that waited closes its author's edit window for good.
-            if c.status == CommentStatus::Pending && status == CommentStatus::Approved {
+            // Approving a comment that was not shown closes its author's edit window for good.
+            if c.status != CommentStatus::Approved && status == CommentStatus::Approved {
                 c.edit_locked = true;
             }
             c.status = status;
@@ -275,6 +275,14 @@ impl CommentStore for MemoryStore {
                 .comments
                 .get_mut(&id)
                 .ok_or_else(|| not_found("comment", id.0))?;
+            if c.edit_locked
+                || !matches!(c.status, CommentStatus::Pending | CommentStatus::Approved)
+            {
+                return Err(plumblog_model::Error::new(
+                    plumblog_model::ErrorCode::CommentsClosed,
+                    "edit window closed",
+                ));
+            }
             let approved = c.status == CommentStatus::Approved;
             body.clone_into(&mut c.body);
             c.body_html = Some(body_html.to_owned());

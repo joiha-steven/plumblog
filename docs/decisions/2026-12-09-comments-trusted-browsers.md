@@ -19,7 +19,7 @@ one level deep, and an author may fix or take back a comment for 15 minutes.
   key hash must be the comment's `commenter_id`, and the comment must be `pending` or `approved`
   (spam and trashed are the moderator's). Edit keeps the status; an approved comment stays
   approved and bumps the page version. Delete is a soft trash, never a cascade, so replies stay.
-  A comment a moderator approved while it was pending is closed to its author for good
+  A comment that goes from any non-approved status (pending, spam, trashed) to approved is closed to its author for good
   (`comments.edit_locked`, set by the same UPDATE that sets the status): approving the first
   comment makes the browser trusted, and without this the author could swap the approved text
   inside the window and have it shown at once, unmoderated. Comments a trusted browser posts
@@ -33,7 +33,7 @@ one level deep, and an author may fix or take back a comment for 15 minutes.
 - **One route.** Edit, delete and forget post to the comment form's own URL with `action=`, so the
   route table is unchanged and each write passes the same Turnstile and per-address gate (a wrong
   key costs a D1 read like a post does). Forget only clears the cookie.
-- **Schema.** Migration 0041 adds `commenters` and four nullable columns on `comments`
+- **Schema.** Migration 0041 adds `commenters` and five columns on `comments`
   (`commenter_id`, `author_user_id`, `reply_to_id`, `edited_at`, `edit_locked`), nothing backfilled. Each new
   foreign key has a partial index (`WHERE col IS NOT NULL`): a parent delete finds children by
   index (pinned by `crates/comments/tests/plan.rs`), and a reader without a key writes no extra
