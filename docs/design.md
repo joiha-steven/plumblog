@@ -60,14 +60,16 @@ Models: Bear and iA Writer for focus; Braun and Dieter Rams (Bauhaus) for the co
 ## Admin settings layout
 
 Every Settings screen follows these rules. **[checked]** marks what `tools/settings-layout.mjs` measures in
-WebKit at 375, 768, 1023, 1024, 1100, 1232 and 1440 px (both sides of each shell switch) on each screen it
-lists (`scripts/webkit-smoke`, CI job `webkit`); the rest is reviewed (skill `ui-review`).
+WebKit at 375, 768, 1023, 1024, 1100, 1232 and 1440 px (both sides of each shell switch), and at the
+narrowest two-column width plus 1 and 3 px, on each screen it lists (`scripts/webkit-smoke`, CI job
+`webkit`); the rest is reviewed (skill `ui-review`).
 
 - Two columns only where each can be 320 px (`--half-min`), one otherwise, decided by the box's own width,
   never by the viewport. **[checked]** Why: the sidebar, icon rail and section list change the content
   column at 1024 and 1100 px (columns of 314 px at 1024, 274 at 1100, 340 from 1232); below 320 a label, a
   control and two lines of help no longer fit.
-- A box opts in with `.cols` (a `section.sec`, or a form panel inside one); a child pairs only with `.half`,
+- A box opts in with `.cols` (a `section.sec`, a form panel inside one, or a `header.sec` drawn before its
+  section loads, so both have one width); a child pairs only with `.half`,
   every other child spans both columns. **[checked]** Why: the markup states the pairs, so DOM order is
   reading order.
 - `.half`: short inputs (a number, a number with its unit, a code) and selects; a toggle row pairs only with
@@ -83,7 +85,8 @@ lists (`scripts/webkit-smoke`, CI job `webkit`); the rest is reviewed (skill `ui
 - In a field: label, control, hint, help, error. Hints and help are at most 60ch (`--caption-w`), also
   in a full-width field. **[checked: 60ch]** Why: one reading order; long lines are hard to follow back.
 - A held status line (today's upload use) reserves the room of its longest answer (in a two-column half: four
-  lines, Try again on its own line), so nothing below moves when it arrives. **[checked: vi, es, en, failed read, narrowest two columns]**
+  lines, Try again on its own line), so nothing below moves when it arrives. **[checked: every answer in vi,
+  es and en, at the narrowest two columns (four lines, Try again under the text) and in one column at 1100]**
 - A refused value: the message under its field, `aria-invalid` on the control and the `--st-err` border
   (6:1 light, 7.7:1 dark); focus keeps its own ring.
 - Unsaved edits show one sticky Save bar at the bottom (`settings-savebar.ts`). Why: Save stays in reach on

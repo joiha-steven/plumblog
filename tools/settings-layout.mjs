@@ -33,6 +33,16 @@ const check = (ok, what) => {
   if (!ok) failures.push(what);
 };
 const near = (a, b) => Math.abs(a - b) < 1.5;
+/** Waits for `step` (a goto or a selector) at most 10 s; a miss is a FAIL named `what`, never a thrown timeout that skips the rest. */
+const ready = async (step, what) => {
+  const ok = await step().then(
+    () => true,
+    () => false,
+  );
+  if (!ok) check(false, `${what}: not ready (timed out)`);
+  return ok;
+};
+const WAIT = { timeout: 10_000 };
 
 /** Every `.cols` box on the page (a section, or a form panel in one): its content box, gaps, each child's box, and its help text's widths. */
 const measure = () =>
@@ -83,17 +93,14 @@ function rules(at, w, secs) {
 }
 
 async function screens(browser) {
-  for (const [name, path, ready, open] of SCREENS) {
+  for (const [name, path, sel, open] of SCREENS) {
     for (const w of WIDTHS) {
       const page = await browser.newPage({ viewport: { width: w, height: 900 } });
       const at = `${name} at ${w} px`;
       try {
-        await page.goto(base + path);
-        await page.waitForSelector(ready);
+        if (!(await ready(() => page.goto(base + path, WAIT).then(() => page.waitForSelector(sel, WAIT)), at))) continue;
         if (open) {
-          await page.click(open);
-          const shown = await page.waitForSelector("form", { timeout: 5000 }).then(() => true, () => false);
-          check(shown, `${at}: its form opens`);
+          if (!(await ready(() => page.click(open, WAIT).then(() => page.waitForSelector("form", WAIT)), `${at}, its form`))) continue;
         }
         rules(at, w, await page.evaluate(measure));
       } finally {
@@ -107,8 +114,7 @@ async function screens(browser) {
 async function narrowestTwo(browser) {
   const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
   try {
-    await page.goto(base + "/admin/settings");
-    await page.waitForSelector("#set-upload_daily_bytes");
+    if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => page.waitForSelector("#set-upload_daily_bytes", WAIT)), "General at 1024 px"))) return null;
     const paired = () =>
       page.evaluate(() => {
         const f = document.querySelector("#set-upload_daily_bytes");
@@ -125,27 +131,53 @@ async function narrowestTwo(browser) {
   }
 }
 
+/** Whether the upload limit sits in one of two columns on General at `w` px. */
+async function pairsAt(browser, w) {
+  const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+  try {
+    const at = `General at ${w} px`;
+    if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => page.waitForSelector("#set-upload_daily_bytes", WAIT)), at))) return;
+    rules(at, w, await page.evaluate(measure));
+    const paired = await page.evaluate(() => {
+      const f = document.querySelector("#set-upload_daily_bytes");
+      const half = f.closest(".half")?.getBoundingClientRect().width ?? 0;
+      return half > 0 && half < f.closest(".cols").getBoundingClientRect().width / 2;
+    });
+    check(paired, `${at}: just above the switch, still two columns (fractional widths do not drop it to one)`);
+  } finally {
+    await page.close();
+  }
+}
+
 /** Today's upload use, every answer (`?usage=` of the mock API; error shows Try again), in the longest languages at
  * the narrowest two columns and in one column at 1100 px: the line must fit the room it holds while loading, so
- * nothing below moves when it arrives. */
+ * nothing below moves when it arrives. In a half the room is four lines and Try again is on a line of its own. */
 async function usageHold(browser) {
   const w2 = await narrowestTwo(browser);
   check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
   if (w2 === null) return;
+  // Odd widths just above the switch: layout units are fractional there.
+  for (const w of [w2 + 1, w2 + 3]) await pairsAt(browser, w);
   for (const [w, lang] of [w2, 1100].flatMap((w) => ["vi", "es", "en"].map((l) => [w, l]))) {
     for (const answer of ["error", "off", "ok"]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
       await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
       const page = await ctx.newPage();
+      const at = `General at ${w} px, ${lang}, today's use "${answer}"`;
       try {
-        await page.goto(`${base}/admin/settings?usage=${answer}`);
-        await page.waitForSelector(answer === "error" ? "#set-upload-usage.act .linkbtn" : "#set-upload-usage:not(.act)");
-        await page.waitForFunction(() => !/\u2026/.test(document.querySelector("#set-upload-usage").textContent));
+        const shown = answer === "error" ? "#set-upload-usage.act .linkbtn" : "#set-upload-usage:not(.act)";
+        const loaded = () => page.waitForFunction(() => !/\u2026/.test(document.querySelector("#set-upload-usage").textContent), null, WAIT);
+        if (!(await ready(() => page.goto(`${base}/admin/settings?usage=${answer}`, WAIT).then(() => page.waitForSelector(shown, WAIT)).then(loaded), at))) continue;
         const m = await page.evaluate(() => {
           const u = document.querySelector("#set-upload-usage");
-          return { held: parseFloat(getComputedStyle(u).minHeight), height: u.getBoundingClientRect().height };
+          const cs = getComputedStyle(u);
+          const text = u.querySelector("span")?.getBoundingClientRect();
+          const btn = u.querySelector(".linkbtn")?.getBoundingClientRect();
+          return { held: parseFloat(cs.minHeight), lh: parseFloat(cs.lineHeight), height: u.getBoundingClientRect().height, textBottom: text?.bottom, btnTop: btn?.top };
         });
-        check(m.height <= m.held + 0.5, `General at ${w} px, ${lang}, today's use "${answer}": fits the ${Math.round(m.held)} px it holds (${Math.round(m.height)} px)`);
+        check(m.height <= m.held + 0.5, `${at}: fits the ${Math.round(m.held)} px it holds (${Math.round(m.height)} px)`);
+        if (w === w2) check(near(m.held, 4 * m.lh), `${at}: in a half it holds four lines (${Math.round(m.held)} px, line ${m.lh} px)`);
+        if (w === w2 && answer === "error") check(m.btnTop >= m.textBottom - 0.5, `${at}: Try again on a line of its own, under the text`);
       } finally {
         await ctx.close();
       }
