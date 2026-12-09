@@ -92,7 +92,8 @@ error_rate = "你的連線在短時間內送出太多留言，請等幾分鐘後
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# shipped locales make in the medium and short styles, 15 characters; a longer format or month
+# name needs it re-measured. Full dates may wrap there (styles/date-full.css).
 # Post dates in lists and post headers; {month} is one of the month_N names below.
 short = "{year}年{month}{day}日"
 month_1 = "1月"
@@ -107,6 +108,22 @@ month_9 = "9月"
 month_10 = "10月"
 month_11 = "11月"
 month_12 = "12月"
+# The full style (theme option date_style): {month} is one of the month_long_N names below.
+full = "{year}年{month}{day}日"
+# The short style, numbers only: {month} is the month's number.
+numeric = "{year}/{month}/{day}"
+month_long_1 = "1月"
+month_long_2 = "2月"
+month_long_3 = "3月"
+month_long_4 = "4月"
+month_long_5 = "5月"
+month_long_6 = "6月"
+month_long_7 = "7月"
+month_long_8 = "8月"
+month_long_9 = "9月"
+month_long_10 = "10月"
+month_long_11 = "11月"
+month_long_12 = "12月"
 
 [tag]
 title = "#{name}"
@@ -162,6 +179,12 @@ credit_text = "標註文字"
 credit_text_help = "用你自己的話取代那一行文字，仍然連結到 plumblog。留空則以讀者的語言顯示「Powered by plumblog」。"
 show_author = "在文章中顯示作者"
 show_author_help = "文章日期下方的「作者」一行。關閉後隱藏，但搜尋引擎仍知道是誰寫的。"
+date_style = "日期格式"
+date_style_help = "清單、文章和留言中日期的顯示方式。"
+# Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
+date_style_full = "完整：2026年4月18日"
+date_style_medium = "標準：2026年4月18日"
+date_style_short = "純數字：2026/4/18"
 frame = "圖片外框"
 frame_help = "為文章中的每張圖片與文章封面加上實心外框。同時是連結的圖片不會加外框。圖說仍在外框之外。"
 frame_width = "外框寬度"

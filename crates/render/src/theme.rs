@@ -5,6 +5,7 @@ use crate::data::{
     LanguageLink, LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, cut_words,
     toc_tree,
 };
+use crate::date::DateStyle;
 use crate::keys;
 use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
@@ -1017,19 +1018,9 @@ impl Theme {
         posts.iter().map(|p| self.entry_in(p, lang, zone)).collect()
     }
 
-    fn date_display(&self, lang: &str, (year, month, day): (i32, u32, u32)) -> String {
-        self.text(
-            lang,
-            keys::DATE_SHORT,
-            &[
-                ("day", day.to_string()),
-                (
-                    "month",
-                    self.text(lang, keys::MONTHS[month_index(month)], &[]),
-                ),
-                ("year", year.to_string()),
-            ],
-        )
+    fn date_display(&self, lang: &str, date: (i32, u32, u32)) -> String {
+        let style = DateStyle::of(self.look.values.get(crate::date::OPTION));
+        crate::date::display(|k, a| self.text(lang, k, a), style, date)
     }
 
     fn comments<'a>(&self, lang: &str, c: &'a Comments, zone: Zone) -> CommentsData<'a> {
@@ -1336,10 +1327,6 @@ fn ser<T: Serialize>(v: T) -> Value {
 }
 
 /// `civil` months are 1-12; clamp so a bad timestamp can never index out of bounds.
-fn month_index(month: u32) -> usize {
-    usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)
-}
-
 fn page_lang(state: &State) -> String {
     state
         .lookup("page")

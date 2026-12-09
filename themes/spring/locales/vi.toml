@@ -90,7 +90,8 @@ error_rate = "Kết nối của bạn gửi quá nhiều bình luận. Đợi v�
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# shipped locales make in the medium and short styles, 15 characters; a longer format or month
+# name needs it re-measured. Full dates may wrap there (styles/date-full.css).
 short = "{day} {month}, {year}"
 month_1 = "thg 1"
 month_2 = "thg 2"
@@ -104,6 +105,22 @@ month_9 = "thg 9"
 month_10 = "thg 10"
 month_11 = "thg 11"
 month_12 = "thg 12"
+# The full style (theme option date_style): {month} is one of the month_long_N names below.
+full = "{day} {month}, {year}"
+# The short style, numbers only: {month} is the month's number.
+numeric = "{day}/{month}/{year}"
+month_long_1 = "tháng 1"
+month_long_2 = "tháng 2"
+month_long_3 = "tháng 3"
+month_long_4 = "tháng 4"
+month_long_5 = "tháng 5"
+month_long_6 = "tháng 6"
+month_long_7 = "tháng 7"
+month_long_8 = "tháng 8"
+month_long_9 = "tháng 9"
+month_long_10 = "tháng 10"
+month_long_11 = "tháng 11"
+month_long_12 = "tháng 12"
 
 [tag]
 title = "#{name}"
@@ -158,6 +175,12 @@ credit_text = "Chữ của dòng ghi công"
 credit_text_help = "Chữ bạn muốn thay cho dòng đó, vẫn dẫn về plumblog. Để trống thì hiện \"Vận hành bởi plumblog\" theo ngôn ngữ của người đọc."
 show_author = "Hiện tác giả trong bài"
 show_author_help = "Dòng tên tác giả dưới ngày đăng của bài. Tắt thì ẩn đi; công cụ tìm kiếm vẫn biết ai viết bài."
+date_style = "Kiểu ngày"
+date_style_help = "Cách ghi ngày đăng trong danh sách, trên bài và trong bình luận."
+# Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
+date_style_full = "Đầy đủ: 18 tháng 4, 2026"
+date_style_medium = "Vừa: 18 thg 4, 2026"
+date_style_short = "Ngắn: 18/4/2026"
 frame = "Đóng khung ảnh"
 frame_help = "Viền một khung liền quanh mỗi ảnh trong bài và quanh ảnh bìa của bài. Ảnh có gắn liên kết thì không có khung. Chú thích ảnh nằm ngoài khung."
 frame_width = "Độ dày khung"

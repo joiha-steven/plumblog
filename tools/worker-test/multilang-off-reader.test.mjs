@@ -89,7 +89,11 @@ async function snapshot() {
   return out;
 }
 
-test("the original is at /slug, its translations at /<lang>/<slug>, and lists mark no language", async () => {
+// The language chips after a list row (themes/spring entry.html `lang_chips`): the one place a
+// list links a translation.
+const CHIPS = /<p class="lang-chips">[\s\S]*?<\/p>/g;
+
+test("the original is at /slug, its translations at /<lang>/<slug>, and lists link them only from chips", async () => {
   await put("multilang", "off");
   const original = await get("/ban-goc");
   assert.equal(original.status, 200);
@@ -107,9 +111,11 @@ test("the original is at /slug, its translations at /<lang>/<slug>, and lists ma
   assert.match(tr.body, /<html lang="en"/);
   assert.match(tr.body, /<article lang="fr">/);
   assert.ok(!tr.body.includes("noindex"));
-  // Lists, feeds, the sitemap and llms.txt: plain URLs, each group once, nothing else.
+  // Lists, feeds, the sitemap and llms.txt: plain URLs, each group once, nothing else (a list's
+  // chips aside).
   for (const p of ["/", "/page/2", "/page/3", "/tag/g1", "/feed.xml", "/rss.xml", "/feed.json", "/llms.txt", "/search?q=plum"]) {
-    const { status, body } = await get(p);
+    const res = await get(p);
+    const { status } = res, body = res.body.replace(CHIPS, "");
     assert.equal(status, 200, p);
     for (const bad of [...TRANSLATIONS, "/vi/", "/fr/", 'class="lang-badge"', "hreflang", "xhtml:link"]) assert.ok(!body.includes(bad), `${p}: ${bad}`);
   }
@@ -162,7 +168,7 @@ test("the archive lists each group once; neighbours and related posts are repres
   assert.match(index, /31/);
   const pages = (await Promise.all([1, 2, 3, 4].map((n) => get(n === 1 ? `/archive/${year}` : `/archive/${year}/page/${n}`)))).filter((r) => r.status === 200);
   assert.equal(pages.length, 4, "31 posts at 10 a page");
-  const all = pages.map((r) => r.body).join("");
+  const all = pages.map((r) => r.body.replace(CHIPS, "")).join("");
   assert.equal(all.split('href="/ban-goc"').length - 1, 1, "the original is listed once, at its plain URL");
   for (const bad of [...TRANSLATIONS, "/vi/", "/fr/", 'class="lang-badge"']) assert.ok(!all.includes(bad), bad);
   assert.equal((await get(`/archive/${year}/page/5`)).status, 404);
@@ -234,9 +240,8 @@ test("translations leave no trace: every reader page is the page of the site wit
   for (const p of PAGES) assert.ok(withThem[p].startsWith(["/nope", "/vi/nope", "/page/9"].includes(p) ? "404" : "200"), `${p}: ${withThem[p].slice(0, 12)}`);
   d1Exec(w.state, `DELETE FROM posts WHERE slug IN (${TRANSLATIONS.map((s) => `'${s}'`).join(",")}) OR slug LIKE 'm%-vi' OR slug LIKE 'm%-fr'`);
   const without = await snapshot();
-  // The language labels of a row (screen-reader text and the codes, themes/spring entry.html
-  // `lang_in`) are the one thing translations add to a list: only they are stripped.
-  const label = /<span class="vh">[^<]*(?:<span[^>]*>[^<]*<\/span>[^<]*)*<\/span><span class="lang-in"[^>]*>(?:<span[^>]*>[^<]*<\/span>)*<\/span>/g;
+  // The chips after a row are the one thing translations add to a list: only they are stripped.
+  const label = CHIPS;
   for (const p of PAGES.filter((x) => !GROUPED.includes(x))) assert.ok(withThem[p].replace(label, "") === without[p].replace(label, ""), `${p} differs once the translations are gone`);
 });
 

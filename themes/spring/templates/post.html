@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{%- from "entry.html" import lang_labels %}
+{%- from "entry.html" import lang_chips %}
 {#- The cover hangs 4rem past each side of the column from 60rem, or from column + 12rem when the
     owner widened it (style.css, styles/width.css): from there it is the column + 8rem wide. In rem
     like the CSS, so a larger default font size still asks for the right image; the column itself
@@ -44,7 +44,7 @@
   {%- endif %}
   {%- set cover_sizes = cover_sizes_for(theme.options.width, theme.image_sizes) %}
   <header class="post-head">
-    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_labels(post.versions) }}
+    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_chips(post.versions, "span") }}
     {%- if post.author and theme.options.show_author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>
     {%- if post.series %}
     <p class="meta series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>

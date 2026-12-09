@@ -1,0 +1,4 @@
+/* The full date style (theme option date_style): a spelled-out month can outgrow the writer
+   list's date column ("18 de septiembre de 2026" is 24 characters, the column 15), so a date
+   there wraps between words instead of running into the title. */
+.entry > .meta > time { white-space: normal; }

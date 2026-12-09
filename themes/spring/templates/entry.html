@@ -2,25 +2,18 @@
     Imported without context, so the caller passes `n` (the row's place on the page, from 1; 0
     for a list that never loads eagerly), `images` (theme option list_images), the heading
     `level` that follows its page outline and the `layout` (theme option list_layout). #}
-{#- The languages a post is written in, for the end of the post page's meta line: links to the other
-    versions, the shown one plain; one separator joins the group to the meta line. Empty for a post with one
-    language. #}
-{%- macro lang_labels(versions) %}
-{%- if versions %}<span class="lang-in">
+{#- The other languages a post is written in, as outlined chips linking to each version; never the
+    one shown. A list row is one link, so its chips follow the row instead of sitting in it (a link
+    cannot hold a link). Each chip's code is for the eye; its name, "Also in:" then the language's
+    own name in its own language, is what a screen reader says. Nothing for a post in one language.
+    `tag` is the wrapper: a <p> after a list row, a <span> at the end of the post's meta line. #}
+{%- macro lang_chips(versions, tag="p") %}
+{%- set others = versions | rejectattr("current") | list %}
+{%- if others %}<{{ tag }} class="lang-chips">
+  {#- i18n: lang_labels.also -#}
   {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
-  {%- for v in versions %}{% set short = t("lang_short." ~ v.lang) %}{% set text = v.lang | upper if short == "lang_short." ~ v.lang else short %}
-  {%- if v.current %}<span lang="{{ v.lang }}" aria-current="true">{{ text }}</span>{% else %}<a href="{{ v.url }}" hreflang="{{ v.lang }}"><span aria-hidden="true">{{ text }}</span><span class="vh" lang="{{ v.lang }}">{{ v.name }}</span></a>{% endif %}
-  {%- endfor %}</span>
-{%- endif %}
-{%- endmacro %}
-{#- The same in a list row's meta line, as plain text (the row is one link): the codes are for the eye, a screen reader gets the other languages' full names, each in its own language. A fallback row's language badge gives way to the codes. #}
-{%- macro lang_in(versions) %}
-{%- if versions %}
-{#- i18n: lang_labels.also -#}
-{%- set others = versions | rejectattr("current") | list -%}
-<span class="vh">{{ t("lang_labels.also") }} {% for v in others %}<span lang="{{ v.lang }}">{{ v.name }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</span><span class="lang-in" aria-hidden="true">
-  {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
-  {%- for v in versions %}{% set short = t("lang_short." ~ v.lang) %}<span{% if v.current %} aria-current="true"{% endif %}>{{ v.lang | upper if short == "lang_short." ~ v.lang else short }}</span>{% endfor %}</span>
+  {%- for v in others %}{% set short = t("lang_short." ~ v.lang) %}<a href="{{ v.url }}" hreflang="{{ v.lang }}"><span aria-hidden="true" lang="{{ v.lang }}">{{ v.lang | upper if short == "lang_short." ~ v.lang else short }}</span><span class="vh">{{ t("lang_labels.also") }} <span lang="{{ v.lang }}">{{ v.name }}</span></span></a>{% endfor -%}
+</{{ tag }}>
 {%- endif %}
 {%- endmacro %}
 {%- macro entry(post, n, images, level=3, layout="list") %}
@@ -65,7 +58,8 @@
       {%- if marked and not post.versions %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif -%}
       {#- Pinned means something on the home page only, where pinned posts lead. #}
       {%- if post.pinned and page.kind == "home" %}<span class="pin">{{ t("home.pinned") }}</span>{% endif -%}
-      <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_in(post.versions) }}</p>
+      <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
   </a>
+  {{- lang_chips(post.versions) }}
 </li>
 {%- endmacro %}

@@ -217,7 +217,8 @@ fn home_pages_and_404_suggestions_show_the_default_language_only() {
     let db = seeded();
     // The vi post is the oldest, so it would be on the last page if languages were mixed.
     for path in ["/", "/page/2", "/nope"] {
-        let (_, html) = get(&db, path);
+        // Only as a chip after its en version's row, never as a row of its own.
+        let html = super::off_tests::unlabelled(&get(&db, path).1);
         assert!(
             !html.contains("bai-viet-dau-tien"),
             "{path} lists a vi post"

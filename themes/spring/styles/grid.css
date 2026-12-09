@@ -77,6 +77,11 @@
   background: var(--c-bg); line-height: 1.5;
 }
 .posts.cards .entry > .meta > .lang-badge::before { content: none; }
+/* The other languages' chips sit on the picture's other top corner, outside the card's link, so
+   every card of a row keeps its height and its date in line. */
+.posts.cards > li { position: relative; }
+.posts.cards > li > .lang-chips { position: absolute; top: var(--s-2); inset-inline-end: var(--s-2); max-width: calc(100% - 2 * var(--s-2)); margin: 0; justify-content: flex-end; }
+.posts.cards > li > .lang-chips a { background: var(--c-bg); }
 .posts.cards.grid-small .entry { gap: var(--s-2); }
 .posts.cards.grid-small .entry > .entry-title { font-size: var(--t-sm); line-height: 1.35; }
 .posts.cards.grid-small .entry > .excerpt { display: none; }

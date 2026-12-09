@@ -1,0 +1,1 @@
+- Choose how dates look. Spring's Reading options now have a Date style: full (April 18, 2026), medium (Apr 18, 2026, the default) or short (4/18/2026). Each one follows the reader's language, so the same post reads 18/4/2026 in Vietnamese and 2026/4/18 in Chinese. It applies everywhere a date shows: lists, posts, related posts and comments.

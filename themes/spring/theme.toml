@@ -162,6 +162,21 @@ label = "options.show_author"
 help = "options.show_author_help"
 default = true # the byline on a post; JSON-LD still names the author for search engines
 
+[options.date_style]
+type = "choice"
+group = "reading"
+label = "options.date_style"
+help = "options.date_style_help"
+# Every date the reader sees (lists, posts, related posts, comments), from the [date] patterns of
+# the page's language (render/src/date.rs). Each label carries the example its choice renders.
+# A full date can outgrow the writer list's date column: date-full.css lets it wrap there.
+default = "medium"
+choices = [
+  { value = "full", label = "options.date_style_full", css = "styles/date-full.css" },
+  { value = "medium", label = "options.date_style_medium" },
+  { value = "short", label = "options.date_style_short" },
+]
+
 [options.frame]
 type = "toggle"
 group = "look"

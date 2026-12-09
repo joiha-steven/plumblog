@@ -92,7 +92,8 @@ error_rate = "Too many comments from your connection. Please wait a few minutes.
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# shipped locales make in the medium and short styles, 15 characters; a longer format or month
+# name needs it re-measured. Full dates may wrap there (styles/date-full.css).
 # Post dates in lists and post headers; {month} is one of the month_N names below.
 short = "{month} {day}, {year}"
 month_1 = "Jan"
@@ -107,6 +108,22 @@ month_9 = "Sep"
 month_10 = "Oct"
 month_11 = "Nov"
 month_12 = "Dec"
+# The full style (theme option date_style): {month} is one of the month_long_N names below.
+full = "{month} {day}, {year}"
+# The short style, numbers only: {month} is the month's number.
+numeric = "{month}/{day}/{year}"
+month_long_1 = "January"
+month_long_2 = "February"
+month_long_3 = "March"
+month_long_4 = "April"
+month_long_5 = "May"
+month_long_6 = "June"
+month_long_7 = "July"
+month_long_8 = "August"
+month_long_9 = "September"
+month_long_10 = "October"
+month_long_11 = "November"
+month_long_12 = "December"
 
 [tag]
 title = "#{name}"
@@ -162,6 +179,12 @@ credit_text = "Credit line text"
 credit_text_help = "Your own words for that line, still linking to plumblog. Leave empty to show \"Powered by plumblog\" in the reader's language."
 show_author = "Show the author on posts"
 show_author_help = "The \"By\" line under a post's date. Off hides it; search engines still know who wrote the post."
+date_style = "Date style"
+date_style_help = "How post dates read in lists, on posts and in comments."
+# Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
+date_style_full = "Full: April 18, 2026"
+date_style_medium = "Medium: Apr 18, 2026"
+date_style_short = "Short: 4/18/2026"
 frame = "Frame pictures"
 frame_help = "Puts a solid frame around each picture in a post and around the post's cover. A picture that is also a link gets no frame. Captions stay outside the frame."
 frame_width = "Frame width"
