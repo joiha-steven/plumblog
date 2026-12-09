@@ -133,7 +133,7 @@ impl<'a> Database<'a> {
 const PUT_SETTING: &str = "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
      ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
      updated_at = excluded.updated_at";
-/// `bump` (crates/worker/src/d1/mod.rs): new settings must not be served from old cache keys.
+/// `bump` (`crates/worker/src/d1/version_rules.rs`): new settings must not be served from old cache keys.
 const BUMP: &str = "UPDATE site SET content_version = content_version + 1 WHERE id = 1 AND (1)";
 /// `ensure_site_id`'s insert (crates/worker/src/d1/signin.rs): never overwrites.
 const ENSURE_SITE_ID: &str = "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \

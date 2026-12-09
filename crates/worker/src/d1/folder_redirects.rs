@@ -1,7 +1,7 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{FolderRedirectStore, MAX_FOLDER_RULES, Redirect};
 
-use super::{D1Store, Failure, bound, bump, bump_if, guard, int, text};
+use super::{D1Store, Failure, bound, guard, int, text};
 
 /// The reader's folder lookup: one primary-key probe per folder of the request (at most
 /// `MAX_FOLDER_DEPTH`), the deepest folder winning.
@@ -80,8 +80,6 @@ impl FolderRedirectStore for D1Store {
             PUT_SQL,
             &[text(folder), text(to), int(now)?],
         )?);
-        // Reader 404s depend on the rules.
-        stmts.push(bump(self)?);
         match self.batch_guarded("put_folder_redirect", stmts).await {
             Ok(_) => Ok(()),
             Err(Failure::Guard) => Err(limit()),
@@ -90,17 +88,12 @@ impl FolderRedirectStore for D1Store {
     }
 
     async fn delete_folder_redirect(&self, folder: &str) -> Result<()> {
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM redirect_prefixes WHERE from_prefix = ?)",
-            &[text(folder)],
-        )?;
         let del = self.stmt(
             "delete_folder_redirect",
             "DELETE FROM redirect_prefixes WHERE from_prefix = ?",
             &[text(folder)],
         )?;
-        self.batch("delete_folder_redirect", vec![bump, del])
+        self.batch("delete_folder_redirect", vec![del])
             .await
             .map(drop)
     }

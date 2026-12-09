@@ -63,18 +63,42 @@ pub fn that(what: &str, cond: bool) -> Check {
     }
 }
 
-pub async fn version<S: Store>(db: &S) -> Got<i64> {
-    ok("content_version", db.content_version().await)
+thread_local! {
+    /// The case's last version step: (the version it expected, the version the store had).
+    static STEP: std::cell::Cell<(i64, i64)> = const { std::cell::Cell::new((1, 1)) };
 }
 
-/// The content version must be `want` after `what`.
+/// A case starts on an empty store, at version 1.
+pub fn start_case() {
+    STEP.with(|s| s.set((1, 1)));
+}
+
+/// The content version now; later [`version_is`] steps count from it.
+pub async fn version<S: Store>(db: &S) -> Got<i64> {
+    let v = ok("content_version", db.content_version().await)?;
+    STEP.with(|s| s.set((v, v)));
+    Ok(v)
+}
+
+/// The content version after `what`, against the case's last step: `want` above the last
+/// expected value means it must have moved, `want` equal means it must not have. How far it
+/// moves is the store's business: D1's triggers (migration 0039) bump per statement, the
+/// memory store per call, and the cache only needs a new key for new content and the same
+/// key for none. `want` below the last step (a reset) must match exactly.
 pub async fn version_is<S: Store>(db: &S, what: &str, want: i64) -> Check {
-    let got = version(db).await?;
-    if got == want {
+    let got = ok("content_version", db.content_version().await)?;
+    let (last_want, last_got) = STEP.with(std::cell::Cell::get);
+    STEP.with(|s| s.set((want, got)));
+    let (fine, expected) = match want.cmp(&last_want) {
+        std::cmp::Ordering::Greater => (got > last_got, format!("a move above {last_got}")),
+        std::cmp::Ordering::Equal => (got == last_got, format!("{last_got} (no move)")),
+        std::cmp::Ordering::Less => (got == want, want.to_string()),
+    };
+    if fine {
         Ok(())
     } else {
         Err(format!(
-            "content version after {what}: expected {want}, got {got}"
+            "content version after {what}: expected {expected}, got {got}"
         ))
     }
 }

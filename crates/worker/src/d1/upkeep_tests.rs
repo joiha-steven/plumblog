@@ -67,12 +67,7 @@ fn cron_scheduled_queries_seek_the_partial_index() {
         !due.contains("TEMP B-TREE"),
         "the due order is the index's: {due}"
     );
-    let [redirects, cond] = publish_sql();
-    for sql in [
-        redirects,
-        format!("SELECT {cond}"),
-        PUBLISH_ONE_SQL.to_owned(),
-    ] {
+    for sql in [publish_sql(), PUBLISH_ONE_SQL.to_owned()] {
         let p = joined(&c, &sql);
         assert!(!p.contains("SCAN posts"), "{sql}:\n{p}");
     }
@@ -268,7 +263,7 @@ fn publish_and_queue_commit_together_and_skip_a_post_edited_since_the_read() {
     );
     let picked = picked_json(&due);
     let args = || vec![Value::Text(picked.clone()), Value::Integer(now)];
-    let [redirects, _] = publish_sql();
+    let redirects = publish_sql();
     let tx = c.unchecked_transaction().unwrap();
     run(&tx, &redirects, args());
     let mut published = Vec::new();

@@ -322,12 +322,18 @@ export function loadExtra(): Promise<void> {
 }
 
 /**
+ * Toasts stand in one labelled landmark (axe `region`: content outside every landmark is missed by landmark
+ * navigation). Made with the first toast and removed with the last, so no empty landmark is listed between them.
+ */
+export const toastBox = (): HTMLElement => document.getElementById("toasts") ?? document.body.appendChild(h("aside", { id: "toasts", "aria-label": t("admin.state.toasts") }));
+
+/**
  * A short note at the bottom of the screen, read out through the live region; with a link or a button
  * (`toast(text, { action })`) it stays until closed. `toast(text, ms?, link?)` and `toast(text, options)` both work.
  */
 export function toast(text: string, a?: number | ToastOptions, link?: { text: string; href: string }): void {
   if (extra) return extra.toast(text, a, link);
-  void loadExtra().then(() => (extra ? extra.toast(text, a, link) : document.body.append(h("div", { class: "toast", role: "status" }, text))));
+  void loadExtra().then(() => (extra ? extra.toast(text, a, link) : toastBox().append(h("div", { class: "toast", role: "status" }, text))));
 }
 
 /** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */

@@ -631,7 +631,8 @@ test("discard keeps copies younger than five minutes", async () => {
   }
 });
 
-test("two commits with the same body: one 200, one 409; one bump, the trash written once", async () => {
+// version-moves: MediaCleanCommit
+test("two commits with the same body: one 200, one 409; the version moves, the trash written once", async () => {
   const it = await oldItem();
   const old = keysOf(it.id);
   const body = await stageAll(it.id);
@@ -643,7 +644,9 @@ test("two commits with the same body: one 200, one 409; one bump, the trash writ
   assert.equal(won.status, 200, won.text);
   assert.equal(res.status, 409, res.text);
   assert.equal(res.json.error, "media.clean_conflict");
-  assert.equal(version(), v0 + 1, "content_version bumped once");
+  // The triggers of 0039 bump once per statement that changes a reader row, so the count is
+  // not pinned: only that the winner moved it.
+  assert.ok(version() > v0, "content_version moved");
   assert.deepEqual(trashKeys(), [...old].sort(), "the winner queued the old keys once; the loser none");
   await assertClean(it.id);
   for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
@@ -728,7 +731,7 @@ test("a discard that HEADs before a commit lands keeps the copies; a spare copy 
 });
 
 /** Everything a commit may change for `items`, as one string. */
-function batchState(items) {
+function batchState(items, { withVersion = true } = {}) {
   const each = items.map((it) => [
     w.query(`SELECT r2_key, variants_json, sha256, bytes, clean_run FROM media WHERE id = ${it.id}`),
     w.query(`SELECT markdown, html, excerpt, version FROM posts WHERE id = ${it.post}`),
@@ -736,7 +739,7 @@ function batchState(items) {
     w.query(`SELECT body, body_html FROM comments WHERE post_id = ${it.post} ORDER BY id`),
     w.query(`SELECT body FROM posts_fts WHERE rowid = ${it.post}`),
   ]);
-  return JSON.stringify([each, trashKeys(), version()]);
+  return JSON.stringify([each, trashKeys(), withVersion ? version() : null]);
 }
 /** Item `it` named in a comment and an older revision too. */
 function moreNames(it) {
@@ -751,7 +754,7 @@ async function stageItems(items) {
   return out;
 }
 
-test("a batch of three commits in one call: every item clean, one bump", async () => {
+test("a batch of three commits in one call: every item clean, the version moves", async () => {
   who = "otto";
   const items = [await oldItem(), await oldItem(), await oldItem()];
   for (const it of items) moreNames(it);
@@ -761,7 +764,7 @@ test("a batch of three commits in one call: every item clean, one bump", async (
   const r = await commitAll(bodies);
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(r.json.old_keys_left, old.flat(), "every item's old keys are queued");
-  assert.equal(version(), v0 + 1, "one content bump for the batch");
+  assert.ok(version() > v0, "the batch moved the content version");
   for (const [i, it] of items.entries()) {
     assert.deepEqual(keysOf(it.id), partsOf(bodies[i]));
     const orig = partsOf(bodies[i])[0].split("/").pop();
@@ -787,12 +790,14 @@ test("a batch whose middle item lost its race changes nothing for any of the thr
     // A size added to the middle item after it was staged: its row no longer matches.
     const add = await call("POST", `/api/v1/media/${items[1].id}/variants`, { raw: avif, query: { mime: "image/avif", width: 64, height: 48, sha256: sha(avif) } });
     assert.equal(add.status, 201, add.text);
-    before = batchState(items);
+    before = batchState(items, { withVersion: false });
   });
   assert.equal(res.status, 409, res.text);
   assert.equal(res.json.error, "media.clean_conflict");
   assert.equal(res.json.media_id, items[1].id, "the error names the middle item");
-  assert.equal(batchState(items), before, "no row, post, revision, comment, search text, trash entry or version changed");
+  // The first item's rows moved and moved back inside the batch: the triggers of migration
+  // 0039 bump the version for each move (a spare cache miss, never a stale page).
+  assert.equal(batchState(items, { withVersion: false }), before, "no row, post, revision, comment, search text or trash entry changed");
   await everythingRenders(items.map((it) => it.slug));
   // Staged again, the same three commit.
   assert.equal((await commitAll(await stageItems(items))).status, 200);

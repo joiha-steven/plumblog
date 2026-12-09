@@ -5,6 +5,7 @@ mod cache;
 mod cover;
 mod db;
 mod docs;
+mod due;
 mod folders;
 pub(crate) mod menu;
 mod prerender;
@@ -316,8 +317,8 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         crate::theme_package::prepare(env, &d1).await;
         return live(src, &db, &origin, &path, &query).await;
     }
-    // From the store: option and plugin changes bump it too, so they reach cached pages.
-    let version = match db.content_version().await {
+    // From the store (every write readers can see bumps it), after any due scheduled post.
+    let version = match due::version(&d1, req, env).await {
         Ok(v) => v,
         Err(e) => return Ok(failure(&format!("content version: {e}"))),
     };

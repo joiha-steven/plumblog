@@ -121,6 +121,7 @@
   "restore-reset.test.mjs": 36.5,
   "row-menu-keys.test.mjs": 13.1,
   "run.test.mjs": 4.1,
+  "scheduled-on-time.test.mjs": 26.3,
   "search-cache.test.mjs": 32.8,
   "search.test.mjs": 21.1,
   "series.test.mjs": 18.4,
@@ -145,6 +146,8 @@
   "update-counter.test.mjs": 47.9,
   "update-deploy.test.mjs": 39.9,
   "update-run.test.mjs": 27.6,
+  "version-moves.test.mjs": 9.3,
+  "version-rows.test.mjs": 11.1,
   "webhooks-api.test.mjs": 41.2,
   "webhooks.test.mjs": 34.5
  },
@@ -237,7 +240,8 @@
    "stats-rollup.test.mjs",
    "taxonomy-moves.test.mjs",
    "taxonomy-sort.test.mjs",
-   "update-counter.test.mjs"
+   "update-counter.test.mjs",
+   "version-moves.test.mjs"
   ],
   "5": [
    "admin-media-files.test.mjs",
@@ -274,7 +278,8 @@
    "subreq-guard.test.mjs",
    "switcher.test.mjs",
    "update-deploy.test.mjs",
-   "update-run.test.mjs"
+   "update-run.test.mjs",
+   "scheduled-on-time.test.mjs"
   ],
   "6": [
    "admin-comments.test.mjs",
@@ -304,7 +309,8 @@
    "site-timezone.test.mjs",
    "stats-read.test.mjs",
    "syslog.test.mjs",
-   "unicode-slugs.test.mjs"
+   "unicode-slugs.test.mjs",
+   "version-rows.test.mjs"
   ]
  }
 }

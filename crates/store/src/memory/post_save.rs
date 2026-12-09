@@ -1,6 +1,6 @@
 //! `save_post`: validation first, then every row the save touches.
 
-use plumblog_model::{Error, PostId, Result, RevisionId, UserId};
+use plumblog_model::{Error, MediaId, PostId, Result, RevisionId, UserId};
 
 use super::{State, conflict, invalid, next_seq, post_not_found};
 use crate::{NewRevision, Post, PostStatus, Revision, SavePost, Saved, search};
@@ -185,7 +185,7 @@ impl State {
             old.as_ref(),
             &input.search_text,
             input.revision,
-            input.now,
+            (input.now, &input.media_ids),
         )?;
         self.posts.insert(id, post);
         if let Some(k) = input.client_id.filter(|_| old.is_none()) {
@@ -197,6 +197,19 @@ impl State {
         Ok(Saved { id, wrote: true })
     }
 
+    /// Whether post `id`'s media links would change to `ids` (D1's `post_media` triggers).
+    fn media_changed(&self, id: PostId, ids: &[MediaId]) -> bool {
+        let mut was: Vec<MediaId> = (self.post_media.iter())
+            .filter(|(p, _)| *p == id)
+            .map(|(_, m)| *m)
+            .collect();
+        let mut now = ids.to_vec();
+        was.sort_unstable();
+        now.sort_unstable();
+        now.dedup();
+        was != now
+    }
+
     /// Rows that follow a saved post: search text, revision, redirects, version.
     fn index_and_link(
         &mut self,
@@ -204,8 +217,9 @@ impl State {
         old: Option<&Post>,
         search_text: &str,
         revision: Option<NewRevision>,
-        now: i64,
+        (now, media_ids): (i64, &[MediaId]),
     ) -> Result<()> {
+        let seen = shown_changed(old, post) || self.media_changed(post.id, media_ids);
         let id = post.id;
         self.fts
             .insert(id, (search::fold(&post.title), search::fold(search_text)));
@@ -236,9 +250,27 @@ impl State {
         if post.status == PostStatus::Published {
             self.take_path(&new_path);
         }
-        if was_published || post.status == PostStatus::Published {
+        // As D1's triggers (migration 0039): only a change a reader could see moves it.
+        if (was_published || post.status == PostStatus::Published) && seen {
             self.bump();
         }
         Ok(())
     }
+}
+
+/// Whether `new` differs from `old` in anything a reader page shows: every field but the
+/// ones D1's posts trigger ignores (`version_rules.rs`: ids, times, version, word goal, the
+/// excerpt decision).
+fn shown_changed(old: Option<&Post>, new: &Post) -> bool {
+    let Some(old) = old else { return true };
+    let view = |p: &Post| Post {
+        trashed_from: None,
+        created_at: 0,
+        updated_at: 0,
+        version: 0,
+        word_goal: None,
+        excerpt_auto: None,
+        ..p.clone()
+    };
+    view(old) != view(new)
 }

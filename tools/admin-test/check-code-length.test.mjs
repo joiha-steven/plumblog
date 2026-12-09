@@ -292,6 +292,22 @@ test("functions: typed and curried arrows count once; names from assignments", (
   assert.deepEqual(found(`const h = ok ? () => {\n${b}\n} : null;`), ["h:12"]);
 });
 
+// `function f(): () => Promise<boolean> {` was read as an arrow running to the end of the file (2026-12-09).
+test("functions: a return type that is a function type is not an arrow", () => {
+  const b = body(10);
+  const after = `\nexport function next() {\n${b}\n}\n`;
+  assert.deepEqual(found(`function f(api: Api): () => Promise<boolean> {\n${b}\n}${after}`), ["f:12", "next:12"]);
+  assert.deepEqual(found(`const o = {\n  get(): (x: number) => void {\n${b}\n  },\n};${after}`), ["get:12", "next:12"]);
+  assert.deepEqual(found(`export async function g(): Promise<() => void> {\n${b}\n}${after}`), ["g:12", "next:12"]);
+  assert.deepEqual(found(`const p = {\n  get<T>(): () => T {\n${b}\n  },\n};${after}`), ["get:12", "next:12"], "a generic method");
+  assert.deepEqual(found(`class C {\n  #get(): () => void {\n${b}\n  }\n}${after}`), ["get:12", "next:12"], "a private method");
+  assert.deepEqual(found(`const n = {\n  get<T extends A<B>>(): () => T {\n${b}\n  },\n};${after}`), ["get:12", "next:12"], "a nested generic, function return type");
+  assert.deepEqual(found(`class D {\n  run<T extends Map<K, V>>(x: T) {\n${b}\n  }\n}${after}`), ["run:12", "next:12"], "a nested generic method is counted");
+  // Known gap: generics nested two levels deep (`<T extends A<B<C>>>`) are not read as a method head.
+  // A ternary that ends in an arrow is still an arrow.
+  assert.deepEqual(found(`const h = ok ? f(a) : () => {\n${b}\n};`), ["h:12"]);
+});
+
 test("rust test modules: all(test, ..), same line, brace on the next line, raw C strings, pub(in ..)", () => {
   const cases = {
     "all.rs": `#[cfg(all(test, feature = "x"))]\nmod t {\n${body(900)}\n}\n`,

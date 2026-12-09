@@ -130,7 +130,7 @@ export function parseAssetPath(path) {
     if (d === null || d === "" || d === "." || d === ".." || d.includes("\\") || d.includes("/")) return null;
     file.push(d);
   }
-  return { kind, docKey: ref.docKey, hash16, file: file.join("/") };
+  return { kind, id: `${author}/${name}`, version, docKey: ref.docKey, hash16, file: file.join("/") };
 }
 
 // crates/model/src/package_store.rs content_type; unknown is application/octet-stream.
@@ -171,6 +171,26 @@ async function assetsOf(MEDIA, docKey, hash16) {
 const notFound = () => new Response(null, { status: 404 });
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
+// `plumblog_syslog::event::escape`: the detail column holds a subject line and `key<TAB>value` lines.
+const esc = (v) => String(v).replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\t", "\\t");
+const LOG_MISSING = "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) SELECT ?1, ?2, 'package.file_missing', NULL, NULL, ?3 WHERE NOT EXISTS (SELECT 1 FROM system_log WHERE kind = 'package.file_missing' AND detail = ?3)";
+
+/**
+ * A reader asked for `at.file` of `at.id` `at.version` and its stored copy is gone (serveAsset):
+ * one system log row per file of a version, however many isolates see it (one statement, so two
+ * cannot both insert; the kind's index keeps the check small). Once retention prunes it, a still
+ * missing file is logged again. `rid`: the request's cf-ray, else a random id.
+ */
+async function logMissingFile(DB, rid, at) {
+  const id = /^[A-Za-z0-9-]{1,64}$/.test(rid ?? "") ? rid : crypto.randomUUID();
+  // No `id@version` subject: the log reads an `@` with a dot after it as an email and hides it.
+  const detail = `${esc(`${at.id} ${at.version}`)}\nkind\t${esc(at.kind)}\nhash\t${esc(at.hash16)}\npath\t${esc(at.file)}`;
+  await DB.prepare(LOG_MISSING).bind(Date.now(), id, detail).run();
+}
+
+// Files this isolate already reported missing (logMissingFile).
+const MISSING = new Set();
+
 /**
  * `GET|HEAD /_pkg/<theme|plugin>/<author>/<name>/<version>-<hash16>/<path>`: a file the document lists
  * under `assets`, from its blob, and nothing else under the prefix, so no URL reads an
@@ -210,6 +230,14 @@ export async function serveAsset(req, url, env, ctx) {
     const obj = await env.MEDIA.get(BLOBS + sha);
     if (!obj) {
       console.warn(`${at.kind}.package_file_missing doc=${at.docKey} path=${at.file} sha=${sha}`);
+      // The owner sees it in the system log, written once per file of a version (logMissingFile);
+      // this isolate asks D1 once per file, so repeated 404s cost nothing more.
+      const k = at.docKey + "/" + at.file;
+      if (!MISSING.has(k)) {
+        MISSING.add(k);
+        const rid = req.headers.get("cf-ray");
+        ctx.waitUntil(logMissingFile(env.DB, rid, at).catch((e) => (MISSING.delete(k), console.warn(`package.file_missing log failed: ${e?.message ?? e}`))));
+      }
       return notFound();
     }
     res = new Response(obj.body, { headers });
