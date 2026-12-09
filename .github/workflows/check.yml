@@ -166,12 +166,37 @@ jobs:
       - name: Admin in WebKit
         run: scripts/webkit-smoke
 
-  # The one required check, still named "check": it passes only when every shard and WebKit did.
+  # Dependency gate (scripts/deps-audit, docs/decisions/2026-12-10-dependency-audit.md): licenses,
+  # bans and sources always; known advisories only when this change touches a manifest or lockfile,
+  # so a new upstream advisory never turns every open PR red at once (the nightly audit-nightly.yml
+  # checks main and opens an issue). About a minute, beside the shards.
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        # HEAD^1 is main: the change is HEAD^1..HEAD (scripts/deps-audit pr).
+        with:
+          fetch-depth: 2
+      - name: Install pinned toolchain (reads rust-toolchain.toml)
+        run: rustup toolchain install --profile minimal
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # PRs, the merge queue and main: by the change. A release (release.yml calls this workflow,
+      # so github.workflow is the caller's name) checks every advisory before it ships.
+      - name: scripts/deps-audit
+        run: scripts/deps-audit ${{ github.workflow == 'check' && 'pr' || 'all' }}
+
+  # The one required check, still named "check": it passes only when every shard, WebKit and the
+  # dependency audit did.
   check:
-    needs: [shard, webkit]
+    needs: [shard, webkit, audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.shard.result }}" = success
       - run: test "${{ needs.webkit.result }}" = success
+      - run: test "${{ needs.audit.result }}" = success

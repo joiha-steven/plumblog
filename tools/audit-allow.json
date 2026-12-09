@@ -1,0 +1,9 @@
+{
+  "allow": [
+    {
+      "id": "GHSA-37g9-w4hg-h9qr",
+      "package": "ws (via wrangler > miniflare)",
+      "why": "Memory exhaustion from unbounded pong replies in a ws WebSocket server. Only wrangler's local dev server (miniflare) uses it: the Worker tests and `wrangler dev` on a contributor's machine, bound to localhost; `wrangler deploy` opens no WebSocket server and a deployed blog never runs this code. Removed by the wrangler bump that brings ws >= 8.23.0."
+    }
+  ]
+}

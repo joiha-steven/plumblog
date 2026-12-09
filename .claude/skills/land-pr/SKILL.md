@@ -59,19 +59,19 @@ Don't poll CI: Auto-fix and the main session watch it.
 | `check shard 1/8` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
 | `check shard 2/8` to `8/8` | each builds and runs a seventh of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
-| `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
+| `dependency audit` | `scripts/deps-audit pr`: licenses, bans, sources; advisories when a manifest or lockfile changed | ~30 s |
+| `check` | the required status; passes only if every shard, the WebKit job and the dependency audit passed | seconds |
 
 - A new push cancels the PR's older run.
 - A rerun re-tests its run's old merge commit (#498, #501): rerun only if main has not moved; else merge main and push.
 - `fresh` (required too) re-runs the text rules on the PR merged with main's tip as main moves: red = merge main.
-- Merge queue (when its ruleset exists, docs/decisions/2026-12-09-merge-queue.md): once `check` is green,
-  `gh pr merge --auto` queues the PR and the queue re-runs `check` on it plus the PRs ahead; no merging main
-  (conflicts aside). A rejected PR leaves the queue: read `gh run list --event merge_group`, fix, push; the PM
-  re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`, then `git pull` before the next push.
+- Merge queue (when its ruleset exists, docs/decisions/2026-12-09-merge-queue.md): once `check` is green, `gh pr merge --auto`
+  queues the PR and the queue re-runs `check` on it plus the PRs ahead; no merging main (conflicts aside). A rejected PR
+  leaves the queue: read `gh run list --event merge_group`, fix, push; the PM re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`, then `git pull` before the next push.
+- `dependency audit` red: `NOT CHECKED` = network, rerun that job; an advisory or license finding = bump, or an entry with its why (`deny.toml`, `tools/audit-allow.json`).
 - Logs: `gh run view <run-id> --job <job-id> --log`; each shard ends its timing table in a totals line (`grep "worker-test:"`).
 
-A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on
-the PR, and open or update an issue for the flake. Never rerun until green without saying so.
+A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake. Never rerun until green without saying so.
 
 ## 5. Merge conflict
 
