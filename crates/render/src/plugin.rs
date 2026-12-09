@@ -196,7 +196,7 @@ impl Plugin {
         }
         let js = asset(&m.js)?
             .into_iter()
-            .map(|p| crate::asset::join(assets_url, &p))
+            .map(|p| format!("{assets_url}/{p}"))
             .collect();
         let strings = locale_strings(files, None).map_err(|e| err(e.detail))?;
         let english = strings.get("en").cloned().unwrap_or_default();
