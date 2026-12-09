@@ -594,7 +594,11 @@ test("Appearance: the color control on a failed save, offline and without permis
   s.click(swatches(s, "light").mine);
   s.type("#app-accent-light", "#123456");
   await s.submit();
-  assert.equal(s.$("#app-accent").getAttribute("aria-invalid"), "true");
+  // A server error names no code, so both inputs carry it; the group stays described by it.
+  for (const m of ["light", "dark"]) {
+    assert.equal(s.$(`#app-accent-${m}`).getAttribute("aria-invalid"), "true", m);
+    assert.equal(s.$(`#app-accent-${m}`).getAttribute("aria-describedby"), "app-accent-err", m);
+  }
   assert.match(s.$("#app-accent").getAttribute("aria-describedby"), /app-accent-err/);
   assert.match(s.$("#app-accent-err").textContent, /Only the owner/);
   assert.equal(s.$("#app-accent-light").value, "#123456", "the choice stays on the page to try again");
@@ -1498,10 +1502,40 @@ test("Appearance: an invalid color code is stopped before Save sends, with the m
   await s.submit();
   assert.equal(s.writes().length, 0, "nothing reaches the server");
   assert.equal(s.$("#app-accent-err").hidden, false);
-  assert.match(s.$("#app-accent-err").textContent, /Use a color code such as/);
-  // The color control's group carries the error (both codes are one value), and focus goes into it.
-  assert.equal(s.$("#app-accent").getAttribute("aria-invalid"), "true");
+  assert.equal(s.$("#app-accent-err").textContent, "Light: use a color code such as #8a2d6f.");
+  // The Light code failed: its input carries the error and takes focus; Dark is left alone.
+  assert.equal(s.$("#app-accent-light").getAttribute("aria-invalid"), "true");
+  assert.equal(s.$("#app-accent-light").getAttribute("aria-describedby"), "app-accent-err");
+  assert.equal(s.$("#app-accent-dark").getAttribute("aria-invalid"), null);
+  assert.equal(s.$("#app-accent").getAttribute("aria-invalid"), null, "the group names no bad input");
   assert.match(s.$("#app-accent").getAttribute("aria-describedby"), /app-accent-err/);
-  assert.ok(s.$("#app-accent").contains(win.document.activeElement), "focus lands in the color control");
+  assert.equal(win.document.activeElement, s.$("#app-accent-light"), "focus lands on the bad code");
   assert.equal(s.$("form .save-bar").hidden, false, "still unsaved: the bar stays");
+});
+
+test("Appearance: a bad Dark code marks the Dark input and names the Dark row", async () => {
+  const s = await mount("appearance");
+  s.type("#app-accent-dark", "#12");
+  await s.submit();
+  assert.equal(s.writes().length, 0);
+  assert.equal(s.$("#app-accent-err").textContent, "Dark: use a color code such as #8a2d6f.");
+  assert.equal(s.$("#app-accent-dark").getAttribute("aria-invalid"), "true");
+  assert.equal(s.$("#app-accent-light").getAttribute("aria-invalid"), null);
+  assert.equal(win.document.activeElement, s.$("#app-accent-dark"));
+  // Both bad: the plain message, both inputs marked, focus on Light.
+  s.type("#app-accent-light", "nope");
+  await s.submit();
+  assert.equal(s.$("#app-accent-err").textContent, "Use a color code such as #8a2d6f.");
+  for (const m of ["light", "dark"]) assert.equal(s.$(`#app-accent-${m}`).getAttribute("aria-invalid"), "true", m);
+  assert.equal(win.document.activeElement, s.$("#app-accent-light"));
+  // Fixed: nothing stays marked and the save goes out.
+  s.type("#app-accent-light", "#112233");
+  s.type("#app-accent-dark", "#445566");
+  await s.submit();
+  assert.equal(s.$("#app-accent-err").hidden, true);
+  for (const m of ["light", "dark"]) {
+    assert.equal(s.$(`#app-accent-${m}`).getAttribute("aria-invalid"), null, m);
+    assert.equal(s.$(`#app-accent-${m}`).getAttribute("aria-describedby"), null, m);
+  }
+  assert.equal(s.writes().length, 1);
 });

@@ -1,0 +1,1 @@
+- In a theme's color option, a bad color code now says which row it is in ("Light: use a color code...") and marks that code's box for screen readers, and the cursor goes straight to it.

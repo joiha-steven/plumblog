@@ -16,6 +16,7 @@
 use crate::SLOTS;
 use crate::css;
 use crate::options::{Group, OptionDecl, Owner, Schema, safe_path};
+use crate::problem::{Problem, ProblemKind};
 use crate::theme::{Catalogs, Descriptions, ThemeError, ThemeFiles, catalogs, locale_strings};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -114,76 +115,67 @@ impl Plugin {
         files: &dyn ThemeFiles,
         assets_url: &str,
     ) -> Result<Self, ThemeError> {
-        let err = |m: String| ThemeError::new(format!("plugins/{folder}/{m}"));
+        let err = |p: Problem| ThemeError::new(p.in_plugin(folder));
+        let file = |kind, path: &str| err(Problem::new(kind, &[("path", path)]));
         if !is_name(folder) {
-            return Err(err(
-                "plugin names are lowercase letters, digits and -, starting with a letter".into(),
-            ));
+            return Err(err(Problem::new(ProblemKind::PluginNameInvalid, &[])));
         }
         let src = files
             .read(MANIFEST)
-            .ok_or_else(|| err(format!("{MANIFEST} is missing")))?;
-        let m: Manifest = serde_json::from_str(src).map_err(|e| err(format!("{MANIFEST}: {e}")))?;
-        crate::contract::check_api(m.api.as_ref()).map_err(|e| err(format!("plugin.toml: {e}")))?;
+            .ok_or_else(|| file(ProblemKind::FileMissing, MANIFEST))?;
+        let m: Manifest = serde_json::from_str(src)
+            .map_err(|e| err(Problem::detail(format!("{MANIFEST}: {e}"))))?;
+        crate::contract::check_api(m.api.as_ref(), "plugin.toml").map_err(err)?;
         if m.name != folder {
-            return Err(err(format!(
-                "plugin.toml: name {:?} must match the folder name",
-                m.name
+            return Err(err(Problem::new(
+                ProblemKind::PluginNameMismatch,
+                &[("name", &m.name)],
             )));
         }
         let hosts = m.capabilities.map(|c| c.hosts).unwrap_or_default();
         check_slots(&m.slots)
             .and_then(|()| check_hosts(&hosts))
             .and_then(|()| check_requires(&m.requires))
-            .map_err(|e| err(format!("plugin.toml: {e}")))?;
-        for path in files.paths() {
-            let top = path.split('/').next().unwrap_or_default();
-            if !(path == MANIFEST
-                || path == README
-                || matches!(top, "partials" | "assets" | "locales"))
-            {
-                return Err(err(format!(
-                    "{path}: not part of a plugin (plugin.toml, README.md, partials/, assets/, locales/)"
-                )));
-            }
-            if top == "partials" && !m.slots.iter().any(|s| path == format!("partials/{s}.html")) {
-                return Err(err(format!("{path}: no slot of that name in plugin.toml")));
-            }
-        }
+            .map_err(err)?;
+        check_layout(files, &m.slots).map_err(err)?;
         let mut partials = Vec::new();
         for slot in &m.slots {
             if partials.iter().any(|(s, _): &(String, String)| s == slot) {
-                return Err(err(format!("plugin.toml: slot {slot:?} twice")));
+                return Err(err(Problem::new(ProblemKind::SlotTwice, &[("slot", slot)])));
             }
             let path = format!("partials/{slot}.html");
             let src = files
                 .read(&path)
-                .ok_or_else(|| err(format!("{path} is missing")))?;
+                .ok_or_else(|| file(ProblemKind::FileMissing, &path))?;
             if let Some(tag) = forbidden_tag(src) {
-                return Err(err(format!(
-                    "{path}: {{% {tag} %}} is not allowed; a partial only fills its slot"
+                let tag = format!("{{% {tag} %}}");
+                return Err(err(Problem::new(
+                    ProblemKind::TagForbidden,
+                    &[("path", &path), ("tag", &tag)],
                 )));
             }
             if let Some(f) = unsafe_filter(src) {
-                return Err(err(format!(
-                    "{path}: the {f} filter is not allowed; partial output is always escaped"
+                return Err(err(Problem::new(
+                    ProblemKind::FilterUnsafe,
+                    &[("path", &path), ("filter", f)],
                 )));
             }
             // Compile once here so a syntax error is a load error, not a broken page.
             let mut env = minijinja::Environment::new();
             env.add_template("partial", src)
-                .map_err(|e| err(format!("{path}: {e:#}")))?;
+                .map_err(|e| err(Problem::detail(format!("{path}: {e:#}"))))?;
             partials.push((slot.clone(), src.to_owned()));
         }
         let asset = |list: &[String]| -> Result<Vec<String>, ThemeError> {
             list.iter()
                 .map(|p| {
-                    safe_path(p).map_err(|e| err(format!("plugin.toml: {e}")))?;
+                    let path = |kind| Problem::new(kind, &[("path", p)]);
+                    safe_path(p).map_err(|_| err(path(ProblemKind::PathOutside)))?;
                     let rest = p
                         .strip_prefix("assets/")
-                        .ok_or_else(|| err(format!("plugin.toml: {p:?} must be in assets/")))?;
+                        .ok_or_else(|| err(path(ProblemKind::AssetNotInAssets)))?;
                     if files.read(p).is_none() {
-                        return Err(err(format!("{p} is missing")));
+                        return Err(file(ProblemKind::FileMissing, p));
                     }
                     Ok(rest.to_owned())
                 })
@@ -198,10 +190,10 @@ impl Plugin {
             .into_iter()
             .map(|p| format!("{assets_url}/{p}"))
             .collect();
-        let strings = locale_strings(files, None).map_err(|e| err(e.detail))?;
+        let strings = locale_strings(files, None).map_err(|e| err(e.problem))?;
         let english = strings.get("en").cloned().unwrap_or_default();
         let schema = Schema::check("plugin.toml", m.options, m.groups, &english, Owner::Plugin)
-            .map_err(err)?;
+            .map_err(|e| err(Problem::detail(e)))?;
         Ok(Self {
             name: m.name,
             version: m.version,
@@ -289,27 +281,49 @@ fn is_name(n: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// Only a plugin's own files, and a partial only for a slot the manifest lists.
+fn check_layout(files: &dyn ThemeFiles, slots: &[String]) -> Result<(), Problem> {
+    for path in files.paths() {
+        let top = path.split('/').next().unwrap_or_default();
+        let kind = if !(path == MANIFEST
+            || path == README
+            || matches!(top, "partials" | "assets" | "locales"))
+        {
+            ProblemKind::FileForeign
+        } else if top == "partials" && !slots.iter().any(|s| path == format!("partials/{s}.html")) {
+            ProblemKind::PartialNoSlot
+        } else {
+            continue;
+        };
+        return Err(Problem::new(kind, &[("path", path)]));
+    }
+    Ok(())
+}
+
 /// `slots`: each one a theme can offer.
-fn check_slots(slots: &[String]) -> Result<(), String> {
+fn check_slots(slots: &[String]) -> Result<(), Problem> {
     match slots.iter().find(|s| !SLOTS.contains(&s.as_str())) {
-        Some(slot) => Err(format!(
-            "unknown slot {slot:?}; known: {}",
-            SLOTS.join(", ")
-        )),
+        Some(slot) => Err(unknown_slot("plugin.toml", slot)),
         None => Ok(()),
     }
 }
 
+/// `slot` is not a slot a theme offers, in the manifest `file`.
+pub(crate) fn unknown_slot(file: &str, slot: &str) -> Problem {
+    Problem::new(
+        ProblemKind::SlotUnknown,
+        &[("file", file), ("slot", slot), ("known", &SLOTS.join(", "))],
+    )
+}
+
 /// `requires`: Worker binding names, each once.
-fn check_requires(list: &[String]) -> Result<(), String> {
+fn check_requires(list: &[String]) -> Result<(), Problem> {
     for (i, b) in list.iter().enumerate() {
         if !is_binding(b) {
-            return Err(format!(
-                "requires {b:?} is not a Worker binding name (A-Z, 0-9, _, starting with a letter)"
-            ));
+            return Err(Problem::new(ProblemKind::RequiresInvalid, &[("name", b)]));
         }
         if list[..i].contains(b) {
-            return Err(format!("requires {b:?} twice"));
+            return Err(Problem::new(ProblemKind::RequiresTwice, &[("name", b)]));
         }
     }
     Ok(())

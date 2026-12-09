@@ -1204,6 +1204,41 @@ reason_empty = "檔案是空的"
 reason_format = "內容不是 blog 的鎖定檔"
 reason_io = "無法讀取檔案"
 
+[cli.problem]
+# Why a theme or plugin does not load or cannot be packed: the {detail} of the findings and
+# of plugin.pack.err_problems. {host}, {path}, {file}, {name}, {slot} and {tag} are raw names.
+host_too_long = "主機「{host}」超過 253 個字元。"
+host_not_bare = "主機「{host}」必須是純小寫名稱（字母、數字、- 和點：不能帶通訊協定、路徑、連接埠、萬用字元或帳號資訊）。"
+host_no_dot = "主機「{host}」至少需要一個點，例如 api.example.com。"
+host_bad_label = "主機「{host}」中有空白的部分，或有以 - 開頭或結尾的部分。"
+host_looks_like_ip = "主機「{host}」看起來像 IP 位址；請使用網域名稱。"
+host_twice = "主機「{host}」重複列了兩次。"
+hosts_too_many = "capabilities.hosts 列了 {count} 個主機，最多允許 {max} 個。"
+needs_bindings = "它需要 Worker 繫結（{bindings}），也就是需要伺服器端程式碼；請改為內建提供。"
+host_undeclared = "{path}：用到了主機 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+name_bundled = "名稱「{name}」屬於一個內建外掛，請換一個名稱。"
+file_missing = "缺少 {path}。"
+api_malformed = "{file}：api 必須包含 min 和 max，且是從 1 開始的整數；目前是 {got}。"
+api_bad_range = "{file}：api 的 min {min} 和 max {max} 必須從 1 開始，且 min 不能大於 max。"
+api_out_of_range = "{file}：此套件執行於 API {min} 到 {max}；本部落格的 API 是 {api}。"
+colors_differ = "theme.toml：[colors.light] 和 [colors.dark] 必須定義相同的鍵。"
+slot_unknown = "{file}：沒有名為「{slot}」的插槽；可用的插槽：{known}。"
+slot_twice = "plugin.toml：插槽「{slot}」重複列了兩次。"
+slot_not_known = 'slot("{slot}") 不是插槽；可用的插槽：{known}。'
+slot_not_declared = 'slot("{slot}") 尚未宣告；請把它加到 theme.toml 的 `slots` 中（已宣告：{declared}）。'
+value_marker_missing = "{path} 中沒有可填入數值的 {marker}。"
+plugin_name_invalid = "外掛名稱只能由小寫字母、數字和 - 組成，並以字母開頭。"
+plugin_name_mismatch = "plugin.toml：名稱「{name}」必須與資料夾名稱一致。"
+requires_invalid = "plugin.toml：requires 中的「{name}」不是 Worker 繫結名稱（A-Z、0-9、_，以字母開頭）。"
+requires_twice = "plugin.toml：requires 中的「{name}」重複列了兩次。"
+file_foreign = "{path}：不屬於外掛（只允許 plugin.toml、README.md、partials/、assets/、locales/）。"
+partial_no_slot = "{path}：plugin.toml 中沒有同名的插槽。"
+tag_forbidden = "{path}：不允許使用 {tag}；partial 只能填入它自己的插槽。"
+filter_unsafe = "{path}：不允許使用 {filter} 過濾器；partial 的輸出一律會被跳脫。"
+path_outside = "plugin.toml：「{path}」必須是資料夾內的路徑。"
+asset_not_in_assets = "plugin.toml：「{path}」必須位於 assets/ 內。"
+detail = "{detail}"
+
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
 # update.signature_invalid, release.reply_invalid and release.cache_unwritable.
@@ -1900,6 +1935,7 @@ err_min = "請輸入 {min} 或更大的數字。"
 err_max = "請輸入 {max} 或更小的數字。"
 err_step = "請以 {step} 為間隔，從 {from} 開始計算。"
 err_color = "請使用色碼，例如 #8a2d6f。"
+err_color_mode = "{which}：請使用色碼，例如 #8a2d6f。"
 err_image = "請輸入完整的圖片編號，或留空。"
 plugins_hint = "在「已安裝」中開啟或關閉外掛程式，它們的選項則在「選項」中。"
 tab_installed = "已安裝"

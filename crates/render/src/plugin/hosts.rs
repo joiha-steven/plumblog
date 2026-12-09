@@ -3,6 +3,7 @@
 //! runtime sandbox (a plugin can still build a URL at run time).
 
 use super::Plugin;
+use crate::problem::{Problem, ProblemKind};
 use crate::theme::ThemeFiles;
 
 /// At most this many hosts per plugin.
@@ -12,35 +13,33 @@ pub const MAX_HOSTS: usize = 16;
 /// scheme, path, port, wildcard, IP literal or credentials.
 ///
 /// # Errors
-/// A plain reason naming the host.
-pub fn check_host(host: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("host {host:?} {why}"));
+/// The problem, naming the host.
+pub fn check_host(host: &str) -> Result<(), Problem> {
+    let bad = |kind| Err(Problem::new(kind, &[("host", host)]));
     if host.len() > 253 {
-        return bad("is longer than 253 characters");
+        return bad(ProblemKind::HostTooLong);
     }
     if !host
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
     {
-        return bad(
-            "must be a bare lowercase name (letters, digits, - and dots: no scheme, path, port, wildcard or credentials)",
-        );
+        return bad(ProblemKind::HostNotBare);
     }
     let labels: Vec<&str> = host.split('.').collect();
     if labels.len() < 2 {
-        return bad("needs at least one dot, like api.example.com");
+        return bad(ProblemKind::HostNoDot);
     }
     if labels
         .iter()
         .any(|l| l.is_empty() || l.starts_with('-') || l.ends_with('-'))
     {
-        return bad("has an empty part or a part starting or ending with -");
+        return bad(ProblemKind::HostBadLabel);
     }
     if labels
         .last()
         .is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()))
     {
-        return bad("looks like an IP address; use a domain name");
+        return bad(ProblemKind::HostLooksLikeIp);
     }
     Ok(())
 }
@@ -48,18 +47,21 @@ pub fn check_host(host: &str) -> Result<(), String> {
 /// Checks the whole list: valid entries, each once, at most [`MAX_HOSTS`].
 ///
 /// # Errors
-/// A plain reason naming the first bad host.
-pub fn check_hosts(hosts: &[String]) -> Result<(), String> {
+/// The problem with the first bad host.
+pub fn check_hosts(hosts: &[String]) -> Result<(), Problem> {
     if hosts.len() > MAX_HOSTS {
-        return Err(format!(
-            "capabilities.hosts lists {} hosts; at most {MAX_HOSTS}",
-            hosts.len()
+        return Err(Problem::new(
+            ProblemKind::HostsTooMany,
+            &[
+                ("count", &hosts.len().to_string()),
+                ("max", &MAX_HOSTS.to_string()),
+            ],
         ));
     }
     for (i, h) in hosts.iter().enumerate() {
         check_host(h)?;
         if hosts[..i].contains(h) {
-            return Err(format!("host {h:?} is listed twice"));
+            return Err(Problem::new(ProblemKind::HostTwice, &[("host", h)]));
         }
     }
     Ok(())
@@ -236,23 +238,25 @@ fn host_of(s: &str) -> Option<String> {
 /// Why `plugin` (whose files are `files`) cannot install from a package; empty when it can.
 /// `bundled` is the names of the plugins that ship inside the blog.
 #[must_use]
-pub fn package_problems(plugin: &Plugin, files: &dyn ThemeFiles, bundled: &[&str]) -> Vec<String> {
+pub fn package_problems(plugin: &Plugin, files: &dyn ThemeFiles, bundled: &[&str]) -> Vec<Problem> {
     let mut out = Vec::new();
     if !plugin.requires().is_empty() {
-        out.push(format!(
-            "needs Worker bindings ({}), which means server code; ship it bundled",
-            plugin.requires().join(", ")
+        let list = plugin.requires().join(", ");
+        out.push(Problem::new(
+            ProblemKind::NeedsBindings,
+            &[("bindings", &list)],
         ));
     }
     for (path, host) in undeclared_hosts(files, plugin.hosts()) {
-        out.push(format!(
-            "{path}: names the host {host}, which is not in [capabilities] hosts of plugin.toml"
+        out.push(Problem::new(
+            ProblemKind::HostUndeclared,
+            &[("path", &path), ("host", &host)],
         ));
     }
     if bundled.contains(&plugin.name()) {
-        out.push(format!(
-            "the name {:?} belongs to a bundled plugin; choose another name",
-            plugin.name()
+        out.push(Problem::new(
+            ProblemKind::NameBundled,
+            &[("name", plugin.name())],
         ));
     }
     out
@@ -439,7 +443,14 @@ mod tests {
         assert!(check_hosts(&many[..16]).is_ok());
         assert!(check_hosts(&many).is_err());
         let twice = vec!["a.b".to_owned(), "a.b".to_owned()];
-        assert!(check_hosts(&twice).unwrap_err().contains("twice"));
+        assert_eq!(
+            check_hosts(&twice).unwrap_err().kind,
+            ProblemKind::HostTwice
+        );
+        assert_eq!(
+            check_hosts(&many).unwrap_err().kind,
+            ProblemKind::HostsTooMany
+        );
     }
 
     fn load(manifest: &str, extra: &[(&str, &str)]) -> Result<Plugin, String> {
@@ -490,14 +501,19 @@ mod tests {
         let f: &[(&str, &str)] = &[HEAD];
         let p = load(&format!("{{{BASE}}}"), &[HEAD]).unwrap();
         assert_eq!(package_problems(&p, &f, &[]).len(), 1);
-        assert!(package_problems(&p, &f, &[])[0].contains("cdn.a.b"));
+        let first = &package_problems(&p, &f, &[])[0];
+        assert_eq!(first.kind, ProblemKind::HostUndeclared);
+        assert_eq!(first.arg("host"), Some("cdn.a.b"));
         let ok = load(
             &format!(r#"{{{BASE},"capabilities":{{"hosts":["cdn.a.b"]}}}}"#),
             &[HEAD],
         )
         .unwrap();
         assert!(package_problems(&ok, &f, &[]).is_empty());
-        assert!(package_problems(&ok, &f, &["demo"])[0].contains("bundled plugin"));
+        assert_eq!(
+            package_problems(&ok, &f, &["demo"])[0].kind,
+            ProblemKind::NameBundled
+        );
         let req = load(
             &format!(r#"{{{BASE},"requires":["STATS"],"capabilities":{{"hosts":["cdn.a.b"]}}}}"#),
             &[HEAD],
@@ -505,7 +521,7 @@ mod tests {
         .unwrap();
         let got = package_problems(&req, &f, &[]);
         assert!(
-            got.len() == 1 && got[0].contains("Worker bindings"),
+            got.len() == 1 && got[0].kind == ProblemKind::NeedsBindings,
             "{got:?}"
         );
     }

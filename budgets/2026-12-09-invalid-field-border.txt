@@ -1,0 +1,2 @@
+# why: one component rule, a refused field's border in the error color (`:is(.input, .select, .textarea)[aria-invalid="true"]`). Measured on main a96aebd8 plus #599: css 23269 -> 23289 gzip (+20), 10 B under its cap before.
+css 20
