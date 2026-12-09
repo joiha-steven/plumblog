@@ -148,8 +148,10 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
       if (v === "") note.textContent = t("admin.settings.preview_generated");
       else if (offsite) note.textContent = t("admin.settings.preview_offsite");
     } else if (src) {
+      box.classList.remove("img-empty");
       box.replaceChildren(pic(src, "img-fill", mine));
     } else {
+      box.classList.add("img-empty");
       box.replaceChildren(h("span", { class: "hint" }, v === "" ? t("admin.settings.preview_none") : ""));
       if (offsite) note.textContent = t("admin.settings.preview_offsite");
     }

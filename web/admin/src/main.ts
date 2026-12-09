@@ -3,6 +3,7 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { followSiteTitle } from "./settings-title";
 import { helpPair } from "./help";
 import { browserZone } from "./zone-clock";
 import { canModerate } from "./comments/logic";
@@ -20,6 +21,7 @@ import { applyTheme, storedTheme } from "./theme";
 import { afterPaint, chunkFailed, closePop, failed, followNetwork, head, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
+followSiteTitle(boot, () => setTitle(current(), boot.site)); // a saved title shows without a reload
 initI18n(boot, await loadText(boot.lang));
 applyTheme(storedTheme());
 
@@ -259,7 +261,7 @@ if (isAuth(first)) {
     const early: Record<string, string[]> = { webhooks: ["/api/v1/webhooks"], redirects: [REDIRECTS_FIRST], update: ["/api/v1/update"] };
     meCall = api.me();
     void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section ? (early[section] ?? []) : ["/api/v1/settings", "/api/v1/timezones"]);
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section ? (early[section] ?? []) : ["/api/v1/settings"]);
     }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
     void import("./settings").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
@@ -272,7 +274,11 @@ if (isAuth(first)) {
     } else if (section) {
       void import("./redirects/index").catch(() => undefined);
       void loadArea("redirects").catch(() => undefined);
-    } else void import("./settings-image").catch(() => undefined);
+    } else {
+      void import("./settings-general").catch(() => undefined);
+      void import("./settings-general-more").catch(() => undefined);
+      void loadArea("general").catch(() => undefined);
+    }
   } else if (first === "tags" || first === "series") {
     // Tags and Series: the chunk and the first page alongside `me` (the first row is the page's largest paint).
     startEarly(api, [taxaFirst(first)]);

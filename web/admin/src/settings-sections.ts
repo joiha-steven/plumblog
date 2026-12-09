@@ -48,7 +48,7 @@ export function redirectsSection(content: HTMLElement, api: Api, o: SettingsOpti
     // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
     content.replaceChildren(secHeader(t("admin.redirects.title"), t("admin.redirects.intro")), loadingRows(3));
     Promise.all([import("./redirects/index"), loadArea("redirects")]).then(
-      ([m]) => m.mountRedirects(content, api, { offline: o.offline }),
+      ([m]) => m.mountRedirects(content, api, { offline: o.offline, head: o.head }),
       (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),
     );
   };
