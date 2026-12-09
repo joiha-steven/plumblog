@@ -30,6 +30,10 @@ fn cap(key: &str, base: i64) -> usize {
 }
 
 fn check(key: &str, base: i64, size: usize) {
+    // Noted for the growth-against-main table (scripts/budget --growth); a failure to note never fails the test.
+    let _ = Command::new(root().join("scripts/budget"))
+        .args(["--record", key, &size.to_string()])
+        .status();
     let cap = cap(key, base);
     assert!(
         size <= cap,

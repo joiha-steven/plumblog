@@ -52,7 +52,10 @@ WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024)) # base; growth goes in budgets/ (key 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
 # cap_ok <key> <size> <cap> <what> [unit]: fails with the exact budgets/ line to add (scripts/budget --over).
-cap_ok() { [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
+cap_ok() { scripts/budget --record "$1" "$2"; [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
+
+# Sizes this run measures, for the growth-against-main table (scripts/budget --growth, issue #632).
+mkdir -p target && : > target/budget-sizes.txt
 
 mode=full
 crates=""
@@ -397,6 +400,8 @@ for f in "${files[@]}"; do
     docs/privacy.md) ;;
     # UI and design rules for themes and the admin, stated once (rules audit 2026-12-09).
     docs/design.md) ;;
+    # What is protected, from whom, each control with its test, and open gaps (#653).
+    docs/threat-model.md) ;;
     # One file per decision, so parallel PRs never edit one shared log (step "decision files").
     docs/decisions/*.md) ;;
     # One release-note bullet per file, for the same reason (scripts/check-changelog).
@@ -450,9 +455,10 @@ for f in "${files[@]}"; do
   esac
   case "$f" in *$'\n'*) bad+="newline-in-path "; echo "  bad path (newline): ${f//$'\n'/\\n}"; continue ;; esac
   rc=0
-  printf '%s' "$f" | LC_ALL=C grep -Eq '^([a-z0-9._-]+/)*[a-z0-9._-]+$|^crates/[a-z0-9_-]+/Cargo\.toml$|^\.claude/skills/[a-z0-9-]+/SKILL\.md$' || rc=$?
+  printf '%s' "$f" | LC_ALL=C grep -Eq '^([a-z0-9._-]+/)*[a-z0-9._-]+$|^crates/[a-z0-9_-]+/Cargo\.toml$|^fuzz/Cargo\.(toml|lock)$|^\.claude/skills/[a-z0-9-]+/SKILL\.md$' || rc=$?
   [ "$rc" -le 1 ] || fail "grep error while checking path $f"
-  # Cargo.toml only passes as the exact crate manifest; any other uppercase fails the first regex.
+  # Cargo.toml only passes as the exact crate manifest (and the fuzz crate's own manifest and lockfile,
+  # a workspace of its own: docs/decisions/2026-12-10-fuzz-targets.md); any other uppercase fails the first regex.
   if [ "$rc" -eq 1 ]; then bad+="$f "; echo "  bad path: $f"; fi
 done
 [ -z "$bad" ] || fail "paths must match ^[a-z0-9._/-]+\$: $bad"
@@ -568,6 +574,8 @@ limit_for() {
     # 113: the Deploy to Cloudflare button as a second install path (#457, 2026-12-08).
     README.md) echo 113 ;;
     docs/design.md) echo 150 ;;
+    # One table row per control; past this it stops being read before a security change.
+    docs/threat-model.md) echo 240 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac
@@ -594,6 +602,9 @@ manifests=()
 for f in "${files[@]}"; do [ "$(basename "$f")" = "Cargo.toml" ] && manifests+=("$f"); done
 bad=""
 for f in "${manifests[@]}"; do
+  # The fuzz crate is a workspace of its own (nightly, sanitizers, never in the wasm): the one
+  # accepted exception, each dependency with its why there (docs/decisions/2026-12-10-fuzz-targets.md).
+  [ "$f" != fuzz/Cargo.toml ] || continue
   out=$(awk -v file="$f" '
     function strip(l,   i, c, q, r) {  # drop a trailing # comment that is outside quotes
       q = ""; r = ""

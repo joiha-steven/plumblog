@@ -3,7 +3,7 @@ use plumblog_model::{Result, UserId};
 use super::{MemoryStore, State, invalid};
 use crate::{
     PostKind, PostStatus, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects,
-    from_is_live, normalize_from, normalize_to, other_spelling, post_key,
+    from_is_live, normalize_from, normalize_to, other_spelling, post_key, rows_for,
 };
 
 impl State {
@@ -182,9 +182,10 @@ impl RedirectStore for MemoryStore {
         self.write(|s| {
             s.refuse_live_from(from)?;
             let lang = s.default_lang();
-            let old = normalize_from(replaces);
-            s.redirects.remove(&other_spelling(&lang, &old));
-            s.redirects.remove(&old);
+            let keys = rows_for(&lang, replaces);
+            for key in keys.to_remove(s.redirects.contains_key(&keys.listed)) {
+                s.redirects.remove(key);
+            }
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())
@@ -209,13 +210,15 @@ impl RedirectStore for MemoryStore {
         }))
     }
 
-    async fn delete_redirect(&self, from: &str) -> Result<()> {
+    async fn delete_redirect(&self, raw: &str) -> Result<()> {
         self.write(|s| {
             let lang = s.default_lang();
-            let from = normalize_from(from);
-            let a = s.redirects.remove(&other_spelling(&lang, &from));
-            let b = s.redirects.remove(&from);
-            if a.is_some() || b.is_some() {
+            let keys = rows_for(&lang, raw);
+            let mut removed = false;
+            for key in keys.to_remove(s.redirects.contains_key(&keys.listed)) {
+                removed |= s.redirects.remove(key).is_some();
+            }
+            if removed {
                 s.bump();
             }
             Ok(())

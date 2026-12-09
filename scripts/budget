@@ -5,6 +5,8 @@
 #   scripts/budget --show <key> <base>   prints "24054 = 23885 + 169 (budgets/)", or just the cap when nothing was added
 #   scripts/budget --validate            checks every file, prints nothing when fine
 #   scripts/budget --over <key> <size> <cap>  prints what to add when a measured size is over its cap
+#   scripts/budget --record <key> <size>      appends "<key> <size>" to $BUDGET_SIZES (default target/budget-sizes.txt)
+#   scripts/budget --growth <main-sizes|-> [pr-sizes]  prints each key's growth against main and the lines to add
 # Keys: shell css frame editor-load chunk auth encoder entry stats update-js guides-js packages packages-check packages-zip pkg-assets wasm-gzip wasm-raw theme-css (spring's inlined CSS, raw) typography-sheet-text (core text sheet, raw) typography-sheet-layout (core layout sheet, raw) typography-set-writer (writer font files, total) typography-set-book (book font files, total) core-js-comments (the inlined comments script, raw). BUDGETS_DIR overrides the folder (tests).
 set -euo pipefail
 dir=${BUDGETS_DIR:-$(dirname "$0")/../budgets}
@@ -26,6 +28,60 @@ if [ "${1:-}" = --over ]; then
   echo "    $2 $((d + 3))"
   echo "  A file that already has a '$2' line: add $((d + 3)) to it. Use the size CI measured on a merge"
   echo "  with current main, never a guess (skill land-pr, size caps)."
+  exit 0
+fi
+
+sizes_file() { echo "${BUDGET_SIZES:-$(dirname "$0")/../target/budget-sizes.txt}"; }
+
+# --record: every measuring step notes its size here, so CI can compare a PR with main (issue #632).
+if [ "${1:-}" = --record ]; then
+  [ $# -eq 3 ] || bad "usage: scripts/budget --record <key> <size>"
+  case "$keys" in *" $2 "*) ;; *) bad "unknown key '$2' (known:$keys)" ;; esac
+  [[ "$3" =~ ^[0-9]+$ ]] || bad "--record: size must be a non-negative integer"
+  f=$(sizes_file); mkdir -p "$(dirname "$f")"
+  echo "$2 $3" >> "$f"
+  exit 0
+fi
+
+# --growth: a PR's size per key against main's, not against the cap. Room under the cap hides real
+# growth, and the next PR pays for it (#632: #607 measured +1211 B but only +57 showed over the cap).
+# Prints only keys that grew or have no main number, then one block of exact lines. Advisory: the
+# caps stay the gate. A key recorded twice (several measurements) counts at its largest.
+# BUDGET_PR_FILES: budgets/ files this PR adds; their lines for a key are what it already asks for.
+if [ "${1:-}" = --growth ]; then
+  [ $# -ge 2 ] && [ $# -le 3 ] || bad "usage: scripts/budget --growth <main-sizes|-> [pr-sizes]"
+  main=$2 pr=${3:-$(sizes_file)}
+  [ -s "$pr" ] || { echo "budget growth: no sizes recorded for this run ($pr), nothing to compare"; exit 0; }
+  [ "$main" = - ] || [ -s "$main" ] || main=-
+  awk -v main="$main" -v files="${BUDGET_PR_FILES:-}" -v keys="$keys" '
+    function load(f, arr,   k, v) { while ((getline < f) > 0) if (NF == 2 && $2 ~ /^[0-9]+$/ && (!($1 in arr) || $2 + 0 > arr[$1])) arr[$1] = $2 + 0; close(f) }
+    BEGIN {
+      if (main != "-") load(main, m)
+      n = split(files, fl, " ")
+      for (i = 1; i <= n; i++) while ((getline line < fl[i]) > 0) { split(line, w, " "); if (w[2] ~ /^-?[0-9]+$/) have[w[1]] += w[2] }
+    }
+    { if ($2 ~ /^[0-9]+$/ && (!($1 in p) || $2 + 0 > p[$1])) { p[$1] = $2 + 0; if (!($1 in seen)) { seen[$1] = 1; order[++cnt] = $1 } } }
+    END {
+      for (i = 1; i <= cnt; i++) {
+        k = order[i]
+        if (main == "-" || !(k in m)) { rows = rows sprintf("  %-24s %9s %9d  main unknown\n", k, "?", p[k]); unknown++; continue }
+        g = p[k] - m[k]
+        if (g <= 0) { if (g < 0) shrank++; continue }
+        h = have[k] + 0
+        need = g + 3
+        if (h >= g) st = sprintf("covered (this PR adds %d)", h)
+        else { st = (h > 0) ? sprintf("raise %d to %d", h, need) : "add line"; block = block sprintf("%s %d\n", k, need) }
+        rows = rows sprintf("  %-24s %9d %9d  %+d B   %s\n", k, m[k], p[k], g, st); grew++
+      }
+      printf "budget growth against main (key, main, this PR, growth):\n"
+      if (rows == "") printf "  no key grew%s\n", shrank ? sprintf(" (%d shrank)", shrank) : ""; else printf "%s", rows
+      if (shrank && rows != "") printf "  (%d more key(s) shrank: no line needed)\n", shrank
+      if (unknown) printf "  main has no number for %d key(s): growth unknown there, only the cap gates them\n", unknown
+      if (block != "") {
+        printf "Add these to this PR'"'"'s one budgets/<YYYY-MM-DD>-<slug>.txt under its # why: line (growth + 3, whatever room the cap has):\n"
+        n = split(block, bl, "\n"); for (i = 1; i < n; i++) printf "    %s\n", bl[i]
+      }
+    }' "$pr"
   exit 0
 fi
 

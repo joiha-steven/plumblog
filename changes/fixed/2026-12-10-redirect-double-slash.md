@@ -1,0 +1,1 @@
+- A redirect saved from an address ending in two slashes (`/old//`) now works. Before, it was saved but never sent anyone anywhere.
