@@ -1,0 +1,2 @@
+# why: "Hide the year for this year's posts": the this_year setting (daily job, option saves, the stale-year clear on the request path in pages/due.rs), its parse, and the year-less date patterns in the render runtime. CI shard 1 on bdee874f (a merge with #607 at 5b660472, which carries wasm-gzip 60, and main) measured 1644386 B against the cap 1643234 (+1152); 1155 is the line it printed. The stale-year clear added after that run is measured by the next CI run, which prints any remainder.
+wasm-gzip 1155
