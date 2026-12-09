@@ -9,6 +9,10 @@ const SHEETS: &[(&str, &str)] = &[
         "motion",
         include_str!(concat!(env!("OUT_DIR"), "/motion.css")),
     ),
+    (
+        "comments",
+        include_str!(concat!(env!("OUT_DIR"), "/comments.css")),
+    ),
     ("text", include_str!(concat!(env!("OUT_DIR"), "/text.css"))),
     (
         "layout",
@@ -76,6 +80,7 @@ mod tests {
     fn the_build_time_minify_is_the_theme_loaders() {
         let sources = [
             ("motion", include_str!("../core-css/motion.css")),
+            ("comments", include_str!("../core-css/comments.css")),
             ("text", include_str!("../../../typography/sheets/text.css")),
             (
                 "layout",

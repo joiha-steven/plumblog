@@ -306,6 +306,25 @@ async fn own_comment<S: CommentStore>(
     Ok(comment)
 }
 
+/// Whether the browser behind `key_hash` wrote comment `id` and is not blocked: two reads, no
+/// write. The Worker asks it before the limiter, so a junk key or another browser's comment is
+/// refused without a limiter row (the limiter counts only real attempts).
+///
+/// # Errors
+/// The store reads.
+pub async fn is_own<S: CommentStore>(store: &S, key_hash: &str, id: CommentId) -> Result<bool> {
+    let Some(browser) = store.commenter_by_key_hash(key_hash).await? else {
+        return Ok(false);
+    };
+    if browser.status == CommenterStatus::Blocked {
+        return Ok(false);
+    }
+    Ok(store
+        .get_comment(id)
+        .await
+        .is_ok_and(|c| trust::is_author(&c, browser.id)))
+}
+
 /// Replaces the text of the author's own comment within [`trust::EDIT_WINDOW_MS`] of posting.
 /// The status stays (an approved comment stays approved), `edited_at` is set.
 ///

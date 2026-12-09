@@ -44,7 +44,7 @@ pub use comments::{
 pub mod comment {
     pub use crate::comments::{
         BODY_MAX, LINKS_MAX, NAME_MAX, Posted, SETTING_ENABLED, check, delete_own, edit_own,
-        is_open, moderate, set_site_enabled, site_enabled, submit, submit_as,
+        is_open, is_own, moderate, set_site_enabled, site_enabled, submit, submit_as,
     };
 }
 pub use folder_redirects::{

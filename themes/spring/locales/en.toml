@@ -94,6 +94,17 @@ error_links = "Too many links: a comment may hold at most {n}."
 error_form = "The form could not be read. Please try again."
 error_check = "The spam check did not pass. Please try again; your text is still here."
 error_rate = "Too many comments from your connection. Please wait a few minutes."
+reply = "Reply"
+replying_to = "Replying to {name}"
+cancel_reply = "Cancel"
+edited = "edited"
+remembered = "After your first comment is approved, this browser is remembered so later comments appear at once."
+forget = "Forget this browser"
+notice_posted = "Thanks. Your comment is posted."
+notice_edited = "Your comment was changed."
+notice_deleted = "Your comment was taken down."
+notice_forgotten = "This browser is forgotten. Your next comment will wait for approval again."
+error_forbidden = "A comment can only be changed from the browser that wrote it."
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the

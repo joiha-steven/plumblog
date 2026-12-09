@@ -93,6 +93,17 @@ error_links = "链接太多：一条评论最多可包含 {n} 个。"
 error_form = "无法读取表单，请重试。"
 error_check = "垃圾评论检查未通过，请重试，你写的内容还在。"
 error_rate = "你的网络发表评论过于频繁，请等几分钟再试。"
+reply = "回复"
+replying_to = "回复 {name}"
+cancel_reply = "取消"
+edited = "已编辑"
+remembered = "你的第一条评论通过审核后，这个浏览器会被记住，之后的评论将立即显示。"
+forget = "忘记这个浏览器"
+notice_posted = "谢谢，你的评论已发布。"
+notice_edited = "评论已修改。"
+notice_deleted = "评论已删除。"
+notice_forgotten = "已忘记这个浏览器，你的下一条评论将再次等待审核。"
+error_forbidden = "只能在写下评论的浏览器中修改评论。"
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the

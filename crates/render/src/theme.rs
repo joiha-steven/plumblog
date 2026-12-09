@@ -1,9 +1,9 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LangLabel,
-    LanguageLink, LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, cut_words,
-    toc_tree,
+    Alternate, Body, CommentItem, CommentItemData, Comments, CommentsData, EntryData, IndexItem,
+    LangLabel, LanguageLink, LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem,
+    cut_words, toc_tree,
 };
 use crate::date::{Calendar, DateStyle};
 use crate::keys;
@@ -387,6 +387,8 @@ impl Theme {
 
         let mut env = Environment::new();
         env.set_formatter(html_formatter);
+        // The core's own partials, under `core/`: a theme includes one or ships its own file.
+        env.add_template("core/comments.html", include_str!("../core/comments.html"))?;
         if let Some(fallback) = default {
             add_templates(&mut env, fallback, |p| theme.read(p).is_none())?;
         }
@@ -1052,24 +1054,39 @@ impl Theme {
         }
     }
 
+    fn comment_item<'a>(
+        &self,
+        lang: &str,
+        i: &'a CommentItem,
+        zone: Calendar,
+    ) -> CommentItemData<'a> {
+        let (year, month, day) = zone.civil(i.created_at);
+        CommentItemData {
+            id: i.id,
+            author: &i.author,
+            owner: i.owner,
+            date_iso: format!("{year:04}-{month:02}-{day:02}"),
+            date_display: self.date_display(lang, (year, month, day), zone),
+            html: &i.html,
+            edited: i.edited,
+            reply_to: &i.reply_to,
+            replies: i
+                .replies
+                .iter()
+                .map(|r| self.comment_item(lang, r, zone))
+                .collect(),
+        }
+    }
+
     fn comments<'a>(&self, lang: &str, c: &'a Comments, zone: Calendar) -> CommentsData<'a> {
         CommentsData {
             open: c.open,
             items: c
                 .items
                 .iter()
-                .map(|i| {
-                    let (year, month, day) = zone.civil(i.created_at);
-                    CommentItemData {
-                        id: i.id,
-                        author: &i.author,
-                        owner: i.owner,
-                        date_iso: format!("{year:04}-{month:02}-{day:02}"),
-                        date_display: self.date_display(lang, (year, month, day), zone),
-                        html: &i.html,
-                    }
-                })
+                .map(|i| self.comment_item(lang, i, zone))
                 .collect(),
+            count: c.count,
             action_url: &c.action_url,
             turnstile_key: &c.turnstile_key,
             max_length: c.max_length,

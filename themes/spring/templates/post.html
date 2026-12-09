@@ -110,65 +110,10 @@
   </ul>
 </section>
 {%- endif %}
-{#- Core passes `comments` when the site and post switches are on, or when approved comments exist. #}
+{#- Core passes `comments` when the site and post switches are on, or when approved comments exist.
+    The partial is core's own (core/comments.html); the `comments` core sheet styles it. #}
 {%- if comments %}
-<section class="comments" id="comments" aria-labelledby="comments_title">
-  <h2 id="comments_title">{{ t("comments.title") }}{% if comments.items %} <span class="count">{{ comments.items | length }}</span>{% endif %}</h2>
-  {%- if comments.items %}
-  <ol class="comment-list">
-    {%- for c in comments.items %}
-    <li class="comment{% if c.owner %} is-owner{% endif %}" id="c{{ c.id }}">
-      <p class="meta"><b dir="auto">{{ c.author }}</b>{% if c.owner %}<span class="badge">{{ t("comments.owner") }}</span>{% endif %}<time datetime="{{ c.date_iso }}">{{ c.date_display }}</time></p>
-      {#- Comment HTML is rendered from plain Markdown and sanitized by core. #}
-      <div class="comment-body" dir="auto">{{ c.html | safe }}</div>
-    </li>
-    {%- endfor %}
-  </ol>
-  {%- if comments.more %}
-  <p class="comments-empty">{{ t("comments.latest_only", n=comments.items | length) }}</p>
-  {%- endif %}
-  {%- elif comments.open %}
-  {#- Closed and empty says "closed" once, below; "no comments yet" over it would cancel itself. #}
-  <p class="comments-empty">{{ t("comments.empty") }}</p>
-  {%- endif %}
-  {#- The form redirects back with ?comment=pending or ?comment=error&code=<code>. The page is
-      the cached one, so spring.js shows the matching line (as text) from this whitelist;
-      an unknown code gets the generic error. #}
-  <template id="comment_notices">
-    <p data-code="pending">{{ t("comments.notice_pending") }}</p>
-    <p data-code="error">{{ t("comments.notice_error") }}</p>
-    <p data-code="comments.unavailable">{{ t("comments.error_unavailable") }}</p>
-    <p data-code="comments.closed">{{ t("comments.error_closed") }}</p>
-    <p data-code="comments.name_invalid">{{ t("comments.error_name", n=comments.name_max_length) }}</p>
-    <p data-code="comments.body_invalid">{{ t("comments.error_body", n=comments.max_length) }}</p>
-    <p data-code="comments.too_many_links">{{ t("comments.error_links", n=comments.max_links) }}</p>
-    <p data-code="comments.form_invalid">{{ t("comments.error_form") }}</p>
-    <p data-code="comments.check_failed">{{ t("comments.error_check") }}</p>
-    <p data-code="comments.rate_limited">{{ t("comments.error_rate") }}</p>
-  </template>
-  {%- if comments.open %}
-  <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" data-check-failed="{{ t("comments.check_failed") }}">
-    <p class="form-row">
-      <label for="c_name">{{ t("comments.name") }}</label>
-      <input class="field" id="c_name" name="name" required maxlength="{{ comments.name_max_length }}" autocomplete="name">
-    </p>
-    <p class="form-row">
-      <label for="c_body">{{ t("comments.body") }}</label>
-      <textarea class="field" id="c_body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
-    </p>
-    {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
-    {#- The hint sits above the reserved box, so the box reads as the form's own space. #}
-    <p class="hint">{{ t("comments.moderated") }}</p>
-    <div class="turnstile"></div>
-    <p class="hint nojs">{{ t("comments.needs_js") }}</p>
-    <p class="form-foot">
-      <button class="btn" type="submit">{{ t("comments.submit") }}</button>
-    </p>
-  </form>
-  {%- else %}
-  <p class="comments-empty">{{ t("comments.closed") }}</p>
-  {%- endif %}
-</section>
+{% include "core/comments.html" %}
 {%- endif %}
 {%- if post.prev or post.next %}
     {#- A title in another language than the page takes its lang (CJK line rules, the reader's voice); the label keeps the page's. #}

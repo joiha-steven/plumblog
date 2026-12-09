@@ -37,7 +37,7 @@ phases build on it.
 - The Worker's rate-limit calls (`rate.rs`) and the comment-target lookup (`target.rs`) moved into
   the folder too; `api/limit.rs` and `pages/` keep no comment code.
 
-## Theme contract (built in C3)
+## Theme contract (C3a built; C3b is the script)
 - Core passes `comments`, a view model: threads with replies, counts, form state (open or closed,
   why closed, errors), flags (trusted, can edit until...), the author badge, `lang`, and the URLs
   for submit, preview, edit and paging. Today's flat `Comments`/`CommentItem` is its first shape.

@@ -9,7 +9,7 @@ font_license = "Inter: SIL Open Font License 1.1, see assets/fonts/license-inter
 # Motion tokens (--dur-1, --dur-2, --ease, --state, --lift, --sink, --zoom), @keyframes rise, the page
 # cross-fade and reduced motion come from the core sheet; `text` sets how post text reads;
 # `layout` places the column and lets wide figures, tables and code use the room beside it.
-core_css = ["motion", "text", "layout"]
+core_css = ["motion", "text", "layout", "comments"]
 
 # Plugin slots the templates fill with slot(); a plugin partial for any other slot is not shown.
 slots = ["head", "body_start", "body_end", "before_post", "after_post", "footer"]

@@ -242,7 +242,9 @@ test("hostile Markdown is stored raw and rendered safe", async () => {
   assert.ok(!/<script|<img|<[^>]*\son[a-z]+=|javascript:/i.test(item), item);
   assert.match(item, /<b dir="auto">&lt;b&gt;Mallory&lt;\/b&gt;<\/b>/);
   assert.match(item, /<a href="https:\/\/ok\.example\/" rel="nofollow ugc noopener">ok<\/a>/);
-  assert.equal((item.match(/<a /g) ?? []).length, (item.match(/rel="nofollow ugc noopener"/g) ?? []).length);
+  // Every link in the comment's text is nofollow; the Reply link under it is the theme's own.
+  const text = item.split('<div class="comment-body"')[1].split("</div>")[0];
+  assert.equal((text.match(/<a /g) ?? []).length, (text.match(/rel="nofollow ugc noopener"/g) ?? []).length);
 });
 
 test("the form carries the Turnstile key when key and origin are settings, secret or not", async () => {
