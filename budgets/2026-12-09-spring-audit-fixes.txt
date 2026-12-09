@@ -1,0 +1,2 @@
+# why: spring audit fixes (#608): the rule that fades the page behind the open search panel on wide screens, +86 B raw. Spring + demo-bar measured 48225 against the cap 48142 (+83) on a merge with main 9d101296; 86 is +83 plus the 3 B margin.
+theme-css 86
