@@ -23,7 +23,6 @@ mod lang_budget;
 mod log;
 mod log_sql;
 mod media;
-pub(crate) mod media_clean;
 mod media_upload;
 mod package_heads;
 mod post_save;

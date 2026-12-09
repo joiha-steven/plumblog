@@ -46,6 +46,7 @@ const ROUTES = [
   "POST /api/v1/series/{id}/merge",
   "GET /api/v1/media",
   "GET /api/v1/media/usage",
+  "GET /api/v1/media/uncleaned",
   "POST /api/v1/media/uploads",
   "GET /api/v1/media/uploads/{id}",
   "PUT /api/v1/media/uploads/{id}/parts/{n}",
@@ -57,11 +58,6 @@ const ROUTES = [
   "DELETE /api/v1/media/{id}",
   "GET /api/v1/media/{id}/original",
   "POST /api/v1/media/{id}/variants",
-  "POST /api/v1/media/{id}/clean/stage",
-  "POST /api/v1/media/clean/commit",
-  "POST /api/v1/media/clean/discard",
-  "POST /api/v1/media/clean/trash",
-  "GET /api/v1/media/clean/status",
   "GET /api/v1/comments",
   "GET /api/v1/comments/queue",
   "GET /api/v1/comments/counts",
@@ -225,7 +221,7 @@ describe("api v1", () => {
   // moderation data (writer and owner); users, invites and webhooks are owner only (invites
   // session only; the updater too); the icon status is the settings permission, upload usage and an upload in
   // parts need media.upload.
-  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/uploads/{id}", "GET /api/v1/media/clean/status", "GET /api/v1/update", "GET /api/v1/packages"]);
+  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/uploads/{id}", "GET /api/v1/media/uncleaned", "GET /api/v1/update", "GET /api/v1/packages"]);
 
   test("read token: every read answers (owner-only reads aside), every write is 403 and changes nothing", async () => {
     const made = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("read-target") });

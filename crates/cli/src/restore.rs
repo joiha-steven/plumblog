@@ -712,50 +712,6 @@ fn ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// Statements that drop every object the owner's database has (never SQLite's `sqlite_*` or
-/// D1's `_cf_*`): triggers, views, indexes, virtual tables (which take their shadow tables
-/// with them, hence `IF EXISTS` after), then tables. Foreign keys are checked only at the end
-/// of the import, after the dump has put the rows back. Also returns the live AUTOINCREMENT
-/// high-water marks (dropping a table drops its `sqlite_sequence` row).
-type Marks = Vec<(String, i64)>;
-
-fn drop_sql(db: &Database) -> Result<(String, Marks), ApiError> {
-    let rows = db.rows(
-        "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' \
-         AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND type IN ('table', 'view', 'trigger', \
-         'index') AND sql IS NOT NULL ORDER BY name",
-        &[],
-    )?;
-    let get = |r: &serde_json::Map<String, Value>, k: &str| {
-        r.get(k)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
-    let mut out = String::from("PRAGMA defer_foreign_keys=TRUE;\n");
-    let virt = |r: &serde_json::Map<String, Value>| {
-        get(r, "sql")
-            .trim_start()
-            .get(..20)
-            .is_some_and(|p| p.eq_ignore_ascii_case("CREATE VIRTUAL TABLE"))
-    };
-    for (ty, verb, only_virtual) in [
-        ("trigger", "TRIGGER", None),
-        ("view", "VIEW", None),
-        ("index", "INDEX", None),
-        ("table", "TABLE", Some(true)),
-        ("table", "TABLE", Some(false)),
-    ] {
-        for r in &rows {
-            if get(r, "type") != ty || only_virtual.is_some_and(|v| v != virt(r)) {
-                continue;
-            }
-            let _ = writeln!(out, "DROP {verb} IF EXISTS {};", ident(&get(r, "name")));
-        }
-    }
-    Ok((out, crate::dump::sequences(db)?))
-}
-
 // --- The run ---
 
 fn fail(run: &Run, code: Code, k: Key, args: &[(&str, String)]) -> Failure {
@@ -1257,7 +1213,8 @@ fn replace(
     version_before: Option<i64>,
     (mark, undo, date): (&str, &str, &str),
 ) -> Result<(), Stopped> {
-    let (drops, sequences) = drop_sql(db).map_err(|e| stopped("failed", run.api(&e)))?;
+    let (drops, sequences) =
+        crate::restore_drop::drop_sql(db).map_err(|e| stopped("failed", run.api(&e)))?;
     // Read again just before the import: the site kept running since step 2.
     let now = d1::content_version(db).map_err(|e| stopped("failed", run.api(&e)))?;
     let floor = version_before

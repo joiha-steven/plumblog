@@ -7,6 +7,7 @@
 mod gate;
 mod model;
 mod rules;
+pub mod sql;
 pub mod trust;
 mod view;
 

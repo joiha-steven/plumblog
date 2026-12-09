@@ -45,11 +45,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::UpdateRun
         | RouteId::UpdateProbe => None,
         RouteId::Me => Some("me"),
-        RouteId::MediaCleanStage => Some("media_clean_stage"),
-        RouteId::MediaCleanCommit => Some("media_clean_commit"),
-        RouteId::MediaCleanDiscard => Some("media_clean_discard"),
-        RouteId::MediaCleanTrash => Some("media_clean_trash"),
-        RouteId::MediaCleanStatus => Some("media_clean_status"),
+        RouteId::MediaUncleaned => Some("media_uncleaned"),
         RouteId::CommentList => Some("comment_list"),
         RouteId::CommentQueue => Some("comment_queue"),
         RouteId::CommentCounts => Some("comment_counts"),

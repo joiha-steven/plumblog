@@ -23,11 +23,6 @@ use std::io::Write;
 
 const DAY_MS: i64 = 86_400_000;
 
-/// The name of the token `blog media clean` mints for its run (it names the client in the log).
-pub const MEDIA_CLEAN_NAME: &str = "blog media clean";
-/// How long that token works: one hour, so a run that could not revoke it leaves nothing lasting.
-pub const MEDIA_CLEAN_TTL_MS: i64 = 3_600_000;
-
 /// `blog token create`.
 #[derive(Clone, Debug)]
 pub struct Create {
@@ -312,7 +307,7 @@ fn check(c: &Create, cx: &Context) -> Result<Checked, Failure> {
             &[("detail", e.detail)],
         )
     })?;
-    // media_clean is minted only by `blog media clean`, for its own run.
+    // media_clean is never minted any more: `blog media clean` runs without a site token.
     let scope = TokenScope::parse(&c.scope)
         .filter(|s| s.grantable())
         .ok_or_else(|| {
@@ -457,14 +452,9 @@ fn mint(
         })
 }
 
-/// The token of one `blog media clean` run: scope `media_clean` (only the media-clean routes),
-/// for the site's only active owner (or `login`, who must be an owner), expiring in
-/// [`MEDIA_CLEAN_TTL_MS`]. Returns it and its user's id (for the revoke's log row).
-pub(crate) fn mint_media_clean(
-    run: &Run,
-    db: &Database,
-    login: Option<&str>,
-) -> Result<(Minted, i64), Failure> {
+/// The owner `blog media clean` names in its log rows: `login`, who must be an active owner,
+/// or else the site's only active owner. Returns its id.
+pub(crate) fn clean_owner(run: &Run, db: &Database, login: Option<&str>) -> Result<i64, Failure> {
     let u = user(run, db, login)?;
     let role =
         Role::parse(&u.role).ok_or_else(|| internal(run, &format!("users.role {:?}", u.role)))?;
@@ -476,61 +466,11 @@ pub(crate) fn mint_media_clean(
             &[
                 ("login", printable(&u.login)),
                 ("role", role.as_str().to_string()),
-                ("scope", TokenScope::MediaClean.as_str().to_string()),
+                ("scope", TokenScope::Owner.as_str().to_string()),
             ],
         ));
     }
-    let expires = run.cx.now_ms + MEDIA_CLEAN_TTL_MS;
-    let m = mint(
-        run,
-        db,
-        &u,
-        role,
-        MEDIA_CLEAN_NAME,
-        TokenScope::MediaClean,
-        Some(expires),
-    )?;
-    Ok((m, u.id))
-}
-
-/// The revoke of a `blog media clean` token: [`revoke_statements`] with its log row. Public so
-/// tools/worker-test replays this exact SQL (crates/cli/tests writes it to a fixture).
-#[must_use]
-pub fn media_clean_revoke_statements(
-    id: i64,
-    user: i64,
-    now_ms: i64,
-) -> Vec<(&'static str, Vec<String>)> {
-    let log = log_row(
-        EventKind::TokenRevoked,
-        "token-revoke",
-        &user.to_string(),
-        MEDIA_CLEAN_NAME,
-        TokenScope::MediaClean.as_str(),
-        now_ms,
-    );
-    revoke_statements(&id.to_string(), &now_ms.to_string(), &log)
-}
-
-/// Sends [`media_clean_revoke_statements`]. A token already revoked (or deleted by anonymity
-/// mode's trigger) changes nothing and is not an error.
-///
-/// # Errors
-/// The D1 request failed: the token may still work until it expires.
-pub(crate) fn revoke_media_clean(
-    client: &Client,
-    db_id: &str,
-    id: i64,
-    user: i64,
-    now_ms: i64,
-) -> Result<(), crate::cloudflare::ApiError> {
-    let stmts = media_clean_revoke_statements(id, user, now_ms);
-    let stmts: Vec<(&str, Vec<&str>)> = stmts
-        .iter()
-        .map(|(sql, v)| (*sql, v.iter().map(String::as_str).collect()))
-        .collect();
-    let stmts: Vec<(&str, &[&str])> = stmts.iter().map(|(sql, v)| (*sql, &v[..])).collect();
-    Database::new(client, db_id).batch(&stmts).map(|_| ())
+    Ok(u.id)
 }
 
 fn expiry(run: &Run, at: Option<i64>) -> String {

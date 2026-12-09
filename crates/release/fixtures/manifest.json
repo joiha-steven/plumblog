@@ -4267,6 +4267,17 @@
     },
     {
       "expect": {
+        "count": 10,
+        "sha256": "d5fc9f2c86a8bf2af14b5364072f54b7e79fef45170585015bf9327dea43f9de"
+      },
+      "input": {
+        "migration": "0041_commenters.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0041_commenters.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",
