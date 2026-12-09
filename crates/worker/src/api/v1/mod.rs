@@ -14,7 +14,7 @@ mod input;
 mod lang_budget;
 mod log;
 mod media;
-mod media_clean;
+mod media_uncleaned;
 pub(crate) mod media_upload;
 mod packages;
 pub(crate) mod post_body;
@@ -132,11 +132,6 @@ pub fn raw_body(m: &Method, path: &str) -> bool {
 }
 
 pub(super) fn access(p: &Principal, route: &Route) -> Result<()> {
-    // The media-clean token's routes, checked by name: no permission holds them for it.
-    if api::MEDIA_CLEAN_ROUTES.contains(&route.id) {
-        p.media_clean_user()?;
-        return Ok(());
-    }
     match route.access {
         Access::Read => p.require_read()?,
         Access::Require(perm) => p.require(perm)?,
@@ -515,11 +510,7 @@ pub async fn dispatch(
         RouteId::MediaDelete => media::delete(ctx, p, &input).await,
         RouteId::MediaOriginal => media::original(ctx, &input).await,
         RouteId::MediaVariant => media::add_variant(ctx, p, &input, body).await,
-        RouteId::MediaCleanStage => media_clean::stage(ctx, p, &input).await,
-        RouteId::MediaCleanCommit => media_clean::commit(ctx, p, &input).await,
-        RouteId::MediaCleanDiscard => media_clean::discard(ctx, &input).await,
-        RouteId::MediaCleanTrash => media_clean::trash(ctx).await,
-        RouteId::MediaCleanStatus => media_clean::status(ctx, &input).await,
+        RouteId::MediaUncleaned => media_uncleaned::count(ctx).await,
         RouteId::CommentList => export::comments(ctx, &input).await,
         RouteId::CommentQueue => comments::queue(ctx, &input).await,
         RouteId::CommentCounts => comments::counts(ctx).await,
@@ -576,10 +567,26 @@ pub async fn dispatch(
 }
 
 fn no_route(m: &Method, path: &str) -> Error {
+    if old_clean_route(path) {
+        return Error::new(
+            ErrorCode::MediaCleanUpdateBlog,
+            format!("{} {path}: blog media clean runs in blog now", m.as_ref()),
+        );
+    }
     Error::new(
         ErrorCode::RouteNotFound,
         format!("no route {} {path}", m.as_ref()),
     )
+}
+
+/// The routes `blog` before 0.1.2 called for `blog media clean` (removed with #617): answered
+/// 410 `media.clean_update_blog` instead of a bare 404, so an old CLI says what to do.
+fn old_clean_route(path: &str) -> bool {
+    path.starts_with("/api/v1/media/clean/")
+        || path
+            .strip_prefix("/api/v1/media/")
+            .and_then(|r| r.strip_suffix("/clean/stage"))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(super) fn access_text(a: Access) -> &'static str {
@@ -701,7 +708,7 @@ fn me(p: &Principal) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{owned_before_body, reference};
+    use super::{no_route, owned_before_body, reference};
     use plumblog_model::ErrorCode;
     use plumblog_model::api::ROUTES;
     use worker::Method;
@@ -721,6 +728,32 @@ mod tests {
         }
         assert_eq!(at(Method::Post, "/api/v1/media").unwrap(), None);
         assert_eq!(at(Method::Delete, "/api/v1/media/7").unwrap(), None);
+    }
+
+    /// An old `blog media clean` gets 410 with a code that says to update `blog`; any other
+    /// missing route stays a plain 404.
+    #[test]
+    fn old_clean_routes_say_update_blog() {
+        for (m, p) in [
+            (Method::Get, "/api/v1/media/clean/status"),
+            (Method::Post, "/api/v1/media/clean/commit"),
+            (Method::Post, "/api/v1/media/clean/discard"),
+            (Method::Post, "/api/v1/media/clean/trash"),
+            (Method::Post, "/api/v1/media/12/clean/stage"),
+        ] {
+            assert_eq!(no_route(&m, p).code, ErrorCode::MediaCleanUpdateBlog, "{p}");
+        }
+        for p in [
+            "/api/v1/media/x/clean/stage",
+            "/api/v1/media//clean/stage",
+            "/api/v1/nope",
+        ] {
+            assert_eq!(
+                no_route(&Method::Post, p).code,
+                ErrorCode::RouteNotFound,
+                "{p}"
+            );
+        }
     }
 
     /// The served reference lists every route of the table, and only those.

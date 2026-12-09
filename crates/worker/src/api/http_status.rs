@@ -63,7 +63,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PackageIncomplete
         | ErrorCode::PackageKeyChanged
         | ErrorCode::PackageInUse => 409,
-        ErrorCode::InviteInvalid => 410,
+        ErrorCode::InviteInvalid | ErrorCode::MediaCleanUpdateBlog => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
         // A size cap like the byte cap: the client must send less, not fix a field.
