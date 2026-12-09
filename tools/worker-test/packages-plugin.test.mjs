@@ -120,7 +120,8 @@ test("install v1, use it, use v2, roll back to v1, stop using it: rows, site val
   assert.deepEqual(site(), before);
 
   assert.equal((await use({ id: "test/clock", off: true })).status, 200);
-  assert.deepEqual(statuses()["test/clock@1.0.0"], "previous");
+  // Stopped, not previous: it has no older version to roll back to (0040).
+  assert.deepEqual(w.query("SELECT status, stopped FROM packages WHERE id = 'test/clock'").map((r) => ({ ...r })), [{ status: "installed", stopped: 1 }]);
   assert.deepEqual(site().pp, ref(V1));
   assert.deepEqual(marks((await page()).html), ["badge one"]);
 });
@@ -144,41 +145,51 @@ test("the same set of three active plugins activated again: content version and 
   assert.equal(site().pp, ref(V1));
 });
 
-test("stop, then use the same version again: the roll-back target survives the stop", async () => {
-  const [G1, G11] = [pluginDoc("test/gauge", "1.0.0", "gauge one"), pluginDoc("test/gauge", "1.1.0", "gauge two")];
-  for (const d of [G1, G11]) assert.equal((await post(d)).status, 201);
-  const gauge = () => Object.fromEntries(Object.entries(statuses()).filter(([v]) => v.startsWith("test/gauge@")));
+test("stop, then use a version: the version that last ran becomes the roll-back target", async () => {
+  const G = ["1.0.0", "1.1.0", "1.2.0"].map((v, i) => pluginDoc("test/gauge", v, `gauge ${i}`));
+  for (const d of G) assert.equal((await post(d)).status, 201);
+  const gauge = () => Object.fromEntries(w.query("SELECT version v, status, stopped FROM packages WHERE id = 'test/gauge' ORDER BY version").map((r) => [r.v, r.stopped ? `${r.status}, stopped` : r.status]));
+  // `rows`: 1.0.0, 1.1.0, 1.2.0 in order; `moved`: whether the content version moves.
   const step = async (body, rows, moved, label) => {
     const before = site();
     const r = await use(body);
     assert.equal(r.status, 200, `${label}: ${r.text}`);
-    assert.deepEqual(gauge(), rows, label);
+    assert.deepEqual(gauge(), Object.fromEntries(rows.map((st, i) => [G[i].version, st])), label);
     assert.equal(site().cv, before.cv + (moved ? 1 : 0), `${label}: content version`);
+    // 0040 and 0038: at most one stopped, one active and one previous row per id.
+    assert.deepEqual(w.query("SELECT id FROM packages WHERE stopped = 1 GROUP BY kind, id HAVING count(*) > 1"), [], label);
+    assert.deepEqual(w.query("SELECT id FROM packages WHERE kind = 'plugin' AND status <> 'installed' GROUP BY id, status HAVING count(*) > 1"), [], label);
   };
-  await step({ id: "test/gauge", version: "1.0.0" }, { "test/gauge@1.0.0": "active", "test/gauge@1.1.0": "installed" }, true, "use 1.0.0");
+  const on = (version) => ({ id: "test/gauge", version });
+  const OFF = { id: "test/gauge", off: true };
+  const shown = async () => marks((await page()).html).filter((m) => m.startsWith("gauge"));
+
+  await step(on("1.0.0"), ["active", "installed", "installed"], true, "use 1.0.0");
   assert.equal((await call("PUT", "/plugins/gauge", { body: { enabled: true } })).status, 204);
-  await step({ id: "test/gauge", version: "1.1.0" }, { "test/gauge@1.0.0": "previous", "test/gauge@1.1.0": "active" }, true, "use 1.1.0");
-  assert.ok(marks((await page()).html).includes("gauge two"));
+  await step(on("1.1.0"), ["previous", "active", "installed"], true, "use 1.1.0");
+  assert.deepEqual(await shown(), ["gauge 1"]);
 
-  const stopped = { "test/gauge@1.0.0": "previous", "test/gauge@1.1.0": "installed" };
-  await step({ id: "test/gauge", off: true }, stopped, true, "stop");
-  assert.ok(!marks((await page()).html).some((m) => m.startsWith("gauge")), "stopped: not on the page");
-  assert.ok(!site().pp.includes("test/gauge"));
-  await step({ id: "test/gauge", off: true }, stopped, false, "stop again");
+  // Stop, then the same version again: both rows as they were.
+  await step(OFF, ["previous", "installed, stopped", "installed"], true, "stop");
+  assert.deepEqual(await shown(), [], "stopped: not on the page");
+  assert.ok(!site().pp?.includes("test/gauge"));
+  await step(OFF, ["previous", "installed, stopped", "installed"], false, "a repeat stop changes nothing");
+  await step(on("1.1.0"), ["previous", "active", "installed"], true, "use 1.1.0 again");
+  assert.deepEqual(await shown(), ["gauge 1"]);
+  await step(on("1.1.0"), ["previous", "active", "installed"], false, "use 1.1.0 a third time");
 
-  const restored = { "test/gauge@1.0.0": "previous", "test/gauge@1.1.0": "active" };
-  await step({ id: "test/gauge", version: "1.1.0" }, restored, true, "use 1.1.0 again");
-  assert.ok(marks((await page()).html).includes("gauge two"));
-  await step({ id: "test/gauge", version: "1.1.0" }, restored, false, "use 1.1.0 a third time");
+  // Stop, then roll back to the previous version: the stopped one becomes previous.
+  await step(OFF, ["previous", "installed, stopped", "installed"], true, "stop before roll back");
+  await step(on("1.0.0"), ["active", "previous", "installed"], true, "roll back to 1.0.0");
+  assert.deepEqual(await shown(), ["gauge 0"]);
+  await step(on("1.1.0"), ["previous", "active", "installed"], true, "forward to 1.1.0");
 
-  // Roll back after a stop: the previous version becomes active.
-  await step({ id: "test/gauge", off: true }, stopped, true, "stop before roll back");
-  await step({ id: "test/gauge", version: "1.0.0" }, { "test/gauge@1.0.0": "active", "test/gauge@1.1.0": "installed" }, true, "roll back");
-  assert.ok(marks((await page()).html).includes("gauge one"));
-  await step({ id: "test/gauge", version: "1.1.0" }, restored, true, "forward again");
-  // 0038: one active and one previous row per id, whatever the order of calls.
-  assert.deepEqual(w.query("SELECT id, status, count(*) n FROM packages WHERE kind = 'plugin' AND status <> 'installed' GROUP BY id, status HAVING n > 1"), []);
-  await step({ id: "test/gauge", off: true }, stopped, true, "leave it stopped");
+  // Stop, then a newer version: the roll-back target is 1.1.0, the version that last ran.
+  await step(OFF, ["previous", "installed, stopped", "installed"], true, "stop before 1.2.0");
+  await step(on("1.2.0"), ["installed", "previous", "active"], true, "use 1.2.0");
+  assert.deepEqual(await shown(), ["gauge 2"]);
+  await step(on("1.1.0"), ["installed", "active", "previous"], true, "roll back to 1.1.0");
+  await step(OFF, ["installed", "installed, stopped", "previous"], true, "leave it stopped");
 });
 
 test("refusals change nothing: same name from another author, wrong kind, server code, undeclared host, bundled name, bad body", async () => {
