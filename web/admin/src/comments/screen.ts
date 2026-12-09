@@ -7,13 +7,14 @@
 import type { Api, ApiError } from "../api/client";
 import type { CommentCounts } from "../api/model.gen";
 import { h } from "../dom";
-import { lang, t } from "../i18n";
+import { t } from "../i18n";
 import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "../ui";
 import { lock } from "./load";
 import { type Action, type QueueItem, type QueuePage, type Tab, TABS, actionsFor, mergePage, moveCount, queuePath, tabOf } from "./logic";
 import { countLabel, refreshPending, setPending } from "./pending";
-
-const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
+import { replyButton } from "./reply";
+import { commentRow, pushParam, viewSwitch } from "./row";
+import { type View, replySlot, viewOf, viewPath } from "./threads";
 
 const tabName = (tab: Tab): string =>
   // i18n: admin.comments.tab.pending admin.comments.tab.approved admin.comments.tab.spam admin.comments.tab.trashed
@@ -27,16 +28,13 @@ const doneText = (a: Action): string =>
   // i18n: admin.comments.done.approved admin.comments.done.spam admin.comments.done.trashed admin.comments.done.delete
   t(`admin.comments.done.${a}`);
 
-const postStatus = (s: string): string =>
-  // i18n: admin.status.draft admin.status.scheduled admin.status.published admin.status.trashed
-  t(`admin.status.${s}`);
-
 export interface CommentsOptions {
   offline: () => boolean;
 }
 
 export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): void {
   let tab = tabOf(location.search);
+  let view: View = viewOf(location.search);
   let rows: QueueItem[] = [];
   let cursor: string | null = null;
   let counts: CommentCounts | undefined;
@@ -63,18 +61,22 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
   };
   const pick = (next: Tab): void => {
     if (next === tab) return;
-    const url = new URL(location.href);
-    if (next === "pending") url.searchParams.delete("status");
-    else url.searchParams.set("status", next);
-    const href = url.pathname + url.search;
-    // A new history entry, so Back returns to the tab before (the router redraws on popstate).
-    if (href !== location.pathname + location.search) history.pushState(null, "", href);
+    pushParam("status", next === "pending" ? null : next);
     tab = next;
     paintTabs();
     void load(false);
   };
   for (const k of TABS) buttons.set(k, h("button", { type: "button", "aria-pressed": "false", onclick: () => pick(k) }, tabName(k)));
-  const filters = h("div", { class: "filters" }, h("div", { class: "seg snug", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values()));
+  const views = viewSwitch(() => view, (next) => {
+    view = next;
+    void load(false);
+  });
+  const filters = h(
+    "div",
+    { class: "filters wrap" },
+    h("div", { class: "seg snug", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values()),
+    views,
+  );
   paintTabs();
   box.replaceChildren(filters, body);
 
@@ -95,52 +97,27 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     toggle.hidden = !text.classList.contains("open") && text.scrollHeight <= text.clientHeight + 1;
   }
 
-  function item(c: QueueItem): HTMLElement {
-    const text = h("div", { class: "cmt-body", dir: "auto" });
-    // The server sanitizes `body_html` (the reader site prints it as is); links still open away from the admin.
-    text.innerHTML = c.body_html;
-    for (const a of text.querySelectorAll("a")) a.setAttribute("target", "_blank"), a.setAttribute("rel", "noopener noreferrer nofollow ugc");
-    const toggle = h(
-      "button",
-      {
-        class: "cmt-toggle",
-        type: "button",
-        hidden: true,
-        "aria-expanded": "false",
-        onclick: () => {
-          const open = text.classList.toggle("open");
-          toggle.setAttribute("aria-expanded", String(open));
-          toggle.textContent = open ? t("admin.comments.less") : t("admin.comments.more");
-        },
-      },
-      t("admin.comments.more"),
-    );
-    const title = c.post_title || t("admin.posts.untitled");
-    const post = h(
-      "div",
-      { class: "cmt-post" },
-      h("span", { class: "cmt-on" }, t("admin.comments.on")),
-      c.post_url !== null ? h("a", { href: c.post_url, target: "_blank", rel: "noopener" }, title) : h("span", { class: "cmt-title" }, title),
-      c.post_url === null && c.post_status !== null ? h("span", { class: `st ${c.post_status}` }, postStatus(c.post_status)) : null,
-    );
-    const el = h(
-      "div",
-      { class: "cmt", "data-id": c.id },
-      h(
-        "div",
-        { class: "cmt-main" },
-        h("div", { class: "cmt-top" }, h("b", { class: "cmt-who", dir: "auto" }, c.author_name), h("span", { class: "row-date" }, when(c.created_at))),
-        text,
-        toggle,
-        post,
-      ),
-      h("div", { class: "btn-row cmt-act" }, ...actionsFor(tab).map((a, i) => button(c, a, i === 0 && tab === "pending"))),
-    );
-    return el;
+  const item = (c: QueueItem): HTMLElement =>
+    commentRow(c, view === "threads" && c.parent_id !== null, [
+      ...(c.status === "approved" && !c.hidden ? [replyButton(c, api, { offline: o.offline, done: replied })] : []),
+      ...actionsFor(c.status).map((a, i) => button(c, a, i === 0 && c.status === "pending")),
+    ]);
+
+  /** The new reply goes under its thread (threads view); the counts are read again. */
+  function replied(n: QueueItem): void {
+    toast(t("admin.comments.reply_done"));
+    void refreshCounts();
+    if (view !== "threads") return;
+    const at = replySlot(rows, n);
+    rows.splice(at, 0, n);
+    const el = item(n);
+    rowsEl.insertBefore(el, rowsEl.children[at] ?? null);
+    measure.observe(el);
+    el.querySelector<HTMLElement>("button:not([hidden]):not(:disabled)")?.focus();
   }
 
   function button(c: QueueItem, a: Action, primary: boolean): HTMLButtonElement {
-    const label = t("admin.comments.act_named", { action: actionName(a), name: c.author_name });
+    const label = t("admin.comments.act_named", { action: actionName(a), name: c.hidden ? t("admin.comments.hidden_title") : c.author_name });
     const cls = a === "delete" ? "btn danger" : primary ? "btn primary" : "btn";
     const btn = h("button", { class: cls, type: "button", "data-act": a, "aria-label": label, disabled: o.offline() }, actionName(a));
     if (a !== "delete") {
@@ -159,8 +136,8 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
 
   /** One request per row at a time; the row leaves the tab when the answer is yes, or when it is already gone. */
   async function run(c: QueueItem, a: Action, from: HTMLButtonElement): Promise<void> {
-    // The tab the action started on: the reader may switch tabs while the request is out.
-    const started = tab;
+    // The status the row had when the action started: the reader may switch tabs while the request is out.
+    const started = c.status;
     const el = rowsEl.querySelector<HTMLElement>(`.cmt[data-id="${c.id}"]`);
     const all = [...(el?.querySelectorAll<HTMLButtonElement>(".cmt-act button") ?? [])];
     if (all.some((b) => b.getAttribute("aria-busy"))) return;
@@ -170,7 +147,11 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     from.removeAttribute("aria-busy");
     if (r.ok || r.error.code === "store.not_found") {
       const gone = !r.ok;
-      leave(c);
+      // Threads keep their rows in place (the context of a reply), except for a delete, which takes the replies too.
+      // A hidden stub has no text to redraw: the server sends the row again.
+      if (view === "threads" && !gone && a !== "delete" && !c.hidden) restatus(c, a);
+      else if (view === "threads") void load(false);
+      else leave(c);
       toast(gone ? t("admin.comments.already_gone") : doneText(a));
       if (gone) void refreshCounts();
       else if (counts) {
@@ -186,6 +167,18 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     if (r.error.code === "auth.unauthenticated") return;
     console.error(`admin comments: ${a} on comment ${c.id} failed: ${r.error.code} (${r.error.status})`);
     toast(r.error.code === "network" ? t("admin.state.network_title") : r.error.code === "auth.forbidden" ? t("admin.comments.err_forbidden") : (limitText(r.error) ?? t("admin.comments.err_action")), 6000);
+  }
+
+  /** A threads row whose status changed: drawn again in place, with the actions of its new status. */
+  function restatus(c: QueueItem, a: Exclude<Action, "delete">): void {
+    const i = rows.findIndex((x) => x.id === c.id);
+    if (i < 0) return;
+    const n = { ...c, status: a };
+    rows[i] = n;
+    const el = item(n);
+    rowsEl.children[i]?.replaceWith(el);
+    measure.observe(el);
+    el.querySelector<HTMLElement>(".cmt-act button:not(:disabled)")?.focus();
   }
 
   /** A row that left the tab: focus moves to the next row's first button, or to the tabs when none is left. */
@@ -246,7 +239,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
       body.replaceChildren(loadingRows());
     }
     const before = rows.length;
-    const r = await api.call<QueuePage>("GET", queuePath(tab, cursor));
+    const r = await api.call<QueuePage>("GET", viewPath(queuePath(tab, cursor), view));
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.forbidden") {

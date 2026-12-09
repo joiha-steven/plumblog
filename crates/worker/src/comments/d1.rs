@@ -1,13 +1,15 @@
 use plumblog_model::{CommentId, PostId, Result, UserId};
 use plumblog_store::{
     Comment, CommentCounts, CommentRefs, CommentStatus, CommentStore, Commenter, CommenterId,
-    CommenterStatus, NewComment, NewCommenter, PostStatus, QueuedComment,
+    CommenterStatus, NewComment, NewCommenter, PostStatus, QueuedComment, THREAD_REPLIES_MAX,
+    ThreadsPage,
 };
 use worker::wasm_bindgen::JsValue;
 
 use super::{
     D1Store, Failure, Row, bound, guard, int, invalid, not_found, opt_int, opt_text, text,
 };
+use crate::comments::thread_sql::{THREAD_COMMENTS_SQL, THREAD_FIRSTS_SQL};
 
 pub(super) const COMMENT_COLS: &str = "id, post_id, parent_id, author_name, body, body_html, \
      status, created_at, commenter_id, author_user_id, reply_to_id, edited_at, edit_locked";
@@ -225,6 +227,95 @@ impl CommentStore for D1Store {
         let more = rows.len() > keep;
         rows.truncate(keep);
         Ok((rows, more))
+    }
+
+    // 2 queries. The first walks `comments_status` in order and keeps a comment only when no
+    // older one of its thread holds the status (the thread's first), `LIMIT n + 1`; each check is
+    // one `comments_parent` or primary-key seek. The second reads the whole threads of the page
+    // by seeks (the roots' ids, then `comments_parent`), with at most THREAD_REPLIES_MAX + 1
+    // rows per thread.
+    async fn list_threads(
+        &self,
+        status: CommentStatus,
+        after: Option<(i64, CommentId)>,
+        limit_n: u32,
+    ) -> Result<ThreadsPage> {
+        let keep = plumblog_store::page_len(limit_n);
+        let (at, id) = match after {
+            Some((at, id)) => (bound(at), bound(id.0)),
+            None => (JsValue::NULL, JsValue::NULL),
+        };
+        let s = self.stmt(
+            "list_threads_firsts",
+            THREAD_FIRSTS_SQL,
+            &[
+                text(status.as_str()),
+                at,
+                id,
+                bound(i64::try_from(keep).unwrap_or(0) + 1),
+            ],
+        )?;
+        let mut firsts = Vec::new();
+        for mut r in self.rows(s).await? {
+            firsts.push((r.int()?, CommentId(r.int()?), CommentId(r.int()?)));
+        }
+        let more = firsts.len() > keep;
+        firsts.truncate(keep);
+        let next = if more {
+            firsts.last().map(|(at, id, _)| (*at, *id))
+        } else {
+            None
+        };
+        if firsts.is_empty() {
+            return Ok(ThreadsPage {
+                comments: Vec::new(),
+                next: None,
+                truncated: Vec::new(),
+            });
+        }
+        let roots: Vec<i64> = firsts.iter().map(|(_, _, root)| root.0).collect();
+        let s = self.stmt(
+            "list_threads_comments",
+            THREAD_COMMENTS_SQL,
+            &[
+                text(&serde_json::to_string(&roots).unwrap_or_default()),
+                int(i64::try_from(THREAD_REPLIES_MAX + 2).unwrap_or(i64::MAX))?,
+            ],
+        )?;
+        let mut by_root: std::collections::HashMap<i64, Vec<QueuedComment>> =
+            std::collections::HashMap::new();
+        let mut truncated = Vec::new();
+        for mut r in self.rows(s).await? {
+            let comment = read_comment(&mut r)?;
+            let queued = QueuedComment {
+                post_lang: r.text()?,
+                post_slug: r.text()?,
+                post_title: r.text()?,
+                post_status: r.code("post status", PostStatus::parse)?,
+                comment,
+            };
+            let rn = r.int()?;
+            let root = queued.comment.parent_id.unwrap_or(queued.comment.id);
+            if usize::try_from(rn).unwrap_or(usize::MAX) > THREAD_REPLIES_MAX + 1 {
+                if !truncated.contains(&root) {
+                    truncated.push(root);
+                }
+                continue;
+            }
+            by_root.entry(root.0).or_default().push(queued);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut comments = Vec::new();
+        for (_, _, root) in &firsts {
+            if seen.insert(root.0) {
+                comments.extend(by_root.remove(&root.0).unwrap_or_default());
+            }
+        }
+        Ok(ThreadsPage {
+            comments,
+            next,
+            truncated,
+        })
     }
 
     // 1 query, at most COUNT_CAP index entries read per status: `comments_status` covers it.

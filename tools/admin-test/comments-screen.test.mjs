@@ -54,7 +54,7 @@ const settle = async () => {
 const row = (id, name, html = "<p>hi</p>", status = "pending") => ({ id, post_id: 1, post_title: "Post", post_url: "/post/", post_status: "published", author_name: name, body_html: html, status, created_at: 1_700_000_000_000 + id });
 
 /** `answer(method, path)` may return a result or a promise of one; the default is success. */
-function setup({ rows = [row(1, "Mia"), row(2, "Noor")], counts = null, offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
+function setup({ rows = [row(1, "Mia"), row(2, "Noor")], threadRows = null, counts = null, offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   document.querySelector(".toast")?.remove();
   history.replaceState(null, "", "/admin/comments");
@@ -68,6 +68,7 @@ function setup({ rows = [row(1, "Mia"), row(2, "Noor")], counts = null, offline 
       // Only the first count answers: after that the local move is what shows, so a wrong move cannot hide behind a refresh.
       if (method === "GET" && path === "/api/v1/comments/counts" && ++countCalls > 1) return new Promise(() => undefined);
       if (method === "GET" && path === "/api/v1/comments/counts") return { ok: true, value: counts ?? { pending: state.pending, approved: state.approved, spam: 0, trashed: 0, cap: 1000 } };
+      if (method === "GET" && path.includes("view=threads")) return { ok: true, value: { comments: threadRows ?? [], next_cursor: null } };
       if (method === "GET") return { ok: true, value: { comments: path.includes("status=pending") ? rows : [], next_cursor: null } };
       return answer(method, path, body);
     },
@@ -91,8 +92,10 @@ const ready = async (o) => {
   return s;
 };
 const act = (root, name, kind) => [...root.querySelectorAll(".cmt")].find((r) => r.querySelector(".cmt-who").textContent === name).querySelector(`[data-act=${kind}]`);
+const nodes = (root) => [...root.querySelectorAll(".cmt")];
+const threadRow = (id, name, extra = {}) => ({ ...row(id, name, `<p>text ${name}</p>`, "approved"), parent_id: null, reply_to_id: null, author: false, edited: false, hidden: false, thread_more: false, ...extra });
 const toast = () => document.querySelector(".toast")?.textContent;
-const tabs = (root) => [...root.querySelectorAll(".seg button")].map((b) => b.textContent);
+const tabs = (root) => [...root.querySelectorAll(".seg:first-child button")].map((b) => b.textContent);
 
 test("links in a comment open in a new tab, without opener or search credit", async () => {
   const s = await ready({ rows: [row(1, "Mia", '<p>See <a href="https://example.com/x">this</a></p>')] });
@@ -175,7 +178,7 @@ test("counts move from the tab the action started on, even if the reader switche
   assert.deepEqual(tabs(s.box), ["Pending2", "Approved0", "Spam0", "Trash0"]);
   act(s.box, "Mia", "approved").click();
   await settle();
-  [...s.box.querySelectorAll(".seg button")][1].click(); // Approved tab
+  [...s.box.querySelectorAll(".seg:first-child button")][1].click(); // Approved tab
   await settle();
   release({ ok: true, value: undefined });
   await settle();
@@ -193,4 +196,122 @@ test("a count at the server's cap shows as 999+ in the tabs and the nav badge; b
   assert.deepEqual(tabs(s.box).map((x) => x.replace(/^\D+/, "")), ["999+", "240", "999+", "0"]);
   assert.equal(nav.textContent, "999+");
   nav.remove();
+});
+
+const threadsSetup = async (threadRows, o = {}) => {
+  const s = setup({ threadRows, ...o });
+  await settle();
+  s.box.querySelectorAll(".seg")[1].querySelectorAll("button")[1].click();
+  await settle();
+  return s;
+};
+
+test("the threads view asks for threads, keeps its place in the address, and draws replies under their parent", async () => {
+  const s = await threadsSetup([threadRow(1, "Mia"), threadRow(2, "Plum", { parent_id: 1, reply_to_id: 1, author: true, edited: true }), threadRow(3, "Kai", { parent_id: 1, status: "pending" })]);
+  assert.ok(s.calls.some((c) => c.method === "GET" && c.path.includes("view=threads") && c.path.includes("status=pending")));
+  assert.equal(location.search, "?view=threads");
+  const [root, reply, late] = nodes(s.box);
+  assert.equal(root.classList.contains("cmt-nested"), false);
+  assert.equal(reply.classList.contains("cmt-nested"), true);
+  assert.equal(reply.querySelector(".cmt-post"), null, "a reply does not repeat its post");
+  assert.ok(root.querySelector(".cmt-post"));
+  assert.equal(reply.querySelector(".st").textContent, en["admin.comments.author"]);
+  assert.ok([...reply.querySelectorAll(".row-date")].some((x) => x.textContent === en["admin.comments.edited"]));
+  assert.equal(root.querySelector(".st"), null);
+  assert.equal(late.querySelector("[data-act=approved]") !== null, true, "a pending reply keeps its own actions");
+  assert.equal(root.querySelector("[data-act=approved]"), null, "an approved row does not offer Approve");
+});
+
+test("a hidden parent is a muted stub with no text; its reply stays under it", async () => {
+  const s = await threadsSetup([threadRow(1, "Gone", { status: "spam", hidden: true, body_html: "" }), threadRow(2, "Kai", { parent_id: 1 })]);
+  const [stub, reply] = nodes(s.box);
+  assert.ok(stub.classList.contains("cmt-stub"));
+  assert.equal(stub.querySelector(".cmt-body"), null);
+  assert.equal(stub.querySelector(".cmt-hidden").textContent, en["admin.comments.hidden_hint"]);
+  assert.equal(stub.querySelector(".cmt-who").textContent, en["admin.comments.hidden_title"], "no name on a stub");
+  assert.match(stub.querySelector("[data-act=approved]").getAttribute("aria-label"), /Hidden comment/);
+  assert.equal(stub.querySelector("[data-act=reply]"), null, "no reply to a hidden comment");
+  assert.ok(reply.classList.contains("cmt-nested") && reply.querySelector(".cmt-body"));
+});
+
+test("Reply opens one box, a second press only focuses it, Cancel closes it and gives focus back", async () => {
+  const s = await threadsSetup([threadRow(1, "Mia")]);
+  const btn = act(s.box, "Mia", "reply");
+  assert.equal(btn.getAttribute("aria-label"), en["admin.comments.reply_named"].replace("{name}", "Mia"));
+  btn.click();
+  btn.click();
+  assert.equal(s.box.querySelectorAll(".cmt-reply-box").length, 1);
+  assert.equal(document.activeElement, s.box.querySelector(".cmt-reply-box textarea"));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(s.box.querySelector(".cmt-reply-box [role=status]").textContent, en["admin.comments.reply_opened"], "announced once the box exists");
+  s.box.querySelector(".cmt-reply-box .btn-row .btn:not(.primary)").click();
+  assert.equal(s.box.querySelector(".cmt-reply-box"), null);
+  assert.equal(document.activeElement, btn);
+  assert.equal(s.writes().length, 0);
+});
+
+test("sending a reply posts the text, adds the row under the thread and says so; an empty box sends nothing", async () => {
+  const made = { ...threadRow(9, "Plum", { parent_id: 1, reply_to_id: 1, author: true }), body_html: "<p>Thanks</p>" };
+  const s = await threadsSetup([threadRow(1, "Mia"), threadRow(2, "Kai", { parent_id: 1 }), threadRow(3, "Zed")], { answer: () => ({ ok: true, value: made }) });
+  act(s.box, "Mia", "reply").click();
+  const send = s.box.querySelector(".cmt-reply-box .btn.primary");
+  send.click();
+  await settle();
+  assert.equal(s.writes().length, 0, "empty text is not sent");
+  s.box.querySelector(".cmt-reply-box textarea").value = "Thanks";
+  send.click();
+  send.click();
+  await settle();
+  assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/comments/1/reply", body: { body: "Thanks" } }]);
+  assert.equal(s.box.querySelector(".cmt-reply-box"), null);
+  assert.equal(toast(), en["admin.comments.reply_done"]);
+  assert.deepEqual(nodes(s.box).map((r) => r.querySelector(".cmt-who").textContent), ["Mia", "Kai", "Plum", "Zed"], "after the last row of its own thread");
+});
+
+test("a failed reply keeps the text, says why next to the box, and the box stays", async () => {
+  for (const [error, text] of [
+    [{ code: "network", status: 0 }, en["admin.state.network_title"]],
+    [{ code: "auth.forbidden", status: 403 }, en["admin.comments.err_reply_forbidden"]],
+    [{ code: "comments.form_invalid", status: 400 }, en["admin.comments.err_reply_target"]],
+    [{ code: "internal", status: 500 }, en["admin.comments.err_reply"]],
+  ]) {
+    const s = await threadsSetup([threadRow(1, "Mia")], { answer: () => ({ ok: false, error }) });
+    act(s.box, "Mia", "reply").click();
+    const ta = s.box.querySelector(".cmt-reply-box textarea");
+    ta.value = "Keep me";
+    s.box.querySelector(".cmt-reply-box .btn.primary").click();
+    await settle();
+    const err = s.box.querySelector(".cmt-reply-err");
+    assert.equal(err.textContent, text, error.code);
+    assert.equal(err.hidden, false);
+    assert.equal(ta.value, "Keep me");
+    assert.equal(s.box.querySelector(".cmt-reply-box .btn.primary").disabled, false, "the send key is back");
+  }
+});
+
+test("in the threads view approving a pending reply keeps the row in its thread, now with Reply", async () => {
+  const s = await threadsSetup([threadRow(1, "Mia"), threadRow(2, "Kai", { parent_id: 1, status: "pending" })]);
+  act(s.box, "Kai", "approved").click();
+  await settle();
+  assert.deepEqual(nodes(s.box).map((r) => r.querySelector(".cmt-who").textContent), ["Mia", "Kai"]);
+  assert.ok(act(s.box, "Kai", "reply"), "an approved row can be answered");
+  assert.equal(act(s.box, "Kai", "approved"), null);
+});
+
+test("approving a hidden stub asks the server again: the row comes back with its real text and name", async () => {
+  const stub = threadRow(1, "", { status: "spam", hidden: true, body_html: "" });
+  const rows = [stub];
+  const s = setup({ threadRows: rows, answer: () => ({ ok: true, value: undefined }) });
+  await settle();
+  s.box.querySelectorAll(".seg")[1].querySelectorAll("button")[1].click();
+  await settle();
+  const before = s.calls.filter((c) => c.method === "GET" && c.path.includes("view=threads")).length;
+  rows[0] = threadRow(1, "Bot Real", { status: "approved" });
+  [...nodes(s.box)][0].querySelector("[data-act=approved]").click();
+  await settle();
+  assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.includes("view=threads")).length, before + 1, "the queue is read again");
+  const row = nodes(s.box)[0];
+  assert.equal(row.querySelector(".cmt-who").textContent, "Bot Real");
+  assert.equal(row.querySelector(".cmt-body").textContent, "text Bot Real");
+  assert.equal(row.classList.contains("cmt-stub"), false);
 });

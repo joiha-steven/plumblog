@@ -6,7 +6,7 @@ use plumblog_model::{CommentId, PostId, Result};
 use super::{MemoryStore, invalid, next_seq, not_found};
 use crate::{
     Comment, CommentCounts, CommentStatus, CommentStore, Commenter, CommenterId, CommenterStatus,
-    NewComment, NewCommenter, QueuedComment, page_len,
+    NewComment, NewCommenter, QueuedComment, THREAD_REPLIES_MAX, ThreadsPage, page_len,
 };
 
 #[expect(
@@ -169,6 +169,63 @@ impl CommentStore for MemoryStore {
         let more = rows.len() > keep;
         rows.truncate(keep);
         Ok((rows, more))
+    }
+
+    async fn list_threads(
+        &self,
+        status: CommentStatus,
+        after: Option<(i64, CommentId)>,
+        limit: u32,
+    ) -> Result<ThreadsPage> {
+        let keep = page_len(limit);
+        Ok(self.read(|s| {
+            let root = |c: &Comment| c.parent_id.unwrap_or(c.id);
+            let key = |c: &Comment| (c.created_at, c.id);
+            // A thread's first comment with the status opens it; later ones do not.
+            let mut firsts: Vec<&Comment> = s
+                .comments
+                .values()
+                .filter(|c| c.status == status)
+                .filter(|c| {
+                    !s.comments
+                        .values()
+                        .any(|e| e.status == status && root(e) == root(c) && key(e) < key(c))
+                })
+                .filter(|c| after.is_none_or(|a| key(c) > a))
+                .collect();
+            firsts.sort_by_key(|c| key(c));
+            let more = firsts.len() > keep;
+            firsts.truncate(keep);
+            let next = more.then(|| firsts.last().map(|c| key(c))).flatten();
+            let mut comments = Vec::new();
+            let mut truncated = Vec::new();
+            for first in &firsts {
+                let id = root(first);
+                let mut thread: Vec<&Comment> =
+                    s.comments.values().filter(|c| root(c) == id).collect();
+                thread.sort_by_key(|c| key(c));
+                if thread.len() > THREAD_REPLIES_MAX + 1 {
+                    thread.truncate(THREAD_REPLIES_MAX + 1);
+                    truncated.push(id);
+                }
+                for c in thread {
+                    if let Some(p) = s.posts.get(&c.post_id) {
+                        comments.push(QueuedComment {
+                            comment: c.clone(),
+                            post_lang: p.lang.clone(),
+                            post_slug: p.slug.clone(),
+                            post_title: p.title.clone(),
+                            post_status: p.status,
+                        });
+                    }
+                }
+            }
+            ThreadsPage {
+                comments,
+                next,
+                truncated,
+            }
+        }))
     }
 
     async fn count_comments_by_status(&self) -> Result<CommentCounts> {

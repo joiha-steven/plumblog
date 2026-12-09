@@ -117,13 +117,16 @@ describe("media and comments", () => {
     await moves(() => api("PATCH", "/api/v1/media/951", { alt: "Seen" }));
     await moves(() => api("PATCH", "/api/v1/media/952", { alt: "Unused" }), false);
   });
-  test("version-moves: CommentModerate and version-moves: CommentDelete", async () => {
+  test("version-moves: CommentModerate and version-moves: CommentDelete and version-moves: CommentReply", async () => {
     const p = await livePost();
     const pending = comment(p.id, "pending");
     await moves(() => api("PUT", `/api/v1/comments/${pending}/status`, { status: "approved" }));
     await moves(() => api("DELETE", `/api/v1/comments/${pending}`));
     const spam = comment(p.id, "pending");
     await moves(() => api("PUT", `/api/v1/comments/${spam}/status`, { status: "spam" }), false);
+    // An author's reply is stored approved, so readers see it at once.
+    const approved = comment(p.id, "approved");
+    await moves(() => api("POST", `/api/v1/comments/${approved}/reply`, { body: "Thanks for reading." }));
   });
 });
 

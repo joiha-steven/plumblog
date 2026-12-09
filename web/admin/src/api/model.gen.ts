@@ -368,6 +368,12 @@ export interface CommentQueueItem {
   body_html: string;
   status: CommentStatus;
   created_at: number;
+  parent_id: number | null;
+  reply_to_id: number | null;
+  author: boolean;
+  edited: boolean;
+  hidden: boolean;
+  thread_more: boolean;
 }
 export interface CommentQueuePage {
   comments: CommentQueueItem[];
@@ -960,6 +966,12 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "body_html": "string",
     "status": "code:COMMENT_STATUSES",
     "created_at": "integer",
+    "parent_id": "integer|null",
+    "reply_to_id": "integer|null",
+    "author": "boolean",
+    "edited": "boolean",
+    "hidden": "boolean",
+    "thread_more": "boolean",
   },
   "comment_queue_page": {
     "comments": "shape:comment_queue_item[]",

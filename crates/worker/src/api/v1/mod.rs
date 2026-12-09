@@ -514,6 +514,7 @@ pub async fn dispatch(
         RouteId::CommentList => export::comments(ctx, &input).await,
         RouteId::CommentQueue => comments::queue(ctx, &input).await,
         RouteId::CommentCounts => comments::counts(ctx).await,
+        RouteId::CommentReply => comments::reply(ctx, p, &input).await,
         RouteId::CommentModerate => comments::set_status(ctx, p, &input).await,
         RouteId::CommentDelete => comments::delete(ctx, p, &input).await,
         RouteId::WebhookList => webhooks::list(ctx).await,

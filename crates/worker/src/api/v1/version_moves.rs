@@ -21,6 +21,7 @@ const MOVES: &[RouteId] = &[
     RouteId::MediaUpdate,
     RouteId::MediaVariant,
     RouteId::CommentModerate,
+    RouteId::CommentReply,
     RouteId::CommentDelete,
     RouteId::RedirectPut,
     RouteId::RedirectDelete,

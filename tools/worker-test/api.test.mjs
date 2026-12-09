@@ -62,6 +62,7 @@ const ROUTES = [
   "GET /api/v1/comments/queue",
   "GET /api/v1/comments/counts",
   "PUT /api/v1/comments/{id}/status",
+  "POST /api/v1/comments/{id}/reply",
   "DELETE /api/v1/comments/{id}",
   "GET /api/v1/webhooks",
   "POST /api/v1/webhooks",
