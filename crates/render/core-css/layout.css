@@ -14,7 +14,7 @@
 }
 
 /* A column of its own, for a theme with no wrapper: centred, never under a notch. */
-.lay-column { box-sizing: content-box; max-width: var(--lay-measure); margin-inline: auto; padding-inline: var(--lay-pad-l) var(--lay-pad-r); }
+.lay-column { box-sizing: content-box; max-width: var(--lay-measure); margin-inline: auto; padding-left: var(--lay-pad-l); padding-right: var(--lay-pad-r); } /* env() insets are physical: left stays left in RTL */
 
 /* Figures: the picture fills its box; the caption sits close under it. */
 :where(.prose) figure img { display: block; width: 100%; height: auto; }
@@ -36,6 +36,10 @@ html:has(.prose > figure:is(.wide, .full)) { overflow-x: clip; } /* 100vw counts
    table's padding keeps its own edges on the column, so a narrow one does not move. */
 .prose > .table { margin-inline: calc((100% - var(--lay-x)) / 2); padding-inline: calc((var(--lay-x) - 100%) / 2); }
 .prose > .code.wide { margin-inline: calc((100% - var(--lay-x)) / 2); }
+
+/* A picture or code block starts below anything floated in the margin (a theme's sidenote), so it
+   never runs under it. A table is its own scroll box and already stays beside a float. */
+.prose > :is(figure.wide, figure.full, .code.wide) { clear: inline-end; }
 
 /* An unfolded foldable shows two screens with a hinge between: nothing crosses it. */
 @media (horizontal-viewport-segments: 2) {

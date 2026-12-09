@@ -60,6 +60,8 @@ Trích dẫn trên có hai đoạn. Một trích dẫn thường rất lặng l�
   - [ ] Và với cỡ chữ hệ thống lớn nhất
 
 ## Một bảng rộng
+Bảng dưới đây có bảy cột, nhiều hơn cột chữ có thể chứa.[^cho]
+
 | Phong cách | Cỡ chữ | Độ cao dòng | Độ rộng dòng | Độ đậm | Giãn chữ | Ghi chú |
 |:--|--:|:-:|--:|--:|--:|:--|
 | Writer | 17–19 px | 1,7 | 66 ký tự | 400 | 0 | Chữ đi trước, như một ứng dụng viết |
@@ -121,3 +123,4 @@ Hai chú thích bên dưới gắn với phần chữ ở trên.[^hai]
 
 [^dorong]: Độ rộng dòng là bề ngang của một dòng chữ, tính bằng số ký tự.
 [^hai]: Chú thích thứ hai, dài hơn chú thích đầu, để ghi chú bên lề hay ghi chú cuối trang có nhiều hơn một dòng và xem được cách nó xuống dòng.
+[^cho]: Ghi chú này nằm ở lề cạnh câu trên màn hình rộng, đúng chỗ bảng bên dưới muốn mở ra, nên hai thứ không được đè lên nhau. Nó dài có chủ ý, để chiếm vài dòng ở lề.

@@ -1,0 +1,1 @@
+- On a theme that opts in (Spring does), a table whose columns do not fit the text column, and code with a line over 72 columns (CJK letters count double), now use the space beside the text before they scroll. Existing posts get this too. Tables and code that fit look as before.

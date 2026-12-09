@@ -10,7 +10,7 @@ pub(crate) fn html(
     sizes: &str,
     cover: bool,
 ) -> String {
-    math_boxes(&sized(src, media, sizes, cover))
+    wide_code(&math_boxes(&sized(src, media, sizes, cover)))
 }
 
 /// Each display formula in a box of its own, the one that scrolls: `WebKit` ignores `overflow`
@@ -36,9 +36,108 @@ fn math_boxes(html: &str) -> String {
     out
 }
 
+/// Columns of a code line over which its block is `wide` (about a column of mono text); a theme
+/// with the `layout` sheet lets such a block use the room beside the text. Decided here, not at
+/// save time, so posts stored before the rule get it too.
+const WIDE_COLUMNS: usize = 72;
+
+/// Terminal columns of `c`: 2 for East Asian wide and fullwidth letters, 1 otherwise.
+fn columns(c: char) -> usize {
+    let n = u32::from(c);
+    let wide = matches!(n, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x2_0000..=0x3_FFFD);
+    if wide { 2 } else { 1 }
+}
+
+/// The text of a code block's inner HTML: tags dropped, the four escapes the renderer writes undone.
+fn code_text(inner: &str) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut in_tag = false;
+    for c in inner.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+}
+
+/// Marks each code block that has a line over [`WIDE_COLUMNS`] columns `class="code wide"`.
+fn wide_code(html: &str) -> String {
+    const OPEN: &str = "<div class=\"code\"";
+    const CLOSE: &str = "</code></pre></div>";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find(OPEN) {
+        let Some(len) = rest[start..].find(CLOSE) else {
+            break;
+        };
+        let block = &rest[start..start + len];
+        let wide = code_text(block)
+            .lines()
+            .any(|l| l.chars().map(columns).sum::<usize>() > WIDE_COLUMNS);
+        out.push_str(&rest[..start]);
+        out.push_str(if wide {
+            "<div class=\"code wide\""
+        } else {
+            OPEN
+        });
+        out.push_str(&rest[start + OPEN.len()..start + len + CLOSE.len()]);
+        rest = &rest[start + len + CLOSE.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::math_boxes;
+    use super::{math_boxes, wide_code};
+
+    fn block(code: &str) -> String {
+        format!("<div class=\"code\" data-lang=\"rust\"><pre><code>{code}\n</code></pre></div>\n")
+    }
+
+    #[test]
+    fn a_line_over_72_columns_makes_its_block_wide() {
+        let ok = block(&"x".repeat(72));
+        assert_eq!(wide_code(&ok), ok);
+        assert!(
+            wide_code(&block(&"x".repeat(73))).starts_with("<div class=\"code wide\" data-lang")
+        );
+        // Tags and escapes count as what they show: 72 columns of `<` are not 288.
+        let spans = block(&format!("<span class=\"ln\">{}</span>", "&lt;".repeat(72)));
+        assert_eq!(wide_code(&spans), spans);
+    }
+
+    #[test]
+    fn east_asian_letters_count_two_columns() {
+        assert_eq!(
+            wide_code(&block(&"\u{3042}".repeat(36))),
+            block(&"\u{3042}".repeat(36))
+        );
+        assert!(wide_code(&block(&"\u{3042}".repeat(37))).contains("code wide"));
+        let mixed = block(&format!("{}{}", "a".repeat(40), "\u{4e2d}".repeat(17)));
+        assert!(wide_code(&mixed).contains("code wide"));
+    }
+
+    #[test]
+    fn only_the_long_block_changes_and_text_is_kept() {
+        let long = block(&"y".repeat(80));
+        let html = format!("<p>a</p>{}{long}<p>b</p>", block("short"));
+        let want = format!(
+            "<p>a</p>{}{}<p>b</p>",
+            block("short"),
+            long.replacen("code\"", "code wide\"", 1)
+        );
+        assert_eq!(wide_code(&html), want);
+        let cut = "<div class=\"code\"><pre><code>unfinished";
+        assert_eq!(wide_code(cut), cut);
+    }
 
     #[test]
     fn only_display_math_is_boxed() {
