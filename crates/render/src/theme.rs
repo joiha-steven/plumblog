@@ -12,7 +12,7 @@ use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
 use crate::theme_css::{VALUE, load_css};
-use crate::theme_fonts::{Fonts, StyleFonts};
+use crate::theme_fonts::{Fonts, faces_of, vars_of};
 use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -122,7 +122,7 @@ pub(crate) struct Shared {
     preload: Vec<String>,
     preload_by_lang: BTreeMap<String, Vec<String>>,
     /// A style choice's own type (`[typography.styles]`), by `option:value`.
-    style_fonts: BTreeMap<String, StyleFonts>,
+    style_fonts: BTreeMap<String, Fonts>,
     js: Vec<String>,
     catalogs: Arc<Catalogs>,
     plugins: Vec<PluginInfo>,
@@ -1792,7 +1792,7 @@ fn look(
     // switch the palette; docs/ARCHITECTURE.md, renderer contract), the theme, its style,
     // then plugins.
     let own = fonts.as_deref().and_then(|k| shared.style_fonts.get(k));
-    let mut css = own.map_or(&shared.faces_css, |f| &f.faces_css).clone();
+    let mut css = faces_of(own, &shared.faces_css).to_owned();
     css.push_str(":root{");
     for (k, light) in &colors.light {
         let dark = &colors.dark[k];
@@ -1801,7 +1801,7 @@ fn look(
     }
     css.push('}');
     css.push_str(&shared.style_css);
-    css.push_str(own.map_or("", |f| &f.vars_css));
+    css.push_str(vars_of(own));
     for path in styles {
         css.push_str(&shared.styles[path]);
     }
