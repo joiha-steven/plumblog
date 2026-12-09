@@ -115,7 +115,8 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     if (!append) host.replaceChildren(loadingRows());
     else tail.replaceChildren(h("span", { class: "hint", role: "status" }, t("admin.list.loading_more")));
     const mine = ++latest;
-    const r = await page(append ? cursor : null);
+    // Rows are drawn only once the sections block has its first answer too: it never grows after them.
+    const r = (await Promise.all([page(append ? cursor : null), blk?.ready]))[0];
     if (mine !== latest) return;
     // A cursor handed out before a deploy changed the order is refused for good: start over.
     if (!r.ok && append && r.error.code === "input.invalid" && r.error.field === "cursor") {

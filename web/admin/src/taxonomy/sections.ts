@@ -134,6 +134,7 @@ export function sectionsBlock(api: Api, changed: () => void) {
     }
   }
 
-  void load();
-  return { el, toggle, sync, ids: (): number[] => list.map((s) => s.id) };
+  // The list waits for this first read (index.ts), so the block never grows after the rows are drawn.
+  const ready = load();
+  return { el, toggle, sync, ready, ids: (): number[] => list.map((s) => s.id) };
 }
