@@ -363,6 +363,8 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
   const base: Record<string, Val> = {};
   const entries: Entry[] = [];
   let saving = false;
+  // Only a Save shows the bar as busy: a reset of a clean form must not flash an empty bar.
+  let submitting = false;
 
   const build = (d: OptionDeclaration): { entry: Entry; node: HTMLElement } => {
     const id = `${o.prefix}-${d.key}`;
@@ -447,8 +449,8 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
   const dirty = (): Entry[] => entries.filter((e) => !same(e.ctl.get(), base[e.d.key]));
   const idle = (): void => {
     status.className = note.className = "hint";
-    status.textContent = "";
-    note.textContent = o.offline() ? t("admin.settings.offline") : "";
+    // Offline is said in both lines: the bar (beside Save, when edits show it) and by Reset all.
+    status.textContent = note.textContent = o.offline() ? t("admin.settings.offline") : "";
   };
   const refresh = (): void => {
     const off = saving || o.offline();
@@ -460,7 +462,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
       e.reset.disabled = off || home;
       e.back.hidden = home;
     }
-    bar.sync(dirty().length > 0, saving);
+    bar.sync(dirty().length > 0, submitting);
   };
 
   const put = (e: Entry, v: Val): Promise<Result<undefined>> => o.api.call<undefined>("PUT", `${o.path}/options/${e.d.key}`, { value: v as Json });
@@ -498,7 +500,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
       focus(firstBad);
       return;
     }
-    saving = true;
+    saving = submitting = true;
     status.className = "hint";
     status.textContent = t("admin.settings.saving");
     refresh();
@@ -511,7 +513,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
         firstBad ??= e;
       }
     }
-    saving = false;
+    saving = submitting = false;
     if (firstBad) {
       status.className = "err";
       status.textContent = t("admin.settings.not_saved");
