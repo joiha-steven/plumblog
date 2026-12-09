@@ -273,6 +273,28 @@ fn the_representative_is_served_at_the_plain_url() {
 /// A translation is read at `/<lang>/<slug>` while off: its own canonical, hreflang among the
 /// group (the group's own post at the root), the article in its own language inside the site's
 /// chrome, indexable, no switcher, and no comment form (comments live on the group's own page).
+/// The audit's S1: a translation's page keeps the site's header menu and footer links (the one
+/// set of index pages a site in one language has), not just the feed.
+#[test]
+fn a_translation_keeps_the_sites_menu_and_footer_links() {
+    let db = site(true).db;
+    let (_, original) = get(&db, "/m1");
+    let (status, html) = get(&db, "/vi/m1-vi");
+    assert_eq!(status, 200);
+    let foot = |h: &str| {
+        h.split("<nav class=\"foot-links\"")
+            .nth(1)
+            .map(|n| n.split("</nav>").next().unwrap().to_owned())
+    };
+    let want = foot(&original).expect("the original lists the footer links");
+    assert!(
+        want.contains("href=\"/tag\"") && want.contains("href=\"/archive\""),
+        "{want}"
+    );
+    assert_eq!(foot(&html).as_deref(), Some(want.as_str()));
+    assert!(html.contains("<details class=\"menu\">"), "the header menu");
+}
+
 #[test]
 fn a_translation_is_read_at_its_prefixed_url() {
     let db = site(true).db;

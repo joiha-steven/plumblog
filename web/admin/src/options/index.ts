@@ -95,14 +95,14 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         // The form code: its own chunk, asked for with the menu's, not with this one.
         const form = import("./form");
         form.catch(() => undefined); // awaited below only when a form is drawn
-        // The theme's form and the main menu fail and retry apart; the form sits above the menu, its divider between them.
+        // The theme's form and the menus fail and retry apart; the form sits above the menus, its divider between them.
         const menuBox = h("div");
         // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
         const one = (node: Node): void => void panel.append(node, menuBox);
-        // The menu is the owner's choice of tags, whatever the theme declares: it shows even when the theme has no options.
+        // The menus are the owner's choice, whatever the theme declares: they show even when the theme has no options.
         void import("./menu").then(
-          (m) => m.mountMenu(menuBox, api, offline),
-          (e: unknown) => menuBox.replaceChildren(chunkFailed("main menu", e, load, offline)),
+          (m) => m.mountMenus(menuBox, api, offline),
+          (e: unknown) => menuBox.replaceChildren(chunkFailed("menus", e, load, offline)),
         );
         if (!r.ok) return one(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined));
         if (r.decls.options.length === 0) return one(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));

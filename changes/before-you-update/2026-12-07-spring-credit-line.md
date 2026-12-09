@@ -1,1 +1,1 @@
-- Spring now ends its footer with "Powered by plumblog". If you would rather not show it, turn off "Show \"Powered by plumblog\"" in the theme settings after you update (#454).
+- Spring now ends its footer with "Published with plumblog". If you would rather not show it, turn off "Show \"Published with plumblog\"" in the theme settings after you update (#454).

@@ -13,9 +13,10 @@ description_fallback = "Posts from {site}"
 menu = "Menu"
 search = "Search"
 skip_to_content = "Skip to content"
-site = "Site"
+site = "Main"
 toggle_theme = "Switch light or dark"
 feed = "RSS"
+footer = "Footer"
 
 [home]
 pinned = "Pinned"
@@ -156,10 +157,10 @@ sidenotes = "Notes beside the text"
 sidenotes_help = "Off: notes stay at the end of the post."
 show_description = "Show the site description"
 show_description_help = "The short line under the site name on the home page. Off hides it there; search engines still get it."
-credit = "Show \"Powered by plumblog\""
+credit = "Show \"Published with plumblog\""
 credit_help = "A small line at the bottom of every page that links to the plumblog website. Off hides it."
 credit_text = "Credit line text"
-credit_text_help = "Your own words for that line, still linking to plumblog. Leave empty to show \"Powered by plumblog\" in the reader's language."
+credit_text_help = "Your own words for that line, still linking to plumblog. Leave empty to show \"Published with plumblog\" in the reader's language."
 show_author = "Show the author on posts"
 show_author_help = "The \"By\" line under a post's date. Off hides it; search engines still know who wrote the post."
 frame = "Frame pictures"
@@ -227,4 +228,6 @@ title = "Contents"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "Powered by plumblog"
+credit = "Published with plumblog"
+# The project's name inside `credit`, which becomes its link; never translated.
+credit_name = "plumblog"
