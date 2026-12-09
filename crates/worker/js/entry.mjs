@@ -70,7 +70,7 @@ const SECURITY = [
   ["referrer-policy", "strict-origin-when-cross-origin"],
 ];
 const HSTS = "max-age=31536000";
-function secure(res, url, env) {
+function secure(res, url, env, req) {
   const csp = res.headers.get("content-security-policy");
   // An answer whose CSP names its own frame-ancestors (the admin's draft preview, framed by
   // the editor: 'self') decides framing; X-Frame-Options DENY would override it.
@@ -80,6 +80,8 @@ function secure(res, url, env) {
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
   // The version serving this answer, set over any other value: never stored with a cached copy
   // (`put` runs before this), so a cache or R2 hit names who sent it, not who rendered it.
+  // The editor's preview frame (opaque origin, `Origin: null`) reads public search answers (#635); outgoing copy only.
+  if (req?.headers.get("origin") === "null" && /^(GET|HEAD)$/.test(req.method) && (url.pathname === "/search" || isLangSearch(url.pathname))) add.push(["access-control-allow-origin", "*"]);
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id === "string") add.push(["x-plumblog-version", id]);
   if (add.length === 0) return res;
@@ -359,7 +361,7 @@ export default class extends WorkerEntrypoint {
     // Counted after the answer (waitUntil), so a reader never waits for the stats lookups.
     const out = (res) => {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
-      return withLoadedMark(secure(res, url, env), env);
+      return withLoadedMark(secure(res, url, env, req), env);
     };
     // An installed theme's or plugin's files: no wasm, and the edge cache once seen (packages.mjs).
     if ((req.method === "GET" || req.method === "HEAD") && (url.pathname.startsWith("/_pkg/theme/") || url.pathname.startsWith("/_pkg/plugin/"))) {
