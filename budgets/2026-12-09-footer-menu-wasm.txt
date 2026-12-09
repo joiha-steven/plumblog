@@ -1,2 +1,2 @@
-# why: the editable footer menu (index items, the second menu's read and labels, the S1 presence re-read). Same machine, same toolchain: main 1640027, this branch 1642167 (+2140). CI main 1639132 + 2140 = 1641272 against a cap of 1640274: +998, +3 margin.
-wasm-gzip 1001
+# why: the editable footer menu (index items, the second menu's read and labels, the S1 presence re-read). CI on 713c1f60 (main 651c33b6 merged) measured worker.wasm gzip 1641341 against the cap 1640274 (+1067; main measures 1639132, so +2209 here); 1070 is +1067 plus the 3 B margin.
+wasm-gzip 1070
