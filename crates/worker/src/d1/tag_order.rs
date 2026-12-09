@@ -4,6 +4,14 @@
 //! an ordered subquery (SQLite never flattens an ordered subquery into an aggregate, so rows
 //! reach it in order) on `post_tags_order`, with no sort.
 
+use plumblog_model::TagId;
+
+/// `ids` as a JSON array (numbers we format, never user text): one parameter for `json_each`.
+pub(super) fn ids_json(ids: &[TagId]) -> String {
+    let list: Vec<String> = ids.iter().map(|t| t.0.to_string()).collect();
+    format!("[{}]", list.join(","))
+}
+
 /// The tag ids of post `p` as one text column, `"3,1,2"` in the post's order.
 macro_rules! tag_ids_col {
     () => {

@@ -106,12 +106,11 @@ pub(super) async fn tags_of(
     from: &impl SearchSource,
     found: &[PostSummary],
 ) -> std::result::Result<Vec<plumblog_store::Tag>, String> {
-    let mut ids: Vec<plumblog_model::TagId> = found
+    let firsts: Vec<plumblog_model::TagId> = found
         .iter()
         .filter_map(|s| s.tag_ids.first().copied())
         .collect();
-    ids.sort_unstable_by_key(|t| t.0);
-    ids.dedup();
+    let ids = plumblog_store::ordered_tag_ids(&firsts);
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -134,14 +133,7 @@ pub(super) fn to_render(
         .tag_ids
         .first()
         .and_then(|id| tags.iter().find(|t| t.id == *id))
-        .and_then(|t| {
-            let t = super::source::Tag {
-                id: t.id,
-                slug: t.slug.clone(),
-                name: t.name.clone(),
-            };
-            super::sections::primary(&[t], taxon_lang, default_lang)
-        });
+        .map(|t| super::sections::primary_tag(&t.slug, &t.name, taxon_lang, default_lang));
     Post {
         url: settings.post_url(&s.lang, &s.slug),
         title: s.title.clone(),

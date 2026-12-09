@@ -6,7 +6,7 @@ use worker::wasm_bindgen::JsValue;
 
 use super::posts::post_not_found;
 use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
-use super::tag_order::save_tags_sql;
+use super::tag_order::{ids_json, save_tags_sql};
 use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
     D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, changed_concurrently, flag, guard,
@@ -495,11 +495,7 @@ pub(super) fn prune_revisions_sql(id_sql: &str) -> String {
 /// post with many tags stays under D1's parameter limit. In the post's order, without
 /// duplicates: an array index is a link's position.
 fn tag_list(p: &SavePost) -> String {
-    let list: Vec<String> = ordered_tag_ids(&p.tag_ids)
-        .iter()
-        .map(|t| t.0.to_string())
-        .collect();
-    format!("[{}]", list.join(","))
+    ids_json(&ordered_tag_ids(&p.tag_ids))
 }
 
 /// The post's media ids as a JSON array, like [`tag_list`].

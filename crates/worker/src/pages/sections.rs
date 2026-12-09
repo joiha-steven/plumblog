@@ -19,13 +19,19 @@ pub(super) fn links(tags: &[Tag], lang: &str, default_lang: &str) -> Vec<Section
         .collect()
 }
 
-/// The first of a post's tags (they come in the post's order), linked as its tags are.
+/// A tag as a post's primary one, linked as its tags are.
+pub(super) fn primary_tag(slug: &str, name: &str, lang: &str, default_lang: &str) -> PrimaryTag {
+    PrimaryTag {
+        slug: slug.to_owned(),
+        name: name.to_owned(),
+        url: routes::tag_in(lang, default_lang, slug, 1),
+    }
+}
+
+/// The first of a post's tags (they come in the post's order).
 pub(super) fn primary(tags: &[Tag], lang: &str, default_lang: &str) -> Option<PrimaryTag> {
-    tags.first().map(|t| PrimaryTag {
-        slug: t.slug.clone(),
-        name: t.name.clone(),
-        url: routes::tag_in(lang, default_lang, &t.slug, 1),
-    })
+    tags.first()
+        .map(|t| primary_tag(&t.slug, &t.name, lang, default_lang))
 }
 
 /// The store's sections as the reader's tags, in the owner's order.

@@ -5,11 +5,17 @@
 use plumblog_model::{Result, TagId};
 use plumblog_store::{MAX_SECTIONS, Tag, TaxonomyStore, check_section_ids, section_limit};
 
+use super::tag_order::ids_json;
 use super::taxonomy::{TAG_COLS, read_tag};
 use super::{D1Store, Failure, Stmt, bound, guard, not_found, text};
 
+macro_rules! bump {
+    () => {
+        "UPDATE site SET content_version = content_version + 1 WHERE id = 1"
+    };
+}
 /// Moves the content version once, unconditionally.
-const BUMP: &str = "UPDATE site SET content_version = content_version + 1 WHERE id = 1";
+const BUMP: &str = bump!();
 
 /// The sections in order: the partial index `tags_section` answers it with no sort.
 pub(super) fn list_sql() -> String {
@@ -23,8 +29,9 @@ impl D1Store {
     pub(super) fn bump_if_section(&self, id: TagId) -> Result<Stmt> {
         self.stmt(
             "bump_if_section",
-            &format!(
-                "{BUMP} AND EXISTS (SELECT 1 FROM tags WHERE id = ? AND section_order IS NOT NULL)"
+            concat!(
+                bump!(),
+                " AND EXISTS (SELECT 1 FROM tags WHERE id = ? AND section_order IS NOT NULL)"
             ),
             &[bound(id.0)],
         )
@@ -48,10 +55,8 @@ impl D1Store {
             stmts.push(guard(
                 self,
                 "section_cap",
-                &format!(
-                    "(SELECT COUNT(*) FROM tags WHERE section_order IS NOT NULL) < {MAX_SECTIONS}"
-                ),
-                &[],
+                "(SELECT COUNT(*) FROM tags WHERE section_order IS NOT NULL) < ?",
+                &[bound(i64::try_from(MAX_SECTIONS).unwrap_or(i64::MAX))],
             )?);
             "UPDATE tags SET section_order = \
              (SELECT COALESCE(MAX(section_order), 0) + 1 FROM tags) \
@@ -75,36 +80,23 @@ impl D1Store {
         if let Some(missing) = self.first_missing(ids).await? {
             return Err(not_found("tag", missing.0));
         }
-        let list = format!(
-            "[{}]",
-            ids.iter()
-                .map(|i| i.0.to_string())
-                .collect::<Vec<_>>()
-                .join(",")
-        );
+        let list = text(&ids_json(ids));
         let n = i64::try_from(ids.len()).unwrap_or(i64::MAX);
-        let place = "(SELECT key + 1 FROM json_each(?1) WHERE value = tags.id)";
+        // One write: a tag in the list gets its place, every other section is cleared, and a
+        // row already right is skipped.
         let stmts = vec![
             guard(
                 self,
                 "sections_exist",
-                "(SELECT COUNT(*) FROM tags WHERE id IN (SELECT value FROM json_each(?))) = ?",
-                &[text(&list), bound(n)],
-            )?,
-            self.stmt(
-                "sections_clear",
-                "UPDATE tags SET section_order = NULL WHERE section_order IS NOT NULL \
-                 AND id NOT IN (SELECT value FROM json_each(?))",
-                &[text(&list)],
+                "(SELECT COUNT(*) FROM tags WHERE id IN (SELECT value FROM json_each(?1))) = ?2",
+                &[list.clone(), bound(n)],
             )?,
             self.stmt(
                 "sections_place",
-                &format!(
-                    "UPDATE tags SET section_order = {place} \
-                     WHERE id IN (SELECT value FROM json_each(?1)) \
-                     AND section_order IS NOT {place}"
-                ),
-                &[text(&list)],
+                "UPDATE tags SET section_order = \
+                 (SELECT key + 1 FROM json_each(?1) WHERE value = tags.id) WHERE section_order \
+                 IS NOT (SELECT key + 1 FROM json_each(?1) WHERE value = tags.id)",
+                &[list],
             )?,
             self.stmt("section_bump", BUMP, &[])?,
         ];
