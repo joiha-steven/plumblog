@@ -301,6 +301,7 @@
    "multilang-off-reader.test.mjs",
    "package-updates.test.mjs",
    "plan-profile.test.mjs",
+   "preview-search-cors.test.mjs",
    "r2cron-budget.test.mjs",
    "reader.test.mjs",
    "stats.test.mjs",

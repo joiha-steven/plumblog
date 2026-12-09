@@ -1,0 +1,2 @@
+# why: one line in secure() adds `Access-Control-Allow-Origin: *` to a search answer for an `Origin: null` request, so Spring's live search works in the editor's sandboxed preview (#635); +44 B over the cap, measured 4962 by CI on a merge with main a399d808, +3 margin
+entry 47
