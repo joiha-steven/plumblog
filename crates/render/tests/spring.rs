@@ -69,6 +69,7 @@ fn site() -> Site {
         zone: plumblog_render::Zone::UTC,
         day_only: false,
         nav: vec![],
+        footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
         mark_languages: true,
@@ -1129,8 +1130,20 @@ fn index_pages_render_names_counts_and_plurals() {
     );
 }
 
+fn nav_item(label: &str, url: &str, kind: &'static str) -> plumblog_render::NavItem {
+    plumblog_render::NavItem {
+        label: label.into(),
+        url: url.into(),
+        current: false,
+        kind,
+        rel: "",
+    }
+}
+
+/// The footer menu is the list the Worker gives (`site.footer_nav`), in its order; an empty one
+/// prints no landmark at all, never an empty list.
 #[test]
-fn footer_links_show_only_the_indexes_that_exist() {
+fn the_footer_menu_prints_its_items_and_nothing_when_empty() {
     let theme = load(&theme_files(), &BTreeMap::new());
     let a = post("a", "A", 0, false);
     let render = |site: &Site| {
@@ -1147,19 +1160,51 @@ fn footer_links_show_only_the_indexes_that_exist() {
             .unwrap()
     };
     let none = render(&site());
-    assert!(!none.contains("href=\"/tag\""), "no index links");
-    assert!(
-        none.contains("<nav class=\"foot-links\""),
-        "the feed link stays"
-    );
+    assert!(!foot(&none).contains("<nav"), "{}", foot(&none));
     assert!(none.contains("<p class=\"foot-note\">Footer</p>"));
     let mut some = site();
-    some.indexes.tags_url = Some("/tag".into());
-    some.indexes.archive_url = Some("/archive".into());
-    let html = render(&some);
-    assert!(html.contains("<a href=\"/tag\">Tags</a>"));
-    assert!(html.contains("<a href=\"/archive\">Archive</a>"));
-    assert!(!html.contains(">Series</a>"));
+    let mut gh = nav_item("GitHub", "https://github.com/x", "link");
+    gh.rel = "noopener";
+    let mut here = nav_item("About", "/about", "page");
+    here.current = true;
+    some.footer_nav = vec![nav_item("Tags", "/tag", "index"), here, gh];
+    let f = render(&some);
+    let f = foot(&f);
+    assert!(
+        f.contains("<nav class=\"foot-links\" aria-label=\"Footer\">"),
+        "{f}"
+    );
+    let tags = f.find("<a href=\"/tag\">Tags</a>").unwrap();
+    let about = f
+        .find("<a href=\"/about\" aria-current=\"page\">About</a>")
+        .unwrap();
+    let github = f
+        .find("<a href=\"https://github.com/x\" rel=\"noopener\">GitHub</a>")
+        .unwrap();
+    assert!(tags < about && about < github, "{f}");
+}
+
+/// The header's site menu and the footer's are two landmarks with distinct names.
+#[test]
+fn the_header_and_footer_menus_have_distinct_names() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("a", "A", 0, false);
+    let mut s = site();
+    s.nav = vec![nav_item("About", "/about", "page")];
+    s.footer_nav = vec![nav_item("RSS", "/feed.xml", "index")];
+    let html = theme
+        .render(
+            &s,
+            &page("en"),
+            &Body::Home {
+                posts: &[&a],
+                older_url: None,
+                newer_url: None,
+            },
+        )
+        .unwrap();
+    assert!(html.contains("<nav class=\"site-nav\" aria-label=\"Main\">"));
+    assert!(html.contains("<nav class=\"foot-links\" aria-label=\"Footer\">"));
 }
 
 #[test]
@@ -1239,7 +1284,10 @@ fn an_empty_footer_text_prints_no_note_and_no_separator() {
     let a = post("a", "A", 0, false);
     let mut bare = site();
     bare.footer = String::new();
-    bare.indexes.tags_url = Some("/tag".into());
+    bare.footer_nav = vec![
+        nav_item("Tags", "/tag", "index"),
+        nav_item("RSS", "/feed.xml", "index"),
+    ];
     let html = theme
         .render(
             &bare,
@@ -1263,10 +1311,11 @@ fn an_empty_footer_text_prints_no_note_and_no_separator() {
         !foot.contains("&middot;") && !foot.contains('\u{B7}'),
         "{foot}"
     );
-    // Index links, then the feed link, in one group.
+    // The credit, then the menu's items in one group.
     let tags = foot.find("href=\"/tag\"").unwrap();
     let feed = foot.find("href=\"/feed.xml\"").unwrap();
-    assert!(foot.find("<nav class=\"foot-links\"").unwrap() < tags && tags < feed);
+    let nav = foot.find("<nav class=\"foot-links\"").unwrap();
+    assert!(foot.find("foot-credit").unwrap() < nav && nav < tags && tags < feed);
 }
 
 #[test]
@@ -1696,19 +1745,30 @@ fn the_credit_line_is_on_by_default_translated_editable_and_can_be_hidden() {
         older_url: None,
         newer_url: None,
     };
-    let link = "<p class=\"foot-credit\"><a href=\"https://plumblog.stevensdesk.com\">";
-    // Default: on, in the page's language, after the owner's footer note.
+    let credit = "<p class=\"foot-credit\">";
+    let href = "<a href=\"https://plumblog.stevensdesk.com\">";
+    let link = format!("{credit}{href}");
+    // Default: on, in the page's language, the project's name the link; before the owner's note.
     let en = render_with(&[], "en", &home);
     let f = foot(&en);
     assert!(
-        f.contains(&format!("{link}Powered by plumblog</a></p>")),
+        f.contains(&format!("{credit}Published with {href}plumblog</a></p>")),
         "{f}"
     );
-    assert!(f.find("foot-note").unwrap() < f.find("foot-credit").unwrap());
+    assert!(f.find("foot-credit").unwrap() < f.find("foot-note").unwrap());
     let vi = render_with(&[], "vi", &home);
     assert!(foot(&vi).contains(&format!(
-        "{link}V\u{1ead}n h\u{e0}nh b\u{1edf}i plumblog</a></p>"
+        "{credit}Xu\u{1ea5}t b\u{1ea3}n b\u{1eb1}ng {href}plumblog</a></p>"
     )));
+    // A language that puts the name first keeps its own order.
+    let ja = render_with(&[], "ja", &home);
+    assert!(
+        foot(&ja).contains(&format!(
+            "{credit}{href}plumblog</a>\u{3067}\u{516c}\u{958b}</p>"
+        )),
+        "{}",
+        foot(&ja)
+    );
     // The owner's words, escaped; the target stays the project.
     let own = render_with(
         &[("credit_text", serde_json::json!("Made with <plumblog>"))],
@@ -1718,10 +1778,10 @@ fn the_credit_line_is_on_by_default_translated_editable_and_can_be_hidden() {
     assert!(foot(&own).contains(&format!("{link}Made with &lt;plumblog&gt;</a></p>")));
     // An empty text is the theme's words, not a hidden line.
     let empty = render_with(&[("credit_text", serde_json::json!(""))], "en", &home);
-    assert!(foot(&empty).contains("Powered by plumblog"));
+    assert!(foot(&empty).contains(&format!("Published with {href}plumblog</a>")));
     // Only spaces counts as empty: never a blank link with no name; the owner's words are trimmed.
     let blank = render_with(&[("credit_text", serde_json::json!("   "))], "en", &home);
-    assert!(foot(&blank).contains(&format!("{link}Powered by plumblog</a></p>")));
+    assert!(foot(&blank).contains(&format!("{credit}Published with {href}plumblog</a></p>")));
     let padded = render_with(
         &[("credit_text", serde_json::json!("  Mine  "))],
         "en",

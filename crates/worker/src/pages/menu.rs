@@ -1,16 +1,17 @@
-//! The reader's main menu: the `site_menu` setting (or, while it has no row, the deprecated
-//! `site_menu_tags`), the one rule a write is checked by and the reader reads by, and the
-//! header items a page prints (docs/decisions/2026-12-07-menu-items.md).
+//! The reader's menus: the main menu, `site_menu` (or, while it has no row, the deprecated
+//! `site_menu_tags`), and the footer menu, `site_footer_menu`; the one rule a write is checked
+//! by and the reader reads by, and the items a page prints
+//! (docs/decisions/2026-12-07-menu-items.md, docs/decisions/2026-12-09-footer-menu.md).
 
 use plumblog_auth::json::{Value, parse_document};
 use plumblog_model::api::{MAX_MENU_ITEMS, MAX_MENU_LABEL, MAX_MENU_URL};
 use plumblog_model::{PostId, TagId};
-use plumblog_render::NavItem;
+use plumblog_render::{NavItem, SiteIndexes};
 
 use super::routes;
 use super::source::{ReaderSource, Settings, Tag};
 
-/// One item of the main menu, as stored.
+/// One item of a menu, as stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuItem {
     /// A tag's page in the page's language; left out while it has none (it would be a 404).
@@ -19,12 +20,44 @@ pub enum MenuItem {
     Page(PostId),
     /// The owner's own link: a label and an http(s) or mailto URL, or a path on this site.
     Link { label: String, url: String },
+    /// An index page (left out while it has nothing to list) or the page language's feed.
+    Index(Index),
+}
+
+/// The pages an `{"index": ...}` item names; the theme's locale labels them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Index {
+    Tags,
+    Series,
+    Archive,
+    Feed,
+}
+
+impl Index {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "tags" => Some(Self::Tags),
+            "series" => Some(Self::Series),
+            "archive" => Some(Self::Archive),
+            "feed" => Some(Self::Feed),
+            _ => None,
+        }
+    }
+}
+
+/// The footer menu while `site_footer_menu` has no row: the links the footer always had.
+#[must_use]
+pub fn default_footer() -> Vec<MenuItem> {
+    [Index::Tags, Index::Series, Index::Archive, Index::Feed]
+        .into_iter()
+        .map(MenuItem::Index)
+        .collect()
 }
 
 /// What `site_menu` must be; the API's 400 message and the reader's log line.
 pub const MENU_EXPECTED: &str = "an array of up to 8 distinct items, each {\"tag\": id}, \
-     {\"page\": id} or {\"label\": 1-40 characters, \"url\": an http(s) or mailto URL or a path \
-     starting with /}";
+     {\"page\": id}, {\"index\": \"tags\", \"series\", \"archive\" or \"feed\"} or \
+     {\"label\": 1-40 characters, \"url\": an http(s) or mailto URL or a path starting with /}";
 
 /// The items of a `site_menu` value, in order; `None` when it breaks [`MENU_EXPECTED`].
 #[must_use]
@@ -62,6 +95,7 @@ fn item(v: Value) -> Option<MenuItem> {
     match fields.as_slice() {
         [(k, Value::Int(n))] if k == "tag" && *n > 0 => Some(MenuItem::Tag(TagId(*n))),
         [(k, Value::Int(n))] if k == "page" && *n > 0 => Some(MenuItem::Page(PostId(*n))),
+        [(k, Value::Str(name))] if k == "index" => Index::parse(name).map(MenuItem::Index),
         [(l, Value::Str(label)), (u, Value::Str(url))] if l == "label" && u == "url" => {
             (label_ok(label) && url_ok(url)).then(|| MenuItem::Link {
                 label: label.clone(),
@@ -111,11 +145,14 @@ fn url_ok(url: &str) -> bool {
 #[must_use]
 pub fn bad_value(key: &str, value: &str) -> Option<&'static str> {
     use super::reader_db::{MENU_TAGS_EXPECTED, parse_menu_tags};
-    use plumblog_model::api::{SITE_MENU_SETTING, SITE_MENU_TAGS_SETTING};
+    use plumblog_model::api::{
+        SITE_FOOTER_MENU_SETTING, SITE_MENU_SETTING, SITE_MENU_TAGS_SETTING,
+    };
     if key == SITE_MENU_TAGS_SETTING && parse_menu_tags(value).is_none() {
         return Some(MENU_TAGS_EXPECTED);
     }
-    (key == SITE_MENU_SETTING && parse_menu(value).is_none()).then_some(MENU_EXPECTED)
+    ([SITE_MENU_SETTING, SITE_FOOTER_MENU_SETTING].contains(&key) && parse_menu(value).is_none())
+        .then_some(MENU_EXPECTED)
 }
 
 /// The deprecated `site_menu_tags` as menu items: the owner's tags, nothing else.
@@ -147,6 +184,23 @@ pub fn from_settings(menu: Option<&str>, tags: Option<&str>) -> Vec<MenuItem> {
     })
 }
 
+/// The footer menu's setting (`api::SITE_FOOTER_MENU_SETTING`).
+pub const FOOTER_KEY: &str = plumblog_model::api::SITE_FOOTER_MENU_SETTING;
+
+/// The footer menu from the stored `site_footer_menu` row, else [`default_footer`]; a bad value
+/// is logged and reads as no footer menu.
+#[must_use]
+pub fn footer_from_settings(menu: Option<&str>) -> Vec<MenuItem> {
+    menu.map_or_else(default_footer, |v| {
+        parse_menu(v).unwrap_or_else(|| {
+            super::warn(&format!(
+                "settings.bad_value key={FOOTER_KEY} value={v}: {MENU_EXPECTED}"
+            ));
+            Vec::new()
+        })
+    })
+}
+
 /// A post or page the menu links, in one of its group's published versions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageLink {
@@ -161,15 +215,17 @@ pub enum Entry {
     Tag(Tag),
     Page(PageLink),
     Link { label: String, url: String },
+    Index(Index),
 }
 
-/// The menu as read for one language (the footer's).
+/// The main and footer menus as read for one language (the one the index presence is for).
 pub struct Read {
     pub lang: String,
-    pub entries: Vec<Entry>,
+    pub main: Vec<Entry>,
+    pub footer: Vec<Entry>,
 }
 
-/// Reads the menu's tags and pages for `lang`: at most 2 queries, each only when the menu has
+/// Reads both menus' tags and pages for `lang`: at most 2 queries, each only when a menu has
 /// such items. A tag without a page in `lang`, or a page deleted or no longer published, is
 /// left out; a missing page is logged, since only the owner's menu still points at it.
 ///
@@ -177,13 +233,14 @@ pub struct Read {
 /// A failed store read.
 pub async fn read<S: ReaderSource>(
     src: &S,
-    items: &[MenuItem],
+    main: &[MenuItem],
+    footer: &[MenuItem],
     lang: &str,
     site_lang: &str,
     reps: bool,
 ) -> plumblog_model::Result<Read> {
-    let tag_ids: Vec<TagId> = items
-        .iter()
+    let both = || main.iter().chain(footer);
+    let mut tag_ids: Vec<TagId> = both()
         .filter_map(|i| {
             if let MenuItem::Tag(id) = i {
                 Some(*id)
@@ -192,8 +249,7 @@ pub async fn read<S: ReaderSource>(
             }
         })
         .collect();
-    let page_ids: Vec<PostId> = items
-        .iter()
+    let mut page_ids: Vec<PostId> = both()
         .filter_map(|i| {
             if let MenuItem::Page(id) = i {
                 Some(*id)
@@ -202,6 +258,11 @@ pub async fn read<S: ReaderSource>(
             }
         })
         .collect();
+    // An item in both menus is read once.
+    tag_ids.sort_unstable_by_key(|t| t.0);
+    tag_ids.dedup();
+    page_ids.sort_unstable_by_key(|p| p.0);
+    page_ids.dedup();
     let tags = if tag_ids.is_empty() {
         Vec::new()
     } else {
@@ -212,6 +273,22 @@ pub async fn read<S: ReaderSource>(
     } else {
         src.menu_pages(&page_ids).await?
     };
+    let entries = |items: &[MenuItem]| entries(items, &tags, &versions, lang, site_lang);
+    Ok(Read {
+        lang: lang.to_owned(),
+        main: entries(main),
+        footer: entries(footer),
+    })
+}
+
+/// One menu's items with what they link, in order; items with nothing to link left out.
+fn entries(
+    items: &[MenuItem],
+    tags: &[Tag],
+    versions: &[(PostId, PageLink)],
+    lang: &str,
+    site_lang: &str,
+) -> Vec<Entry> {
     let mut entries = Vec::with_capacity(items.len());
     for item in items {
         match item {
@@ -220,7 +297,7 @@ pub async fn read<S: ReaderSource>(
                     entries.push(Entry::Tag(t.clone()));
                 }
             }
-            MenuItem::Page(id) => match pick(&versions, *id, lang, site_lang) {
+            MenuItem::Page(id) => match pick(versions, *id, lang, site_lang) {
                 Some(p) => entries.push(Entry::Page(p.clone())),
                 None => super::warn(&format!("menu.page_missing id={}", id.0)),
             },
@@ -228,12 +305,38 @@ pub async fn read<S: ReaderSource>(
                 label: label.clone(),
                 url: url.clone(),
             }),
+            MenuItem::Index(i) => entries.push(Entry::Index(*i)),
         }
     }
-    Ok(Read {
-        lang: lang.to_owned(),
-        entries,
-    })
+    entries
+}
+
+/// The theme's label for an index item, in `lang`.
+#[must_use]
+pub fn index_label(theme: &plumblog_render::Theme, lang: &str, i: Index) -> String {
+    let key = match i {
+        Index::Tags => plumblog_render::BROWSE_TAGS,
+        Index::Series => plumblog_render::BROWSE_SERIES,
+        Index::Archive => plumblog_render::BROWSE_ARCHIVE,
+        Index::Feed => plumblog_render::NAV_FEED,
+    };
+    theme.text(lang, key, &[])
+}
+
+/// A menu's items that link without a store read (links and index items), in order.
+#[must_use]
+pub fn unread(items: &[MenuItem]) -> Vec<Entry> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            MenuItem::Link { label, url } => Some(Entry::Link {
+                label: label.clone(),
+                url: url.clone(),
+            }),
+            MenuItem::Index(x) => Some(Entry::Index(*x)),
+            MenuItem::Tag(_) | MenuItem::Page(_) => None,
+        })
+        .collect()
 }
 
 /// The version of `id`'s group a page in `lang` links: the one in `lang`, else the site
@@ -256,30 +359,53 @@ fn pick<'a>(
         .copied()
 }
 
-/// The header menu of a page: one list whatever each item is, so a theme never branches on the
-/// kind. `here` is the page's own address (a tag or post page), which marks its item current.
+/// Where a page's index items go and what they are called: the index pages that have something
+/// to list in its language, its feed, and the theme's label for each.
+pub struct IndexLinks<'a> {
+    pub indexes: &'a SiteIndexes,
+    pub feed_url: &'a str,
+    pub label: &'a dyn Fn(Index) -> String,
+}
+
+/// One menu of a page: one list whatever each item is, so a theme never branches on the kind.
+/// `here` is the page's own address (a tag or post page), which marks its item current.
 #[must_use]
-pub fn nav(read: &Read, settings: &Settings, here: Option<&str>) -> Vec<NavItem> {
-    read.entries
+pub fn nav(
+    entries: &[Entry],
+    lang: &str,
+    settings: &Settings,
+    here: Option<&str>,
+    links: &IndexLinks<'_>,
+) -> Vec<NavItem> {
+    entries
         .iter()
-        .map(|e| {
+        .filter_map(|e| {
             let (kind, label, url) = match e {
                 Entry::Tag(t) => (
                     "tag",
                     t.name.clone(),
-                    routes::tag_in(&read.lang, &settings.lang, &t.slug, 1),
+                    routes::tag_in(lang, &settings.lang, &t.slug, 1),
                 ),
                 Entry::Page(p) => ("page", p.title.clone(), settings.post_url(&p.lang, &p.slug)),
                 Entry::Link { label, url } => ("link", label.clone(), url.clone()),
+                Entry::Index(i) => {
+                    let url = match i {
+                        Index::Tags => links.indexes.tags_url.clone(),
+                        Index::Series => links.indexes.series_url.clone(),
+                        Index::Archive => links.indexes.archive_url.clone(),
+                        Index::Feed => Some(links.feed_url.to_owned()),
+                    };
+                    ("index", (links.label)(*i), url?)
+                }
             };
             let off_site = kind == "link" && is_off_site(&url, settings.origin.as_deref());
-            NavItem {
+            Some(NavItem {
                 current: here == Some(url.as_str()),
                 label,
                 url,
                 kind,
                 rel: if off_site { "noopener" } else { "" },
-            }
+            })
         })
         .collect()
 }

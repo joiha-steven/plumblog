@@ -252,3 +252,25 @@ test("site_menu: script, data and other bad values are refused with 400 and chan
   const writer = await api("PUT", "/settings/site_menu", { value: [] }, { cookie: `__Host-plumblog_session=${WRITER}` });
   assert.equal(writer.status, 403, writer.raw);
 });
+
+// `site_footer_menu`: the same items plus the index pages; a write shows on the next read (the settings triggers bump the page cache).
+const footer = (html) => {
+  const nav = html.split('<nav class="foot-links"')[1]?.split("</nav>")[0];
+  return nav === undefined ? null : [...nav.matchAll(/<a (href="[^"]*"[^>]*)>([^<]*)<\/a>/g)].map((m) => `${m[1]}>${m[2]}`);
+};
+
+test("site_footer_menu: the default, an owner's list and an empty one, each shown at once", async () => {
+  const before = footer((await page("/")).body);
+  assert.ok(before?.includes('href="/archive">Archive') && before.includes('href="/feed.xml">RSS'), String(before));
+  const put = (value) => api("PUT", "/settings/site_footer_menu", { value });
+  assert.equal((await put([{ label: "Contact", url: "/contact" }, { index: "archive" }, { tag: ids.b }])).status, 204);
+  assert.deepEqual(footer((await page("/")).body), ['href="/contact">Contact', 'href="/archive">Archive', 'href="/tag/beta">Beta']);
+  assert.deepEqual(footer((await page("/vi/")).body)?.slice(1), ['href="/vi/archive">L\u01b0u tr\u1eef'], "vi labels, vi lists; no vi post in beta");
+  assert.equal((await put([])).status, 204);
+  const home = (await page("/")).body;
+  assert.equal(footer(home), null, "no empty nav");
+  assert.match(home, /class="foot-credit"/, "the credit stays");
+  const bad = await put([{ index: "authors" }]);
+  assert.equal(bad.status, 400, bad.raw);
+  assert.deepEqual((await api("GET", "/settings")).json.settings.site_footer_menu, [], "the old menu stands");
+});

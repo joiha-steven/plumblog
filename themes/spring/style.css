@@ -457,7 +457,6 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .site-foot::before { content: ""; flex: 1 0 100%; height: 1px; margin-bottom: 1rem; background: var(--c-rule); }
 .site-foot p { margin: 0; }
 .site-foot a { color: inherit; }
-.site-foot .site-name { font-size: var(--t-xs); } /* mono, one step below the footer text */
 
 
 @media print {
@@ -500,22 +499,27 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
 .index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
 .index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
-/* Footer links: flat nav items, each as wide as its text plus --pad a side, keys touching, so the gap
-   between texts is always 2 x --pad in any language. Mono like the brand line: equal advances mean a
-   font swap moves a word by a fraction of a pixel (#317). The negative margin puts the first text on the
-   column's start edge and, from 640px, the last on its end edge. */
-.foot-links { --pad: .875rem; font: var(--t-xs) var(--ty-mono); letter-spacing: 0; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--pad)); }
+/* Footer row: the credit at the start, the footer menu at the end, one type for both (mono, like the
+   brand line: equal advances mean a font swap moves a word by a fraction of a pixel, #317). Under
+   640px the menu takes its own line under the credit. Menu links are flat nav items, each as wide as
+   its text plus --pad a side, keys touching, so the gap between texts is always 2 x --pad in any
+   language; the negative margin puts the first text on the column's start edge and, from 640px, the
+   last on its end edge. */
+.foot-credit, .foot-links { font: var(--t-xs) var(--ty-mono); letter-spacing: 0; }
+/* A --tap line box makes the credit's link a full tap target without breaking the sentence around it. */
+.foot-credit { line-height: var(--tap); overflow-wrap: anywhere; }
+.foot-credit a { text-decoration: none; }
+.foot-credit a:hover { color: var(--c-text); text-decoration: underline; }
+.foot-links { --pad: .875rem; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--pad)); }
 .foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--pad, var(--s-3)); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--state), transform var(--state); }
 .foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
 .foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
+.foot-links a { overflow-wrap: anywhere; }
+.foot-links a[aria-current="page"] { color: var(--c-text); }
+/* The owner's note sits under the row, in the page's text type. */
 .foot-note { order: 3; flex: 1 0 100%; }
-/* The credit sits last, under the owner's note; its link is a full tap target like the links above,
-   with no side padding so its text starts on the column's edge. */
-.foot-credit { order: 4; flex: 1 0 100%; font-size: var(--t-xs); }
-.foot-credit a { display: inline-flex; align-items: center; min-height: var(--tap); text-decoration: none; }
-.foot-credit a:hover { color: var(--c-text); text-decoration: underline; }
 @media (min-width: 640px) {
-  .foot-links { flex: 0 1 auto; justify-content: flex-end; }
+  .foot-links { flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; }
 }
 /* Related posts look like the home list's rows: the title, then its date in the meta type. The
    title's padding makes one line exactly --tap high, so every row has the same rhythm. */
