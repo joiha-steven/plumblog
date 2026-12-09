@@ -277,7 +277,10 @@ impl CommentStore for D1Store {
         let s = self.stmt(
             "list_threads_comments",
             THREAD_COMMENTS_SQL,
-            &[text(&serde_json::to_string(&roots).unwrap_or_default())],
+            &[
+                text(&serde_json::to_string(&roots).unwrap_or_default()),
+                int(i64::try_from(THREAD_REPLIES_MAX + 2).unwrap_or(i64::MAX))?,
+            ],
         )?;
         let mut by_root: std::collections::HashMap<i64, Vec<QueuedComment>> =
             std::collections::HashMap::new();

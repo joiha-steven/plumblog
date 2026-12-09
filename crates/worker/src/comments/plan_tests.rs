@@ -225,7 +225,7 @@ fn the_threads_page_walks_the_status_index_and_each_thread_check_seeks() {
 #[test]
 fn the_thread_bodies_come_from_seeks_by_root_and_parent() {
     let c = db();
-    let lines = plan_numbered(&c, super::thread_sql::THREAD_COMMENTS_SQL, 1);
+    let lines = plan_numbered(&c, super::thread_sql::THREAD_COMMENTS_SQL, 2);
     assert!(
         lines
             .iter()

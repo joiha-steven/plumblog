@@ -227,7 +227,9 @@ test("a hidden parent is a muted stub with no text; its reply stays under it", a
   const [stub, reply] = nodes(s.box);
   assert.ok(stub.classList.contains("cmt-stub"));
   assert.equal(stub.querySelector(".cmt-body"), null);
-  assert.equal(stub.querySelector(".cmt-hidden").textContent, en["admin.comments.hidden_title"]);
+  assert.equal(stub.querySelector(".cmt-hidden").textContent, en["admin.comments.hidden_hint"]);
+  assert.equal(stub.querySelector(".cmt-who").textContent, en["admin.comments.hidden_title"], "no name on a stub");
+  assert.match(stub.querySelector("[data-act=approved]").getAttribute("aria-label"), /Hidden comment/);
   assert.equal(stub.querySelector("[data-act=reply]"), null, "no reply to a hidden comment");
   assert.ok(reply.classList.contains("cmt-nested") && reply.querySelector(".cmt-body"));
 });
@@ -240,6 +242,8 @@ test("Reply opens one box, a second press only focuses it, Cancel closes it and 
   btn.click();
   assert.equal(s.box.querySelectorAll(".cmt-reply-box").length, 1);
   assert.equal(document.activeElement, s.box.querySelector(".cmt-reply-box textarea"));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(s.box.querySelector(".cmt-reply-box [role=status]").textContent, en["admin.comments.reply_opened"], "announced once the box exists");
   s.box.querySelector(".cmt-reply-box .btn-row .btn:not(.primary)").click();
   assert.equal(s.box.querySelector(".cmt-reply-box"), null);
   assert.equal(document.activeElement, btn);
@@ -292,4 +296,22 @@ test("in the threads view approving a pending reply keeps the row in its thread,
   assert.deepEqual(nodes(s.box).map((r) => r.querySelector(".cmt-who").textContent), ["Mia", "Kai"]);
   assert.ok(act(s.box, "Kai", "reply"), "an approved row can be answered");
   assert.equal(act(s.box, "Kai", "approved"), null);
+});
+
+test("approving a hidden stub asks the server again: the row comes back with its real text and name", async () => {
+  const stub = threadRow(1, "", { status: "spam", hidden: true, body_html: "" });
+  const rows = [stub];
+  const s = setup({ threadRows: rows, answer: () => ({ ok: true, value: undefined }) });
+  await settle();
+  s.box.querySelectorAll(".seg")[1].querySelectorAll("button")[1].click();
+  await settle();
+  const before = s.calls.filter((c) => c.method === "GET" && c.path.includes("view=threads")).length;
+  rows[0] = threadRow(1, "Bot Real", { status: "approved" });
+  [...nodes(s.box)][0].querySelector("[data-act=approved]").click();
+  await settle();
+  assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.includes("view=threads")).length, before + 1, "the queue is read again");
+  const row = nodes(s.box)[0];
+  assert.equal(row.querySelector(".cmt-who").textContent, "Bot Real");
+  assert.equal(row.querySelector(".cmt-body").textContent, "text Bot Real");
+  assert.equal(row.classList.contains("cmt-stub"), false);
 });

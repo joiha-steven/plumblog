@@ -117,7 +117,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
   }
 
   function button(c: QueueItem, a: Action, primary: boolean): HTMLButtonElement {
-    const label = t("admin.comments.act_named", { action: actionName(a), name: c.author_name });
+    const label = t("admin.comments.act_named", { action: actionName(a), name: c.hidden ? t("admin.comments.hidden_title") : c.author_name });
     const cls = a === "delete" ? "btn danger" : primary ? "btn primary" : "btn";
     const btn = h("button", { class: cls, type: "button", "data-act": a, "aria-label": label, disabled: o.offline() }, actionName(a));
     if (a !== "delete") {
@@ -148,7 +148,8 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     if (r.ok || r.error.code === "store.not_found") {
       const gone = !r.ok;
       // Threads keep their rows in place (the context of a reply), except for a delete, which takes the replies too.
-      if (view === "threads" && !gone && a !== "delete") restatus(c, a);
+      // A hidden stub has no text to redraw: the server sends the row again.
+      if (view === "threads" && !gone && a !== "delete" && !c.hidden) restatus(c, a);
       else if (view === "threads") void load(false);
       else leave(c);
       toast(gone ? t("admin.comments.already_gone") : doneText(a));

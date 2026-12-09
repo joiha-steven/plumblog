@@ -94,11 +94,11 @@ test("Threads: the reply sits under its parent, a spam parent is a stub, the cho
     await page.locator(".seg button", { hasText: new RegExp(`^${tx("admin.comments.view_threads")}$`) }).click();
     await page.waitForFunction(() => document.querySelectorAll(".cmt").length === 4);
     assert.equal(new URL(page.url()).searchParams.get("view"), "threads");
-    assert.deepEqual(await authors(page), ["Mia", "Kai", "Bot", "Zoe"]);
+    assert.deepEqual(await authors(page), ["Mia", "Kai", tx("admin.comments.hidden_title"), "Zoe"]);
     assert.deepEqual(await page.locator(".cmt").evaluateAll((rs) => rs.map((r) => r.classList.contains("cmt-nested"))), [false, true, false, true]);
     const stub = page.locator(".cmt-stub");
     assert.equal(await stub.count(), 1);
-    assert.equal(await stub.locator(".cmt-hidden").innerText(), tx("admin.comments.hidden_title"));
+    assert.equal(await stub.locator(".cmt-hidden").innerText(), tx("admin.comments.hidden_hint"));
     assert.ok(!(await page.locator("body").innerText()).includes("Buy cheap watches"), "the hidden text never reaches the screen");
     await page.reload();
     await page.waitForFunction(() => document.querySelectorAll(".cmt").length === 4);
@@ -121,13 +121,13 @@ test("Reply: answer a comment on a post with comments closed; it is stored, show
     await mia.locator(".cmt-reply-box .btn.primary").click();
     await page.waitForFunction(() => document.querySelectorAll(".cmt").length === 5);
     assert.equal(await page.locator(".toast").innerText(), tx("admin.comments.reply_done"));
-    assert.deepEqual(await authors(page), ["Mia", "Kai", "Olga", "Bot", "Zoe"], "after the last row of its thread");
+    assert.deepEqual(await authors(page), ["Mia", "Kai", "Olga", tx("admin.comments.hidden_title"), "Zoe"], "after the last row of its thread");
     assert.equal(await page.locator(".cmt", { hasText: "Thank you" }).locator(".st", { hasText: tx("admin.comments.author") }).count(), 1);
     const row = w.query("SELECT status, parent_id, reply_to_id, author_user_id, commenter_id FROM comments WHERE author_name = 'Olga'")[0];
     assert.deepEqual(row, { status: "approved", parent_id: 11, reply_to_id: 11, author_user_id: 1, commenter_id: null });
     const html = await (await fetch(at("/harbour"))).text();
     assert.match(html, /Thank you, <strong>Mia<\/strong>\./, "shown on the reader page though comments are closed");
-    // The same box stays usable for a failure: a spam target is refused and the text stays.
+    // Only an approved comment can be answered.
     const kai = page.locator(".cmt", { hasText: "I agree" });
     assert.equal(await kai.locator("[data-act=reply]").count(), 0, "a pending comment has no Reply");
     assert.deepEqual(problems, []);

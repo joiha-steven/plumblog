@@ -65,7 +65,15 @@ fn item_json(q: &QueuedComment, url: Option<String>, hidden: bool, thread_more: 
         ("post_title", Out::Str(q.post_title.clone())),
         ("post_status", Out::Str(q.post_status.as_str().to_owned())),
         ("post_url", url.map_or(Out::Null, Out::Str)),
-        ("author_name", Out::Str(c.author_name.clone())),
+        // A hidden stub carries no name either: a spam name is where the links live.
+        (
+            "author_name",
+            Out::Str(if hidden {
+                String::new()
+            } else {
+                c.author_name.clone()
+            }),
+        ),
         ("body_html", Out::Str(html)),
         ("status", Out::Str(c.status.as_str().to_owned())),
         ("created_at", Out::Int(c.created_at)),

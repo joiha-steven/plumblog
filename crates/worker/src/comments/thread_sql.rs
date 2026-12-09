@@ -1,6 +1,8 @@
 //! The threads view's two statements, in a file the host tests compile too, so a plan test
 //! reads the very text D1 runs (`d1.rs` is wasm-only).
 
+/// ?2 is the most rows of one thread to read: the root, `THREAD_REPLIES_MAX` replies and one more
+/// to tell "cut" from "exactly full".
 /// A comment of the status that is the first of its thread to hold it, in queue order: the
 /// threads view's page. Third column is the thread's root. A root is always first (its replies
 /// are newer); a reply is first when its root does not hold the status and no older sibling does:
@@ -25,4 +27,4 @@ pub(crate) const THREAD_COMMENTS_SQL: &str = "SELECT c.id, c.post_id, c.parent_i
            FROM (SELECT * FROM comments WHERE id IN (SELECT value FROM json_each(?1)) \
                  UNION ALL \
                  SELECT * FROM comments WHERE parent_id IN (SELECT value FROM json_each(?1))) t) c \
-     JOIN posts p ON p.id = c.post_id WHERE c.rn <= 102 ORDER BY c.created_at, c.id";
+     JOIN posts p ON p.id = c.post_id WHERE c.rn <= ?2 ORDER BY c.created_at, c.id";

@@ -26,11 +26,14 @@ export function openReply(row: HTMLElement, c: QueueItem, from: HTMLElement, api
   const name = t("admin.comments.reply_named", { name: c.author_name });
   const text = h("textarea", { class: "textarea", rows: 3, "aria-label": name, placeholder: t("admin.comments.reply_label") });
   const err = h("p", { class: "hint cmt-reply-err", role: "alert", hidden: true });
+  // The box is announced once it exists: a region that is already there reads out its change.
+  const live = h("p", { class: "sr", role: "status" });
   const send = h("button", { class: "btn primary", type: "button", disabled: o.offline() }, t("admin.comments.reply_send"));
   const box = h(
     "div",
     { class: "cmt-reply-box", role: "group", "aria-label": name },
     text,
+    live,
     err,
     h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => (box.remove(), from.focus()) }, t("admin.comments.reply_cancel")), send),
   );
@@ -55,6 +58,7 @@ export function openReply(row: HTMLElement, c: QueueItem, from: HTMLElement, api
   };
   row.append(box);
   text.focus();
+  setTimeout(() => (live.textContent = t("admin.comments.reply_opened")), 50);
 }
 
 /** The Reply key of a row: opens the box under it. */

@@ -92,6 +92,7 @@ test("a spam or trashed parent of a matching reply is a stub with no body, and n
   for (const [stub, child] of [[root, kid], [trashed, kid2]]) {
     assert.equal(item[stub].hidden, true);
     assert.equal(item[stub].body_html, "");
+    assert.equal(item[stub].author_name, "", "a spam name carries links too");
     assert.equal(item[child].hidden, false);
     assert.match(item[child].body_html, /text of Kid/);
     assert.ok(ids(r).indexOf(stub) < ids(r).indexOf(child), "the stub keeps its place above its reply");
