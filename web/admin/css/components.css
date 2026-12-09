@@ -368,7 +368,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-24) var(--sp-8); align-items: flex-start; }
   .side .site-id > span, .nav .count, .nav .sub, .side .cap { display: none; }
-  .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; }
+  /* Mark over version, sized to both; the mark's middle at the header's middle (the side pads the top by sp-12). */
+  .site { padding: calc(var(--head-h) / 2 - var(--sp-12) - var(--mark-size) / 2) 0 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }
   .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
   .nav a, .nav button, .me { width: var(--ctl-rail); height: var(--ctl-rail); justify-content: center; padding: 0; }

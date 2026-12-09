@@ -119,7 +119,7 @@
   /* Overlay strengths for hover / press tints. */
   --a-hover: .06; --a-press: .08; --a-faint: .14; --a-dim: .3; --a-off: .4;
 }
-/* Touch: every target at least 44 px. Phones: tighter gutter and a shorter header. */
+/* Touch: every target at least 44 px, and a 68 px header (60 with a mouse). Phones: tighter gutter. */
 @media (pointer: coarse), (max-width: 599px) {
   /* 44 px controls in a 60 px header sat 8 px from its top: 12 above and below instead. */
   :root { --head-h: calc(var(--sp-12) * 2 + var(--ctl)); --ctl: 44px; --ctl-in: 44px; --ctl-tool: 44px; --pot: 44px; --ctl-lg: 44px; --ctl-sub: 44px; --ctl-rail: 44px; --ctl-chip: 44px; --chip-ib: 44px;
