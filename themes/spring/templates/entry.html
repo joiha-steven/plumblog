@@ -6,14 +6,14 @@
     one shown. A list row is one link, so its chips follow the row instead of sitting in it (a link
     cannot hold a link). Each chip's code is for the eye; its name, "Also in:" then the language's
     own name in its own language, is what a screen reader says. Nothing for a post in one language.
-    `tag` is the wrapper: a <p> after a list row, a <span> at the end of the post's meta line. #}
+    `tag` is the wrapper: "p" after a list row, "span" at the end of the post's meta line. #}
 {%- macro lang_chips(versions, tag="p") %}
 {%- set others = versions | rejectattr("current") | list %}
-{%- if others %}<{{ tag }} class="lang-chips">
+{%- if others %}{% if tag == "span" %}<span class="lang-chips">{% else %}<p class="lang-chips">{% endif %}
   {#- i18n: lang_labels.also -#}
   {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
   {%- for v in others %}{% set short = t("lang_short." ~ v.lang) %}<a href="{{ v.url }}" hreflang="{{ v.lang }}"><span aria-hidden="true" lang="{{ v.lang }}">{{ v.lang | upper if short == "lang_short." ~ v.lang else short }}</span><span class="vh">{{ t("lang_labels.also") }} <span lang="{{ v.lang }}">{{ v.name }}</span></span></a>{% endfor -%}
-</{{ tag }}>
+{% if tag == "span" %}</span>{% else %}</p>{% endif %}
 {%- endif %}
 {%- endmacro %}
 {%- macro entry(post, n, images, level=3, layout="list") %}
