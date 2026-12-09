@@ -87,3 +87,30 @@ test("a slow older link cannot win over a newer one, and links do not pile up", 
   settle(first, "onload"); // the older answer comes last
   assert.deepEqual(links(), [second], "and it is not let in");
 });
+
+test("a link taken away by a newer one says nothing when its own 3 s are up, and its open goes on", async () => {
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (f) => timers.push(f);
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  try {
+    startEditorType(); // open A
+    const a = links().at(-1);
+    const waitingForA = editorTypeReady();
+    startEditorType(); // the user goes on to open B
+    const b = links().at(-1);
+    const ready = editorTypeReady();
+    settle(b, "onload"); // B is in first
+    await ready;
+    await waitingForA; // A's open is not left hanging
+    for (const t of timers) t(); // every timer's time is up now
+    settle(a, "onerror"); // and A's error, if it comes, is not a failure of the editor either
+  } finally {
+    globalThis.setTimeout = realSet;
+    console.error = log;
+  }
+  assert.deepEqual(errors, []);
+  assert.equal(links().at(-1) !== undefined && links().length, 1);
+});

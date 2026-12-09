@@ -386,10 +386,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sum_has_a_few_terms_at_most() {
+    fn a_sum_has_four_terms_at_most() {
         let sum = |n: usize| format!(":root{{--ty-size:calc({});}}", vec!["60rem"; n].join(" + "));
-        assert_ne!(sanitize(&sum(3)), "");
-        assert_eq!(sanitize(&sum(6)), "");
+        assert_ne!(sanitize(&sum(4)), "", "four terms is the most");
+        assert_eq!(sanitize(&sum(5)), "");
+        assert_eq!(sanitize(&sum(8)), "");
+    }
+
+    /// The Worker does not link the engine, so its copy of the editor's measure range is held to
+    /// the engine's here (the engine clamps a declared measure to it).
+    #[cfg(feature = "toml")]
+    #[test]
+    fn the_measure_range_is_the_engines() {
+        assert_eq!(super::MEASURE_EM, plumblog_typography::EDITOR_MEASURE_EM);
     }
 
     #[test]

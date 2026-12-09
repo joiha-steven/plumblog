@@ -11,6 +11,15 @@ let typeLoad: Promise<void> | undefined;
 let atBoot = false;
 let opens = 0;
 let latest: HTMLLinkElement | undefined;
+/** The links not settled yet, each with what lets the open waiting for it go on. A settled link is off this list for good: its late answer, error or timer counts for nothing. */
+const waiting = new Map<Element, () => void>();
+
+const settle = (link: Element, remove: boolean): void => {
+  const done = waiting.get(link);
+  waiting.delete(link);
+  if (remove) link.remove();
+  done?.();
+};
 
 /** `boot`: started before the route runs (a page load on an edit route); the route's own start then is that one. */
 export function startEditorType(boot = false): void {
@@ -25,26 +34,23 @@ export function startEditorType(boot = false): void {
   link.setAttribute("data-editor-type", "");
   link.href = `/admin/editor-type.css?${Date.now()}-${++opens}`;
   typeLoad = new Promise<void>((done) => {
-    let over = false;
+    waiting.set(link, done);
     const fail = (why: string): void => {
-      over = true;
-      link.remove();
+      if (!waiting.has(link)) return;
       console.error(`editor: the theme's type did not load (${why}); the editor keeps the admin's own`);
-      done();
+      settle(link, true);
     };
-    // Only the newest link is let in, and it takes every other away: a slow older answer cannot win.
+    // Only the newest link is let in, and it takes every other away (settling the opens that waited
+    // for them): a slow older answer cannot win, and a link taken away cannot log a failure later.
     link.onload = () => {
-      if (over || link !== latest) {
-        link.remove();
-        over = true;
-        return done();
-      }
-      over = true;
-      for (const l of document.querySelectorAll("link[data-editor-type]")) if (l !== link) l.remove();
-      done();
+      if (!waiting.has(link)) return;
+      if (link !== latest) return settle(link, true);
+      for (const l of document.querySelectorAll("link[data-editor-type]")) if (l !== link) settle(l, true);
+      settle(link, false);
     };
     link.onerror = () => fail(`${link.href} failed, see the network log`);
-    setTimeout(() => over || fail("no answer in 3 s"), 3000);
+    // A link that is no longer the newest says nothing: the newest one answers for the editor.
+    setTimeout(() => waiting.has(link) && (link === latest ? fail("no answer in 3 s") : settle(link, true)), 3000);
     document.head.append(link);
   });
 }
