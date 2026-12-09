@@ -369,8 +369,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     const opts: [Mode, IconName][] = [["write", "pen"], ...(split ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
     // A key is named by its label, which a phone hides from sight only (never display: none), as the frame's keys are. Keys are drawn again only when the set changes (the split key at 900 px); a resize or rotation just shows the icon or the text in CSS.
     const key = ([m, ic]: [Mode, IconName]) => h("button", { type: "button", onclick: () => setMode(m) }, icon(ic, "mi"), h("span", { class: "lbl" }, modeName(m)));
-    if (modes.children.length !== opts.length) modes.replaceChildren(...opts.map(key));
+    const redraw = modes.children.length !== opts.length;
+    const had = redraw && modes.contains(document.activeElement); // rebuilt keys: focus goes to the pressed one, never the page
+    if (redraw) modes.replaceChildren(...opts.map(key));
     opts.forEach(([m], i) => modes.children[i]?.setAttribute("aria-pressed", String(m === mode)));
+    if (had) modes.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   };
   const setMode = (m: Mode) => {
     mode = m;

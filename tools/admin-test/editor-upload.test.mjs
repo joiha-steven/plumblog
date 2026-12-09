@@ -119,7 +119,7 @@ test("an Enter or arrow that belongs to an input method stays in the title and t
   assert.ok(filter.isConnected, "the list of headings stayed open");
 });
 
-test("a mode key keeps the keyboard focus when the keys are redrawn, and is named even with its label hidden", async () => {
+test("a mode key keeps the keyboard focus when the mode changes, and is named by its label even when that is hidden from sight", async () => {
   const api = { call: async () => ({ ok: true, value: { series: [], next_cursor: null } }) };
   const box = document.createElement("div");
   document.body.replaceChildren(box);

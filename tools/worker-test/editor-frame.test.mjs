@@ -621,9 +621,9 @@ for (const [label, { locale = "en-US", published = false, width = 1440 }] of [
 
 // #643 / #644: the header holds at a phone width in the longest locale, and the status shows at every width, in the
 // header from 600 px and on its own line below it (one of the two, never both).
-async function editorWithLocalChanges(width, locale, slug) {
+async function editorWithLocalChanges(width, locale, slug, draft = false) {
   const user = await userId();
-  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `${slug}-${T}`, title: "Server title", markdown: "Server body.", status: "published" });
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `${slug}-${T}`, title: "Server title", markdown: "Server body.", ...(draft ? {} : { status: "published" }) });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   const { context, page, release } = await heldPage(width, 900, locale);
   await page.goto(at("/admin/"));
@@ -660,19 +660,38 @@ for (const width of [360, 390]) {
 }
 
 // The status is the locale's own string, never English: every shipped locale at a tablet width, where the header shows it.
-test("768 px: the header status is the locale's own text in every locale", async () => {
+test("768 px: the header status is the locale's own text in every locale, draft and published", async () => {
   const files = { "en-US": "en", "es-ES": "es", "vi-VN": "vi", "ko-KR": "ko", "ja-JP": "ja", "zh-CN": "zh-hans", "zh-TW": "zh-hant" };
   for (const [locale, file] of Object.entries(files)) {
-    const want = loadLocale(file)["admin.editor.pub.unpublished_changes"];
-    assert.ok(want, `${file} has the string`);
-    const { context, page } = await editorWithLocalChanges(768, locale, `own-${file}`);
-    try {
-      const got = await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return [el.textContent, el.title]; });
-      assert.deepEqual(got, [want, want], `${locale}: the status text and title are the locale's string`);
-      if (file !== "en") assert.notEqual(want, en["admin.editor.pub.unpublished_changes"], `${file} differs from English`);
-    } finally {
-      await context.close();
+    const strings = loadLocale(file);
+    for (const [state, key] of [["published", "admin.editor.pub.unpublished_changes"], ["draft", "admin.editor.saved_here"]]) {
+      const want = strings[key];
+      assert.ok(want, `${file} has ${key}`);
+      const { context, page } = await editorWithLocalChanges(768, locale, `own-${file}-${state}`, state === "draft");
+      try {
+        const got = await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return [el.textContent, el.title]; });
+        assert.deepEqual(got, [want, want], `${locale} ${state}: the status text and title are the locale's string`);
+        if (file !== "en") assert.notEqual(want, en[key], `${file} ${key} differs from English`);
+      } finally {
+        await context.close();
+      }
     }
+  }
+});
+
+// Keyboard focus on the Split key when the window narrows past 900 px: the keys are drawn again without it, and
+// focus goes to the pressed mode key, not to the page.
+test("narrowing below 900 px with Split focused keeps the focus in the mode keys", async () => {
+  const { context, page } = await editorWithLocalChanges(1000, "en-US", "refocus");
+  try {
+    await page.locator(".ed-mid .seg button").nth(1).focus();
+    assert.equal(await page.evaluate(() => document.querySelectorAll(".ed-mid .seg button").length), 3);
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.waitForTimeout(300);
+    const got = await page.evaluate(() => ({ n: document.querySelectorAll(".ed-mid .seg button").length, on: document.activeElement?.closest(".ed-mid") ? document.activeElement.getAttribute("aria-pressed") : document.activeElement?.tagName }));
+    assert.deepEqual(got, { n: 2, on: "true" }, `the pressed mode key has the focus: ${JSON.stringify(got)}`);
+  } finally {
+    await context.close();
   }
 });
 
