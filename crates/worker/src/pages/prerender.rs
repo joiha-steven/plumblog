@@ -24,7 +24,7 @@
 //! head).
 
 use super::cache;
-use super::db::{Db, ExtSource};
+use super::db::Db;
 use super::routes::{self, FeedFormat, Route};
 use super::source::ReaderSource;
 use crate::d1::D1Store;
@@ -232,15 +232,16 @@ async fn run(
     pre: &mut Report,
     clean: &mut Report,
 ) {
-    let version = match Db(store).content_version().await {
-        Ok(v) => v,
+    // The cron's own clock decides whether the stored year is live, as a request's does.
+    let (version, year) = match Db(store).head(super::year::now_ms()).await {
+        Ok(h) => (h.version, h.year),
         Err(e) => return pre.fail("content_version", &e),
     };
     let bucket = match env.bucket(&cache::bucket_name(env)) {
         Ok(bucket) => bucket,
         Err(e) => return pre.fail("bucket", &e),
     };
-    let done = done_key(id, version, crate::theme_runtime::cache_tag());
+    let done = done_key(id, version, &crate::theme_runtime::cache_tag(year));
     crate::subrequests::count();
     match bucket.head(done.clone()).await {
         Ok(Some(_)) => return,
@@ -253,7 +254,7 @@ async fn run(
         clean.failed.len(),
         !clean.unfinished
     );
-    let stored = prerender(env, store, &bucket, id, version, b, pre).await;
+    let stored = prerender(env, store, &bucket, id, (version, year), b, pre).await;
     if let Some(why) = &pre.waiting {
         console_log!("{prefix} job.run {PRERENDER_JOB} waiting: {why}");
     }
@@ -287,7 +288,7 @@ async fn prerender(
     store: &D1Store,
     bucket: &Bucket,
     id: &str,
-    version: u64,
+    (version, year): (u64, &'static str),
     b: &mut Budget,
     report: &mut Report,
 ) -> usize {
@@ -337,8 +338,8 @@ async fn prerender(
     ];
     paths.extend(posts);
     paths.truncate(prerender_max(plan));
-    let tag = crate::theme_runtime::cache_tag();
-    let skip = handled_prefix(id, version, tag);
+    let tag = crate::theme_runtime::cache_tag(year);
+    let skip = handled_prefix(id, version, &tag);
     crate::subrequests::count();
     let handled: Vec<String> = match bucket.list().prefix(format!("{skip}/")).execute().await {
         Ok(o) => o
@@ -359,7 +360,7 @@ async fn prerender(
             report.unfinished = true;
             break;
         }
-        let key = cache::store_key(id, version, tag, path);
+        let key = cache::store_key(id, version, &tag, path);
         crate::subrequests::count();
         match bucket.head(key.clone()).await {
             Ok(Some(_)) => continue,
@@ -373,7 +374,7 @@ async fn prerender(
             report.unfinished = true;
             break;
         }
-        let mut page = match super::render_stored(env, store, id, version, path).await {
+        let mut page = match super::render_stored(env, store, id, (version, year), path).await {
             Ok(Some(page)) => page,
             // Not storable for this version: marked handled, in the put this page's cost
             // already counts.

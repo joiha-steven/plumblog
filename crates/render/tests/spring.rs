@@ -68,6 +68,7 @@ fn site() -> Site {
         footer: "Footer".into(),
         zone: plumblog_render::Zone::UTC,
         day_only: false,
+        this_year: None,
         nav: vec![],
         footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
@@ -517,6 +518,8 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
+        ("styles/date-full.css", ""),
+        ("styles/date-short.css", ""),
         (
             "templates/404.html",
             "{% extends \"base.html\" %}{% block main %}<p>{{ t(\"notfound.title\") }}</p>{% endblock %}",
@@ -544,6 +547,8 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
+        ("styles/date-full.css", ""),
+        ("styles/date-short.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
     let theme = Theme::load(&&broken[..], Some(&default), Vec::new(), "/a").unwrap();
@@ -655,6 +660,8 @@ fn post_flags_reach_templates() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
+        ("styles/date-full.css", ""),
+        ("styles/date-short.css", ""),
         (
             "templates/post.html",
             "{{ post.has_code }} {{ post.has_math }} {{ post.has_embed }} {{ post.reading_minutes }}",

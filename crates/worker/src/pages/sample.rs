@@ -237,6 +237,7 @@ impl ReaderSource for SampleSource {
             per_page: SAMPLE_SITE.per_page,
             zone: plumblog_model::zone::Zone::UTC,
             anonymous: false,
+            this_year: None,
             plan: plumblog_model::plan::Plan::Free,
             origin: (!SAMPLE_SITE.origin.is_empty()).then(|| SAMPLE_SITE.origin.to_owned()),
             icon: None,

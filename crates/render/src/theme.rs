@@ -5,6 +5,7 @@ use crate::data::{
     LanguageLink, LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, cut_words,
     toc_tree,
 };
+use crate::date::{Calendar, DateStyle};
 use crate::keys;
 use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
@@ -15,7 +16,6 @@ use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
 use plumblog_i18n::{Catalog, Key, MissingKeys};
-use plumblog_model::zone::Zone;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -802,7 +802,7 @@ impl Theme {
 
     /// Template kind, meta description and template data for one body.
     fn body_data<'b>(&self, site: &Site, body: &Body<'b>, lang: &str) -> (PageKind, String, Value) {
-        let zone = site.zone;
+        let zone = self.calendar(site);
         let entries = |posts: &[&'b Post]| self.entries(posts, lang, zone);
         match body {
             Body::Home {
@@ -897,7 +897,7 @@ impl Theme {
             Body::Search { query, posts, more } => plain(
                 PageKind::Search,
                 site,
-                self.search_data(query, posts, *more, lang, site.zone),
+                self.search_data(query, posts, *more, lang, zone),
             ),
         }
     }
@@ -909,7 +909,7 @@ impl Theme {
         posts: &[&'a Post],
         more: bool,
         lang: &str,
-        zone: Zone,
+        zone: Calendar,
     ) -> SearchData<'a> {
         SearchData {
             query,
@@ -926,7 +926,7 @@ impl Theme {
         next: Option<&Post>,
         comments: Option<&Comments>,
         chrome: &str,
-        zone: Zone,
+        zone: Calendar,
     ) -> (PageKind, String, Value) {
         // The page's chrome language dates the post too: on a not-translated page the body is
         // the original's, but every string around it is the page's.
@@ -967,7 +967,7 @@ impl Theme {
                         url: &r.url,
                         lang: &r.lang,
                         date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
-                        date_display: self.date_display(chrome, date),
+                        date_display: self.date_display(chrome, date, zone),
                     }
                 })
                 .collect(),
@@ -1030,26 +1030,29 @@ impl Theme {
 
     /// Rows dated in the page's language `lang`: a row in another language (an untranslated
     /// original) keeps its own words, but its date sits in the page's meta line.
-    fn entries<'a>(&self, posts: &[&'a Post], lang: &str, zone: Zone) -> Vec<EntryData<'a>> {
+    fn entries<'a>(&self, posts: &[&'a Post], lang: &str, zone: Calendar) -> Vec<EntryData<'a>> {
         posts.iter().map(|p| self.entry_in(p, lang, zone)).collect()
     }
 
-    fn date_display(&self, lang: &str, (year, month, day): (i32, u32, u32)) -> String {
-        self.text(
-            lang,
-            keys::DATE_SHORT,
-            &[
-                ("day", day.to_string()),
-                (
-                    "month",
-                    self.text(lang, keys::MONTHS[month_index(month)], &[]),
-                ),
-                ("year", year.to_string()),
-            ],
-        )
+    fn date_display(&self, lang: &str, date: (i32, u32, u32), cal: Calendar) -> String {
+        let style = DateStyle::of(self.look.values.get(crate::date::OPTION));
+        crate::date::display(|k, a| self.text(lang, k, a), style, date, cal.hide_year)
     }
 
-    fn comments<'a>(&self, lang: &str, c: &'a Comments, zone: Zone) -> CommentsData<'a> {
+    fn calendar(&self, site: &Site) -> Calendar {
+        let on = self
+            .look
+            .values
+            .get(crate::date::HIDE_YEAR)
+            .and_then(Json::as_bool);
+        let hide_year = site.this_year.filter(|_| on == Some(true));
+        Calendar {
+            zone: site.zone,
+            hide_year,
+        }
+    }
+
+    fn comments<'a>(&self, lang: &str, c: &'a Comments, zone: Calendar) -> CommentsData<'a> {
         CommentsData {
             open: c.open,
             items: c
@@ -1062,7 +1065,7 @@ impl Theme {
                         author: &i.author,
                         owner: i.owner,
                         date_iso: format!("{year:04}-{month:02}-{day:02}"),
-                        date_display: self.date_display(lang, (year, month, day)),
+                        date_display: self.date_display(lang, (year, month, day), zone),
                         html: &i.html,
                     }
                 })
@@ -1077,7 +1080,7 @@ impl Theme {
     }
 
     /// One post row, its date written in `date_lang`.
-    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str, zone: Zone) -> EntryData<'a> {
+    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str, zone: Calendar) -> EntryData<'a> {
         let (year, month, day) = zone.civil(post.published_at);
         let excerpt_words = self
             .look
@@ -1091,7 +1094,7 @@ impl Theme {
         };
         // Computed on save by the markdown crate; reading never counts words.
         let minutes = post.body.reading_minutes;
-        let date_display = self.date_display(date_lang, (year, month, day));
+        let date_display = self.date_display(date_lang, (year, month, day), zone);
         EntryData {
             title: &post.title,
             url: &post.url,
@@ -1353,10 +1356,6 @@ fn ser<T: Serialize>(v: T) -> Value {
 }
 
 /// `civil` months are 1-12; clamp so a bad timestamp can never index out of bounds.
-fn month_index(month: u32) -> usize {
-    usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)
-}
-
 fn page_lang(state: &State) -> String {
     state
         .lookup("page")

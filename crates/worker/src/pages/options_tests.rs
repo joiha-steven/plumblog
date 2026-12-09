@@ -66,7 +66,7 @@ fn put_plugin_option(db: &MemoryStore, plugin: &str, key: &str, json: &str) {
 fn stored_options_change_the_page_and_bump_the_version() {
     let db = MemoryStore::default();
     let before = page(&db, "/");
-    let v0 = run(Db(&db).content_version()).unwrap();
+    let v0 = run(Db(&db).head(0)).unwrap().version;
     assert!(before.contains("<p class=\"excerpt\">"));
     put(&db, "excerpt_words", "0");
     put(
@@ -75,7 +75,7 @@ fn stored_options_change_the_page_and_bump_the_version() {
         "{\"light\":\"#123456\",\"dark\":\"#abcdef\"}",
     );
     assert!(
-        run(Db(&db).content_version()).unwrap() > v0,
+        run(Db(&db).head(0)).unwrap().version > v0,
         "cache keys change"
     );
     let after = page(&db, "/");
@@ -108,13 +108,10 @@ fn a_bad_stored_value_never_breaks_a_page() {
     );
 }
 
-/// The store answers the content version but fails option and plugin reads.
+/// The store fails option and plugin reads.
 struct Flaky;
 
 impl ExtSource for Flaky {
-    fn content_version(&self) -> impl Future<Output = Result<u64, String>> {
-        std::future::ready(Ok(7))
-    }
     fn render_options(
         &self,
         _: &str,
@@ -272,10 +269,6 @@ fn a_preview_shows_the_post_settings_as_the_post_page_does() {
 struct Counting<'a>(Db<'a, MemoryStore>, std::cell::Cell<u32>);
 
 impl ExtSource for Counting<'_> {
-    async fn content_version(&self) -> Result<u64, String> {
-        self.1.set(self.1.get() + 1);
-        self.0.content_version().await
-    }
     async fn render_options(
         &self,
         theme: &str,

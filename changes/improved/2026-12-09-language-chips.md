@@ -1,0 +1,1 @@
+- Posts written in more than one language now show the other languages as small outlined links: under the post in lists, on the corner of a card's picture, and at the end of a post's date line. Tap one to read that version. The language you're already reading isn't repeated, and the links no longer blend into the date.

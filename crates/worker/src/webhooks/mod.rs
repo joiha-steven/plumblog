@@ -52,8 +52,11 @@ pub const SESSIONS_USED: u32 = 2;
 /// The anonymity sweep at most: its passes, each one batch, and the `job.run` entry it writes
 /// only when it fails (a no-op batch while the mode is off).
 pub const ANONYMITY_USED: u32 = plumblog_store::anonymity::SWEEP_PASSES + 1;
+/// The daily `this_year` write (`jobs::this_year_job`): one statement.
+pub const THIS_YEAR_USED: u32 = 1;
 /// The daily jobs together, at most.
-pub const DAILY_JOBS: u32 = RETENTION_USED + PRUNE_USED + SESSIONS_USED + ANONYMITY_USED;
+pub const DAILY_JOBS: u32 =
+    RETENTION_USED + PRUNE_USED + SESSIONS_USED + ANONYMITY_USED + THIS_YEAR_USED;
 /// Calls the JS cron gate (`crates/worker/js/entry.mjs`, `due`) makes before it hands a
 /// normal run to the wasm: one D1 query and at most one R2 head. On the daily run it makes
 /// none ([`gate_used`]). They share the run's [`SUBREQUESTS`], so every run starts with them
@@ -398,7 +401,7 @@ mod tests {
         assert_eq!(delivery_limit(gate_used(false) + 1), 15, "normal cron run");
         assert_eq!(
             delivery_limit(gate_used(true) + 1 + DAILY_JOBS),
-            11,
+            10,
             "daily cron run, nothing to publish"
         );
         assert_eq!(delivery_limit(60), 0);
@@ -423,7 +426,7 @@ mod tests {
             }
         }
         // Publishing costs the same whatever the count; the daily jobs at their most.
-        assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 19);
+        assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 20);
         assert_eq!(GATE_SUBREQUESTS + publish_used(PUBLISH_PER_RUN), 7);
     }
 
@@ -438,7 +441,7 @@ mod tests {
         assert_eq!(PRUNE_USED, plumblog_webhook::PRUNE_PASSES + 1);
         assert_eq!(SESSIONS_USED, 2);
         assert_eq!(ANONYMITY_USED, plumblog_store::anonymity::SWEEP_PASSES + 1);
-        // The anonymity sweep added 4 (its 3 passes and a failure entry).
-        assert_eq!(DAILY_JOBS, 14);
+        // The anonymity sweep added 4 (its 3 passes and a failure entry), `this_year` 1.
+        assert_eq!(DAILY_JOBS, 15);
     }
 }

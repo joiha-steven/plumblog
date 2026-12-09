@@ -107,6 +107,11 @@ pub const MULTILANG_SETTING: &str = "multilang";
 /// last-used times, revoked tokens, used invites or time zone; the log keeps
 /// [`ANONYMITY_LOG_DAYS`]; public dates carry the day only; uploads lose every metadata block.
 pub const ANONYMITY_SETTING: &str = "anonymity";
+/// The site's current year for reader dates (`zone::settled_year`, a JSON number or `null`),
+/// written only by the daily job and only when it changes. Its write bumps the content version
+/// like any setting, so a cached page never keeps a year the calendar has left. Read by themes
+/// that drop the year from this year's dates; never by the API.
+pub const THIS_YEAR_SETTING: &str = "this_year";
 /// Days of system log kept while anonymity mode is on (90 otherwise).
 pub const ANONYMITY_LOG_DAYS: u32 = 7;
 

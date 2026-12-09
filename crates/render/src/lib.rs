@@ -11,6 +11,7 @@ pub mod convert;
 mod core_css;
 mod css;
 mod data;
+mod date;
 mod editor_css;
 pub mod feeds;
 mod images;

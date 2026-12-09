@@ -177,3 +177,34 @@ fn post_counts_stop_at_the_cap() {
     let c = run(s.count_posts_by_status(None, None, false)).unwrap();
     assert_eq!((c.draft, c.published), (crate::COUNT_CAP, 0));
 }
+
+#[test]
+fn an_option_save_stores_the_settled_year_as_d1_does() {
+    use crate::{OptionOwner, SettingsStore};
+    // 2026-06-01 and 2026-12-30 (no settled year), in ms.
+    let (june, dec_30) = (1_780_272_000_000, 1_798_588_800_000);
+    let s = MemoryStore::default();
+    let put = |now| run(s.put_option(OptionOwner::Theme, "spring", "date_hide_year", "true", now));
+    put(dec_30).unwrap();
+    assert_eq!(
+        run(s.site_head()).unwrap().this_year,
+        None,
+        "near New Year: none"
+    );
+    put(june).unwrap();
+    assert_eq!(run(s.site_head()).unwrap().this_year, Some(2026));
+    let v = run(s.content_version()).unwrap();
+    put(june).unwrap();
+    assert_eq!(
+        run(s.content_version()).unwrap(),
+        v,
+        "same option, same year: no bump"
+    );
+    run(s.put_setting("this_year", "1999", 1)).unwrap();
+    put(june).unwrap();
+    assert_eq!(
+        run(s.site_head()).unwrap().this_year,
+        Some(2026),
+        "a stale year is replaced"
+    );
+}

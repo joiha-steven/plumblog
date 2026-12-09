@@ -16,6 +16,7 @@ mod motion;
 pub mod package;
 pub mod plugin;
 pub mod push;
+mod renamed;
 pub mod sample;
 mod secrets;
 pub mod store;

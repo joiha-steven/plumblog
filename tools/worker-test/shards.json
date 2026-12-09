@@ -140,6 +140,7 @@
   "taxonomy-moves.test.mjs": 28.9,
   "taxonomy-sort.test.mjs": 23.1,
   "theme.test.mjs": 217.3,
+  "this-year.test.mjs": 19.5,
   "token-cache.test.mjs": 27.2,
   "tokens.test.mjs": 23.2,
   "unicode-slugs.test.mjs": 27.2,
@@ -292,7 +293,8 @@
    "r2cron-budget.test.mjs",
    "reader.test.mjs",
    "stats.test.mjs",
-   "syslog.test.mjs"
+   "syslog.test.mjs",
+   "this-year.test.mjs"
   ],
   "8": [
    "admin-media-backfill.test.mjs",

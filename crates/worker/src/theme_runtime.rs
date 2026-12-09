@@ -148,8 +148,10 @@ pub struct Choice {
     pub theme: Result<ActiveTheme, &'static ThemeError>,
     /// Every language's text was in the theme (`reader_locales::locales_ready`).
     pub ready: bool,
-    /// [`cache_tag`] of the theme.
+    /// The theme's part of [`cache_tag`].
     pub tag: &'static str,
+    /// The caller's `pages::year::tag_at`: the year's part of the key ([`Self::key_tag`]).
+    pub year: &'static str,
     /// False while an installed plugin or the pushed theme under it failed to read
     /// (`theme_package::Loaded::incomplete`): the page lacks part of the set its key names, so
     /// it is never cached, in any language.
@@ -161,18 +163,34 @@ impl Choice {
     pub fn served(&self) -> Option<&'static str> {
         served_of(self.tag)
     }
+
+    /// What the render takes from this choice: the asset's readiness and the year tag.
+    pub fn fixed(&self) -> crate::pages::Fixed {
+        crate::pages::Fixed {
+            ready: self.ready,
+            year: self.year,
+        }
+    }
+
+    /// The page key's and `ETag`'s tag: the theme's, then the year's (`pages::year`).
+    pub fn key_tag(&self) -> String {
+        format!("{}{}", self.tag, self.year)
+    }
 }
 
 /// The theme, readiness and tag for a request. Readiness is read first: the asset only ever
 /// gets loaded, so a default theme read after a true `ready` has every language; a pushed one
 /// has them only when built with the asset ([`Pushed::partial`]), an installed one likewise
 /// (`theme_package::Loaded::partial`).
-pub fn choose() -> Choice {
+///
+/// `year`: the request's `pages::year::tag_at`, from the site row it read.
+pub fn choose(year: &'static str) -> Choice {
     let ready = reader_locales::locales_ready();
     if let Some(p) = crate::theme_package::selected() {
         return Choice {
             ready: ready && !p.partial,
             tag: p.tag,
+            year,
             complete: !p.incomplete,
             theme: Ok(ActiveTheme::Package(p)),
         };
@@ -182,12 +200,14 @@ pub fn choose() -> Choice {
             theme: Ok(ActiveTheme::Static(&p.theme)),
             ready: ready_with(p, ready),
             tag: &p.tag,
+            year,
             complete: true,
         },
         None => Choice {
             theme: embedded().map(ActiveTheme::Static),
             ready,
             tag: "",
+            year,
             complete: true,
         },
     }
@@ -202,12 +222,14 @@ fn ready_with(p: &Pushed, ready: bool) -> bool {
 /// Part of the page cache key and `ETag`: empty for the embedded default (so keys stay what
 /// they were), `-t<hash prefix>` for a pushed theme, `-p<hash prefix>` for an installed one
 /// (`plumblog_model::package_store::package_tag`). A push, an activation or a rollback changes
-/// it, so a page rendered with the other theme is never served.
-pub fn cache_tag() -> &'static str {
-    if let Some(p) = crate::theme_package::selected() {
-        return p.tag;
-    }
-    active().map_or("", |p| &p.tag)
+/// it, so a page rendered with the other theme is never served. Then the year's part
+/// (`pages::year`), as in [`Choice::key_tag`].
+pub fn cache_tag(year: &str) -> String {
+    let theme = match crate::theme_package::selected() {
+        Some(p) => p.tag,
+        None => active().map_or("", |p| &p.tag),
+    };
+    format!("{theme}{year}")
 }
 
 /// The pushed theme, when [`prepare`] loaded one.

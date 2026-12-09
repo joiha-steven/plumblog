@@ -171,9 +171,6 @@ fn a_static_page_shows_no_comment_form() {
 struct NoComments<'a>(Db<'a, MemoryStore>);
 
 impl super::db::ExtSource for NoComments<'_> {
-    async fn content_version(&self) -> Result<u64, String> {
-        self.0.content_version().await
-    }
     async fn render_options(
         &self,
         theme: &str,
@@ -217,7 +214,8 @@ fn home_pages_and_404_suggestions_show_the_default_language_only() {
     let db = seeded();
     // The vi post is the oldest, so it would be on the last page if languages were mixed.
     for path in ["/", "/page/2", "/nope"] {
-        let (_, html) = get(&db, path);
+        // Only as a chip after its en version's row, never as a row of its own.
+        let html = super::off_tests::unlabelled(&get(&db, path).1);
         assert!(
             !html.contains("bai-viet-dau-tien"),
             "{path} lists a vi post"
