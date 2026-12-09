@@ -142,10 +142,11 @@ pub const TABLES: &[(&str, Class)] = &[
                 "alt",
                 "variants_json",
                 "kind",
+                // The card picks a cover by size (pages/cover.rs) and reader_sql reads it.
+                "bytes",
             ],
             ignored: &[
                 "id",
-                "bytes",
                 "uploaded_by",
                 "created_at",
                 "sha256",
@@ -380,7 +381,7 @@ pub fn trigger_sql(table: &str, rule: &Rule) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(c) = rule.insert {
         out.push(format!(
-            "CREATE TRIGGER version_{table}_insert AFTER INSERT ON {table}{}{body}",
+            "CREATE TRIGGER IF NOT EXISTS version_{table}_insert AFTER INSERT ON {table}{}{body}",
             when(c, None)
         ));
     }
@@ -391,14 +392,14 @@ pub fn trigger_sql(table: &str, rule: &Rule) -> Vec<String> {
             .map(|col| format!("OLD.{col} IS NOT NEW.{col}"))
             .collect();
         out.push(format!(
-            "CREATE TRIGGER version_{table}_update AFTER UPDATE OF {}\n  ON {table}{}{body}",
+            "CREATE TRIGGER IF NOT EXISTS version_{table}_update AFTER UPDATE OF {}\n  ON {table}{}{body}",
             rule.watched.join(", "),
             when(c, Some(format!("({})", changed.join(" OR "))))
         ));
     }
     if let Some(c) = rule.delete {
         out.push(format!(
-            "CREATE TRIGGER version_{table}_delete BEFORE DELETE ON {table}{}{body}",
+            "CREATE TRIGGER IF NOT EXISTS version_{table}_delete BEFORE DELETE ON {table}{}{body}",
             when(c, None)
         ));
     }

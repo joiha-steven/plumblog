@@ -156,7 +156,11 @@ fn the_schema_holds_exactly_the_triggers_the_rules_make() {
         .unwrap()
         .map(|s| squash(&s.unwrap()))
         .collect();
-    let mut want: Vec<String> = all_triggers().iter().map(|s| squash(s)).collect();
+    // SQLite stores a trigger's SQL without its `IF NOT EXISTS`.
+    let mut want: Vec<String> = all_triggers()
+        .iter()
+        .map(|s| squash(&s.replacen(" IF NOT EXISTS", "", 1)))
+        .collect();
     have.sort();
     want.sort();
     assert_eq!(
@@ -365,6 +369,11 @@ fn media_bumps_only_when_a_reader_can_see_it() {
         moved(&c, "UPDATE media SET alt = 'y' WHERE id = 7"),
         1,
         "in a live post"
+    );
+    assert_eq!(
+        moved(&c, "UPDATE media SET bytes = 12345 WHERE id = 7"),
+        1,
+        "its size: the card picks a cover by it"
     );
     c.execute_batch("INSERT INTO settings (key, value_json, updated_at) VALUES ('site_icon', '\"/media/8/i.png\"', 0)")
         .unwrap();
