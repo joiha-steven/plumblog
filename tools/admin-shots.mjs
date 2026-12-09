@@ -1021,6 +1021,7 @@ const STATES = [
     },
   ],
   ["syslog", "/admin/settings/log", ".log-btn"],
+  ["update", "/admin/settings/update", "#upd-h"],
   [
     "syslog-detail",
     "/admin/settings/log",

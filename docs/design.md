@@ -91,4 +91,5 @@ narrowest two-column width plus 1 and 3 px, on each screen it lists (`scripts/we
   (6:1 light, 7.7:1 dark); focus keeps its own ring.
 - Unsaved edits show one sticky Save bar at the bottom (`settings-savebar.ts`). Why: Save stays in reach on
   a long form.
-- No sideways scroll and no field outside its box, at any width. **[checked]**
+- No sideways scroll and no field outside its box, at any width; only an `.inset` strip (a filter row) bleeds
+  to the screen edge on phones, so it can scroll. **[checked]**
