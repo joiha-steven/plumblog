@@ -297,3 +297,13 @@ test("a zip installs in one request: its key is pinned, another key or a broken 
   assert.deepEqual([big.status, big.json.error], [413, "api.body_too_large"]);
   assert.equal((await activate({ default: true })).status, 200);
 });
+
+test("the system log shows a theme change's package as written, not hidden as an email", async () => {
+  assert.equal((await activate({ id: "test/paper", version: "1.1.0" })).status, 200);
+  assert.equal((await activate({ id: "test/paper", version: "1.0.0" })).status, 200);
+  const log = await call("GET", "/log?kind=theme.changed");
+  assert.equal(log.status, 200, log.text);
+  assert.equal(log.json.entries[0].subject, `test/paper@1.0.0#${h16(docA)}`);
+  assert.ok(!log.json.entries.some((e) => e.subject.includes("{redacted}")), JSON.stringify(log.json.entries.map((e) => e.subject)));
+});
+
