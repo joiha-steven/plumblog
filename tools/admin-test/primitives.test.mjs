@@ -37,5 +37,5 @@ test("each field type is 16 px on touch", () => {
 test("a segmented key's label is hidden from sight only, never display: none", () => {
   const css = read("components.css");
   assert.ok(!/\.seg \.lbl \{ display: none/.test(css), "display: none on .seg .lbl");
-  assert.match(css, /@media \(max-width: 380px\) \{ \.seg \.lbl \{ position: absolute;[^}]*clip: rect\(0 0 0 0\); white-space: nowrap; \}/);
+  assert.match(css, /@media \(max-width: 479px\) \{ \.seg \.lbl \{ position: absolute;[^}]*clip: rect\(0 0 0 0\); white-space: nowrap; \}/);
 });

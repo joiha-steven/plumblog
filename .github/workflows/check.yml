@@ -19,6 +19,8 @@ concurrency:
 
 permissions:
   contents: read
+  # scripts/budget-vs-main downloads main's size artifact (issue #632).
+  actions: read
 
 jobs:
   # Eight jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
@@ -72,6 +74,22 @@ jobs:
       - name: scripts/check (all steps, shard 1's Worker tests)
         if: matrix.shard == 1
         run: scripts/check
+      # The sizes this run measured: main's file is what later PRs compare their growth with. Pushes
+      # only: a PR (a fork's included, from its own "main") runs a workflow it can change, and its
+      # numbers must never be read as main's (scripts/budget-vs-main lists push runs only).
+      - name: Sizes for the next PR (shard 1, main)
+        if: always() && matrix.shard == 1 && github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: budget-sizes
+          path: target/budget-sizes.txt
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Growth against main (shard 1, pull requests)
+        if: always() && matrix.shard == 1 && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/budget-vs-main
       # media-gps.test.mjs and anonymity.test.mjs decode uploaded images with Pillow and avifdec and fail in CI
       # (`CI` is set) when either is missing; any of shards 2 to 8 may run it.
       - name: Image decoders for the Worker tests (shards 2 to 8)
@@ -80,6 +98,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libavif-bin
           python3 -m pip install --user --break-system-packages pillow==11.3.0
+      # upgrade.test.mjs (shard 7, shards.json) starts from signed release assets
+      # (tools/worker-test/fixtures/upgrade/releases.json pins each sha256; the test checks it and
+      # fails on a failed download, so a cache miss elsewhere only costs a download).
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: matrix.shard == 7
+        with:
+          path: ~/.cache/plumblog-releases
+          key: releases-${{ hashFiles('tools/worker-test/fixtures/upgrade/releases.json') }}
       - name: Worker tests (shards 2 to 8)
         if: matrix.shard != 1
         run: scripts/worker-test
@@ -148,12 +174,37 @@ jobs:
       - name: Admin in WebKit
         run: scripts/webkit-smoke
 
-  # The one required check, still named "check": it passes only when every shard and WebKit did.
+  # Dependency gate (scripts/deps-audit, docs/decisions/2026-12-10-dependency-audit.md): licenses,
+  # bans and sources always; known advisories only when this change touches a manifest or lockfile,
+  # so a new upstream advisory never turns every open PR red at once (the nightly audit-nightly.yml
+  # checks main and opens an issue). About a minute, beside the shards.
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        # HEAD^1 is main: the change is HEAD^1..HEAD (scripts/deps-audit pr).
+        with:
+          fetch-depth: 2
+      - name: Install pinned toolchain (reads rust-toolchain.toml)
+        run: rustup toolchain install --profile minimal
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # PRs, the merge queue and main: by the change. A release (release.yml calls this workflow,
+      # so github.workflow is the caller's name) checks every advisory before it ships.
+      - name: scripts/deps-audit
+        run: scripts/deps-audit ${{ github.workflow == 'check' && 'pr' || 'all' }}
+
+  # The one required check, still named "check": it passes only when every shard, WebKit and the
+  # dependency audit did.
   check:
-    needs: [shard, webkit]
+    needs: [shard, webkit, audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.shard.result }}" = success
       - run: test "${{ needs.webkit.result }}" = success
+      - run: test "${{ needs.audit.result }}" = success

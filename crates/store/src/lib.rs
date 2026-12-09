@@ -72,8 +72,9 @@ pub use reader::{
     year_bounds_in, year_of, year_of_in,
 };
 pub use redirects::{
-    MAX_HOPS, Redirect, RedirectHit, RedirectStore, SECTIONS, default_lang, follow_redirects,
-    from_is_live, normalize_from, normalize_to, other_spelling, post_key,
+    MAX_HOPS, Redirect, RedirectHit, RedirectStore, RowKeys, SECTIONS, default_lang,
+    follow_redirects, from_is_live, normalize_from, normalize_to, other_spelling, post_key,
+    rows_for,
 };
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{

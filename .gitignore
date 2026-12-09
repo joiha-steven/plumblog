@@ -20,3 +20,6 @@ node_modules/
 .DS_Store
 .blog-deploy.lock
 .blog/
+
+fuzz/artifacts/
+fuzz/corpus/

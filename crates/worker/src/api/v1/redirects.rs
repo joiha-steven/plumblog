@@ -5,7 +5,7 @@ use plumblog_auth::base64url;
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_store::{
     MAX_HOPS, RedirectStore, SettingsStore, default_lang, folder_hop, is_folder_rule,
-    normalize_from, other_spelling,
+    normalize_from, normalize_to, other_spelling,
 };
 
 use super::{Input, Principal, changed, folder_redirects, invalid};
@@ -152,9 +152,12 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     refuse_loop(ctx, &lang, to, replaces, &rules, &|p| p == own).await?;
     // The same row in another spelling (a trailing slash, an encoding, the language prefix)
     // is a plain upsert: the store keys rows that way.
+    // Not when `replaces` is a row as an older build listed it (`/old/`, stored before every
+    // trailing slash was dropped): that row is its own key and must go with the edit.
     let same = |old: &str| {
+        let listed_is_key = normalize_to(old) == normalize_from(old);
         let (old, new) = (normalize_from(old), normalize_from(from));
-        old == new || other_spelling(&lang, &old) == new
+        listed_is_key && (old == new || other_spelling(&lang, &old) == new)
     };
     match replaces {
         Some(old) if !same(old) => {

@@ -1,0 +1,1 @@
+- A theme can give a style choice its own type: `[typography.styles.<option>.<value>]` in `theme.toml` (a font set, size, leading, measure) is built into the theme and used while that choice is picked. Nothing changes for a theme without one.

@@ -539,18 +539,25 @@ fn asset_name_findings(files: &DirFiles) -> Vec<Finding> {
 /// `theme.json` over [`MAX_DOCUMENT`]: the Worker would not load it. Measured as a push
 /// writes it (the text files as JSON, plus about a line per asset), so check and push agree.
 fn document_size_finding(files: &DirFiles) -> Option<Finding> {
+    let size = document_size(files);
+    (size > MAX_DOCUMENT).then(|| {
+        Finding::new(Level::Error, Kind::ThemeTooLarge, "", None)
+            .arg("size", kb(size))
+            .arg("max", (MAX_DOCUMENT / 1024).to_string())
+    })
+}
+
+/// The size `theme.json` would have: the text files as JSON plus about a line per asset. The one
+/// measure `blog theme check`, push and the tests share.
+#[must_use]
+pub fn document_size(files: &DirFiles) -> usize {
     let text = files.document();
     let assets = files
         .sizes
         .keys()
         .filter(|p| p.starts_with("assets/"))
         .count();
-    let size = serde_json::to_string(&text).map_or(0, |j| j.len()) + assets * 96;
-    (size > MAX_DOCUMENT).then(|| {
-        Finding::new(Level::Error, Kind::ThemeTooLarge, "", None)
-            .arg("size", kb(size))
-            .arg("max", (MAX_DOCUMENT / 1024).to_string())
-    })
+    serde_json::to_string(&text).map_or(0, |j| j.len()) + assets * 96
 }
 
 /// `asset("x")` and `asset('x')` calls with a literal path, as `(line, x)`.

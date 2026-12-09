@@ -1,7 +1,9 @@
 {
- "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three",
+ "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659)",
  "times_s": {
   "admin-comments.test.mjs": 29.2,
+  "cron-failure.test.mjs": 8.2,
+  "scheduled-edges.test.mjs": 11.3,
   "admin-comments-threads.test.mjs": 20,
   "admin-encode.test.mjs": 40.4,
   "admin-head-geometry.test.mjs": 22.4,
@@ -111,6 +113,7 @@
   "plan-profile.test.mjs": 23.8,
   "plugin-marker.test.mjs": 75.1,
   "preview-parity.test.mjs": 60,
+  "preview-search-cors.test.mjs": 14.3,
   "post-excerpt.test.mjs": 24.7,
   "post-files.test.mjs": 24.5,
   "r2cron-budget.test.mjs": 104.8,
@@ -157,7 +160,8 @@
   "version-moves.test.mjs": 23.7,
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
-  "webhooks.test.mjs": 40.4
+  "webhooks.test.mjs": 40.4,
+  "upgrade.test.mjs": 37.2
  },
  "shards": {
   "1": [],
@@ -187,6 +191,7 @@
    "update-run.test.mjs"
   ],
   "3": [
+   "scheduled-edges.test.mjs",
    "admin-encode.test.mjs",
    "admin-head-geometry.test.mjs",
    "admin-lang.test.mjs",
@@ -286,6 +291,7 @@
    "taxonomy-moves.test.mjs"
   ],
   "7": [
+   "cron-failure.test.mjs",
    "admin-media-tray.test.mjs",
    "admin-settings-upload.test.mjs",
    "admin.test.mjs",
@@ -302,11 +308,13 @@
    "multilang-off-reader.test.mjs",
    "package-updates.test.mjs",
    "plan-profile.test.mjs",
+   "preview-search-cors.test.mjs",
    "r2cron-budget.test.mjs",
    "reader.test.mjs",
    "stats.test.mjs",
    "syslog.test.mjs",
-   "this-year.test.mjs"
+   "this-year.test.mjs",
+   "upgrade.test.mjs"
   ],
   "8": [
    "admin-media-backfill.test.mjs",

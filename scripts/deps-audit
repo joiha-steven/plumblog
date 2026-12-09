@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# The dependency gate (docs/decisions/2026-12-10-dependency-audit.md).
+#   scripts/deps-audit policy      licenses, bans and sources of the Rust tree (deny.toml)
+#   scripts/deps-audit advisories  known advisories: Rust (RustSec) and npm (tools/, which also
+#                                  pins the wrangler owners deploy with: scripts/build-deploy-branch)
+#   scripts/deps-audit pr          policy, then advisories only when the change since HEAD^1
+#                                  touches a manifest or lockfile (the PR's merge commit in CI)
+#   scripts/deps-audit all         policy and advisories (the nightly run)
+# Exit 1: a finding. Exit 2: the advisory data could not be fetched, so nothing was checked;
+# never a pass.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "deps-audit: FAIL: $1" >&2; exit 1; }
+unchecked() {
+  echo "deps-audit: NOT CHECKED: $1" >&2
+  echo "deps-audit: this is not a pass; rerun the job once the network is back" >&2
+  exit 2
+}
+
+CARGO_DENY_VERSION=0.22.1
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) cd_plat=aarch64-apple-darwin; cd_sha=2afa2d672d2b2ee012835528d0c2acb73693ee973a8dc377db0e09d7d8dee9a2 ;;
+  Linux-x86_64) cd_plat=x86_64-unknown-linux-musl; cd_sha=13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d ;;
+  Linux-aarch64 | Linux-arm64) cd_plat=aarch64-unknown-linux-musl; cd_sha=0bac0838a1653ce693e4602b8634d15ca179edd2198e438af9c35ab1c551d509 ;;
+  *) fail "no pinned cargo-deny for $(uname -s)-$(uname -m); add its sha256 from the cargo-deny release" ;;
+esac
+cd_dir=target/tools/cargo-deny-$CARGO_DENY_VERSION
+deny=$cd_dir/cargo-deny
+
+# The tarball is kept and its sha256 checked on every run, then unpacked again: a cached binary
+# is never trusted on its own. A download that fails is "not checked" (2); a wrong sha is a
+# finding (1): someone or something changed the release.
+install_deny() {
+  local name="cargo-deny-$CARGO_DENY_VERSION-$cd_plat" tgz="$cd_dir/cargo-deny.tar.gz" got
+  mkdir -p "$cd_dir"
+  if [ ! -f "$tgz" ]; then
+    echo "deps-audit: downloading cargo-deny $CARGO_DENY_VERSION (first run only)"
+    # The file is checked too: curl with --retry was seen exiting 0 after a refused connection.
+    if ! curl -fsSL --retry 3 -o "$tgz.part" \
+      "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz" \
+      || [ ! -s "$tgz.part" ]; then
+      rm -f "$tgz.part"
+      unchecked "downloading cargo-deny $CARGO_DENY_VERSION failed (offline?)"
+    fi
+    mv "$tgz.part" "$tgz"
+  fi
+  got=$( (sha256sum "$tgz" 2> /dev/null || shasum -a 256 "$tgz") | cut -d' ' -f1)
+  [ "$got" = "$cd_sha" ] || { rm -f "$tgz"; fail "cargo-deny tarball sha256 $got != pinned $cd_sha"; }
+  rm -f "$deny"
+  tar -xzf "$tgz" -C "$cd_dir" --strip-components=1 "$name/cargo-deny" || fail "unpacking cargo-deny failed"
+}
+
+# An exception with no reason is a silent hole. deny.toml is parsed as TOML (tomllib, Python
+# 3.11+), so a bare id, a { crate = ... } entry or a "]" inside a reason cannot slip past.
+# Tested by scripts/deps-audit-test.
+python_toml() {
+  local py
+  for py in python3.13 python3.12 python3.11 python3; do
+    if command -v "$py" > /dev/null && "$py" -c 'import tomllib' 2> /dev/null; then
+      echo "$py"
+      return 0
+    fi
+  done
+  fail "needs Python 3.11 or newer (tomllib) to read deny.toml"
+}
+
+ignores_have_reasons() {
+  local file=${1:-deny.toml} py
+  # Resolved first: a fail inside $(...) only ends the subshell, and the empty command after it
+  # would be reported as a missing reason.
+  py=$(python_toml) || exit 1
+  "$py" - "$file" <<'PY' || fail "$file: every exception needs reason = \"why\" (above)"
+import sys, tomllib
+path = sys.argv[1]
+try:
+    with open(path, "rb") as f:
+        cfg = tomllib.load(f)
+except (OSError, tomllib.TOMLDecodeError) as e:
+    print(f"{path}: {e}", file=sys.stderr)
+    sys.exit(1)
+lists = {
+    "advisories.ignore": cfg.get("advisories", {}).get("ignore", []),
+    "bans.skip": cfg.get("bans", {}).get("skip", []),
+    "bans.skip-tree": cfg.get("bans", {}).get("skip-tree", []),
+    "bans.deny": cfg.get("bans", {}).get("deny", []),
+    "licenses.exceptions": cfg.get("licenses", {}).get("exceptions", []),
+}
+bad = 0
+for where, entries in lists.items():
+    for i, e in enumerate(entries):
+        reason = e.get("reason") if isinstance(e, dict) else None
+        if not isinstance(reason, str) or not reason.strip():
+            print(f"  {path}: {where}[{i}] has no reason: {e!r}", file=sys.stderr)
+            bad += 1
+sys.exit(1 if bad else 0)
+PY
+}
+
+policy() {
+  install_deny
+  ignores_have_reasons
+  echo "deps-audit: licenses, bans, sources (cargo-deny $CARGO_DENY_VERSION)"
+  "$deny" --log-level warn check bans licenses sources || fail "cargo-deny policy check (above)"
+}
+
+advisories() {
+  install_deny
+  ignores_have_reasons
+  echo "deps-audit: Rust advisories (RustSec database)"
+  # Everything the check needs is fetched first, each failure "not checked"; the check itself
+  # then runs --offline, so a network error can never come out as a finding (cargo-deny 0.22
+  # has no --disable-fetch: --offline is it, and also covers the crate downloads).
+  # A stale Cargo.lock is a finding, not a network problem: cargo says so before fetching.
+  local err
+  if ! err=$(cargo metadata --locked --format-version 1 2>&1 > /dev/null); then
+    echo "$err" >&2
+    case "$err" in
+      *"--locked was passed"* | *"needs to be updated"*) fail "Cargo.lock is out of date: run cargo update -w and commit it" ;;
+      *) unchecked "cargo could not fetch the crates to read the dependency tree" ;;
+    esac
+  fi
+  "$deny" fetch db || unchecked "the RustSec advisory database could not be fetched"
+  "$deny" --offline --log-level warn check advisories || fail "Rust advisories (above): bump the crate, or add an ignore with a reason to deny.toml"
+  echo "deps-audit: npm advisories (tools/package-lock.json, high and critical)"
+  node tools/deps-audit-npm.mjs tools
+}
+
+touches_deps() {
+  local changed
+  changed=$(git diff --name-only HEAD^1 HEAD) || fail "listing the change (needs HEAD^1: fetch-depth 2)"
+  printf '%s\n' "$changed" | grep -Eq '(^|/)(Cargo\.(lock|toml)|package(-lock)?\.json)$|^deny\.toml$|^tools/audit-allow\.json$|^scripts/deps-audit$|^tools/deps-audit-npm\.mjs$'
+}
+
+case "${1:-}" in
+  policy) policy ;;
+  advisories) advisories ;;
+  all) policy && advisories ;;
+  pr)
+    policy
+    if touches_deps; then
+      advisories
+    else
+      echo "deps-audit: advisories skipped: no manifest or lockfile changed (the nightly run checks main)"
+    fi
+    ;;
+  # For scripts/deps-audit-test: the exception rule alone, on any file.
+  reasons) ignores_have_reasons "${2:?file}" ;;
+  *) fail "usage: scripts/deps-audit policy|advisories|pr|all" ;;
+esac
+echo "deps-audit: ok"
