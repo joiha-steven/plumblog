@@ -43,17 +43,22 @@ const PLUGIN_SET = `UPDATE site SET plugin_packages = ${PLUGIN_REFS}, content_ve
 // ?1 id, ?2 version: that row exists and is not active, no other active plugin has its name
 // (the part after the slash), and the active set has room for it.
 const PLUGIN_FITS = `EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND status <> 'active') AND NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1 AND substr(id, instr(id, '/')) = substr(?1, instr(?1, '/'))) AND (SELECT count(*) FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1) < ${MAX_ACTIVE_PLUGINS}`;
-// The same order as ACTIVATE, within one plugin id; the last takes no binding.
+// The version that ran last, other than ?2: the active row, or the row a stop left (0040).
+const PLUGIN_LAST = "EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND (status = 'active' OR (stopped = 1 AND version <> ?2)))";
+// The same order as ACTIVATE, within one plugin id; the last takes no binding. The version that
+// ran last becomes `previous` (the old previous gives way to it), so a roll-back goes to it even
+// after a stop; with none, the previous row stays.
 const PLUGIN_ACTIVATE = [
-  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_LAST} AND ${PLUGIN_FITS}`,
   `UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active' AND ${PLUGIN_FITS}`,
-  `UPDATE packages SET status = 'active' WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'previous', stopped = 0 WHERE kind = 'plugin' AND id = ?1 AND stopped = 1 AND version <> ?2 AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'active', stopped = 0 WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND ${PLUGIN_FITS}`,
   PLUGIN_SET,
 ];
-// Stop using a plugin: its active row becomes `previous` (activate it again to roll back).
+// Stop using a plugin: its active row becomes installed and marked stopped (the next activation
+// makes it `previous`); the previous row stays. A repeat stop matches no row.
 const PLUGIN_OFF = [
-  "UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND status = 'active')",
-  "UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
+  "UPDATE packages SET status = 'installed', stopped = 1 WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
   PLUGIN_SET,
 ];
 
