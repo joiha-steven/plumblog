@@ -18,7 +18,7 @@ use crate::deploy::{self, Lock, Site};
 use crate::dump;
 use crate::media_clean::commit::{self, Watch};
 use crate::media_clean::r2;
-use crate::media_clean::sql::{CLEAN_PREFIX, COST_SQL, LEFT_SQL, rows_per_batch};
+use crate::media_clean::sql::{CLEAN_PREFIX, LEFT_SQL, cost_sql, rows_per_batch};
 use crate::media_clean::stage::{self, Outcome, Staged};
 use crate::media_clean::sweep::{self, Spare};
 use crate::media_clean::{CleanError, Ctx, Options, internal};
@@ -467,7 +467,7 @@ fn cost_estimate(
 ) -> Result<i64, Failure> {
     let tables = dump::table_rows(cx.db).map_err(|e| run.api(&e))?;
     let row = cx
-        .rows(COST_SQL, &[])
+        .rows(&cost_sql(), &[])
         .map_err(|e| stopped(run.cx.text, &e, 0, items.len()))?;
     let n = |k: &str| {
         row.first()

@@ -30,7 +30,6 @@ const LEGACY = {
   "crates/model/src/lib.rs": "the error-code table",
   "crates/worker/src/api/http_status.rs": "maps comment error codes to HTTP statuses",
   "crates/worker/src/d1/reader_sql.rs": "export listing of every comment by id",
-  "crates/worker/src/d1/media_clean.rs": "rewrites comment bodies when a media file is removed (and its tests)",
   "crates/worker/src/d1/selftest.rs": "deploy self-test row",
   "crates/worker/src/d1/version_rules_tests.rs": "the version-bump triggers fire on comment writes",
   "crates/worker/src/pages/tests.rs": "page tests that seed comments",

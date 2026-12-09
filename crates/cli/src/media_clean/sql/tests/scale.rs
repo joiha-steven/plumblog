@@ -16,7 +16,7 @@ fn cost_matches_the_rows_a_commit_scans() {
     // statement instead of reading it by key, which the measured table never does.
     let c = scale_db(400, 1, 2);
     let (scans, refs): (i64, i64) = c
-        .query_row(COST_SQL, [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(&cost_sql(), [], |r| Ok((r.get(0)?, r.get(1)?)))
         .unwrap();
     // The fixture's post 1 showing item 7, and two items of 8 sizes, each shown by three posts
     // (the posts' own images are not in `post_media`).
@@ -109,7 +109,11 @@ fn scale_db(n: i64, repeat: usize, most: usize) -> Connection {
             rusqlite::params![i, md],
         )
         .unwrap();
-        c.execute("INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (?1, 'a', 'nice post', '<p>nice post</p>', 'approved', 0)", [i]).unwrap();
+        c.execute(
+            plumblog_comments::sql::SEED_APPROVED,
+            rusqlite::params![None::<i64>, i, "a", "nice post", "<p>nice post</p>"],
+        )
+        .unwrap();
     }
     for it in scale_items(most, 8) {
         c.execute(

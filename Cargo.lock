@@ -612,6 +612,7 @@ dependencies = [
  "md-5",
  "miniz_oxide",
  "plumblog-auth",
+ "plumblog-comments",
  "plumblog-i18n",
  "plumblog-markdown",
  "plumblog-model",

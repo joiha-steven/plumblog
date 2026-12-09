@@ -1,5 +1,6 @@
 use super::*;
-use rusqlite::{Connection, params_from_iter};
+use plumblog_comments::sql as csql;
+use rusqlite::{Connection, params, params_from_iter};
 use std::sync::LazyLock;
 
 /// The commit's log row, as the run builds it.
@@ -139,11 +140,10 @@ fn snapshot(c: &Connection) -> String {
 
 /// [`snapshot`] without post versions.
 fn texts(c: &Connection) -> String {
-    one(
-        c,
+    let sql = format!(
         "SELECT (SELECT group_concat(markdown || html || excerpt) FROM posts) || \
          (SELECT group_concat(markdown) FROM revisions) || \
-         coalesce((SELECT group_concat(body || coalesce(body_html, '-')) FROM comments), '-') || \
+         ({}) || \
          (SELECT group_concat(bio) FROM users) || \
          coalesce((SELECT group_concat(description) FROM series), '-') || \
          coalesce((SELECT group_concat(payload) FROM webhook_deliveries), '-') || \
@@ -152,7 +152,9 @@ fn texts(c: &Connection) -> String {
          coalesce((SELECT group_concat(key) FROM media_trash), '-') || \
          (SELECT group_concat(body) FROM posts_fts) || \
          (SELECT group_concat(r2_key || bytes || variants_json || coalesce(sha256, '-')) FROM media)",
-    )
+        csql::ALL_BODIES
+    );
+    one(c, &sql)
 }
 
 /// Places that name item 7 without a `post_media` row: a post that only links it (relative
@@ -166,10 +168,6 @@ fn stores(c: &Connection) {
            (5, 'post', 5, 'en', 'e', 'published', 1, 1, 't', '/media/7/unrelated.png', 'x', '', 0, 0); \
          INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (5, 't', 'was ![x](/media/7/heron-480-aa.avif)', 0); \
          INSERT INTO posts_fts (rowid, title, body) VALUES (3, 't', 'o https://blog.example/media/7/heron.jpg'); \
-         INSERT INTO comments (id, post_id, author_name, body, body_html, status, created_at) VALUES \
-           (1, 3, 'a', 'see /media/7/heron.jpg', NULL, 'approved', 0), \
-           (2, 3, 'b', 'x', '<a href=\"/media/7/heron-480-aa.avif\">x</a>', 'approved', 0), \
-           (3, 3, 'c', '/media/70/heron.jpg', NULL, 'approved', 0); \
          UPDATE users SET bio = 'me /media/7/heron.jpg' WHERE id = 1; \
          INSERT INTO series (id, slug, title, description) VALUES (1, 's', 'S', '![b](/media/7/heron.jpg)'); \
          INSERT INTO webhooks (id, url, events, secret, created_at) VALUES (1, 'https://h.example', 'post.published', 'k', 0); \
@@ -178,6 +176,19 @@ fn stores(c: &Connection) {
            (2, 1, 'm2', 'post.published', '{\"md\":\"/media/7/heron.jpg\"}', NULL, 0);",
     )
     .unwrap();
+    for (id, who, body, html) in [
+        (1, "a", "see /media/7/heron.jpg", None),
+        (
+            2,
+            "b",
+            "x",
+            Some("<a href=\"/media/7/heron-480-aa.avif\">x</a>"),
+        ),
+        (3, "c", "/media/70/heron.jpg", None),
+    ] {
+        c.execute(csql::SEED_APPROVED, params![id, 3, who, body, html])
+            .unwrap();
+    }
 }
 
 #[test]
@@ -213,7 +224,7 @@ fn rows_are_picked_by_their_text_not_by_post_media() {
         "o https://blog.example/media/7/0123456789abcdef.jpg"
     );
     assert_eq!(
-        q("SELECT group_concat(body || ':' || coalesce(body_html, '-'), ' | ') FROM comments"),
+        q(csql::ALL_BODIES),
         "see /media/7/0123456789abcdef.jpg:- \
          | x:<a href=\"/media/7/0123456789abcdef-480-bb.avif\">x</a> | /media/70/heron.jpg:-"
     );
@@ -387,11 +398,10 @@ fn a_losing_commit_changes_nothing_even_with_the_same_body() {
 fn an_undo_puts_everything_back() {
     let c = db();
     stores(&c);
-    c.execute_batch(
-        "UPDATE posts SET markdown = markdown || ' /media/8/other.jpg' WHERE id = 2; \
-         UPDATE comments SET body = body || ' /media/8/other.jpg' WHERE id = 1;",
-    )
-    .unwrap();
+    c.execute_batch("UPDATE posts SET markdown = markdown || ' /media/8/other.jpg' WHERE id = 2;")
+        .unwrap();
+    c.execute(csql::APPEND_BODY, params![1, " /media/8/other.jpg"])
+        .unwrap();
     let before = texts(&c);
     let items = [heron(), other()];
     let cm = commit("r1", &items);
@@ -559,12 +569,11 @@ fn a_size_added_after_staging_makes_the_commit_lose() {
 #[test]
 fn a_batch_renames_every_item_in_one_statement_per_table() {
     let c = db();
-    c.execute_batch(
-        "UPDATE posts SET markdown = markdown || ' /media/8/other.jpg' WHERE id = 1; \
-         INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES \
-           (1, 1, 'a', '/media/8/other.jpg and /media/7/heron.jpg', 'approved', 0);",
-    )
-    .unwrap();
+    c.execute_batch("UPDATE posts SET markdown = markdown || ' /media/8/other.jpg' WHERE id = 1;")
+        .unwrap();
+    let body = "/media/8/other.jpg and /media/7/heron.jpg";
+    c.execute(csql::SEED_APPROVED, params![1, 1, "a", body, None::<&str>])
+        .unwrap();
     let items = [heron(), other()];
     let stmts = commit_sql(&commit("b", &items));
     assert_eq!(
@@ -585,7 +594,7 @@ fn a_batch_renames_every_item_in_one_statement_per_table() {
          /media/70/heron.jpg /media/8/fedcba9876543210.jpg | 2"
     );
     assert_eq!(
-        one(&c, "SELECT body FROM comments WHERE id = 1"),
+        one(&c, &csql::body_of(1)),
         "/media/8/fedcba9876543210.jpg and /media/7/0123456789abcdef.jpg"
     );
     assert_eq!(
@@ -609,10 +618,11 @@ fn a_batch_with_one_lost_item_changes_nothing_for_any() {
            (9, 'media/z/third.png', 'image/png', 10, 64, 48, '[]', 1, 0, 'third', 'earlier'); \
          UPDATE posts SET markdown = markdown || ' /media/8/other.jpg /media/9/third.png' WHERE id = 2; \
          INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (2, 't', '/media/9/third.png', 0); \
-         UPDATE comments SET body = body || ' /media/8/other.jpg' WHERE id = 1; \
          UPDATE media SET variants_json = '[{\"key\":\"media/q/other-480-cc.avif\"}]' WHERE id = 8;",
     )
     .unwrap();
+    c.execute(csql::APPEND_BODY, params![1, " /media/8/other.jpg"])
+        .unwrap();
     let state = |c: &Connection| {
         format!(
             "{} {}",

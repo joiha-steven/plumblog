@@ -7,6 +7,7 @@
 mod gate;
 mod model;
 mod rules;
+pub mod sql;
 mod view;
 
 pub use gate::{

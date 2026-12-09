@@ -206,12 +206,10 @@ fn rewrites(c: &Commit<'_>, back: bool) -> Vec<Sql> {
         single("revisions", "markdown", ""),
         single("posts_fts", "body", ""),
         (
-            format!(
-                "UPDATE comments SET body = {}, body_html = {} WHERE ({} OR {}) AND {GUARD}",
-                r("body"),
-                r("body_html"),
-                has("body"),
-                has("body_html")
+            plumblog_comments::sql::media_rewrite(
+                &r("body"),
+                &r("body_html"),
+                &format!("({} OR {}) AND {GUARD}", has("body"), has("body_html")),
             ),
             p.clone(),
         ),
@@ -442,16 +440,22 @@ pub const UNTRASH_SQL: &str =
 /// COUNT reads its table; a test holds the sum to the commit's plan) and the posts that show
 /// the items left (`post_media`). Items left are counted by `stripped = 0 AND kind = 'picture'`,
 /// the rule the run picks them by.
-pub const COST_SQL: &str = "SELECT \
-     (SELECT COUNT(*) FROM posts) + (SELECT COUNT(*) FROM revisions) \
-     + (SELECT COUNT(*) FROM posts_fts) + (SELECT COUNT(*) FROM comments) \
-     + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
-     + (SELECT COUNT(*) FROM extension_options) \
-     + (SELECT COUNT(*) FROM webhook_deliveries WHERE next_at_ms IS NOT NULL) AS scans, \
-     (SELECT COUNT(*) FROM post_media p JOIN media m ON m.id = p.media_id \
-     WHERE m.stripped = 0 AND m.kind = 'picture') AS refs";
+#[must_use]
+pub fn cost_sql() -> String {
+    format!(
+        "SELECT \
+         (SELECT COUNT(*) FROM posts) + (SELECT COUNT(*) FROM revisions) \
+         + (SELECT COUNT(*) FROM posts_fts) + ({}) \
+         + (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM series) \
+         + (SELECT COUNT(*) FROM extension_options) \
+         + (SELECT COUNT(*) FROM webhook_deliveries WHERE next_at_ms IS NOT NULL) AS scans, \
+         (SELECT COUNT(*) FROM post_media p JOIN media m ON m.id = p.media_id \
+         WHERE m.stripped = 0 AND m.kind = 'picture') AS refs",
+        plumblog_comments::sql::COUNT
+    )
+}
 
-/// D1 rows a commit reads beyond the table scans [`COST_SQL`] counts, measured with D1's own
+/// D1 rows a commit reads beyond the table scans [`cost_sql`] counts, measured with D1's own
 /// `rows_read` (the Worker test that measured it, "the status estimate", is gone with the
 /// routes; the statements are the same), rounded up so the estimate is not below a real
 /// commit: a fixed part (the guard, settings, the trash insert, the log), a part per item (its

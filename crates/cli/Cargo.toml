@@ -32,6 +32,7 @@ plumblog-release.workspace = true
 plumblog-store.workspace = true
 # `blog guide api` prints the route table; the deploy and migration entries in the site's system
 # log are built the way the Worker builds them.
+plumblog-comments.workspace = true
 plumblog-model.workspace = true
 plumblog-syslog.workspace = true
 getrandom.workspace = true

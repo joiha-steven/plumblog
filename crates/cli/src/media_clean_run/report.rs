@@ -157,12 +157,14 @@ pub(super) struct Shape {
     pub(super) refs: usize,
 }
 
-/// D1 rows the run writes, rounded up from the drill (2 images, 2 files, 2 post refs: D1
-/// counted 18 for the batch). D1 counts each index entry a write touches, so every part is
-/// a few rows: per batch its log row and guard; per item its row and indexes; per file its
-/// upload-cap reserve, trash insert and trash delete; per post that shows an item its row,
-/// search row and revision; and the backup's `last_backup` setting. None of these go through
-/// the Worker's own write counter.
+/// D1 rows the run writes: per batch its log row and guard; per item its row and indexes; per
+/// file its upload-cap reserve, trash insert and trash delete; per post that shows an item
+/// (`post_media`) its row, search row and one revision; and the backup's `last_backup`
+/// setting. It is a floor: the rewrite also writes every other revision, comment, bio, series,
+/// pending webhook and option that names a moved file, and finding those takes the scans the
+/// estimate already reads (the scan counts all rows, not the matching ones). On the drill's
+/// shape it gives 26 where D1 counted 18. None of these go through the Worker's own write
+/// counter.
 fn writes(shape: &Shape, n_batches: usize) -> usize {
     n_batches
         .saturating_mul(3)
@@ -296,4 +298,23 @@ pub(super) fn d1_total(run: &mut Run, p: &Progress, per_batch: i64) {
         }
     };
     run.line(line, &args);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shape, writes};
+
+    /// The drill's run (one batch of 2 images, 2 files, shown by 2 posts): D1 counted 18 rows
+    /// written; the estimate must not be under that.
+    #[test]
+    fn writes_on_the_drill_shape() {
+        let drill = Shape {
+            items: 2,
+            files: 2,
+            bytes: 0,
+            refs: 2,
+        };
+        assert_eq!(writes(&drill, 1), 26);
+        assert!(writes(&drill, 1) >= 18);
+    }
 }

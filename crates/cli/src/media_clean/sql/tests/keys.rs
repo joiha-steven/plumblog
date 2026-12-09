@@ -194,7 +194,7 @@ fn left_and_cost_count_only_pictures_not_marked_stripped() {
     };
     assert_eq!(left("0"), [901, 902], "a page of two, in id order");
     assert_eq!(left("902"), [903], "the next page");
-    let refs: i64 = c.query_row(COST_SQL, [], |r| r.get(1)).unwrap();
+    let refs: i64 = c.query_row(&cost_sql(), [], |r| r.get(1)).unwrap();
     assert_eq!(refs, 1, "only 901's post: 904 is clean, 906 is a file");
     c.execute_batch("UPDATE media SET stripped = 1").unwrap();
     assert!(left("0").is_empty());
