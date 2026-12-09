@@ -1,7 +1,8 @@
 //! `blog theme install | use | installed`: a theme goes into the site's R2 bucket and becomes
 //! active with no deploy (docs/decisions/2026-12-07-packages-in-r2.md). Files go first, then
 //! the document (the Worker refuses one whose files are not all there), then the switch. A zip
-//! from `blog theme pack` goes in one request (`POST /api/v1/packages/zip`), checked here first.
+//! from `blog theme pack` goes in one request (`POST /api/v1/packages/zip`), checked here first
+//! ([`send_zip`], which `blog plugin install` shares).
 //!
 //! The site's address is the state file's `origin`; the token is an owner API token
 //! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
@@ -15,6 +16,7 @@ use crate::state;
 use crate::text::{Code, Text};
 use plumblog_auth::api_token::ApiTokenSecret;
 use plumblog_i18n::{Key, key};
+use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -342,15 +344,54 @@ fn install_zip(
     a: &InstallArgs,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (bytes, p) = pack::checked_zip(text, &a.dir)?;
+    let (api, name, _) = send_zip(text, site, env, PackageKind::Theme, &a.dir, out)?;
+    switch(&api, text, a, &name, out)
+}
+
+/// The installed package's `id` and `version`, as message arguments.
+pub(super) type Name = Vec<(&'static str, String)>;
+
+/// Reads the zip with the Worker's rules (no call when it fails or holds the other `kind`),
+/// sends it, and says what was installed and who signed it. Answers the site client, the name
+/// and the site's answer (a plugin's adds the `hosts` and `slots` it declares).
+pub(super) fn send_zip(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    kind: PackageKind,
+    zip: &Path,
+    out: &mut dyn Write,
+) -> Result<(SiteApi, Name, Value)> {
+    let (bytes, p) = pack::checked_zip(text, zip)?;
+    if p.kind != kind {
+        let k = match kind {
+            PackageKind::Theme => key!("cli.package.wrong.zip_not_theme"),
+            PackageKind::Plugin => key!("cli.package.wrong.zip_not_plugin"),
+        };
+        let path = ("path", zip.display().to_string());
+        return Err(Failure::new(Code::PackageInvalid, text, k, &[path]));
+    }
     let api = open(text, site, env)?;
     let answer = api.post_zip(ZIP, &bytes).map_err(|e| failure(text, &e))?;
     let name = vec![("id", p.id), ("version", p.version)];
     say(out, text, key!("cli.theme.install.installed"), &name);
-    if answer.get("signed") != Some(&Value::Bool(true)) {
-        say(out, text, key!("cli.theme.install.unsigned"), &[]);
+    let signed = answer.get("signed") == Some(&Value::Bool(true));
+    match (kind, signed, p.signer) {
+        (PackageKind::Theme, false, _) => say(out, text, key!("cli.theme.install.unsigned"), &[]),
+        (PackageKind::Plugin, false, _) => {
+            say(out, text, key!("cli.plugin.install.unsigned"), &[]);
+        }
+        (PackageKind::Plugin, true, Some(s)) => {
+            say(
+                out,
+                text,
+                key!("cli.plugin.install.signed"),
+                &[("key", s.key_id)],
+            );
+        }
+        _ => {}
     }
-    switch(&api, text, a, &name, out)
+    Ok((api, name, answer))
 }
 
 /// Makes the installed `name` (`id`, `version`) active, unless `--no-activate`.

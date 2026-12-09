@@ -103,7 +103,7 @@ test("approve a pending comment: it leaves Pending, counts and the nav badge fol
     // of these, the rest under More: 2026-12-03-admin-stats-screen-and-five-key-bar). Posts'
     // status sub-items are not screens; Tags and Series sit after Pages; View blog at the foot leaves the admin.
     assert.deepEqual(
-      await page.locator(".nav:not(.foot) > a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))),
+      await page.locator(".nav:not(.foot) > li > a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))),
       ["/admin/", "/admin/pages", "/admin/tags", "/admin/series", "/admin/comments", "/admin/media", "/admin/stats", "/admin/settings"],
     );
     // A pending comment is not on the post page yet.
