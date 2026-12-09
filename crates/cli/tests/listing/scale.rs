@@ -38,9 +38,9 @@ fn seed(conn: &Connection, n: usize) {
            SELECT i, 'post', CASE WHEN i % 10 < 3 THEN i - i % 10 ELSE i END, \
            CASE i % 10 WHEN 1 THEN 'vi' WHEN 2 THEN 'fr' ELSE 'en' END, 'p' || i, 'published', \
            i * 1000, 1, 't', 'm', 'h', i, i, CASE WHEN i % 4 = 0 THEN i % 5 + 1 END, i FROM k; \
-         INSERT INTO post_tags SELECT id, id % 50 + 1 FROM posts; \
-         INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 50 + 1 FROM posts; \
-         INSERT OR IGNORE INTO post_tags SELECT id, (id * 13) % 50 + 1 FROM posts; \
+         INSERT INTO post_tags (post_id, tag_id) SELECT id, id % 50 + 1 FROM posts; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 7) % 50 + 1 FROM posts; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 13) % 50 + 1 FROM posts; \
          INSERT INTO settings (key, value_json, updated_at) \
            VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0);",
         n + 9
@@ -106,14 +106,14 @@ fn edits(n: usize, from: usize, new: usize) -> String {
            (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q}); \
          DELETE FROM post_tags WHERE post_id IN \
            (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET {q}); \
-         INSERT OR IGNORE INTO post_tags SELECT id, (id * 3) % 50 + 1 FROM posts \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 3) % 50 + 1 FROM posts \
            WHERE id IN (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET {q}); \
          WITH RECURSIVE k(i) AS (SELECT {new} UNION ALL SELECT i + 1 FROM k WHERE i < {new} + {add} - 1) \
            INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
            author_id, title, markdown, html, created_at, updated_at) \
            SELECT i, 'post', i, CASE WHEN i % 3 = 0 THEN 'vi' ELSE 'en' END, 'n' || i, \
            'published', i * 1000, 1, 't', 'm', 'h', i, i FROM k WHERE {add} > 0; \
-         INSERT OR IGNORE INTO post_tags SELECT id, id % 50 + 1 FROM posts \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % 50 + 1 FROM posts \
            WHERE id >= {new} AND id < {new} + {add}; \
          DELETE FROM post_tags WHERE post_id IN \
            (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET 2 * {q}); \

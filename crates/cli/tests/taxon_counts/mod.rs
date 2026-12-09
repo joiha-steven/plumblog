@@ -49,9 +49,9 @@ fn site_of(fake: &Fake, tags: usize, series: usize, posts: usize) {
                CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 'p' || i, \
                CASE WHEN i % 10 = 0 THEN 'draft' ELSE 'published' END, i, 900, 't', 'm', 'h', \
                i, i, i % {series} + 1 FROM n; \
-             INSERT OR IGNORE INTO post_tags SELECT id, id % {tags} + 1 FROM posts; \
-             INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % {tags} + 1 FROM posts; \
-             INSERT OR IGNORE INTO post_tags SELECT id, (id * 13) % {tags} + 1 FROM posts;"
+             INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % {tags} + 1 FROM posts; \
+             INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 7) % {tags} + 1 FROM posts; \
+             INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 13) % {tags} + 1 FROM posts;"
         ),
     );
 }
@@ -217,7 +217,7 @@ fn a_worker_write_meanwhile_is_kept() {
     fake.state().after_query.push((
         "\"params\":[\"0\",\"0\",\"0\"],\"sql\":\"WITH k(id) AS (SELECT id FROM tags".into(),
         format!(
-            "{} INSERT INTO post_tags VALUES (9001, 2), (9001, {});",
+            "{} INSERT INTO post_tags (post_id, tag_id) VALUES (9001, 2), (9001, {});",
             post(9001),
             BATCH + 7
         ),

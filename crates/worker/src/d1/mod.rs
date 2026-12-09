@@ -34,6 +34,9 @@ mod row;
 pub mod selftest;
 mod settings;
 mod signin;
+mod tag_order;
+#[cfg(test)]
+mod tag_order_tests;
 mod taxonomy;
 #[cfg(test)]
 mod upkeep_tests;

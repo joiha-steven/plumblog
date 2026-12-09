@@ -6,6 +6,7 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 
 use super::redirects::{SLUG_TRIES, Taxon, taxon_redirect_stmts};
+use super::tag_order::MERGE_LINKS_SQL;
 use super::{
     D1Store, Failure, Row, Stmt, bound, guard, invalid, not_found, reader_sql, storage, text,
 };
@@ -259,13 +260,8 @@ impl TaxonomyStore for D1Store {
                      WHERE entries IS NOT excluded.entries OR native IS NOT excluded.native",
                     std::slice::from_ref(&i),
                 )?,
-                // A post that has both keeps its one link to `into`.
-                self.stmt(
-                    "merge_tags_links",
-                    "INSERT OR IGNORE INTO post_tags (post_id, tag_id) \
-                     SELECT post_id, ?2 FROM post_tags WHERE tag_id = ?1",
-                    &[f.clone(), i],
-                )?,
+                // A post that has both keeps its one link to `into` (`MERGE_LINKS_SQL`).
+                self.stmt("merge_tags_links", MERGE_LINKS_SQL, &[f.clone(), i])?,
                 // The FK cascade removes `from`'s links.
                 self.stmt("merge_tags_delete", "DELETE FROM tags WHERE id = ?", &[f])?,
             ])

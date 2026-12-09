@@ -78,7 +78,7 @@ pub enum ReaderFilter<'a> {
 }
 
 /// The most tags of a post that [`ReaderStore::reader_related`] looks at (the post's first
-/// `RELATED_TAGS` by tag id), and the most posts it takes from each (the `RELATED_PER_TAG` last
+/// `RELATED_TAGS` in its order), and the most posts it takes from each (the `RELATED_PER_TAG` last
 /// created): a bound on the rows read, however many posts share a tag.
 pub const RELATED_TAGS: usize = 5;
 pub const RELATED_PER_TAG: usize = 40;
@@ -107,8 +107,8 @@ pub struct ReaderTaxonPage {
     pub lang: String,
 }
 
-/// A listing row: the post without bodies, its tags, ascending by tag id (the same order
-/// as `post.tag_ids`), and its cover (`None` without one), read in the same query.
+/// A listing row: the post without bodies, its tags in the post's order (as
+/// `post.tag_ids`), and its cover (`None` without one), read in the same query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderRow {
     pub post: PostSummary,
@@ -157,6 +157,7 @@ pub struct ReaderCover {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderPost {
     pub post: Post,
+    /// In the post's order: the first is its primary section.
     pub tags: Vec<ReaderTag>,
     /// Filled by `reader_post` only (the post page); `None` in feeds, which do not show it.
     pub series: Option<ReaderSeries>,
@@ -461,7 +462,7 @@ pub trait ReaderStore {
     /// Up to `limit` published posts (kind `post`) in the language of post `post` that share
     /// a tag with it, never the post or its translations: most shared tags first, then
     /// newest (`published_at` DESC, id DESC). Empty when `post` is not a published post.
-    /// Bounded: only the post's first [`RELATED_TAGS`] tags (by id) count, and from each only
+    /// Bounded: only the post's first [`RELATED_TAGS`] tags (in its order) count, and from each only
     /// its [`RELATED_PER_TAG`] last created posts (highest id) are candidates, so a tag on
     /// thousands of posts costs the same as one on forty. 1 query.
     async fn reader_related(&self, post: PostId, limit: u32) -> Result<Vec<ReaderRelated>>;

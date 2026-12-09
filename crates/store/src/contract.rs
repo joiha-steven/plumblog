@@ -24,6 +24,7 @@ mod reps;
 mod reset;
 mod signin;
 mod site;
+mod tag_order;
 mod uploads;
 mod user_writes;
 
@@ -136,6 +137,9 @@ cases! {
     moves::taxon_post_counts,
     moves::tag_usage_is_not_capped,
     moves::tag_merge_moves_links,
+    tag_order::tag_order_kept_on_save,
+    tag_order::tag_reorder_is_a_change,
+    tag_order::tag_merge_and_delete_keep_order,
     moves::series_merge_appends_in_order,
     moves::taxon_slug_change_redirects,
     moves::taxon_rename_refusals_write_nothing,

@@ -62,7 +62,8 @@ pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use media_upload::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
 pub use posts::{
     GroupLang, MAX_WORD_GOAL, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder,
-    PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
+    PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, ordered_tag_ids,
+    valid_client_id,
 };
 pub use reader::{
     READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor,

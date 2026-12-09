@@ -679,7 +679,7 @@ pub fn op(rng: &mut Rng, conn: &Connection, site: &mut Site) -> &'static str {
                 if rng.chance(50) {
                     run(
                         conn,
-                        &format!("INSERT INTO post_tags VALUES ({post}, {t});"),
+                        &format!("INSERT INTO post_tags (post_id, tag_id) VALUES ({post}, {t});"),
                     );
                 } else {
                     run(

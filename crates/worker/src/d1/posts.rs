@@ -12,6 +12,7 @@ use worker::wasm_bindgen::JsValue;
 use super::redirects::live_paths_of;
 use super::webhooks::{PostDelivery, queue_stmt};
 
+use super::tag_order::{TAG_NAMES_COL, tag_ids_col};
 use super::{
     D1Store, Failure, Row, SlugProbe, bound, changed_concurrently, flag, int, invalid, limit,
     not_found, opt_int, probe_limit, storage, text,
@@ -19,18 +20,23 @@ use super::{
 
 /// Every `posts` column, in [`read_post`] order, with tag ids as one text column so a post
 /// and its tags are one query.
-pub(super) const POST_COLS: &str = "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
+pub(super) const POST_COLS: &str = concat!(
+    "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
      p.trashed_from, p.published_at, p.author_id, p.title, p.markdown, p.html, p.toc_json, \
      p.excerpt, p.excerpt_auto, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
      p.cover_media_id, p.series_id, p.series_position, p.word_goal, p.created_at, p.updated_at, \
-     p.version, (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
+     p.version, ",
+    tag_ids_col!()
+);
 
 /// [`POST_COLS`] without the bodies: list pages never load them.
-pub(super) const SUMMARY_COLS: &str = "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
+pub(super) const SUMMARY_COLS: &str = concat!(
+    "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
      p.trashed_from, p.published_at, p.author_id, p.title, \
      p.excerpt, p.excerpt_auto, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
-     p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, \
-     (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
+     p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, ",
+    tag_ids_col!()
+);
 
 /// `get_post_with_tag_names`: [`POST_COLS`] plus the post's tags as one JSON array of
 /// `{"id", "name"}` objects (`json_group_array`, JSON1 in D1). JSON, not a separator-joined
@@ -38,12 +44,7 @@ pub(super) const SUMMARY_COLS: &str = "p.id, p.kind, p.translation_group, p.lang
 /// round-trips, so a tag name can never make a post unreadable. Pairs, not a second list, so the
 /// order the aggregate picks cannot mismatch ids and names.
 pub(super) fn post_with_tag_names_sql() -> String {
-    format!(
-        "SELECT {POST_COLS}, \
-         (SELECT json_group_array(json_object('id', t.id, 'name', t.name)) \
-         FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id) \
-         FROM posts p WHERE p.id = ?"
-    )
+    format!("SELECT {POST_COLS}, {TAG_NAMES_COL} FROM posts p WHERE p.id = ?")
 }
 
 const REVISION_COLS: &str = "id, post_id, author_id, title, markdown, created_at";
@@ -52,21 +53,18 @@ pub(super) fn post_not_found(id: PostId) -> Error {
     Error::new(ErrorCode::PostNotFound, format!("post {} not found", id.0))
 }
 
-/// `"3,1,2"` from `group_concat` -> ascending ids.
+/// `"3,1,2"` from `group_concat` -> the ids in the post's order (`tag_order`).
 fn tag_ids(r: &mut Row) -> Result<Vec<TagId>> {
     let Some(list) = r.opt_text()? else {
         return Ok(Vec::new());
     };
-    let mut ids = list
-        .split(',')
+    list.split(',')
         .map(|s| {
             s.parse::<i64>()
                 .map(TagId)
                 .map_err(|_| storage("post_tags", &format!("bad tag id list {list:?}")))
         })
-        .collect::<Result<Vec<TagId>>>()?;
-    ids.sort_unstable();
-    Ok(ids)
+        .collect()
 }
 
 /// The JSON array of [`post_with_tag_names_sql`] -> the names in `ids` order. An array that
@@ -1180,8 +1178,9 @@ mod plans {
     /// A search on a 15,000-post site (14,700 published), in SQLite VM steps (they follow D1's
     /// rows read, like the reader's tests), through `listing_shape`. Every post has the word
     /// `common` in its body, every 100th (id 1, 101, ...) `dalat` in its title. Measured, kind
-    /// `post`: 7,376 and 7,677 (with `status`) for the 150-hit word, 688,836 and 701,537 for the
-    /// 14,700+ hits of the common one (about 46 per hit), 14 for none. The bounds sit just above, so a
+    /// `post`: 8,126 and 8,427 (with `status`) for the 150-hit word, 763,636 and 774,237 for the
+    /// 14,700+ hits of the common one (about 52 per hit), 15 for none (7,376, 7,677, 688,836,
+    /// 701,537 and 14 before 0042's ordered tag read). The bounds sit just above, so a
     /// plan that gets dearer fails here. Cost follows the hits, not the posts or the filters: a
     /// status filter used to walk `posts_admin` instead (132,715 for the 150-hit word).
     #[test]
@@ -1215,17 +1214,17 @@ mod plans {
             q
         };
         for (name, q, max_steps) in [
-            ("rare word", q_of("dalat", None), 7_500),
+            ("rare word", q_of("dalat", None), 8_300),
             (
                 "rare word, published",
                 q_of("dalat", Some(PostStatus::Published)),
-                7_800,
+                8_600,
             ),
-            ("common word", q_of("common", None), 700_000),
+            ("common word", q_of("common", None), 775_000),
             (
                 "common word, published",
                 q_of("common", Some(PostStatus::Published)),
-                710_000,
+                785_000,
             ),
             (
                 "no hit, published",

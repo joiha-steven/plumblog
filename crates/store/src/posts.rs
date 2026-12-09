@@ -59,7 +59,7 @@ pub struct Post {
     /// Optimistic lock: 1 on insert, +1 on every save, trash, restore, scheduled publish and
     /// removal from a deleted series or tag.
     pub version: i64,
-    /// Ascending.
+    /// In the writer's order, no duplicates: the first is the post's primary section.
     pub tag_ids: Vec<TagId>,
 }
 
@@ -89,6 +89,7 @@ pub struct PostSummary {
     pub created_at: i64,
     pub updated_at: i64,
     pub version: i64,
+    /// As [`Post::tag_ids`].
     pub tag_ids: Vec<TagId>,
 }
 
@@ -184,7 +185,8 @@ pub struct SavePost {
     pub series_id: Option<SeriesId>,
     pub series_position: Option<i64>,
     pub word_goal: Option<i64>,
-    /// Replaces the post's tags; duplicates are ignored.
+    /// Replaces the post's tags, in this order (the first is the primary section); a duplicate
+    /// is dropped, its first occurrence kept ([`ordered_tag_ids`]).
     pub tag_ids: Vec<TagId>,
     /// Media used in the body, extracted by the caller from the rendered post (the store
     /// never parses HTML). Replaces the post's media rows; duplicates are ignored.
@@ -223,6 +225,18 @@ pub fn valid_client_id(v: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// `ids` without duplicates, each kept at its first occurrence: the order a post stores.
+#[must_use]
+pub fn ordered_tag_ids(ids: &[TagId]) -> Vec<TagId> {
+    let mut out: Vec<TagId> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !out.contains(id) {
+            out.push(*id);
+        }
+    }
+    out
+}
+
 impl SavePost {
     /// True when `stored` already holds every column this update would write: kind, address,
     /// status, `published_at`, author, title, Markdown, rendering (html, toc, excerpt and whether it is automatic, counts),
@@ -231,9 +245,8 @@ impl SavePost {
     /// happened (its answer was lost), not another writer's change.
     #[must_use]
     pub fn matches(&self, stored: &Post) -> bool {
-        let mut tags = self.tag_ids.clone();
-        tags.sort_unstable();
-        tags.dedup();
+        // Order matters: a reorder changes the primary section.
+        let tags = ordered_tag_ids(&self.tag_ids);
         self.kind == stored.kind
             && self.lang == stored.lang
             && self.slug == stored.slug

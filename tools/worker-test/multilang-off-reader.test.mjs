@@ -41,13 +41,13 @@ before(async () => {
        VALUES (900, 'post', 900, 'vi', 'ban-goc', 'published', ${T - DAY} + 15500, 1, 'Ban goc', 'Man.', '<p>Plum man.</p>', ${T}, ${T}),
        (901, 'post', 900, 'fr', 'ban-goc-fr', 'published', ${T - DAY} + 15600, 1, 'Billet du ban', 'Prune.', '<p>Prune.</p>', ${T}, ${T});
      INSERT INTO posts_fts (rowid, title, body) SELECT id, title, 'plum ' || slug || CASE WHEN slug LIKE 'ban-goc%' THEN ' man' ELSE '' END FROM posts;
-     INSERT OR IGNORE INTO post_tags SELECT id, id % 2 + 1 FROM posts;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % 2 + 1 FROM posts;
      INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
        (2, 'bob', 'bob', 'Bob', 'writer', NULL, NULL, ${T}, ${T});
      INSERT INTO tags (id, slug, name) VALUES (3, 'solo-tag', 'Solo tag');
      INSERT INTO series (id, slug, title) VALUES (2, 'solo-series', 'Solo series');
      UPDATE posts SET author_id = 2, series_id = 2, series_position = 1 WHERE id = 900;
-     INSERT OR IGNORE INTO post_tags VALUES (900, 3);
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (900, 3);
      INSERT INTO comments (post_id, author_name, body, body_html, status, created_at)
        VALUES (4, 'Reader', 'Nice', '<p>Nice</p>', 'approved', ${T}), (900, 'Reader', 'Nice', '<p>Nice</p>', 'approved', ${T});`,
   );

@@ -301,12 +301,7 @@ pub async fn tag_merge_moves_links<S: Store>(db: &S) -> Check {
             tags(pc).await?,
             tags(pd).await?
         ),
-        (
-            crate::contract::kit::asc(&[into, keep]),
-            vec![into],
-            vec![into],
-            vec![into]
-        )
+        (vec![into, keep], vec![into], vec![into], vec![into])
     )?;
     eq!(
         "versions: the moved posts only",

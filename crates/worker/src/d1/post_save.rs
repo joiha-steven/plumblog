@@ -1,11 +1,12 @@
 //! `save_post`: one batch per save, with every row the save touches.
 
 use plumblog_model::{Error, ErrorCode, PostId, Result};
-use plumblog_store::{PostStatus, PostStore, SavePost, Saved, search};
+use plumblog_store::{PostStatus, PostStore, SavePost, Saved, ordered_tag_ids, search};
 use worker::wasm_bindgen::JsValue;
 
 use super::posts::post_not_found;
 use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
+use super::tag_order::save_tags_sql;
 use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
     D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, changed_concurrently, flag, guard,
@@ -399,16 +400,9 @@ impl D1Store {
             // parameter limit; the ids are numbers we format, never user text.
             let mut params = id_params.to_vec();
             params.push(text(&tag_list(p)));
-            // A tag the post keeps is already linked (the untag above spared it).
-            stmts.push(self.stmt(
-                "save_post_tags",
-                &format!(
-                    "INSERT INTO post_tags (post_id, tag_id) \
-                     SELECT DISTINCT {id_sql}, value FROM json_each(?) WHERE true \
-                     ON CONFLICT (post_id, tag_id) DO NOTHING"
-                ),
-                &params,
-            )?);
+            // A tag the post keeps is already linked (the untag above spared it): only its
+            // position may change.
+            stmts.push(self.stmt("save_post_tags", &save_tags_sql(id_sql), &params)?);
         }
         if !p.media_ids.is_empty() {
             // Same shape as the tags; an unknown id fails the media FK (InvalidInput).
@@ -498,9 +492,13 @@ pub(super) fn prune_revisions_sql(id_sql: &str) -> String {
 }
 
 /// The post's tag ids as a JSON array (numbers we format, never user text): one parameter, so a
-/// post with many tags stays under D1's parameter limit.
+/// post with many tags stays under D1's parameter limit. In the post's order, without
+/// duplicates: an array index is a link's position.
 fn tag_list(p: &SavePost) -> String {
-    let list: Vec<String> = p.tag_ids.iter().map(|t| t.0.to_string()).collect();
+    let list: Vec<String> = ordered_tag_ids(&p.tag_ids)
+        .iter()
+        .map(|t| t.0.to_string())
+        .collect();
     format!("[{}]", list.join(","))
 }
 

@@ -193,10 +193,9 @@ impl State {
         let Some(me) = self.posts.get(&post).filter(|p| listed(p)) else {
             return Vec::new();
         };
-        // The same bounds as the SQL: the first tags by id, and of each the posts last
-        // created (highest id), whatever their status or language.
+        // The same bounds as the SQL: the first tags in the post's order, and of each the
+        // posts last created (highest id), whatever their status or language.
         let mut mine = me.tag_ids.clone();
-        mine.sort_unstable();
         mine.truncate(RELATED_TAGS);
         let mut shared: BTreeMap<PostId, (usize, &Post)> = BTreeMap::new();
         for t in mine {
@@ -285,7 +284,7 @@ impl State {
         most_used(found, limit)
     }
 
-    /// Tags of `p` ascending by id, as D1 returns them.
+    /// Tags of `p` in the post's order, as D1 returns them.
     fn reader_tags_of(&self, p: &Post) -> Vec<ReaderTag> {
         p.tag_ids
             .iter()

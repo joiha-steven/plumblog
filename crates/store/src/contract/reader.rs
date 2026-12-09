@@ -232,27 +232,27 @@ pub async fn reader_tags_and_tag_filter<S: Store>(db: &S) -> Check {
     let row_tags: Vec<(PostId, Vec<ReaderTag>)> =
         home.rows.into_iter().map(|r| (r.post.id, r.tags)).collect();
     eq!(
-        "row tags ascending by tag id, names exact",
+        "row tags in each post's order, names exact",
         row_tags,
         vec![
-            (p1, vec![tag("comma", "a, b"), tag("viet", VIET)]),
+            (p1, vec![tag("viet", VIET), tag("comma", "a, b")]),
             (p2, vec![tag("comma", "a, b")]),
             (
                 p3,
                 vec![
+                    tag("quote", "say \"hi\" 'there' \\ ]"),
                     tag("comma", "a, b"),
-                    tag("quote", "say \"hi\" 'there' \\ ]")
                 ]
             ),
         ]
     )?;
     let post = ok("reader_post p3", db.reader_post("vi", "p3").await)?;
     eq!(
-        "reader_post tags",
+        "reader_post tags, in the post's order",
         post.map(|p| p.tags),
         Some(vec![
+            tag("quote", "say \"hi\" 'there' \\ ]"),
             tag("comma", "a, b"),
-            tag("quote", "say \"hi\" 'there' \\ ]")
         ])
     )
 }

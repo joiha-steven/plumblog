@@ -956,9 +956,9 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
     p.tag_ids = vec![t_live];
     let p = save(db, p).await?;
     eq!(
-        "tag_ids ascending, deduplicated",
+        "tag_ids in the writer's order, deduplicated",
         ok("get_post", db.get_post(d).await)?.tag_ids,
-        asc(&[t_draft, t_live]),
+        vec![t_live, t_draft],
     )?;
     let (got, names) = ok(
         "get_post_with_tag_names",

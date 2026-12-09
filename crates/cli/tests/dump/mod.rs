@@ -78,7 +78,7 @@ fn seed(fake: &Fake) {
             '[{\"key\":\"2026/11/pho-320.webp\",\"width\":320,\"height\":240,\"bytes\":99,\
               \"mime\":\"image/webp\"}]', 1, 5), \
            (2, '2026/11/hue.jpg', 'image/jpeg', 99, 10, 10, '', '[]', NULL, 6);\
-         INSERT INTO tags (id, slug, name) VALUES (1, 'am-thuc', '\u{1ea8}m th\u{1ef1}c'), (2, 'du-lich', 'Du l\u{1ecb}ch');\
+         INSERT INTO tags (id, slug, name, section_order) VALUES (1, 'am-thuc', '\u{1ea8}m th\u{1ef1}c', NULL), (2, 'du-lich', 'Du l\u{1ecb}ch', 1);\
          INSERT INTO series (id, slug, title) VALUES (1, 'mien-trung', 'Mi\u{1ec1}n Trung');\
          INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
            author_id, title, markdown, html, cover_media_id, series_id, series_position, \
@@ -93,7 +93,7 @@ fn seed(fake: &Fake) {
            (1, 'Ph\u{1edf} b\u{f2} H\u{e0} N\u{1ed9}i', 'N\u{1b0}\u{1edb}c d\u{f9}ng trong, b\u{e1}nh ph\u{1edf} m\u{1ec1}m; qu\u{1ea9}y gi\u{f2}n.'), \
            (2, 'Hanoi beef pho', 'Clear broth. Soft noodles.'), \
            (3, 'Gi\u{1edb}i thi\u{1ec7}u', 'Xin ch\u{e0}o');\
-         INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1), (1, 2), (2, 1);\
+         INSERT INTO post_tags (post_id, tag_id, position) VALUES (1, 1, 2), (1, 2, 1), (2, 1, 1);\
          INSERT INTO post_media (post_id, media_id) VALUES (1, 1), (1, 2), (2, 1);\
          INSERT INTO comments (id, post_id, parent_id, author_name, body, status, created_at) \
            VALUES (1, 1, NULL, 'Lan', 'Ngon qu\u{e1}!', 'approved', 20), \

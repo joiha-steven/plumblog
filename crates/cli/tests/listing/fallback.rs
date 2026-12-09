@@ -56,7 +56,7 @@ fn site(conn: &Connection, mode: &str) -> Site {
            (4, 'post', 3, 'vi', 'd', 'published', 4, 2, 't', 'm', 'h', 0, 0, NULL, NULL), \
            (5, 'post', 2, 'fr', 'e', 'draft', 5, 3, 't', 'm', 'h', 0, 0, NULL, NULL), \
            (6, 'post', 3, 'en', 'f', 'draft', 6, 3, 't', 'm', 'h', 0, 0, NULL, NULL); \
-         INSERT INTO post_tags SELECT p.id, t.id FROM posts p CROSS JOIN tags t WHERE t.id <= 3;",
+         INSERT INTO post_tags (post_id, tag_id) SELECT p.id, t.id FROM posts p CROSS JOIN tags t WHERE t.id <= 3;",
     )
     .unwrap();
     clean(conn, &site, "seeded");
@@ -85,7 +85,7 @@ fn by_lang_writes_no_fallback_row() {
         (
             "retag",
             "DELETE FROM post_tags WHERE post_id = 2 AND tag_id = 1; \
-             INSERT INTO post_tags VALUES (2, 4), (2, 5);",
+             INSERT INTO post_tags (post_id, tag_id) VALUES (2, 4), (2, 5);",
         ),
         (
             "move language vi -> fr",
@@ -157,7 +157,7 @@ fn flips_and_main_language_changes() {
         "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
            author_id, title, markdown, html, created_at, updated_at) \
          VALUES (7, 'post', 7, 'vi', 'g', 'published', 7, 1, 't', 'm', 'h', 0, 0); \
-         INSERT INTO post_tags VALUES (7, 1);",
+         INSERT INTO post_tags (post_id, tag_id) VALUES (7, 1);",
     )
     .unwrap();
     check(&site, "publish vi while off", &["en"]);
@@ -223,7 +223,7 @@ fn sized(posts: usize, mode: &str) -> (Connection, Site) {
            author_id, title, markdown, html, created_at, updated_at) \
            SELECT i, 'post', (i + 1) / 2, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, \
            'p' || i, 'published', i, 1, 't', 'm', 'h', i, i FROM k; \
-         INSERT INTO post_tags SELECT id, id % 6 + 1 FROM posts;"
+         INSERT INTO post_tags (post_id, tag_id) SELECT id, id % 6 + 1 FROM posts;"
     ))
     .unwrap();
     (conn, site)

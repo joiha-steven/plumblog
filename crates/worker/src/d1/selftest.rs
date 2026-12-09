@@ -1014,7 +1014,7 @@ async fn seed_bilingual(db: &D1Store, author: UserId) -> Result<(), String> {
         ),
         (
             "post_tags",
-            "INSERT INTO post_tags SELECT id, 1 FROM posts",
+            "INSERT INTO post_tags (post_id, tag_id, position) SELECT id, 1, 1 FROM posts",
             vec![],
         ),
         (

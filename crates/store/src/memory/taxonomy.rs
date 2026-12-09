@@ -156,10 +156,13 @@ impl TaxonomyStore for MemoryStore {
             s.redirect_taxon("tag", langs, &src, &dst, now);
             let mut published = false;
             for p in s.posts.values_mut().filter(|p| p.tag_ids.contains(&from)) {
-                p.tag_ids.retain(|t| *t != from);
-                p.tag_ids.push(into);
-                p.tag_ids.sort_unstable();
-                p.tag_ids.dedup();
+                // `into` takes `from`'s place, unless the post already has it.
+                let had = p.tag_ids.contains(&into);
+                p.tag_ids.retain(|t| *t != from || !had);
+                p.tag_ids
+                    .iter_mut()
+                    .filter(|t| **t == from)
+                    .for_each(|t| *t = into);
                 p.version += 1;
                 published |= p.status == PostStatus::Published;
             }
@@ -204,13 +207,17 @@ impl TaxonomyStore for MemoryStore {
     // Mirrors the D1 statement step by step, so both stores pick the same tags.
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
         Ok(self.read(|s| {
-            // The newest links: posts by id descending, each post's tags descending; only
-            // posts of kind post outside the trash count.
+            // The newest links: posts by id descending, each post's tags by id descending (the
+            // primary key, not the post's order); only posts of kind post outside the trash count.
             let window: Vec<TagId> = s
                 .posts
                 .values()
                 .rev()
-                .flat_map(|p| p.tag_ids.iter().rev().map(move |t| (p, *t)))
+                .flat_map(|p| {
+                    let mut ids = p.tag_ids.clone();
+                    ids.sort_unstable_by(|a, b| b.cmp(a));
+                    ids.into_iter().map(move |t| (p, t))
+                })
                 .take(TOP_TAG_WINDOW)
                 .filter(|(p, _)| listed(p))
                 .map(|(_, t)| t)

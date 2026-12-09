@@ -148,9 +148,7 @@ impl State {
             }
         }
 
-        let mut tag_ids = input.tag_ids;
-        tag_ids.sort_unstable();
-        tag_ids.dedup();
+        let tag_ids = crate::ordered_tag_ids(&input.tag_ids);
         let post = Post {
             id,
             kind: input.kind,
