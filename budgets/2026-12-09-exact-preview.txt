@@ -1,4 +1,4 @@
-# why: the exact preview (#610) replaces the frame code in the editor chunk with the device and color switches, the postMessage channel with its nonce and sender checks, the remembered choice and the scaling, and adds its bar and stage styles to the admin CSS. Measured on the branch against main ff74b4eb: editor load 190897 (cap 189043), css app.css 23439 (cap 23279). Shell 26973 (cap 26970): +3, from the shared module graph after the message field was renamed. The page side of the channel (preview_boot.js) lives in the Worker, not in the admin.
+# why: the exact preview (#610) replaces the frame code in the editor chunk with the device and color switches, the postMessage channel with its nonce and sender checks, the remembered choice and the scaling, and adds its bar and stage styles to the admin CSS. Measured on the branch against main ff74b4eb: editor load 190898 (cap 189043), css app.css 23439 (cap 23279). Shell 26973 (cap 26970): +3, from the shared module graph after the message field was renamed. The page side of the channel (preview_boot.js) lives in the Worker, not in the admin.
 css 160
-editor-load 1854
+editor-load 1855
 shell 3
