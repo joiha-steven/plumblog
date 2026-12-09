@@ -185,6 +185,29 @@ impl CommentStore for MemoryStore {
         })
     }
 
+    async fn trash_comment_if_open(&self, id: CommentId) -> Result<()> {
+        self.write(|s| {
+            let c = s
+                .comments
+                .get_mut(&id)
+                .ok_or_else(|| not_found("comment", id.0))?;
+            if c.edit_locked
+                || !matches!(c.status, CommentStatus::Pending | CommentStatus::Approved)
+            {
+                return Err(plumblog_model::Error::new(
+                    plumblog_model::ErrorCode::CommentsClosed,
+                    "edit window closed",
+                ));
+            }
+            let was_shown = c.status == CommentStatus::Approved;
+            c.status = CommentStatus::Trashed;
+            if was_shown {
+                s.bump();
+            }
+            Ok(())
+        })
+    }
+
     async fn delete_comment(&self, id: CommentId) -> Result<()> {
         self.write(|s| {
             if !s.comments.contains_key(&id) {

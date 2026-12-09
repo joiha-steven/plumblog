@@ -482,5 +482,92 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
         db.edit_comment(CommentId(999_999), "x", "x", 1).await,
         ErrorCode::NotFound,
     )?;
+    // The take-down is guarded in the write too: a moderator approving between the author's
+    // check and the trash must win. A locked, spam or trashed comment cannot be trashed by it.
+    let (k, r, pid, at) = send("ivy", None, p);
+    let ivy = ok(
+        "ivy",
+        submit_as(
+            db,
+            &scope,
+            pid,
+            say("Ivy", "keep me").unwrap(),
+            k,
+            r,
+            ms(at),
+            |_| {},
+        )
+        .await,
+    )?;
+    ok(
+        "approve",
+        moderate(
+            db,
+            &scope,
+            actor,
+            ivy.id,
+            Moderation::Approve,
+            ms(at + 1),
+            |_| {},
+        )
+        .await,
+    )?;
+    fails(
+        "a late take-down of an approved, locked comment",
+        db.trash_comment_if_open(ivy.id).await,
+        ErrorCode::CommentsClosed,
+    )?;
+    eq!(
+        "it stays approved",
+        ok("get", db.get_comment(ivy.id).await)?.status,
+        CommentStatus::Approved
+    )?;
+    ok(
+        "spam it",
+        moderate(
+            db,
+            &scope,
+            actor,
+            ivy.id,
+            Moderation::Spam,
+            ms(at + 2),
+            |_| {},
+        )
+        .await,
+    )?;
+    fails(
+        "a spam comment cannot be taken down by its author",
+        db.trash_comment_if_open(ivy.id).await,
+        ErrorCode::CommentsClosed,
+    )?;
+    fails(
+        "a missing comment",
+        db.trash_comment_if_open(CommentId(999_999)).await,
+        ErrorCode::NotFound,
+    )?;
+    let (k, r, pid, at) = send("jon", None, p);
+    let open = ok(
+        "jon",
+        submit_as(
+            db,
+            &scope,
+            pid,
+            say("Jon", "mine").unwrap(),
+            k,
+            r,
+            ms(at),
+            |_| {},
+        )
+        .await,
+    )?;
+    ok(
+        "an open comment is trashed",
+        db.trash_comment_if_open(open.id).await,
+    )?;
+    eq!(
+        "trashed",
+        ok("get", db.get_comment(open.id).await)?.status,
+        CommentStatus::Trashed
+    )?;
     Ok(())
 }

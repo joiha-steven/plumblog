@@ -77,6 +77,10 @@ pub trait CommentStore {
     /// Makes a `new` browser `trusted`; any other status is left alone. Not an error when the
     /// browser is already trusted or blocked, or gone.
     async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()>;
+    /// `NotFound`; `comments.closed` unless the comment is pending or approved and not locked
+    /// (judged in the write itself, like [`Self::edit_comment`]). Trashes it; bumps the content
+    /// version if it was approved. The author's own take-down.
+    async fn trash_comment_if_open(&self, id: CommentId) -> Result<()>;
     /// `NotFound`; `comments.closed` once the comment is locked, spam or trashed (judged in the
     /// write itself, so an edit read before an approval cannot land after it). Replaces the
     /// text and sets `edited_at`; the status stays. Bumps the content
@@ -335,7 +339,8 @@ pub async fn delete_own<S: CommentStore>(
     now_ms: u64,
 ) -> Result<()> {
     own_comment(store, key_hash, post, id, now_ms).await?;
-    store.set_comment_status(id, CommentStatus::Trashed).await
+    // Guarded in the write: a moderator may approve between the read above and this.
+    store.trash_comment_if_open(id).await
 }
 
 /// Approves, spams, trashes or deletes a comment, then records one `comment.moderated`

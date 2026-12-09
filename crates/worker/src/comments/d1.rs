@@ -240,6 +240,25 @@ impl CommentStore for D1Store {
         Ok(())
     }
 
+    async fn trash_comment_if_open(&self, id: CommentId) -> Result<()> {
+        let up = self.stmt(
+            "trash_comment_if_open",
+            "UPDATE comments SET status = 'trashed' WHERE id = ? \
+             AND edit_locked = 0 AND status IN ('pending', 'approved')",
+            &[bound(id.0)],
+        )?;
+        let results = self.batch("trash_comment_if_open", vec![up]).await?;
+        if Self::changes("trash_comment_if_open", &results[0])? == 0 {
+            // Gone, or no longer the author's to take down.
+            self.get_comment(id).await?;
+            return Err(plumblog_model::Error::new(
+                plumblog_model::ErrorCode::CommentsClosed,
+                "edit window closed",
+            ));
+        }
+        Ok(())
+    }
+
     async fn delete_comment(&self, id: CommentId) -> Result<()> {
         // The FK cascade on parent_id removes the replies at any depth.
         let del = self.stmt(

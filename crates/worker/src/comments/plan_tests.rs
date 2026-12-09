@@ -90,6 +90,11 @@ fn comment_reads_and_writes_seek_by_key() {
         "UPDATE comments SET status = ?, edit_locked = CASE WHEN status != 'approved' AND ? = 'approved' THEN 1 ELSE edit_locked END WHERE id = ?",
         pk,
     );
+    seeks(
+        &c,
+        "UPDATE comments SET status = 'trashed' WHERE id = ? AND edit_locked = 0 AND status IN ('pending', 'approved')",
+        pk,
+    );
     // The reply's same-post guard.
     seeks(
         &c,
