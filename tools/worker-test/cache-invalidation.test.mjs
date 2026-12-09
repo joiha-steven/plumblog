@@ -186,6 +186,38 @@ test("enabling and disabling a plugin shows on the next request", async () => {
   await expectNow({ "/gamma": lacks("back-to-top") });
 });
 
+test("renaming a tag and a series shows on the next request", async () => {
+  await create({ slug: "delta", title: "Delta here" });
+  await warm(["/", "/delta", "/tag/plums", "/series/orchard", "/tag", "/series"]);
+  ok(await api("PATCH", `/tags/${tag.id}`, { name: "Plum Trees" }));
+  ok(await api("PATCH", `/series/${series.id}`, { title: "The Big Orchard" }));
+  await expectNow({
+    "/tag/plums": has("Plum Trees"),
+    "/tag": has("Plum Trees"),
+    "/delta": (r) => r.status === 200 && r.body.includes("Plum Trees") && r.body.includes("The Big Orchard"),
+    "/series/orchard": has("The Big Orchard"),
+    "/series": has("The Big Orchard"),
+  });
+});
+
+test("a new post is found by search on the next request, a trashed one is not", async () => {
+  await warm(["/search?q=zebrafish"]);
+  const z = await create({ slug: "zebra", title: "Zebrafish notes", markdown: "Zebrafish swim." });
+  await expectNow({ "/search?q=zebrafish": has("Zebrafish notes") });
+  ok(await api("POST", `/posts/${z.id}/trash`));
+  await expectNow({ "/search?q=zebrafish": gone("Zebrafish notes") });
+});
+
+test("adding and removing a redirect shows on the next request", async () => {
+  const before = await read("/old-plums");
+  assert.equal(before.status, 404);
+  ok(await api("PUT", "/redirects", { from: "/old-plums", to: "/delta" }));
+  const r = await fetch(`${worker.url}/old-plums`, { redirect: "manual" });
+  assert.equal(r.status, 301, "the new redirect answers at once, not the cached 404");
+  ok(await api("DELETE", "/redirects?from=%2Fold-plums"));
+  assert.equal((await read("/old-plums")).status, 404, "and removing it is as quick");
+});
+
 // Cloudflare turns a strong ETag into a weak one (`W/"..."`) when it compresses the answer, so a
 // browser sends that form back; a Worker that only matches the exact string answers 200 with the
 // whole body every time (seen on the demo's feeds and sitemap).
@@ -194,6 +226,7 @@ const status = async (path, inm) => (await fetch(`${worker.url}${path}`, { heade
 test("If-None-Match matches the tag weak, listed or exact, on a warm page (entry) and a cold one (wasm)", async () => {
   await create({ slug: "cold-one", title: "Cold one" }); // never requested: no Cache API or R2 copy
   const tag = (await fetch(`${worker.url}/feed.xml`)).headers.get("etag");
+  assert.match(tag, /^W\//, "pages carry a weak ETag: Cloudflare keeps those on HTML it rewrites");
   const bare = tag.replace(/^W\//, "");
   const forms = [tag, bare, `W/${bare}`, `"other", ${tag}`];
   const cold = await fetch(`${worker.url}/cold-one`, { headers: { "if-none-match": forms[2] } });
@@ -212,4 +245,21 @@ test("a missing path is a 404 whatever If-None-Match says, `*` and the site's ow
   }
   await warm(["/feed.xml"]);
   assert.equal(await status("/feed.xml", "*"), 200, "`*` is no match on a page that exists either");
+});
+
+// A deploy changes templates and the asset stamps in the theme's paths with no content edit. A browser that
+// holds the old page must get the new one, so the tag carries the deployed version id (a restart
+// of the test Worker is a new version, as a deploy is).
+test("a new deploy with the same content changes the ETag, so the old tag gets the new page", async () => {
+  await warm(["/gamma"]);
+  const before = await fetch(`${worker.url}/gamma`);
+  const oldTag = before.headers.get("etag");
+  await before.text();
+  assert.equal(await status("/gamma", oldTag), 304, "same deploy: 304");
+  await worker.stop({ keepState: true });
+  worker = await startWorker({ state: worker.state, port: Number(new URL(worker.url).port) });
+  const after = await fetch(`${worker.url}/gamma`, { headers: { "if-none-match": oldTag } });
+  await after.text();
+  assert.equal(after.status, 200, "the old tag must not get a 304 from the new deploy");
+  assert.notEqual(after.headers.get("etag"), oldTag);
 });

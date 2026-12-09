@@ -132,7 +132,7 @@ describe("embedded theme", () => {
     const path = "/reading-on-screens";
     const h = await hit(w, path);
     const etag = h.res.headers.get("etag");
-    assert.match(etag, /^"\d+-[\d.]+"$/);
+    assert.match(etag, /^W\/"\d+-[\d.]+(-[\w-]+)?"$/);
     const res = await get(w, path, { headers: { "if-none-match": etag } });
     assert.equal(res.status, 304);
     assert.equal(res.headers.get(MARK), "js");
@@ -387,7 +387,7 @@ describe("pushed theme", () => {
 
   test("with the tag binding, hits come from the entry under the tagged key", async () => {
     const h = await assertMissThenJsHit(workers.tagged, "/reading-on-screens");
-    assert.match(h.res.headers.get("etag"), /^"\d+-t[0-9a-f]{16}-[\d.]+"$/);
+    assert.match(h.res.headers.get("etag"), /^W\/"\d+-t[0-9a-f]{16}-[\d.]+(-[\w-]+)?"$/);
     assert.equal(h.res.headers.get("x-plumblog-theme"), hash.slice(0, 16));
     const res = await get(workers.tagged, "/reading-on-screens", { headers: { "if-none-match": h.res.headers.get("etag") } });
     assert.equal(res.status, 304);

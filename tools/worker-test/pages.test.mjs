@@ -49,7 +49,7 @@ test("home renders, then comes from the versioned cache", async () => {
 
 test("a matching ETag gets 304 with no body", async () => {
   const etag = (await get("/reading-on-screens")).headers.get("etag");
-  assert.match(etag, /^"\d+-[\d.]+"$/);
+  assert.match(etag, /^W\/"\d+-[\d.]+(-[\w-]+)?"$/);
   const res = await get("/reading-on-screens", { headers: { "if-none-match": etag } });
   assert.equal(res.status, 304);
   assert.equal(await res.text(), "");
@@ -104,6 +104,8 @@ test("404 is friendly, uncached and never stored", async () => {
     const res = await get(path);
     assert.equal(res.status, 404, path);
     assert.equal(res.headers.get("cache-control"), "no-store", path);
+    // `miss` means rendered and kept; a page that is never kept is `bypass`.
+    assert.equal(res.headers.get("x-plumblog-cache"), "bypass", path);
     const html = await res.text();
     assert.match(html, /Page not found/, path);
     assert.match(html, /Why I keep my tools small/, `${path} suggests posts`);
@@ -114,18 +116,28 @@ test("404 is friendly, uncached and never stored", async () => {
 
 test("theme fonts and script are served as static assets", async () => {
   const html = await (await get("/")).text();
-  const font = html.match(/<link rel="preload" href="([^"]+\.woff2)"/)[1];
-  const js = html.match(/<script src="([^"]+\.js)" defer>/)[1];
+  const font = html.match(/<link rel="preload" href="(\/theme\/spring\/[0-9a-f]{16}\/[^"]+\.woff2)"/)[1];
+  const js = html.match(/<script src="(\/theme\/spring\/[0-9a-f]{16}\/[^"]+\.js)" defer>/)[1];
   for (const path of [font, js]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
+    // The stamp, a hash of the bundled assets (build.rs), is in the path, so a year of caching
+    // is safe: a changed file has a new path.
+    assert.equal(res.headers.get("cache-control"), "public, max-age=31536000, immutable", path);
+    await res.arrayBuffer();
+  }
+  // The same file under another stamp or none does not exist: an old page never gets new bytes.
+  for (const other of [font.replace(/spring\/[0-9a-f]{16}/, "spring/0000000000000000"), font.replace(/[0-9a-f]{16}\//, "")]) {
+    const res = await get(other);
+    assert.equal(res.status, 404, other);
+    assert.doesNotMatch(res.headers.get("cache-control") ?? "", /immutable/, other);
     await res.arrayBuffer();
   }
 });
 
 test("the code highlighter loads only on posts with code", async () => {
   const code = await (await get("/code-in-many-languages")).text();
-  const src = code.match(/<script src="([^"]*highlight\.js)" defer>/)?.[1];
+  const src = code.match(/<script src="(\/theme\/spring\/[0-9a-f]{16}\/[^"]*highlight\.js)" defer>/)?.[1];
   assert.ok(src, "post with code links the highlighter");
   const res = await get(src);
   assert.equal(res.status, 200);
