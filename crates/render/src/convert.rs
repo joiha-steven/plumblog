@@ -36,7 +36,7 @@ pub fn file(path: &str, src: &str) -> Result<String, String> {
 }
 
 /// `theme.toml` as JSON, plus what the typography engine makes of its `[typography]` table
-/// (the font rules, the variable block, the preload lists) under `typography_out`: the engine
+/// (the font rules, the variable block, the preload lists) under `fonts`: the engine
 /// runs here, at build or push time, and the Worker only reads the result. Font URLs carry the
 /// `{{fonts}}` placeholder, filled in at load like the theme's own `faces.css`. A theme with no
 /// `[typography]`, or at level 0 (no fonts to write), gets nothing.
@@ -65,13 +65,18 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
     if faces_css.is_empty() {
         return Ok(json.to_owned());
     }
-    let base = prepared.preload("en", &[]);
+    // Paths under `assets/`, like a hand-written `[fonts] preload`, filled in at load.
+    let paths = |urls: Vec<String>| -> Vec<String> {
+        urls.into_iter()
+            .map(|u| u.replace("{{fonts}}", "assets/fonts"))
+            .collect()
+    };
+    let base = paths(prepared.preload("en", &[]));
     let by_lang: serde_json::Map<String, serde_json::Value> = prepared
         .languages()
         .into_iter()
         .filter_map(|l| {
-            let extra: Vec<String> = prepared
-                .preload(&l, &[])
+            let extra: Vec<String> = paths(prepared.preload(&l, &[]))
                 .into_iter()
                 .filter(|u| !base.contains(u))
                 .collect();
@@ -79,7 +84,8 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         })
         .collect();
     let mut doc: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    doc["typography_out"] = serde_json::json!({
+    // Beside what the theme wrote itself in `[fonts]`, which the engine's output replaces.
+    doc["fonts"] = serde_json::json!({
         "faces_css": faces_css,
         "vars_css": prepared.vars_css(),
         "preload": base,

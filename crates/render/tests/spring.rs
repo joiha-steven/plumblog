@@ -2254,5 +2254,5 @@ fn spring_fonts_come_from_the_engine_and_a_bad_declaration_is_a_typed_problem() 
     // Level 0 alone writes no fonts and is no error: the theme keeps what it has.
     let level0 = source.replace("engine = 1\nfont_set = \"writer\"", "level0 = 1");
     let json = plumblog_render::convert::file("theme.toml", &level0).unwrap();
-    assert!(!json.contains("typography_out"), "level 0 writes no fonts");
+    assert!(!json.contains("faces_css"), "level 0 writes no fonts");
 }

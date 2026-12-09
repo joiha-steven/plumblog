@@ -10,7 +10,7 @@ use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
-use crate::theme_css::{Sheets, TypographyOut, VALUE, load_sheets};
+use crate::theme_css::{VALUE, load_css};
 use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -55,10 +55,6 @@ pub(crate) struct Manifest {
     author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
-    /// What the typography engine made of the theme's `[typography]` when `theme.toml` was
-    /// converted (`crate::convert`); replaces `[fonts]` when present.
-    #[serde(default)]
-    typography_out: Option<TypographyOut>,
     #[serde(default)]
     js: Js,
     /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
@@ -81,6 +77,14 @@ pub(crate) struct Manifest {
 #[derive(Default, Deserialize)]
 struct Fonts {
     faces: Option<String>,
+    /// The typography engine's output for the theme's `[typography]`, written into the JSON
+    /// when `theme.toml` was converted (`crate::convert`): the Worker never runs the engine.
+    /// The font rules (`{{fonts}}` for the URLs) and the variable block; the engine also fills
+    /// `preload` and `preload_by_lang` here.
+    #[serde(default)]
+    faces_css: Option<String>,
+    #[serde(default)]
+    vars_css: Option<String>,
     #[serde(default)]
     preload: Vec<String>,
     #[serde(default)]
@@ -344,19 +348,18 @@ impl Theme {
             path.strip_prefix("assets/")
                 .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
-        let Sheets {
-            faces_css,
-            mut style_css,
-            styles,
-        } = load_sheets(
+        let (faces_css, mut style_css, styles) = load_css(
             theme,
-            manifest.typography_out.as_ref(),
-            manifest.fonts.faces.as_deref(),
+            (
+                manifest.fonts.faces.as_deref(),
+                manifest.fonts.faces_css.as_deref(),
+            ),
             &schema,
             &asset,
         )?;
-        let (preload, preload_by_lang) =
-            fonts_preload(manifest.typography_out.as_ref(), &manifest.fonts, &asset);
+        // The engine's variables: after the core sheets (which hold the defaults), before the
+        // theme's own rules, which read them.
+        style_css.insert_str(0, manifest.fonts.vars_css.as_deref().unwrap_or_default());
         // In front, so the theme's own rules and tokens win.
         style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
@@ -394,8 +397,13 @@ impl Theme {
             faces_css,
             style_css,
             styles,
-            preload,
-            preload_by_lang,
+            preload: manifest.fonts.preload.iter().map(|p| asset(p)).collect(),
+            preload_by_lang: manifest
+                .fonts
+                .preload_by_lang
+                .iter()
+                .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
+                .collect(),
             js: manifest.js.files.iter().map(|p| asset(p)).collect(),
             catalogs,
             plugins: infos,
@@ -1364,26 +1372,6 @@ fn add_templates(
         env.add_template_owned(name.to_owned(), src.to_owned())?;
     }
     Ok(())
-}
-
-/// The font files to preload, from the engine's output or the theme's `[fonts]`: for every page,
-/// and extra for a page language.
-fn fonts_preload(
-    engine: Option<&TypographyOut>,
-    fonts: &Fonts,
-    asset: &dyn Fn(&str) -> String,
-) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
-    if let Some(out) = engine {
-        return out.preload(asset);
-    }
-    (
-        fonts.preload.iter().map(|p| asset(p)).collect(),
-        fonts
-            .preload_by_lang
-            .iter()
-            .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
-            .collect(),
-    )
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped
