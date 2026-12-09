@@ -11,6 +11,11 @@ pub const DATE_MEDIUM: Key = key!("date.medium");
 /// The full style, `{month}` one of [`MONTHS_LONG`]: `April 18, 2026`.
 pub const DATE_FULL: Key = key!("date.full");
 
+/// Full and medium without the year, for a date in the site's current year (`date_hide_year`);
+/// short drops it to `04-18`.
+pub const DATE_FULL_NO_YEAR: Key = key!("date.full_no_year");
+pub const DATE_MEDIUM_NO_YEAR: Key = key!("date.medium_no_year");
+
 /// Short month names, January first, filled into [`DATE_MEDIUM`].
 pub const MONTHS: [Key; 12] = [
     key!("date.month_1"),

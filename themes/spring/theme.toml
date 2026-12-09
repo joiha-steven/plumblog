@@ -177,6 +177,16 @@ choices = [
   { value = "short", label = "options.date_style_short", css = "styles/date-short.css" },
 ]
 
+[options.date_hide_year]
+type = "toggle"
+group = "reading"
+label = "options.date_hide_year"
+help = "options.date_hide_year_help"
+# A date in the site's current year drops it (the [date] *_no_year patterns). The current year is
+# the stored `this_year` the daily job writes, never the render clock, so cached pages stay
+# right; it is unset for a few days around New Year (docs/decisions/2026-12-09-date-style.md).
+default = false
+
 [options.frame]
 type = "toggle"
 group = "look"

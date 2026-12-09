@@ -111,6 +111,9 @@ month_11 = "11月"
 month_12 = "12月"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{year}年{month}{day}日"
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{month}{day}日"
+medium_no_year = "{month}{day}日"
 month_long_1 = "1月"
 month_long_2 = "2月"
 month_long_3 = "3月"
@@ -184,6 +187,8 @@ date_style_help = "一覧、投稿、コメントでの日付の書き方です�
 date_style_full = "フル：2026年4月18日"
 date_style_medium = "標準：2026年4月18日"
 date_style_short = "数字のみ：2026-04-18"
+date_hide_year = "今年の投稿は年を表示しない"
+date_hide_year_help = "今年の投稿は「2026年4月18日」ではなく「4月18日」と表示されます。前年以前の投稿は年を表示したままです。年末年始の数日間は、どのタイムゾーンの読者にも正しく伝わるよう、すべての日付に年を表示します。"
 frame = "画像にフレームを付ける"
 frame_help = "投稿内の各画像と、投稿のカバーに、実線のフレームを付けます。リンクになっている画像にはフレームが付きません。キャプションはフレームの外に表示されます。"
 frame_width = "フレームの太さ"

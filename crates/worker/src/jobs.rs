@@ -2,7 +2,7 @@
 //! dispatched here by the scheduled time: every run publishes due posts and sends due
 //! webhook deliveries, then pre-renders reader pages into R2 and deletes retired ones
 //! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log, old
-//! deliveries and expired sessions, deletes old visitor salts and, last, aborts uploads in parts
+//! deliveries and expired sessions, stores the reader dates' year (`this_year_job`), deletes old visitor salts and, last, aborts uploads in parts
 //! left unfinished for a day (`media_upload::cleanup`) and, last, the once-a-day update check
 //! (`api::v1::update::daily_check`); right after the upkeep it checks installed themes' update
 //! indexes (`package_updates::daily`); the runs of 00:20-01:29
@@ -204,7 +204,29 @@ async fn daily_jobs(store: &D1Store, scope: &Scope) -> u32 {
     crate::subrequests::lap(SESSIONS_JOB, webhooks::SESSIONS_USED);
     let used_anonymity = anonymity_job(store, scope, now).await;
     crate::subrequests::lap(SWEEP_JOB, used_anonymity);
-    used_retention + used_prune + webhooks::SESSIONS_USED + used_anonymity
+    this_year_job(store, scope, now).await;
+    crate::subrequests::lap(THIS_YEAR_JOB, webhooks::THIS_YEAR_USED);
+    used_retention
+        + used_prune
+        + webhooks::SESSIONS_USED
+        + used_anonymity
+        + webhooks::THIS_YEAR_USED
+}
+
+/// Subject of the daily `this_year` write in the Worker log.
+const THIS_YEAR_JOB: &str = "settings.this_year";
+
+/// The year reader dates may drop (`plumblog_model::zone::settled_year`), stored for render:
+/// one write that changes nothing on all but the two days a year it does. Pages never read
+/// the clock, so cached pages and fresh ones agree on it.
+async fn this_year_job(store: &D1Store, scope: &Scope, now: u64) {
+    let prefix = scope.log_prefix();
+    let ms = i64::try_from(now).unwrap_or(i64::MAX);
+    let year = plumblog_model::zone::settled_year(ms / 1000);
+    match store.put_this_year(year, ms).await {
+        Ok(()) => console_log!("{prefix} job.run {THIS_YEAR_JOB} year={year:?}"),
+        Err(e) => console_error!("{prefix} job.run {THIS_YEAR_JOB} failed: {e}"),
+    }
 }
 
 /// Anonymity mode's daily sweep (docs/decisions/2026-12-05-anonymity-mode.md): each pass is

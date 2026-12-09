@@ -109,7 +109,7 @@ fn null_null_is_the_default_with_no_read_and_no_slot() {
     assert_eq!(fake.reads.get(), 0);
     assert!(SLOT.with(|s| s.borrow().is_none()));
     assert!(selected().is_none() && !incomplete());
-    let c = theme_runtime::choose();
+    let c = theme_runtime::choose("");
     assert_eq!((c.tag, c.complete), ("", true));
     let embedded = theme_runtime::embedded().unwrap();
     assert!(
@@ -249,7 +249,7 @@ fn a_failed_plugin_read_leaves_the_set_incomplete_until_it_loads() {
     let both = format!("{a},{b}");
     futures_lite_block(select_with(None, Some(&both), &fake.fetch()));
     assert!(incomplete());
-    let c = theme_runtime::choose();
+    let c = theme_runtime::choose("");
     assert!(!c.complete, "pages built without `two` are never cached");
     assert_eq!(
         c.tag, "",
@@ -260,7 +260,7 @@ fn a_failed_plugin_read_leaves_the_set_incomplete_until_it_loads() {
     fake.failing.borrow_mut().remove(&key);
     futures_lite_block(select_with(None, Some(&both), &fake.fetch()));
     assert_eq!(fake.reads.get(), 4);
-    assert!(!incomplete() && theme_runtime::choose().complete);
+    assert!(!incomplete() && theme_runtime::choose("").complete);
     assert!(names().contains(&"two".to_owned()));
     futures_lite_block(select_with(None, Some(&both), &fake.fetch()));
     assert_eq!(fake.reads.get(), 4, "settled");

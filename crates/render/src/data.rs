@@ -92,6 +92,10 @@ pub struct Site {
     /// (`feeds::day_only`); the zone is then UTC too.
     #[serde(skip)]
     pub day_only: bool,
+    /// The site's current year (`plumblog_model::api::THIS_YEAR_SETTING`), `None` around New
+    /// Year or before the daily run stored one: dates in it may drop the year (`date_hide_year`).
+    #[serde(skip)]
+    pub this_year: Option<i32>,
     pub nav: Vec<NavItem>,
     /// The footer menu (`site_footer_menu`), the same items as `nav`; empty for none.
     pub footer_nav: Vec<NavItem>,

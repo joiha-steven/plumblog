@@ -111,6 +111,9 @@ month_11 = "nov"
 month_12 = "dic"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{day} de {month} de {year}"
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{day} de {month}"
+medium_no_year = "{day} {month}"
 month_long_1 = "enero"
 month_long_2 = "febrero"
 month_long_3 = "marzo"
@@ -184,6 +187,8 @@ date_style_help = "Cómo se muestran las fechas en las listas, en las entradas y
 date_style_full = "Completo: 18 de abril de 2026"
 date_style_medium = "Medio: 18 abr 2026"
 date_style_short = "Corto: 2026-04-18"
+date_hide_year = "Ocultar el año en las entradas de este año"
+date_hide_year_help = "Las entradas de este año muestran «18 abr» en lugar de «18 abr 2026». Las de años anteriores conservan el año. Durante un par de días alrededor de Año Nuevo, todas las fechas muestran el año, para que los lectores de cualquier zona horaria vean el correcto."
 frame = "Enmarcar imágenes"
 frame_help = "Añade un marco sólido a cada imagen de una entrada y a su portada. Una imagen que además es un enlace no lleva marco. Los pies de foto quedan fuera del marco."
 frame_width = "Grosor del marco"
