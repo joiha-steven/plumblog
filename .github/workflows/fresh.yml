@@ -15,10 +15,11 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
+  merge_group:
 
 # A newer push to main supersedes the sweep for the older one; each PR's own run likewise.
 concurrency:
-  group: fresh-${{ github.event.pull_request.number || 'main' }}
+  group: fresh-${{ github.event.pull_request.number || github.event.merge_group.head_ref || 'main' }}
   cancel-in-progress: true
 
 permissions:
@@ -28,12 +29,15 @@ permissions:
 
 jobs:
   fresh:
-    # Fork PRs: never run their code here (see the top).
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # Fork PRs: never run their code here (see the top). The merge queue's commit has no PR head to
+    # post a status on, and `check` runs every text rule on that exact tree (shard 1 is all of
+    # scripts/check), so on merge_group this job only has to exist and pass (its steps are skipped).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: github.event_name != 'merge_group'
         with:
           # Full history: merge-tree needs the merge base of each PR with main.
           fetch-depth: 0
@@ -41,9 +45,11 @@ jobs:
           persist-credentials: false
       # scripts/check-code-length and other text checks run on node.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: github.event_name != 'merge_group'
         with:
           node-version: 22
       - name: List this repository's open PRs
+        if: github.event_name != 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -58,6 +64,7 @@ jobs:
           fi
           cat "$RUNNER_TEMP/prs.txt"
       - name: Check each PR merged with main's tip (no token)
+        if: github.event_name != 'merge_group'
         run: |
           git fetch -q origin main:refs/remotes/origin/main
           git rev-parse --short=8 origin/main > "$RUNNER_TEMP/main.txt"
@@ -76,7 +83,7 @@ jobs:
             printf '%s\t%s\t%s\t%s\n' "$n" "$sha" "$rc" "$why" >> "$RUNNER_TEMP/results.txt"
           done < "$RUNNER_TEMP/prs.txt"
       - name: Post the fresh status on each PR head
-        if: always()
+        if: always() && github.event_name != 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -99,3 +106,6 @@ jobs:
             esac
           done < "$RUNNER_TEMP/results.txt"
           [ "$errors" -eq 0 ]
+      - name: The queue's commit is checked whole by the check workflow
+        if: github.event_name == 'merge_group'
+        run: echo ok

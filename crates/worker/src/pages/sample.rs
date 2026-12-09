@@ -235,6 +235,7 @@ impl ReaderSource for SampleSource {
             image: None,
             icon_png: [None, None, None],
             menu: Vec::new(),
+            footer_menu: super::menu::default_footer(),
         })
     }
 

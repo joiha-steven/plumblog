@@ -13,9 +13,10 @@ description_fallback = "Entradas de {site}"
 menu = "Menú"
 search = "Buscar"
 skip_to_content = "Ir al contenido"
-site = "Sitio"
+site = "Principal"
 toggle_theme = "Cambiar entre claro y oscuro"
 feed = "RSS"
+footer = "Pie de página"
 
 [home]
 pinned = "Fijadas"
@@ -156,10 +157,10 @@ sidenotes = "Notas junto al texto"
 sidenotes_help = "Desactivado: las notas quedan al final de la entrada."
 show_description = "Mostrar la descripción del sitio"
 show_description_help = "La línea breve bajo el nombre del sitio en la página de inicio. Desactivado, se oculta ahí; los buscadores la siguen recibiendo."
-credit = "Mostrar “Con tecnología de plumblog”"
+credit = "Mostrar “Publicado con plumblog”"
 credit_help = "Una línea pequeña al final de cada página que enlaza al sitio web de plumblog. Desactivado, se oculta."
 credit_text = "Texto de la línea de crédito"
-credit_text_help = "Tus propias palabras para esa línea, que seguirá enlazando a plumblog. Déjalo vacío para mostrar “Con tecnología de plumblog” en el idioma del lector."
+credit_text_help = "Tus propias palabras para esa línea, que seguirá enlazando a plumblog. Déjalo vacío para mostrar “Publicado con plumblog” en el idioma del lector."
 show_author = "Mostrar el autor en las entradas"
 show_author_help = "La línea “Por” bajo la fecha de una entrada. Desactivado, se oculta; los buscadores siguen sabiendo quién la escribió."
 frame = "Enmarcar imágenes"
@@ -227,4 +228,6 @@ title = "Contenido"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "Con tecnología de plumblog"
+credit = "Publicado con plumblog"
+# The project's name inside `credit`, which becomes its link; never translated.
+credit_name = "plumblog"

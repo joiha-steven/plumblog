@@ -1,0 +1,2 @@
+# why: the Spring footer row (credit and footer menu in one row, mono size, wrap under 640 px). Spring + demo-bar (cloud, frame) measured 48178 against the cap 48142 after merging main 651c33b6, where main measures 48139: +39 here, +36 over the cap; 39 is +36 plus the 3 B margin.
+theme-css 39

@@ -132,7 +132,7 @@
         },
         {
           "key": "credit",
-          "label": "Show \"Powered by plumblog\"",
+          "label": "Show \"Published with plumblog\"",
           "help": "A small line at the bottom of every page that links to the plumblog website. Off hides it.",
           "type": "toggle",
           "label_key": "options.credit",
@@ -152,7 +152,7 @@
         {
           "key": "credit_text",
           "label": "Credit line text",
-          "help": "Your own words for that line, still linking to plumblog. Leave empty to show \"Powered by plumblog\" in the reader's language.",
+          "help": "Your own words for that line, still linking to plumblog. Leave empty to show \"Published with plumblog\" in the reader's language.",
           "type": "short_text",
           "label_key": "options.credit_text",
           "help_key": "options.credit_text_help",
@@ -337,7 +337,7 @@
         },
         {
           "key": "credit",
-          "label": "Hiện \"Vận hành bởi plumblog\"",
+          "label": "Hiện \"Xuất bản bằng plumblog\"",
           "help": "Một dòng nhỏ cuối mỗi trang, dẫn về trang web của plumblog. Tắt thì dòng này ẩn đi.",
           "type": "toggle",
           "label_key": "options.credit",
@@ -357,7 +357,7 @@
         {
           "key": "credit_text",
           "label": "Chữ của dòng ghi công",
-          "help": "Chữ bạn muốn thay cho dòng đó, vẫn dẫn về plumblog. Để trống thì hiện \"Vận hành bởi plumblog\" theo ngôn ngữ của người đọc.",
+          "help": "Chữ bạn muốn thay cho dòng đó, vẫn dẫn về plumblog. Để trống thì hiện \"Xuất bản bằng plumblog\" theo ngôn ngữ của người đọc.",
           "type": "short_text",
           "label_key": "options.credit_text",
           "help_key": "options.credit_text_help",
