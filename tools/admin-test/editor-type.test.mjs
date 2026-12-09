@@ -1,4 +1,4 @@
-// The editor's theme type (web/admin/src/early.ts): a stylesheet link started at the route, one
+// The editor's theme type (web/admin/src/editor/type.ts): a stylesheet link started at the route, one
 // per open with a URL of its own, the last theme's link kept until the new one is in, and never
 // a failure for the editor: it keeps the admin's own type.
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 
 const root = new URL("../../", import.meta.url).pathname;
-const out = await build({ entryPoints: [`${root}web/admin/src/early.ts`], bundle: true, write: false, format: "esm" });
+const out = await build({ entryPoints: [`${root}web/admin/src/editor/type.ts`], bundle: true, write: false, format: "esm" });
 // A page that loads nothing by itself: the test says when a link's answer comes.
 const head = [];
 const fake = {
@@ -14,8 +14,9 @@ const fake = {
   createElement: () => ({
     attrs: {},
     setAttribute(k, v) { this.attrs[k] = v; },
-    remove() { head.splice(head.indexOf(this), 1); },
+    remove() { if (head.includes(this)) head.splice(head.indexOf(this), 1); },
   }),
+  querySelectorAll: () => head.filter((l) => "data-editor-type" in l.attrs),
   querySelector: () => head.find((l) => "data-editor-type" in l.attrs) ?? null,
 };
 Object.defineProperty(globalThis, "document", { value: fake, configurable: true, writable: true });
@@ -71,4 +72,18 @@ test("no answer in 3 s: the editor goes on and the late sheet is not let in", as
   assert.ok(Date.now() - t0 >= 2800 && Date.now() - t0 < 4000);
   assert.equal(links().includes(late), false, "taken away, so a late answer cannot move the text");
   assert.match(errors[0], /no answer in 3 s/);
+});
+
+test("a slow older link cannot win over a newer one, and links do not pile up", async () => {
+  startEditorType();
+  const first = links().at(-1);
+  startEditorType();
+  const second = links().at(-1);
+  assert.notEqual(first, second);
+  const ready = editorTypeReady();
+  settle(second, "onload");
+  await ready;
+  assert.deepEqual(links(), [second], "the newest one is in and took the others away");
+  settle(first, "onload"); // the older answer comes last
+  assert.deepEqual(links(), [second], "and it is not let in");
 });

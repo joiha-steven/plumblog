@@ -2367,6 +2367,21 @@ fn the_editor_takes_its_type_from_the_themes_declaration() {
         !level0.css().contains("--ty-lh:1.6"),
         "the reader keeps what the theme styles"
     );
+    // A measure the Worker's check would refuse is brought into its range, never lost.
+    for (declared, shown) in [("8", "10"), ("150", "100"), ("45", "45")] {
+        let t = with(&|t| {
+            t.replace(
+                "engine = 1\nfont_set = \"writer\"",
+                &format!("level0 = 1\nmeasure = {declared}"),
+            )
+        });
+        let css = t.editor_css();
+        assert!(
+            css.contains(&format!("--ty-measure:calc({shown} * var(--ty-size))")),
+            "{declared}: {css}"
+        );
+    }
+    assert_eq!(plumblog_typography::EDITOR_MEASURE_EM, (10.0, 100.0));
     // No `[typography]` at all: the editor keeps the core defaults.
     let none = with(&|t| t.replace("engine = 1\nfont_set = \"writer\"", ""));
     assert_eq!(none.editor_css(), "");

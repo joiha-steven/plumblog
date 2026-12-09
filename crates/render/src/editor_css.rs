@@ -116,12 +116,16 @@ fn stack(s: &str) -> bool {
         && plain.matches('"').count().is_multiple_of(2)
 }
 
+/// The column widths (in body sizes) the editor's sheet takes: `plumblog_typography::EDITOR_MEASURE_EM`
+/// (a test keeps the two equal; the Worker does not link the engine).
+const MEASURE_EM: (f64, f64) = (10.0, 100.0);
+
 /// The engine's column width, `calc(N * var(--ty-size))`: the one place a product is allowed, with
 /// a plain factor in `10..=100`.
 fn times_size(s: &str) -> bool {
     s.strip_prefix("calc(")
         .and_then(|r| r.strip_suffix(" * var(--ty-size))"))
-        .is_some_and(|n| number(n, 10.0, 100.0))
+        .is_some_and(|n| number(n, MEASURE_EM.0, MEASURE_EM.1))
 }
 
 /// A length or a function of lengths (`clamp`, `calc`, `min`, `max`), each number up to `max`.
@@ -136,6 +140,10 @@ fn length(s: &str, max: f64) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || " .+(),-".contains(c))
     {
+        return false;
+    }
+    // A sum of a few terms: each is capped, so the total is.
+    if s.matches(['+', '-']).count() > 3 {
         return false;
     }
     let mut depth = 0_i32;
@@ -375,6 +383,13 @@ mod tests {
             );
         }
         assert_eq!(sanitize(":root{--ty-size:0.00000000000000000001rem;}"), "");
+    }
+
+    #[test]
+    fn a_sum_has_a_few_terms_at_most() {
+        let sum = |n: usize| format!(":root{{--ty-size:calc({});}}", vec!["60rem"; n].join(" + "));
+        assert_ne!(sanitize(&sum(3)), "");
+        assert_eq!(sanitize(&sum(6)), "");
     }
 
     #[test]

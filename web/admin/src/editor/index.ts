@@ -40,7 +40,8 @@ import type { Sync } from "./sync";
 import { wordCount } from "./goal";
 import { createPreview } from "./preview";
 import { roving } from "./roving";
-import { editorTypeReady, postOnce } from "../early";
+import { postOnce } from "../early";
+import { editorTypeReady } from "./type";
 import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
