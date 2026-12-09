@@ -5,10 +5,12 @@ without `allow-same-origin`, so it has an opaque origin and sends `Origin: null`
 answered no `Access-Control-Allow-Origin`, so the browser hid every answer: search showed nothing
 in the preview. Readers were not affected (same origin).
 
-- **Chosen: `Access-Control-Allow-Origin: *` for an anonymous `GET`/`HEAD` of `/search` and
-  `/<lang>/search` whose `Origin` is exactly `null`.** Added in `entry.mjs`'s outgoing copy,
+- **Chosen: `Access-Control-Allow-Origin: *` for a `GET` or `HEAD` of `/search` and
+  `/<lang>/search` whose `Origin` is exactly `null`.** Other methods and paths (`/admin/search`,
+  a post slugged `search`, `/api/...`) get nothing. Added in `entry.mjs`'s outgoing copy,
   after the edge-cache `put`, so no stored copy carries it and reader answers are byte-identical.
-  Any other `Origin` (or none) gets no CORS header, as before.
+  Any other `Origin` (or none) gets no CORS header, as before. A request with a cookie gets it too:
+  a browser never reads a `*` answer with credentials, and the answer is the same public page.
 - **Why `*` is safe here.** The answer is public, anonymous reader content: the route is cached
   per query for everyone, no draft or private post is ever in it, and a browser refuses to read a `*`
   answer with credentials anyway. Any site could already fetch the same page with a server or a plain link;

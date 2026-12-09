@@ -81,7 +81,7 @@ function secure(res, url, env, req) {
   // The version serving this answer, set over any other value: never stored with a cached copy
   // (`put` runs before this), so a cache or R2 hit names who sent it, not who rendered it.
   // The editor's preview frame (opaque origin, `Origin: null`) reads public search answers (#635); outgoing copy only.
-  if (req?.headers.get("origin") === "null" && url.pathname.endsWith("/search")) add.push(["access-control-allow-origin", "*"]);
+  if (req?.headers.get("origin") === "null" && /^(GET|HEAD)$/.test(req.method) && (url.pathname === "/search" || isLangSearch(url.pathname))) add.push(["access-control-allow-origin", "*"]);
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id === "string") add.push(["x-plumblog-version", id]);
   if (add.length === 0) return res;

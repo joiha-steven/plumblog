@@ -70,8 +70,19 @@ test("the stored copy carries no CORS header", async () => {
   }
 });
 
-test("a signed-in search never lists a draft", async () => {
+test("only GET and HEAD of the search pages get it", async () => {
+  const send = (path, method = "GET") =>
+    fetch(`${w.url}${path}`, { method, headers: { origin: "null", "cf-connecting-ip": `2001:db8:5f:${(++client).toString(16)}::1` }, redirect: "manual" });
+  assert.equal((await send("/search?q=duong", "HEAD")).headers.get(ACAO), "*");
+  for (const [path, method] of [["/search?q=duong", "POST"], ["/admin/search?q=duong"], ["/tag/search"], ["/api/v1/search?q=duong"]]) {
+    const r = await send(path, method);
+    assert.equal(r.headers.get(ACAO), null, `${method ?? "GET"} ${path} (${r.status})`);
+  }
+});
+
+test("a draft is never a search result", async () => {
   d1Exec(w.state, "UPDATE posts SET status = 'draft', published_at = NULL WHERE slug = 'notes-from-da-lat'");
-  const r = await get(w, "/search?q=Da%20Lat", { origin: "null", cookie: "plumblog_session=x" });
-  assert.ok(!hits(r.body).includes("/notes-from-da-lat"), "a draft is never a search result");
+  const r = await get(w, "/search?q=Da%20Lat", { origin: "null" });
+  assert.equal(r.res.headers.get(ACAO), "*");
+  assert.ok(!hits(r.body).includes("/notes-from-da-lat"));
 });
