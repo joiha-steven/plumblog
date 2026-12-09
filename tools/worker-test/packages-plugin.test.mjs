@@ -255,7 +255,7 @@ test("an active plugin's document gone from R2: pages answer 200 without it, log
   const { status, html } = await page();
   assert.equal(status, 200);
   assert.deepEqual(marks(html), []);
-  assert.match(w.log(), /plugin\.package_invalid package=test\/badge@1\.0\.0/);
+  await w.waitLog(/plugin\.package_invalid package=test\/badge@1\.0\.0/);
 });
 
 test("the list carries each plugin's declared hosts from its document: none, some, and null when the document is gone", async () => {
@@ -273,9 +273,7 @@ test("the list carries each plugin's declared hosts from its document: none, som
   assert.equal(hostsOf("test/gone", "1.0.0"), null);
   assert.ok(list.json.packages.filter((p) => p.kind === "plugin").every((p) => "hosts" in p));
   assert.ok(list.json.packages.filter((p) => p.kind === "theme").every((p) => !("hosts" in p)));
-  // The child's output arrives a moment after the answer.
-  for (let i = 0; i < 20 && !/plugin\.package_invalid package=test\/gone@1\.0\.0#/.test(w.log()); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.match(w.log(), /plugin\.package_invalid package=test\/gone@1\.0\.0#/);
+  await w.waitLog(/plugin\.package_invalid package=test\/gone@1\.0\.0#/);
 });
 
 test("a second list serves hosts from the cache: no document read, and a document gone before its first list stays null", async () => {
