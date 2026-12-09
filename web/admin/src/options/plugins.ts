@@ -12,7 +12,7 @@ import { getOnce, listPath } from "../early";
 import { t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
-import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 /** The form code and the options reader, each in its own chunk (loaded on first use, then cached). */
 const core = () => Promise.all([import("./index"), import("./form")]).then(([i, f]) => ({ loadOptions: i.loadOptions, optionsForm: f.optionsForm, explain: f.explain }));
@@ -151,7 +151,12 @@ function pluginSettings(api: Api, plugins: PluginInfo[], offline: () => boolean)
       if (panel.getAttribute("aria-label") === label(name)) panel.replaceChildren(node);
     })).catch(fail);
   };
-  show(first);
+  // The tab is hidden on load: its chunks and reads wait for the first paint, off the LCP path.
+  // A pick made before then wins (it sets the label first).
+  panel.replaceChildren(loadingRows(3));
+  afterPaint(() => {
+    if (!panel.hasAttribute("aria-label")) show(first);
+  });
   if (names.length === 1) return [panel];
   const picker = seg(t("admin.options.plugin_pick"), names, first, (n) => title.get(n) ?? n, show);
   // One key per bundled plugin: more than a phone row holds, so they wrap (components.css `.seg.wrap`).

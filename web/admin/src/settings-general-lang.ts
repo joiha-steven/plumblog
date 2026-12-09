@@ -4,10 +4,10 @@ import { h } from "./dom";
 import { langs, t } from "./i18n";
 import { helpPair, labelRow } from "./help";
 import { type Ctx } from "./settings-general-ctx";
-import { langName, OFF, BY_LANG } from "./settings-general-text";
 
 /** The main language select, the per-language pages switch and the list of other languages. */
 export function langPart(c: Ctx) {
+  const { langName, OFF, BY_LANG } = c.tx;
   const { initial, cur, fields, field, toggle, setError } = c;
   // The admin's own languages, and any stored one (the main language or in the list), so a stored language is never silently changed.
   const kept = new Set(initial.site_languages.split(",").filter(Boolean));

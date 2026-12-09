@@ -274,9 +274,17 @@ test("a zone this browser cannot format is listed by its city, without an offset
 });
 
 test("a throw while the General form is built shows the failure screen, not the skeleton", async () => {
-  const s = await mount({ zoneNames: [null] });
+  // A stored value that throws when read (the zone list, which used to be the trigger, now comes after the paint).
+  const s = await mount({ settings: Object.defineProperty({ ...STORED }, "site_title", { enumerable: true, get: () => { throw new Error("bad value"); } }) });
   assert.ok(s.$("[role=alert]"), "failure UI shown");
   assert.equal(s.$("#set-site_title"), null);
+});
+
+test("a broken zone list after the paint keeps the form and the stored zone", async () => {
+  const s = await mount({ zoneNames: [null], settings: { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" } });
+  await tick();
+  assert.ok(s.$("#set-site_title"), "the form stays");
+  assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh");
 });
 
 test("going offline and back while open switches Save and the message", async () => {
@@ -1917,4 +1925,52 @@ test("Discard after a retried load redraws once, and only one group observer sta
     await tick();
   }
   assert.equal(live, 1, "the observers of the replaced forms are disconnected");
+});
+
+test("leaving General stops its group observer", async (t) => {
+  let live = 0;
+  globalThis.IntersectionObserver = class {
+    constructor() {
+      live++;
+    }
+    observe() {}
+    disconnect() {
+      live--;
+    }
+  };
+  globalThis.MutationObserver = win.MutationObserver;
+  t.after(() => {
+    delete globalThis.IntersectionObserver;
+    delete globalThis.MutationObserver;
+  });
+  const s = await mount();
+  assert.equal(live, 1, "the open form watches its groups");
+  s.box.replaceChildren(); // another section or screen drawn in its place
+  await tick();
+  assert.equal(live, 0, "no observer outlives the form");
+});
+
+test("the time zone list fills after the first paint; the stored zone shows and stays chosen", async (t) => {
+  const real = globalThis.PerformanceObserver;
+  const observers = [];
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(run) {
+      observers.push(run);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  t.after(() => (globalThis.PerformanceObserver = real));
+  const s = await mount({ settings: { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" } });
+  const tz = s.$("#set-site_timezone");
+  assert.deepEqual([...tz.options].map((o) => o.value), ["", "Asia/Ho_Chi_Minh"], "no zone is named before the paint but the stored one");
+  assert.equal(tz.value, "Asia/Ho_Chi_Minh");
+  assert.deepEqual(s.zoneReads, [], "the list is not read before the paint");
+  observers.forEach((run) => run({ getEntries: () => [{ element: tz }] })); // the form's largest paint
+  await new Promise((r) => setTimeout(r, 250)); // afterPaint's pause
+  await tick(); // the list's read
+  assert.equal(tz.options.length, 5, "the whole list");
+  assert.equal(tz.value, "Asia/Ho_Chi_Minh");
+  assert.equal(s.$(".save-bar").hidden, true, "filling the list is not an edit");
 });

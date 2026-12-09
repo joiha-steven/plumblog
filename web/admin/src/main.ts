@@ -255,7 +255,7 @@ if (isAuth(first)) {
     const section = current().section;
     meCall = api.me();
     void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section === "webhooks" ? ["/api/v1/webhooks"] : section ? [REDIRECTS_FIRST] : ["/api/v1/settings", "/api/v1/timezones"]);
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section === "webhooks" ? ["/api/v1/webhooks"] : section ? [REDIRECTS_FIRST] : ["/api/v1/settings"]);
     }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
     void import("./settings").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
@@ -266,8 +266,8 @@ if (isAuth(first)) {
       void import("./redirects/index").catch(() => undefined);
       void loadArea("redirects").catch(() => undefined);
     } else {
-      void import("./settings-image").catch(() => undefined);
       void import("./settings-general").catch(() => undefined);
+      void import("./settings-general-more").catch(() => undefined);
       void loadArea("general").catch(() => undefined);
     }
   } else if (first === "tags" || first === "series") {
@@ -276,6 +276,16 @@ if (isAuth(first)) {
     void import("./taxonomy/index").catch(() => undefined);
     void loadArea("taxonomy").catch(() => undefined);
     void loadArea("tags").catch(() => undefined);
+  } else if (first === "settings" && current().section === "update") {
+    // Update: its chunks and text alongside `me`, and its read once `me` allows it, as above.
+    meCall = api.me();
+    void meCall.then((r) => {
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, ["/api/v1/update"]);
+    }).catch((e: unknown) => console.error("admin: starting the early update read failed", e));
+    void import("./settings").catch(() => undefined);
+    void import("./update/index").catch(() => undefined);
+    void loadArea("settings").catch(() => undefined);
+    void loadArea("update").catch(() => undefined);
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);

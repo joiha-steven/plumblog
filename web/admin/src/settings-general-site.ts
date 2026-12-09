@@ -7,7 +7,7 @@ import { type Ctx } from "./settings-general-ctx";
 import { type Key, MAX_PER_PAGE } from "./settings-general-text";
 
 /** The title, pictures, time zone and per-page fields' controls. */
-export function sitePart(c: Ctx, zones: { names: readonly string[]; alias: (() => Promise<string | undefined>) | undefined }) {
+export function sitePart(c: Ctx) {
   const { api, offline, canEdit, initial, img, icons, base, fields, field, setError } = c;
   // The icon sync's own message beside the site_icon field: replaced or cleared by the next
   // sync, never a validation error the owner is fixing there.
@@ -38,7 +38,7 @@ export function sitePart(c: Ctx, zones: { names: readonly string[]; alias: (() =
   };
   const icon = image("site_icon");
   const social = image("site_image");
-  const { tz, tzNote, offer } = zoneField(initial.site_timezone, zones.names, zones.alias !== undefined);
+  const { tz, tzNote, fill } = zoneField(initial.site_timezone);
   const tzAnon = h("p", { class: "hint" }, t("admin.settings.timezone_anon_hint"));
   const showTzNote = (): void => {
     tzNote.hidden = c.anonOn() || c.anonUnknown || tz.value !== "" || base.site_timezone !== "";
@@ -47,5 +47,5 @@ export function sitePart(c: Ctx, zones: { names: readonly string[]; alias: (() =
   };
   tz.addEventListener("change", showTzNote);
   const per = h("input", { class: "input num-f", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
-  return { icon, social, tz, tzNote, offer, showTzNote, tzAnon, per, text, area, paint, iconBeside };
+  return { icon, social, tz, tzNote, fill, showTzNote, tzAnon, per, text, area, paint, iconBeside };
 }

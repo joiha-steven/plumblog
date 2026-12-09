@@ -6,9 +6,8 @@ import { setSiteZone } from "./zone-clock";
 import { closePop, openPop } from "./ui";
 import { type Ctx, type Parts } from "./settings-general-ctx";
 import { SITE_TITLE_EVENT } from "./settings-title";
-import { type Key, MAX_PER_PAGE, langName, explain, loadUsage, fileMaxOk, gibOk, perPageOk, OFF, BY_LANG, GIB, MIB } from "./settings-general-text";
+import type { Key } from "./settings-general-text";
 
-/** The `savedKey` helper: called for each key a save wrote; true when the saved key changes what the page icons show. */
 /** Called for each key a save wrote; true when the saved key changes what the page icons show. */
 function savedKey(key: string, value: string): boolean {
   // Emptied = the server's fallback name.
@@ -18,7 +17,8 @@ function savedKey(key: string, value: string): boolean {
 
 /** Saving: `submit` (all edited keys, one by one) and the one question that can come before it. */
 export function savePart(c: Ctx, p: Parts): (confirmed?: boolean) => Promise<void> {
-  const { api, img, icons, base, cur, fields, field, setError, status, save } = c;
+  const { MAX_PER_PAGE, langName, explain, loadUsage, fileMaxOk, gibOk, perPageOk, OFF, BY_LANG, GIB, MIB } = c.tx;
+  const { api, img, icons, base, cur, fields, setError, status, save } = c;
   const confirmOff = (q = { title: t("admin.settings.multilang_off_title"), text: t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }), yes: t("admin.settings.multilang_off_yes") }): void => {
     // Enter in a field submits again while the question is open (no input event withdraws it): one question at a time.
     if (c.asking) return;
@@ -50,7 +50,7 @@ export function savePart(c: Ctx, p: Parts): (confirmed?: boolean) => Promise<voi
       return;
     }
     // Only what is being saved: a bad value stored before the rule (an old dump) shows its
-    // message on the field but never blocks c.saving the title or anything else.
+    // message on the field but never blocks saving the title or anything else.
     for (const k of ["site_icon", "site_image"] as const) {
       if (!todo.includes(k)) continue;
       const bad = img.imageError(cur[k]);
@@ -60,7 +60,7 @@ export function savePart(c: Ctx, p: Parts): (confirmed?: boolean) => Promise<voi
         return;
       }
     }
-    // A number field with text it cannot read ("1e", "abc") reports an empty value: c.saving that
+    // A number field with text it cannot read ("1e", "abc") reports an empty value: saving that
     // would delete the key and quietly bring the 2 GB default back, so it is refused instead.
     if (todo.includes("upload_daily_bytes") && (p.cap.validity.badInput || !gibOk(cur.upload_daily_bytes))) {
       setError("upload_daily_bytes", t("admin.settings.err_upload_limit"));

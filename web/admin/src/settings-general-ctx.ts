@@ -7,6 +7,9 @@ import { helpPair, labelRow, type Help } from "./help";
 import { t } from "./i18n";
 import { closePop } from "./ui";
 import { type ImageParts, type Key, type PlanInfo, type Values, clashLine, rich } from "./settings-general-text";
+import * as tx from "./settings-general-text";
+
+export type Tx = typeof tx;
 
 /** settings.ts's `icons`, passed in so this chunk does not import the core (that would split the core into a shared chunk and add a hop). */
 export type Icons = (api: Api, status: HTMLElement, beside?: (msg: string | undefined) => void) => void;
@@ -20,6 +23,8 @@ export type Toggle = { box: HTMLInputElement; hint: HTMLElement; field: HTMLElem
  */
 export interface Ctx {
   api: Api;
+  /** The text helpers, handed to settings-general-more.ts: imported there, they would split into a third chunk. */
+  tx: Tx;
   offline: () => boolean;
   canEdit: boolean;
   initial: Values;
@@ -57,6 +62,7 @@ export function makeCtx(api: Api, initial: Values, offline: () => boolean, img: 
   const status = h("span", { class: "hint", role: "status" });
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
   const c: Ctx = {
+    tx,
     api, offline, canEdit, initial, plan, img, icons, base, cur, fields, status, save,
     saving: false,
     asking: false,

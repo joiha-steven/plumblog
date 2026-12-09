@@ -6,10 +6,10 @@ import { t } from "./i18n";
 import { setSiteZone } from "./zone-clock";
 import { closePop, openPop } from "./ui";
 import { type Ctx, type Parts } from "./settings-general-ctx";
-import { rich, explain } from "./settings-general-text";
 
 /** The anonymity switch and, while it is on, the count of pictures not yet cleaned. */
 export function anonPart(c: Ctx) {
+  const { rich } = c.tx;
   const { api, canEdit, fields, toggle, setError, status } = c;
   // Anonymity mode: its own block after Language. Not a pending edit like the others: flipping it asks at once, the
   // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
@@ -54,7 +54,8 @@ export function anonPart(c: Ctx) {
 
 /** The anonymity switch was flipped: the question, and saving the switch alone. */
 export function anonAsk(c: Ctx, p: Parts): void {
-  const { api, base, cur, field, setError, status, save } = c;
+  const { explain } = c.tx;
+  const { api, base, cur, setError, status, save } = c;
   /** The anonymity switch was flipped: put it back to the saved mode and ask; nothing is pending until the answer. */
   const askAnon = (): void => {
     const want = p.anon.box.checked;

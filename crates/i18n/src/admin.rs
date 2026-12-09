@@ -130,8 +130,6 @@ mod build {
         ("admin.settings.leave_go", "settings"),
         ("admin.settings.leave_body", "settings"),
         ("admin.settings.leave_title", "settings"),
-        // settings-savebar.ts is loaded by the core (clearBarPadding) with the bar's own text.
-        ("admin.settings.discard", "settings"),
         ("admin.webhooks.title", "settings"),
         ("admin.redirects.title", "settings"),
         ("admin.update.title", "settings"),

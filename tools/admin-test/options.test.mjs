@@ -1331,6 +1331,35 @@ test("Appearance: Options tapped before the first paint shows loading rows, then
   }
 });
 
+// Plugins' Options tab is hidden on load: its chunks and reads wait for the list's paint (#229).
+test("Plugins: the hidden Options tab reads nothing before the first paint; a pick made before then wins", async () => {
+  const real = globalThis.PerformanceObserver;
+  const observers = [];
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(run) {
+      observers.push(run);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+    const reads = () => s.calls.filter((c) => c.path.startsWith("/api/v1/plugins/")).length;
+    assert.equal(reads(), 0, "no plugin options read before the paint");
+    s.click([...s.$(".seg.wrap").querySelectorAll("button")][1]);
+    await settle();
+    observers.forEach((run) => run());
+    await new Promise((r) => setTimeout(r, 250)); // afterPaint's pause
+    await settle();
+    assert.ok(s.$("[role=group][aria-label='Options of bar']"), "the pick stays");
+    assert.equal(s.$("[role=group][aria-label='Options of news']"), null);
+    assert.equal(s.$("#plg-bar-thin").type, "checkbox");
+  } finally {
+    globalThis.PerformanceObserver = real;
+  }
+});
+
 test("Appearance: unsaved theme options hold a settings link and ask before leaving", async (t) => {
   // settings-leave.ts asks the forms with a page Event: happy-dom's, as in a browser (Node's own is not dispatched to its listeners).
   const own = globalThis.Event;

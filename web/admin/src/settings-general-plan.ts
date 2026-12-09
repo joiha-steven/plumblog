@@ -4,10 +4,11 @@ import { type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, t } from "./i18n";
 import { type Ctx } from "./settings-general-ctx";
-import { type PlanLimits, FREE_LIMITS_URL, PRICING_URL, rich, anonPlanNote, loadUsage, GIB, MAX_GIB, FILE_MIN_MB, FILE_MAX_MB } from "./settings-general-text";
+import type { PlanLimits } from "./settings-general-text";
 
 /** The upload cap (with today's use) and the largest file: controls and the usage line. */
 export function limitsPart(c: Ctx) {
+  const { loadUsage, GIB, MAX_GIB, FILE_MIN_MB, FILE_MAX_MB } = c.tx;
   const { api, initial, plan, fields, field, save } = c;
   // No placeholder: a grey "2" read as a value. Empty means the default, and the help line says so.
   const cap = h("input", { class: "input num-f", type: "number", inputmode: "decimal", min: 0, max: MAX_GIB, step: 0.1, value: initial.upload_daily_bytes });
@@ -74,6 +75,7 @@ export function limitsPart(c: Ctx) {
 
 /** The Cloudflare plan: the select, its notes and the table of limits. */
 export function planPart(c: Ctx) {
+  const { FREE_LIMITS_URL, PRICING_URL, rich, anonPlanNote, GIB } = c.tx;
   const { initial, plan, cur, field } = c;
   // The Cloudflare plan: Free or Paid. Paid is not offered while Cloudflare says the account is free. The numbers below are the Worker's own table.
   const lockedPaid = plan.detected === "free";

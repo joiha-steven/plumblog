@@ -3,57 +3,55 @@
 import { type Api } from "./api/client";
 import { PERMISSION_ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
-import { lang, t } from "./i18n";
+import { lang, loadArea, t } from "./i18n";
 import { getOnce } from "./early";
 import { browserZone } from "./zone-clock";
-import { mountJump } from "./settings-jump";
 import { followDiscard, saveBar } from "./settings-savebar";
 import { type ImageParts, type Key, type PlanInfo, type Plans, type Values, MAX_PER_PAGE, toText, loadUsage, same, KEYS } from "./settings-general-text";
 import { chunkFailed, failed, loadingRows } from "./ui";
 
 import { type Icons, type Parts, makeCtx } from "./settings-general-ctx";
 import { sitePart } from "./settings-general-site";
-import { limitsPart, planPart } from "./settings-general-plan";
-import { langPart } from "./settings-general-lang";
-import { anonPart, anonAsk } from "./settings-general-anon";
-import { savePart } from "./settings-general-save";
+
+type More = typeof import("./settings-general-more");
 
 export function general(content: HTMLElement, api: Api, offline: () => boolean, role: Role, icons: Icons): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    // The image fields (rule, picker, previews) are a second lazy chunk fetched beside the values,
-    // so the form still appears whole and this chunk stays within one TCP window.
-    const parts = import("./settings-image").then(
-      (m) => ({ m }),
-      (e: unknown) => ({ e }),
-    );
     // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
     // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
+    // Read after the first paint (settings-zone.ts), once for the form and every redraw.
     type Zones = { timezones: string[]; resolved: string | null };
-    const zones = getOnce<Zones>(api, "/api/v1/timezones");
-    void Promise.all([getOnce<{ settings: Record<string, unknown>; plans?: Plans }>(api, "/api/v1/settings"), parts, zones])
-      .then(([r, p, z]) => {
+    let list: Promise<readonly string[]> | undefined;
+    const names = (): Promise<readonly string[]> =>
+      (list ??= getOnce<Zones>(api, "/api/v1/timezones").then((z) => (z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [])));
+    // The form's second chunk (images, plan, languages, anonymity, saving, the jump links), fetched beside the values.
+    const more = Promise.all([import("./settings-general-more"), loadArea("general")]).then(
+      ([m]) => ({ m }),
+      (e: unknown) => ({ e }),
+    );
+    void Promise.all([getOnce<{ settings: Record<string, unknown>; plans?: Plans }>(api, "/api/v1/settings"), more])
+      .then(([r, mo]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
       }
-      if (!("m" in p)) {
-        content.replaceChildren(chunkFailed("settings images", p.e, load, offline));
+      if (!("m" in mo)) {
+        content.replaceChildren(chunkFailed("settings general", mo.e, load, offline));
         return;
       }
-      const names = z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [];
       const mine = browserZone();
       // An alias ("Asia/Saigon") needs the Worker to name its zone: asked only while the mode is
-      // off, and after the form has painted, since it only fills the note's button (#229).
-      const alias = !names.includes(mine) && names.length > 0 && r.value.settings?.["anonymity"] !== true
+      // off, and only when the list lacks this browser's zone, since it only fills the note's button (#229).
+      const alias = r.value.settings?.["anonymity"] !== true
         ? (): Promise<string | undefined> => api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`).then((a) => (a.ok ? (a.value?.resolved ?? undefined) : undefined))
         : undefined;
       const plan: PlanInfo = { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans };
       const canEdit = PERMISSION_ROLES["settings.manage"].includes(role);
       // Discard draws the form again from the saved values (settings-savebar.ts).
       const draw = (v: Values): void => {
-        content.replaceChildren(generalForm(api, v, offline, p.m, canEdit, { names, alias }, plan, icons));
-        mountJump(content.firstElementChild as HTMLElement, content.parentElement);
+        content.replaceChildren(generalForm(api, v, offline, mo.m.image, canEdit, { names, alias }, plan, icons, mo.m));
+        mo.m.mountJump(content.firstElementChild as HTMLElement, content.parentElement);
       };
       followDiscard(content, draw);
       draw(toText(r.value.settings ?? {}));
@@ -67,23 +65,23 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
   load();
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; alias: (() => Promise<string | undefined>) | undefined }, plan: PlanInfo, icons: Icons): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: () => Promise<readonly string[]>; alias: (() => Promise<string | undefined>) | undefined }, plan: PlanInfo, icons: Icons, m: More): HTMLElement {
   const c = makeCtx(api, initial, offline, img, canEdit, plan, icons);
   const { base, cur, field, toggle, setError, status, save } = c;
-  const s = sitePart(c, zones);
+  const s = sitePart(c);
   const { icon, social, tz, tzNote, showTzNote, tzAnon, per, text, area } = s;
-  const lim = limitsPart(c);
+  const lim = m.limitsPart(c);
   const { capField, fileMaxField } = lim;
-  const pl = planPart(c);
+  const pl = m.planPart(c);
   // The Comments switch holds "true"/"false" in the same map as the text fields.
   const commentsSw = toggle("site_comments", t("admin.settings.comments"), t("admin.settings.comments_hint"), undefined, "true", "false");
   const comments = commentsSw.box;
   const commentsField = commentsSw.field;
-  const { anon, paintClean } = anonPart(c);
-  const lg = langPart(c);
+  const { anon, paintClean } = m.anonPart(c);
+  const lg = m.langPart(c);
   const { select, multi, others, rows, showOthers } = lg;
   const p: Parts = { cap: lim.cap, fileMax: lim.fileMax, planSel: pl.planSel, paintPlan: pl.paintPlan, multi, showOthers, anon, tz, showTzNote, showUsage: lim.showUsage, iconBeside: s.iconBeside, paintClean };
-  anonAsk(c, p);
+  m.anonAsk(c, p);
   const bar = saveBar(save, status, () => base);
   // Unreadable text in the cap field reads as "" like an empty field; it still counts as an edit, so Save can say why it refuses.
   c.dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && lim.cap.validity.badInput) || (k === "media_file_max_bytes" && lim.fileMax.validity.badInput));
@@ -143,7 +141,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     void submit();
   });
 
-  const submit = savePart(c, p);
+  const submit = m.savePart(c, p);
   // The question is about the form as it was: any further edit withdraws it (the anonymity switch opens its own).
   for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && c.closeAsk(false));
   // Unsaved edits ask before the page is closed (as the editor does), and before a link leaves (settings-leave.ts).
@@ -173,7 +171,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   afterPaint(form, () => {
     s.paint();
     lim.showUsage(loadUsage(api));
-    void zones.alias?.().then(s.offer);
+    // A list that cannot be drawn leaves the stored zone alone in the field; the form stays.
+    void zones.names().then((n) => s.fill(n, zones.alias)).catch((e: unknown) => console.error("admin: the time zone list failed to draw", e));
     if (!offline()) icons(api, status, s.iconBeside);
   });
   return form;

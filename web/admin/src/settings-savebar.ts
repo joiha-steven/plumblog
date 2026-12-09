@@ -1,7 +1,7 @@
 /**
  * General's Save row: a bar stuck to the bottom of the view that exists only while there are
  * unsaved edits (hidden otherwise, so it is out of the tab order). It never takes focus when it
- * appears. Discard hands the saved values to settings.ts (`pb-discard`), which draws the form again.
+ * appears. Discard sends the saved values up (`pb-discard`); `followDiscard` on the box draws the form again.
  */
 
 import { h } from "./dom";

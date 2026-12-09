@@ -7,7 +7,7 @@
 import { h } from "./dom";
 import { t } from "./i18n";
 
-/** The headings the groups hang from (ids set in settings.ts), with their link text. */
+/** The headings the groups hang from (ids set by the General form), with their link text. */
 const GROUPS: readonly (readonly [string, () => string])[] = [
   ["set-general", () => t("admin.settings.jump_site")],
   ["set-language", () => t("admin.settings.section_lang")],
@@ -78,7 +78,6 @@ export function mountJump(form: HTMLElement, side: Element | null): void {
   const gone = new MutationObserver(() => {
     if (form.isConnected) return;
     if (live === io) stopJump();
-    else io.disconnect();
     gone.disconnect();
   });
   gone.observe(form.closest(".main") ?? document.body, { childList: true, subtree: true });
