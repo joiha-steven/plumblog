@@ -121,7 +121,7 @@ fn every_failure_falls_back_to_the_default() {
             |t| {
                 t.files.remove("theme.toml.json");
             },
-            "theme.toml.json is missing",
+            r#"file.missing path="theme.toml.json""#,
         ),
         (
             |t| {

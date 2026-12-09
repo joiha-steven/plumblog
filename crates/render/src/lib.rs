@@ -19,6 +19,7 @@ mod keys;
 mod option_sheet;
 pub mod options;
 mod plugin;
+pub mod problem;
 pub mod pushed;
 pub mod pushed_plugin;
 mod seo;
@@ -34,6 +35,7 @@ pub use data::{
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::{MAX_HOSTS, Plugin, check_host, check_hosts, package_problems, undeclared_hosts};
 pub use plumblog_model::zone::Zone;
+pub use problem::{Problem, ProblemKind};
 pub use pushed::{PushedTheme, THEME_API};
 pub use pushed_plugin::{DocumentHead, PushedPlugin};
 pub use theme::{PluginMeta, Report, Theme, ThemeError, ThemeFiles, is_rtl};
