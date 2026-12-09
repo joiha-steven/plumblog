@@ -13,6 +13,7 @@ toml = ["dep:toml", "plumblog-i18n/toml"]
 [dependencies]
 plumblog-model.workspace = true
 plumblog-markdown.workspace = true
+plumblog-comments.workspace = true
 plumblog-i18n.workspace = true
 minijinja.workspace = true
 toml = { workspace = true, optional = true }

@@ -8,6 +8,7 @@ mod docs;
 mod due;
 mod folders;
 pub(crate) mod menu;
+mod newest;
 mod prerender;
 mod preview;
 pub(crate) mod reader_db;
@@ -37,10 +38,7 @@ use plumblog_render::{
     Alternate, Body, IndexItem, Link, NavItem, PageInfo, Post, RelatedPost, Site, SiteIndexes,
     Theme, ThemeError, YearItem,
 };
-use plumblog_store::{
-    PostKind, PostStatus, PostStore, READER_MAX_OFFSET, ReaderStore, SettingsStore, comment,
-    other_spelling, post_key,
-};
+use plumblog_store::{READER_MAX_OFFSET, other_spelling, post_key};
 use routes::Route;
 use search::SearchSource;
 use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost};
@@ -2470,7 +2468,9 @@ impl<S: ReaderSource> Pages<'_, S> {
 
     /// The 404 page in `lang`, suggesting that language's own newest posts (`by_lang`).
     async fn not_found(&self, lang: &str) -> std::result::Result<String, String> {
-        let recent = self
+        // The home order leads with pinned posts, but "recent" means newest by date: read a few
+        // more, sort by date, keep the newest (holds while a site pins at most that many more).
+        let mut recent = self
             .list(
                 if self.settings.one_language() {
                     Filter::Home(&self.settings.lang)
@@ -2478,10 +2478,12 @@ impl<S: ReaderSource> Pages<'_, S> {
                     Filter::NativeHome(lang)
                 },
                 0,
-                NOT_FOUND_SUGGESTIONS,
+                2 * NOT_FOUND_SUGGESTIONS,
             )
             .await
             .map_err(err)?;
+        newest::newest_first(&mut recent.posts, |p| p.published_at);
+        recent.posts.truncate(NOT_FOUND_SUGGESTIONS);
         let posts = self.render_posts(&recent.posts);
         let refs: Vec<&Post> = posts.iter().collect();
         self.render_in(lang, &Body::NotFound { recent: &refs }, &[])
@@ -2495,48 +2497,6 @@ impl<S: ReaderSource> Pages<'_, S> {
             cacheable: true,
         })
     }
-}
-
-/// The stored post behind the reader page `/<slug>` (`lang` `None`) or `/<lang>/<slug>` and
-/// whether readers may comment on it now, for the comment route. Only what the page shows
-/// takes comments: a published post, the default language at the root only. While `multilang`
-/// is off the root serves each group's representative, in whatever language, and there is no
-/// other form. 2 queries.
-///
-/// # Errors
-/// A store read, as a detail for the log.
-pub(crate) async fn comment_target<S: PostStore + SettingsStore + ReaderStore>(
-    store: &S,
-    lang: Option<&str>,
-    slug: &str,
-) -> std::result::Result<Option<(plumblog_model::PostId, bool)>, String> {
-    let settings = reader_db::parse_settings(&store.all_settings().await.map_err(err)?);
-    if lang == Some(settings.lang.as_str()) {
-        return Ok(None);
-    }
-    let found = if settings.one_language() {
-        match lang {
-            Some(_) => None,
-            None => store
-                .reader_post_rep(&settings.lang, slug)
-                .await
-                .map_err(err)?
-                .map(|r| r.post),
-        }
-    } else {
-        store
-            .find_post(lang.unwrap_or(&settings.lang), slug)
-            .await
-            .map_err(err)?
-    };
-    let Some(post) = found else {
-        return Ok(None);
-    };
-    if post.status != PostStatus::Published || post.kind != PostKind::Post {
-        return Ok(None);
-    }
-    let site = comment::site_enabled(store).await.map_err(err)?;
-    Ok(Some((post.id, comment::is_open(site, &post))))
 }
 
 /// The hreflang set of page 1 of the home of `lang` (site-relative), the same in a page head
@@ -2701,7 +2661,7 @@ mod menu_items_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
-mod off_tests;
+pub(crate) mod off_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]
@@ -2721,6 +2681,6 @@ mod switcher_tests;
 #[cfg(test)]
 mod taxon_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 use tests as tests_support;

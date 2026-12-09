@@ -290,38 +290,7 @@ pub enum Body<'a> {
     },
 }
 
-/// The comment section of a post page (docs/ARCHITECTURE.md, Themes: Comments).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Comments {
-    /// Readers may send a comment now; closed posts still list approved ones.
-    pub open: bool,
-    /// Approved comments, oldest first.
-    pub items: Vec<CommentItem>,
-    /// Where the form posts.
-    pub action_url: String,
-    /// Turnstile site key; empty until the site configures one.
-    pub turnstile_key: String,
-    /// Longest comment, in characters.
-    pub max_length: usize,
-    /// Longest display name, in characters.
-    pub name_max_length: usize,
-    /// Most links in one comment.
-    pub max_links: usize,
-    /// Older approved comments exist beyond `items` (the page shows only the newest).
-    pub more: bool,
-}
-
-/// One approved comment. `html` comes from `plumblog_markdown::render_comment`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CommentItem {
-    pub id: i64,
-    pub author: String,
-    /// Written by the post's author (badge). Always false until authors can comment.
-    pub owner: bool,
-    /// Unix seconds, UTC.
-    pub created_at: i64,
-    pub html: String,
-}
+pub use plumblog_comments::{CommentItem, Comments};
 
 #[derive(Serialize)]
 pub(crate) struct CommentsData<'a> {
