@@ -188,7 +188,7 @@ async fn run(ctx: &Ctx, p: &Principal, id: CommentId, action: Moderation) -> Res
     let user = p.user()?;
     let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
     let now = u64::try_from(ctx.now).unwrap_or(0);
-    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let report = |m: &str| log_failure(ctx.request_id.as_str(), m);
     let actor = Actor {
         id: user.id,
         role: user.role,
@@ -216,7 +216,7 @@ pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let user = p.user()?;
     let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
     let now = u64::try_from(ctx.now).unwrap_or(0);
-    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let report = |m: &str| log_failure(ctx.request_id.as_str(), m);
     let actor = Actor {
         id: user.id,
         role: user.role,
@@ -301,6 +301,13 @@ pub async fn commenter(ctx: &Ctx, _p: &Principal, input: &Input) -> Result<Reply
     ))
 }
 
+/// The one place a failed audit write is logged: a single copy of the `format!` machinery
+/// instead of one inlined into every moderation handler.
+#[inline(never)]
+fn log_failure(request_id: &str, m: &str) {
+    worker::console_error!("[{request_id}] {m}");
+}
+
 /// `PUT /api/v1/commenters/{id}/status` `{status, bulk?}`: 200. Trusts, blocks or resets one
 /// browser; `bulk` also moves that browser's pending comments (and no other row).
 pub async fn set_commenter(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
@@ -309,7 +316,7 @@ pub async fn set_commenter(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
     let user = p.user()?;
     let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
     let now = u64::try_from(ctx.now).unwrap_or(0);
-    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let report = |m: &str| log_failure(ctx.request_id.as_str(), m);
     let actor = Actor {
         id: user.id,
         role: user.role,
