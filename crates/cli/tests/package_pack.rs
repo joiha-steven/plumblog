@@ -155,13 +155,7 @@ fn spring_document_stays_under_the_limit() {
     use plumblog_cli::theme::files::DirFiles;
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring");
     let files = DirFiles::read(&dir).unwrap();
-    let text = serde_json::to_string(&files.document()).unwrap().len();
-    let assets = files
-        .sizes
-        .keys()
-        .filter(|p| p.starts_with("assets/"))
-        .count();
-    let size = text + assets * 96;
+    let size = plumblog_cli::theme::check::document_size(&files);
     let max = plumblog_render::pushed::MAX_DOCUMENT;
     println!(
         "spring theme.json: {size} bytes of {max} ({} left)",
