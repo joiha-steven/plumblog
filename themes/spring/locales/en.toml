@@ -41,6 +41,10 @@ wrap_code = "Wrap long lines"
 scroll_code = "Code, scrolls sideways"
 scroll_table = "Table, scrolls sideways"
 scroll_math = "Formula, scrolls sideways"
+# The same, numbered, when a page has two or more of a kind: {n} is filled in by the theme script.
+scroll_code_n = "Code {n}, scrolls sideways"
+scroll_table_n = "Table {n}, scrolls sideways"
+scroll_math_n = "Formula {n}, scrolls sideways"
 # {n} is filled in by the sidenote script, per note.
 show_note = "Show note {n}"
 # reader: author

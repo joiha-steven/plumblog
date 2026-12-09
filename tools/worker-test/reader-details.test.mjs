@@ -58,6 +58,7 @@ before(async () => {
   // Code blocks with no language (no header row): a long first line, a short one and a one-liner.
   const fence = (t) => "```\n" + t + "\n```";
   await api("POST", "/posts", { lang: "en", slug: "codes", status: "published", published_at: T - 4000, title: "Codes", excerpt: "x", markdown: [fence("Unknown parameter: ----home\nInstall error: the installer stopped before it could finish writing its files\nexit 1"), fence("ok\nInstall error: the installer stopped before it could finish writing its files"), fence("ok")].join("\n\n") });
+  await api("POST", "/posts", { lang: "en", slug: "one-code", status: "published", published_at: T - 4100, title: "One code", excerpt: "x", markdown: [fence("Install error: the installer stopped before it could finish writing its files"), fence("ok")].join("\n\n") });
   // Line numbers: a 2-line block (none), 12 lines of js (painted), 120 plain lines, a terminal (none shown).
   const SRC = { two: "a\nb", js: Array.from({ length: 12 }, (_, i) => `const x${i} = ${i};`).join("\n"), plain: Array.from({ length: 120 }, (_, i) => `line ${i + 1}`).join("\n"), con: "$ npm ci\nadded 3 packages\n$ npm test\nok" };
   await api("POST", "/posts", { lang: "en", slug: "numbered", status: "published", published_at: T - 5000, title: "Numbered", excerpt: "x", markdown: [fence(SRC.two), "```js\n" + SRC.js + "\n```", fence(SRC.plain), "```console\n" + SRC.con + "\n```"].join("\n\n") });
@@ -154,6 +155,22 @@ test("search panel: up to 64rem it covers the search button and nothing below th
     assert.ok(open_ <= 0.2, `${width}: the page behind the open panel fades (opacity ${open_})`);
   }
   for (const width of [768, 1024]) assert.equal(await at("/", width, fade, open), 1, `${width}: the panel covers only the header, the page stays`);
+  // Tab out of the panel closes it, so focus never lands on a faded link.
+  const tabOut = { before: async (p) => {
+    await p.click(".site-head .search-open");
+    await p.keyboard.type("co");
+    await p.waitForTimeout(500);
+    for (let i = 0; i < 30 && (await p.evaluate(() => !!document.activeElement.closest("#search_panel"))); i++) await p.keyboard.press("Tab");
+  } };
+  for (const width of [1280, 1440]) {
+    const m = await at("/", width, () => {
+      const a = document.activeElement, cs = getComputedStyle(a);
+      return { hidden: document.getElementById("search_panel").hidden, fade: Number(getComputedStyle(document.querySelector("main")).opacity), where: a.closest("main, header, footer")?.localName ?? a.localName, ring: a.matches(":focus-visible") && cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 };
+    }, tabOut);
+    assert.ok(m.hidden, `${width}: Tab out of the panel closes it`);
+    assert.equal(m.fade, 1, `${width}: the page is back at full opacity`);
+    assert.ok(m.ring, `${width}: focus on ${m.where} shows its ring`);
+  }
 });
 
 test("list with images on a phone: the text runs beside the thumb, then under it at full width", async () => {
@@ -229,7 +246,10 @@ test("code keys come before their code in Tab order, and each scrolling block ha
   // Two blocks overflow at 375: wrap and copy keys, then the code, per block; the one-liner only copies.
   assert.deepEqual(m.order, ["key", "key", "pre", "key", "key", "pre", "key"], "the keys sit before the code they act on");
   assert.equal(m.names.length, 2, `two scrolling blocks: ${m.names}`);
-  assert.equal(new Set(m.names).size, 2, `each region has its own name: ${m.names}`);
+  assert.deepEqual(m.names, ["Code 1, scrolls sideways", "Code 2, scrolls sideways"], "two scrolling blocks are numbered (locale text)");
+  // A lone scrolling block keeps the plain name: numbers count scrolling blocks, not all of them.
+  const one = await at("/one-code", 375, () => [...document.querySelectorAll(".prose [role=region]")].map((e) => e.getAttribute("aria-label")));
+  assert.deepEqual(one, ["Code, scrolls sideways"]);
 });
 
 test("line numbers: three lines and up, never copied or selected, a gutter as wide as the last number", async () => {

@@ -41,6 +41,9 @@ wrap_code = "Ajustar líneas largas"
 scroll_code = "Código, se desplaza en horizontal"
 scroll_table = "Tabla, se desplaza en horizontal"
 scroll_math = "Fórmula, se desplaza en horizontal"
+scroll_code_n = "Código {n}, se desplaza en horizontal"
+scroll_table_n = "Tabla {n}, se desplaza en horizontal"
+scroll_math_n = "Fórmula {n}, se desplaza en horizontal"
 # {n} is filled in by the sidenote script, per note.
 show_note = "Mostrar nota {n}"
 # reader: author

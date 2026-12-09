@@ -41,6 +41,9 @@ wrap_code = "長い行を折り返す"
 scroll_code = "コード（横にスクロールできます）"
 scroll_table = "表（横にスクロールできます）"
 scroll_math = "数式（横にスクロールできます）"
+scroll_code_n = "コード{n}（横にスクロールできます）"
+scroll_table_n = "表{n}（横にスクロールできます）"
+scroll_math_n = "数式{n}（横にスクロールできます）"
 # {n} is filled in by the sidenote script, per note.
 show_note = "注{n}を表示"
 # reader: author

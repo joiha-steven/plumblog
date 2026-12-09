@@ -41,6 +41,9 @@ wrap_code = "自動換行"
 scroll_code = "程式碼，可左右捲動"
 scroll_table = "表格，可左右捲動"
 scroll_math = "公式，可左右捲動"
+scroll_code_n = "程式碼 {n}，可左右捲動"
+scroll_table_n = "表格 {n}，可左右捲動"
+scroll_math_n = "公式 {n}，可左右捲動"
 # {n} is filled in by the sidenote script, per note.
 show_note = "顯示註解 {n}"
 # reader: author

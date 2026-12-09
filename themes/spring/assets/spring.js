@@ -16,31 +16,33 @@ for (const r of document.querySelectorAll(".prose :is(msqrt, mroot)")) {
 function scrollBoxes(prose) {
   const d = document;
   const scrollers = [...prose.querySelectorAll("pre, .table, .math-scroll")];
-  // Regions need names of their own: with two or more of a kind, each one's place is added.
   const kind = (el) => (el.matches("pre") ? "scrollCode" : el.matches(".table") ? "scrollTable" : "scrollMath");
-  const names = new Map();
-  for (const k of ["scrollCode", "scrollTable", "scrollMath"]) {
-    const all = scrollers.filter((el) => kind(el) === k);
-    all.forEach((el, i) => names.set(el, (prose.dataset[k] || "") + (all.length > 1 ? ` (${i + 1})` : "")));
-  }
+  // Regions need names of their own: two or more scrolling boxes of a kind take the numbered
+  // label (locale text, "{n}" filled in here); a lone one keeps the plain label.
+  const name = () => {
+    for (const k of ["scrollCode", "scrollTable", "scrollMath"]) {
+      const regions = scrollers.filter((el) => kind(el) === k && el.getAttribute("role") === "region");
+      regions.forEach((el, i) => el.setAttribute("aria-label", regions.length > 1 ? (prose.dataset[k + "N"] || "").replace("{n}", i + 1) : prose.dataset[k] || ""));
+    }
+  };
   const fit = (el) => {
     if (el.scrollWidth > el.clientWidth + 1) {
       el.tabIndex = 0;
       el.setAttribute("role", "region");
-      el.setAttribute("aria-label", names.get(el));
     } else if (el.hasAttribute("role")) {
       el.removeAttribute("tabindex");
       el.removeAttribute("role");
       el.removeAttribute("aria-label");
     }
   };
+  const fitAll = (els) => { els.forEach(fit); name(); };
   if (scrollers.length && "ResizeObserver" in window) {
-    const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
+    const ro = new ResizeObserver((entries) => fitAll(entries.map((e) => e.target)));
     scrollers.forEach((el) => ro.observe(el));
-  } else scrollers.forEach(fit);
+  } else fitAll(scrollers);
   // A late face can make a box start or stop overflowing while the box keeps its own size,
   // which the observer does not see: check once more when the fonts are in.
-  if (scrollers.length && d.fonts) d.fonts.ready.then(() => scrollers.forEach(fit));
+  if (scrollers.length && d.fonts) d.fonts.ready.then(() => fitAll(scrollers));
 }
 
 (() => {
@@ -213,6 +215,13 @@ function scrollBoxes(prose) {
     });
     d.addEventListener("click", (e) => {
       if (!panel.contains(e.target) && !opener.contains(e.target)) close(false);
+    });
+    // Tab out of the panel closes it: on a wide screen the page behind is faded while it is open,
+    // and focus must not land on a link drawn at that fade. Leaving the window (no new target)
+    // keeps it open.
+    panel.addEventListener("focusout", (e) => {
+      const to = e.relatedTarget;
+      if (to && !panel.contains(to) && !opener.contains(to)) close(false);
     });
   }
 

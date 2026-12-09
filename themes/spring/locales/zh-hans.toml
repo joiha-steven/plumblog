@@ -41,6 +41,9 @@ wrap_code = "自动换行"
 scroll_code = "代码，可横向滚动"
 scroll_table = "表格，可横向滚动"
 scroll_math = "公式，可横向滚动"
+scroll_code_n = "代码 {n}，可横向滚动"
+scroll_table_n = "表格 {n}，可横向滚动"
+scroll_math_n = "公式 {n}，可横向滚动"
 # {n} is filled in by the sidenote script, per note.
 show_note = "显示旁注 {n}"
 # reader: author
