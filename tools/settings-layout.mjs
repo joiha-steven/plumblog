@@ -112,7 +112,7 @@ function rules(at, w, secs, pairs = true) {
       return apart || away ? [`${mine.map(Math.round).join(", ")} at ${Math.round(e)}`] : [];
     });
   });
-  check(off.length === 0, `${at}: switches in one column share their right edge${off.length ? ` (${off.join("; ")})` : ""}`);
+  check(off.length === 0, `${at}: switches stand in one line at their column's right edge${off.length ? ` (${off.join("; ")})` : ""}`);
   check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
   for (const s of secs) {
     const col = (s.width - GAP) / 2;
