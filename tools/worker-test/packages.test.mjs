@@ -256,6 +256,11 @@ test("the active theme's file gone from R2: pages 200 in that theme, only that f
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
   await new Promise((r) => setTimeout(r, 500));
   assert.deepEqual(missing(), want, "still one row");
+  // Only a listed file whose blob is gone is logged: an unlisted path or a made-up version is a plain 404.
+  assert.equal((await fetch(assetUrl(docB, "not-listed.css"))).status, 404);
+  assert.equal((await fetch(`${w.url}/_pkg/theme/test/paper/9.9.9-${"0".repeat(16)}/marker.css`)).status, 404);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(missing(), want, "unlisted files and unknown versions write nothing");
   const log = await call("GET", "/log?kind=package.file_missing");
   assert.equal(log.status, 200, log.text);
   assert.deepEqual(log.json.entries.map((e) => [e.kind, e.level, e.subject, e.fields]), [["package.file_missing", "warning", "test/paper 1.1.0", [{ key: "kind", value: "theme" }, { key: "hash", value: h16(docB) }, { key: "path", value: "marker.css" }]]]);
