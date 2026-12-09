@@ -733,9 +733,10 @@ pub fn op(rng: &mut Rng, conn: &Connection, site: &mut Site) -> &'static str {
             if status != "trashed" {
                 assert!(run(conn, &save_tags(post, &tags)));
             }
+            // Plus, for a live post, the site row: migration 0039's content-version bump.
             assert_eq!(
                 conn.total_changes() - changes,
-                1,
+                if status == "published" { 2 } else { 1 },
                 "only the post row, status {status}"
             );
             assert_eq!(snapshot(conn), before);

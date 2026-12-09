@@ -41,6 +41,7 @@ macro_rules! cases {
         /// # Errors
         /// When the store breaks the contract, or `name` is not in [`CASES`].
         pub async fn run_case<S: Store>(name: &str, store: &S) -> Result<(), String> {
+            kit::start_case();
             let out = match name {
                 $(stringify!($case) => $module::$case(store).await,)*
                 _ => return Err(format!("unknown contract case {name:?}")),

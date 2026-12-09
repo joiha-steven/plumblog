@@ -27,6 +27,23 @@ fn media_types(out: &mut String) {
     out.push_str("];\n");
 }
 
+/// `web/admin/src/api/zone-aliases.gen.ts`: its own file, so only General's time zone field
+/// (which imports it) carries the table.
+#[must_use]
+pub fn admin_zone_aliases() -> String {
+    let mut out = String::from(
+        "// Generated from crates/model by crates/model/tests/ts.rs. Do not edit;\n\
+         // run `BLESS=1 cargo test -p plumblog-model --test ts` after changing the Rust types.\n",
+    );
+    out.push_str("\n/** Old names a browser may report for its zone, and the zone each is (`Zone::browser_aliases`). */\n");
+    out.push_str("export const ZONE_ALIASES: Readonly<Record<string, string>> = {\n");
+    for (alias, zone) in crate::zone::Zone::browser_aliases() {
+        let _ = writeln!(out, "  {}: {},", lit(alias), lit(zone));
+    }
+    out.push_str("};\n");
+    out
+}
+
 /// `web/admin/src/api/media-types.gen.ts`: its own file, so the shell that every page loads does
 /// not carry the table (only the media code imports it).
 #[must_use]

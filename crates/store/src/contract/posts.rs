@@ -298,8 +298,14 @@ pub async fn post_save_versions<S: Store>(db: &S) -> Check {
         update(db, id, post(u, "vi", "d", PostStatus::Published)).await?,
     )
     .await?;
+    // The same post saved again: nothing a reader sees changed, so the cache key stays
+    // (D1: every posts trigger asks for a changed watched column, 0039).
+    version_is(db, "published -> published, same content", v).await?;
+    let mut edit = update(db, id, post(u, "vi", "d", PostStatus::Published)).await?;
+    edit.title = "Edited".into();
+    save(db, edit).await?;
     v += 1;
-    version_is(db, "published -> published", v).await?;
+    version_is(db, "published -> published, new title", v).await?;
     save(db, update(db, id, d).await?).await?;
     v += 1;
     version_is(db, "published -> draft", v).await?;

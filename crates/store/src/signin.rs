@@ -103,6 +103,14 @@ pub fn is_internal_setting(key: &str) -> bool {
     INTERNAL_SETTING_KEYS.contains(&key)
 }
 
+/// Whether writing `key` changes a reader page, so moves the content version: not for the
+/// internal keys nor the site id (only the sign-in page reads it). D1's settings triggers
+/// (migration 0039, `version_rules.rs`) skip the same keys.
+#[must_use]
+pub fn setting_moves_version(key: &str) -> bool {
+    !is_internal_setting(key) && key != SITE_ID_KEY
+}
+
 /// `settings` without internal keys: the one filter every path that hands settings to a
 /// client or a theme goes through.
 #[must_use]

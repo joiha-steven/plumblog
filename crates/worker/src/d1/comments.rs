@@ -5,8 +5,7 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 
 use super::{
-    D1Store, Failure, Row, bound, bump, bump_if, guard, int, invalid, not_found, opt_int, opt_text,
-    text,
+    D1Store, Failure, Row, bound, guard, int, invalid, not_found, opt_int, opt_text, text,
 };
 
 pub(super) const COMMENT_COLS: &str =
@@ -53,9 +52,6 @@ impl CommentStore for D1Store {
                 int(c.created_at)?,
             ],
         )?);
-        if c.status == CommentStatus::Approved {
-            stmts.push(bump(self)?);
-        }
         match self.batch_guarded("add_comment", stmts).await {
             Ok(results) => Self::last_row_id("add_comment", &results[insert_at]).map(CommentId),
             Err(Failure::Guard) => Err(invalid(format!(
@@ -210,50 +206,27 @@ impl CommentStore for D1Store {
     }
 
     async fn set_comment_status(&self, id: CommentId, status: CommentStatus) -> Result<()> {
-        // Readers see the change if the old or the new status is approved; the old one is
-        // read inside the batch, before the update.
-        let bump = if status == CommentStatus::Approved {
-            bump_if(
-                self,
-                "EXISTS (SELECT 1 FROM comments WHERE id = ?)",
-                &[bound(id.0)],
-            )?
-        } else {
-            bump_if(
-                self,
-                "EXISTS (SELECT 1 FROM comments WHERE id = ? AND status = 'approved')",
-                &[bound(id.0)],
-            )?
-        };
         let up = self.stmt(
             "set_comment_status",
             "UPDATE comments SET status = ? WHERE id = ?",
             &[text(status.as_str()), bound(id.0)],
         )?;
-        let results = self.batch("set_comment_status", vec![bump, up]).await?;
-        if Self::changes("set_comment_status", &results[1])? == 0 {
+        let results = self.batch("set_comment_status", vec![up]).await?;
+        if Self::changes("set_comment_status", &results[0])? == 0 {
             return Err(not_found("comment", id.0));
         }
         Ok(())
     }
 
     async fn delete_comment(&self, id: CommentId) -> Result<()> {
-        // Bump if the comment or any reply below it is approved, checked before the delete;
-        // the FK cascade on parent_id then removes the replies at any depth.
-        let bump = bump_if(
-            self,
-            "EXISTS (WITH RECURSIVE doomed (id) AS (SELECT ? \
-             UNION SELECT c.id FROM comments c JOIN doomed d ON c.parent_id = d.id) \
-             SELECT 1 FROM comments WHERE id IN (SELECT id FROM doomed) AND status = 'approved')",
-            &[bound(id.0)],
-        )?;
+        // The FK cascade on parent_id removes the replies at any depth.
         let del = self.stmt(
             "delete_comment",
             "DELETE FROM comments WHERE id = ?",
             &[bound(id.0)],
         )?;
-        let results = self.batch("delete_comment", vec![bump, del]).await?;
-        if Self::changes("delete_comment", &results[1])? == 0 {
+        let results = self.batch("delete_comment", vec![del]).await?;
+        if Self::changes("delete_comment", &results[0])? == 0 {
             return Err(not_found("comment", id.0));
         }
         Ok(())

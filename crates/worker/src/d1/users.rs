@@ -8,8 +8,8 @@ use plumblog_store::{
 
 use super::redirects::{SLUG_TRIES, author_slug_stmts};
 use super::{
-    D1Store, Failure, Row, Stmt, bound, bump, bump_if, guard, int, invalid, opt_text,
-    proof_condition, proof_gone, proof_guard, storage, text,
+    D1Store, Failure, Row, Stmt, bound, guard, int, invalid, opt_text, proof_condition, proof_gone,
+    proof_guard, storage, text,
 };
 
 pub(super) const USER_COLS: &str =
@@ -251,7 +251,8 @@ impl SiteStore for D1Store {
     async fn site_head(&self) -> Result<SiteHead> {
         let s = self.stmt(
             "site_head",
-            "SELECT content_version, theme_package, plugin_packages FROM site WHERE id = 1",
+            "SELECT content_version, theme_package, plugin_packages, next_due_at FROM site \
+             WHERE id = 1",
             &[],
         )?;
         let mut row = self
@@ -262,6 +263,7 @@ impl SiteStore for D1Store {
             content_version: row.int()?,
             theme_package: row.opt_text()?,
             plugin_packages: row.opt_text()?,
+            next_due_at: row.opt_int()?,
         })
     }
 }
@@ -541,7 +543,6 @@ impl D1Store {
         let write = if let Some(p) = profile {
             let moved = author_slug_stmts(self, id.0, &p.slug, now, None).await?;
             stmts.extend(moved.guard(self, id.0)?);
-            stmts.push(bump(self)?);
             slug_read = moved.old;
             stmts.extend(moved.stmts);
             self.stmt(
@@ -659,13 +660,8 @@ impl D1Store {
                 ],
             )?;
             let moved = author_slug_stmts(self, id.0, &profile.slug, now, stale.take()).await?;
-            // Bump only if the user exists; a conflict rolls back everything.
+            // A conflict rolls back everything.
             let mut stmts: Vec<Stmt> = moved.guard(self, id.0)?.into_iter().collect();
-            stmts.push(bump_if(
-                self,
-                "EXISTS (SELECT 1 FROM users WHERE id = ?)",
-                &[bound(id.0)],
-            )?);
             stmts.extend(moved.stmts);
             stmts.push(s);
             let at = stmts.len() - 1;

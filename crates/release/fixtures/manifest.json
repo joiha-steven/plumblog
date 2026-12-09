@@ -4245,6 +4245,17 @@
     },
     {
       "expect": {
+        "count": 41,
+        "sha256": "3f2263fcba6171c5475191154f32b427fccb698d3754160adc12defc09201e41"
+      },
+      "input": {
+        "migration": "0039_version_triggers.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0039_version_triggers.sql"
+    },
+    {
+      "expect": {
         "count": 2,
         "sha256": "96822e05f7129bf8cc5a4467f98ba7cdba5644685973023b61ea914588d33f75"
       },

@@ -143,3 +143,20 @@ fn parse_is_strict_about_names() {
     let all: Vec<_> = names().collect();
     assert!(all.windows(2).all(|w| w[0] < w[1]), "sorted and unique");
 }
+
+#[test]
+fn browser_aliases_are_old_city_names_of_offered_zones() {
+    let all: Vec<_> = Zone::browser_aliases().collect();
+    assert!(all.contains(&("Asia/Saigon", "Asia/Ho_Chi_Minh")));
+    assert!(all.contains(&("Asia/Calcutta", "Asia/Kolkata")));
+    // Links a browser reports by their canonical name stay out: the admin's table stays small.
+    for left_out in ["US/Eastern", "Japan", "Etc/UTC", "UTC"] {
+        assert!(all.iter().all(|(a, _)| *a != left_out), "{left_out}");
+    }
+    let offered: Vec<_> = names().collect();
+    for (alias, zone) in all {
+        assert_eq!(z(alias).name(), zone, "{alias} parses to its zone");
+        assert!(offered.contains(&zone), "{zone} is offered");
+        assert!(!offered.contains(&alias), "{alias} is not itself offered");
+    }
+}

@@ -8,8 +8,8 @@ use super::posts::post_not_found;
 use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
 use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
-    D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, bump, changed_concurrently, flag,
-    guard, int, invalid, opt_int, storage, text,
+    D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, changed_concurrently, flag, guard,
+    int, invalid, opt_int, storage, text,
 };
 
 /// The `Conflict` of a save from a version that is no longer stored.
@@ -260,9 +260,6 @@ impl D1Store {
             )?);
         }
         self.linked_rows(&mut stmts, p, NEW_POST_ID, &new_post_key(p))?;
-        if p.status == PostStatus::Published {
-            stmts.push(bump(self)?);
-        }
         match self.batch_guarded("save_post", stmts).await {
             Ok(results) => Self::batch_ints("save_post_insert", &results[insert_at])?
                 .first()
@@ -384,9 +381,6 @@ impl D1Store {
             stmts.extend(put_redirect_stmts(
                 self, &lang, &old_path, &new_path, p.now,
             )?);
-        }
-        if was_published || p.status == PostStatus::Published {
-            stmts.push(bump(self)?);
         }
         self.batch_guarded("save_post", stmts).await.map(drop)
     }

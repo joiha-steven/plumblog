@@ -1,0 +1,1 @@
+- In Appearance and in plugin options, Save now shows in a bar along the bottom only while you have unsaved changes, with Discard to put the saved values back, as in General. Reset all to defaults stays at the end of the form.

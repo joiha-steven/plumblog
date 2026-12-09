@@ -1,0 +1,2 @@
+# why: zoneNice (zone-clock.ts, in the shell) names a zone once when its name already is the offset ("UTC", not "UTC (UTC)"). Measured against main e1408236: shell 26958 -> 26961 gzip (+3), 2 B under its cap before; editor load unchanged (188992). The alias table itself is in General's first chunk (6369 -> 7049), not the shell.
+shell 10

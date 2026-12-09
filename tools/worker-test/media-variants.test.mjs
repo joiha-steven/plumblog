@@ -321,6 +321,7 @@ describe("media variants", () => {
     }
   });
 
+  // version-moves: MediaVariant
   test("a size bumps the content version only when a published post uses the item", async () => {
     const { id } = await original(AS.owner);
     const v = version();

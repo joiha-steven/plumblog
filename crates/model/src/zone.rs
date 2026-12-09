@@ -64,6 +64,30 @@ impl Zone {
         })
     }
 
+    /// Old names a browser may still report for its own zone (`Asia/Saigon`, from ICU's
+    /// legacy ids), each with its canonical zone: the aliases shaped like a zone ("Area/City").
+    /// Links such as `US/Eastern` or `Japan` are left out, since browsers report those by the
+    /// canonical name. The admin gets them generated (`zone-aliases.gen.ts`) to name the
+    /// device's zone before its first paint, with no request.
+    pub fn browser_aliases() -> impl Iterator<Item = (&'static str, &'static str)> {
+        const AREAS: [&str; 10] = [
+            "Africa",
+            "America",
+            "Antarctica",
+            "Arctic",
+            "Asia",
+            "Atlantic",
+            "Australia",
+            "Europe",
+            "Indian",
+            "Pacific",
+        ];
+        table::ALIASES.iter().copied().filter(|(a, _)| {
+            a.split_once('/')
+                .is_some_and(|(area, _)| AREAS.contains(&area))
+        })
+    }
+
     /// The canonical IANA name.
     #[must_use]
     pub fn name(self) -> &'static str {
