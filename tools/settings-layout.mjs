@@ -15,11 +15,15 @@ if (!base) {
 }
 
 const ADD = "button.btn.primary[aria-expanded]";
-/** Screen, path, what must be on it before it is measured, and a button that opens its form (or null). */
+/** Screen, path, what must be on it before it is measured, a button that opens its form (or null), and whether
+ * it has fields that pair (a screen of lists and full-width fields has none). */
 const SCREENS = [
-  ["General", "/admin/settings", "#set-site_title", null],
-  ["People", "/admin/settings/users", ".usr", ADD],
-  ["Redirects", "/admin/settings/redirects", ".rd-path", ADD],
+  ["General", "/admin/settings", "#set-site_title", null, true],
+  ["People", "/admin/settings/users", ".usr", ADD, true],
+  ["Redirects", "/admin/settings/redirects", ".rd-path", ADD, true],
+  ["Webhooks", "/admin/settings/webhooks", "#wh-h", ADD, false],
+  ["Update", "/admin/settings/update", "#upd-h", null, false],
+  ["System log", "/admin/settings/log", ".log-item", null, false],
 ];
 const WIDTHS = [375, 768, 1023, 1024, 1100, 1232, 1440];
 /** --sp-24 between the columns, --sp-16 between rows, --half-min the narrowest column. */
@@ -64,17 +68,22 @@ const measure = () =>
       .filter((k) => k.getClientRects().length > 0)
       .map((k) => {
         const b = k.getBoundingClientRect();
-        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), left: b.left, right: b.right, top: b.top, width: b.width };
+        // The system log's filter row bleeds to the screen edge below 768 px on purpose, so it can scroll
+        // (components.css, `.filters.inset`); from 768 up it is an ordinary field.
+        const bleed = innerWidth < 768 && k.matches(".filters.inset");
+        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
     return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
   });
 
 /** The rules for one screen at one width; `secs` from `measure`. */
-function rules(at, w, secs) {
+function rules(at, w, secs, pairs = true) {
   check(secs.length > 0, `${at}: has .cols boxes`);
   check(secs.every((s) => s.over <= 0), `${at}: no sideways scroll`);
-  check(secs.every((s) => s.kids.every((k) => k.left >= s.left - 1 && k.right <= s.left + s.width + 1)), `${at}: every field stays inside its box`);
+  check(secs.every((s) => s.kids.every((k) => k.bleed || (k.left >= s.left - 1 && k.right <= s.left + s.width + 1))), `${at}: every field stays inside its box`);
+  // The one bleed reaches the screen edge and no further: it takes the gutter, not more.
+  check(secs.every((s) => s.kids.every((k) => !k.bleed || (k.left >= -0.5 && k.right <= w + 0.5))), `${at}: the filter row bleeds to the screen edge only`);
   check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
   check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
   for (const s of secs) {
@@ -84,16 +93,16 @@ function rules(at, w, secs) {
     if (col >= HALF_MIN) {
       check(halves.every((k) => near(k.width, col)), `${at}, ${box}: each .half is one of two ${Math.round(col)} px columns`);
       if (halves.length > 1) check(halves.some((a) => halves.some((b) => near(a.top, b.top) && near(b.left - a.right, GAP))), `${at}, ${box}: two fields side by side, ${GAP} px apart`);
-      check(s.kids.filter((k) => !k.half && !k.text).every((k) => near(k.width, s.width)), `${at}, ${box}: every other field spans the row`);
+      check(s.kids.filter((k) => !k.half && !k.text && !k.bleed).every((k) => near(k.width, s.width)), `${at}, ${box}: every other field spans the row`);
     } else {
-      check(s.kids.every((k) => near(k.left, s.left) && (k.text || near(k.width, s.width))), `${at}, ${box} (columns would be ${Math.round(col)} px): one column, every field full width`);
+      check(s.kids.every((k) => k.bleed || (near(k.left, s.left) && (k.text || near(k.width, s.width)))), `${at}, ${box} (columns would be ${Math.round(col)} px): one column, every field full width`);
     }
   }
-  if (w === 1440) check(secs.some((s) => (s.width - GAP) / 2 >= HALF_MIN && s.kids.filter((k) => k.half).length > 1), `${at}: two columns somewhere (not two columns: the layout is missing)`);
+  if (w === 1440 && pairs) check(secs.some((s) => (s.width - GAP) / 2 >= HALF_MIN && s.kids.filter((k) => k.half).length > 1), `${at}: two columns somewhere (not two columns: the layout is missing)`);
 }
 
 async function screens(browser) {
-  for (const [name, path, sel, open] of SCREENS) {
+  for (const [name, path, sel, open, pairs] of SCREENS) {
     for (const w of WIDTHS) {
       const page = await browser.newPage({ viewport: { width: w, height: 900 } });
       const at = `${name} at ${w} px`;
@@ -102,7 +111,7 @@ async function screens(browser) {
         if (open) {
           if (!(await ready(() => page.click(open, WAIT).then(() => page.waitForSelector("form", WAIT)), `${at}, its form`))) continue;
         }
-        rules(at, w, await page.evaluate(measure));
+        rules(at, w, await page.evaluate(measure), pairs);
       } finally {
         await page.close();
       }
