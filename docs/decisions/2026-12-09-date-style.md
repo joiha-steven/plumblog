@@ -56,9 +56,14 @@ New Year), so turning the toggle on takes effect at once.
 UTC of Y, whatever wrote it. The row every request already reads (`site`, with `next_due_at`)
 now carries `this_year` by a subselect, so no new query: from that instant the first request
 goes to wasm (as for a due scheduled post, `pages/due.rs`, `entry.mjs`), which stores null; the
-write bumps the content version, so no cached page keeps a yearless date. If that write fails, the page
-builder still drops the year (`zone::live_year`, the one clock read in it): a render across that
-instant can only gain years, which is always correct. Rejected: storing the
+write bumps the content version, so no cached page keeps a yearless date. The write may fail, so
+whether the year is live is also part of every page's identity: the version read (`Db::head`,
+with the request's own clock reading, or the cron's) records `-y` while a stored year is before
+its end (`pages/year.rs`, twin `yearTag` in `entry.mjs`), and that tag joins the theme tag in the
+page key, the stored copy's key and the `ETag`. At the cutoff every key changes by itself: a
+miss, a render that drops the stale year (the page builder uses `this_year` only under `-y`),
+and a new ETag, whether or not the write succeeded. Render itself still reads no clock: the
+year's state is an input fixed at the version read, like the version. Rejected: storing the
 day it was written and ignoring a value over 2 days old at render. Render would read the clock
 (two renders of one version could differ), pages cached under the old version (edge `s-maxage`
 of a year) would still be served, and the daily run writes only on change, so a healthy site's

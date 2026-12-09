@@ -57,8 +57,8 @@ pub async fn version(d1: &D1Store, req: &Request, env: &Env) -> Result<u64, Stri
 
 async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<u64, String> {
     let db = Db(d1);
-    let (version, due_at, stale_at) = db.head().await?;
     let now = now_ms();
+    let (version, due_at, stale_at) = db.head(now).await?;
     let last_try = LAST_TRY.with(Cell::get);
     let publish = should_publish(due_at, now, last_try);
     // The same rule for a stored this_year past its year (the daily run that clears it
@@ -78,7 +78,7 @@ async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<u64, String> {
     if publish {
         crate::webhooks::publish_job(d1, &scope).await;
     }
-    match db.head().await {
+    match db.head(now).await {
         Ok((after, due_at, stale_at)) => {
             if due_at.is_some_and(|t| t <= now) || stale_at.is_some_and(|t| t <= now) {
                 LAST_TRY.with(|c| c.set(now));

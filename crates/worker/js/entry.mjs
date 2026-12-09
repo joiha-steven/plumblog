@@ -3,7 +3,7 @@
 // import time, which costs a fresh isolate 8-40 ms CPU (Free plan limit: 10 ms). Any doubt
 // or failure here hands the request to wasm, which does its own lookup, rendering and logging.
 // After a Cache API miss (it is per data centre) it reads the page wasm stored in R2. The key
-// formats and the theme tag rule duplicate crates/worker pages/cache.rs and theme_runtime.rs;
+// formats and the theme and year tag rules duplicate crates/worker pages/cache.rs, theme_runtime.rs and pages/year.rs;
 // tools/worker-test/entry.test.mjs and r2pages.test.mjs pin them to the Rust side. Cron runs
 // load wasm only when a job has work (`due`, pinned by crongate.test.mjs). Anonymous searches
 // are kept under the page key plus `?q=<norm(q)>`, stored by this file after a wasm miss
@@ -170,9 +170,21 @@ const notModifiedBy = (req, hit) => {
 
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 
+/** When a stored this_year (its JSON) stops being live: zone::settled_until, Dec 29 12:00 UTC. */
+const staleAt = (json) => {
+  const year = Number.parseInt(json, 10);
+  return Number.isSafeInteger(year) ? Date.UTC(year, 11, 29, 12) : null;
+};
+/** Twin of pages::year::tag_at: "-y" in the page key and ETag while a stored year is live. */
+const yearTag = (json, now) => {
+  const stale = staleAt(json);
+  return stale !== null && now < stale ? "-y" : "";
+};
+
 /**
  * The cached or R2-stored page (a 304 when its ETag matches), or null to let wasm handle it.
- * For a search (`q` set) a miss is `[key, tag]`, for fetch to store wasm's answer under.
+ * For a search (`q` set) a miss is `[key, theme tag]`, for fetch to store wasm's answer under
+ * (the key has the year tag too; the theme tag is checked against the theme wasm served).
  */
 async function cached(req, url, env, ctx, q) {
   const row = await env.DB.prepare("SELECT content_version, theme_package, next_due_at, (SELECT value_json FROM settings WHERE key = 'this_year') AS this_year FROM site WHERE id = 1").first();
@@ -183,14 +195,15 @@ async function cached(req, url, env, ctx, q) {
   // come from cache until pages::due's RETRY_MS has passed; the cron stays the backstop.
   // A stored this_year past its year (zone::settled_until, Dec 29 12:00 UTC: the daily run that
   // clears it stopped) is due the same way: wasm clears it, and every page shows full dates.
-  const year = Number.parseInt(row.this_year, 10), stale = Number.isSafeInteger(year) ? Date.UTC(year, 11, 29, 12) : null;
-  const due = row.next_due_at === null ? stale : stale === null ? row.next_due_at : Math.min(row.next_due_at, stale), now = Date.now();
+  const now = Date.now(), stale = staleAt(row.this_year);
+  const due = row.next_due_at === null ? stale : stale === null ? row.next_due_at : Math.min(row.next_due_at, stale);
   if (due !== null && now >= due && (due !== dueTry[0] || now - dueTry[1] >= 10_000)) {
     dueTry = [due, now];
     return null;
   }
-  const tag = themeTag(env, row.theme_package);
-  if (tag === null) return null;
+  const theme = themeTag(env, row.theme_package);
+  if (theme === null) return null;
+  const tag = theme + yearTag(row.this_year, now);
   const id = env.CF_VERSION_METADATA?.id;
   // No tag for installed plugins (site.plugin_packages): their activation bumps content_version.
   const page = `/v${version}${tag}${url.pathname}`;
@@ -198,7 +211,7 @@ async function cached(req, url, env, ctx, q) {
   const hit = await caches.default.match(cacheKey);
   // A cached redirect has no query in its Location: a request with one goes to wasm, which keeps it.
   if (hit && hit.status >= 300 && hit.status < 400 && url.search !== "") return null;
-  if (!hit) return q !== undefined ? [cacheKey, tag] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
+  if (!hit) return q !== undefined ? [cacheKey, theme] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
   if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag);
   return fromCache(hit);
@@ -266,11 +279,11 @@ async function due(t, env, c) {
   c.n++;
   const r = await env.DB.prepare(
     "SELECT content_version v, theme_package tp, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
-      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d FROM site WHERE id = 1",
+      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   const why = [r.p && "posts", r.d && "deliveries"].filter(Boolean);
-  const tag = themeTag(env, r.tp);
+  const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
   if (why.length) return why;
   // pages::cache::bucket_name: test builds may name another bucket.

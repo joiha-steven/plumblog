@@ -240,7 +240,7 @@ async fn run(
         Ok(bucket) => bucket,
         Err(e) => return pre.fail("bucket", &e),
     };
-    let done = done_key(id, version, crate::theme_runtime::cache_tag());
+    let done = done_key(id, version, &crate::theme_runtime::cache_tag());
     crate::subrequests::count();
     match bucket.head(done.clone()).await {
         Ok(Some(_)) => return,
@@ -338,7 +338,7 @@ async fn prerender(
     paths.extend(posts);
     paths.truncate(prerender_max(plan));
     let tag = crate::theme_runtime::cache_tag();
-    let skip = handled_prefix(id, version, tag);
+    let skip = handled_prefix(id, version, &tag);
     crate::subrequests::count();
     let handled: Vec<String> = match bucket.list().prefix(format!("{skip}/")).execute().await {
         Ok(o) => o
@@ -359,7 +359,7 @@ async fn prerender(
             report.unfinished = true;
             break;
         }
-        let key = cache::store_key(id, version, tag, path);
+        let key = cache::store_key(id, version, &tag, path);
         crate::subrequests::count();
         match bucket.head(key.clone()).await {
             Ok(Some(_)) => continue,

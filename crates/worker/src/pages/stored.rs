@@ -25,7 +25,7 @@ pub(super) fn stored_copy(
     };
     let headers = req.headers();
     let credentials = headers.has("cookie")? || headers.has("authorization")?;
-    let key = cache::store_key(&id, version, choice.tag, path);
+    let key = cache::store_key(&id, version, &choice.key_tag(), path);
     let get = req.method() == worker::Method::Get;
     if !cache::may_store(get, credentials, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
@@ -79,7 +79,7 @@ pub(super) async fn render_stored(
     if content_type == docs::PNG {
         return Ok(None);
     }
-    let key = cache::store_key(id, version, choice.tag, path);
+    let key = cache::store_key(id, version, &choice.key_tag(), path);
     if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
     }
@@ -88,7 +88,7 @@ pub(super) async fn render_stored(
         version_id: id.to_owned(),
         body: body.into_bytes(),
         content_type,
-        etag: etag(version, choice.tag, Some(id)),
+        etag: etag(version, &choice.key_tag(), Some(id)),
         cache_control,
         theme: choice.served(),
         path: path.to_owned(),

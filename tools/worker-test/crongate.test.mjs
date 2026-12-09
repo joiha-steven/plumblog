@@ -14,7 +14,11 @@ import { contentVersion, r2Row, renameR2, versionId } from "./r2.mjs";
 import { DAILY, NORMAL, createHook, cron, duePosts, gate, gateRuns, receiver } from "./subreq.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const doneKey = (id, w) => `pages/${id}/.done-v${contentVersion(w)}`;
+/** The pre-render's done marker: the version, then `-y` while a stored this_year is live (pages::year). */
+const doneKey = (id, w) => {
+  const y = Number.parseInt(w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v, 10);
+  return `pages/${id}/.done-v${contentVersion(w)}${Number.isSafeInteger(y) && Date.now() < Date.UTC(y, 11, 29, 12) ? "-y" : ""}`;
+};
 
 async function wasmLoaded(w) {
   const res = await fetch(`${w.url}/healthz`);

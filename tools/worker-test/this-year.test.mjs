@@ -110,15 +110,44 @@ describe("turning date_hide_year on before any daily run", () => {
     assert.equal(stored(), want === "null" ? "null" : want, "an option save stores the settled year again");
   });
 
-  test("a stale year is never rendered, even when clearing it fails", async () => {
+  test("a page cached before the year's end is not served after it, even when clearing the year fails", async () => {
     // Last: the failed clear starts the request path's 10 s retry wait (pages::due).
-    // A 2020 post would drop its year under a stored 2020; the clear is made to fail.
+    const year = String(new Date(T).getUTCFullYear());
+    const want = settled(Date.now());
+    if (want === "null") return; // near New Year no year is stored, so there is nothing to cut off
+    const home = () => fetch(`${w.url}/`);
+    const shownIn = (html) => Object.fromEntries([...html.matchAll(/<time datetime="(\d{4})-\d\d-\d\d">([^<]*)<\/time>/g)].map((m) => [m[1], m[2]]));
+    // Before the cutoff: this year's post has no year, and the page is in the cache.
+    let before;
+    const byJs = (r) => r.headers.get("x-plumblog-entry") === "js";
+    for (let i = 0; i < 20 && !(before && byJs(before)); i++) before = await home();
+    assert.ok(byJs(before), "the page is cached, and the JS path serves it (its key has the year tag too)");
+    const etag = before.headers.get("etag");
+    assert.doesNotMatch(shownIn(await before.text())[year], /\d{4}/);
+    // The cutoff passes with the clear failing: the stored year is stale (2020 here, the same
+    // as the clock passing Dec 29 12:00 UTC of the stored year) under the same content
+    // version, as when the write that would bump it is refused.
+    const v = contentVersion(w);
     d1Exec(w.state, "UPDATE settings SET value_json = '2020' WHERE key = 'this_year'");
+    d1Exec(w.state, `UPDATE site SET content_version = ${v} WHERE id = 1`);
     d1Exec(w.state, "CREATE TRIGGER fail_this_year BEFORE UPDATE ON settings WHEN NEW.key = 'this_year' BEGIN SELECT RAISE(ABORT, 'test: write refused'); END");
     try {
-      const shown = await dates();
+      assert.equal(contentVersion(w), v, "same version");
+      // The first request is due (wasm, which fails to clear); later ones are the JS path once
+      // wasm's copy under the new key is stored.
+      const paths = new Set();
+      for (let i = 0; i < 20 && !(paths.has("js") && paths.has("wasm")); i++) {
+        const res = await fetch(`${w.url}/`, { headers: { "if-none-match": etag } });
+        paths.add(byJs(res) ? "js" : "wasm");
+        assert.equal(res.status, 200, `request ${i}: not a 304 for the old ETag`);
+        assert.notEqual(res.headers.get("etag"), etag, `request ${i}: a new ETag`);
+        const shown = shownIn(await res.text());
+        assert.match(shown[year], new RegExp(`${year}$`), `request ${i}: ${shown[year]}`);
+        assert.match(shown["2020"], /2020$/, `request ${i}: a 2020 post keeps its year`);
+      }
+      assert.deepEqual([...paths].sort(), ["js", "wasm"], "both paths answered");
       assert.equal(w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v, "2020", "the clear failed");
-      assert.match(shown["2020"], /2020$/, `the page still shows the year: ${shown["2020"]}`);
+      assert.equal(contentVersion(w), v, "and the version never moved");
     } finally {
       d1Exec(w.state, "DROP TRIGGER fail_this_year");
     }

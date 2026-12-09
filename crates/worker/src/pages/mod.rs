@@ -19,6 +19,7 @@ mod search_limit;
 pub mod source;
 mod stored;
 mod stored_toc;
+pub(crate) mod year;
 
 use crate::d1::D1Store;
 use crate::keys;
@@ -275,7 +276,11 @@ fn answer_conditional(resp: Response, conditional: bool, etag: &str) -> Result<R
 /// The request's theme snapshot and the `ETag` of its pages.
 fn choose_with_etag(env: &Env, version: u64) -> (crate::theme_runtime::Choice, String) {
     let choice = crate::theme_runtime::choose();
-    let etag = etag(version, choice.tag, crate::version_id(env).as_deref());
+    let etag = etag(
+        version,
+        &choice.key_tag(),
+        crate::version_id(env).as_deref(),
+    );
     (choice, etag)
 }
 
@@ -329,7 +334,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     let conditional = cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag);
 
     // No tag for installed plugins: the activation that changes them bumps `version`.
-    let key = cache::key_for(env, &origin, version, choice.tag, &path);
+    let key = cache::key_for(env, &origin, version, &choice.key_tag(), &path);
     // A cached redirect has no query in its Location: a request that carries one is answered
     // afresh, and fills nothing.
     let lookup = match cache::get(&key).await {
@@ -1249,17 +1254,6 @@ fn public_origin(settings: &Settings) -> &str {
             UNSET_ORIGIN
         }
     }
-}
-
-/// Seconds since the epoch: the Worker's clock, or the host's in native tests.
-fn now_secs() -> i64 {
-    #[cfg(target_arch = "wasm32")]
-    let ms = worker::Date::now().as_millis();
-    #[cfg(not(target_arch = "wasm32"))]
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    i64::try_from(ms / 1000).unwrap_or(i64::MAX)
 }
 
 /// A Worker log warning. `console_warn!` only exists in wasm, so host tests print to stderr.
@@ -2654,8 +2648,9 @@ fn site(s: &Settings, lang: &str) -> Site {
         footer: s.footer.clone(),
         zone: s.zone,
         day_only: s.anonymous,
-        // Never a stale year, even when the request that should clear it failed (pages::due).
-        this_year: plumblog_model::zone::live_year(s.this_year, now_secs()),
+        // Only while this request's version read found it live (pages::year), so the render and
+        // the key agree, and a stale year is never used even when clearing it failed.
+        this_year: s.this_year.filter(|_| year::tag() == year::LIVE),
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
