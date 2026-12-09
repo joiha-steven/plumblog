@@ -10,7 +10,7 @@ use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
-use crate::theme_css::{Sheets, VALUE, load_sheets};
+use crate::theme_css::{Sheets, TypographyOut, VALUE, load_sheets};
 use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -55,10 +55,10 @@ pub(crate) struct Manifest {
     author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
-    /// What the theme says about its typography; with `engine = 1` the font set replaces
-    /// `[fonts]` (the engine writes the `@font-face` rules and the preload list).
+    /// What the typography engine made of the theme's `[typography]` when `theme.toml` was
+    /// converted (`crate::convert`); replaces `[fonts]` when present.
     #[serde(default)]
-    typography: Option<plumblog_typography::Declaration>,
+    typography_out: Option<TypographyOut>,
     #[serde(default)]
     js: Js,
     /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
@@ -120,9 +120,6 @@ pub(crate) struct Shared {
     styles: BTreeMap<String, String>,
     preload: Vec<String>,
     preload_by_lang: BTreeMap<String, Vec<String>>,
-    /// The typography engine's answer for the theme, set once; a theme on the engine takes its
-    /// preload from it per page and has no `faces_css` of its own.
-    typography: Option<plumblog_typography::Prepared>,
     js: Vec<String>,
     catalogs: Arc<Catalogs>,
     plugins: Vec<PluginInfo>,
@@ -348,17 +345,18 @@ impl Theme {
                 .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
         let Sheets {
-            typography,
             faces_css,
             mut style_css,
             styles,
         } = load_sheets(
             theme,
-            manifest.typography.as_ref(),
+            manifest.typography_out.as_ref(),
             manifest.fonts.faces.as_deref(),
             &schema,
             &asset,
         )?;
+        let (preload, preload_by_lang) =
+            fonts_preload(manifest.typography_out.as_ref(), &manifest.fonts, &asset);
         // In front, so the theme's own rules and tokens win.
         style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
@@ -396,14 +394,8 @@ impl Theme {
             faces_css,
             style_css,
             styles,
-            preload: manifest.fonts.preload.iter().map(|p| asset(p)).collect(),
-            preload_by_lang: manifest
-                .fonts
-                .preload_by_lang
-                .iter()
-                .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
-                .collect(),
-            typography,
+            preload,
+            preload_by_lang,
             js: manifest.js.files.iter().map(|p| asset(p)).collect(),
             catalogs,
             plugins: infos,
@@ -660,6 +652,10 @@ impl Theme {
     ) -> Result<Report, ThemeError> {
         let lang = page.lang.as_str();
         let (kind, description, data) = self.body_data(site, body, lang);
+        let mut preload: Vec<&str> = self.shared.preload.iter().map(String::as_str).collect();
+        if let Some(extra) = self.shared.preload_by_lang.get(lang) {
+            preload.extend(extra.iter().map(String::as_str));
+        }
         // The not-translated page shows the original's text under another language's chrome:
         // its letters need their subsets up front too, or they swap in late.
         // A list in one language shows another's originals where a group has no translation
@@ -669,25 +665,10 @@ impl Theme {
             Body::Post { post, .. } => vec![post.lang.as_str()],
             _ => listed(body).iter().map(|p| p.lang.as_str()).collect(),
         };
-        let other_langs: Vec<&str> = other_langs.into_iter().filter(|l| *l != lang).collect();
-        let engine_preload = self
-            .shared
-            .typography
-            .as_ref()
-            .map(|t| t.preload(lang, &other_langs));
-        let mut preload: Vec<&str> = match &engine_preload {
-            Some(urls) => urls.iter().map(String::as_str).collect(),
-            None => self.shared.preload.iter().map(String::as_str).collect(),
-        };
-        if engine_preload.is_none() {
-            if let Some(extra) = self.shared.preload_by_lang.get(lang) {
-                preload.extend(extra.iter().map(String::as_str));
-            }
-            for other in other_langs {
-                for href in self.shared.preload_by_lang.get(other).into_iter().flatten() {
-                    if !preload.contains(&href.as_str()) {
-                        preload.push(href);
-                    }
+        for other in other_langs.into_iter().filter(|l| *l != lang) {
+            for href in self.shared.preload_by_lang.get(other).into_iter().flatten() {
+                if !preload.contains(&href.as_str()) {
+                    preload.push(href);
                 }
             }
         }
@@ -1383,6 +1364,26 @@ fn add_templates(
         env.add_template_owned(name.to_owned(), src.to_owned())?;
     }
     Ok(())
+}
+
+/// The font files to preload, from the engine's output or the theme's `[fonts]`: for every page,
+/// and extra for a page language.
+fn fonts_preload(
+    engine: Option<&TypographyOut>,
+    fonts: &Fonts,
+    asset: &dyn Fn(&str) -> String,
+) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
+    if let Some(out) = engine {
+        return out.preload(asset);
+    }
+    (
+        fonts.preload.iter().map(|p| asset(p)).collect(),
+        fonts
+            .preload_by_lang
+            .iter()
+            .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
+            .collect(),
+    )
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped

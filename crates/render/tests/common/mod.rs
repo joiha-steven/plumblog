@@ -6,7 +6,7 @@ use plumblog_render::convert::json_name;
 
 pub struct Runtime(Vec<(String, String)>);
 
-/// `files` as the runtime sees them. Only the syntax is converted, not the shape, so a wrong
+/// `files` as the runtime sees them. Only the syntax is converted (and the typography output added), not the shape, so a wrong
 /// key still reaches the loader.
 pub fn runtime<A: AsRef<str>, B: AsRef<str>>(files: impl IntoIterator<Item = (A, B)>) -> Runtime {
     Runtime(
@@ -15,7 +15,16 @@ pub fn runtime<A: AsRef<str>, B: AsRef<str>>(files: impl IntoIterator<Item = (A,
             .map(|(p, t)| {
                 let (p, t) = (p.as_ref(), t.as_ref());
                 match json_name(p) {
-                    Some(name) => (name, plumblog_i18n::toml_to_json(t).unwrap()),
+                    Some(name) => {
+                        let json = plumblog_i18n::toml_to_json(t).unwrap();
+                        // What the build step adds: the engine's output for `[typography]`.
+                        let json = if p == "theme.toml" {
+                            plumblog_render::convert::with_typography(t, &json).unwrap()
+                        } else {
+                            json
+                        };
+                        (name, json)
+                    }
                     None => (p.to_owned(), t.to_owned()),
                 }
             })

@@ -2241,32 +2241,18 @@ fn spring_fonts_come_from_the_engine_and_a_bad_declaration_is_a_typed_problem() 
         "font URLs sit under the theme's assets"
     );
 
-    let manifest = files
+    // A refused `[typography]` fails where the engine runs, when `theme.toml` is converted
+    // (blog check, push, the Worker's build), with the key and values of the reason.
+    let source = files
         .iter()
         .find(|(p, _)| p == "theme.toml")
-        .map(|(_, t)| t.replace("font_set = \"writer\"", "font_set = \"nope\""))
+        .map(|(_, t)| t.clone())
         .unwrap();
-    let bad: Vec<(String, String)> = files
-        .iter()
-        .map(|(p, t)| {
-            (
-                p.clone(),
-                if p == "theme.toml" {
-                    manifest.clone()
-                } else {
-                    t.clone()
-                },
-            )
-        })
-        .collect();
-    let err = Theme::load(
-        &runtime(bad.iter().map(|(a, b)| (a, b))),
-        None,
-        Vec::new(),
-        "/a",
-    )
-    .err()
-    .expect("an unknown font set is refused");
-    assert!(err.detail.contains("typography.refused"), "{}", err.detail);
-    assert!(err.detail.contains("unknown_set"), "{}", err.detail);
+    let bad = source.replace("font_set = \"writer\"", "font_set = \"nope\"");
+    let err = plumblog_render::convert::file("theme.toml", &bad).unwrap_err();
+    assert!(err.contains("typography.error.unknown_set"), "{err}");
+    // Level 0 alone writes no fonts and is no error: the theme keeps what it has.
+    let level0 = source.replace("engine = 1\nfont_set = \"writer\"", "level0 = 1");
+    let json = plumblog_render::convert::file("theme.toml", &level0).unwrap();
+    assert!(!json.contains("typography_out"), "level 0 writes no fonts");
 }

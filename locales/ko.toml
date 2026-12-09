@@ -1237,7 +1237,6 @@ tag_forbidden = "{path}: {tag}은(는) 쓸 수 없어요. partial은 자기 슬�
 filter_unsafe = "{path}: {filter} 필터는 쓸 수 없어요. partial 출력은 항상 이스케이프돼요."
 path_outside = 'plugin.toml: "{path}"은(는) 폴더 안의 경로여야 해요.'
 asset_not_in_assets = 'plugin.toml: "{path}"은(는) assets/ 안에 있어야 해요.'
-typography = "theme.toml의 [typography]를 쓸 수 없어요: {error}"
 detail = "{detail}"
 
 [cli.reason]

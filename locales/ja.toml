@@ -1237,7 +1237,6 @@ tag_forbidden = "{path}：{tag} は使えません。partial は自分のスロ�
 filter_unsafe = "{path}：{filter} フィルターは使えません。partial の出力は常にエスケープされます。"
 path_outside = 'plugin.toml："{path}" はフォルダ内のパスにしてください。'
 asset_not_in_assets = 'plugin.toml："{path}" は assets/ の中に置いてください。'
-typography = "theme.toml の [typography] は使えません：{error}"
 detail = "{detail}"
 
 [cli.reason]

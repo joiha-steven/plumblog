@@ -1,2 +1,4 @@
-# why: Spring takes its fonts from the typography engine: the font-face rules now carry the matched fallback faces for Inter, Inter Display and JetBrains Mono (+unicode-range) and the per-script system-font rules, and its hand-kept font file and token lines are gone; measured 52946 (Spring + demo-bar, the largest of the three option sets the test measures) against the cap 48142 locally on main 639a1ea2, CI's number on the merge replaces it
-theme-css 4807
+# why: Spring takes its fonts from the typography engine: the font-face rules now carry the matched fallback faces for Inter, Inter Display and JetBrains Mono (+unicode-range) and the per-script system-font rules, and its hand-kept font file and token lines are gone; measured 53926 (Spring + demo-bar, the largest of the three option sets the test measures) against the cap 48142 locally (includes the zero-specificity lang rules, +576, then the symbols moved to the Inter fallback only) on main 639a1ea2, CI's number on the merge replaces it
+theme-css 5748
+# why: the admin's writing column takes its font rules from the engine: the two extra fallback faces (display, mono) and the unicode-range on the fallbacks, +79 B gzip; measured 23378 against the cap 23299 locally on main 3f2071ec, CI's number on the merge replaces it
+css 82

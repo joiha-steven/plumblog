@@ -33,8 +33,7 @@ pub(crate) struct Set {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) build: Vec<Build>,
     #[serde(default)]
-    #[allow(dead_code)]
-    fallback: Vec<FallbackDef>,
+    pub(crate) fallback: Vec<FallbackDef>,
     pub(crate) recommend: Recommend,
     pub(crate) stack: Stack,
     pub(crate) tokens: SetTokens,
@@ -112,13 +111,23 @@ pub(crate) struct Build {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)]
-struct FallbackDef {
-    name: String,
+pub(crate) struct FallbackDef {
+    pub(crate) name: String,
+    // The next four are read by scripts/subset-fonts.
+    #[allow(dead_code)]
     family: String,
+    #[allow(dead_code)]
     local: Vec<String>,
+    #[allow(dead_code)]
     source: String,
+    #[allow(dead_code)]
     file: String,
+    /// Symbol blocks (arrows, math, shapes) this fallback covers besides the family's own
+    /// ranges: themes print them in chrome text, and the matched local font (Arial) has them
+    /// where the family's subsets do not, so they must not fall to the system font. Only where
+    /// the fallback is what the page showed before (a mono fallback was not).
+    #[serde(default)]
+    pub(crate) symbols: String,
 }
 
 #[derive(Debug, Deserialize)]

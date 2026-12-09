@@ -106,6 +106,27 @@ pub(crate) fn script_css(set: &crate::set::Set) -> String {
             with_system(&set.stack.display, system)
         );
     }
+    if set.scripts.system.is_empty() {
+        return out;
+    }
+    // Custom properties redefined by the rules above reach only the elements that declare
+    // `font-family: var(--ty-font)` themselves; a `lang="ja"` excerpt in an English page would
+    // inherit the body's computed stack. So an element that carries its own `lang` re-reads the
+    // variables: zero specificity, so every rule of the theme still wins, and only elements with
+    // a `lang` attribute (not every descendant of a ja page: code spans keep their font). Inside
+    // a heading it takes the heading stack.
+    let all = set
+        .scripts
+        .system
+        .keys()
+        .map(|t| format!("[lang]{}", selectors(t).replace(",:", ",[lang]:")))
+        .collect::<Vec<_>>()
+        .join(",");
+    let h = "h1,h2,h3,h4,h5,h6";
+    let _ = write!(
+        out,
+        ":where({all}){{font-family:var(--ty-font)}}:where({h}) :where({all}),:where({h}):where({all}){{font-family:var(--ty-head-font)}}"
+    );
     out
 }
 

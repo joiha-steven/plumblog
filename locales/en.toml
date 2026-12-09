@@ -1238,7 +1238,6 @@ tag_forbidden = "{path}: {tag} is not allowed; a partial only fills its slot."
 filter_unsafe = "{path}: the {filter} filter is not allowed; partial output is always escaped."
 path_outside = 'plugin.toml: "{path}" must be a path inside the folder.'
 asset_not_in_assets = 'plugin.toml: "{path}" must be in assets/.'
-typography = "theme.toml [typography] is refused: {error}"
 detail = "{detail}"
 
 [cli.reason]

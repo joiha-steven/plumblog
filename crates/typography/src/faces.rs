@@ -75,6 +75,13 @@ pub(crate) fn faces_css(set: &Set, base: &str, scope: Scope<'_>) -> String {
                 ranges.push(&f.ranges);
             }
         }
+        let symbols = set
+            .fallback
+            .iter()
+            .find(|d| d.name == *name)
+            .map(|d| d.symbols.as_str())
+            .filter(|s| !s.is_empty());
+        ranges.extend(symbols);
         let local: Vec<String> = fam
             .local
             .iter()

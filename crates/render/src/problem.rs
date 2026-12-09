@@ -47,8 +47,6 @@ kinds! {
     SlotTwice => "slot.twice";
     SlotNotKnown => "slot.not_known";
     SlotNotDeclared => "slot.not_declared";
-    // The typography engine refused the theme's `[typography]`; `error` is its machine form.
-    Typography => "typography.refused";
     ValueMarkerMissing => "file.value_marker_missing";
     PluginNameInvalid => "plugin.name_invalid";
     PluginNameMismatch => "plugin.name_mismatch";

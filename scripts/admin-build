@@ -179,10 +179,11 @@ area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI te
 fonts=themes/spring/assets/fonts
 mkdir -p "$out/fonts"
 cp "$fonts"/*.woff2 "$fonts"/license-*.txt "$out/fonts/" || fail "copying $fonts"
-sed -e 's#{{fonts}}#fonts#g' -e 's#font-display:swap#font-display:optional#g' "$fonts/faces.css" >> "$out/app.css" \
-  || fail "reading $fonts/faces.css"
+faces=typography/generated/writer-faces.css # the typography engine's rules for the writer set
+sed -e 's#{{fonts}}#fonts#g' -e 's#font-display:swap#font-display:optional#g' "$faces" >> "$out/app.css" \
+  || fail "reading $faces"
 if grep -q 'font-display:swap' "$out/app.css"; then
-  fail "a font face still swaps late ($fonts/faces.css changed form?)"
+  fail "a font face still swaps late ($faces changed form?)"
 fi
 # The mock's pictures, at the paths web/admin/fixtures/post-1.txt uses.
 if $mock; then cp -R web/admin/fixtures/media "$out/mock"; fi

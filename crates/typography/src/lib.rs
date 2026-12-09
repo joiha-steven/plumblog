@@ -124,6 +124,14 @@ impl Prepared {
         })
     }
 
+    /// The languages the set preloads extra subsets for (`by_lang`), normalised.
+    #[must_use]
+    pub fn languages(&self) -> Vec<String> {
+        self.set
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.scripts.by_lang.keys().cloned().collect())
+    }
+
     /// Font URLs to preload for a page in `lang`, also showing text in `also`.
     #[must_use]
     pub fn preload(&self, lang: &str, also: &[&str]) -> Vec<String> {

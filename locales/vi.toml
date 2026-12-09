@@ -1211,7 +1211,6 @@ tag_forbidden = "{path}: không được dùng {tag}; một partial chỉ điề
 filter_unsafe = "{path}: không được dùng bộ lọc {filter}; nội dung của partial luôn được thoát ký tự."
 path_outside = 'plugin.toml: "{path}" phải là đường dẫn nằm trong thư mục.'
 asset_not_in_assets = 'plugin.toml: "{path}" phải nằm trong assets/.'
-typography = "theme.toml [typography] bị từ chối: {error}"
 detail = "{detail}"
 
 [cli.reason]
