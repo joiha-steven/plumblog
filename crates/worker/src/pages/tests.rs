@@ -621,6 +621,34 @@ fn not_found_is_friendly_and_suggests_posts() {
     );
 }
 
+/// "Recent posts" on the 404 page means newest by date: a pinned post leads the home page, but an
+/// old one is not recent (spring audit 2026-12-09, S7).
+#[test]
+fn not_found_suggests_the_newest_posts_not_the_pinned_one_first() {
+    let mut posts = SampleSource::get().all_posts().to_vec();
+    let pinned = posts.iter_mut().find(|p| p.pinned).unwrap();
+    pinned.published_at = super::sample::unix_from_date("2020-01-01");
+    let title = pinned.title.clone();
+    let src = SampleSource::from_posts(posts);
+    let (status, _, html) = get_from(&src, "/a/b/c");
+    assert_eq!(status, 404);
+    let recent = &html[html.find("class=\"list-sub\"").unwrap()..];
+    assert!(
+        !recent.contains(title.as_str()),
+        "a 2020 post is not recent: {recent}"
+    );
+    let dates: Vec<&str> = recent
+        .split("<time datetime=\"")
+        .skip(1)
+        .map(|t| &t[..10])
+        .collect();
+    assert_eq!(dates.len(), 5, "{dates:?}");
+    assert!(
+        dates.windows(2).all(|w| w[0] >= w[1]),
+        "newest first: {dates:?}"
+    );
+}
+
 #[test]
 fn every_page_renders_without_a_blowup() {
     // Wall time on a shared CI runner is a poor clock, and a debug build on the host says

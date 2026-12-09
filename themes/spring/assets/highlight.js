@@ -315,7 +315,8 @@
       });
     });
     keys.append(wrap, copy);
-    box.append(keys);
+    // Before the code (CSS places them in its corner): Tab reaches the keys, then the code they act on.
+    box.prepend(keys);
     pre.addEventListener("scroll", () => fit(pre), { passive: true });
     pres.push(pre);
   }
