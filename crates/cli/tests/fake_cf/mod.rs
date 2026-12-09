@@ -172,6 +172,9 @@ pub struct State {
     pub rewritten_on_get: HashMap<String, String>,
     /// `<bucket>/<key>`s deleted by someone else right after our `GET` answers.
     pub deleted_on_get: Vec<String>,
+    /// A database file the next created D1 database opens instead of an in-memory one
+    /// (`examples/fake_cf_serve`: the file `wrangler dev` serves, so a Worker reads the rows).
+    pub d1_file: Option<std::path::PathBuf>,
     /// `(id, name)`; user tokens see them all.
     pub accounts: Vec<(String, String)>,
     pub tokens: HashMap<String, Token>,
@@ -853,8 +856,12 @@ fn route_d1(
             if let Some(h) = body.get("primary_location_hint").and_then(Value::as_str) {
                 st.locations.insert(id.clone(), h.to_ascii_uppercase());
             }
-            let conn = Connection::open_in_memory().unwrap();
-            conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+            let conn = match st.d1_file.take() {
+                Some(file) => Connection::open(file).unwrap(),
+                None => Connection::open_in_memory().unwrap(),
+            };
+            conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 10000")
+                .unwrap();
             st.sqlite.insert(id, conn);
             ok(&db)
         }
