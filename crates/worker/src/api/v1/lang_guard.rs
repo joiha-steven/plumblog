@@ -74,6 +74,9 @@ pub struct Change {
     pub flips: bool,
     /// multilang before the save.
     pub was: Multilang,
+    /// The main language after the save (`site_lang`): while off, every group without a post
+    /// in it gets a fallback row.
+    pub main: String,
 }
 
 /// An upper bound of the D1 rows `ch` writes. By `by_lang` an added language builds a row per
@@ -112,7 +115,12 @@ pub fn rows_bound(
     if ch.freezes || ch.flips || ch.was == Multilang::Off {
         // Only a group with no post in the main language gets a fallback row: those whose
         // posts are all in other languages, at most the posts outside the main one.
-        let others = (reference.site_posts - reference.own_posts).max(0);
+        // The main language after the save: a new one has its own posts only if it was counted.
+        let main_own = counters
+            .iter()
+            .find(|(l, _)| *l == ch.main)
+            .map_or(0, |(_, c)| c.own_posts);
+        let others = (reference.site_posts - main_own).max(0);
         rows = rows.saturating_add(others.saturating_mul(fallback_rows_per_post(t)));
     }
     if !ch.freezes {
@@ -168,6 +176,7 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
         freezes,
         flips,
         was,
+        main: after_settings.lang,
     }
 }
 
@@ -479,6 +488,7 @@ mod tests {
             freezes: false,
             flips: false,
             was: Multilang::ByLang,
+            main: "en".into(),
         }
     }
 
@@ -586,6 +596,7 @@ mod tests {
             freezes: true,
             flips: true,
             was: Multilang::ByLang,
+            main: "en".into(),
         };
         // 1,000 posts in the main language and 1,000 more in fr.
         let reference = LangCounters {
@@ -597,14 +608,19 @@ mod tests {
             tag_rows: 3_000,
             ..site(1_000, 3, 0)
         };
-        let frozen = rows_bound(&off, &reference, &[("fr".into(), fr)]);
-        assert!(frozen < 30_000, "no listing rows are dropped: {frozen}");
+        let frozen = rows_bound(
+            &off,
+            &reference,
+            &[("en".into(), reference), ("fr".into(), fr)],
+        );
+        assert!(frozen < 50_000, "no listing rows are dropped: {frozen}");
         let on = Change {
             added: vec!["fr".into()],
             removed: vec![],
             freezes: false,
             flips: true,
             was: Multilang::Off,
+            main: "en".into(),
         };
         let tracked = LangCounters {
             built: true,
@@ -638,6 +654,7 @@ mod tests {
             freezes: true,
             flips: true,
             was: Multilang::ByLang,
+            main: "en".into(),
         };
         let on = Change {
             added: vec![],
@@ -645,9 +662,10 @@ mod tests {
             freezes: false,
             flips: true,
             was: Multilang::Off,
+            main: "en".into(),
         };
         for ch in [off, on] {
-            let rows = rows_bound(&ch, &reference, &[]);
+            let rows = rows_bound(&ch, &reference, &[("en".into(), reference)]);
             assert!(rows > 80_000, "8,000 other posts at 23 rows each: {rows}");
         }
         // Nothing outside the main language, nothing to build: a single-language site flips freely.
@@ -658,8 +676,9 @@ mod tests {
             freezes: false,
             flips: true,
             was: Multilang::Off,
+            main: "en".into(),
         };
-        assert!(rows_bound(&on, &alone, &[]) < 1_000);
+        assert!(rows_bound(&on, &alone, &[("en".into(), alone)]) < 1_000);
     }
 
     /// The added language's own tags per post count: 4,000 fr posts at 6 tags (about 89,000 rows

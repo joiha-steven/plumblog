@@ -6,9 +6,9 @@ language change writes, then refused it when it did not fit the day. The point w
 one change from burning D1 Free's 100,000 rows a day. Issue #618 asked for a simpler guard:
 (a) refuse above N posts, or (b) run the change from the CLI in batches.
 
-Measured on 2026-12-09 with a throwaway Worker test on the PM's Mac (wrangler dev, local D1; a
-scratch copy of `tools/worker-test/lang-guard-sizes.test.mjs`'s fixture run on the old build; one
-translation group per post, 3 tags each, every 3rd post in a series; rows are the `rows_written`
+Measured on 2026-12-09 with the fixture of `tools/worker-test/lang-guard-sizes.test.mjs` on the old
+build (wrangler dev, local D1; the test prints bound and billed for each size, e.g. 72,504 against
+61,469 at 8,500 posts = 1.18x, 17,179 against 14,508 at 2,000 = 1.18x; one translation group per post, 3 tags each, every 3rd post in a series; rows are the `rows_written`
 the Worker logs for the settings save, which counts index entries):
 
 | site posts | posts in fr | add fr | per post | drop fr | per post |
@@ -70,3 +70,11 @@ Removed with it:
 Supersedes the estimator parts of 2026-12-01-language-change-budget, 2026-12-01-multilang-switch,
 2026-12-02-multilang-dirty-set and 2026-12-06-by-lang-no-fallback; their triggers and migrations
 are unchanged.
+
+Reads. The guard now reads one index entry per published post (the site count and each asked
+language's own count) and the tag links of the language being added: about 4 per post, so a
+refusal at 15,000 posts reads about 60,000 rows (1.2% of the Free day's 5,000,000), a 2,000-post
+site about 4,000-8,000. The read thresholds in the Worker tests rose for that (300 to 6,000,
+1,300 to 12,000, 8,000 to 60,000, 1,000 to 3,000); the old guard read counters only because it
+estimated from them, and reads cost 50x less than writes. A change of `site_lang` while off counts
+the posts outside the new main language, as the new language gets a fallback row for each group.

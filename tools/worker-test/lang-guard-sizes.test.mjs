@@ -18,13 +18,13 @@ const SESSION = randomBytes(32).toString("base64url");
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 /** A Worker holding `n` published posts, `fr` of them in `other` (fr) and the rest in en, one group each, 3 tags each, listing `languages`. */
-async function site(n, fr, { other = "fr", languages = '["en","vi"]' } = {}) {
+async function site(n, fr, { other = "fr", languages = '["en","vi"]', multilang = "by_lang" } = {}) {
   const w = await startWorker({
     seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
         (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('site_languages', '${languages}', ${T});
-      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"${multilang}"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
   d1Exec(
     w.state,
@@ -152,3 +152,22 @@ test("posts left in an unlisted language count: a flip is refused on a spent day
     await w.stop();
   }
 });
+
+test("a new main language while multilang is off: every group needs a fallback row in it, so the bound counts them and stays above what D1 billed", async () => {
+  // 2,000 posts, all en, none in vi; off. Making vi the main language gives each group a row in vi.
+  const w = await site(2_000, 0, { languages: '["en"]', multilang: "off" });
+  try {
+    d1Exec(w.state, "INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES ('write:user:999', 0, 1, " + Math.floor(T / DAY) + ", 70000)");
+    const refused = await logged(w, () => put(w, "vi", "site_lang"), /lang_budget/);
+    assert.equal(refused.out.status, 429, refused.out.raw);
+    assert.ok(refused.out.json.estimated_rows > 20_000, refused.out.raw);
+    d1Exec(w.state, "DELETE FROM rate_counts");
+    const ok = await logged(w, () => put(w, "vi", "site_lang"), /put_setting/);
+    assert.equal(ok.out.status, 204, ok.out.raw);
+    console.log(`2,000 posts, site_lang en -> vi while off: bound ${bound(ok.log)}, D1 billed ${billed(ok.log)}`);
+    assert.ok(bound(ok.log) >= billed(ok.log), ok.log);
+  } finally {
+    await w.stop();
+  }
+});
+

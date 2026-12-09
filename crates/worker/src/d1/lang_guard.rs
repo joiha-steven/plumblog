@@ -1,7 +1,10 @@
 //! The reads and the reservation behind the site-language guard (`api::v1::lang_guard`): a few
 //! settings, the listing counters of the languages involved, the write counters of the day,
-//! and the slug checks; never the posts or listing rows the change would rebuild. Each read
-//! reports D1's `rows_read`, so the caller can log what the check cost.
+//! and the slug checks. It reads one index entry per published post (the site's post count, an
+//! asked language's own count) and the tag links of a language being added, about 4 reads per
+//! post: 60,000 on a 15,000-post site, 1.2% of the Free day's 5,000,000, never the posts or
+//! listing rows the change would rebuild. Each read reports D1's `rows_read`, so the caller can
+//! log what the check cost.
 
 use plumblog_model::{ClashPost, Error, ErrorCode, Result};
 use serde_json::Value;
