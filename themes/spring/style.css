@@ -535,3 +535,5 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .byline a::after, .series a::after { content: ""; position: absolute; left: 0; right: 0; min-height: var(--tap); }
 .byline a::after { bottom: calc(-1 * var(--s-2)); height: calc(100% + var(--s-2)); }
 .series a::after { top: 0; height: 100%; }
+
+.sample-growth-632{margin:0;padding:0;border:0;outline:0;color:inherit;font:inherit;background:none;box-shadow:none}
