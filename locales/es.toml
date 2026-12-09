@@ -1204,6 +1204,39 @@ reason_empty = "el archivo está vacío"
 reason_format = "el contenido no es un bloqueo de blog"
 reason_io = "no se pudo leer el archivo"
 
+[cli.problem]
+# Why a theme or plugin does not load or cannot be packed: the {detail} of the findings and
+# of plugin.pack.err_problems. {host}, {path}, {file}, {name}, {slot} and {tag} are raw names.
+host_too_long = 'El host "{host}" tiene más de 253 caracteres.'
+host_not_bare = 'El host "{host}" debe ser un nombre simple en minúsculas (letras, dígitos, - y puntos: sin esquema, ruta, puerto, comodín ni credenciales).'
+host_no_dot = 'El host "{host}" necesita al menos un punto, como api.example.com.'
+host_bad_label = 'El host "{host}" tiene una parte vacía, o una parte que empieza o termina con -.'
+host_looks_like_ip = 'El host "{host}" parece una dirección IP; usa un nombre de dominio.'
+host_twice = 'El host "{host}" aparece dos veces.'
+hosts_too_many = "capabilities.hosts lista {count} hosts; el máximo es {max}."
+needs_bindings = "Necesita bindings de Worker ({bindings}), es decir, código de servidor; inclúyelo ya integrado."
+host_undeclared = "{path}: nombra el host {host}, que no está en [capabilities] hosts de plugin.toml."
+name_bundled = 'El nombre "{name}" pertenece a un plugin integrado; elige otro nombre.'
+file_missing = "Falta {path}."
+api_malformed = "{file}: api debe tener min y max, números enteros desde 1; se recibió {got}."
+api_bad_range = "{file}: min {min} y max {max} de api deben ser desde 1, y min no puede ser mayor que max."
+api_out_of_range = "{file}: este paquete funciona con la API {min} a {max}; la API de este blog es {api}."
+colors_differ = "theme.toml: [colors.light] y [colors.dark] deben definir las mismas claves."
+slot_unknown = '{file}: el slot "{slot}" no existe; slots conocidos: {known}.'
+slot_twice = 'plugin.toml: el slot "{slot}" aparece dos veces.'
+value_marker_missing = "{path} no tiene {marker} que rellenar."
+plugin_name_invalid = "Los nombres de plugin son letras minúsculas, dígitos y -, y empiezan con una letra."
+plugin_name_mismatch = 'plugin.toml: el nombre "{name}" debe coincidir con el de la carpeta.'
+requires_invalid = 'plugin.toml: requires "{name}" no es un nombre de binding de Worker (A-Z, 0-9, _, empezando con una letra).'
+requires_twice = 'plugin.toml: requires "{name}" aparece dos veces.'
+file_foreign = "{path}: no forma parte de un plugin (solo plugin.toml, README.md, partials/, assets/, locales/)."
+partial_no_slot = "{path}: plugin.toml no tiene ningún slot con ese nombre."
+tag_forbidden = "{path}: {tag} no está permitido; un partial solo rellena su slot."
+filter_unsafe = "{path}: el filtro {filter} no está permitido; la salida de un partial siempre se escapa."
+path_outside = 'plugin.toml: "{path}" debe ser una ruta dentro de la carpeta.'
+asset_not_in_assets = 'plugin.toml: "{path}" debe estar en assets/.'
+detail = "{detail}"
+
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
 # update.signature_invalid, release.reply_invalid and release.cache_unwritable.

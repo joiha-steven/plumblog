@@ -25,6 +25,7 @@ pub mod owner;
 pub mod package;
 pub(crate) mod packages_backup;
 pub(crate) mod plan;
+pub mod problem_text;
 pub mod region;
 pub mod release;
 pub mod rerender;
