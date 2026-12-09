@@ -70,6 +70,8 @@ pub struct Recorded {
     /// Lower-case names.
     pub headers: Vec<(String, String)>,
     pub body: String,
+    /// The body's bytes as sent (`body` is their lossy UTF-8 text).
+    pub raw: Vec<u8>,
 }
 
 impl Recorded {
@@ -299,6 +301,8 @@ pub struct S3Upload {
 pub struct Object {
     pub body: String,
     pub etag: Option<String>,
+    /// The exact bytes of a body that is not UTF-8 text (a picture, a PDF); `GET` answers these.
+    pub bytes: Option<Vec<u8>>,
 }
 
 pub struct Fake {
@@ -424,17 +428,19 @@ fn read_request(reader: &mut BufReader<&TcpStream>) -> Option<Recorded> {
         query: query.to_string(),
         headers,
         body: String::from_utf8_lossy(&body).into_owned(),
+        raw: body,
     })
 }
 
 /// `extra`: more header lines, each ending in `\r\n`.
-fn write_reply_with(mut stream: &TcpStream, status: u16, body: &str, extra: &str) {
-    let reply = format!(
+fn write_reply_with(mut stream: &TcpStream, status: u16, body: &[u8], extra: &str) {
+    let head = format!(
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         {extra}Connection: keep-alive\r\n\r\n{body}",
+         {extra}Connection: keep-alive\r\n\r\n",
         body.len()
     );
-    let _ = stream.write_all(reply.as_bytes());
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
 }
 
 fn write_bytes(mut stream: &TcpStream, status: u16, body: &[u8]) {
@@ -649,7 +655,7 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         };
         drop(st);
         thread::sleep(delay);
-        write_reply_with(stream, status, &body, &extra);
+        write_reply_with(stream, status, body.as_bytes(), &extra);
         return true;
     }
     let mut failure = st.failures.iter().find(|(i, _)| *i == n).map(|(_, f)| *f);
@@ -687,6 +693,8 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         failure = Some(st.fail_on.remove(i).1);
     }
     let mut extra = String::new();
+    // An R2 object's exact bytes, answered instead of `body` (which is their text).
+    let mut raw: Option<Vec<u8>> = None;
     let (status, body) = match failure {
         Some(Failure::Drop) => return false,
         Some(Failure::DropAfter) => {
@@ -717,13 +725,15 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
                 (s, b)
             } else if let Some((s, b, e)) = r2_object(&mut st, req) {
                 extra = e;
-                (s, b)
+                raw = b.1;
+                (s, b.0)
             } else {
                 let (s, v) = route(&mut st, req);
                 (s, v.to_string())
             }
         }
     };
+    let body = raw.unwrap_or_else(|| body.into_bytes());
     st.reply_bytes.push((n, body.len()));
     let slow_get = req.method == "GET" && req.path.contains("/objects/");
     answer_slowly(st, state, slow_get);
@@ -931,7 +941,7 @@ fn route_d1(
     }
 }
 
-fn md5_hex(bytes: &[u8]) -> String {
+pub fn md5_hex(bytes: &[u8]) -> String {
     use md5::{Digest, Md5};
     use std::fmt::Write as _;
     let mut s = String::new();
@@ -1093,7 +1103,10 @@ fn d1_restore(st: &mut State, req: &Recorded, id: &str) -> (u16, Value) {
 /// and answers an envelope; `DELETE` removes it (absent or not) and answers an envelope.
 /// `GET .../objects?prefix=` lists keys under the prefix, by cursor. Keys keep their slashes
 /// and arrive percent-encoded.
-fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
+/// A reply: status, body as `(text, exact bytes of a binary object)`, extra header lines.
+type ObjectReply = (u16, (String, Option<Vec<u8>>), String);
+
+fn r2_object(st: &mut State, req: &Recorded) -> Option<ObjectReply> {
     let segs: Vec<&str> = req.path.split('/').skip(1).collect();
     let ["accounts", _, "r2", "buckets", bucket, "objects", key @ ..] = segs.as_slice() else {
         return None;
@@ -1105,7 +1118,7 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
         .header("authorization")
         .and_then(|a| a.strip_prefix("Bearer "))
         .and_then(|t| st.tokens.get(t));
-    let json = |(s, v): (u16, Value)| Some((s, v.to_string(), String::new()));
+    let json = |(s, v): (u16, Value)| Some((s, (v.to_string(), None), String::new()));
     let Some(token) = token else {
         return json(err(401, 10000, "Authentication error"));
     };
@@ -1135,7 +1148,7 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .filter(|k| k.starts_with(&whole))
             .map(|k| {
                 let modified = st.modified.get(k.as_str());
-                json!({"key": &k[bucket.len() + 1..], "size": st.objects[k.as_str()].body.len(),
+                json!({"key": &k[bucket.len() + 1..], "size": st.objects[k.as_str()].bytes.as_ref().map_or(st.objects[k.as_str()].body.len(), Vec::len),
                        "etag": st.objects[k.as_str()].etag,
                        "last_modified": modified.map_or("2020-01-01T00:00:00.000Z", String::as_str)})
             })
@@ -1165,17 +1178,20 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
         return json(ok(&json!({})));
     }
     if req.method == "PUT" {
-        let body = if st.mangle_puts {
-            format!("{}!", req.body)
+        let (body, bytes) = if st.mangle_puts {
+            (format!("{}!", req.body), None)
+        } else if std::str::from_utf8(&req.raw).is_ok() {
+            (req.body.clone(), None)
         } else {
-            req.body.clone()
+            (req.body.clone(), Some(req.raw.clone()))
         };
-        let etag = md5_hex(body.as_bytes());
+        let etag = md5_hex(bytes.as_deref().unwrap_or(body.as_bytes()));
         st.objects.insert(
             format!("{bucket}/{key}"),
             Object {
                 body,
                 etag: Some(etag.clone()),
+                bytes,
             },
         );
         return json(ok(&json!({"key": key, "etag": etag})));
@@ -1188,7 +1204,7 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
                 .as_ref()
                 .map(|e| format!("ETag: \"{e}\"\r\n"))
                 .unwrap_or_default();
-            Some((200, o.body.clone(), etag))
+            Some((200, (o.body.clone(), o.bytes.clone()), etag))
         }
         None => json(err(404, 10007, "The specified object does not exist")),
     }
@@ -2159,6 +2175,7 @@ fn s3_complete(st: &mut State, req: &Recorded, id: &str, object: String, key: &s
         Object {
             body,
             etag: Some(etag.clone()),
+            bytes: None,
         },
     );
     (
