@@ -8,6 +8,7 @@ mod docs;
 mod due;
 mod folders;
 pub(crate) mod menu;
+mod newest;
 mod prerender;
 pub(crate) mod reader_db;
 mod readiness;
@@ -2560,7 +2561,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             )
             .await
             .map_err(err)?;
-        recent.posts.sort_by_key(|p| -p.published_at);
+        newest::newest_first(&mut recent.posts, |p| p.published_at);
         recent.posts.truncate(NOT_FOUND_SUGGESTIONS);
         let posts = self.render_posts(&recent.posts);
         let refs: Vec<&Post> = posts.iter().collect();
