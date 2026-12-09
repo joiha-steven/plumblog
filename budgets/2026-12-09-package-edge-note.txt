@@ -1,2 +1,0 @@
-# why: one short note in the plugin-install guide: a removed package file can still be served from Cloudflare's edge, which a real-Cloudflare drill showed. All guides gzipped together grow 31,682 to 31,782 B (+100); the shipped module's gzip should grow about the same, rounded up to 128. CI measures the real number.
-guides-js 128
