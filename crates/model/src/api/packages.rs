@@ -2,7 +2,7 @@
 //! `ROUTES` by `crate::api`. No MCP tools (`tool_name`): raw bodies, and installing code is
 //! the owner's call through the CLI or the admin, not an AI tool's.
 
-use super::{Body, Method, PLUGINS, Route, RouteId, THEMES, Type, opt, path_name, route};
+use super::{Body, Field, Method, PLUGINS, Route, RouteId, THEMES, Type, opt, path_name, route};
 
 /// Installed packages (docs/ARCHITECTURE.md, Theme and plugin packages), every status.
 pub(super) const PACKAGE_LIST_ROUTE: Route = route(
@@ -98,6 +98,33 @@ pub(super) const PACKAGE_PLUGIN_ACTIVATE_ROUTE: Route = route(
         opt("version", Type::Str),
         opt("off", Type::Bool),
     ],
+    200,
+    "package_list",
+);
+
+/// Path fields of a remove: the id's author and name, and the version.
+const REMOVE_FIELDS: &[Field] = &[path_name("author"), path_name("name"), path_name("version")];
+
+/// Removes an installed theme version: its row, its document and the files no other installed
+/// version uses. The active and `previous` versions are refused (409 `package.in_use`); a bundled
+/// theme is not a package (404). Answers the list.
+pub(super) const PACKAGE_THEME_REMOVE_ROUTE: Route = route(
+    RouteId::PackageThemeRemove,
+    Method::Delete,
+    "/api/v1/packages/themes/{author}/{name}/{version}",
+    THEMES,
+    REMOVE_FIELDS,
+    200,
+    "package_list",
+);
+
+/// Removes an installed plugin version, as the theme route above.
+pub(super) const PACKAGE_PLUGIN_REMOVE_ROUTE: Route = route(
+    RouteId::PackagePluginRemove,
+    Method::Delete,
+    "/api/v1/packages/plugins/{author}/{name}/{version}",
+    PLUGINS,
+    REMOVE_FIELDS,
     200,
     "package_list",
 );

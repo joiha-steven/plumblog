@@ -111,9 +111,10 @@ test("without a site icon Settings draws nothing: the plum mark is already there
   await page.locator("#set-site_title").fill("Zebra Notes");
   const again = page.waitForResponse((r) => r.url().endsWith("/api/v1/site/icons"));
   await page.getByRole("button", { name: tx("admin.settings.save") }).click();
-  await page.getByText(tx("admin.settings.saved")).waitFor();
+  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
   await again;
-  assert.equal((await page.locator(".btn-row [role=status]").textContent()).trim(), tx("admin.settings.saved"));
+  // The Save row goes with the last edit (round 2): the confirmation is a toast.
+  assert.equal((await page.locator(".toast").textContent()).trim(), tx("admin.settings.saved"));
   assert.deepEqual(uploads, []);
   assert.deepEqual(problems, []);
   await context.close();
@@ -143,11 +144,10 @@ test("a site icon on another website: Settings says why, logs, and uploads nothi
   page.on("pageerror", (e) => errors.push(`page error: ${e}`));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(at("/admin/settings"));
-  const line = page.locator(".btn-row [role=status]");
-  await line.filter({ hasText: tx("admin.settings.icons_cross_origin") }).waitFor();
-  assert.equal((await line.textContent()).trim(), tx("admin.settings.icons_cross_origin"));
-  // The icon field is the cause, so its own message says it too (the Save line can be below the fold on a phone).
-  assert.equal((await page.locator("#set-site_icon-err").textContent()).trim(), tx("admin.settings.icons_cross_origin"));
+  // Nothing is edited, so there is no Save row (round 2): the icon field, the cause, says it.
+  const err = page.locator("#set-site_icon-err");
+  await err.filter({ hasText: tx("admin.settings.icons_cross_origin") }).waitFor();
+  assert.equal((await err.textContent()).trim(), tx("admin.settings.icons_cross_origin"));
   assert.ok(errors.some((e) => e.startsWith("icons: drawing size=") && e.includes(OFF)), errors.join("\n"));
   assert.ok(!errors.some((e) => e.startsWith("page error")), errors.join("\n"));
   assert.ok((await status()).sizes.every((x) => !x.fresh), "nothing uploaded");
@@ -186,7 +186,7 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   await page.locator(`.libpop .covers button[aria-label="A plum"]`).click();
   assert.equal(await page.locator("#set-site_icon").inputValue(), src);
   await save.click();
-  await page.getByText(tx("admin.settings.saved")).waitFor();
+  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
   const icon = await fresh(start.hash);
   assert.ok(icon.sizes.every((x) => x.src.includes(src)), JSON.stringify(icon.sizes));
   assert.match(await home(), new RegExp(`<link rel="icon" href="${re(src)}">`));
@@ -204,7 +204,7 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   const box = await page.locator(".img-card").boundingBox();
   assert.ok(Math.abs(box.width / box.height - 1.91) < 0.02, `card ratio ${box.width / box.height}`);
   await save.click();
-  await page.getByText(tx("admin.settings.saved")).waitFor();
+  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
   assert.match(await home(), new RegExp(`og:image" content="${re(at(src))}"`));
 
   // A bad address: named on the field, nothing saved.
@@ -220,7 +220,7 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   await page.locator("#set-site_icon").fill("");
   await page.locator("#set-site_image").fill("");
   await save.click();
-  await page.getByText(tx("admin.settings.saved")).waitFor();
+  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
   await fresh(icon.hash);
   assert.deepEqual(await touchIcon(), PLUM_180);
   const after = await stored();

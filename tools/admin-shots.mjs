@@ -511,7 +511,7 @@ const STATES = [
         Object.defineProperty(navigator, "onLine", { get: () => false });
         dispatchEvent(new Event("offline"));
       });
-      await page.waitForSelector(".usr select:disabled");
+      await page.waitForSelector(".usr [data-act=more]:disabled");
     },
   ],
   [
@@ -519,7 +519,8 @@ const STATES = [
     "/admin/settings/users",
     ".usr",
     async (page) => {
-      await page.locator('.usr[data-id="4"] [data-act=delete]').click();
+      await page.locator('.usr[data-id="4"] [data-act=more]').click();
+      await page.locator(".usr-del").click();
       await page.waitForSelector(".confirm");
       await settle(page, ".pop");
     },
@@ -529,7 +530,10 @@ const STATES = [
     "/admin/settings/users?users=last_owner",
     ".usr",
     async (page) => {
-      await page.locator('.usr[data-id="2"] select').selectOption("writer");
+      await page.locator('.usr[data-id="2"] [data-act=more]').click();
+      await page.getByRole("menuitem").first().click();
+      await page.locator(".usr-pick").selectOption("writer");
+      await page.locator(".usr-pick-act .primary").click();
       await page.waitForSelector(".auth-alert:not(:empty)");
     },
   ],
@@ -887,6 +891,11 @@ const STATES = [
   // Appearance and Plugins (generated from declarations; the mock's flags force each state).
   // Two tabs each: Installed (the list) and Options (`?tab=options`, the form).
   ["themes", "/admin/settings/appearance", "section[aria-label] .pk-list"],
+  // The Remove question on an installed uploaded theme (packages/index.ts, kind theme).
+  ["themes-remove", "/admin/settings/appearance", "#th-p-installed section:has(input[type=file]) [data-pkg]", toPkg(async (page) => {
+    await page.locator("#th-p-installed section:has(input[type=file]) [data-pkg^='studio/'] .btn.quiet").click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
   ["themes-list-error", "/admin/settings/appearance?options=list-error", "#th-p-installed [role=alert]"],
   ["appearance", "/admin/settings/appearance?tab=options", "#app-excerpt_words"],
   ["appearance-help", "/admin/settings/appearance?tab=options", "#app-style-help-btn", openHelp("#app-style-help-btn")],
@@ -955,7 +964,11 @@ const STATES = [
   ["plugin-packages", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg()],
   ["plugin-packages-empty", "/admin/settings/plugins?packages=plugins-empty", PKG_PLUGINS + " .pk-list p.hint", toPkg()],
   ["plugin-packages-warning", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg(async (page) => {
-    await page.locator(PKG_PLUGINS + " [data-pkg^='studio/'] button").first().click();
+    await page.locator(PKG_PLUGINS + " [data-pkg^='studio/'] .pk-end button").first().click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["plugin-packages-remove", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg(async (page) => {
+    await page.locator(PKG_PLUGINS + " [data-pkg^='acme/seo'] .btn.quiet").click();
     await page.waitForSelector(".confirm");
   }, ".confirm")],
   ["plugin-packages-uploaded", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg((page) => pkgUpload(page, "notes-plugin-unsigned.zip", ".confirm-q"), PKG_PLUGINS + " [role=status]")],
@@ -1616,7 +1629,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["plugin-packages", "plugin-packages-empty", "plugin-packages-warning", "plugin-packages-uploaded", "plugin-packages-upload-error", "plugin-packages-list-error", "onboarding-new", "onboarding-partial", "onboarding-skipped", "settings-help-general", "settings-help-language", "settings-help-cloudflare", "users-help", "webhooks-help", "redirects-help", "appearance-help", "plugins-help", "comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "demo-editor-refused", "demo-settings-refused", "signin-demo", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish", "settings-multilang-off-refused", "settings-multilang-off-refused-never"];
+        const english = ["plugin-packages", "plugin-packages-empty", "plugin-packages-warning", "plugin-packages-uploaded", "plugin-packages-upload-error", "plugin-packages-list-error", "plugin-packages-remove", "themes-remove", "onboarding-new", "onboarding-partial", "onboarding-skipped", "settings-help-general", "settings-help-language", "settings-help-cloudflare", "users-help", "webhooks-help", "redirects-help", "appearance-help", "plugins-help", "comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "demo-editor-refused", "demo-settings-refused", "signin-demo", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish", "settings-multilang-off-refused", "settings-multilang-off-refused-never"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: Number(process.env.DSF) || 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

@@ -56,6 +56,8 @@ export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLEl
   c.cancelBtn.hidden = !canCancel(r);
   switch (r.status) {
     case "running": {
+      // Beside Continue, rolling back undoes the run: styled as the dangerous choice.
+      c.rollbackBtn.className = "btn danger";
       const tell = c.lost ? (isLive(r) ? t("admin.update.lost_live") : t("admin.update.lost_before", { version: r.from_version })) : c.refused ? callText(c.refused) : null;
       const lead = c.driving ? t("admin.update.working", { version: r.version }) : t("admin.update.resume", { version: r.version });
       return [
@@ -81,6 +83,8 @@ export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLEl
       const title = h("h3", { class: "grp" }, t("admin.update.failed_title"));
       if (rollbackFirst(r)) {
         // One message: what failed, who saw it, what the button does (the screen's only action is the Roll back button).
+        // Here it is the way back the message recommends, so the screen's one primary action.
+        c.rollbackBtn.className = "btn primary";
         const hint = canaryOnly(r) ? t("admin.update.rollback_hint_canary", { version: r.from_version }) : t("admin.update.rollback_hint", { version: r.from_version });
         return [title, h("p", { class: "err", role: "alert" }, h("span", {}, why), " ", h("span", {}, hint)), restore, ...askToken(c, p), h("div", { class: "btn-row" }, c.rollbackBtn)].filter((x): x is HTMLElement => x !== null);
       }
