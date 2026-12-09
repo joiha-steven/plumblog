@@ -285,6 +285,16 @@ fn etag(version: u64, tag: &str) -> String {
     format!("\"{version}{tag}-{VERSION}\"")
 }
 
+/// `resp`, or the 304 for it when the request named the current `ETag` and `resp` is a 200.
+fn answer_conditional(resp: Response, conditional: bool, etag: &str) -> Result<Response> {
+    if !conditional || resp.status_code() != 200 {
+        return Ok(resp);
+    }
+    let h = Headers::new();
+    h.set("etag", etag)?;
+    Ok(Response::empty()?.with_status(304).with_headers(h))
+}
+
 /// The request's theme snapshot and the `ETag` of its pages.
 fn choose_with_etag(version: u64) -> (crate::theme_runtime::Choice, String) {
     let choice = crate::theme_runtime::choose();
@@ -337,11 +347,9 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
     // One snapshot for the key, the ETag, the render and the stored copy (no await since).
     let (choice, etag) = choose_with_etag(version);
-    if req.headers().get("if-none-match")?.as_deref() == Some(etag.as_str()) {
-        let h = Headers::new();
-        h.set("etag", &etag)?;
-        return Ok(Response::empty()?.with_status(304).with_headers(h));
-    }
+    // The ETag names the site's state, not a path: a 304 is only right for a page that exists,
+    // so it is decided after the lookup or render (a missing path must stay a 404).
+    let conditional = cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag);
 
     // No tag for installed plugins: the activation that changes them bumps `version`.
     let key = cache::key_for(env, &origin, version, choice.tag, &path);
@@ -351,7 +359,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         cache::Lookup::Hit(resp)
             if !(url.query().is_some() && (300..400).contains(&resp.status_code())) =>
         {
-            return Ok(resp);
+            return answer_conditional(resp, conditional, &etag);
         }
         cache::Lookup::Hit(_) => cache::Lookup::Bypass,
         other => other,
@@ -409,7 +417,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             if keep && resp.status_code() == status {
                 cache::put_later(ctx, env, key, resp.cloned()?, stored);
             }
-            Ok(resp)
+            answer_conditional(resp, conditional && store, &etag)
         }
         // Every other outcome is a redirect.
         redirect => {
