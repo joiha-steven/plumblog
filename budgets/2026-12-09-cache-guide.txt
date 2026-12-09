@@ -1,0 +1,2 @@
+# why: guides/cache.md (the owner's AI asks "why is my page stale?", docs/decisions/2026-12-09-cache-engine.md) ships in the guides bundle. Measured the way scripts/check does (scripts/worker-entry, python zlib 9, sum of guides-*.mjs) on the same merged tree: 43,429 B without the guide (claude/cache-fixes at 8255ed88) and 43,839 B with it (+410 after trimming it from 2,137 to about 1,250 characters; the first draft was +591 locally, +822 in CI), against a cap of 43,479, so exactly 360 more.
+guides-js 360
