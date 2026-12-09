@@ -1,4 +1,4 @@
 # why: the threads view's page rules in css/pages/comments.css (indented reply, muted hidden stub, reply box), the one page sheet that ships inside app.css; measured by a local scripts/admin-build on this branch (CI's number on a merge with main replaces it).
-css 36
+css 23
 # why: the same css bytes counted in the editor-load total (shell + editor + css + text); measured locally.
-editor-load 37
+editor-load 24

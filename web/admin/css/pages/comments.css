@@ -29,5 +29,4 @@
 }
 /* Threads view: a reply sits under its parent, indented by one step. A hidden parent is a muted stub. */
 .cmt-nested { margin-inline-start: var(--sp-16); }
-.cmt-stub { opacity: .7; }
 .cmt-reply-box { grid-column: 1 / -1; display: grid; gap: var(--sp-8); }
