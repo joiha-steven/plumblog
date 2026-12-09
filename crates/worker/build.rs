@@ -70,15 +70,13 @@ fn main() {
     .unwrap();
 }
 
-/// The sample posts and site as Rust statics (`pages/sample.rs` includes them; test builds
-/// only).
-fn embed_sample(sample: &Path) -> String {
-    let mut sample_out = String::new();
+/// One `pub static <list>: &[SamplePost]` for the `.txt` posts under `dir`.
+fn embed_posts(out: &mut String, list: &str, dir: &Path) {
     let mut posts = Vec::new();
-    walk(sample, &mut posts);
+    walk(dir, &mut posts);
     posts.retain(|p| p.extension().is_some_and(|e| e == "txt") && !p.ends_with("site.txt"));
     posts.sort();
-    sample_out.push_str("pub static SAMPLE_POSTS: &[SamplePost] = &[\n");
+    writeln!(out, "pub static {list}: &[SamplePost] = &[").unwrap();
     for p in &posts {
         let text = fs::read_to_string(p).unwrap();
         let (head, body) = text
@@ -98,7 +96,7 @@ fn embed_sample(sample: &Path) -> String {
             .map(str::to_owned)
             .collect();
         writeln!(
-            sample_out,
+            out,
             "    SamplePost {{ slug: {slug:?}, title: {:?}, date: {:?}, pinned: {}, excerpt: {:?}, tags: &{tags:?}, lang: {:?}, translation_of: {:?}, markdown: {body:?} }},",
             field("title"),
             field("date"),
@@ -106,6 +104,35 @@ fn embed_sample(sample: &Path) -> String {
             field("excerpt"),
             field("lang"),
             field("translation_of"),
+        )
+        .unwrap();
+    }
+    out.push_str("];\n");
+}
+
+/// The sample posts and site as Rust statics (`pages/sample.rs` includes them; test builds
+/// only).
+fn embed_sample(sample: &Path) -> String {
+    let mut sample_out = String::new();
+    embed_posts(&mut sample_out, "SAMPLE_POSTS", sample);
+    // The specimen post, one file per language, kept apart so the sample's post counts stay put;
+    // its pictures are served by the test routes only.
+    let specimen = sample.with_file_name("specimen");
+    println!("cargo:rerun-if-changed={}", specimen.display());
+    embed_posts(&mut sample_out, "SPECIMEN_POSTS", &specimen);
+    sample_out.push_str("#[allow(dead_code)] // served by the contract-tests build only\npub static SPECIMEN_ASSETS: &[(&str, &[u8])] = &[\n");
+    let mut pics = Vec::new();
+    walk(&specimen, &mut pics);
+    pics.sort();
+    for p in pics
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "svg"))
+    {
+        writeln!(
+            sample_out,
+            "    ({:?}, include_bytes!({:?})),",
+            p.file_name().unwrap().to_string_lossy(),
+            p.canonicalize().unwrap().to_str().unwrap()
         )
         .unwrap();
     }

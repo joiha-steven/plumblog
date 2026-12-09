@@ -1,0 +1,139 @@
+title: Dàn chữ cho màn hình
+date: 2024-01-01
+lang: vi
+translation_of: specimen
+tags: specimen
+excerpt: Một bài viết dùng đủ mọi thành phần mà trang đọc có thể vẽ, để mỗi lần chỉnh chữ hay bố cục đều xem được trên tất cả cùng lúc.
+
+Người ta đọc một trang trước khi nhìn nó. Chữ đẹp là chữ biết lùi lại, để người đọc giữ được mạch *lập luận* mà quên mất phông chữ. Bài này là bàn thử: có chữ **đậm**, chữ ~~gạch bỏ~~, ==một đoạn tô sáng==, =={green}một đoạn tô xanh==, ++chữ gạch chân++, một [đường dẫn tới trang khác](https://example.com/notes) và `mã trong dòng` như `line-height: 1.7`. Cuối câu này có một chú thích.[^dorong]
+
+# Một đề mục cấp một ngay trong bài
+## Vì sao độ rộng dòng quan trọng
+Dòng khoảng sáu mươi sáu ký tự giúp mắt quay về dòng kế tiếp mà không phải tìm. Dòng ngắn quá thì câu văn bị chặt vụn; dài quá thì người đọc lạc đường khi quay lại. Độ rộng của cột là con số duy nhất giúp ích nhiều nhất cho sự dễ chịu, và nó phải xuất phát từ cỡ chữ, không phải từ màn hình.
+
+Đoạn thứ hai theo sau, vì khoảng cách giữa các đoạn là một nửa việc của bố cục. Đoạn này đủ dài để xuống dòng trên điện thoại, có những chữ chồng nhiều dấu như “nghiêng”, “truyền thuyết”, “thường xuyên”, “Nguyễn Thị Quỳnh”, và một cặp ngoặc kép: “như thế này”.
+
+### Một đề mục phải làm gì
+Đề mục cấp ba có ít khoảng trống phía trên hơn cấp hai, và đoạn văn bên dưới phải ngồi sát nó.
+
+#### Một đề mục nhỏ
+Đề mục cấp bốn hiếm khi dùng, nhưng khi một bản hướng dẫn dài cần thì nó phải có đó.
+
+> Cuốn sách là một cỗ máy để suy nghĩ.
+>
+> Trang giấy là phần của cỗ máy chạm vào người đọc.
+
+Trích dẫn trên có hai đoạn. Một trích dẫn thường rất lặng lẽ: một vạch bên trái và cỡ chữ không đổi.
+
+> [!NOTE]
+> Ghi chú thêm bối cảnh mà người đọc có thể bỏ qua. Nó chứa được `mã` và một [đường dẫn](https://example.com).
+
+> [!TIP]
+> Mẹo giúp tiết kiệm thời gian. Mỗi mẹo chỉ một ý.
+
+> [!IMPORTANT]
+> Hộp quan trọng giữ điều duy nhất người đọc không được bỏ sót.
+
+> [!WARNING]
+> Cảnh báo cho người đọc biết điều gì có thể hỏng, và vì sao.
+
+> [!CAUTION]
+> Lưu ý nguy hiểm dành cho bước không thể làm lại.
+
+## Danh sách
+- Các mục thường, mỗi mục một dòng
+- Một mục đủ dài để xuống dòng thứ hai trên màn hình hẹp, nhờ vậy xem được phần thụt lề của dòng sau
+  - Một mục lồng bên trong
+  - Mục lồng thứ hai, có *chữ nghiêng*
+    - Và mục cấp ba
+- Mục thường cuối cùng
+
+1. Trước hết, đặt độ rộng của cột.
+2. Sau đó đặt cỡ chữ và độ cao dòng.
+   1. Cỡ chữ đi trước.
+   2. Độ cao dòng tính theo số dòng.
+3. Cuối cùng, xem trang ở ba độ rộng.
+
+- [x] Độ rộng dòng dưới bảy mươi ký tự
+- [x] Chữ thân bài từ mười sáu điểm ảnh trở lên
+- [ ] Kiểm tra trang ở chế độ tối
+  - [ ] Và với cỡ chữ hệ thống lớn nhất
+
+## Một bảng rộng
+Bảng dưới đây có bảy cột, nhiều hơn cột chữ có thể chứa.[^cho]
+
+| Phong cách | Cỡ chữ | Độ cao dòng | Độ rộng dòng | Độ đậm | Giãn chữ | Ghi chú |
+|:--|--:|:-:|--:|--:|--:|:--|
+| Writer | 17–19 px | 1,7 | 66 ký tự | 400 | 0 | Chữ đi trước, như một ứng dụng viết |
+| Book | 18–20 px | 1,65 | 60 ký tự | 400 | 0,005 em | Chữ có chân, giấy ấm |
+| Magazine | 17–19 px | 1,6 | 70 ký tự | 400 | 0 | Tiêu đề lớn, cột rộng hơn |
+
+## Một bảng nhỏ
+Một bảng ngắn nằm gọn trong cột, kể cả ngay sau một ghi chú dài.[^ngan]
+
+| Mục | Giá trị |
+|:--|--:|
+| Độ cao dòng | 1,7 |
+| Độ rộng dòng | 66 ký tự |
+
+| Thuật ngữ | Ý nghĩa |
+|:--|:--|
+| Độ rộng dòng | Số ký tự trên một dòng, quyết định mắt phải đi xa đến đâu trước khi tìm sang dòng kế tiếp. Quá ngắn thì chữ bị đứt đoạn, quá dài thì người đọc dễ lạc dòng. |
+
+## Mã
+Khối không ghi ngôn ngữ thì không có thanh đầu:
+
+```
+văn bản thuần trong một khối
+không ngôn ngữ, không màu
+```
+
+Và một khối có ngôn ngữ, với một dòng đủ dài để cần chỗ trống bên cạnh cột:
+
+```rust
+fn column_width(font_size: f32, characters: f32) -> f32 {
+    // Khoảng 66 ký tự là một dòng dễ đọc; độ rộng theo cỡ chữ, không theo màn hình.
+    let long_line = "a long line of code that is wider than the text column and has to scroll or use the margin";
+    font_size * characters * 0.5 + long_line.len() as f32 * 0.0
+}
+```
+
+## Công thức toán
+Công thức có thể nằm trong câu, như $E = mc^2$ hay $x_{n+1} = x_n - \frac{f(x_n)}{f'(x_n)}$, mà không làm dòng bị đẩy giãn. Công thức lớn hơn đứng riêng một dòng:
+
+$$
+\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}
+$$
+
+Công thức rất dài phải cuộn trong khung riêng, không làm trang rộng ra:
+
+$$
+S = a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{11} + a_{12} + a_{13} + a_{14} + a_{15} + a_{16}
+$$
+
+## Hình ảnh
+Một hình trong cột chữ, có chú thích:
+
+![Một dải chuyển màu tím mận với hai hình mềm](/specimen/figure.svg "Hình 1. Một hình rộng bằng cột chữ.")
+
+Một hình rộng dùng bớt chỗ bên cạnh cột:
+
+![Một dải tím mận rộng với các hình mềm](/specimen/wide.svg#wide "Hình 2. Một hình rộng, nhỉnh hơn phần chữ.")
+
+Một hình tràn lề chạy từ mép này sang mép kia của màn hình:
+
+![Một dải tím mận rất rộng](/specimen/full.svg#full "Hình 3. Một hình tràn hết chiều ngang.")
+
+## Một đoạn phim
+https://www.youtube.com/watch?v=dQw4w9WgXcQ
+
+## Một từ rất dài
+Có những chuỗi không vừa màn hình điện thoại, như địa chỉ không bao giờ ngắt dòng: https://example.com/tai-lieu/huong-dan/bai-viet-thu-nghiem-voi-mot-duong-dan-rat-dai-khong-co-cho-nao-de-ngat/cho-den-khi-dai-hon-ca-man-hinh-dien-thoai. Nó phải xuống dòng trong cột, không được đẩy trang sang ngang.
+
+## Chú thích
+Hai chú thích bên dưới gắn với phần chữ ở trên.[^hai]
+
+[^dorong]: Độ rộng dòng là bề ngang của một dòng chữ, tính bằng số ký tự.
+[^hai]: Chú thích thứ hai, dài hơn chú thích đầu, để ghi chú bên lề hay ghi chú cuối trang có nhiều hơn một dòng và xem được cách nó xuống dòng.
+[^cho]: Ghi chú này nằm ở lề cạnh câu trên màn hình rộng, đúng chỗ bảng bên dưới muốn mở ra, nên hai thứ không được đè lên nhau. Nó dài có chủ ý, để chiếm vài dòng ở lề.
+[^ngan]: Ghi chú này dài có chủ ý. Nó nằm ở lề cạnh câu trên và kéo dài hơn câu nhiều, để cho thấy một bảng vừa cột không bị đẩy xuống để chờ nó. Chỉ bảng thật sự tràn vào lề mới phải bắt đầu dưới ghi chú, còn bảng này thì không.

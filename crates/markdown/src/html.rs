@@ -2,6 +2,7 @@
 //! theme contract, raw HTML is dropped and URLs are filtered in one place.
 
 mod code;
+mod image;
 
 use crate::link::{self, Embed};
 use crate::marks;
@@ -496,44 +497,6 @@ impl Writer {
             TagEnd::Image => self.image_end(),
             TagEnd::MetadataBlock(_) => self.metadata = false,
             _ => {}
-        }
-    }
-
-    fn image_end(&mut self) {
-        let Some((src, title, safe)) = self.image.pop() else {
-            return;
-        };
-        if !self.image.is_empty() {
-            // Image inside another image's alt text: only its alt survives.
-            return;
-        }
-        let alt = std::mem::take(&mut self.alt);
-        if !safe {
-            // Unsafe source: keep what the author wrote about the image, as text.
-            if self.figure {
-                self.push("<p>");
-            }
-            self.esc(&alt);
-            if self.figure {
-                self.push("</p>\n");
-            }
-            return;
-        }
-        if self.figure {
-            self.push("<figure>");
-        }
-        self.push("<img src=\"");
-        self.esc(&src);
-        self.push("\" alt=\"");
-        self.esc(&alt);
-        self.push("\" loading=\"lazy\" decoding=\"async\">");
-        if self.figure {
-            if !title.is_empty() {
-                self.push("<figcaption>");
-                self.esc(&title);
-                self.push("</figcaption>");
-            }
-            self.push("</figure>\n");
         }
     }
 

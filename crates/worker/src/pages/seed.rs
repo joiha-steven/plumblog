@@ -48,9 +48,32 @@ pub(super) async fn sample_settings<S: SettingsStore>(db: &S) -> Result<(), Stri
 pub async fn sample_posts<S: UserStore + PostStore + SettingsStore + TaxonomyStore>(
     db: &S,
 ) -> Result<usize, String> {
+    seed(db, false).await
+}
+
+/// [`sample_posts`] plus the specimen post in every language (`/__seed?specimen=1`): kept out
+/// of the plain seed so no list, feed or count in an older test changes.
+///
+/// # Errors
+/// The store call that failed, as a detail for the log.
+#[cfg(feature = "contract-tests")]
+pub async fn sample_posts_with_specimen<
+    S: UserStore + PostStore + SettingsStore + TaxonomyStore,
+>(
+    db: &S,
+) -> Result<usize, String> {
+    seed(db, true).await
+}
+
+async fn seed<S: UserStore + PostStore + SettingsStore + TaxonomyStore>(
+    db: &S,
+    specimen: bool,
+) -> Result<usize, String> {
     sample_settings(db).await?;
-    let src = SampleSource::get();
-    let posts = src.all_posts().to_vec();
+    let mut posts = SampleSource::get().all_posts().to_vec();
+    if specimen {
+        posts.extend(SampleSource::specimen());
+    }
     let owner = db
         .create_user(NewUser {
             login: "sample".to_owned(),

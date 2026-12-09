@@ -113,18 +113,14 @@ pub async fn handle(req: &Request, env: &Env) -> Result<Option<Response>> {
             Err(e) => Response::error(e.code.as_str(), 403).map(Some),
         };
     }
+    if let Some(name) = path.strip_prefix("/specimen/").filter(|_| method == "GET") {
+        return specimen_picture(name).map(Some);
+    }
     if path == PREVIEW && method == "POST" {
         return preview(req, env).await.map(Some);
     }
     if path == SEED && method == "POST" {
-        let store = D1Store::new(env.d1("DB")?);
-        if let Err(e) = store.wipe().await {
-            return Response::error(format!("wipe failed: {e}"), 500).map(Some);
-        }
-        return match crate::pages::seed::sample_posts(&store).await {
-            Ok(n) => Response::ok(format!("{n} posts")).map(Some),
-            Err(e) => Response::error(format!("seed failed: {e}"), 500).map(Some),
-        };
+        return seed(req, env).await.map(Some);
     }
     if path == PREFIX && method == "GET" {
         let all: Vec<&str> = contract::CASES
@@ -198,5 +194,40 @@ async fn preview(req: &Request, env: &Env) -> Result<Response> {
             Ok(Response::ok(html)?.with_headers(h))
         }
         Err(e) => Response::error(format!("preview failed: {e}"), 500),
+    }
+}
+
+/// The specimen post's pictures (`crates/worker/specimen/`), for screenshots and parity tests.
+fn specimen_picture(name: &str) -> Result<Response> {
+    let found = crate::pages::sample::SPECIMEN_ASSETS
+        .iter()
+        .find(|(n, _)| *n == name);
+    let Some((_, bytes)) = found else {
+        return Response::error("no such picture", 404);
+    };
+    let mut res = Response::from_bytes(bytes.to_vec())?;
+    res.headers_mut().set("content-type", "image/svg+xml")?;
+    Ok(res)
+}
+
+/// `POST /__seed`: empties the database and saves the sample site; `?specimen=1` adds the
+/// specimen post in every language.
+async fn seed(req: &Request, env: &Env) -> Result<Response> {
+    let store = D1Store::new(env.d1("DB")?);
+    if let Err(e) = store.wipe().await {
+        return Response::error(format!("wipe failed: {e}"), 500);
+    }
+    let specimen = req
+        .url()?
+        .query_pairs()
+        .any(|(k, v)| k == "specimen" && v == "1");
+    let seeded = if specimen {
+        crate::pages::seed::sample_posts_with_specimen(&store).await
+    } else {
+        crate::pages::seed::sample_posts(&store).await
+    };
+    match seeded {
+        Ok(n) => Response::ok(format!("{n} posts")),
+        Err(e) => Response::error(format!("seed failed: {e}"), 500),
     }
 }

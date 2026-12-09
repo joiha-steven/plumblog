@@ -42,7 +42,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
 
   const note = h("p", { class: "hint", hidden: true }, t("admin.update.offline"));
   const body = h("div", { class: "sec-body" });
-  const section = h("section", { class: "sec", "aria-labelledby": "upd-h" }, h("h2", { id: "upd-h" }, t("admin.update.title")), h("p", { class: "hint" }, t("admin.update.intro")), note, body);
+  const section = h("section", { class: "sec cols", "aria-labelledby": "upd-h" }, h("h2", { id: "upd-h" }, t("admin.update.title")), h("p", { class: "hint" }, t("admin.update.intro")), note, body);
   box.replaceChildren(section);
   let panel: TokenPanel | undefined;
   const progress = progressView();

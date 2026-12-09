@@ -1,12 +1,19 @@
 //! Reader stylesheets that ship with the core, for the themes that name them in `core_css`
-//! (theme.toml). A new sheet is one file in `core-css/` (`text` lives in `typography/sheets/`) and one row in [`SHEETS`].
+//! (theme.toml). A new sheet is one file in `core-css/` (`text` and `layout` live in `typography/sheets/`) and one row in [`SHEETS`] and in `build.rs`.
 
-use crate::css;
 use crate::theme::Theme;
 
+/// Minified by `build.rs`, once, so the wasm holds no comments and runs no minifier for them.
 const SHEETS: &[(&str, &str)] = &[
-    ("motion", include_str!("../core-css/motion.css")),
-    ("text", include_str!("../../../typography/sheets/text.css")),
+    (
+        "motion",
+        include_str!(concat!(env!("OUT_DIR"), "/motion.css")),
+    ),
+    ("text", include_str!(concat!(env!("OUT_DIR"), "/text.css"))),
+    (
+        "layout",
+        include_str!(concat!(env!("OUT_DIR"), "/layout.css")),
+    ),
 ];
 
 /// The named sheets, minified, in the order asked; a name listed twice is inlined once. A
@@ -17,7 +24,7 @@ pub(crate) fn load(names: &[String]) -> String {
     for (i, name) in names.iter().enumerate() {
         let sheet = SHEETS.iter().find(|(n, _)| n == name);
         if let Some((_, sheet)) = sheet.filter(|_| !names[..i].contains(name)) {
-            out.push_str(&css::minify(sheet));
+            out.push_str(sheet);
         }
     }
     out
@@ -40,5 +47,36 @@ impl Theme {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load;
+    use crate::css;
+
+    /// `build.rs` minifies the sheets; what is served must be what `css::minify` makes of the
+    /// source, so a change to the build step cannot alter the reader's CSS unnoticed.
+    #[test]
+    fn the_build_time_minify_is_the_theme_loaders() {
+        let sources = [
+            ("motion", include_str!("../core-css/motion.css")),
+            ("text", include_str!("../../../typography/sheets/text.css")),
+            (
+                "layout",
+                include_str!("../../../typography/sheets/layout.css"),
+            ),
+        ];
+        // Every sheet the core ships is checked: a fourth one must be added to `sources` too.
+        let names = super::core_css_names();
+        assert_eq!(
+            names.len(),
+            sources.len(),
+            "a sheet is missing from this test"
+        );
+        for name in names {
+            let (_, src) = sources.iter().find(|(n, _)| *n == name).expect(name);
+            assert_eq!(load(&[name.to_owned()]), css::minify(src), "{name}");
+        }
     }
 }
