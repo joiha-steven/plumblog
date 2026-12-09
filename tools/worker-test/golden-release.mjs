@@ -65,7 +65,10 @@ function unpack(archive, label) {
   const dir = join(ROOT, "target/upgrade", `${label}-${process.pid}-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
   const tar = spawnSync("tar", ["xzf", archive, "-C", dir], { encoding: "utf8" });
-  if (tar.status !== 0) throw new Error(`unpacking ${archive} failed: ${tar.stderr}`);
+  if (tar.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(`unpacking ${archive} failed: ${tar.stderr}`);
+  }
   return dir;
 }
 
@@ -74,13 +77,22 @@ export async function released(release) {
   const v = release.version;
   const target = cliTarget();
   if (!release.cli[target]) throw new Error(`releases.json has no ${target} CLI for v${v}`);
-  const dir = unpack(await asset(v, `plumblog-bundle-v${v}.tar.gz`, release.bundle), `v${v}`);
-  const cliDir = unpack(await asset(v, `blog-v${v}-${target}.tar.gz`, release.cli[target]), `v${v}-cli`);
-  const meta = JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8"));
-  if (meta.version !== v) throw new Error(`the v${v} bundle says it is version ${meta.version}`);
-  const bundle = { dir, worker: join(dir, "worker/entry.mjs"), assets: join(dir, "assets"), migrations: join(dir, "migrations") };
-  const remove = () => [dir, cliDir].forEach((d) => rmSync(d, { recursive: true, force: true }));
-  return { version: v, bundle, blog: join(cliDir, "blog"), remove };
+  const dirs = [];
+  const remove = () => dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
+  // A failure part way leaves nothing behind: the caller never got `remove`.
+  try {
+    const dir = unpack(await asset(v, `plumblog-bundle-v${v}.tar.gz`, release.bundle), `v${v}`);
+    dirs.push(dir);
+    const cliDir = unpack(await asset(v, `blog-v${v}-${target}.tar.gz`, release.cli[target]), `v${v}-cli`);
+    dirs.push(cliDir);
+    const meta = JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8"));
+    if (meta.version !== v) throw new Error(`the v${v} bundle says it is version ${meta.version}`);
+    const bundle = { dir, worker: join(dir, "worker/entry.mjs"), assets: join(dir, "assets"), migrations: join(dir, "migrations") };
+    return { version: v, bundle, blog: join(cliDir, "blog"), remove };
+  } catch (e) {
+    remove();
+    throw e;
+  }
 }
 
 /** This tree's `blog` binary and the fake API server, built once (cargo's own lock serialises builds). */
@@ -133,14 +145,22 @@ function blog(bin, dir, base, args) {
   return r.stdout;
 }
 
-/** `blog setup` of the release in a fresh site folder: { dir, out, code } (the owner's one-time code). */
-export function setUpSite(rel, fake) {
+/**
+ * `blog setup --domain <domain>` of the release in a fresh site folder: { dir, out, code } (the
+ * owner's one-time code). On failure the folder (it holds the token's .env) is removed.
+ */
+export function setUpSite(rel, fake, domain) {
   const dir = mkdtempSync(join(tmpdir(), "plumblog-golden-site-"));
-  writeFileSync(join(dir, ".env"), `CLOUDFLARE_API_TOKEN=${TOKEN}\n`);
-  const out = blog(rel.blog, dir, fake.base, ["setup"]);
-  const code = /^Setup code[^:]*: ([A-Z0-9-]+)$/m.exec(out)?.[1];
-  if (!code) throw new Error(`no setup code in the output of blog setup:\n${out}`);
-  return { dir, out, code };
+  try {
+    writeFileSync(join(dir, ".env"), `CLOUDFLARE_API_TOKEN=${TOKEN}\n`);
+    const out = blog(rel.blog, dir, fake.base, ["setup", "--domain", domain]);
+    const code = /^Setup code[^:]*: ([A-Z0-9-]+)$/m.exec(out)?.[1];
+    if (!code) throw new Error(`no setup code in the output of blog setup:\n${out}`);
+    return { dir, out, code };
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
+  }
 }
 
 /**

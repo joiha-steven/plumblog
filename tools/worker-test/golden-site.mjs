@@ -107,8 +107,9 @@ async function uploadMedia(api, m) {
 
 /**
  * Builds the sample blog on a Worker of a site `blog setup` just made: the owner (with setup's
- * one-time `code`; `siteId` salts the password), the settings, media, posts (translation,
- * renamed slug, draft, scheduled) and an approved reader comment. Returns the created items
+ * one-time `code`; `siteId` salts the password), the settings, a theme option, a tag, a series,
+ * media, posts (translation, renamed slug, edited with a revision, a page, draft, scheduled) and
+ * an approved reader comment. Returns the created items
  * by fixture ref.
  */
 export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86_400_000 }) {
@@ -119,6 +120,13 @@ export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86
   if (setup.status !== 201 || !setup.session) throw new Error(`owner setup: HTTP ${setup.status} ${setup.text.slice(0, 300)}`);
   const api = client(w, setup.session);
   for (const [key, value] of Object.entries(SITE.settings)) await api.ok("PUT", `/api/v1/settings/${key}`, { body: { value } });
+  for (const [theme, options] of Object.entries(SITE.theme_options)) {
+    for (const [key, value] of Object.entries(options)) await api.ok("PUT", `/api/v1/themes/${theme}/options/${key}`, { body: { value } });
+  }
+  const tags = {};
+  for (const t of SITE.tags) tags[t.ref] = (await api.ok("POST", "/api/v1/tags", { body: { slug: t.slug, name: t.name } })).json;
+  const series = {};
+  for (const s of SITE.series) series[s.ref] = (await api.ok("POST", "/api/v1/series", { body: { slug: s.slug, title: s.title, description: s.description } })).json;
 
   const media = {};
   for (const m of SITE.media) media[m.ref] = await uploadMedia(api, m);
@@ -126,12 +134,18 @@ export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86
   for (const p of SITE.posts) {
     const markdown = p.markdown.replace(/\{\{(\w+)\}\}/g, (_, ref) => media[ref].src);
     const at = p.status === "scheduled" ? scheduledAt : p.published_at ? Date.parse(p.published_at) : undefined;
-    const body = { lang: p.lang, slug: p.slug, title: p.title, markdown, status: p.status, published_at: at, client_id: randomUUID() };
+    const body = { kind: p.kind ?? "post", lang: p.lang, slug: p.slug, title: p.title, markdown, status: p.status, published_at: at, client_id: randomUUID() };
+    if (p.tags) body.tags = p.tags.map((ref) => tags[ref].id);
+    if (p.series) Object.assign(body, { series_id: series[p.series].id, series_position: p.series_position });
     if (p.translation_of) body.translation_of = posts[p.translation_of].id;
     if (p.cover) body.cover_media_id = media[p.cover].id;
     if (p.comments_enabled !== undefined) body.comments_enabled = p.comments_enabled;
     let post = (await api.ok("POST", "/api/v1/posts", { body })).json;
     if (p.rename_to) post = (await api.ok("PATCH", `/api/v1/posts/${post.id}`, { body: { expected_version: post.version, slug: p.rename_to } })).json;
+    if (p.edit_markdown) {
+      const edited = p.edit_markdown.replace(/\{\{(\w+)\}\}/g, (_, ref) => media[ref].src);
+      post = (await api.ok("PATCH", `/api/v1/posts/${post.id}`, { body: { expected_version: post.version, markdown: edited } })).json;
+    }
     posts[p.ref] = post;
   }
 
@@ -147,5 +161,5 @@ export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86
     await api.ok("PUT", `/api/v1/comments/${row.id}/status`, { body: { status: c.status } });
     comments[c.name] = row.id;
   }
-  return { cookie: setup.session, media, posts, comments };
+  return { cookie: setup.session, media, tags, series, posts, comments };
 }

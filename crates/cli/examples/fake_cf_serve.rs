@@ -53,6 +53,9 @@ fn main() {
     st.accounts.push(("acc1".into(), "Golden blog".into()));
     st.tokens.insert(token.clone(), Token::user(PERMISSIONS));
     st.subdomain = Some("golden".into());
+    // The zone of the fixture's custom domain (site.json `domain`), as `blog setup --domain` looks it up.
+    st.zones
+        .push(json!({"id": "zone-golden", "name": "example.org", "account": {"id": "acc1"}}));
     st.d1_file = Some(file.into());
     // `blog setup`'s default Worker name: the deploy's smoke check asks this script's version.
     st.site.script = "plumblog".into();

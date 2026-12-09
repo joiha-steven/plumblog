@@ -9,8 +9,9 @@
 //      into the local bucket;
 //   4. this tree's Worker serves the same D1 and R2 with the secrets setup put; snapshot.
 // golden-check.mjs compares the two per object and field. What differs from Cloudflare: the
-// Worker the deploy uploads goes to the fake (the local one is the same build), and the site is
-// served on a local origin.
+// Worker the deploy uploads goes to the fake (the local one is the same build), the site is
+// served on a local origin (the stored custom-domain origin is checked around the deploy), and
+// the passkey is written by SQL.
 import assert from "node:assert/strict";
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
@@ -21,6 +22,15 @@ import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./gold
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
 const setOrigin = (url) => `UPDATE settings SET value_json = '${JSON.stringify(url)}' WHERE key = 'origin';`;
+const storedOrigin = (dir) => d1Query(dir, "SELECT value_json FROM settings WHERE key = 'origin'")[0]?.value_json;
+// What this tree's migrations add to rows the release made, and why that is not a change to
+// the owner's data; diff() reports anything else new. 0041: comments by signed-in commenters.
+const UPGRADE_ADDS = Object.fromEntries(
+  ["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"]),
+);
+// A passkey needs a real authenticator to register, so the one in the sample is written as
+// the Worker stores it (crates/worker passkey.rs), before the first snapshot.
+const PASSKEY = "INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, name, created_at, last_used_at) VALUES (1, 1, 'Z29sZGVuLWNyZWRlbnRpYWw', 'pQECAyYgASFYIGdvbGRlbi1wdWJsaWMta2V5LXgtY29vcmRpbmF0ZS0wMQ', 3, 'Laptop', 1764000000000, 1764100000000)";
 const CRON = `/cdn-cgi/local/scheduled?cron=${encodeURIComponent("*/10 * * * *")}`;
 const head = buildHeadCli();
 
@@ -43,7 +53,7 @@ async function mutated(state, vars, mutate) {
 
 for (const release of RELEASES) {
   describe(`upgrade from v${release.version}`, () => {
-    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut;
+    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut, originAfterDeploy;
     const workers = [];
 
     before(async () => {
@@ -51,16 +61,22 @@ for (const release of RELEASES) {
       rel = await released(release);
       stateDir = makeStateDir();
       fake = await fakeCloudflare(head.fake, stateDir.dir, rel.bundle);
-      site = setUpSite(rel, fake);
+      site = setUpSite(rel, fake, SITE.domain);
       secrets = (await fake.dump()).secrets.plumblog;
+      // The site's own origin, as setup stored it; each local Worker serves on its own URL in between.
+      const origin = storedOrigin(stateDir.dir);
+      assert.equal(origin, JSON.stringify(`https://${SITE.domain}`), "setup stored the custom domain as the origin");
       const old = await startRelease(rel, stateDir.dir, siteVars(secrets, stub), setOrigin);
       workers.push(old);
       const siteId = JSON.parse(d1Query(stateDir.dir, "SELECT value_json FROM settings WHERE key = 'site_id'")[0].value_json);
       built = { siteId, ...(await buildSite(old, { code: site.code, siteId })) };
+      d1Exec(stateDir.dir, PASSKEY);
       beforeSnap = await snapshot({ state: stateDir.dir, url: old.url });
       await old.stop({ keepState: true });
+      d1Exec(stateDir.dir, `UPDATE settings SET value_json = '${origin}' WHERE key = 'origin'`);
 
       deployOut = deploy(head, site, fake);
+      originAfterDeploy = storedOrigin(stateDir.dir);
       const deployed = await fake.dump();
       assert.deepEqual(deployed.secrets.plumblog, secrets, "the deploy keeps the secrets setup put");
       mirrorR2(deployed.objects, stateDir.dir);
@@ -82,7 +98,8 @@ for (const release of RELEASES) {
     const postOf = (ref) => afterSnap[`post ${built.posts[ref].id}`];
 
     test("every object and field comes through unchanged", () => {
-      const lines = diff(beforeSnap, afterSnap);
+      assert.equal(originAfterDeploy, JSON.stringify(`https://${SITE.domain}`), "the deploy keeps the custom-domain origin");
+      const lines = diff(beforeSnap, afterSnap, UPGRADE_ADDS);
       console.log(report(`v${release.version} -> this tree`, beforeSnap, lines));
       assert.deepEqual(lines, []);
       const applied = d1Query(stateDir.dir, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
@@ -130,6 +147,17 @@ for (const release of RELEASES) {
       assert.ok(pho.comments_shown.includes(comment), "the approved comment shows on the post");
       const moved = afterSnap["redirect /vi/pho-ha-noi-cu"];
       assert.equal(moved?.reader["/pho-ha-noi-cu"], "301 /pho-ha-noi", "the old slug redirects to the new one");
+      const tag = SITE.tags[0];
+      assert.equal(afterSnap[`tag ${built.tags.street.id}`].name, tag.name, "the tag keeps its display name");
+      assert.ok(afterSnap[`list /tag/${tag.slug}`].heading.includes(tag.name), "the tag page shows its display name");
+      const series = afterSnap[`list /series/${SITE.series[0].slug}`];
+      assert.deepEqual(series.links, [pho.url, postOf("bun").url], "the series lists its two posts in order");
+      assert.equal(postOf("about").kind, "page");
+      assert.equal(postOf("about").reader_status, 200, "the page");
+      assert.ok(afterSnap["list /"].links.includes(pho.url), "the home page lists the post");
+      assert.deepEqual(afterSnap["option theme/spring/list_images"].value, true, "the theme option");
+      assert.equal(Object.keys(afterSnap).filter((k) => k.startsWith("revision ")).length >= 1, true, "the edit kept a revision");
+      assert.ok(afterSnap["passkey 1"], "the passkey");
       const feeds = Object.entries(afterSnap).filter(([k]) => /^feed \/(\w\w\/)?feed\./.test(k));
       for (const p of [pho, en]) {
         const listed = feeds.flatMap(([, f]) => f.links).filter((l) => l === p.url);
@@ -163,7 +191,7 @@ for (const release of RELEASES) {
       assert.equal(feed.items.filter((i) => i.url.endsWith(`/${later.slug}`)).length, 1, "in the feed once");
     });
 
-    test("the checker names exactly what a same-size image swap and a blanked post change", async () => {
+    test("the checker names exactly what a same-size image swap, a blanked post and a deleted revision change", async () => {
       const vars = siteVars(secrets, stub);
       const clean = await snapshot({ state: stateDir.dir, url: worker.url });
       // One stored image's bytes replaced by others of its size.
@@ -193,6 +221,12 @@ for (const release of RELEASES) {
       const url = postOf("pho-en").url;
       assert.ok(blankLines.some((l) => l.startsWith(`post ${pid} (${url}): html_sha256 `)), "the stored HTML is named");
       for (const l of blankLines) assert.ok(l.startsWith(`post ${pid} (`) || l.includes(`item ${url} `), `a line about something else: ${l}`);
+      // One revision row deleted.
+      const rev = d1Query(stateDir.dir, "SELECT id, post_id FROM revisions ORDER BY id LIMIT 1")[0];
+      const pruned = await mutated(stateDir.dir, vars, (dir) => d1Exec(dir, `DELETE FROM revisions WHERE id = ${rev.id}`));
+      const revLines = diff(clean, pruned);
+      console.log(report("deleted revision", clean, revLines));
+      assert.deepEqual(revLines, [`revision ${rev.id} (post ${rev.post_id}): missing after`]);
     });
   });
 }

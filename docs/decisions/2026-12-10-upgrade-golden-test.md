@@ -18,15 +18,24 @@ What still differs from production:
 - The Worker that serves the site is this tree's test build under `wrangler dev`. The Worker the
   deploy uploads goes to the fake.
 - The deploy's smoke check goes to the fake, as in the CLI's deploy tests.
-- The site is served on a local origin, so the `origin` row is pointed at the local URL and
-  compared by shape.
+- Setup gives the site a custom domain, but each Worker serves it on a local URL, so the `origin`
+  row points there while a Worker runs. The stored origin is put back before the deploy and
+  asserted unchanged straight after it, before the new Worker starts. Snapshots compare it by
+  shape.
+- The sample's one passkey is written by SQL as the Worker stores it: registering one needs a
+  real authenticator.
 
 The CLI asset for the test machine must be pinned in `releases.json`. If it is missing, the
 test fails. It never builds the old CLI from source.
 
 `golden-check.mjs` snapshots storage and reader output, keyed by object, and reports one line
-per differing field. The test proves the checker works with two mutations of a copy of the
-site: an image swapped for bytes of the same size, and a post's stored HTML blanked. Each must
+per differing field. Stored rows are read whole, every column, so a column the release had and
+the upgrade changed is caught without listing it. A setting or column the upgrade adds is a
+difference too, unless the test names it with the reason. What is compared, and what is not and
+why, is the Upgrade row of ARCHITECTURE's Testing table.
+
+The test proves the checker works with three mutations of a copy of the site: an image swapped
+for bytes of the same size, a post's stored HTML blanked, and one revision row deleted. Each must
 be named exactly.
 
 workerd has no fake clock, so the scheduled post is published by moving its time to now. A new
