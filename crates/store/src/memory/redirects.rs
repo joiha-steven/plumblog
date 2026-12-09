@@ -185,6 +185,8 @@ impl RedirectStore for MemoryStore {
             let old = normalize_from(replaces);
             s.redirects.remove(&other_spelling(&lang, &old));
             s.redirects.remove(&old);
+            // A row as listed: rows from before every trailing slash was dropped kept one.
+            s.redirects.remove(&normalize_to(replaces));
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())
@@ -209,13 +211,15 @@ impl RedirectStore for MemoryStore {
         }))
     }
 
-    async fn delete_redirect(&self, from: &str) -> Result<()> {
+    async fn delete_redirect(&self, raw: &str) -> Result<()> {
         self.write(|s| {
             let lang = s.default_lang();
-            let from = normalize_from(from);
+            let from = normalize_from(raw);
             let a = s.redirects.remove(&other_spelling(&lang, &from));
             let b = s.redirects.remove(&from);
-            if a.is_some() || b.is_some() {
+            // A row as listed: rows from before every trailing slash was dropped kept one.
+            let c = s.redirects.remove(&normalize_to(raw));
+            if a.is_some() || b.is_some() || c.is_some() {
                 s.bump();
             }
             Ok(())

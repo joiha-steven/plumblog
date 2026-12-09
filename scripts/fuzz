@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Runs the cargo-fuzz targets in fuzz/ (docs/decisions/2026-12-10-fuzz-targets.md).
-#   scripts/fuzz [--seconds N] [target ...]   default 60 s each, every target
+#   scripts/fuzz [--seconds N] [--quiet] [target ...]   default 60 s each, every target
 # The corpus starts from the Markdown fixtures and fuzz/seeds/<target>/ and grows in
 # target/fuzz-corpus/. A crash leaves its input in target/fuzz-artifacts/<target>/ and the run
 # exits 1; turn it into a unit test in the crate that failed (red, then the fix).
+# --quiet (the public nightly): the fuzzer's output goes to target/fuzz-logs/ only and a crash
+# prints just its target's name. A sanitizer crash may be an XSS bypass, and a public run log
+# would hand the input to anyone (docs/decisions/2026-12-10-fuzz-targets.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,10 +15,12 @@ fail() { echo "fuzz: FAIL: $1" >&2; exit 1; }
 FUZZ_NIGHTLY=nightly-2026-11-20 # libFuzzer needs nightly sanitizer flags; pinned so a run is repeatable
 CARGO_FUZZ_VERSION=0.13.2
 seconds=60
+quiet=false
 targets=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --seconds) seconds=${2:?}; shift 2 ;;
+    --quiet) quiet=true; shift ;;
     -*) fail "unknown argument $1" ;;
     *) targets+=("$1"); shift ;;
   esac
@@ -25,23 +30,32 @@ done
 rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal > /dev/null || fail "installing $FUZZ_NIGHTLY failed"
 
 cf_dir=target/tools/cargo-fuzz-$CARGO_FUZZ_VERSION
-if [ ! -x "$cf_dir/bin/cargo-fuzz" ]; then
-  echo "fuzz: installing cargo-fuzz $CARGO_FUZZ_VERSION (first run only)"
-  mkdir -p "$cf_dir/bin"
-  if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then
-    tgz=$cf_dir/cargo-fuzz.tar.gz
-    curl -fsSL --retry 3 -o "$tgz" \
+mkdir -p "$cf_dir/bin"
+if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then
+  # The tarball is kept and its sha256 checked on every run, then unpacked again: a cached binary
+  # is never trusted on its own.
+  tgz=$cf_dir/cargo-fuzz.tar.gz
+  if [ ! -s "$tgz" ]; then
+    echo "fuzz: downloading cargo-fuzz $CARGO_FUZZ_VERSION (first run only)"
+    # The file is checked too: curl with --retry was seen exiting 0 after a refused connection.
+    if ! curl -fsSL --retry 3 -o "$tgz.part" \
       "https://github.com/rust-fuzz/cargo-fuzz/releases/download/$CARGO_FUZZ_VERSION/cargo-fuzz-$CARGO_FUZZ_VERSION-x86_64-unknown-linux-musl.tar.gz" \
-      || fail "downloading cargo-fuzz $CARGO_FUZZ_VERSION failed (offline?)"
-    got=$(sha256sum "$tgz" | cut -d' ' -f1)
-    want=b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c
-    [ "$got" = "$want" ] || { rm -f "$tgz"; fail "cargo-fuzz download sha256 $got != pinned $want"; }
-    tar -xzf "$tgz" -C "$cf_dir/bin" || fail "unpacking cargo-fuzz failed"
-    rm -f "$tgz"
-  else
-    # No prebuilt binary for this platform: built from crates.io at the pinned version and lockfile.
-    cargo install -q "cargo-fuzz@$CARGO_FUZZ_VERSION" --locked --root "$cf_dir" || fail "cargo install cargo-fuzz failed"
+      || [ ! -s "$tgz.part" ]; then
+      rm -f "$tgz.part"
+      fail "downloading cargo-fuzz $CARGO_FUZZ_VERSION failed (offline?)"
+    fi
+    mv "$tgz.part" "$tgz"
   fi
+  got=$(sha256sum "$tgz" | cut -d' ' -f1)
+  want=b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c
+  [ "$got" = "$want" ] || { rm -f "$tgz"; fail "cargo-fuzz tarball sha256 $got != pinned $want"; }
+  rm -f "$cf_dir/bin/cargo-fuzz"
+  tar -xzf "$tgz" -C "$cf_dir/bin" || fail "unpacking cargo-fuzz failed"
+elif [ ! -x "$cf_dir/bin/cargo-fuzz" ]; then
+  echo "fuzz: installing cargo-fuzz $CARGO_FUZZ_VERSION (first run only)"
+  # No prebuilt binary for this platform: built from crates.io (checksummed by Cargo) at the
+  # pinned version with its own lockfile.
+  cargo install -q "cargo-fuzz@$CARGO_FUZZ_VERSION" --locked --root "$cf_dir" || fail "cargo install cargo-fuzz failed"
 fi
 export PATH="$PWD/$cf_dir/bin:$PATH"
 export CARGO_TARGET_DIR=$PWD/target/fuzz-build
@@ -55,10 +69,23 @@ for t in "${targets[@]}"; do
   [ ! -d "fuzz/seeds/$t" ] || cp fuzz/seeds/"$t"/* "$corpus/"
   [ "$t" != markdown ] || cp crates/markdown/tests/fixtures/*.md "$corpus/"
   echo "fuzz: $t for $seconds s"
-  if ! cargo "+$FUZZ_NIGHTLY" fuzz run --fuzz-dir fuzz "$t" "$corpus" -- \
-    -max_total_time="$seconds" -rss_limit_mb=2048 -artifact_prefix="$artifacts/" -print_final_stats=1; then
+  log=/dev/stdout
+  if $quiet; then
+    mkdir -p target/fuzz-logs
+    log=target/fuzz-logs/$t.log
+  fi
+  if cargo "+$FUZZ_NIGHTLY" fuzz run --fuzz-dir fuzz "$t" "$corpus" -- \
+    -max_total_time="$seconds" -rss_limit_mb=2048 -artifact_prefix="$artifacts/" -print_final_stats=1 > "$log" 2>&1; then
+    if $quiet; then
+      grep -E '^stat::number_of_executed_units' "$log" | sed "s/^/fuzz: $t /" || echo "fuzz: $t: no run count in its log"
+    fi
+  else
     crashed+=("$t")
-    echo "fuzz: $t CRASHED; input kept in $artifacts/ (reproduce: cargo +$FUZZ_NIGHTLY fuzz run --fuzz-dir fuzz $t <file>)" >&2
+    if $quiet; then
+      echo "fuzz: $t CRASHED (details withheld from this public log)" >&2
+    else
+      echo "fuzz: $t CRASHED; input kept in $artifacts/ (reproduce: cargo +$FUZZ_NIGHTLY fuzz run --fuzz-dir fuzz $t <file>)" >&2
+    fi
   fi
 done
 [ ${#crashed[@]} -eq 0 ] || fail "crash in: ${crashed[*]} (above)"

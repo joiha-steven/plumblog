@@ -410,11 +410,17 @@ impl D1Store {
             )?);
         }
         if let Some(old) = replaces {
+            // The row as listed too: rows from before every trailing slash was dropped kept one.
+            let listed = normalize_to(old);
             let old = normalize_from(old);
             stmts.push(self.stmt(
                 "replace_redirect_old",
-                "DELETE FROM redirects WHERE from_path IN (?, ?)",
-                &[text(&old), text(&other_spelling(&lang, &old))],
+                "DELETE FROM redirects WHERE from_path IN (?, ?, ?)",
+                &[
+                    text(&old),
+                    text(&other_spelling(&lang, &old)),
+                    text(&listed),
+                ],
             )?);
         }
         stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
@@ -498,14 +504,20 @@ impl RedirectStore for D1Store {
         self.put_redirect_after(Some(replaces), from, to, now).await
     }
 
-    async fn delete_redirect(&self, from: &str) -> Result<()> {
+    async fn delete_redirect(&self, raw: &str) -> Result<()> {
         let lang = site_lang(self).await?;
-        let from = normalize_from(from);
-        let both = [text(&from), text(&other_spelling(&lang, &from))];
+        let from = normalize_from(raw);
+        // The row as listed too: rows from before every trailing slash was dropped kept one
+        // (`/old//` was stored as `/old/`), which no request reaches and only this removes.
+        let all = [
+            text(&from),
+            text(&other_spelling(&lang, &from)),
+            text(&normalize_to(raw)),
+        ];
         let del = self.stmt(
             "delete_redirect",
-            "DELETE FROM redirects WHERE from_path IN (?, ?)",
-            &both,
+            "DELETE FROM redirects WHERE from_path IN (?, ?, ?)",
+            &all,
         )?;
         self.batch("delete_redirect", vec![del]).await.map(drop)
     }
