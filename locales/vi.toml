@@ -3160,7 +3160,7 @@ what = "Bộ chữ gửi kèm {family} nhưng không có phông dự phòng kh�
 fix = "Dựng lại bộ chữ bằng `scripts/subset-fonts`, để chữ không nhảy khi phông tải xong."
 
 [typography.finding.level0_incomplete]
-what = "Theme chưa khai báo: {missing}."
+what = "Theme chưa khai báo `{field}`."
 fix = "Khai báo `font`, `size`, `leading` và `measure` trong `[typography]` cùng `level0 = 1`, để trình soạn khớp với theme."
 
 [typography.error]
@@ -3172,5 +3172,6 @@ no_set = "Đã bật `engine` nhưng thiếu `font_set`. Hãy chọn một bộ 
 set_without_engine = "`font_set` phải đi cùng `engine = 1`."
 both_levels = "Trong `[typography]` chỉ dùng `engine` hoặc `level0`, không dùng cả hai."
 font_at_level1 = "`font` dành cho theme không dùng bộ máy chữ. Khi có `engine`, bộ chữ chọn phông: hãy bỏ `font`."
+level0_unversioned = "`font`, `size`, `leading` và `measure` cần có `level0 = 1` đi kèm, để lõi biết theme theo bản quy ước nào."
 level0_field = "Mức 0 không đọc `{field}`. Mức 0 chỉ nhận `font`, `size`, `leading` và `measure`."
 bad_size = "`size` hoặc `size_ramp` không vẽ được: cỡ và độ rộng phải tăng từ số thứ nhất đến số thứ hai."

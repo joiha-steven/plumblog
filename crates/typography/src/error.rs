@@ -22,6 +22,8 @@ pub enum Error {
     BothLevels,
     /// `font` at level 1 and up: the set owns the fonts.
     FontAtLevel1,
+    /// Level 0 values without `level0 = <version>`.
+    Level0Unversioned,
     /// A key level 0 does not read.
     Level0Field(&'static str),
     /// A `size` or `size_ramp` that cannot be drawn.
@@ -41,6 +43,7 @@ impl Error {
             Self::SetWithoutEngine => key!("typography.error.set_without_engine"),
             Self::BothLevels => key!("typography.error.both_levels"),
             Self::FontAtLevel1 => key!("typography.error.font_at_level1"),
+            Self::Level0Unversioned => key!("typography.error.level0_unversioned"),
             Self::Level0Field(_) => key!("typography.error.level0_field"),
             Self::BadSize => key!("typography.error.bad_size"),
         }

@@ -129,23 +129,23 @@ pub fn resolve(
         .families
         .iter()
         .find(|f| Some(f.name.as_str()) == text_family);
-    let no_fallback = match (set.generated.files.is_empty(), text, text_family) {
-        (true, _, _) => None,
-        (false, Some(f), _) if f.fallback.is_some() => None,
-        (false, _, family) => Some(family.unwrap_or("text")),
-    };
+    let no_fallback = floor::families_without_fallback(&set);
     let findings = floor::check(
         &profile,
         &floor::Facts {
             rec: &set.recommend,
             lang: &lang,
             missing_subset: missing_subset.as_deref(),
-            no_fallback,
+            no_fallback: &no_fallback,
             avg_width: text.map(|f| f.avg_width),
         },
     );
     Ok(Resolved {
-        vars_css: vars::vars_css(&profile, &core_profile()),
+        vars_css: format!(
+            "{}{}",
+            vars::vars_css(&profile, &core_profile()),
+            vars::script_css(&set)
+        ),
         faces_css: faces::faces_css(&set, fonts_base, scope),
         preload: faces::preload(&set, fonts_base, &langs),
         profile,
@@ -188,7 +188,7 @@ fn level0(d: &Declaration, profile: Profile, lang: &str) -> Resolved {
             rec: &rec,
             lang,
             missing_subset: None,
-            no_fallback: None,
+            no_fallback: &[],
             avg_width: None,
         },
     );
@@ -203,7 +203,7 @@ fn level0(d: &Declaration, profile: Profile, lang: &str) -> Resolved {
     .map(|(n, _)| *n)
     .collect();
     if !missing.is_empty() {
-        findings.push(floor::level0_incomplete(&missing));
+        findings.extend(floor::level0_incomplete(&missing));
     }
     Resolved {
         vars_css: String::new(),

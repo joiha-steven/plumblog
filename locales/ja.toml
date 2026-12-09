@@ -3207,7 +3207,7 @@ what = "このセットは {family} を含みますが、寸法を合わせた�
 fix = "`scripts/subset-fonts` でセットを作り直すと、フォントの読み込み時に文字がずれません。"
 
 [typography.finding.level0_incomplete]
-what = "テーマが次を宣言していません: {missing}。"
+what = "テーマが `{field}` を宣言していません。"
 fix = "エディタをテーマに合わせるため、`[typography]` に `level0 = 1` と `font`・`size`・`leading`・`measure` を宣言してください。"
 
 [typography.error]
@@ -3219,5 +3219,6 @@ no_set = "`engine` はありますが `font_set` がありません。`writer` �
 set_without_engine = "`font_set` には `engine = 1` が必要です。"
 both_levels = "`[typography]` では `engine` か `level0` のどちらか一方だけを使ってください。"
 font_at_level1 = "`font` はエンジンを使わないテーマ用です。`engine` を使うときはフォントセットがフォントを選ぶので、`font` を削除してください。"
+level0_unversioned = "`font`・`size`・`leading`・`measure` には `level0 = 1` を併記してください。テーマがどの規約に従うかをコアが判断できます。"
 level0_field = "レベル0では `{field}` を読みません。レベル0で使えるのは `font`・`size`・`leading`・`measure` です。"
 bad_size = "`size` または `size_ramp` を描画できません。サイズも幅も、1つ目の数値から2つ目へ大きくなる必要があります。"

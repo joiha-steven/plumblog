@@ -21,16 +21,17 @@ pub(crate) struct Set {
     install: Option<String>,
     #[serde(default)]
     #[allow(dead_code)]
-    source: Vec<serde_json::Value>,
+    source: Vec<Source>,
     #[serde(default)]
     #[allow(dead_code)]
-    subset: Vec<serde_json::Value>,
+    subset: Vec<Subset>,
     #[serde(default)]
     #[allow(dead_code)]
-    features: serde_json::Value,
+    features: BTreeMap<String, Vec<String>>,
+    // Read by the script, and by the test that ties the generated preload flags to it.
     #[serde(default)]
-    #[allow(dead_code)]
-    build: Vec<Build>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) build: Vec<Build>,
     #[serde(default)]
     #[allow(dead_code)]
     fallback: Vec<FallbackDef>,
@@ -42,16 +43,51 @@ pub(crate) struct Set {
     pub(crate) generated: Generated,
 }
 
+/// A release archive, pinned by hash. Read by `scripts/subset-fonts`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
-struct Build {
+struct Source {
+    name: String,
+    url: String,
+    sha256: String,
+    #[serde(default)]
+    license: Option<String>,
+    #[serde(default)]
+    license_out: Option<String>,
+    #[serde(default)]
+    measure_only: bool,
+}
+
+/// A unicode-range group a code point is claimed by, in order.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct Subset {
+    name: String,
+    ranges: String,
+}
+
+/// A variable axis: a number pins it, `[min, max]` keeps a range.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum Axis {
+    Pin(f64),
+    Range([f64; 2]),
+}
+
+/// One variable-font instance the script builds into subsets.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub(crate) struct Build {
     source: String,
     file: String,
-    family: String,
+    pub(crate) family: String,
     style: String,
-    stem: String,
-    axes: serde_json::Value,
+    pub(crate) stem: String,
+    axes: BTreeMap<String, Axis>,
     features: String,
     #[serde(default)]
     subsets: Option<Vec<String>>,
@@ -59,7 +95,7 @@ struct Build {
     metrics: bool,
     /// Subsets of this build the reader preloads (a face a page's first paint needs).
     #[serde(default)]
-    preload: Vec<String>,
+    pub(crate) preload: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -247,5 +283,55 @@ mod tests {
         let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
         v["generated"]["file"][0]["subsett"] = "x".into();
         assert!(parse(&v.to_string()).is_err());
+        for (table, key) in [
+            ("source", "urll"),
+            ("subset", "rangess"),
+            ("build", "stemm"),
+            ("fallback", "locall"),
+        ] {
+            let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
+            v[table][0][key] = "x".into();
+            assert!(parse(&v.to_string()).is_err(), "{table}.{key}");
+        }
+        let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
+        v["features"]["text"] = "not a list".into();
+        assert!(parse(&v.to_string()).is_err());
+    }
+
+    #[test]
+    fn the_generated_preload_flags_are_the_builds_preload_lists() {
+        for (name, json) in SETS {
+            let set = parse(json).unwrap();
+            for f in &set.generated.files {
+                let build = set
+                    .build
+                    .iter()
+                    .find(|b| f.name == format!("{}-{}.woff2", b.stem, f.subset))
+                    .unwrap_or_else(|| panic!("{name}: {} has no build", f.name));
+                assert_eq!(f.family, build.family, "{}", f.name);
+                assert_eq!(
+                    f.preload,
+                    build.preload.contains(&f.subset),
+                    "{name}: {} preload flag is stale: rerun scripts/subset-fonts",
+                    f.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_fallback_family_is_named_in_a_stack() {
+        for (name, json) in SETS {
+            let set = parse(json).unwrap();
+            let stacks = format!(
+                "{} {} {}",
+                set.stack.text, set.stack.display, set.stack.mono
+            );
+            for fam in &set.generated.families {
+                if let Some(fb) = &fam.fallback {
+                    assert!(stacks.contains(fb.as_str()), "{name}: {fb} is in no stack");
+                }
+            }
+        }
     }
 }

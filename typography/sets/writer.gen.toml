@@ -178,6 +178,21 @@ descent_override = "22.73%"
 line_gap_override = "0%"
 
 [[family]]
+name = "Inter Display"
+units_per_em = 2048
+ascent = 1984
+descent = -494
+line_gap = 0
+x_height = 1056
+avg_width = 0.4947
+fallback = "Inter-Display-fallback"
+local = ["Arial", "Liberation Sans"]
+size_adjust = "101.67%"
+ascent_override = "95.28%"
+descent_override = "23.72%"
+line_gap_override = "0%"
+
+[[family]]
 name = "JetBrains Mono"
 units_per_em = 1000
 ascent = 1020

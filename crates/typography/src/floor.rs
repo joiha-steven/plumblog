@@ -101,8 +101,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) lang: &'a str,
     /// A subset the page language needs that the set does not carry.
     pub(crate) missing_subset: Option<&'a str>,
-    /// The text family, when the set ships it without a metric-matched fallback.
-    pub(crate) no_fallback: Option<&'a str>,
+    /// Families the set ships without a metric-matched fallback.
+    pub(crate) no_fallback: &'a [String],
     pub(crate) avg_width: Option<f64>,
 }
 
@@ -152,18 +152,70 @@ pub(crate) fn check(profile: &Profile, facts: &Facts<'_>) -> Vec<Finding> {
             ],
         ));
     }
-    if let Some(family) = facts.no_fallback {
+    for family in facts.no_fallback {
         out.push(finding(
             FindingCode::NoMetricFallback,
-            &[("family", family.to_owned())],
+            &[("family", family.clone())],
         ));
     }
     out
 }
 
-pub(crate) fn level0_incomplete(missing: &[&str]) -> Finding {
-    finding(
-        FindingCode::Level0Incomplete,
-        &[("missing", missing.join(", "))],
-    )
+/// One finding per value a level 0 theme left out (`field` is the key's own name).
+pub(crate) fn level0_incomplete(missing: &[&str]) -> Vec<Finding> {
+    missing
+        .iter()
+        .map(|field| {
+            finding(
+                FindingCode::Level0Incomplete,
+                &[("field", (*field).to_owned())],
+            )
+        })
+        .collect()
+}
+
+/// Families the set ships a file for that have no metric-matched fallback face of their own.
+pub(crate) fn families_without_fallback(set: &crate::set::Set) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in &set.generated.files {
+        let covered = set
+            .generated
+            .families
+            .iter()
+            .any(|g| g.name == f.family && g.fallback.is_some());
+        if !covered && !out.contains(&f.family) {
+            out.push(f.family.clone());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn writer() -> serde_json::Value {
+        serde_json::from_str(crate::set::set_json("writer").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_writer_set_has_a_fallback_for_all_three_families() {
+        let set = crate::set::parse(&writer().to_string()).unwrap();
+        assert!(families_without_fallback(&set).is_empty());
+    }
+
+    #[test]
+    fn every_family_without_one_is_named() {
+        let mut v = writer();
+        for fam in v["generated"]["family"].as_array_mut().unwrap() {
+            if fam["name"] != "Inter" {
+                fam.as_object_mut().unwrap().remove("fallback");
+            }
+        }
+        let set = crate::set::parse(&v.to_string()).unwrap();
+        assert_eq!(
+            families_without_fallback(&set),
+            ["Inter Display", "JetBrains Mono"]
+        );
+    }
 }

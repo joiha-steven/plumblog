@@ -52,6 +52,62 @@ pub(crate) fn vars_css(profile: &Profile, core: &Profile) -> String {
     format!(":root{{{out}}}")
 }
 
+/// Words that end a font stack's named families: system fonts for a script go before them.
+const GENERIC: [&str; 7] = [
+    "system-ui",
+    "-apple-system",
+    "ui-monospace",
+    "sans-serif",
+    "serif",
+    "monospace",
+    "cursive",
+];
+
+/// `stack` with `extra` families placed before its first generic family (or at the end).
+fn with_system(stack: &str, extra: &str) -> String {
+    let mut items: Vec<&str> = stack.split(',').map(str::trim).collect();
+    let at = items
+        .iter()
+        .position(|i| GENERIC.contains(i))
+        .unwrap_or(items.len());
+    items.insert(at, extra);
+    items.join(", ")
+}
+
+/// The `:lang()` selectors that reach a normalised tag: `zh-hans` is `zh` and the Simplified
+/// regions, `zh-hant` the Traditional script and regions (emitted after, so it wins for
+/// `zh-TW`, which `:lang(zh)` also matches).
+fn selectors(tag: &str) -> String {
+    let langs: Vec<&str> = match tag {
+        "zh-hans" => vec!["zh", "zh-Hans", "zh-CN", "zh-SG"],
+        "zh-hant" => vec!["zh-Hant", "zh-TW", "zh-HK", "zh-MO"],
+        other => vec![other],
+    };
+    langs
+        .iter()
+        .map(|l| format!(":lang({l})"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// For each script the set has no subset for, a rule that puts the reader's own fonts for it
+/// into the text and heading stacks (after the set's web fonts, so Latin letters stay in the
+/// set's font; the web fonts have no glyphs for the script, so those fall to the system ones).
+pub(crate) fn script_css(set: &crate::set::Set) -> String {
+    let mut out = String::new();
+    for (tag, system) in &set.scripts.system {
+        // Writing to a String cannot fail.
+        let _ = write!(
+            out,
+            "{}{{--ty-font:{};--ty-head-font:{};}}",
+            selectors(tag),
+            with_system(&set.stack.text, system),
+            with_system(&set.stack.display, system)
+        );
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

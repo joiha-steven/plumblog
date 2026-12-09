@@ -3207,7 +3207,7 @@ what = "此字型集附帶 {family}，但沒有度量相符的備用字型。"
 fix = "用 `scripts/subset-fonts` 重新產生字型集，字型載入時文字就不會跳動。"
 
 [typography.finding.level0_incomplete]
-what = "佈景主題沒有宣告：{missing}。"
+what = "佈景主題沒有宣告 `{field}`。"
 fix = "在 `[typography]` 中用 `level0 = 1` 宣告 `font`、`size`、`leading` 和 `measure`，讓編輯器與佈景主題一致。"
 
 [typography.error]
@@ -3219,5 +3219,6 @@ no_set = "已設定 `engine`，但缺少 `font_set`。請指定字型集，例�
 set_without_engine = "`font_set` 需要和 `engine = 1` 一起使用。"
 both_levels = "`[typography]` 中只能使用 `engine` 或 `level0` 其中之一，不能同時使用。"
 font_at_level1 = "`font` 用於不使用引擎的佈景主題。使用 `engine` 時由字型集選擇字型：請刪除 `font`。"
+level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起宣告，核心才知道佈景主題遵循哪一版約定。"
 level0_field = "層級 0 不讀取 `{field}`。層級 0 只接受 `font`、`size`、`leading` 和 `measure`。"
 bad_size = "無法繪製 `size` 或 `size_ramp`：字級和寬度必須從第一個數增大到第二個數。"

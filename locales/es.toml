@@ -3207,7 +3207,7 @@ what = "El conjunto incluye {family} sin una fuente de respaldo con las mismas m
 fix = "Reconstruye el conjunto con `scripts/subset-fonts` para que el texto no salte al cargar la fuente."
 
 [typography.finding.level0_incomplete]
-what = "El tema no declara: {missing}."
+what = "El tema no declara `{field}`."
 fix = "Declara `font`, `size`, `leading` y `measure` en `[typography]` con `level0 = 1`, para que el editor coincida con el tema."
 
 [typography.error]
@@ -3219,5 +3219,6 @@ no_set = "Hay `engine` pero falta `font_set`. Indica un conjunto de fuentes, com
 set_without_engine = "`font_set` necesita `engine = 1` a su lado."
 both_levels = "En `[typography]` usa `engine` o `level0`, no los dos."
 font_at_level1 = "`font` es para temas sin el motor. Con `engine` el conjunto elige las fuentes: quita `font`."
+level0_unversioned = "`font`, `size`, `leading` y `measure` necesitan `level0 = 1` a su lado, para que el núcleo sepa qué contrato sigue el tema."
 level0_field = "El nivel 0 no lee `{field}`. El nivel 0 admite `font`, `size`, `leading` y `measure`."
 bad_size = "No se puede dibujar `size` o `size_ramp`: los tamaños y los anchos deben crecer del primer número al segundo."

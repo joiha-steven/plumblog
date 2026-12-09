@@ -84,6 +84,15 @@ impl Declaration {
             if self.font_set.is_some() {
                 return Err(Error::SetWithoutEngine);
             }
+            // An empty declaration is "nothing"; declaring any value states its contract version.
+            let declares = self.font.is_some()
+                || self.size.is_some()
+                || self.size_ramp.is_some()
+                || self.leading.is_some()
+                || self.measure.is_some();
+            if declares && self.level0.is_none() {
+                return Err(Error::Level0Unversioned);
+            }
             let own = [
                 ("track", self.track.is_some()),
                 ("h2_track", self.h2_track.is_some()),

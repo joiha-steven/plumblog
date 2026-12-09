@@ -72,33 +72,45 @@ fn writer_reproduces_springs_font_faces_byte_for_byte() {
         .unwrap();
     assert!(ours.starts_with(real), "the real faces differ");
     assert!(ours.contains(&format!("@font-face{{font-family:Inter-fallback{fallback}")));
+    assert!(ours.contains("@font-face{font-family:Inter-Display-fallback;src:local(\"Arial\"),local(\"Liberation Sans\")"));
     assert!(ours.contains("@font-face{font-family:JetBrains-Mono-fallback;src:local(\"Courier New\"),local(\"Liberation Mono\")"));
 }
 
 #[test]
-fn preloads_follow_the_rule_and_match_what_spring_lists() {
-    // The rule: the preloaded latin faces; then, per language, the preloaded faces of the subsets
-    // it needs. Latin-ext and the italics are never preloaded.
-    let base = [
-        "B/inter-latin.woff2",
-        "B/inter-display-latin.woff2",
-        "B/mono-latin.woff2",
-    ];
-    let vi = [
-        "B/inter-vietnamese.woff2",
-        "B/inter-display-vietnamese.woff2",
-        "B/mono-vietnamese.woff2",
-    ];
-    for (lang, extra) in [
-        ("en", &[][..]),
-        ("es", &[]),
-        ("ja", &[]),
-        ("vi", &vi[..]),
-        ("ru", &["B/inter-cyrillic.woff2"][..]),
-        ("uk", &["B/inter-cyrillic.woff2"][..]),
-        ("el", &["B/inter-greek.woff2"][..]),
+fn preloads_equal_what_spring_lists_by_hand_for_every_language() {
+    // The rule is derived from the set's data; until the Spring move deletes its hand lists, they
+    // are the reference the rule must reproduce, language by language.
+    let manifest: toml::Table = std::fs::read_to_string(root().join("themes/spring/theme.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let fonts = manifest["fonts"].as_table().unwrap();
+    let url = |p: &toml::Value| {
+        format!(
+            "B/{}",
+            p.as_str().unwrap().trim_start_matches("assets/fonts/")
+        )
+    };
+    let base: Vec<String> = fonts["preload"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(url)
+        .collect();
+    let by_lang = fonts["preload_by_lang"].as_table().unwrap();
+    for lang in [
+        "en", "es", "ja", "zh-TW", "vi", "vi-VN", "ru", "uk", "bg", "sr", "el",
     ] {
-        let want: Vec<&str> = base.iter().chain(extra).copied().collect();
+        let mut want = base.clone();
+        let key = plumblog_typography::normalize_lang(lang);
+        for p in by_lang
+            .get(&key)
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            want.push(url(p));
+        }
         assert_eq!(go(WRITER, lang).preload, want, "{lang}");
     }
     // A list that also shows Vietnamese titles preloads Vietnamese once, after the page's own.
@@ -110,14 +122,69 @@ fn preloads_follow_the_rule_and_match_what_spring_lists() {
 #[test]
 fn writer_variable_block_holds_only_what_the_set_changes() {
     let r = go(WRITER, "en");
-    assert_eq!(
-        r.vars_css,
-        ":root{--ty-font:Inter, Inter-fallback, system-ui, sans-serif;\
-         --ty-head-font:\"Inter Display\", Inter, Inter-fallback, system-ui, sans-serif;\
+    let root_block = ":root{--ty-font:Inter, Inter-fallback, system-ui, sans-serif;\
+         --ty-head-font:\"Inter Display\", Inter-Display-fallback, Inter, Inter-fallback, system-ui, sans-serif;\
          --ty-mono:\"JetBrains Mono\", JetBrains-Mono-fallback, ui-monospace, Menlo, Consolas, monospace;\
-         --ty-track:-.011em;--ty-h2-track:-.02em;--ty-h3-track:-.012em;}"
-    );
+         --ty-track:-.011em;--ty-h2-track:-.02em;--ty-h3-track:-.012em;}";
+    assert!(r.vars_css.starts_with(root_block), "{}", r.vars_css);
     assert!(r.findings.is_empty(), "{:?}", r.findings);
+}
+
+/// The text stack a rule gives a language: the value of `--ty-font` in the rule whose
+/// selector list has `:lang(<lang>)`.
+fn lang_stack(vars: &str, lang: &str) -> String {
+    let rule = vars
+        .split('}')
+        .find(|r| r.contains(&format!(":lang({lang})")))
+        .unwrap_or_else(|| panic!("no rule for {lang}: {vars}"));
+    rule.split("--ty-font:")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn scripts_without_a_subset_get_their_system_fonts_in_the_stacks() {
+    for set in ["writer", "system"] {
+        let r = go(&format!(r#"{{"engine":1,"font_set":"{set}"}}"#), "en");
+        for (lang, first) in [
+            ("ja", "\"Hiragino Sans\""),
+            ("ko", "\"Apple SD Gothic Neo\""),
+            ("ar", "\"Geeza Pro\""),
+            ("zh-TW", "\"PingFang TC\""),
+            ("zh-CN", "\"PingFang SC\""),
+        ] {
+            let stack = lang_stack(&r.vars_css, lang);
+            let items: Vec<&str> = stack.split(',').map(str::trim).collect();
+            let sys = items
+                .iter()
+                .position(|i| *i == first)
+                .unwrap_or_else(|| panic!("{set} {lang}: {stack}"));
+            let generic = items
+                .iter()
+                .position(|i| ["system-ui", "sans-serif"].contains(i))
+                .unwrap();
+            // Before every generic family, and after the set's web fonts (writer's Inter).
+            assert!(
+                sys < generic || generic == 0 && sys < items.len(),
+                "{set} {lang}: {stack}"
+            );
+            if set == "writer" {
+                assert!(
+                    stack.starts_with("Inter, Inter-fallback, "),
+                    "{lang}: {stack}"
+                );
+            }
+        }
+        // Traditional comes after Simplified: `zh-TW` matches both `:lang(zh)` and its own rule.
+        let v = &r.vars_css;
+        assert!(v.find(":lang(zh-Hans)").unwrap() < v.find(":lang(zh-Hant)").unwrap());
+    }
+    // Latin languages add nothing: no rule for English.
+    assert!(!go(WRITER, "en").vars_css.contains(":lang(en)"));
 }
 
 #[test]
@@ -258,12 +325,32 @@ fn level_zero_declares_four_values_and_gets_no_css() {
     );
     assert_eq!(r.profile.families.text, "Georgia, serif");
     assert!(r.findings.is_empty(), "{:?}", r.findings);
+    // Nothing declared is "nothing": one finding for each missing value.
     let bare = go("{}", "en");
-    assert_eq!(bare.findings.len(), 1);
-    assert_eq!(bare.findings[0].code, FindingCode::Level0Incomplete);
-    assert_eq!(
-        bare.findings[0].params["missing"],
-        "font, size, leading, measure"
+    let fields: Vec<_> = bare
+        .findings
+        .iter()
+        .map(|f| f.params["field"].as_str())
+        .collect();
+    assert_eq!(fields, ["font", "size", "leading", "measure"]);
+    assert!(
+        bare.findings
+            .iter()
+            .all(|f| f.code == FindingCode::Level0Incomplete)
+    );
+    // Declaring any value states the contract version.
+    let e = |s: &str| resolve(&decl(s), "en", &[], "B", Scope::All).unwrap_err();
+    assert_eq!(e(r#"{"size":[18,20]}"#), Error::Level0Unversioned);
+    assert_eq!(e(r#"{"font":"Georgia"}"#), Error::Level0Unversioned);
+    assert!(
+        resolve(
+            &decl(r#"{"level0":1,"size":[18,20]}"#),
+            "en",
+            &[],
+            "B",
+            Scope::All
+        )
+        .is_ok()
     );
 }
 

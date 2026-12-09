@@ -20,7 +20,18 @@ h3_track = "0em"
 strong = 600
 head = 650
 
-# The system stack covers every script the reader's device does.
+# The system stack covers the scripts the reader's device does; for CJK and the others it names
+# the platform fonts first.
 [scripts]
 covers = ["latin", "vietnamese", "latin-ext", "cyrillic", "greek"]
+
+[scripts.system]
+ja = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans CJK JP"'
+ko = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"'
+zh-hans = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"'
+zh-hant = '"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC"'
+ar = '"Geeza Pro", "Segoe UI", "Noto Naskh Arabic"'
+he = '"Arial Hebrew", "Segoe UI", "Noto Sans Hebrew"'
+hi = '"Kohinoor Devanagari", "Nirmala UI", "Noto Sans Devanagari"'
+th = '"Thonburi", "Leelawadee UI", "Noto Sans Thai"'
 

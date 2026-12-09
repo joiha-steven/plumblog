@@ -3207,7 +3207,7 @@ what = "The set ships {family} without a metric-matched fallback font."
 fix = "Rebuild the set with `scripts/subset-fonts`, so text does not jump when the font loads."
 
 [typography.finding.level0_incomplete]
-what = "The theme does not declare: {missing}."
+what = "The theme does not declare `{field}`."
 fix = "Declare `font`, `size`, `leading` and `measure` under `[typography]` with `level0 = 1`, so the editor matches the theme."
 
 [typography.error]
@@ -3219,5 +3219,6 @@ no_set = "`engine` is set but `font_set` is missing. Name a font set, such as `w
 set_without_engine = "`font_set` needs `engine = 1` beside it."
 both_levels = "Use either `engine` or `level0` under `[typography]`, not both."
 font_at_level1 = "`font` is for themes without the engine. With `engine` the font set picks the fonts: remove `font`."
+level0_unversioned = "`font`, `size`, `leading` and `measure` need `level0 = 1` beside them, so the core knows which contract the theme follows."
 level0_field = "`{field}` is not read at level 0. Level 0 takes `font`, `size`, `leading` and `measure`."
 bad_size = "`size` or `size_ramp` cannot be drawn: sizes and widths must grow from the first number to the second."
