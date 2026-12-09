@@ -20,17 +20,19 @@ let session;
 const current = () => pbkdf2Sync(OWNER.password, `plumblog:site-frame-1:${OWNER.login.toLowerCase()}`, 600_000, 32, "sha256").toString("base64url");
 let cookies = [];
 
-const en = (() => {
+const loadLocale = (lang) => {
   const out = {};
   let section = "";
-  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+  for (const line of readFileSync(new URL(`../../locales/${lang}.toml`, import.meta.url), "utf8").split("\n")) {
     const s = /^\[(.+)\]$/.exec(line);
     if (s) section = s[1];
     const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
     if (kv) out[`${section}.${kv[1]}`] = kv[2].replaceAll('\\"', '"');
   }
   return out;
-})();
+};
+const en = loadLocale("en");
+const es = loadLocale("es");
 const tx = (key) => {
   assert.ok(en[key], `locale key ${key}`);
   return en[key];
@@ -564,6 +566,7 @@ for (const [label, { locale = "en-US", published = false, width = 1440 }] of [
   ["a draft post", {}],
   ["a published post with changes only on this device", { published: true }],
   ["the same in Spanish", { published: true, locale: "es-ES" }],
+  ["the same at 900 px, the tightest header with the split switch", { published: true, width: 900 }],
   ["the same on a tablet", { published: true, width: 768 }],
   ["the same on a phone", { published: true, width: 390 }],
 ]) {
@@ -600,11 +603,72 @@ for (const [label, { locale = "en-US", published = false, width = 1440 }] of [
       if (width >= 900) assert.ok(box && box[1] > 100, `the slot is there (${box})`);
       assert.deepEqual(box, inFrame, "the status slot and the mode switch are in the same place in the frame (before its text) and in the editor");
       const said = await page.evaluate(() => document.querySelector(".ed-actions .saved")?.title ?? "");
+      if (locale === "es-ES" && published) {
+        const full = es["admin.editor.pub.unpublished_changes"];
+        assert.equal(said, full, "the Spanish status label's title is the whole locale string");
+        assert.equal(await page.evaluate(() => document.querySelector(".ed-actions .saved")?.textContent), full, "and its text is the same");
+      }
       if (published && width >= 900) assert.ok(said.length > 40, `the long status is what the slot holds: ${said}`);
       // At a desktop width the long English status is whole. Spanish is longer (410 of 424 px on a Mac, more in
       // Linux's fonts): there it may end in an ellipsis, and the title (asserted above) holds all of it.
       if (published && width >= 1440 && locale === "en-US") assert.ok(await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return el.scrollWidth <= el.clientWidth; }), `the status is cut: ${said}`);
       assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+// #643 / #644: the header holds at a phone width in the longest locale, and the status shows at every width, in the
+// header from 600 px and on its own line below it (one of the two, never both).
+async function editorWithLocalChanges(width, locale, slug) {
+  const user = await userId();
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `${slug}-${T}`, title: "Server title", markdown: "Server body.", status: "published" });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const { context, page, release } = await heldPage(width, 900, locale);
+  await page.goto(at("/admin/"));
+  await seedDraft(page, `${user}:post-${r.json.id}`, { title: "Local title", body: "Local body six words here now.", base: r.json.updated_at, version: r.json.version, rev: 1, savedAt: Date.now() });
+  await page.goto(at(`/admin/posts/${r.json.id}`));
+  release();
+  await page.locator(".cm-content .cm-line").first().waitFor();
+  await page.waitForTimeout(500);
+  return { context, page };
+}
+
+test("Spanish at 390 px: nothing in the editor header passes the right edge, and the mode keys keep a name", async () => {
+  const { context, page } = await editorWithLocalChanges(390, "es-ES", "es-fit");
+  try {
+    const out = await page.evaluate(() => {
+      const edge = document.documentElement.clientWidth;
+      const past = [...document.querySelectorAll(".ed-top, .ed-top *, .phone-status, .phone-status *, .title-in")]
+        .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && Math.round(b.right) > edge; })
+        .map((el) => `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().right)}`);
+      const keys = [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ name: k.getAttribute("aria-label"), w: Math.round(k.getBoundingClientRect().width), h: Math.round(k.getBoundingClientRect().height) }));
+      return { edge, past, keys, scroll: document.documentElement.scrollWidth };
+    });
+    assert.deepEqual(out.past, [], `past the right edge (${out.edge}): ${out.past}`);
+    assert.ok(out.scroll <= out.edge, `the page scrolls sideways: ${out.scroll} > ${out.edge}`);
+    assert.ok(out.keys.length >= 2 && out.keys.every((k) => k.name && k.w >= 44 && k.h >= 44), `mode keys are named and 44 px: ${JSON.stringify(out.keys)}`);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const width of [600, 768, 899, 390]) {
+  test(`${width} px: the save status shows once, and long text ends in an ellipsis with its title`, async () => {
+    const { context, page } = await editorWithLocalChanges(width, "es-ES", `status-${width}`);
+    try {
+      const s = await page.evaluate(() => {
+        const shown = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== "none";
+        const head = document.querySelector(".saved"), line = document.querySelector(".phone-status");
+        const seg = document.querySelector(".ed-mid").getBoundingClientRect(), box = head.getBoundingClientRect();
+        return { head: shown(head), line: shown(line), text: head.textContent, title: head.title, box: [box.left, box.right], segRight: seg.right, edge: document.documentElement.clientWidth };
+      });
+      assert.equal(s.head, width >= 600, "the header shows the status from 600 px");
+      assert.equal(s.line, width < 600, "the phone line shows it below 600 px, never both");
+      assert.equal(s.title, es["admin.editor.pub.unpublished_changes"]);
+      assert.ok(s.text.length > 10, `the status says something: ${s.text}`);
+      if (width >= 600) assert.ok(s.box[0] >= s.segRight - 0.5 && s.box[1] <= s.edge, `the status stays right of the mode switch and inside the header: ${JSON.stringify(s)}`);
     } finally {
       await context.close();
     }
