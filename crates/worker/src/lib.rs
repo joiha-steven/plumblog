@@ -14,6 +14,7 @@ mod limit_key;
 mod limits;
 mod mark;
 mod media;
+mod package_updates;
 mod pages;
 mod plugin_package;
 mod reader_locales;

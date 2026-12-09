@@ -93,8 +93,9 @@ pub const AFTER_RESPONSE: u32 = 2;
 
 /// How many deliveries fit after `used` subrequests: never more than
 /// [`plumblog_webhook::MAX_PER_RUN`]. A normal cron run uses 3 (gate 2, `publish_due` 1), so
-/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run at most 15 (retention 4, prune 4,
-/// sessions 2, publish 5), 11.
+/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run at most 38 before deliveries (publish 5,
+/// upkeep 14, package update check 16 (`package_updates::MAX_CALLS`), salts 3), so 3; a quiet
+/// site uses far less and sends more.
 #[must_use]
 pub fn delivery_limit(used: u32) -> u32 {
     (SUBREQUESTS
