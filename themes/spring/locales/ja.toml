@@ -13,9 +13,10 @@ description_fallback = "{site}の投稿"
 menu = "メニュー"
 search = "検索"
 skip_to_content = "本文へ移動"
-site = "サイト"
+site = "メイン"
 toggle_theme = "ライト／ダークを切り替え"
 feed = "RSS"
+footer = "フッター"
 
 [home]
 pinned = "固定"
@@ -156,10 +157,10 @@ sidenotes = "本文の横に注を表示"
 sidenotes_help = "オフにすると、注は投稿の末尾に表示されます。"
 show_description = "サイトの説明を表示"
 show_description_help = "ホームでサイト名の下に表示される短い一文です。オフにするとホームでは非表示になります。検索エンジンには引き続き伝わります。"
-credit = "「plumblogで作成」を表示"
+credit = "「plumblogで公開」を表示"
 credit_help = "すべてのページの最下部に、plumblogのサイトへのリンクを小さく表示します。オフにすると非表示になります。"
 credit_text = "クレジットのテキスト"
-credit_text_help = "この行を自分の言葉に変えられます。リンク先はplumblogのままです。空にすると、読者の言語で「Powered by plumblog」と表示されます。"
+credit_text_help = "この行を自分の言葉に変えられます。リンク先はplumblogのままです。空にすると、読者の言語で「plumblogで公開」と表示されます。"
 show_author = "投稿に著者を表示"
 show_author_help = "投稿日の下に表示される「投稿者」の行です。オフにすると非表示になります。検索エンジンには、誰が書いた投稿かが引き続き伝わります。"
 frame = "画像にフレームを付ける"
@@ -227,4 +228,6 @@ title = "目次"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "plumblogで作成"
+credit = "plumblogで公開"
+# The project's name inside `credit`, which becomes its link; never translated.
+credit_name = "plumblog"

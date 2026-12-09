@@ -11,7 +11,7 @@ use plumblog_store::{
     NewUser, PostKind, PostStatus, PostStore, SettingsStore, TaxonomyStore, UserStore,
 };
 
-fn site() -> MemoryStore {
+pub(super) fn site() -> MemoryStore {
     let db = MemoryStore::default();
     run(seed::sample_settings(&db)).unwrap();
     run(db.create_user(NewUser {
@@ -27,11 +27,11 @@ fn site() -> MemoryStore {
     db
 }
 
-fn tag(db: &MemoryStore, slug: &str, name: &str) -> TagId {
+pub(super) fn tag(db: &MemoryStore, slug: &str, name: &str) -> TagId {
     run(db.ensure_tag(slug, name)).unwrap()
 }
 
-fn page(slug: &str, title: &str) -> Add {
+pub(super) fn page(slug: &str, title: &str) -> Add {
     Add {
         kind: PostKind::Page,
         title: Some(title.to_owned()),
@@ -39,7 +39,7 @@ fn page(slug: &str, title: &str) -> Add {
     }
 }
 
-fn set(db: &MemoryStore, key: &str, value: &str) {
+pub(super) fn set(db: &MemoryStore, key: &str, value: &str) {
     run(db.put_setting(key, value, 9)).unwrap();
 }
 

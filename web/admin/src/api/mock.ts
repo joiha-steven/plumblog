@@ -376,7 +376,7 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
       if (!Array.isArray(v) || v.length > 6 || new Set(v).size !== v.length || !v.every((x) => typeof x === "number" && Number.isInteger(x) && x > 0)) return fail("input.invalid", 400, { field: "value" });
       if (params.get("menu") === "fail") return fail("internal", 500);
     }
-    const refused = key === "site_menu" ? menuRefused<T>(body, params) : undefined;
+    const refused = key === "site_menu" || key === "site_footer_menu" ? menuRefused<T>(body, params) : undefined;
     if (refused) return refused;
     settings[key] = body["value"];
     if (key === "anonymity" && body["value"] === true) sweep(params);
