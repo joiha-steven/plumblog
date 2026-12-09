@@ -572,8 +572,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
    row. Sections are tighter than plain ones; help text keeps a readable measure at any width. */
 .sec.cols { max-width: none; padding-bottom: var(--sp-24); margin-bottom: var(--sp-24); }
 /* The element name outweighs a page's own one-column rule for its panel, which comes later. */
-:is(header, section, form, div).cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
+:is(header, section, form, div).cols { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
 .cols > :not(.half) { grid-column: 1 / -1; }
+/* An odd toggle keeps the left column; what follows starts a new row. */
+.cols > .half.lone { grid-column: 1; }
+.cols > .lone + * { grid-column-start: 1; }
 .cols :is(.hint, .grp-help) { max-width: var(--caption-w); }
 /* A held line in a half (today's upload use) gets the room of its longest answer at --half-min, only while the
    box has two columns (664 px = 2 x --half-min + --sp-24; a container query takes no custom property): Try again

@@ -76,11 +76,16 @@ const measure = () =>
         // The system log's filter row bleeds to the screen edge below 768 px on purpose, so it can scroll
         // (components.css, `.filters.inset`); from 768 up it is an ordinary field.
         const bleed = innerWidth < 768 && k.matches(".filters.inset");
-        // Text and a segmented control (Appearance's tabs) are as wide as their content, not the row.
-        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help, .seg"), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
+        // Text and the tab bar (Appearance, Plugins) are as wide as their content, not the row.
+        return { half: k.classList.contains("half"), solo: k.classList.contains("lone"), text: k.matches('.hint, .grp-help, .seg[role="tablist"]'), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
-    return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
+    const shown = (x) => x.getClientRects().length > 0;
+    // A field or a segmented control whose content is wider than its own box (nowrap buttons in a half, say).
+    const spill = [...sec.querySelectorAll(".field, .seg")].filter((x) => shown(x) && x.scrollWidth > x.clientWidth + 1).map((x) => x.id || x.querySelector("[id]")?.id || x.className);
+    // The right edge of each field's switch drawn directly in this box, not in a nested one (list rows have their own).
+    const switches = [...sec.querySelectorAll(".field input[role=switch]")].filter((x) => shown(x) && x.closest(".cols") === sec).map((x) => x.getBoundingClientRect().right);
+    return { left, width, ch60, kids, hints, spill, switches, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
   });
 
 /** The rules for one screen at one width; `secs` from `measure`. */
@@ -91,6 +96,19 @@ function rules(at, w, secs, pairs = true) {
   // The one bleed reaches the screen edge and no further: it takes the gutter, not more.
   check(secs.every((s) => s.kids.every((k) => !k.bleed || (k.left >= -0.5 && k.right <= w + 0.5))), `${at}: the filter row bleeds to the screen edge only`);
   check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
+  const spill = secs.flatMap((s) => s.spill);
+  check(spill.length === 0, `${at}: no field's content is wider than its box${spill.length ? ` (${spill.join(", ")})` : ""}`);
+  // Switches stand in one line per column: each goes with its nearest column edge, and those of one column share
+  // their right edge within 1 px (a phone insets them a little from the edge, all alike).
+  const off = secs.flatMap((s) => {
+    const col = (s.width - GAP) / 2;
+    const edges = col >= HALF_MIN ? [s.left + col, s.left + s.width] : [s.left + s.width];
+    return edges.flatMap((e) => {
+      const mine = s.switches.filter((r) => edges.every((o) => Math.abs(r - e) <= Math.abs(r - o)));
+      return mine.length && Math.max(...mine) - Math.min(...mine) > 1 ? [`${mine.map(Math.round).join(", ")} near ${Math.round(e)}`] : [];
+    });
+  });
+  check(off.length === 0, `${at}: switches in one column share their right edge${off.length ? ` (${off.join("; ")})` : ""}`);
   check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
   for (const s of secs) {
     const col = (s.width - GAP) / 2;
@@ -98,6 +116,7 @@ function rules(at, w, secs, pairs = true) {
     const halves = s.kids.filter((k) => k.half);
     if (col >= HALF_MIN) {
       check(halves.every((k) => near(k.width, col)), `${at}, ${box}: each .half is one of two ${Math.round(col)} px columns`);
+      check(halves.every((k) => !k.solo || near(k.left, s.left)), `${at}, ${box}: an odd toggle keeps the left column`);
       if (halves.length > 1) check(halves.some((a) => halves.some((b) => near(a.top, b.top) && near(b.left - a.right, GAP))), `${at}, ${box}: two fields side by side, ${GAP} px apart`);
       check(s.kids.filter((k) => !k.half && !k.text && !k.bleed).every((k) => near(k.width, s.width)), `${at}, ${box}: every other field spans the row`);
     } else {

@@ -93,6 +93,71 @@
           "max_items": null
         },
         {
+          "key": "list_layout",
+          "label": "Post list",
+          "help": "Rows, or a grid of cards with each post's cover. A post without a cover shows the first letter of its title. A grid widens lists, the header and the footer to 1200 pixels; posts keep their text column.",
+          "type": "choice",
+          "label_key": "options.list_layout",
+          "help_key": "options.list_layout_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "list",
+          "choices": [
+            {
+              "label": "List",
+              "value": "list",
+              "label_key": "options.list_layout_list"
+            },
+            {
+              "label": "Grid, large cards",
+              "value": "grid-large",
+              "label_key": "options.list_layout_grid_large"
+            },
+            {
+              "label": "Grid, small cards",
+              "value": "grid-small",
+              "label_key": "options.list_layout_grid_small"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "index_layout",
+          "label": "Tag, series and archive pages",
+          "help": "List, or a cloud: names set larger the more posts they hold, in a mixed order that stays the same on every visit. Years stay newest first. A cloud leaves out series descriptions.",
+          "type": "choice",
+          "label_key": "options.index_layout",
+          "help_key": "options.index_layout_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "list",
+          "choices": [
+            {
+              "label": "List",
+              "value": "list",
+              "label_key": "options.index_layout_list"
+            },
+            {
+              "label": "Cloud",
+              "value": "cloud",
+              "label_key": "options.index_layout_cloud"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
           "key": "list_images",
           "label": "Show images in the post list",
           "help": null,
@@ -294,6 +359,71 @@
             "dark": "#e2a3d2"
           },
           "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "list_layout",
+          "label": "Danh sách bài",
+          "help": "Từng dòng, hoặc lưới thẻ có ảnh bìa của mỗi bài. Bài không có ảnh bìa hiện chữ cái đầu của tiêu đề. Lưới làm danh sách, đầu trang và chân trang rộng 1200 pixel; trang bài vẫn giữ cột chữ của nó.",
+          "type": "choice",
+          "label_key": "options.list_layout",
+          "help_key": "options.list_layout_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "list",
+          "choices": [
+            {
+              "label": "Danh sách",
+              "value": "list",
+              "label_key": "options.list_layout_list"
+            },
+            {
+              "label": "Lưới, thẻ lớn",
+              "value": "grid-large",
+              "label_key": "options.list_layout_grid_large"
+            },
+            {
+              "label": "Lưới, thẻ nhỏ",
+              "value": "grid-small",
+              "label_key": "options.list_layout_grid_small"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "index_layout",
+          "label": "Trang thẻ, series và lưu trữ",
+          "help": "Danh sách, hoặc đám mây: tên nào nhiều bài hơn thì chữ to hơn, xếp xen kẽ và giữ nguyên thứ tự mỗi lần xem. Năm vẫn xếp mới nhất trước. Kiểu đám mây không hiện mô tả series.",
+          "type": "choice",
+          "label_key": "options.index_layout",
+          "help_key": "options.index_layout_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "list",
+          "choices": [
+            {
+              "label": "Danh sách",
+              "value": "list",
+              "label_key": "options.index_layout_list"
+            },
+            {
+              "label": "Đám mây",
+              "value": "cloud",
+              "label_key": "options.index_layout_cloud"
+            }
+          ],
           "max_len": null,
           "max_items": null
         },

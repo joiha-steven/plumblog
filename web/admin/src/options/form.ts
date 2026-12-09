@@ -391,20 +391,24 @@ export async function optionsForm(o: FormOptions): Promise<HTMLFormElement> {
   return buildForm(o, { ...MAKE, long_text: long, ...more });
 }
 
-/** What can share a row (docs/design.md, "Admin settings layout"): a number or a choice with another, a toggle
- * with another toggle; text, colors, images and lists take the full row. */
-const PAIRS: Record<string, string> = { number: "short", choice: "short", toggle: "toggle" };
+/** What can share a row (docs/design.md, "Admin settings layout"): a number or a choice drawn as a menu with
+ * another, a toggle with another toggle. Text, colors, images, lists and segmented choices (their buttons do not
+ * wrap) take the full row. */
+const kindOf = (type: string, node: HTMLElement): string | null =>
+  type === "toggle" ? "toggle" : type === "number" || (type === "choice" && node.querySelector("select")) ? "short" : null;
 
-/** Marks neighbours of one kind as `.half`, two by two in declared order; an odd one out spans the row, so no
- * field moves and no half row is left empty. */
+/** Marks neighbours of one kind as `.half`, two by two in declared order, so no field moves. An odd toggle takes the
+ * left half (`.lone`), so its switch lines up with the left column's; another odd one spans the row. */
 function paired(nodes: HTMLElement[], types: string[]): HTMLElement[] {
-  for (let i = 0; i + 1 < nodes.length; i++) {
-    const kind = PAIRS[types[i] ?? ""];
+  const kinds = nodes.map((n, i) => kindOf(types[i] ?? "", n));
+  for (let i = 0; i < nodes.length; i++) {
     const [a, b] = [nodes[i], nodes[i + 1]];
-    if (kind === undefined || PAIRS[types[i + 1] ?? ""] !== kind || !a || !b) continue;
-    a.classList.add("half");
-    b.classList.add("half");
-    i++;
+    if (!a || kinds[i] === null) continue;
+    if (b && kinds[i + 1] === kinds[i]) {
+      a.classList.add("half");
+      b.classList.add("half");
+      i++;
+    } else if (kinds[i] === "toggle") a.classList.add("half", "lone");
   }
   return nodes;
 }

@@ -76,8 +76,13 @@ narrowest two-column width plus 1 and 3 px, on each screen it lists (`scripts/we
   another toggle row (beside a select their controls sit at different heights). Full width: text a person
   writes (titles, descriptions, URLs, paths), image pickers, lists, menus, color rows, checkbox groups,
   headings and notes. Why: a long value cut to 320 px wraps; a short one at 704 px leaves the row empty.
-- Pair only fields that belong together, without moving a field: the order (and tab order) is the same at
-  every width (Posts per page with Time zone, the two upload limits). Why: a pair reads as one row.
+- Core screens pair only fields that belong together, without moving a field: the order (and tab order) is
+  the same at every width (Posts per page with Time zone, the two upload limits). Why: a pair reads as one row.
+- Theme and plugin options pair by declared order and kind (`paired()` in `options/form.ts`): two neighbouring
+  numbers or menu choices, or two neighbouring toggles. Text, colors, images, lists and segmented choices
+  (buttons that do not wrap) span the row. An odd toggle keeps the left half, so switches stand in two lines;
+  another odd field spans. The author decides what pairs by the order of the options. **[checked: switches
+  share their column's right edge; no field's content is wider than its box]**
 - Column gap 24 px (`--sp-24`), row gap the section's own 16 px. **[checked]** Why: wider than the row gap,
   so a pair reads as two fields.
 - A `.cols` section takes the whole content column, and ends with 24 px padding, its rule and
