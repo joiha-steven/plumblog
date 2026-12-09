@@ -25,17 +25,15 @@ const links = () => [...head];
 const settle = (link, event) => link[event]();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test("a link per open, the old one kept until the new one is in", async () => {
-  startEditorType();
+test("a link per open, the old one kept until the new one is in; the boot's start and the route's are one", async () => {
+  startEditorType(true);
   assert.equal(links().length, 1);
-  assert.match(links()[0].href, /^\/admin\/editor-type\.css\?\d+$/);
+  assert.match(links()[0].href, /^\/admin\/editor-type\.css\?\d+-\d+$/);
+  startEditorType(); // the route of the same open
+  assert.equal(links().length, 1);
   const ready = editorTypeReady();
   settle(links()[0], "onload");
   await ready;
-  // A second start within a moment is the same start (boot and route).
-  startEditorType();
-  assert.equal(links().length, 1);
-  await pause(2100);
   // A theme switch: the next open adds its own link, and the first goes when it has loaded.
   startEditorType();
   assert.equal(links().length, 2);
@@ -46,20 +44,31 @@ test("a link per open, the old one kept until the new one is in", async () => {
   assert.equal(links().length, 1);
 });
 
-test("a failed load leaves the last sheet and does not hold the editor back", async () => {
-  await pause(2100);
+test("a failed load leaves the last sheet, says so, and does not hold the editor back", async () => {
   const before = links()[0];
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
   startEditorType();
   const ready = editorTypeReady();
   settle(links()[1], "onerror");
   await ready;
+  console.error = log;
   assert.deepEqual(links(), [before]);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /did not load.*failed/);
 });
 
-test("a slow answer holds the editor back for 3 s at most", async () => {
-  await pause(2100);
+test("no answer in 3 s: the editor goes on and the late sheet is not let in", async () => {
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
   startEditorType();
   const t0 = Date.now();
+  const late = links()[1];
   await editorTypeReady();
+  console.error = log;
   assert.ok(Date.now() - t0 >= 2800 && Date.now() - t0 < 4000);
+  assert.equal(links().includes(late), false, "taken away, so a late answer cannot move the text");
+  assert.match(errors[0], /no answer in 3 s/);
 });

@@ -214,6 +214,8 @@ describe("pushed theme", () => {
       oldblog: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
       // Never asked for a page before the test: its first request is the admin's.
       oldadmin: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
+      // Met first by the cron run: its pre-render loads the theme, with no request to carry the log write.
+      oldcron: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
       hostile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE), seedSql: seed },
       hostilefile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE_FILE), seedSql: seed },
       embedded: {},
@@ -225,7 +227,7 @@ describe("pushed theme", () => {
     // three at a time still left nine starts at 57-70 s each on CI (runs 47945626321, 47948556275).
     const started = await startWorkers(Object.values(setups));
     Object.keys(setups).forEach((k, i) => (workers[k] = started[i]));
-    for (const k of Object.keys(setups)) if (k !== "oldadmin") first[k] = await cold(workers[k]);
+    for (const k of Object.keys(setups)) if (k !== "oldadmin" && k !== "oldcron") first[k] = await cold(workers[k]);
   });
   after(async () => {
     await Promise.all(Object.values(workers).map((w) => w.stop()));
@@ -325,6 +327,15 @@ describe("pushed theme", () => {
   test("a theme's own faces file is never read into the admin", async () => {
     const css = await (await editorType(workers.hostilefile)).text();
     assert.equal(css, ":root{--ty-strong:555;}");
+  });
+
+  test("a flagged theme met first by the cron run is logged too, by its content hash", async () => {
+    const w = workers.oldcron;
+    await cron(w);
+    const rows = () => w.query("SELECT detail FROM system_log WHERE kind = 'theme.engine_output_missing'");
+    for (let i = 0; i < 40 && rows().length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+    assert.equal(rows().length, 1, `${JSON.stringify(rows())}\n${w.log()}`);
+    assert.equal(rows()[0].detail, `paper 0.2.0\nhash\t${tagOf(OLD_BLOG)}`);
   });
 
   test("a flagged theme met first by an admin request is logged after the answer, by its content hash", async () => {

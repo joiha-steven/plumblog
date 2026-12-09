@@ -82,7 +82,7 @@ fn vars(body: &str) -> Option<String> {
         let ok = match name {
             "--ty-font" | "--ty-head-font" | "--ty-mono" => stack(value),
             "--ty-size" => length(value, 64.0),
-            "--ty-measure" => length(value, 100.0),
+            "--ty-measure" => length(value, 100.0) || times_size(value),
             "--ty-lh" => number(value, 0.8, 3.0),
             "--ty-track" | "--ty-h2-track" | "--ty-h3-track" => value
                 .strip_suffix("em")
@@ -99,9 +99,9 @@ fn vars(body: &str) -> Option<String> {
 
 /// A decimal number in `lo..=hi`, written plainly (no exponent, no unit).
 fn number(s: &str, lo: f64, hi: f64) -> bool {
-    let plain = s
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == '.' || c == '-')
+    let plain = s.len() <= 8
+        && s.chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == '-')
         && s.chars().any(|c| c.is_ascii_digit());
     plain && s.parse::<f64>().is_ok_and(|n| (lo..=hi).contains(&n))
 }
@@ -116,6 +116,14 @@ fn stack(s: &str) -> bool {
         && plain.matches('"').count().is_multiple_of(2)
 }
 
+/// The engine's column width, `calc(N * var(--ty-size))`: the one place a product is allowed, with
+/// a plain factor in `10..=100`.
+fn times_size(s: &str) -> bool {
+    s.strip_prefix("calc(")
+        .and_then(|r| r.strip_suffix(" * var(--ty-size))"))
+        .is_some_and(|n| number(n, 10.0, 100.0))
+}
+
 /// A length or a function of lengths (`clamp`, `calc`, `min`, `max`), each number up to `max`.
 fn length(s: &str, max: f64) -> bool {
     const WORDS: [&str; 10] = [
@@ -126,7 +134,7 @@ fn length(s: &str, max: f64) -> bool {
         || s.len() > 120
         || !s
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " .+*(),-".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || " .+(),-".contains(c))
     {
         return false;
     }
@@ -141,7 +149,7 @@ fn length(s: &str, max: f64) -> bool {
     let mut kind = None; // the class of the run being read: true digits, false letters
     let flush = |run: &mut String, kind: &mut Option<bool>| {
         let ok = match kind {
-            Some(true) => run.parse::<f64>().is_ok_and(|n| n <= max),
+            Some(true) => run.len() <= 8 && run.parse::<f64>().is_ok_and(|n| n <= max),
             Some(false) => WORDS.contains(&run.as_str()),
             None => true,
         };
@@ -302,6 +310,7 @@ mod tests {
             "@font-face{font-family:a;src:url(\"/assets/f/../../api/x.woff2\")}",
             ":root{--ty-size:1rem/*;--ty-strong:700}body{display:none}:root{--ty-lh:2;--ty-head:700 */}",
             ":root{--ty-size:calc(1rem /* x */);--ty-strong:700}",
+            ":root{--ty-size:calc(64rem*64*64*64);--ty-measure:calc(1rem*64*64*64);--ty-strong:700}",
         ] {
             let got = sanitize(bad);
             for s in [
@@ -343,6 +352,29 @@ mod tests {
             let got = sanitize(&format!(":root{{--ty-size:{v};--ty-strong:700;}}"));
             assert_eq!(got, ":root{--ty-strong:700;}", "{v} -> {got}");
         }
+    }
+
+    #[test]
+    fn a_product_only_where_the_engine_writes_one_and_numbers_stay_short() {
+        let got = sanitize(
+            ":root{--ty-size:calc(64rem*64*64*64);--ty-measure:calc(32 * var(--ty-size));--ty-lh:1.0000000000007;--ty-strong:700;}",
+        );
+        assert_eq!(
+            got, ":root{--ty-measure:calc(32 * var(--ty-size));--ty-strong:700;}",
+            "{got}"
+        );
+        for bad in [
+            "calc(5 * var(--ty-size))",
+            "calc(1000 * var(--ty-size))",
+            "calc(32 * var(--ty-size) * 9)",
+        ] {
+            assert_eq!(
+                sanitize(&format!(":root{{--ty-measure:{bad};}}")),
+                "",
+                "{bad}"
+            );
+        }
+        assert_eq!(sanitize(":root{--ty-size:0.00000000000000000001rem;}"), "");
     }
 
     #[test]

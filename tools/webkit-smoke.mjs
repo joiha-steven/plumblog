@@ -83,7 +83,6 @@ const first = await measure();
 check(/^4\dch$/.test(first), `the editor opened from the list has the theme's type (${first})`);
 await page.goBack();
 await page.waitForSelector("a.row");
-await page.waitForTimeout(2200); // the boot's and the route's starts are one only within 2 s
 await page.locator("a.row").first().click();
 await page.waitForSelector(".cm-content");
 const second = await measure();

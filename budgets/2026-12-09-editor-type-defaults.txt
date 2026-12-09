@@ -1,0 +1,2 @@
+# why: the editor's writing-column type now lives under the engine's --ty-* names with the admin's own values (Inter, 64ch) as defaults, so a theme's sheet can replace them; the old --w-display, --w-mono, --w-track and --col-w tokens left, the eleven --ty-* defaults are what grew. CI on a merge with main (run of 4fc3ed73): app.css 23755 gzip vs cap 23723 = +32, +3 margin.
+css 35

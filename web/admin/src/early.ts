@@ -75,25 +75,37 @@ export const taxaFirst = (kind: "tags" | "series"): string => `/api/v1/${kind}?l
  * rules rebuilt from checked values) as a stylesheet after the admin's own, whose defaults it
  * replaces. Started at the route (main.ts) and awaited by the frame, so it runs beside the post
  * and adds no wait of its own. A new link at every open, its URL new too: a theme switch shows the
- * next time the editor opens, and in-app navigation needs no page load. A failure or a slow answer (3 s)
- * leaves the editor in the admin's own type, or in the last theme's.
+ * next time the editor opens, and in-app navigation needs no page load. A failure, or no answer in
+ * 3 s, takes the link away again (a late sheet would move the text under the cursor) and leaves the
+ * editor in the admin's own type, or in the last theme's, with a line in the console.
  */
 let typeLoad: Promise<void> | undefined;
-let typeAt = 0;
+let atBoot = false;
+let opens = 0;
 
-export function startEditorType(): void {
-  // The boot's start and the route's, a moment apart, are one.
-  if (Date.now() - typeAt < 2000) return;
-  typeAt = Date.now();
+/** `boot`: started before the route runs (a page load on an edit route); the route's own start then is that one. */
+export function startEditorType(boot = false): void {
+  if (!boot && atBoot) {
+    atBoot = false;
+    return;
+  }
+  atBoot = boot;
   const old = document.querySelector("link[data-editor-type]");
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.setAttribute("data-editor-type", "");
-  link.href = `/admin/editor-type.css?${typeAt}`;
+  link.href = `/admin/editor-type.css?${Date.now()}-${++opens}`;
   typeLoad = new Promise<void>((done) => {
-    link.onload = () => (old?.remove(), done());
-    link.onerror = () => (link.remove(), done());
-    setTimeout(done, 3000);
+    let over = false;
+    const fail = (why: string): void => {
+      over = true;
+      link.remove();
+      console.error(`editor: the theme's type did not load (${why}); the editor keeps the admin's own`);
+      done();
+    };
+    link.onload = () => (over || old?.remove(), (over = true), done());
+    link.onerror = () => fail(`${link.href} failed, see the network log`);
+    setTimeout(() => over || fail("no answer in 3 s"), 3000);
     document.head.append(link);
   });
 }
