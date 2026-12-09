@@ -182,8 +182,9 @@ impl RedirectStore for MemoryStore {
         self.write(|s| {
             s.refuse_live_from(from)?;
             let lang = s.default_lang();
-            for key in rows_for(&lang, replaces) {
-                s.redirects.remove(&key);
+            let keys = rows_for(&lang, replaces);
+            for key in keys.to_remove(s.redirects.contains_key(&keys.listed)) {
+                s.redirects.remove(key);
             }
             s.put_redirect(from, to, now)?;
             s.bump();
@@ -212,9 +213,12 @@ impl RedirectStore for MemoryStore {
     async fn delete_redirect(&self, raw: &str) -> Result<()> {
         self.write(|s| {
             let lang = s.default_lang();
-            let [a, b] = rows_for(&lang, raw);
-            let (a, b) = (s.redirects.remove(&a), s.redirects.remove(&b));
-            if a.is_some() || b.is_some() {
+            let keys = rows_for(&lang, raw);
+            let mut removed = false;
+            for key in keys.to_remove(s.redirects.contains_key(&keys.listed)) {
+                removed |= s.redirects.remove(key).is_some();
+            }
+            if removed {
                 s.bump();
             }
             Ok(())

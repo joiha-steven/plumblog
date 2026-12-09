@@ -125,18 +125,37 @@ pub fn normalize_from(path: &str) -> String {
     out
 }
 
-/// The two stored keys a delete or an edit of `raw` (a `from` as sent or as the list showed it)
-/// removes: the row and its other spelling. A row an older build stored with a trailing slash
-/// (`/old//` was kept as `/old/`) is its own key: only it goes, never the live `/old` beside it.
+/// The stored keys a delete or an edit of `raw` (a `from` as typed or as the list showed it) may
+/// remove: `listed` is `raw` as stored rows are spelled, `row` the normalized row and `other` its
+/// other spelling. When `listed` differs from `row` (a trailing slash) and a row is stored under
+/// `listed` (an older build kept `/old//` as `/old/`), only that stale row goes, never the live
+/// `/old` beside it; otherwise `row` and `other` go, as for any spelling of the path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowKeys {
+    pub listed: String,
+    pub row: String,
+    pub other: String,
+}
+
 #[must_use]
-pub fn rows_for(default_lang: &str, raw: &str) -> [String; 2] {
-    let listed = normalize_to(raw);
-    let from = normalize_from(raw);
-    if listed == from {
-        let other = other_spelling(default_lang, &from);
-        [from, other]
-    } else {
-        [listed.clone(), listed]
+pub fn rows_for(default_lang: &str, raw: &str) -> RowKeys {
+    let row = normalize_from(raw);
+    RowKeys {
+        listed: normalize_to(raw),
+        other: other_spelling(default_lang, &row),
+        row,
+    }
+}
+
+impl RowKeys {
+    /// The keys to remove, given whether a row is stored under `listed`.
+    #[must_use]
+    pub fn to_remove(&self, listed_stored: bool) -> Vec<&str> {
+        if listed_stored && self.listed != self.row {
+            vec![&self.listed]
+        } else {
+            vec![&self.row, &self.other]
+        }
     }
 }
 
@@ -235,15 +254,23 @@ mod tests {
 
     #[test]
     fn a_stale_listed_row_is_removed_alone() {
-        assert_eq!(rows_for("en", "/x/"), ["/x/".to_owned(), "/x/".to_owned()]);
-        assert_eq!(rows_for("en", "/x"), ["/x".to_owned(), "/en/x".to_owned()]);
+        let k = rows_for("en", "/x/");
         assert_eq!(
-            rows_for("en", "/en/x"),
-            ["/en/x".to_owned(), "/x".to_owned()]
+            (k.listed.as_str(), k.row.as_str(), k.other.as_str()),
+            ("/x/", "/x", "/en/x")
         );
+        assert_eq!(k.to_remove(true), ["/x/"], "a stale /x/ goes alone");
         assert_eq!(
-            rows_for("en", "/b\u{e0}i"),
-            ["/b%C3%A0i".to_owned(), "/en/b%C3%A0i".to_owned()]
+            k.to_remove(false),
+            ["/x", "/en/x"],
+            "no stale row: /x/ means the live /x"
+        );
+        let k = rows_for("en", "/x");
+        assert_eq!(k.to_remove(true), ["/x", "/en/x"]);
+        assert_eq!(rows_for("en", "/en/x").to_remove(false), ["/en/x", "/x"]);
+        assert_eq!(
+            rows_for("en", "/b\u{e0}i").to_remove(false),
+            ["/b%C3%A0i", "/en/b%C3%A0i"]
         );
     }
 

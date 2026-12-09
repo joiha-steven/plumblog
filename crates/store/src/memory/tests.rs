@@ -248,3 +248,23 @@ fn a_stale_listed_row_is_deleted_and_replaced_alone() {
         "replace removes the stale /y/ and writes /y"
     );
 }
+
+#[test]
+fn without_a_stale_row_a_trailing_slash_means_the_live_row() {
+    let s = MemoryStore::default();
+    run(s.put_redirect("/old", "/live", 1)).unwrap();
+    stale_row(&s, "/en/old");
+    run(s.delete_redirect("/old/")).unwrap();
+    assert!(
+        froms(&s).is_empty(),
+        "/old/ deletes /old and /en/old: {:?}",
+        froms(&s)
+    );
+    run(s.put_redirect("/old", "/live", 1)).unwrap();
+    run(s.replace_redirect("/old/", "/newer", "/live", 2)).unwrap();
+    assert_eq!(
+        froms(&s),
+        ["/newer"],
+        "replaces /old/ replaces the live /old"
+    );
+}

@@ -27,7 +27,8 @@ before(async () => {
         ('/ch1', '/ch2', ${T}), ('/ch2', '/ch3', ${T}),
         ('/h1', '/h2', ${T}), ('/h2', '/h3', ${T}), ('/h3', '/h4', ${T}), ('/h4', '/h5', ${T}), ('/h5', '/h6', ${T}),
         ('/g1', '/g2', ${T}), ('/g2', '/g3', ${T}), ('/g3', '/g4', ${T}), ('/g4', '/g5', ${T}), ('/g5', '/g6', ${T}), ('/g6', '/g7', ${T}),
-        ('/stale/', '/target', ${T}), ('/stale-edit/', '/target', ${T}), ('/keep', '/target', ${T}), ('/keep/', '/target', ${T});`,
+        ('/stale/', '/target', ${T}), ('/stale-edit/', '/target', ${T}), ('/keep', '/target', ${T}), ('/keep/', '/target', ${T}),
+        ('/gone', '/target', ${T}), ('/en/gone', '/target', ${T}), ('/moved', '/target', ${T});`,
   });
 });
 after(async () => {
@@ -131,6 +132,17 @@ test("a row stored with a trailing slash by an older build can be deleted and ed
   assert.ok(edit.status < 300, edit.raw);
   const after = await listed();
   assert.ok(!after.includes("/stale-edit/") && after.includes("/stale-edit"), JSON.stringify(after));
+});
+
+test("without a stale row, a trailing slash typed in a delete or an edit means the live row", async () => {
+  const listed = async () => (await api("GET", "/redirects?limit=100")).json.redirects.map((r) => r.from);
+  assert.equal((await api("DELETE", "/redirects?from=%2Fgone%2F")).status, 204);
+  const rows = await listed();
+  assert.ok(!rows.includes("/gone") && !rows.includes("/en/gone"), JSON.stringify(rows));
+  const edit = await api("PUT", "/redirects", { from: "/moved-on", to: "/target", replaces: "/moved/" });
+  assert.ok(edit.status < 300, edit.raw);
+  const after = await listed();
+  assert.ok(!after.includes("/moved") && after.includes("/moved-on"), JSON.stringify(after));
 });
 
 test("a chain a -> b -> c answers straight to c", async () => {

@@ -374,6 +374,16 @@ pub(super) async fn taxon_redirect_stmts(
     Ok(stmts)
 }
 
+/// `RowKeys::to_remove` as one statement (?1 listed, ?2 row, ?3 other): a stale row stored under
+/// the listed spelling goes alone; without one, or when the listed spelling is the row itself,
+/// the row and its other spelling go.
+const DELETE_ROW_SQL: &str = "DELETE FROM redirects WHERE from_path = ?1 OR (from_path IN (?2, ?3) \
+     AND (?1 = ?2 OR NOT EXISTS (SELECT 1 FROM redirects WHERE from_path = ?1)))";
+
+fn row_keys(k: &plumblog_store::RowKeys) -> [worker::wasm_bindgen::JsValue; 3] {
+    [text(&k.listed), text(&k.row), text(&k.other)]
+}
+
 impl D1Store {
     /// The one row of a walk statement ([`walk_sql`]), if any.
     async fn hit(&self, s: Stmt) -> Result<Option<RedirectHit>> {
@@ -410,12 +420,8 @@ impl D1Store {
             )?);
         }
         if let Some(old) = replaces {
-            let [a, b] = rows_for(&lang, old);
-            stmts.push(self.stmt(
-                "replace_redirect_old",
-                "DELETE FROM redirects WHERE from_path IN (?, ?)",
-                &[text(&a), text(&b)],
-            )?);
+            let keys = row_keys(&rows_for(&lang, old));
+            stmts.push(self.stmt("replace_redirect_old", DELETE_ROW_SQL, &keys)?);
         }
         stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
         match self.batch_guarded("put_redirect", stmts).await {
@@ -500,13 +506,8 @@ impl RedirectStore for D1Store {
 
     async fn delete_redirect(&self, raw: &str) -> Result<()> {
         let lang = site_lang(self).await?;
-        // A row an older build stored as `/old/` goes alone (`rows_for`).
-        let [a, b] = rows_for(&lang, raw);
-        let del = self.stmt(
-            "delete_redirect",
-            "DELETE FROM redirects WHERE from_path IN (?, ?)",
-            &[text(&a), text(&b)],
-        )?;
+        let keys = row_keys(&rows_for(&lang, raw));
+        let del = self.stmt("delete_redirect", DELETE_ROW_SQL, &keys)?;
         self.batch("delete_redirect", vec![del]).await.map(drop)
     }
 
