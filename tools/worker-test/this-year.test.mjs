@@ -2,6 +2,7 @@
 // the year from this year's dates by the stored year, never the clock, so the write must bump
 // the content version when the year changes and touch nothing when it does not.
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { d1Exec, startWorker } from "./harness.mjs";
@@ -45,5 +46,51 @@ describe("this_year", () => {
     await cron(w, DAILY);
     assert.equal(stored(), settled(Date.now()));
     assert.equal(contentVersion(w), v + 1);
+  });
+});
+
+describe("turning date_hide_year on before any daily run", () => {
+  const T = Date.now();
+  const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
+  const hash = createHash("sha256").update(TOKEN).digest("hex");
+  let w;
+  const api = async (method, path, body) => {
+    const res = await fetch(`${w.url}/api/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${TOKEN}`, origin: w.url, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.ok(res.ok, `${method} ${path}: ${res.status} ${await res.clone().text()}`);
+  };
+  /** The home page's dates, `datetime` year to shown text. */
+  const dates = async () => {
+    const html = await (await fetch(`${w.url}/`)).text();
+    return Object.fromEntries([...html.matchAll(/<time datetime="(\d{4})-\d\d-\d\d">([^<]*)<\/time>/g)].map((m) => [m[1], m[2]]));
+  };
+  before(async () => {
+    w = await startWorker({
+      seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
+        INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${hash}', 'owner', ${T}, NULL, NULL);`,
+    });
+    const year = new Date(T).getUTCFullYear();
+    for (const [slug, at] of [["now", T - 3_600_000], ["last-year", Date.UTC(year - 1, 5, 15, 12)]]) {
+      await api("POST", "/posts", { lang: "en", slug, status: "published", published_at: at, title: slug, markdown: "Words." });
+    }
+  });
+  after(() => w?.stop());
+
+  test("takes effect at once: the option save stores the year when it is unset", async () => {
+    const year = String(new Date(T).getUTCFullYear()), last = String(Number(year) - 1);
+    assert.equal(w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v, undefined);
+    const off = await dates();
+    assert.match(off[year], new RegExp(`${year}$`), "off: this year's date keeps its year");
+    await api("PUT", "/themes/spring/options/date_hide_year", { value: true });
+    const want = settled(Date.now());
+    assert.equal(w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v, want === "null" ? undefined : want);
+    const on = await dates();
+    // Near New Year the settled year is unset on purpose, and every date keeps its year.
+    if (want === "null") assert.match(on[year], new RegExp(`${year}$`));
+    else assert.doesNotMatch(on[year], /\d{4}/, `on: ${on[year]}`);
+    assert.match(on[last], new RegExp(`${last}$`), "last year's date keeps its year");
   });
 });

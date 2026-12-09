@@ -47,8 +47,9 @@ on Jan 1. Options weighed:
 Why 60 hours: readers live from UTC-12 to UTC+14. The first New Year is Dec 31 10:00 UTC; the
 Dec 30 run already stores null, and if it is missed the Dec 31 run still comes first. The last
 New Year is Jan 1 12:00 UTC; the next year is stored on Jan 4, after it. Around New Year every
-date shows its year for a few days, which is always correct. A new site hides no year until
-its first daily run.
+date shows its year for a few days, which is always correct. A site that has never had a daily
+run (or turns the toggle on before one) gets `this_year` from its next theme or plugin option
+save, in the same batch and only when unset, so turning the toggle on takes effect at once.
 
 ## Cost
 

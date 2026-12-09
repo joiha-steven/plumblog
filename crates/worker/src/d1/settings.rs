@@ -207,7 +207,19 @@ impl SettingsStore for D1Store {
                 int(now)?,
             ],
         )?;
-        self.batch("put_option", vec![up]).await.map(drop)
+        // A site that has never had its daily run (or turns on date_hide_year before it) gets
+        // this_year now, in the same batch: the toggle works at once instead of after 03:10
+        // UTC. Only when unset, so the daily job stays its one writer after that.
+        let mut writes = vec![up];
+        if let Some(year) = plumblog_model::zone::settled_year(now / 1000) {
+            writes.push(self.stmt(
+                "put_option",
+                "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
+                 ON CONFLICT (key) DO NOTHING",
+                &[text(THIS_YEAR_SETTING), text(&year.to_string()), int(now)?],
+            )?);
+        }
+        self.batch("put_option", writes).await.map(drop)
     }
 
     async fn delete_options(&self, owner: OptionOwner, owner_id: &str) -> Result<u64> {
