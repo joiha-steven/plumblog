@@ -1567,6 +1567,10 @@ fix = "Cámbialo por uno con guion bajo, p. ej. \"{text}\" -> \"my_{text}\" (y t
 what = "La clave de texto `{key}` no tiene texto en el idioma {lang}, ni en inglés."
 fix = "Añade la clave a locales/en.toml y a los demás archivos de idioma que incluye el tema."
 
+[cli.finding.theme_renamed_key]
+what = "La clave de texto `{old}` ya no se lee: ahora se llama `{new}`, así que se muestra el texto del tema predeterminado en lugar del tuyo."
+fix = "Cambia `{old}` por `{new}` en todos los archivos de idioma del tema."
+
 [cli.finding.theme_page_problem]
 what = "Una página quedó incompleta: {detail}"
 fix = "Corrige la parte que indica el mensaje."

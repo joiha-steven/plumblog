@@ -110,7 +110,6 @@ month_11 = "11월"
 month_12 = "12월"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{year}년 {month} {day}일"
-# The short style, numbers only: {month} is the month's number.
 month_long_1 = "1월"
 month_long_2 = "2월"
 month_long_3 = "3월"

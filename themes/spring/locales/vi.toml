@@ -107,7 +107,6 @@ month_11 = "thg 11"
 month_12 = "thg 12"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{day} {month}, {year}"
-# The short style, numbers only: {month} is the month's number.
 month_long_1 = "tháng 1"
 month_long_2 = "tháng 2"
 month_long_3 = "tháng 3"
