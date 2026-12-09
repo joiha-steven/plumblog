@@ -8,11 +8,19 @@
 //! `<post>?comment=pending#comments`. Every refusal is a 303 to
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
+mod rate;
+mod target;
+#[cfg(test)]
+mod target_tests;
+
+pub(crate) use target::comment_target;
+
 use crate::api::{Ctx, limit, site};
 use crate::d1::D1Store;
 use crate::keys;
-use crate::pages::{comment_target, core_text, routes};
+use crate::pages::{core_text, routes};
 use crate::webcrypto::WebCrypto;
+use plumblog_comments::{CHECKS_PER_WINDOW, CheckCounts, token_well_shaped};
 use plumblog_model::{Error, ErrorCode, RequestId, Result as CoreResult};
 use plumblog_store::comment;
 use plumblog_syslog::{Scope, request_id};
@@ -24,61 +32,6 @@ use worker::{Env, Request, Response, Result, console_error, console_log, js_sys}
 pub const MAX_FORM_BYTES: usize = 64 * 1024;
 /// The form field Turnstile adds inside the form.
 const TOKEN_FIELD: &str = "cf-turnstile-response";
-/// Longest Turnstile response token: Cloudflare's server-side validation docs give 2048
-/// characters as the maximum.
-const MAX_TOKEN_LEN: usize = 2048;
-
-/// Whether `token` could be a Turnstile response at all: non-empty, at most [`MAX_TOKEN_LEN`],
-/// visible ASCII only (0x21..=0x7E). Deliberately loose (no guessed alphabet), so a real token
-/// is never refused; it only stops garbage before any D1 read or siteverify fetch (#236).
-fn token_well_shaped(token: &str) -> bool {
-    !token.is_empty()
-        && token.len() <= MAX_TOKEN_LEN
-        && token.bytes().all(|b| (0x21..=0x7E).contains(&b))
-}
-
-/// Turnstile checks one address may cause per [`CHECKS_WINDOW_MS`] in one isolate. Valid or
-/// not, every token sent to siteverify counts, so a flood of fake tokens costs at most this
-/// many outbound calls per address; then it is refused before the call. Far above what people
-/// need (5 comments per 10 min, `limit::COMMENTS_PER_WINDOW`, plus typos), even several
-/// readers behind one shared address.
-pub const CHECKS_PER_WINDOW: u32 = 20;
-/// The window of [`CHECKS_PER_WINDOW`]: as long as the comment window.
-pub const CHECKS_WINDOW_MS: i64 = limit::COMMENTS_WINDOW_MS;
-/// Addresses the counter remembers; past it, ended windows go first, then everything (a
-/// flood from that many addresses gets a fresh count, the cap on memory wins).
-const CHECKS_KEYS: usize = 4_096;
-
-/// Counts of siteverify calls per address prefix, in this isolate's memory: no D1 read or
-/// write, so a flood still writes nothing (the rule the comment tests pin). Per isolate and
-/// approximate (another data centre or a recycled isolate starts at 0); a flood from one
-/// address mostly reaches the same one, and what it can no longer do is make one outbound
-/// call per request without end.
-#[derive(Default)]
-struct CheckCounts(std::collections::HashMap<String, (i64, u32)>);
-
-impl CheckCounts {
-    /// Whether `key` may cause one more check at `now`; counts it when so.
-    fn take(&mut self, key: &str, now: i64) -> bool {
-        if self.0.len() >= CHECKS_KEYS && !self.0.contains_key(key) {
-            self.0
-                .retain(|_, (start, _)| *start + CHECKS_WINDOW_MS > now);
-            if self.0.len() >= CHECKS_KEYS {
-                self.0.clear();
-            }
-        }
-        let entry = self.0.entry(key.to_owned()).or_insert((now, 0));
-        if entry.0 + CHECKS_WINDOW_MS <= now {
-            *entry = (now, 0);
-        }
-        if entry.1 >= CHECKS_PER_WINDOW {
-            return false;
-        }
-        entry.1 += 1;
-        true
-    }
-}
-
 thread_local! {
     static CHECKS: std::cell::RefCell<CheckCounts> = std::cell::RefCell::default();
 }
@@ -184,11 +137,11 @@ impl CommentGate for Turnstile {
 
     async fn precheck(&self, _remote_ip: Option<&str>) -> CoreResult<()> {
         // The address comes from the context (hashed there); a limiter failure refuses too.
-        self.limiter(limit::comment_precheck(&self.ctx).await)
+        self.limiter(rate::comment_precheck(&self.ctx).await)
     }
 
     async fn record(&self, _remote_ip: Option<&str>) -> CoreResult<()> {
-        self.limiter(limit::comment_record(&self.ctx).await)
+        self.limiter(rate::comment_record(&self.ctx).await)
     }
 }
 
@@ -477,67 +430,4 @@ fn random_id() -> String {
     )]
     let n = (js_sys::Math::random() * 1e15) as u64;
     format!("req-{n:x}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        CHECKS_KEYS, CHECKS_PER_WINDOW, CHECKS_WINDOW_MS, CheckCounts, MAX_TOKEN_LEN,
-        token_well_shaped,
-    };
-
-    #[test]
-    fn checks_per_address_stop_at_the_cap_until_the_window_ends() {
-        let mut c = CheckCounts::default();
-        for _ in 0..CHECKS_PER_WINDOW {
-            assert!(c.take("ip:203.0.113.7", 1_000));
-        }
-        assert!(!c.take("ip:203.0.113.7", 1_000), "one past the cap");
-        assert!(!c.take("ip:203.0.113.7", 1_000 + CHECKS_WINDOW_MS - 1));
-        assert!(
-            c.take("ip:203.0.113.8", 1_000),
-            "another address has its own count"
-        );
-        assert!(
-            c.take("ip:203.0.113.7", 1_000 + CHECKS_WINDOW_MS),
-            "a new window"
-        );
-    }
-
-    #[test]
-    fn check_counts_stay_bounded() {
-        let mut c = CheckCounts::default();
-        for i in 0..CHECKS_KEYS * 3 {
-            assert!(c.take(&format!("ip:{i}"), 5));
-        }
-        assert!(c.0.len() <= CHECKS_KEYS, "{}", c.0.len());
-    }
-
-    #[test]
-    fn token_shape_accepts_anything_a_real_token_could_be() {
-        // Cloudflare's documented dummy token (test site keys) and the full visible-ASCII set.
-        assert!(token_well_shaped("XXXX.DUMMY.TOKEN.XXXX"));
-        let visible: String = (0x21u8..=0x7E).map(char::from).collect();
-        assert!(token_well_shaped(&visible));
-        assert!(token_well_shaped(&"a".repeat(MAX_TOKEN_LEN)));
-    }
-
-    #[test]
-    fn token_shape_refuses_garbage() {
-        assert_eq!(MAX_TOKEN_LEN, 2048);
-        assert!(!token_well_shaped(""));
-        assert!(!token_well_shaped(&"a".repeat(MAX_TOKEN_LEN + 1)));
-        for bad in [
-            "a b",
-            "a\nb",
-            "a\tb",
-            "a\rb",
-            "a\u{0}b",
-            "a\u{7f}b",
-            "p\u{e4}sst",
-            "a\u{a0}b",
-        ] {
-            assert!(!token_well_shaped(bad), "{bad:?}");
-        }
-    }
 }
