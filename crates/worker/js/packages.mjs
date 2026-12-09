@@ -209,7 +209,7 @@ export async function serveAsset(req, url, env, ctx) {
     if (req.headers.get("if-none-match") === headers.etag) return new Response(null, { status: 304, headers });
     const obj = await env.MEDIA.get(BLOBS + sha);
     if (!obj) {
-      console.warn(`theme.package_file_missing doc=${at.docKey} path=${at.file} sha=${sha}`);
+      console.warn(`${at.kind}.package_file_missing doc=${at.docKey} path=${at.file} sha=${sha}`);
       return notFound();
     }
     res = new Response(obj.body, { headers });

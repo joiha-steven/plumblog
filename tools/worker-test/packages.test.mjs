@@ -231,6 +231,24 @@ test("cron sweeps leave packages/ alone", async () => {
   assert.deepEqual(keys(), before);
 });
 
+// A remove racing an install can leave an installed version without one of its files
+// (docs/decisions/2026-12-09-package-remove.md). Pages render from the document alone, so only
+// that file is missing: a 404 for it, logged, and every page still 200 in that theme.
+test("the active theme's file gone from R2: pages 200 in that theme, only that file 404, logged", async () => {
+  assert.equal((await activate({ id: "test/paper", version: "1.1.0" })).status, 200);
+  const blob = `packages/blobs/${MARKER_SHA}`;
+  assert.equal(r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(blob).changes, 0), 1);
+  for (const [path, status] of [["/", 200], ["/search?q=x", 200], ["/no-such-page", 404]]) {
+    const { res, html } = await home(path);
+    assert.equal(res.status, status, path);
+    assert.equal(accentOf(html), ACCENT_B, `${path} keeps the installed theme`);
+  }
+  assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
+  assert.ok(w.log().includes(`theme.package_file_missing doc=packages/theme/test/paper/1.1.0-${h16(docB)}.json path=marker.css`), "the missing file is logged");
+  assert.equal((await putBlob(MARKER_CSS)).status, 204, "uploading it again restores it");
+  assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 200);
+});
+
 test("the active theme's document gone from R2: the default renders, 200, logged once", async () => {
   assert.equal((await activate({ id: "test/paper", version: "1.1.0" })).status, 200);
   assert.equal(accentOf((await home()).html), ACCENT_B);
