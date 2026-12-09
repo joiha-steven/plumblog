@@ -256,8 +256,8 @@ fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'stat
 }
 
 /// The `ETag` of this engine build's pages of one content version and theme.
-fn etag(version: u64, tag: &str) -> String {
-    plumblog_cache::etag(version, tag, VERSION)
+fn etag(version: u64, tag: &str, deploy_id: Option<&str>) -> String {
+    plumblog_cache::etag(version, tag, VERSION, deploy_id)
 }
 
 /// `resp`, or the 304 for it when the request named the current `ETag` and `resp` is a 200.
@@ -271,9 +271,9 @@ fn answer_conditional(resp: Response, conditional: bool, etag: &str) -> Result<R
 }
 
 /// The request's theme snapshot and the `ETag` of its pages.
-fn choose_with_etag(version: u64) -> (crate::theme_runtime::Choice, String) {
+fn choose_with_etag(env: &Env, version: u64) -> (crate::theme_runtime::Choice, String) {
     let choice = crate::theme_runtime::choose();
-    let etag = etag(version, choice.tag);
+    let etag = etag(version, choice.tag, crate::version_id(env).as_deref());
     (choice, etag)
 }
 
@@ -321,7 +321,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         Err(e) => return Ok(failure(&format!("content version: {e}"))),
     };
     // One snapshot for the key, the ETag, the render and the stored copy (no await since).
-    let (choice, etag) = choose_with_etag(version);
+    let (choice, etag) = choose_with_etag(env, version);
     // The ETag names the site's state, not a path: a 304 is only right for a page that exists,
     // so it is decided after the lookup or render (a missing path must stay a 404).
     let conditional = cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag);
