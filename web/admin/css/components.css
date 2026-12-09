@@ -16,8 +16,7 @@ button { cursor: pointer; }
 h1, h2, h3, p { margin: 0; }
 .t-light, .t-dark { background: var(--surface); color: var(--text); }
 [hidden] { display: none !important; }
-/* .q-open > h1: the open phone search takes the title's place; the page keeps its heading for screen readers. */
-.sr, .q-open > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 svg.i { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .i.flip { transform: scaleX(-1); }
 
@@ -425,6 +424,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .head .find.q { flex: none; }
   .head:not(.q-open) .q-field { display: none; }
   .head.q-open > :not(.find, h1), .head.q-open .q-toggle { display: none; }
+  /* The open field takes the title's place; the heading stays for screen readers (as .sr). Phone-only: a search in the address opens it at any width. */
+  .head.q-open > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .head.q-open .find.q, .head.q-open .q-field { flex: 1; max-width: none; }
 }
 .q-count { color: var(--muted); font: var(--type-small); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-8) max(var(--gutter), env(safe-area-inset-left, 0px)); }

@@ -860,3 +860,25 @@ test("the +N key's spoken name carries the real count, in the English text", asy
     lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, async () => ({ messages: {}, fallback: {} }));
   }
 });
+
+test("the open phone search hides the page title only below 600px: a resize past it, or a search in the address on a wide screen, keeps the title shown", () => {
+  const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // Each top-level rule with the media query it sits in ("" at the top level).
+  const rules = [];
+  for (let i = 0, depth = 0, start = 0, media = ""; i < css.length; i++) {
+    if (css[i] === "{") {
+      const head = css.slice(start, i).trim();
+      if (depth === 0 && head.startsWith("@media")) media = head;
+      else rules.push({ media: depth === 0 ? "" : media, sel: head });
+      depth++;
+      start = i + 1;
+    } else if (css[i] === "}") {
+      depth--;
+      if (depth === 0) media = "";
+      start = i + 1;
+    } else if (css[i] === ";" && depth === 0) start = i + 1;
+  }
+  const hiders = rules.filter((r) => r.sel.split(",").some((s) => /\.q-open\b/.test(s) && /\bh1\b/.test(s) && !/:not\([^)]*h1/.test(s)));
+  assert.ok(hiders.length > 0, "the rule that hides the title while the phone search is open still exists");
+  for (const r of hiders) assert.equal(r.media, "@media (max-width: 599px)", `"${r.sel}" must sit in the phone query, or the title stays hidden once the screen is wider`);
+});
