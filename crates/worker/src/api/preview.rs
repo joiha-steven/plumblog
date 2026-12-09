@@ -19,12 +19,15 @@ pub const PATH: &str = "/api/preview";
 /// [`MAX_POST_BODY`] (a Vietnamese one is mostly multi-byte letters) fits the save's request cap.
 pub const MAX_BODY: usize = MAX_POST_REQUEST;
 
-/// The preview page runs no script even if opened outside the editor's frame, and only the
-/// admin may frame it. `allow-same-origin` keeps the site's origin so the theme's fonts pass
-/// their CORS check; scripts stay off (`sandbox` without `allow-scripts`, and `script-src`).
-pub const CSP: &str = "sandbox allow-same-origin; script-src 'none'; frame-ancestors 'self'";
+/// The preview page runs the theme's scripts, as the reader's page does, but never with the
+/// site's origin: `sandbox allow-scripts` (no `allow-same-origin`) gives it an opaque one even
+/// if opened outside the editor's frame, so it holds no cookie and cannot call the admin or the
+/// API as the writer. Only the admin may frame it. The theme's fonts and scripts pass their CORS
+/// check because `/theme/*`, `/plugin/*` and `/_pkg/*` answer `Access-Control-Allow-Origin: *`.
+pub const CSP: &str =
+    "sandbox allow-scripts; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
 
-/// Renders the form: `title`, `body`, `lang` (empty: the site's language), `excerpt` (empty: the
+/// Renders the form: `nonce` (the editor's channel to the frame, see `pages::preview_boot`; empty: none), `title`, `body`, `lang` (empty: the site's language), `excerpt` (empty: the
 /// automatic one), and the post's settings as ids, `tags` (comma-separated), `series_id` and
 /// `cover_media_id`; `id` names the saved post, whose author, publish date, kind, slug and
 /// series position the page shows (none: a new post by the caller, dated now). Anyone who may
@@ -46,6 +49,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
             "lang" => f.lang = v,
             "excerpt" => f.excerpt = v,
             "id" => f.id = v,
+            "nonce" => f.nonce = v,
             "tags" => f.tags = v,
             "series_id" => f.series_id = v,
             "cover_media_id" => f.cover_media_id = v,
@@ -65,6 +69,8 @@ pub async fn handle(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
             i64::try_from(MAX_POST_BODY).unwrap_or(i64::MAX),
         ));
     }
+    crate::pages::preview_boot::check(&f.nonce)?;
+    let nonce = std::mem::take(&mut f.nonce);
     let draft = draft(ctx, me, f).await?;
     crate::theme_package::prepare(&ctx.env, &ctx.store).await;
     let db = crate::pages::db_source(&ctx.store);
@@ -74,7 +80,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         .map_err(|d| Error::new(ErrorCode::Internal, format!("preview: {d}")))?;
     // As on reader pages: the render cost of a long draft, for measurement.
     let ms = worker::Date::now().as_millis().saturating_sub(started);
-    let bytes = html.into_bytes();
+    let bytes = crate::pages::preview_boot::inject(html, &nonce).into_bytes();
     Ok(Reply::raw(Raw {
         length: bytes.len() as u64,
         body: worker::ResponseBody::Body(bytes),
@@ -90,6 +96,7 @@ struct Form {
     lang: String,
     excerpt: String,
     id: String,
+    nonce: String,
     tags: String,
     series_id: String,
     cover_media_id: String,

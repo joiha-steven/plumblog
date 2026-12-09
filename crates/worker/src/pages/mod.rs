@@ -9,6 +9,7 @@ mod due;
 mod folders;
 pub(crate) mod menu;
 mod prerender;
+pub mod preview_boot;
 pub(crate) mod reader_db;
 mod readiness;
 pub(crate) mod routes;
@@ -827,7 +828,13 @@ pub async fn preview(
     let (theme, _) = configured(&base, ext).await?;
     // The admin frames the preview: plugin `html` options (owner code) stay out of it.
     let theme = theme.for_preview();
-    let settings = src.settings().await.map_err(err)?;
+    // As a post page reads them: the footer's index links and the owner's menu, so the header
+    // shows the same menu the published page will.
+    let hint = (!draft.lang.is_empty()).then(|| draft.lang.clone());
+    let (settings, footer) = src
+        .settings_and_presence(hint.as_deref())
+        .await
+        .map_err(err)?;
     let failed = Cell::new(false);
     let origin = public_origin(&settings);
     let mut p = Pages {
@@ -843,9 +850,9 @@ pub async fn preview(
         settings: &settings,
         complete: Cell::new(true),
         theme_failed: &failed,
-        footer: None,
+        footer: Some(footer),
         menu: RefCell::new(None),
-        menu_read: Cell::new(true),
+        menu_read: Cell::new(false),
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
@@ -887,7 +894,7 @@ pub async fn preview(
         next: None,
         comments: None,
     })
-    .map(|html| marked(&without_scripts(&html)))
+    .map(|html| marked(&html))
 }
 
 /// The page with [`PREVIEW_MARK`] first in its `<head>`.
@@ -902,24 +909,6 @@ fn marked(html: &str) -> String {
         // says the theme is broken rather than showing a page it cannot vouch for.
         None => html.to_owned(),
     }
-}
-
-/// The page with its `<script>` elements removed. The preview frame runs no scripts (it shares
-/// the admin's origin so theme fonts load), so they would only fill the console with blocked
-/// script errors; the page is complete without them.
-fn without_scripts(html: &str) -> String {
-    // ASCII lowercasing keeps byte offsets, so indexes found in `lower` apply to `html`.
-    let lower = html.to_ascii_lowercase();
-    let mut out = String::with_capacity(html.len());
-    let mut at = 0;
-    while let Some(i) = lower[at..].find("<script").map(|i| at + i) {
-        out.push_str(&html[at..i]);
-        at = lower[i..]
-            .find("</script>")
-            .map_or(html.len(), |j| i + j + "</script>".len());
-    }
-    out.push_str(&html[at..]);
-    out
 }
 
 #[expect(clippy::too_many_lines, reason = "one match over every route")]

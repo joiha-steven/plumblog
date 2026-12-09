@@ -108,6 +108,7 @@
   "passkey.test.mjs": 55.6,
   "plan-profile.test.mjs": 24.7,
   "plugin-marker.test.mjs": 69,
+  "preview-parity.test.mjs": 60,
   "post-excerpt.test.mjs": 20.3,
   "post-files.test.mjs": 22.1,
   "r2cron.test.mjs": 165.6,
@@ -156,6 +157,7 @@
   "1": [],
   "2": [
    "admin-head-geometry.test.mjs",
+   "preview-parity.test.mjs",
    "admin-settings-upload.test.mjs",
    "api-export.test.mjs",
    "api-post-counts.test.mjs",

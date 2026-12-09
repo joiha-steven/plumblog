@@ -182,6 +182,11 @@ async fn preview(req: &Request, env: &Env) -> Result<Response> {
     };
     match crate::pages::preview(&db, &db, draft).await {
         Ok(html) => {
+            let nonce = field("nonce");
+            if crate::pages::preview_boot::check(&nonce).is_err() {
+                return Response::error("bad nonce", 400);
+            }
+            let html = crate::pages::preview_boot::inject(html, &nonce);
             let h = worker::Headers::new();
             h.set("content-type", "text/html; charset=utf-8")?;
             h.set("cache-control", "no-store")?;
