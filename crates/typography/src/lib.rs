@@ -203,7 +203,7 @@ fn level0(d: &Declaration, profile: Profile, lang: &str) -> Resolved {
     .map(|(n, _)| *n)
     .collect();
     if !missing.is_empty() {
-        findings.extend(floor::level0_incomplete(&missing));
+        findings.extend(floor::level0_incomplete(&missing, missing.len() < 4));
     }
     Resolved {
         vars_css: String::new(),

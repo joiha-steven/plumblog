@@ -3206,6 +3206,10 @@ fix = "请选择包含 `{subset}` 的字体集；否则这部分文字会使用�
 what = "该字体集附带 {family}，但没有度量匹配的备用字体。"
 fix = "用 `scripts/subset-fonts` 重新生成字体集，字体加载时文字就不会跳动。"
 
+[typography.finding.level0_undeclared]
+what = "主题没有声明自己的排版。"
+fix = "在 theme.toml 中添加 `[typography]`：用 `level0 = 1` 加上 `font`、`size`、`leading` 和 `measure`，或用 `engine = 1` 加上 `font_set`。在此之前，编辑器使用内核默认值。"
+
 [typography.finding.level0_incomplete]
 what = "主题没有声明 `{field}`。"
 fix = "在 `[typography]` 中用 `level0 = 1` 声明 `font`、`size`、`leading` 和 `measure`，让编辑器与主题一致。"

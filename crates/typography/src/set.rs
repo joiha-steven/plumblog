@@ -77,6 +77,18 @@ enum Axis {
     Range([f64; 2]),
 }
 
+/// The axes a build may pin or range; a misspelt axis is an error, not a silent no-op.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct Axes {
+    wght: Option<Axis>,
+    wdth: Option<Axis>,
+    opsz: Option<Axis>,
+    ital: Option<Axis>,
+    slnt: Option<Axis>,
+}
+
 /// One variable-font instance the script builds into subsets.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,7 +99,7 @@ pub(crate) struct Build {
     pub(crate) family: String,
     style: String,
     pub(crate) stem: String,
-    axes: BTreeMap<String, Axis>,
+    axes: Axes,
     features: String,
     #[serde(default)]
     subsets: Option<Vec<String>>,
@@ -293,6 +305,10 @@ mod tests {
             v[table][0][key] = "x".into();
             assert!(parse(&v.to_string()).is_err(), "{table}.{key}");
         }
+        let (_, json) = SETS.iter().find(|(n, _)| *n == "writer").unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
+        v["build"][2]["axes"]["wgth"] = 650.into();
+        assert!(parse(&v.to_string()).is_err(), "a misspelt axis");
         let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
         v["features"]["text"] = "not a list".into();
         assert!(parse(&v.to_string()).is_err());

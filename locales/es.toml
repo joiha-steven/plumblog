@@ -3206,6 +3206,10 @@ fix = "Elige un conjunto que incluya `{subset}`; si no, ese texto usará la fuen
 what = "El conjunto incluye {family} sin una fuente de respaldo con las mismas métricas."
 fix = "Reconstruye el conjunto con `scripts/subset-fonts` para que el texto no salte al cargar la fuente."
 
+[typography.finding.level0_undeclared]
+what = "El tema no declara su tipografía."
+fix = "Añade `[typography]` a theme.toml: `level0 = 1` con `font`, `size`, `leading` y `measure`, o `engine = 1` con un `font_set`. Hasta entonces el editor usa los valores por defecto del núcleo."
+
 [typography.finding.level0_incomplete]
 what = "El tema no declara `{field}`."
 fix = "Declara `font`, `size`, `leading` y `measure` en `[typography]` con `level0 = 1`, para que el editor coincida con el tema."

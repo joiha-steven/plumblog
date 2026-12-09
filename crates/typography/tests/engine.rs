@@ -163,20 +163,22 @@ fn scripts_without_a_subset_get_their_system_fonts_in_the_stacks() {
                 .iter()
                 .position(|i| *i == first)
                 .unwrap_or_else(|| panic!("{set} {lang}: {stack}"));
-            let generic = items
-                .iter()
-                .position(|i| ["system-ui", "sans-serif"].contains(i))
-                .unwrap();
-            // Before every generic family, and after the set's web fonts (writer's Inter).
-            assert!(
-                sys < generic || generic == 0 && sys < items.len(),
-                "{set} {lang}: {stack}"
-            );
+            // Before every generic family and every metric-fallback face: a local Arial has
+            // Arabic and Hebrew glyphs and would shadow the script's own font.
+            for later in ["Inter-fallback", "system-ui", "sans-serif"] {
+                if let Some(at) = items.iter().position(|i| *i == later) {
+                    assert!(sys < at, "{set} {lang}: {later} comes first in {stack}");
+                }
+            }
             if set == "writer" {
+                // After the set's web font, so Latin letters stay in it.
                 assert!(
-                    stack.starts_with("Inter, Inter-fallback, "),
+                    stack.starts_with(&format!("Inter, {first}")),
                     "{lang}: {stack}"
                 );
+            } else {
+                // The system set has no web font: the script's fonts start the stack.
+                assert!(stack.starts_with(first), "{set} {lang}: {stack}");
             }
         }
         // Traditional comes after Simplified: `zh-TW` matches both `:lang(zh)` and its own rule.
@@ -325,16 +327,20 @@ fn level_zero_declares_four_values_and_gets_no_css() {
     );
     assert_eq!(r.profile.families.text, "Georgia, serif");
     assert!(r.findings.is_empty(), "{:?}", r.findings);
-    // Nothing declared is "nothing": one finding for each missing value.
+    // Nothing declared: one finding. Some declared: one for each value left out.
     let bare = go("{}", "en");
-    let fields: Vec<_> = bare
+    assert_eq!(bare.findings.len(), 1);
+    assert_eq!(bare.findings[0].code, FindingCode::Level0Undeclared);
+    assert!(bare.findings[0].params.is_empty());
+    let some = go(r#"{"level0":1,"size":[18,20]}"#, "en");
+    let fields: Vec<_> = some
         .findings
         .iter()
         .map(|f| f.params["field"].as_str())
         .collect();
-    assert_eq!(fields, ["font", "size", "leading", "measure"]);
+    assert_eq!(fields, ["font", "leading", "measure"]);
     assert!(
-        bare.findings
+        some.findings
             .iter()
             .all(|f| f.code == FindingCode::Level0Incomplete)
     );

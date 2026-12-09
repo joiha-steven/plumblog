@@ -3159,6 +3159,10 @@ fix = "Chọn bộ chữ có `{subset}`; nếu không, phần chữ đó sẽ d�
 what = "Bộ chữ gửi kèm {family} nhưng không có phông dự phòng khớp số đo."
 fix = "Dựng lại bộ chữ bằng `scripts/subset-fonts`, để chữ không nhảy khi phông tải xong."
 
+[typography.finding.level0_undeclared]
+what = "Theme chưa khai báo kiểu chữ của mình."
+fix = "Thêm `[typography]` vào theme.toml: `level0 = 1` cùng `font`, `size`, `leading` và `measure`, hoặc `engine = 1` cùng một `font_set`. Cho tới lúc đó, trình soạn dùng giá trị mặc định của lõi."
+
 [typography.finding.level0_incomplete]
 what = "Theme chưa khai báo `{field}`."
 fix = "Khai báo `font`, `size`, `leading` và `measure` trong `[typography]` cùng `level0 = 1`, để trình soạn khớp với theme."

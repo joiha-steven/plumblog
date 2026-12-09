@@ -3206,6 +3206,10 @@ fix = "請選擇包含 `{subset}` 的字型集；否則這部分文字會使用�
 what = "此字型集附帶 {family}，但沒有度量相符的備用字型。"
 fix = "用 `scripts/subset-fonts` 重新產生字型集，字型載入時文字就不會跳動。"
 
+[typography.finding.level0_undeclared]
+what = "佈景主題沒有宣告自己的排版。"
+fix = "在 theme.toml 中加入 `[typography]`：用 `level0 = 1` 加上 `font`、`size`、`leading` 和 `measure`，或用 `engine = 1` 加上 `font_set`。在此之前，編輯器使用核心預設值。"
+
 [typography.finding.level0_incomplete]
 what = "佈景主題沒有宣告 `{field}`。"
 fix = "在 `[typography]` 中用 `level0 = 1` 宣告 `font`、`size`、`leading` 和 `measure`，讓編輯器與佈景主題一致。"

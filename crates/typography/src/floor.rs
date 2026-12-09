@@ -19,7 +19,9 @@ pub enum FindingCode {
     NoScript,
     /// The set ships a text face with no metric-matched fallback.
     NoMetricFallback,
-    /// A level 0 theme without its four values.
+    /// A theme with no `[typography]` at all: the editor uses the core defaults.
+    Level0Undeclared,
+    /// A level 0 theme that declares some of its four values but not all.
     Level0Incomplete,
 }
 
@@ -33,6 +35,7 @@ impl FindingCode {
             Self::MeasureOutOfRange => "measure_out_of_range",
             Self::NoScript => "no_script",
             Self::NoMetricFallback => "no_metric_fallback",
+            Self::Level0Undeclared => "level0_undeclared",
             Self::Level0Incomplete => "level0_incomplete",
         }
     }
@@ -60,6 +63,10 @@ impl FindingCode {
             Self::NoMetricFallback => (
                 key!("typography.finding.no_metric_fallback.what"),
                 key!("typography.finding.no_metric_fallback.fix"),
+            ),
+            Self::Level0Undeclared => (
+                key!("typography.finding.level0_undeclared.what"),
+                key!("typography.finding.level0_undeclared.fix"),
             ),
             Self::Level0Incomplete => (
                 key!("typography.finding.level0_incomplete.what"),
@@ -161,8 +168,12 @@ pub(crate) fn check(profile: &Profile, facts: &Facts<'_>) -> Vec<Finding> {
     out
 }
 
-/// One finding per value a level 0 theme left out (`field` is the key's own name).
-pub(crate) fn level0_incomplete(missing: &[&str]) -> Vec<Finding> {
+/// Nothing declared: one finding. Some declared: one finding for each value left out
+/// (`field` is the key's own name).
+pub(crate) fn level0_incomplete(missing: &[&str], declared_any: bool) -> Vec<Finding> {
+    if !declared_any {
+        return vec![finding(FindingCode::Level0Undeclared, &[])];
+    }
     missing
         .iter()
         .map(|field| {

@@ -3206,6 +3206,10 @@ fix = "Choose a font set that carries `{subset}`; otherwise that text falls back
 what = "The set ships {family} without a metric-matched fallback font."
 fix = "Rebuild the set with `scripts/subset-fonts`, so text does not jump when the font loads."
 
+[typography.finding.level0_undeclared]
+what = "The theme does not declare its typography."
+fix = "Add `[typography]` to theme.toml: `level0 = 1` with `font`, `size`, `leading` and `measure`, or `engine = 1` with a `font_set`. Until then the editor uses the core defaults."
+
 [typography.finding.level0_incomplete]
 what = "The theme does not declare `{field}`."
 fix = "Declare `font`, `size`, `leading` and `measure` under `[typography]` with `level0 = 1`, so the editor matches the theme."

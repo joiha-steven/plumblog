@@ -3206,6 +3206,10 @@ fix = "`{subset}` を含むフォントセットを選んでください。選�
 what = "このセットは {family} を含みますが、寸法を合わせた代替フォントがありません。"
 fix = "`scripts/subset-fonts` でセットを作り直すと、フォントの読み込み時に文字がずれません。"
 
+[typography.finding.level0_undeclared]
+what = "テーマがタイポグラフィを宣言していません。"
+fix = "theme.toml に `[typography]` を追加してください。`level0 = 1` と `font`・`size`・`leading`・`measure`、または `engine = 1` と `font_set` を指定します。それまでエディタはコアの既定値を使います。"
+
 [typography.finding.level0_incomplete]
 what = "テーマが `{field}` を宣言していません。"
 fix = "エディタをテーマに合わせるため、`[typography]` に `level0 = 1` と `font`・`size`・`leading`・`measure` を宣言してください。"

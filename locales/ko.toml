@@ -3206,6 +3206,10 @@ fix = "`{subset}`을(를) 포함한 글꼴 세트를 고르세요. 그렇지 않
 what = "이 세트는 {family}을(를) 제공하지만 치수를 맞춘 대체 글꼴이 없습니다."
 fix = "`scripts/subset-fonts`로 세트를 다시 만들면 글꼴이 로드될 때 글자가 튀지 않습니다."
 
+[typography.finding.level0_undeclared]
+what = "테마가 타이포그래피를 선언하지 않았습니다."
+fix = "theme.toml에 `[typography]`를 추가하세요. `level0 = 1`과 `font`, `size`, `leading`, `measure`를 쓰거나 `engine = 1`과 `font_set`을 쓰면 됩니다. 그때까지 편집기는 코어 기본값을 사용합니다."
+
 [typography.finding.level0_incomplete]
 what = "테마가 `{field}`을(를) 선언하지 않았습니다."
 fix = "편집기가 테마와 맞도록 `[typography]`에 `level0 = 1`과 `font`, `size`, `leading`, `measure`를 선언하세요."
