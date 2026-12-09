@@ -67,6 +67,8 @@ fn writable_key(key: &str) -> Result<()> {
         || key == LAST_BACKUP_KEY
         // What `blog setup`/`blog deploy` read from Cloudflare: only they may say it.
         || key == plan::PLAN_DETECTED_SETTING
+        // The calendar's, kept by the daily job: a hand-set year would hide the wrong one.
+        || key == api::THIS_YEAR_SETTING
         || api::ICON_PNG_SETTINGS.contains(&key)
     {
         return Err(invalid("key", "not writable"));
@@ -907,10 +909,11 @@ mod tests {
         }
         // The alias must never be a real theme name.
         assert!(name("name", super::ACTIVE).is_err());
-        for key in plumblog_store::INTERNAL_SETTING_KEYS
-            .iter()
-            .chain(&[plumblog_store::SITE_ID_KEY, plumblog_store::LAST_BACKUP_KEY])
-        {
+        for key in plumblog_store::INTERNAL_SETTING_KEYS.iter().chain(&[
+            plumblog_store::SITE_ID_KEY,
+            plumblog_store::LAST_BACKUP_KEY,
+            plumblog_model::api::THIS_YEAR_SETTING,
+        ]) {
             assert!(writable_key(key).is_err(), "{key}");
         }
         assert!(writable_key("origin").is_ok());

@@ -111,6 +111,9 @@ month_12 = "12月"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{year}年{month}{day}日"
 # The short style, numbers only: {month} is the month's number.
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{month}{day}日"
+medium_no_year = "{month}{day}日"
 month_long_1 = "1月"
 month_long_2 = "2月"
 month_long_3 = "3月"
@@ -184,6 +187,8 @@ date_style_help = "清單、文章和留言中日期的顯示方式。中文的�
 date_style_full = "完整：2026年4月18日"
 date_style_medium = "標準：2026年4月18日"
 date_style_short = "純數字：2026-04-18"
+date_hide_year = "今年的文章不顯示年份"
+date_hide_year_help = "今年的文章顯示為「4月18日」，而不是「2026年4月18日」。往年的文章仍顯示年份。元旦前後幾天，所有日期都會顯示年份，確保各個時區的讀者看到的都是正確的日期。"
 frame = "圖片外框"
 frame_help = "為文章中的每張圖片與文章封面加上實心外框。同時是連結的圖片不會加外框。圖說仍在外框之外。"
 frame_width = "外框寬度"

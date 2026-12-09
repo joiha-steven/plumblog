@@ -53,6 +53,7 @@ fn site() -> Site {
         footer: String::new(),
         zone: plumblog_render::Zone::UTC,
         day_only: false,
+        this_year: None,
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
@@ -311,4 +312,51 @@ fn a_post_page_ends_its_meta_line_with_the_other_languages() {
     assert!(group.contains("hreflang=\"ja\"") && group.contains("hreflang=\"vi\""));
     assert!(!group.contains("hreflang=\"en\"") && !html.contains("aria-current=\"true\">EN"));
     assert!(!render(&post("en", "solo", &[])).contains("class=\"lang-chips\""));
+}
+
+/// Spring's home in `lang` with the site's stored current year `this_year`.
+fn home_in(theme: &Theme, lang: &str, this_year: Option<i32>) -> String {
+    let p = post(lang, "a", &[]);
+    let body = Body::Home {
+        posts: &[&p],
+        older_url: None,
+        newer_url: None,
+    };
+    let site = Site {
+        this_year,
+        ..site()
+    };
+    shown_date(&theme.render(&site, &page(lang), &body).unwrap())
+}
+
+#[test]
+fn the_year_drops_only_for_the_stored_current_year_with_the_toggle_on() {
+    let on = theme(&[("date_hide_year", "true")]);
+    assert_eq!(home_in(&on, "en", Some(2026)), "Apr 18");
+    // New Year: the daily job stores 2027 (or none, for the days around it), and the change of
+    // setting is a new content version, so no cached page keeps "Apr 18" into 2027.
+    assert_eq!(home_in(&on, "en", Some(2027)), "Apr 18, 2026");
+    assert_eq!(home_in(&on, "en", None), "Apr 18, 2026");
+    // Off (the default) keeps every year, whatever is stored.
+    assert_eq!(home_in(&theme(&[]), "en", Some(2026)), "Apr 18, 2026");
+    let off = theme(&[("date_hide_year", "false")]);
+    assert_eq!(home_in(&off, "en", Some(2026)), "Apr 18, 2026");
+}
+
+#[test]
+fn each_style_has_a_form_without_the_year() {
+    let cases = [
+        ("en", ["April 18", "Apr 18", "04-18"]),
+        ("vi", ["18 th\u{e1}ng 4", "18 thg 4", "04-18"]),
+        (
+            "zh-hant",
+            ["4\u{6708}18\u{65e5}", "4\u{6708}18\u{65e5}", "04-18"],
+        ),
+    ];
+    for (lang, want) in cases {
+        for (style, want) in ["\"full\"", "\"medium\"", "\"short\""].iter().zip(want) {
+            let t = theme(&[("date_style", style), ("date_hide_year", "true")]);
+            assert_eq!(home_in(&t, lang, Some(2026)), want, "{lang} {style}");
+        }
+    }
 }

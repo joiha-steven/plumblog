@@ -164,5 +164,19 @@ pub fn civil_utc(secs: i64) -> (i32, u32, u32) {
     )
 }
 
+/// How far from New Year (UTC) a moment must be for [`settled_year`] to name its year.
+pub const SETTLED_MARGIN_SECS: i64 = 60 * 3600;
+
+/// The year every reader on Earth is in at `secs` and for [`SETTLED_MARGIN_SECS`] on either
+/// side; `None` within that margin of a New Year (UTC). Readers' zones span UTC-12 to UTC+14,
+/// so a date shown without its year is never read in another year: the daily run (03:10 UTC,
+/// which stores this as [`crate::api::THIS_YEAR_SETTING`]) clears it on Dec 30, and a missed
+/// run still leaves the Dec 31 one before the first reader's New Year (10:00 UTC, UTC+14).
+#[must_use]
+pub fn settled_year(secs: i64) -> Option<i32> {
+    let before = civil_utc(secs.saturating_sub(SETTLED_MARGIN_SECS)).0;
+    (before == civil_utc(secs.saturating_add(SETTLED_MARGIN_SECS)).0).then_some(before)
+}
+
 #[cfg(test)]
 mod tests;

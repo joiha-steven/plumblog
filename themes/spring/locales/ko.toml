@@ -111,6 +111,9 @@ month_12 = "12월"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{year}년 {month} {day}일"
 # The short style, numbers only: {month} is the month's number.
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{month} {day}일"
+medium_no_year = "{month} {day}일"
 month_long_1 = "1월"
 month_long_2 = "2월"
 month_long_3 = "3월"
@@ -184,6 +187,8 @@ date_style_help = "목록, 글, 댓글에서 날짜를 표시하는 방식입니
 date_style_full = "전체: 2026년 4월 18일"
 date_style_medium = "보통: 2026년 4월 18일"
 date_style_short = "숫자만: 2026-04-18"
+date_hide_year = "올해 글은 연도 숨기기"
+date_hide_year_help = "올해 글은 \"2026년 4월 18일\" 대신 \"4월 18일\"로 표시됩니다. 지난해 이전 글은 연도를 그대로 표시합니다. 새해 전후 며칠 동안은 어느 시간대의 독자에게도 올바르게 보이도록 모든 날짜에 연도를 표시합니다."
 frame = "이미지 테두리"
 frame_help = "글 속 이미지와 글의 커버 둘레에 단색 테두리를 둘러요. 링크가 걸린 이미지에는 테두리가 없어요. 캡션은 테두리 밖에 있어요."
 frame_width = "테두리 두께"

@@ -114,6 +114,9 @@ describe("cron gate", () => {
     await fresh();
     assert.deepEqual(await fire(w, DAILY), { idle: false, why: "daily", calls: 0 });
     assert.equal(await wasmLoaded(w), true);
+    // A site's first daily run stores `this_year`, a new content version
+    // (docs/decisions/2026-12-09-date-style.md): its pages finish before the next test.
+    await untilDone(w);
   });
 
   test("the stats rollup window loads the wasm with no gate call once the read token is set; the wasm checks the days", async () => {

@@ -24,7 +24,34 @@ The owner's decision: the owner picks how dates read, in the Spring theme's opti
   2026" is 24); short ships `styles/date-short.css`, which narrows it to 6 x `--t-xs` for the 10
   ISO characters. On phones the date sits under the excerpt, so no style costs width there.
 
+- **Hide the year** (toggle `date_hide_year`, off by default): a date in the site's current
+  year drops its year (`[date]` patterns `full_no_year` and `medium_no_year`: Apr 18, 18 thg 4;
+  short becomes 04-18). Older dates keep it.
+
+## The current year and the page cache
+
+Pages are cached by content version, and a page rendered on Dec 31 must not still say "Apr 18"
+on Jan 1. Options weighed:
+
+- **Year in the page cache key**: every key changes on Jan 1 by itself, but the key format is
+  shared by Rust and the JS entry and pinned in 24 places across 8 worker tests, and a reader's
+  New Year is not UTC's.
+- **Render reads the clock**: two renders of one content version could differ, which breaks
+  the rule that cached bytes never drift (and the ETag with it).
+- **Chosen: a stored setting.** The daily cron run (03:10 UTC) writes `this_year` =
+  `settled_year(now)`: the UTC year of now, or null when now is within 60 hours of a New Year
+  (Dec 29 12:00 to Jan 3 12:00 UTC). It writes only when the value changes, so twice a year,
+  and like any setting the write bumps the content version, so every cached page is redrawn.
+  Render hides a year only when it equals the stored one; null hides none.
+
+Why 60 hours: readers live from UTC-12 to UTC+14. The first New Year is Dec 31 10:00 UTC; the
+Dec 30 run already stores null, and if it is missed the Dec 31 run still comes first. The last
+New Year is Jan 1 12:00 UTC; the next year is stored on Jan 4, after it. Around New Year every
+date shows its year for a few days, which is always correct. A new site hides no year until
+its first daily run.
+
 ## Cost
 
-No query or data change. Each style's sheet ships only with that style (budget file
-`2026-12-09-spring-lang-chips-dates`, measured with full on, the larger).
+No new query on a page: `this_year` comes with the settings every page reads. The daily run
+makes one more write (a no-op except twice a year). Each style's sheet ships only with that style
+(budget file `2026-12-09-spring-lang-chips-dates`, measured with full on, the larger).

@@ -1,4 +1,4 @@
-use super::{Zone, civil_utc, names};
+use super::{Zone, civil_utc, names, settled_year};
 
 fn z(name: &str) -> Zone {
     Zone::parse(name).unwrap()
@@ -159,4 +159,20 @@ fn browser_aliases_are_old_city_names_of_offered_zones() {
         assert!(offered.contains(&zone), "{zone} is offered");
         assert!(!offered.contains(&alias), "{alias} is not itself offered");
     }
+}
+
+#[test]
+fn the_settled_year_is_unset_from_dec_29_noon_to_jan_3_noon() {
+    let at = |y, mo, d, h| settled_year(utc(y, mo, d, h, 0));
+    assert_eq!(at(2026, 6, 1, 0), Some(2026));
+    assert_eq!(at(2026, 12, 29, 11), Some(2026));
+    assert_eq!(at(2026, 12, 29, 12), None);
+    // The daily runs (03:10 UTC) on Dec 30 and Dec 31 both see none, before UTC+14's New Year.
+    assert_eq!(settled_year(utc(2026, 12, 30, 3, 10)), None);
+    assert_eq!(settled_year(utc(2026, 12, 31, 3, 10)), None);
+    assert_eq!(at(2027, 1, 3, 11), None);
+    assert_eq!(at(2027, 1, 3, 12), Some(2027));
+    // The first run to store 2027 (Jan 4) comes after UTC-12's New Year (Jan 1, 12:00 UTC).
+    assert_eq!(settled_year(utc(2027, 1, 3, 3, 10)), None);
+    assert_eq!(settled_year(utc(2027, 1, 4, 3, 10)), Some(2027));
 }

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use plumblog_model::api::THIS_YEAR_SETTING;
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
@@ -58,6 +59,24 @@ impl D1Store {
             Err(Failure::Error(e)) => Err(e),
         }
     }
+
+    /// Stores the daily job's `this_year` (JSON number or null) only when it changed, in one
+    /// write: an unchanged value writes nothing, so the content version moves only at the two
+    /// New Year changes (`plumblog_model::zone::settled_year`).
+    ///
+    /// # Errors
+    /// The write's storage error; the daily job logs it and the next day's run retries.
+    pub async fn put_this_year(&self, year: Option<i32>, now: i64) -> Result<()> {
+        let value = year.map_or_else(|| "null".to_owned(), |y| y.to_string());
+        let s = self.stmt(
+            "put_this_year",
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
+             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
+             updated_at = excluded.updated_at WHERE value_json IS NOT excluded.value_json",
+            &[text(THIS_YEAR_SETTING), text(&value), int(now)?],
+        )?;
+        self.exec(s).await.map(drop)
+    }
 }
 
 impl SettingsStore for D1Store {
@@ -75,8 +94,9 @@ impl SettingsStore for D1Store {
     async fn settings_updated_at(&self) -> Result<Option<i64>> {
         let s = self.stmt(
             "settings_updated_at",
-            "SELECT MAX(updated_at) FROM settings",
-            &[],
+            // `this_year` is the calendar's, not an edit of the site's.
+            "SELECT MAX(updated_at) FROM settings WHERE key != ?",
+            &[text(THIS_YEAR_SETTING)],
         )?;
         match self.row(s).await? {
             Some(mut r) => r.opt_int(),

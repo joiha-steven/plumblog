@@ -3,12 +3,30 @@
 //! locales), so adding a language never touches this file.
 
 use plumblog_i18n::Key;
+use plumblog_model::zone::Zone;
 use serde_json::Value as Json;
 
 use crate::keys;
 
 /// The theme option that picks the form; a theme without it gets [`DateStyle::Medium`].
 pub(crate) const OPTION: &str = "date_style";
+/// The theme toggle that drops the year from dates in the site's current year.
+pub(crate) const HIDE_YEAR: &str = "date_hide_year";
+
+/// What turns an instant into the date a reader sees: the site's zone, and its current year
+/// (`Site::this_year`) while the theme drops that year. Both come from stored settings, never
+/// the clock, so a page is the same bytes for as long as its content version.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Calendar {
+    pub(crate) zone: Zone,
+    pub(crate) hide_year: Option<i32>,
+}
+
+impl Calendar {
+    pub(crate) fn civil(self, unix: i64) -> (i32, u32, u32) {
+        self.zone.civil(unix)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DateStyle {
@@ -32,17 +50,23 @@ impl DateStyle {
     }
 }
 
-/// `date` (year, month, day) in `style`; `text` looks a key up in the page's language.
+/// `date` (year, month, day) in `style`, without its year when that is `hide_year`; `text` looks
+/// a key up in the page's language.
 pub(crate) fn display(
     text: impl Fn(Key, &[(&str, String)]) -> String,
     style: DateStyle,
     (year, month, day): (i32, u32, u32),
+    hide_year: Option<i32>,
 ) -> String {
     let i = usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0);
+    let bare = hide_year == Some(year);
     let (pattern, month) = match style {
-        DateStyle::Full => (keys::DATE_FULL, text(keys::MONTHS_LONG[i], &[])),
-        DateStyle::Medium => (keys::DATE_MEDIUM, text(keys::MONTHS[i], &[])),
+        DateStyle::Short if bare => return format!("{month:02}-{day:02}"),
         DateStyle::Short => return format!("{year:04}-{month:02}-{day:02}"),
+        DateStyle::Full if bare => (keys::DATE_FULL_NO_YEAR, text(keys::MONTHS_LONG[i], &[])),
+        DateStyle::Full => (keys::DATE_FULL, text(keys::MONTHS_LONG[i], &[])),
+        DateStyle::Medium if bare => (keys::DATE_MEDIUM_NO_YEAR, text(keys::MONTHS[i], &[])),
+        DateStyle::Medium => (keys::DATE_MEDIUM, text(keys::MONTHS[i], &[])),
     };
     text(
         pattern,
@@ -75,14 +99,25 @@ mod tests {
             let args: Vec<String> = args.iter().map(|(n, v)| format!("{n}={v}")).collect();
             format!("{}({})", k.as_str(), args.join(","))
         };
-        assert_eq!(display(text, DateStyle::Short, (2026, 4, 8)), "2026-04-08");
         assert_eq!(
-            display(text, DateStyle::Full, (2026, 12, 31)),
+            display(text, DateStyle::Short, (2026, 4, 8), Some(2025)),
+            "2026-04-08"
+        );
+        assert_eq!(
+            display(text, DateStyle::Short, (2026, 4, 8), Some(2026)),
+            "04-08"
+        );
+        assert_eq!(
+            display(text, DateStyle::Full, (2026, 12, 31), None),
             "date.full(day=31,month=date.month_long_12(),year=2026)"
         );
         assert_eq!(
-            display(text, DateStyle::Medium, (2026, 1, 1)),
+            display(text, DateStyle::Medium, (2026, 1, 1), None),
             "date.medium(day=1,month=date.month_1(),year=2026)"
+        );
+        assert_eq!(
+            display(text, DateStyle::Medium, (2026, 1, 1), Some(2026)),
+            "date.medium_no_year(day=1,month=date.month_1(),year=2026)"
         );
     }
 }

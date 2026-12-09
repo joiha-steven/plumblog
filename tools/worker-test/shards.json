@@ -139,6 +139,7 @@
   "taxonomy-moves.test.mjs": 24.5,
   "taxonomy-sort.test.mjs": 21.2,
   "theme.test.mjs": 218.7,
+  "this-year.test.mjs": 8.3,
   "token-cache.test.mjs": 23.8,
   "tokens.test.mjs": 15.8,
   "unicode-slugs.test.mjs": 25.9,
@@ -209,6 +210,7 @@
    "subreq.test.mjs",
    "taxon-counts.test.mjs",
    "theme.test.mjs",
+   "this-year.test.mjs",
    "token-cache.test.mjs",
    "update-api.test.mjs"
   ],

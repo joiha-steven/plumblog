@@ -2643,6 +2643,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         footer: s.footer.clone(),
         zone: s.zone,
         day_only: s.anonymous,
+        this_year: s.this_year,
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
