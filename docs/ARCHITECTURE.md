@@ -703,7 +703,7 @@ Owners never need Rust or Node: they download `blog`, and `blog` downloads the r
 
 ## Documentation
 
-Which Markdown files may exist, and how long each may be, is enforced by `scripts/check` (the list lives there, not here). `README.md` is for people; `AGENTS.md` and `guides/` are for AI agents. Generated references (CLI, API, theme variables, settings) come from code.
+Which Markdown files may exist, and how long each may be, is enforced by `scripts/check` (the list lives there, not here). `README.md` is for people; `AGENTS.md` and `guides/` are for AI agents. `docs/threat-model.md` lists what plumblog protects, from whom, each entry point's control and the test that proves it, and the open gaps as issues; a PR that adds an entry point or changes a control updates it. Generated references (CLI, API, theme variables, settings) come from code.
 
 ## Roadmap
 
