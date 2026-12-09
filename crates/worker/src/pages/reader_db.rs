@@ -47,8 +47,7 @@ pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
 /// An IANA zone name; absent is UTC (`plumblog_model::zone`).
 pub const SITE_TIMEZONE_KEY: &str = plumblog_model::zone::SETTING;
 
-/// The main menu's tag ids, a JSON array (`api::SITE_MENU_TAGS_SETTING`); deprecated, read
-/// while [`MENU_KEY`] has no row.
+/// Deprecated: the main menu's tag ids (`api::SITE_MENU_TAGS_SETTING`), while [`MENU_KEY`] is unset.
 pub const MENU_TAGS_KEY: &str = plumblog_model::api::SITE_MENU_TAGS_SETTING;
 /// The main menu, a JSON array of items (`api::SITE_MENU_SETTING`).
 pub const MENU_KEY: &str = plumblog_model::api::SITE_MENU_SETTING;
@@ -162,6 +161,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
         icon_png: plumblog_model::api::ICON_PNG_SETTINGS.map(text),
         menu: super::menu::from_settings(raw(MENU_KEY), raw(MENU_TAGS_KEY)),
+        footer_menu: super::menu::footer_from_settings(raw(super::menu::FOOTER_KEY)),
     }
 }
 
