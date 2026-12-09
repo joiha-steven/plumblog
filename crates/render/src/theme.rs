@@ -401,7 +401,7 @@ impl Theme {
             slots: manifest.slots,
             core_css: manifest.core_css,
             engine_output_missing: manifest.typography.is_some_and(|t| t.engine.is_some())
-                && manifest.fonts.faces_css.is_none(),
+                && manifest.fonts.vars_css.is_none(),
             image_sizes: manifest
                 .image_sizes
                 .filter(|s| !s.trim().is_empty())

@@ -73,7 +73,10 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         format!("[typography]: {} {}", e.key().as_str(), params.join(" "))
     })?;
     let faces_css = prepared.faces_css(Scope::All);
-    if faces_css.is_empty() {
+    let vars_css = prepared.vars_css();
+    // Level 0 writes nothing. A set with no font files (`system`) still writes its variables,
+    // so the loader can tell "built by a current blog" from "pushed by an older one".
+    if faces_css.is_empty() && vars_css.is_empty() {
         return Ok(json.to_owned());
     }
     // Paths under `assets/`, like a hand-written `[fonts] preload`, filled in at load.
@@ -98,7 +101,7 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
     // Beside what the theme wrote itself in `[fonts]`, which the engine's output replaces.
     doc["fonts"] = serde_json::json!({
         "faces_css": faces_css,
-        "vars_css": prepared.vars_css(),
+        "vars_css": vars_css,
         "preload": base,
         "preload_by_lang": by_lang,
     });

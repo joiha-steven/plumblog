@@ -1127,3 +1127,23 @@ fn check_says_a_refused_typography_in_the_owners_language_not_as_a_raw_key() {
     );
     assert!(!msg.contains("typography.error."), "{msg}");
 }
+
+#[test]
+fn dev_says_a_refused_typography_in_the_owners_language_not_as_a_raw_key() {
+    let (_t, dir) = fresh_theme("bad-typography-dev");
+    edit(&dir, "theme.toml", |s| {
+        s.replace("font_set = \"writer\"", "font_set = \"nope\"")
+    });
+    let listener = dev::bind(0).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (d, text) = (dir.clone(), en());
+    let server = std::thread::spawn(move || dev::serve(&listener, &d, &text, Some(1)).unwrap());
+    let (status, page) = get(port, "/", &format!("127.0.0.1:{port}"));
+    assert!(status.contains("500"), "{status}");
+    assert!(
+        page.contains("is not a font set this version ships"),
+        "{page}"
+    );
+    assert!(!page.contains("typography.error."), "{page}");
+    server.join().unwrap();
+}

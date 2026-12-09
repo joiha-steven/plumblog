@@ -2290,3 +2290,30 @@ fn a_theme_pushed_by_an_older_blog_is_flagged_for_the_missing_engine_output() {
     assert!(old.engine_output_missing());
     assert!(!load(&files, &BTreeMap::new()).engine_output_missing());
 }
+
+#[test]
+fn a_set_with_no_font_files_is_not_flagged_as_pushed_by_an_older_blog() {
+    // `system` has no font files, so no faces: its variables still come out, which is how
+    // the loader knows the engine ran.
+    let files: Vec<(String, String)> = theme_files()
+        .into_iter()
+        .map(|(p, t)| {
+            let t = if p == "theme.toml" {
+                t.replace("font_set = \"writer\"", "font_set = \"system\"")
+            } else {
+                t
+            };
+            (p, t)
+        })
+        .collect();
+    let theme = load(&files, &BTreeMap::new());
+    assert!(!theme.engine_output_missing());
+    let html = theme
+        .render(&site(), &page("en"), &Body::NotFound { recent: &[] })
+        .unwrap();
+    assert!(
+        !html.contains("@font-face{font-family:Inter"),
+        "no face for a system set"
+    );
+    assert!(html.contains("--ty-font:"), "its variables are there");
+}

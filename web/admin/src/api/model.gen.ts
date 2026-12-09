@@ -241,6 +241,7 @@ export const LOG_KINDS = [
   "media.missing_sizes",
   "api.limit_refused",
   "package.file_missing",
+  "theme.engine_output_missing",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 

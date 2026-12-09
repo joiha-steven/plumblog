@@ -213,10 +213,11 @@ fn content_type(path: &str) -> &'static str {
 
 /// `(status, html)` of one sample page, or the problems of the folder as a plain page.
 fn page(dir: &Path, text: &Text, sample: &Sample, target: &str, lang: &str) -> (u16, String) {
-    let files = match DirFiles::read(dir) {
+    let mut files = match DirFiles::read(dir) {
         Ok(f) => f,
         Err(e) => return (500, problem_page(text, &e.to_string())),
     };
+    files.localize_convert_errors(text);
     let default = Embedded::default_theme();
     match Theme::load(&files, Some(&default), Vec::new(), ASSETS_URL) {
         Ok(theme) => match sample.render(&theme, target, lang) {
