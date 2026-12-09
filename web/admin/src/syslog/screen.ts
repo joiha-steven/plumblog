@@ -73,7 +73,7 @@ async function copy(text: string): Promise<void> {
 }
 
 /** Jobs every cron run does (the rest run daily or in a daily window): their subjects in the log. */
-const EVERY_RUN_JOBS: ReadonlySet<string> = new Set(["posts.publish_due", "webhook_deliveries.send", "pages.prerender"]);
+export const EVERY_RUN_JOBS: ReadonlySet<string> = new Set(["posts.publish_due", "webhook_deliveries.send", "pages.prerender", "pages.cleanup"]);
 
 const mono = (text: string): HTMLElement => h("span", { class: "log-mono" }, text);
 
