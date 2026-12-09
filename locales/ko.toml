@@ -2935,6 +2935,7 @@ comment_created = "댓글 접수"
 comment_moderated = "댓글 관리"
 media_missing_sizes = "크기 정보가 없는 이미지"
 api_limit_refused = "한도 도달"
+package_file_missing = "테마 또는 플러그인 파일 없음"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

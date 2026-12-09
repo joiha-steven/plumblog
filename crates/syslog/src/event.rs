@@ -47,6 +47,11 @@ stable_codes! {
         // per-minute write limit; `media.daily_quota`, the daily upload cap). At most one a
         // minute per caller. The actor is the user; never the address.
         LimitRefused => "api.limit_refused",
+        // A reader asked for a file of the active theme or a plugin and its stored copy is gone
+        // (a remove racing an install, docs/decisions/2026-12-09-package-remove.md). Written by
+        // crates/worker/js/packages-api.mjs, once per file of a version. Subject: the package
+        // (`id version`); fields `kind`, `hash` (16 hex) and `path`. Fix: upload that zip again.
+        PackageFileMissing => "package.file_missing",
     }
 }
 
@@ -111,6 +116,7 @@ impl EventKind {
             | Self::PluginDisabled
             | Self::OwnerReset
             | Self::MediaMissingSizes
+            | Self::PackageFileMissing
             | Self::LimitRefused => Severity::Warning,
             Self::Error => Severity::Error,
         }
@@ -369,6 +375,7 @@ mod tests {
                 (EventKind::CommentModerated, "comment.moderated"),
                 (EventKind::MediaMissingSizes, "media.missing_sizes"),
                 (EventKind::LimitRefused, "api.limit_refused"),
+                (EventKind::PackageFileMissing, "package.file_missing"),
             ]
         );
         for k in EventKind::ALL {

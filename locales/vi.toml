@@ -2888,6 +2888,7 @@ comment_created = "Có bình luận mới"
 comment_moderated = "Bình luận được duyệt"
 media_missing_sizes = "Ảnh chưa có bản thu nhỏ"
 api_limit_refused = "Chạm giới hạn"
+package_file_missing = "Thiếu tệp của giao diện hoặc tiện ích"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

@@ -2934,6 +2934,7 @@ comment_created = "Comment received"
 comment_moderated = "Comment moderated"
 media_missing_sizes = "Images without sizes"
 api_limit_refused = "Limit reached"
+package_file_missing = "Theme or plugin file missing"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
