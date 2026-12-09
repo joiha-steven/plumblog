@@ -22,6 +22,7 @@ plumblog-model.workspace = true
 plumblog-cache.workspace = true
 plumblog-auth.workspace = true
 plumblog-markdown.workspace = true
+plumblog-comments.workspace = true
 plumblog-render.workspace = true
 plumblog-i18n.workspace = true
 plumblog-store.workspace = true

@@ -6,16 +6,11 @@ use super::search::SearchSource;
 use super::source::StoredPost;
 use super::{err, routes};
 use crate::api::body::json_string;
-use plumblog_markdown::render_comment;
-use plumblog_render::{CommentItem, Comments};
+use plumblog_comments::{COMMENTS_SHOWN, Comments, ViewInput};
 use plumblog_store::{
     CommentStatus, CommentStore, ORIGIN_KEY, PostStore, PostSummary, RenderOptions, SettingsStore,
     SiteStore, TURNSTILE_SITE_KEY, comment,
 };
-
-/// Approved comments a post page lists (the newest; paging comes later). Bounds the page's
-/// size and the read.
-pub const COMMENTS_SHOWN: u32 = 100;
 
 /// Store reads that shape every page.
 // Workers are single-threaded, so futures need not be `Send` (see auth::Crypto).
@@ -104,8 +99,8 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
             .latest_comments(post.id, CommentStatus::Approved, COMMENTS_SHOWN)
             .await
             .map_err(err)?;
-        // Closed with nothing approved: no section at all, so an empty "Comments" heading never
-        // reads as an open thread (#448).
+        // Closed with nothing approved: `plumblog_comments::view` owns this rule (it returns
+        // `None`); the early return only skips the Turnstile key read.
         if !switched_on && rows.is_empty() {
             return Ok(None);
         }
@@ -118,27 +113,11 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         } else {
             String::new()
         };
-        let open = !turnstile_key.is_empty();
-        let items = rows
-            .into_iter()
-            .map(|c| CommentItem {
-                id: c.id.0,
-                // Rows from before 0004_comment_html.sql have no stored HTML.
-                html: c.body_html.unwrap_or_else(|| render_comment(&c.body).html),
-                author: c.author_name,
-                owner: false,
-                // The store keeps milliseconds; dates are formatted from seconds.
-                created_at: c.created_at.div_euclid(1000),
-            })
-            .collect();
-        Ok(Some(Comments {
-            open,
-            items,
-            action_url: routes::comments(&post.lang, default_lang, &post.slug),
+        Ok(plumblog_comments::view(ViewInput {
+            switched_on,
             turnstile_key,
-            max_length: comment::BODY_MAX,
-            name_max_length: comment::NAME_MAX,
-            max_links: comment::LINKS_MAX,
+            action_url: routes::comments(&post.lang, default_lang, &post.slug),
+            rows,
             more,
         }))
     }
