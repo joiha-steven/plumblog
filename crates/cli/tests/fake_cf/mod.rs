@@ -434,13 +434,16 @@ fn read_request(reader: &mut BufReader<&TcpStream>) -> Option<Recorded> {
 
 /// `extra`: more header lines, each ending in `\r\n`.
 fn write_reply_with(mut stream: &TcpStream, status: u16, body: &[u8], extra: &str) {
-    let head = format!(
+    // One write: a head and a body sent apart wait on Nagle and delayed ACKs (~40 ms+), which
+    // timing tests would count.
+    let mut reply = format!(
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
          {extra}Connection: keep-alive\r\n\r\n",
         body.len()
-    );
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(body);
+    )
+    .into_bytes();
+    reply.extend_from_slice(body);
+    let _ = stream.write_all(&reply);
 }
 
 fn write_bytes(mut stream: &TcpStream, status: u16, body: &[u8]) {
