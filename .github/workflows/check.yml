@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue (docs/decisions/2026-12-09-merge-queue.md) tests the exact tree that will land on
+  # main: the PR on top of main's tip and of the PRs queued before it. Without a queue this never fires.
+  merge_group:
   # The release workflow runs this same sharded check before it builds anything.
   workflow_call:
 

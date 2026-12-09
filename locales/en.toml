@@ -3223,3 +3223,46 @@ err_cannot_cancel = "This update can't be canceled now, because it has started c
 err_cannot_rollback = "There's nothing to roll back yet: the new version hasn't been installed."
 err_rollback_first = "Roll back or clear the failed update first."
 token_rollback_first = "The token can't be changed right now. Roll back the failed update first. If you already did, change it after the next update finishes."
+
+# The typography engine: refused declarations and readability warnings (crates/typography).
+
+[typography.finding.size_out_of_range]
+what = "Body text runs {min}\u00A0px to {max}\u00A0px. Readers are comfortable with {rec_min}\u00A0px to {rec_max}\u00A0px, and never under {floor}\u00A0px."
+fix = "Set `size` under `[typography]` inside the recommended range, and at least {floor}\u00A0px on a phone."
+
+[typography.finding.leading_out_of_range]
+what = "Line height is {value}; text reads best between {rec_min} and {rec_max}."
+fix = "Set `leading` inside that range. Stacked Vietnamese marks need the room."
+
+[typography.finding.measure_out_of_range]
+what = "A line holds about {chars} characters; {rec_min} to {rec_max} reads best."
+fix = "Set `measure` so a line holds {rec_min} to {rec_max} characters."
+
+[typography.finding.no_script]
+what = "The font set has no `{subset}` subset for the page language `{lang}`."
+fix = "Choose a font set that carries `{subset}`; otherwise that text falls back to the reader's own font."
+
+[typography.finding.no_metric_fallback]
+what = "The set ships {family} without a metric-matched fallback font."
+fix = "Rebuild the set with `scripts/subset-fonts`, so text does not jump when the font loads."
+
+[typography.finding.level0_undeclared]
+what = "The theme does not declare its typography."
+fix = "Add `[typography]` to theme.toml: `level0 = 1` with `font`, `size`, `leading` and `measure`, or `engine = 1` with a `font_set`. Until then the editor uses the core defaults."
+
+[typography.finding.level0_incomplete]
+what = "The theme does not declare `{field}`."
+fix = "Declare `font`, `size`, `leading` and `measure` under `[typography]` with `level0 = 1`, so the editor matches the theme."
+
+[typography.error]
+unknown_set = "`font_set = \"{set}\"` is not a font set this version ships."
+unsupported_engine = "The theme asks for typography engine {version}; this version runs up to {newest}. Update the core, or lower `engine`."
+unsupported_level0 = "`level0 = {version}` is not a version this core knows. Use `level0 = 1`."
+bad_engine = "`engine = 0` is not valid. For a theme without the engine, use `level0 = 1`; otherwise start at `engine = 1`."
+no_set = "`engine` is set but `font_set` is missing. Name a font set, such as `writer` or `system`."
+set_without_engine = "`font_set` needs `engine = 1` beside it."
+both_levels = "Use either `engine` or `level0` under `[typography]`, not both."
+font_at_level1 = "`font` is for themes without the engine. With `engine` the font set picks the fonts: remove `font`."
+level0_unversioned = "`font`, `size`, `leading` and `measure` need `level0 = 1` beside them, so the core knows which contract the theme follows."
+level0_field = "`{field}` is not read at level 0. Level 0 takes `font`, `size`, `leading` and `measure`."
+bad_size = "`size` or `size_ramp` cannot be drawn: sizes and widths must grow from the first number to the second."
