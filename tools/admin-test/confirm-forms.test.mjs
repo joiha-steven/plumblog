@@ -138,6 +138,8 @@ function renameForm() {
   const api = {
     call: async (method, path, body) => {
       calls.push({ method, path, body });
+      // The Tags screen also reads the sections; these tests are not about them.
+      if (path === "/api/v1/tags/sections" && method === "GET") return { ok: true, value: { sections: [] } };
       if (method === "GET" && path.startsWith("/api/v1/tags")) return { ok: true, value: { tags: TAGS, next_cursor: null } };
       if (method === "PATCH") return new Promise((r) => (release = () => r({ ok: true, value: { id: 1, slug: body.slug ?? "travel", name: body.name ?? "Travel" } })));
       throw new Error(`unexpected ${method} ${path}`);

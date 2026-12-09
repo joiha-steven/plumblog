@@ -940,7 +940,7 @@ async function tagsPanel(tags, byId) {
   document.body.replaceChildren(box);
   box.append(...m.fieldSections(host));
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
-  const chips = () => [...box.querySelectorAll(".tags .tag")].map((c) => ({ text: c.querySelector("span").textContent, cls: c.className, remove: c.querySelector("button")?.getAttribute("aria-label") }));
+  const chips = () => [...box.querySelectorAll(".tags .tag")].map((c) => ({ text: c.querySelector("span").textContent, cls: c.className, remove: [...c.querySelectorAll("button")].at(-1)?.getAttribute("aria-label") }));
   return { asked, ui, box, chips, fields: () => fields };
 }
 
@@ -948,22 +948,22 @@ test("a tag name that cannot load (offline) shows a visible chip with its remove
   const p = await tagsPanel([3, 5], (id) => (id === 5 ? { ok: true, value: { id: 5, slug: "five", name: "Five" } } : { ok: false, error: { code: "network", status: 0 } }));
   assert.deepEqual(p.asked.sort(), [3, 5], "one request per id, not repeated");
   assert.deepEqual(p.chips(), [
-    { text: "Tag #3", cls: "tag", remove: "Remove tag Tag #3" },
+    { text: "Tag #3", cls: "tag primary", remove: "Remove tag Tag #3" },
     { text: "Five", cls: "tag", remove: "Remove tag Five" },
   ]);
   assert.equal(p.ui.nameState.get(3), "failed");
-  p.box.querySelector(".tags .tag button").click();
+  p.box.querySelector(".tags .tag button[aria-label^=\"Remove\"]").click();
   assert.deepEqual(p.fields().tags, [5], "the writer can take it off");
 });
 
 test("a tag deleted elsewhere (404) is marked deleted, says why, and can be removed", async () => {
   const p = await tagsPanel([4], () => ({ ok: false, error: { code: "store.not_found", status: 404 } }));
   assert.deepEqual(p.asked, [4]);
-  assert.deepEqual(p.chips(), [{ text: "Deleted tag #4", cls: "tag gone", remove: "Remove tag Deleted tag #4" }]);
+  assert.deepEqual(p.chips(), [{ text: "Deleted tag #4", cls: "tag gone primary", remove: "Remove tag Deleted tag #4" }]);
   const err = p.box.querySelector("#pf-tags-err");
   assert.equal(err.hidden, false);
   assert.equal(err.textContent, tx("admin.editor.fields.tags_gone"));
-  p.box.querySelector(".tags .tag button").click();
+  p.box.querySelector(".tags .tag button[aria-label^=\"Remove\"]").click();
   assert.deepEqual(p.fields().tags, []);
   assert.equal(err.hidden, true, "the message goes with the tag");
 });
@@ -997,7 +997,7 @@ test("while a tag's name is still loading the whole chip row is held hidden, the
   document.body.replaceChildren(box);
   box.append(...m.fieldSections(host));
   const well = () => box.querySelector(".tags");
-  const labels = () => [...box.querySelectorAll(".tags .tag > span")].map((s) => s.textContent);
+  const labels = () => [...box.querySelectorAll(".tags .tag > span:first-child")].map((s) => s.textContent);
   // The first draw, before any answer: the row is held, and no chip says "Tag #8".
   assert.ok(well().classList.contains("is-pending"));
   assert.ok(!labels().includes(tx("admin.editor.fields.tag_unknown").replace("{id}", "8")));
@@ -1029,7 +1029,7 @@ test("tag names the editor already holds (a post's tag_names) draw at once, with
   box.append(...m.fieldSections(host));
   assert.ok(!box.querySelector(".tags").classList.contains("is-pending"));
   assert.deepEqual(
-    [...box.querySelectorAll(".tags .tag > span")].map((s) => s.textContent),
+    [...box.querySelectorAll(".tags .tag > span:first-child")].map((s) => s.textContent),
     ["Eight", "Nine"],
   );
 });

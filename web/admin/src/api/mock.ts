@@ -72,6 +72,7 @@ import posts from "../../fixtures/posts.json";
 import settingsFixture from "../../fixtures/settings.json";
 import seriesFixtures from "../../fixtures/series.json";
 import tagFixtures from "../../fixtures/tags.json";
+import { type SecTag, sectionsCall, seedSections, setSection, shaped } from "./mock-sections";
 import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
@@ -86,7 +87,7 @@ import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type P
 const COUNT_CAP = 1000;
 
 /** Cloudflare's public always-pass Turnstile key: the real widget works in dev. */
-type Tag = Pick<TagUse, "id" | "slug" | "name">;
+type Tag = SecTag;
 const TEST_SITE_KEY = "1x00000000000000000000AA";
 /** Set by a mock sign-in, so `?auth=out` (still in the page's own address) lets the writer back in. */
 const SIGNED_IN = "pb.mock.signed-in";
@@ -624,6 +625,7 @@ export function mockApi(params: URLSearchParams): Api {
           ...(tagMode === "huge" ? Array.from({ length: 1050 }, (_, i) => ({ id: 2000 + i, slug: `bulk-${i}`, name: `Kho ${String(i).padStart(4, "0")}` })) : []),
           ...(tagMode === "many" ? Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, slug: `extra-${i}`, name: i % 7 === 0 ? `M\u1ed9t th\u1ebb c\u00f3 c\u00e1i t\u00ean r\u1ea5t d\u00e0i s\u1ed1 ${i} \u0111\u1ec3 th\u1eed ch\u1ed7 c\u1eaft ch\u1eef` : `Th\u1ebb ${i}` })) : []),
         ];
+  seedSections(tags, params.get("sections"));
   if (tagMode === "many") for (const [i, p] of store.entries()) if (p.kind === "post") p.tags = [...p.tags, 100 + (i % 60)];
   /** A whole post as the server answers it: `tag_names` follow `tags` (none when a tag is unknown here, e.g. `?tags=none`). */
   const full = (p: Post): Post => {
@@ -646,7 +648,7 @@ export function mockApi(params: URLSearchParams): Api {
     if (url.pathname === "/api/v1/tags/top") {
       if (tagMode === "error") return fail("internal", 500);
       const used = tags
-        .map((tg) => ({ ...tg, section: false, section_order: null, posts: store.filter((p) => p.kind === "post" && p.status === "published" && p.tags.includes(tg.id)).length, capped: false }))
+        .map((tg) => ({ ...shaped(tg), posts: store.filter((p) => p.kind === "post" && p.status === "published" && p.tags.includes(tg.id)).length, capped: false }))
         .filter((u) => u.posts > 0)
         .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name) || a.id - b.id)
         .slice(0, 8);
@@ -666,14 +668,14 @@ export function mockApi(params: URLSearchParams): Api {
     const one = /^\/api\/v1\/tags\/(\d+)$/.exec(url.pathname);
     if (one) {
       const tg = tags.find((x) => x.id === Number(one[1]));
-      return tg ? { ok: true, value: tg as T } : fail("store.not_found", 404);
+      return tg ? { ok: true, value: shaped(tg) as T } : fail("store.not_found", 404);
     }
     // By display name, a page at a time. The server orders by a stored Vietnamese collation
     // key (crates/model/src/sort_key.rs); the browser's "vi" collation with numeric runs is
     // close enough for a mock. The cursor here is just an offset.
     const from = Number(atob(url.searchParams.get("cursor") ?? "MA"));
     const limit = Number(url.searchParams.get("limit") ?? 20);
-    const counted = tags.map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status !== "trashed" && p.tags.includes(tg.id)).length }));
+    const counted = tags.map((tg) => ({ ...shaped(tg), posts: store.filter((p) => p.kind === "post" && p.status !== "trashed" && p.tags.includes(tg.id)).length }));
     // `?sort=posts`: most used first, then by name (the screens' sort keys; the real API gains it with them).
     const byName = (a: Tag, b: Tag) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id;
     const sorted = url.searchParams.get("sort") === "posts" ? counted.sort((a, b) => b.posts - a.posts || byName(a, b)) : counted.sort(byName);
@@ -870,7 +872,7 @@ export function mockApi(params: URLSearchParams): Api {
       // Like the server: "" asks for the automatic excerpt, a written one stays until replaced.
       if (fields.excerpt !== undefined) p.excerpt_auto = fields.excerpt === "";
       if (p.excerpt_auto && (fields.excerpt !== undefined || fields.markdown !== undefined)) p.excerpt = autoExcerpt(p.markdown);
-      if (fields.tags !== undefined) p.tags = [...new Set(fields.tags)].sort((a, b) => a - b);
+      if (fields.tags !== undefined) p.tags = [...new Set(fields.tags)]; // the order is the writer's: the first tag is the primary one
       if (fields.markdown !== undefined) {
         p.word_count = wordsOf(p.markdown);
         p.reading_minutes = Math.max(1, Math.round(p.word_count / 200));
@@ -892,6 +894,10 @@ export function mockApi(params: URLSearchParams): Api {
       if (method !== "GET") {
         const no = refusal<T>();
         if (no) return no;
+      }
+      if (path.split("?")[0] === "/api/v1/tags/sections") {
+        await settle();
+        return down<T>() ?? (method === "GET" ? undefined : refusal<T>()) ?? sectionsCall<T>(method, body, tags);
       }
       if (/^\/api\/v1\/(tags|series|redirects)/.test(path)) {
         taxonomy ??= (await import("./mock-taxonomy")).taxonomyMock(params, tags, store);

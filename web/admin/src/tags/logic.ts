@@ -7,6 +7,8 @@ export interface TagLite {
   id: number;
   slug: string;
   name: string;
+  /** Read from the list; absent on a tag just created. */
+  section?: boolean;
 }
 
 /** Tags asked for per request, and at most this many requests (1,000 tags): past that the picker stops reading. */

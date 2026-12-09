@@ -113,6 +113,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .ib[aria-pressed="true"], .ib.is-sel { background-color: var(--well); --raise: var(--sh-latch); color: var(--signal); }
 .ib.glass { background-color: var(--glass); color: var(--text); -webkit-backdrop-filter: blur(var(--blur-sm)); backdrop-filter: blur(var(--blur-sm)); --raise: var(--sh-glass); }
 .ib.sm { width: var(--ctl-chip); height: var(--ctl-chip); }
+.ib.lg { width: var(--ctl-tall); height: var(--ctl-tall); }
 .ib.sm svg { width: var(--icon-sm); height: var(--icon-sm); }
 /* Optical edge alignment: the icon, not the key, lines up with the gutter. */
 .ib.flush-start { margin-inline-start: calc((var(--icon) - var(--ctl)) / 2); }
@@ -306,6 +307,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tagchip { background: var(--field); border-color: var(--line); color: var(--muted); }
 .tag .ib, .tagchip .ib { width: var(--chip-ib); height: var(--chip-ib); }
 .tag .ib svg, .tagchip .ib svg { width: var(--icon-sm); height: var(--icon-sm); }
+/* A post's tags are ordered: the first (primary) says so in words and has a heavier edge; the move keys point along the row. */
+.tag.primary { box-shadow: var(--ctl-ring-strong), var(--sh-rest); }
+.tag-flag { font: var(--type-label); color: var(--muted); flex: none; }
+.ib.flip svg { transform: scaleX(-1); }
 
 /* ===== App shell: sidebar, rail on tablets, floating glass bar on phones ===== */
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; }
@@ -475,6 +480,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Trashed rows: the row link plus a Restore button beside it (never inside the link), on one surface. */
 .row-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; padding-right: var(--sp-12); border-radius: var(--r-12); background-color: var(--surface); }
 .row-act .row { background-color: transparent; }
+/* A tag row with a Section switch between the link and the menu key. */
+.row-act.has-sec { grid-template-columns: minmax(0, 1fr) auto auto; }
 /* A row that is not a link (series, redirects): no hover or press look, its actions are the "more" (three dots) beside it. */
 .row.still:is(.is-hover, :active, .is-press) { --ov: transparent; --raise: var(--sh-none); transform: none; }
 @media (hover: hover) { .row.still:hover { --ov: transparent; --raise: var(--sh-none); transform: none; } }
