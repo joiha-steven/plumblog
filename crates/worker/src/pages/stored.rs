@@ -88,7 +88,7 @@ pub(super) async fn render_stored(
         version_id: id.to_owned(),
         body: body.into_bytes(),
         content_type,
-        etag: etag(version, choice.tag),
+        etag: etag(version, choice.tag, Some(id)),
         cache_control,
         theme: choice.served(),
         path: path.to_owned(),

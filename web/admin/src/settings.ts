@@ -45,6 +45,22 @@ export interface SettingsOptions {
   head: HTMLElement;
 }
 
+/** General's groups (heading ids set by its form) and their link text. */
+const JUMPS: readonly (readonly [string, () => string])[] = [
+  ["set-general", () => t("admin.settings.jump_site")],
+  ["set-language", () => t("admin.settings.section_lang")],
+  ["set-cf", () => t("admin.settings.section_cf")],
+  ["set-privacy", () => t("admin.settings.section_privacy")],
+];
+
+/**
+ * General's jump list, drawn under its entry with the section list: inserted once the form came,
+ * it pushed the entries below it down at 1440 px (CLS). settings-jump.ts wires these links and
+ * copies them into the row shown on top of the form on narrower screens.
+ */
+const jumpSub = (): HTMLElement =>
+  h("nav", { class: "jump jump-sub", "aria-label": t("admin.settings.jump_label") }, ...JUMPS.map(([id, label]) => h("a", { href: `#${id}`, class: "sub" }, label())));
+
 /** The section list for `role`, `active` marked current. Exported so a section drawn by another screen shows the same list. */
 export function settingsNav(role: Role, active: string): HTMLElement {
   const nav = h(
@@ -56,6 +72,8 @@ export function settingsNav(role: Role, active: string): HTMLElement {
   );
   // On phones the list is a scrolling strip: bring the open section's tab into view before the first
   // paint (instant, nearest), so a section at the end, like Redirects, never opens with its tab off-screen.
+  const open = active === "general" ? nav.querySelector("[aria-current=page]") : null;
+  open?.after(jumpSub());
   fadeEdges(nav);
   requestAnimationFrame(() => nav.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "center" }));
   return nav;

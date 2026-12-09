@@ -139,10 +139,10 @@ test("at 1440px the grid keeps its width whether a picture is open or not, and t
     const rule = await page.evaluate(() => {
       const i = document.querySelector(".inspector").getBoundingClientRect();
       const sc = document.querySelector(".main");
-      return { top: Math.round(i.top), bottom: Math.round(i.bottom), vh: innerHeight, scrolled: sc.scrollTop };
+      return { top: Math.round(i.top), bottom: Math.round(i.bottom), vh: innerHeight, scrolled: sc.scrollTop, head: Math.round(document.querySelector(".head").getBoundingClientRect().height) };
     });
     assert.ok(rule.scrolled > 0, "the grid scrolls at 1440 x 900");
-    assert.ok(rule.top <= 60 && rule.bottom >= rule.vh, `scrolled: rule ${rule.top}-${rule.bottom} px of ${rule.vh}`);
+    assert.ok(rule.top <= rule.head && rule.bottom >= rule.vh, `scrolled: rule ${rule.top}-${rule.bottom} px of ${rule.vh}, header ${rule.head}`);
     await page.locator(".main").evaluate((e) => e.scrollTo(0, 0));
     await page.keyboard.press("Escape");
     await page.locator(".insp-card").waitFor({ state: "detached" });

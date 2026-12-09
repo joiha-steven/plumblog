@@ -41,7 +41,7 @@ test("shape redirects to missing targets leave the cache unchanged, and still re
     const res = await get(from);
     assert.equal(res.status, 301, from);
     assert.equal(target(res), to, from);
-    assert.equal(res.headers.get("x-plumblog-cache"), "miss", from);
+    assert.equal(res.headers.get("x-plumblog-cache"), "bypass", `${from}: its target is a 404, nothing is kept`);
   }
   await sleep(1500); // the cache write, if any, runs after the response
   assert.equal(cacheKeys(worker).length, before, "redirects added Cache API entries");

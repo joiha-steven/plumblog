@@ -11,7 +11,7 @@ import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, declaredHosts, packageInvalid, sha256 } from "./packages-check.mjs";
 
-const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
+const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
 // changes nothing. In this order the partial unique indexes hold after every statement: the
 // previous slot is freed before the active one moves into it, and the active slot before the
@@ -98,7 +98,8 @@ async function readCapped(body, max) {
   return out;
 }
 
-const rowJson = (r) => ({ kind: r.kind, id: r.id, version: r.version, hash: r.hash, status: r.status, installed_at: r.installed_at, signed: r.signed === 1 });
+// `stopped` only when set (0040): the plugin version a stop left, which the admin offers to use again.
+const rowJson = (r) => ({ kind: r.kind, id: r.id, version: r.version, hash: r.hash, status: r.status, installed_at: r.installed_at, signed: r.signed === 1, ...(r.stopped === 1 ? { stopped: true } : {}) });
 
 async function d1(what, run) {
   try {
@@ -437,7 +438,8 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
 
 // Only an installed row (never active or previous): a concurrent activation that moved it makes
 // this a no-op, and of two concurrent removes only one deletes.
-const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed'";
+// Not the stopped plugin version either (0040): it is what Use again brings back.
+const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 0";
 // A file stored this long ago and named by no document is an orphan: an install in progress
 // uploads its files before its document exists.
 const ORPHAN_AGE_MS = 60 * 60 * 1000;
@@ -445,7 +447,8 @@ const ORPHAN_AGE_MS = 60 * 60 * 1000;
 // never goes stale; only successes are kept).
 const BLOBS_CACHE = new Map();
 
-const inUse = (what, status) => new Fail("package.in_use", `${what} is ${status === "active" ? "in use" : "the rollback version"}; switch away from it first`);
+const inUse = (what, row) => new Fail("package.in_use", `${what} is ${row.status === "active" ? "in use" : row.status === "previous" ? "the rollback version" : "the stopped version, kept to use again"}; switch away from it first`);
+const held = (row) => row.status !== "installed" || row.stopped === 1;
 const blobsIn = (text) => {
   const doc = JSON.parse(text);
   if (!plainObject(doc)) throw new Error("the document is not an object");
@@ -590,7 +593,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
   const what = `${kind} ${id}@${version}`;
   const row = await packageRow(DB, kind, id, version);
   if (!row) throw new Fail("store.not_found", `${what} is not installed`);
-  if (row.status !== "installed") throw inUse(what, row.status);
+  if (held(row)) throw inUse(what, row);
   const ref = packageRef(kind, row.id, row.version, row.hash);
   if (!ref) throw storage("package", `bad row ${id}@${version}`);
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
@@ -599,7 +602,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
     if (!now) throw new Fail("store.not_found", `${what} is not installed`);
-    if (now.status !== "installed") throw inUse(what, now.status);
+    if (held(now)) throw inUse(what, now);
     throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
   }
   HOSTS_CACHE.delete(ref.docKey);

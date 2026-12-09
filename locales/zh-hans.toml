@@ -378,6 +378,7 @@ error_title = "出了点问题"
 error_hint = "博客没有按预期响应，请稍后再试。"
 close = "关闭"
 # Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
+toasts = "通知"
 toast_action = "{text} {action}：按 Alt+Shift+T。"
 daily_limit = "博客已用完今天的免费数据库额度，没有做任何修改。请在 {time} 之后再试。"
 network_title = "无法连接博客"
@@ -2941,6 +2942,7 @@ comment_created = "收到评论"
 comment_moderated = "评论已审核"
 media_missing_sizes = "缺少尺寸的图片"
 api_limit_refused = "已达限额"
+package_file_missing = "主题或插件文件缺失"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

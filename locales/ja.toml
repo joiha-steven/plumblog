@@ -378,6 +378,7 @@ error_title = "問題が発生しました"
 error_hint = "ブログから想定どおりの応答がありませんでした。しばらくしてからもう一度お試しください。"
 close = "閉じる"
 # Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
+toasts = "通知"
 toast_action = "{text} {action}：Alt+Shift+Tを押します。"
 daily_limit = "ブログが本日のデータベースの無料枠を使い切りました。変更は行われていません。{time}以降に、もう一度お試しください。"
 network_title = "ブログに接続できません"
@@ -2941,6 +2942,7 @@ comment_created = "コメントを受信しました"
 comment_moderated = "コメントを審査しました"
 media_missing_sizes = "サイズのない画像"
 api_limit_refused = "上限に達しました"
+package_file_missing = "テーマまたはプラグインのファイルがありません"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

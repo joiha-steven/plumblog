@@ -45,9 +45,15 @@ use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
 
 /// Where the default theme's `assets/` folder is served (Workers static assets).
-pub const THEME_ASSETS_URL: &str = "/theme/spring";
-/// Where bundled plugins' `assets/` folders are served: `/plugin/<name>/...`.
-pub const PLUGIN_ASSETS_URL: &str = "/plugin";
+/// The stamp in the path (build.rs: a hash of the bundled assets) lets them be cached for a
+/// year (`_headers`, scripts/assemble-assets): a changed file has a new path, so during a deploy
+/// an old page never gets a new file nor a new page an old one.
+pub const THEME_ASSETS_URL: &str = concat!("/theme/spring/", env!("PLUMBLOG_ASSET_STAMP"));
+
+/// Where bundled plugin `name`'s `assets/` folder is served: `/plugin/<name>/<stamp>/...`.
+pub fn plugin_assets_url(name: &str) -> String {
+    format!("/plugin/{name}/{}", env!("PLUMBLOG_ASSET_STAMP"))
+}
 
 /// Posts suggested on the 404 page.
 const NOT_FOUND_SUGGESTIONS: usize = 5;
@@ -251,8 +257,8 @@ fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'stat
 }
 
 /// The `ETag` of this engine build's pages of one content version and theme.
-fn etag(version: u64, tag: &str) -> String {
-    plumblog_cache::etag(version, tag, VERSION)
+fn etag(version: u64, tag: &str, deploy_id: Option<&str>) -> String {
+    plumblog_cache::etag(version, tag, VERSION, deploy_id)
 }
 
 /// `resp`, or the 304 for it when the request named the current `ETag` and `resp` is a 200.
@@ -266,9 +272,9 @@ fn answer_conditional(resp: Response, conditional: bool, etag: &str) -> Result<R
 }
 
 /// The request's theme snapshot and the `ETag` of its pages.
-fn choose_with_etag(version: u64) -> (crate::theme_runtime::Choice, String) {
+fn choose_with_etag(env: &Env, version: u64) -> (crate::theme_runtime::Choice, String) {
     let choice = crate::theme_runtime::choose();
-    let etag = etag(version, choice.tag);
+    let etag = etag(version, choice.tag, crate::version_id(env).as_deref());
     (choice, etag)
 }
 
@@ -316,7 +322,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         Err(e) => return Ok(failure(&format!("content version: {e}"))),
     };
     // One snapshot for the key, the ETag, the render and the stored copy (no await since).
-    let (choice, etag) = choose_with_etag(version);
+    let (choice, etag) = choose_with_etag(env, version);
     // The ETag names the site's state, not a path: a 304 is only right for a page that exists,
     // so it is decided after the lookup or render (a missing path must stay a 404).
     let conditional = cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag);
@@ -359,12 +365,6 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
                 h.set("etag", &etag)?;
             }
             h.set("cache-control", cache_control)?;
-            let label = if cacheable {
-                lookup.label()
-            } else {
-                cache::Lookup::Bypass.label()
-            };
-            h.set("x-plumblog-cache", label)?;
             crate::theme_runtime::set_served(&h, tag)?;
             let stored = if store && matches!(lookup, cache::Lookup::Miss) {
                 stored_copy(
@@ -384,7 +384,15 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             let (mut resp, keep) = answer(env, &path, content_type, body, status, h).await?;
             // A missing icon object (404) or one of other inputs (served briefly) is never kept.
             let keep = store && keep && matches!(lookup, cache::Lookup::Miss);
-            if keep && resp.status_code() == status {
+            let kept = keep && resp.status_code() == status;
+            // `miss` means rendered and kept; anything not kept (404, no-store, failure) is `bypass`.
+            let label = if kept {
+                lookup.label()
+            } else {
+                cache::Lookup::Bypass.label()
+            };
+            resp.headers_mut().set("x-plumblog-cache", label)?;
+            if kept {
                 cache::put_later(ctx, env, key, resp.cloned()?, stored);
             }
             answer_conditional(resp, conditional && store, &etag)
@@ -399,6 +407,9 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             // versioned page key, so entry.mjs answers repeats without wasm.
             if keep && target_kept(src, &db, &redirect).await {
                 cache::put_later(ctx, env, key, resp.cloned()?, None);
+            } else {
+                resp.headers_mut()
+                    .set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
             }
             Ok(resp)
         }

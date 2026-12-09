@@ -13,15 +13,20 @@ admin=$2
 [ -d "$admin" ] || fail "no admin build at $admin"
 
 rm -rf "$out"
+# The stamp is in the path, the same hash the Worker's pages link (crates/asset_stamp.rs): a file
+# exists only under its own stamp, so an old page can never receive a new file nor a new page an
+# old one while a deploy rolls out.
+stamp=$(cargo run -q -p plumblog-render --example asset_stamp -- .) || fail "asset stamp (above)"
+[[ "$stamp" =~ ^[0-9a-f]{16}$ ]] || fail "asset stamp is '$stamp'"
 # The theme's fonts and JS at crates/worker/src/pages THEME_ASSETS_URL.
-mkdir -p "$out/theme"
-cp -R themes/spring/assets "$out/theme/spring"
-# Bundled plugins' assets at PLUGIN_ASSETS_URL (/plugin/<name>/).
+mkdir -p "$out/theme/spring"
+cp -R themes/spring/assets "$out/theme/spring/$stamp"
+# Bundled plugins' assets at plugin_assets_url (/plugin/<name>/<stamp>/).
 for dir in plugins/*/; do
   [ -d "$dir/assets" ] || continue
   name=$(basename "$dir")
-  mkdir -p "$out/plugin"
-  cp -R "$dir/assets" "$out/plugin/$name"
+  mkdir -p "$out/plugin/$name"
+  cp -R "$dir/assets" "$out/plugin/$name/$stamp"
 done
 # Reader text of the languages the wasm does not embed, one document the Worker loads once per
 # isolate (crates/locales_embed.rs). An empty object while only the embedded languages exist.
@@ -37,3 +42,5 @@ cp web/icons/admin-180.png "$out/admin/apple-touch-icon.png"
 # Cache rules for the admin's static files, written by admin-build; Workers static assets read
 # `_headers` at the root of the assets directory.
 mv "$out/admin/_headers" "$out/_headers"
+# Only the stamped folders are immutable; nothing else lives under /theme or /plugin.
+printf '/theme/spring/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n/plugin/*/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n' "$stamp" "$stamp" >> "$out/_headers"

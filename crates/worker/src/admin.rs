@@ -157,7 +157,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     let h = Headers::new();
     h.set("content-type", content_type)?;
     // Small and language-dependent: revalidate every time rather than serve a stale shell.
-    h.set("cache-control", "no-cache")?;
+    h.set("cache-control", "private, no-cache")?;
     h.set("vary", "cookie, accept-language")?;
     h.set("content-security-policy", &csp(&nonce, is_auth_page(&path)))?;
     h.set("x-content-type-options", "nosniff")?;

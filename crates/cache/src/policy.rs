@@ -64,11 +64,24 @@ pub fn redirect_cache_control(short: bool) -> &'static str {
     }
 }
 
-/// The `ETag` of the pages of one content version, theme and engine build: the same inputs mean
-/// the same bytes, so browsers may revalidate.
+/// The `ETag` of the pages of one content version, theme, engine build and deployed Worker
+/// version (`deploy_id`: none when the binding is missing): the same inputs mean the same bytes,
+/// so browsers may revalidate. The deploy id is in it because a deploy changes templates and the
+/// asset stamps in the theme's paths with no content edit: a browser holding the old page must get the new one
+/// (the cache keys carry the id for the same reason). Weak (`W/`): Cloudflare drops a strong `ETag`
+/// from any HTML it rewrites and weakens it on compression, but keeps a weak one; the match is
+/// weak either way.
 #[must_use]
-pub fn etag(version: u64, theme_tag: &str, engine_version: &str) -> String {
-    format!("\"{version}{theme_tag}-{engine_version}\"")
+pub fn etag(
+    version: u64,
+    theme_tag: &str,
+    engine_version: &str,
+    deploy_id: Option<&str>,
+) -> String {
+    match deploy_id {
+        Some(id) => format!("W/\"{version}{theme_tag}-{engine_version}-{id}\""),
+        None => format!("W/\"{version}{theme_tag}-{engine_version}\""),
+    }
 }
 
 /// Whether an `If-None-Match` header names `etag` (RFC 9110 weak comparison: a listed tag, `W/`
@@ -78,8 +91,9 @@ pub fn etag(version: u64, theme_tag: &str, engine_version: &str) -> String {
 /// back; matching only the exact string gave a full 200 every time.
 #[must_use]
 pub fn etag_matches(header: Option<&str>, etag: &str) -> bool {
-    header.is_some_and(|h| {
-        h.split(',')
-            .any(|t| t.trim().strip_prefix("W/").unwrap_or(t.trim()) == etag)
-    })
+    header.is_some_and(|h| h.split(',').any(|t| bare_eq(t.trim(), etag)))
+}
+
+fn bare_eq(a: &str, b: &str) -> bool {
+    a.strip_prefix("W/").unwrap_or(a) == b.strip_prefix("W/").unwrap_or(b)
 }

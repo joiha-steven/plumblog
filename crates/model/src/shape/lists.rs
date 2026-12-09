@@ -61,6 +61,7 @@ pub const LOG_KINDS: &[&str] = &[
     "comment.moderated",
     "media.missing_sizes",
     "api.limit_refused",
+    "package.file_missing",
 ];
 /// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
 pub const LOG_LEVELS: &[&str] = &["info", "warning", "error"];

@@ -239,6 +239,7 @@ export const LOG_KINDS = [
   "comment.moderated",
   "media.missing_sizes",
   "api.limit_refused",
+  "package.file_missing",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 

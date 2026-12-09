@@ -141,11 +141,12 @@ test("a plugin: its own files go, a file another package names stays; refusals c
   const active = await remove("plugin", "test/two", "1.0.0");
   assert.deepEqual([active.status, active.json.error], [409, "package.in_use"], active.text);
   assert.equal((await use("test/one", "2.0.0")).status, 200);
-  assert.equal((await off("test/one")).status, 200, "2.0.0 becomes previous");
+  assert.equal((await off("test/one")).status, 200, "2.0.0 is stopped (0040), kept to use again");
   const prev = await remove("plugin", "test/one", "2.0.0");
   assert.deepEqual([prev.status, prev.json.error], [409, "package.in_use"], prev.text);
   assert.deepEqual(keys().filter((k) => k.startsWith("packages/blobs/")), blobsBefore, "a refusal deletes no file");
-  assert.deepEqual(rows("plugin"), { "test/one@1.0.0": "installed", "test/one@2.0.0": "previous", "test/two@1.0.0": "active" });
+  assert.deepEqual(rows("plugin"), { "test/one@1.0.0": "installed", "test/one@2.0.0": "installed", "test/two@1.0.0": "active" });
+  assert.equal(w.query("SELECT stopped FROM packages WHERE id = 'test/one' AND version = '2.0.0'")[0].stopped, 1, "the refused one is the stopped row");
   const cv = site().cv;
   const r = await remove("plugin", "test/one", "1.0.0");
   assert.equal(r.status, 200, r.text);
@@ -296,5 +297,22 @@ test("an active plugin's file gone from R2: pages 200 with the plugin, only that
   const back = await fetch(url);
   assert.deepEqual([back.status, await back.text()], [200, art]);
   assert.equal((await off("test/artful")).status, 200);
+});
+
+test("the stopped plugin version (Use again) cannot be removed: 409, its row and files stay, and still not once it is the rollback", async () => {
+  const own = "stopped's own file";
+  const a = plugin("test/halt", "1.0.0", { "h.png": own });
+  const b = plugin("test/halt", "2.0.0", { "h2.png": "halt two" });
+  await installPlugin(a);
+  await installPlugin(b);
+  assert.equal((await use("test/halt", "1.0.0")).status, 200);
+  assert.equal((await off("test/halt")).status, 200);
+  const r = await remove("plugin", "test/halt", "1.0.0");
+  assert.deepEqual([r.status, r.json.error], [409, "package.in_use"], r.text);
+  assert.ok(has(blob(own)) && has(docKey(a.doc)), "its file and document stay");
+  assert.equal(w.query("SELECT stopped FROM packages WHERE id = 'test/halt' AND version = '1.0.0'")[0].stopped, 1);
+  // Using 2.0.0 makes the stopped 1.0.0 previous (the rollback): still refused.
+  assert.equal((await use("test/halt", "2.0.0")).status, 200);
+  assert.deepEqual((await remove("plugin", "test/halt", "1.0.0")).json.error, "package.in_use");
 });
 
