@@ -40,8 +40,8 @@ impl Principal {
         matches!(self, Self::Session { demo: true, .. })
     }
 
-    /// The signed-in user. A media-clean token is refused here, so every route that needs a
-    /// caller refuses it unless it asks [`Self::media_clean_user`] instead.
+    /// The signed-in user. A media-clean token (minted before `blog media clean` moved into the
+    /// CLI) is refused here, so it reaches no route.
     ///
     /// # Errors
     ///
@@ -54,9 +54,7 @@ impl Principal {
                 ..
             } => Err(Error::new(
                 ErrorCode::Forbidden,
-                format!(
-                    "API token {name:?}: media_clean scope reaches only the media clean routes"
-                ),
+                format!("API token {name:?}: media_clean scope reaches no route"),
             )),
             Self::Session { user, .. } | Self::Token { user, .. } => Ok(user),
             Self::Anonymous { .. } => {
@@ -71,34 +69,6 @@ impl Principal {
         match self {
             Self::Session { user, .. } | Self::Token { user, .. } => Some(user),
             Self::Anonymous { .. } => None,
-        }
-    }
-
-    /// The caller of a media-clean route ([`plumblog_model::api::MEDIA_CLEAN_ROUTES`]): a
-    /// session or token holding `settings.manage`, or a media-clean token of a user who is an
-    /// owner right now (a demoted owner's token stops working, as an owner token would).
-    ///
-    /// # Errors
-    ///
-    /// `Unauthenticated` for anonymous requests, `Forbidden` otherwise.
-    pub fn media_clean_user(&self) -> Result<&User> {
-        match self {
-            Self::Token {
-                user,
-                scope: TokenScope::MediaClean,
-                name,
-                ..
-            } => {
-                if user.role.can(Permission::ManageSettings) {
-                    Ok(user)
-                } else {
-                    Err(Error::new(
-                        ErrorCode::Forbidden,
-                        format!("API token {name:?}: media_clean scope of a {:?}", user.role),
-                    ))
-                }
-            }
-            _ => self.require(Permission::ManageSettings),
         }
     }
 

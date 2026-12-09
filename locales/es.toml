@@ -791,6 +791,7 @@ estimate_batches = { one = "{n} lote, de como máximo {max_items} imágenes y {m
 estimate_rows = "Se leen unas {per_batch} filas de la base de datos por lote, {rows} en total para los lotes."
 estimate_reads = "Con la copia de seguridad ({backup}), esta estimación ({estimate}) y la eliminación de los archivos antiguos ({finish}): unas {total} filas leídas en total."
 estimate_free = { one = "En el plan gratuito ({free} filas leídas al día), cabe en {n} día.", many = "En el plan gratuito ({free} filas leídas al día), se tarda {n} de días.", other = "En el plan gratuito ({free} filas leídas al día), se tarda {n} días." }
+estimate_writes = { one = "Unas {rows} filas escritas en total; en el plan gratuito ({free} filas escritas al día), cabe en {n} día.", many = "Unas {rows} filas escritas en total; en el plan gratuito ({free} filas escritas al día), se tarda {n} de días.", other = "Unas {rows} filas escritas en total; en el plan gratuito ({free} filas escritas al día), se tarda {n} días." }
 estimate_paid = "Los planes de pago incluyen 25 000 millones de filas leídas al mes: ahí cuesta tiempo, no dinero."
 estimate_upload = { one = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto cabe en {n} día.", many = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto necesita {n} de días.", other = "Las copias limpias cuentan para el límite de subida de {cap} al día: esto necesita {n} días." }
 estimate_days = "Cada día la ejecución se detiene al llegar al límite; vuelve a ejecutarla al día siguiente y continúa donde se quedó."
@@ -803,7 +804,6 @@ d1_total_no_estimate = "D1 contó {read} filas leídas y {written} filas escrita
 already_clean = "La imagen {id} ya está limpia; se omite."
 gone = "La imagen {id} se eliminó durante la ejecución; se omite."
 conflict = "Imagen {id} omitida: otra limpieza llegó antes, o la imagen cambió. Una nueva ejecución la recogerá."
-rate_wait = "El sitio pidió a blog que fuera más despacio; esperando {secs} s."
 trash_wait = "Esperando {secs} s a que los archivos antiguos cumplan 2 minutos. Puedes pulsar Ctrl-C sin riesgo: vuelve a ejecutar esto para terminar."
 trash_failed = { one = "No se pudo eliminar {n} archivo antiguo; una nueva ejecución lo intentará de nuevo.", many = "No se pudieron eliminar {n} de archivos antiguos; una nueva ejecución lo intentará de nuevo.", other = "No se pudieron eliminar {n} archivos antiguos; una nueva ejecución lo intentará de nuevo." }
 trash_left = "Algunos archivos antiguos son aún demasiado recientes para eliminarlos; vuelve a ejecutar esto dentro de unos minutos."
@@ -818,7 +818,6 @@ mismatch_missing = "{key} no está en la copia de seguridad"
 mismatch_size = "{key} ocupa {backup} en la copia de seguridad pero {database} en la base de datos"
 limit_upload = "el límite de subida de hoy"
 limit_d1 = "el límite diario de filas de D1"
-limit_write = "el límite diario de escritura del sitio"
 midnight_utc = "medianoche UTC"
 
 [cli.number]
@@ -1078,15 +1077,17 @@ token_user_changed = "No se creó nada. {login} se desactivó, cambió de rol o 
 token_not_found = "No se cambió nada. No existe ningún token de API {id}: consulta blog token list."
 token_unconfirmed = "No se cambió nada. Si eso es lo que quieres, ejecuta el mismo comando de nuevo con --yes."
 token_not_shown = "Se creó el token {id}, pero blog no pudo imprimirlo ({error}), así que nadie lo tiene. Revócalo con `blog token revoke {id} --yes` y ejecuta blog token create de nuevo con la salida dirigida a un lugar donde puedas leerla."
-media_clean_revoke_failed = "No se pudo revocar el token {id} de esta ejecución ({error}). Dejará de funcionar por sí solo en menos de una hora; para detenerlo ya, ejecuta: {command}"
 media_clean_anonymity_off = "blog media clean solo funciona mientras el modo anónimo está activado, y ahora está desactivado. No se cambió nada. Actívalo en el panel de administración (Ajustes) y vuelve a ejecutarlo."
 media_orphans_unconfirmed = "No se eliminó nada. Muestra la lista al propietario y ejecuta después blog media clean --orphans --yes."
 media_orphans_kept = { one = "No se pudo copiar ni eliminar {n} archivo y se queda en R2. Ejecútalo de nuevo.", many = "No se pudieron copiar ni eliminar {n} de archivos y se quedan en R2. Ejecútalo de nuevo.", other = "No se pudieron copiar ni eliminar {n} archivos y se quedan en R2. Ejecútalo de nuevo." }
 media_clean_unconfirmed = "No se cambió nada. Para continuar, ejecuta blog media clean --yes."
 media_clean_row_invalid = "Fila de medios {id}: {reason}. No se cambió nada. Corrige esa fila o elimina el elemento y ejecuta blog media clean de nuevo."
 media_clean_backup_mismatch = "Se detuvo antes de cambiar nada: la copia de seguridad de {path} no coincide con lo que limpiaría esta ejecución (coinciden {found} de {total} archivos): {list}. Ejecuta blog media clean de nuevo para hacer una copia nueva."
-media_clean_stopped = "Se detuvo en {limit}. Limpiadas: {done}; quedan: {left}. Ejecuta blog media clean de nuevo después del restablecimiento diario; continúa donde se quedó."
 media_clean_stopped_at = "Se detuvo en {limit}. Limpiadas: {done}; quedan: {left}. Se restablece a las {at}; ejecuta entonces blog media clean de nuevo y continúa donde se quedó."
+media_clean_unreadable = "Imagen {id}: no se pueden leer sus metadatos, así que no se puede limpiar. No se cambió nada de ella. Reemplaza o elimina esa imagen y ejecuta blog media clean de nuevo."
+media_clean_copy_mismatch = "Imagen {id}: la copia limpia {key} faltaba o no era lo que se escribió, así que no se cambió nada de esa imagen. Ejecuta blog media clean de nuevo."
+media_clean_missing = "Se detuvo antes de eliminar archivos antiguos: faltan archivos que las imágenes usan ahora ({list}). No se eliminó ningún archivo antiguo. Recupéralos con blog restore --media y ejecuta blog media clean de nuevo."
+media_clean_unrecovered = "Un lote se detuvo a medias y no se pudo deshacer ({error}). Ejecución {run}, imágenes {ids}: algunas entradas pueden nombrar aún sus archivos antiguos ({keys}) y mostrarlos rotos; esos archivos se conservan. Restaura la copia de seguridad que hizo esta ejecución con blog restore y ejecuta blog media clean de nuevo."
 site_api = "El sitio no dio la respuesta que blog necesitaba: {detail}."
 restore_unconfirmed = "No se cambió nada. Restaurar {path} reemplaza toda la base de datos, como se detalla arriba, y cancela las consultas en curso. Si eso es lo que quieres, ejecuta el mismo comando de nuevo con --yes."
 restore_unreadable = "No se puede leer {path}: {reason}. No se cambió nada."
@@ -3067,6 +3068,7 @@ media_anonymity_off = "Se rechazó la limpieza de una imagen: el modo anónimo e
 media_clean_conflict = "Se rechazó la limpieza de una imagen: otra limpieza terminó antes o la imagen cambió"
 media_clean_missing = "Se detuvo la eliminación de los archivos antiguos de una imagen: falta un archivo que la imagen usa ahora, así que no se eliminó nada"
 media_clean_too_many = "Se rechazó la limpieza de imágenes: una solicitud nombraba demasiados archivos, así que no se cambió nada"
+media_clean_update_blog = "Una versión antigua de blog intentó limpiar imágenes a través del sitio. Ahora blog media clean hace ese trabajo por sí mismo: actualiza blog (blog update) y vuelve a ejecutarlo"
 media_type_refused = "Se rechazó la limpieza de un archivo: no se puede limpiar un PDF, un archivo de Office ni un video"
 media_anonymity_files = "Se rechazó una subida: el modo anónimo está activado y este tipo de archivo puede llevar un nombre o una ubicación que no se pueden quitar"
 demo_read_only = "Se rechazó un cambio: este es un sitio de demostración y no se guarda nada"

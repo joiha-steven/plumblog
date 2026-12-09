@@ -1,6 +1,6 @@
 /** Settings > General: the anonymity switch and its question. */
 
-import { type MediaCleanStatus } from "./api/model.gen";
+import { type MediaUncleaned } from "./api/model.gen";
 import { h } from "./dom";
 import { t } from "./i18n";
 import { setSiteZone } from "./zone-clock";
@@ -35,14 +35,14 @@ export function anonPart(c: Ctx) {
     if (!c.anonOn() || !canEdit) return;
     let left = 0;
     try {
-      const r = await api.call<MediaCleanStatus>("GET", "/api/v1/media/clean/status");
+      const r = await api.call<MediaUncleaned>("GET", "/api/v1/media/uncleaned");
       if (!r.ok) {
-        console.error(`settings: GET /api/v1/media/clean/status failed: ${r.error.code} (${r.error.status})`);
+        console.error(`settings: GET /api/v1/media/uncleaned failed: ${r.error.code} (${r.error.status})`);
         return;
       }
       left = r.value.left;
     } catch (e) {
-      console.error("settings: GET /api/v1/media/clean/status threw", e);
+      console.error("settings: GET /api/v1/media/uncleaned threw", e);
       return;
     }
     if (mine !== cleanRead || !c.anonOn() || !(left > 0)) return;

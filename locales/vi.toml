@@ -771,6 +771,7 @@ estimate_batches = { other = "{n} đợt, mỗi đợt tối đa {max_items} ả
 estimate_rows = "Mỗi đợt đọc khoảng {per_batch} dòng cơ sở dữ liệu, các đợt cộng lại {rows} dòng."
 estimate_reads = "Tính cả bản sao lưu ({backup}), lần ước tính này ({estimate}) và việc xoá tệp cũ ({finish}): tổng cộng khoảng {total} dòng đọc."
 estimate_free = { other = "Trên gói Free ({free} dòng đọc mỗi ngày), việc này mất {n} ngày." }
+estimate_writes = { other = "Khoảng {rows} dòng được ghi tổng cộng; trên gói Free ({free} dòng ghi mỗi ngày) cần {n} ngày." }
 estimate_paid = "Gói trả phí có sẵn 25 tỷ dòng đọc mỗi tháng: ở đó chỉ tốn thời gian, không tốn tiền."
 estimate_upload = { other = "Bản đã làm sạch tính vào hạn mức tải lên {cap} mỗi ngày: việc này cần {n} ngày." }
 estimate_days = "Mỗi ngày lệnh dừng khi chạm hạn mức; hôm sau chạy lại, lệnh sẽ làm tiếp từ chỗ đã dừng."
@@ -783,7 +784,6 @@ d1_total_no_estimate = "D1 đếm được {read} dòng đọc và {written} dò
 already_clean = "Ảnh {id} đã sạch sẵn; bỏ qua."
 gone = "Ảnh {id} bị xoá trong lúc chạy; bỏ qua."
 conflict = "Bỏ qua ảnh {id}: một lần làm sạch khác xong trước, hoặc ảnh vừa bị đổi. Lần chạy sau sẽ làm lại."
-rate_wait = "Trang yêu cầu blog chậm lại; chờ {secs} giây."
 trash_wait = "Chờ {secs} giây cho các tệp cũ đủ 2 phút tuổi. Bấm Ctrl-C lúc này vẫn an toàn: chạy lại lệnh để làm nốt."
 trash_failed = { other = "{n} tệp cũ chưa xoá được; lần chạy sau sẽ thử lại." }
 trash_left = "Vẫn còn tệp cũ quá mới để xoá; vài phút nữa hãy chạy lại lệnh này."
@@ -798,7 +798,6 @@ mismatch_missing = "{key} không có trong bản sao lưu"
 mismatch_size = "{key} là {backup} trong bản sao lưu nhưng {database} trong cơ sở dữ liệu"
 limit_upload = "hết hạn mức tải lên hôm nay"
 limit_d1 = "hết hạn mức dòng mỗi ngày của D1"
-limit_write = "hết hạn mức ghi mỗi ngày của trang"
 midnight_utc = "0 giờ UTC"
 
 [cli.number]
@@ -1053,15 +1052,17 @@ token_user_changed = "Chưa tạo gì. Từ lúc lệnh này đọc trang, {logi
 token_not_found = "Chưa có gì thay đổi. Không có mã API số {id}: xem blog token list."
 token_unconfirmed = "Chưa có gì thay đổi. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 token_not_shown = "Đã tạo mã {id} nhưng blog không in được nó ({error}), nên không ai có mã này. Hãy thu hồi bằng `blog token revoke {id} --yes`, rồi chạy lại blog token create sao cho bạn đọc được kết quả."
-media_clean_revoke_failed = "Không thu hồi được mã {id} của lần chạy này ({error}). Mã tự hết hiệu lực trong vòng một giờ; muốn dừng ngay, hãy chạy: {command}"
 media_clean_anonymity_off = "blog media clean chỉ chạy khi chế độ ẩn danh đang bật, mà hiện nó đang tắt. Chưa có gì thay đổi. Hãy bật nó trong trang quản trị (Cài đặt), rồi chạy lại lệnh này."
 media_orphans_unconfirmed = "Chưa xoá gì. Đưa danh sách cho chủ trang xem, rồi chạy blog media clean --orphans --yes."
 media_orphans_kept = { other = "{n} tệp không chép hoặc xoá được nên vẫn còn trong R2. Hãy chạy lại." }
 media_clean_unconfirmed = "Chưa có gì thay đổi. Muốn làm tiếp, chạy blog media clean --yes."
 media_clean_row_invalid = "Dòng media {id}: {reason}. Chưa có gì thay đổi. Hãy sửa dòng đó hoặc xoá tệp đó, rồi chạy lại blog media clean."
 media_clean_backup_mismatch = "Đã dừng trước khi đổi bất cứ gì: bản sao lưu trong {path} không khớp với những gì lần chạy này sẽ làm sạch ({found} trên {total} tệp khớp): {list}. Chạy lại blog media clean để sao lưu mới."
-media_clean_stopped = "Đã dừng vì {limit}. Đã làm sạch: {done}; còn lại: {left}. Chạy lại blog media clean sau khi hạn mức ngày được đặt lại; lệnh sẽ làm tiếp từ chỗ đã dừng."
 media_clean_stopped_at = "Đã dừng vì {limit}. Đã làm sạch: {done}; còn lại: {left}. Hạn mức được đặt lại lúc {at}; khi đó chạy lại blog media clean, lệnh sẽ làm tiếp từ chỗ đã dừng."
+media_clean_unreadable = "Ảnh {id}: không đọc được siêu dữ liệu nên không làm sạch được. Ảnh này chưa bị thay đổi gì. Hãy thay hoặc xoá ảnh đó, rồi chạy lại blog media clean."
+media_clean_copy_mismatch = "Ảnh {id}: bản đã làm sạch {key} bị thiếu hoặc không đúng như đã ghi, nên ảnh này chưa bị thay đổi gì. Hãy chạy lại blog media clean."
+media_clean_missing = "Đã dừng trước khi xoá tệp cũ: một số tệp mà ảnh đang dùng bị thiếu ({list}). Chưa tệp cũ nào bị xoá. Hãy đưa chúng về bằng blog restore --media, rồi chạy lại blog media clean."
+media_clean_unrecovered = "Một đợt bị dừng giữa chừng và không đưa về như cũ được ({error}). Lần chạy {run}, các ảnh {ids}: một số bài có thể vẫn ghi tên tệp cũ ({keys}) và hiện ảnh hỏng; các tệp đó vẫn được giữ. Hãy khôi phục bản sao lưu lần chạy này đã tạo bằng blog restore, rồi chạy lại blog media clean."
 site_api = "Trang không trả lời như blog cần: {detail}."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."
@@ -3020,6 +3021,7 @@ media_anonymity_off = "Làm sạch một ảnh bị từ chối: chế độ ẩ
 media_clean_conflict = "Làm sạch một ảnh bị từ chối: một lần làm sạch khác xong trước, hoặc ảnh đã đổi"
 media_clean_missing = "Đã dừng xoá tệp cũ của một ảnh: một tệp ảnh đang dùng bị thiếu, nên không xoá gì"
 media_clean_too_many = "Làm sạch ảnh bị từ chối: một yêu cầu nêu quá nhiều tệp, nên không đổi gì"
+media_clean_update_blog = "Một bản blog cũ đã thử làm sạch ảnh qua trang. Giờ blog media clean tự làm việc đó: hãy cập nhật blog (blog update), rồi chạy lại"
 media_type_refused = "Làm sạch một tệp bị từ chối: tệp PDF, Office hay video không làm sạch được"
 media_anonymity_files = "Một lần tải lên bị từ chối: chế độ ẩn danh đang bật, mà loại tệp này có thể mang tên hay vị trí không xoá được"
 demo_read_only = "Một thay đổi bị từ chối: đây là trang demo, không có gì được lưu"

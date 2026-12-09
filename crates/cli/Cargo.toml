@@ -32,13 +32,13 @@ plumblog-release.workspace = true
 plumblog-store.workspace = true
 # `blog guide api` prints the route table; the deploy and migration entries in the site's system
 # log are built the way the Worker builds them.
+plumblog-comments.workspace = true
 plumblog-model.workspace = true
 plumblog-syslog.workspace = true
 getrandom.workspace = true
 # `blog setup owner`'s password prompt, not echoed.
 rpassword.workspace = true
 # `blog media clean` revokes its token on Ctrl-C.
-ctrlc.workspace = true
 # Writing site.local.toml needs the serializer, which the Worker's crates do not.
 toml = { workspace = true, features = ["display", "serde"] }
 # Release signatures and archives (`blog update`, `blog deploy` downloads, `blog-release`).
