@@ -1,36 +1,44 @@
 /**
- * The mock's uploaded themes (`/api/v1/packages`, Settings > Appearance > Installed): rows kept in memory, as the server keeps them.
+ * The mock's uploaded themes and plugins (`/api/v1/packages`, Settings > Appearance / Plugins > Installed): rows kept in memory, as the server keeps them.
  * An upload's outcome follows the file's name, as the mock cannot read a zip: a name with `bad` is refused (`package.invalid`),
  * `key` is signed by another key (`package.key_changed`), `taken` is a version installed with other content (`store.conflict`),
  * `unsigned` installs unsigned; anything else installs signed as `test/<name>` 1.0.0, or the next patch version when that is taken.
+ * A name with `plugin` installs a plugin (declaring api.example.com) instead of a theme.
+ * Plugins by default: acme/lightbox 1.1.0 in use with 1.0.0 previous, an unsigned one with a long id and eight long hosts, a signed
+ * one with no hosts field, and other/lightbox (using it is refused: same name as an active plugin from another author).
  * By default the bundled theme is in use (as the mock's theme list says) and ink/paper 1.2.0 is the previous theme, ready to roll back to.
  * Flags `?packages=`: `active` (ink/paper 1.2.0 in use, 1.1.0 previous; the theme list above still names Spring), `empty` (none yet),
- * `error` (the list fails), `unsigned` (the previous version is unsigned), `slow` (an upload takes 20 s).
+ * `error` (the list fails), `unsigned` (the previous version is unsigned), `slow` (an upload takes 20 s),
+ * `plugins-empty` (no uploaded plugins).
  * `?role=writer`: 403 on every route.
  */
 
 import { type JsonBody, type Method, type Result, fail } from "./client";
 
 interface Row {
-  kind: "theme";
+  kind: "theme" | "plugin";
   id: string;
   version: string;
   hash: string;
   status: "active" | "previous" | "installed";
   installed_at: number;
   signed: boolean;
+  hosts?: string[];
 }
 
 const DAY = 86_400_000;
-const row = (id: string, version: string, status: Row["status"], ago: number, signed = true): Row => ({
-  kind: "theme",
+const row = (id: string, version: string, status: Row["status"], ago: number, signed = true, kind: Row["kind"] = "theme", hosts?: string[]): Row => ({
+  kind,
   id,
   version,
   hash: `${version.replaceAll(".", "")}${id.length}`.padEnd(64, "a"),
   status,
   installed_at: Date.now() - ago * DAY,
   signed,
+  ...(hosts ? { hosts } : {}),
 });
+const LONG = ["telemetry-collector.eu-west-1.long-example-host.com", "assets.cdn.very-long-subdomain-name.example.org", "api.example.com", "fonts.example.net", "images.example-media-platform.io", "reports.internal-analytics.example.co.uk", "static.example.com", "hooks.example.dev"];
+const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
@@ -40,6 +48,17 @@ export function packagesMock(params: URLSearchParams) {
       : flag === "active"
         ? [row("ink/paper", "1.2.0", "active", 1), row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
         : [row("ink/paper", "1.2.0", "previous", 1, flag !== "unsigned"), row("ink/paper", "1.1.0", "installed", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)];
+  const plugins: Row[] =
+    flag === "plugins-empty"
+      ? []
+      : [
+          plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]),
+          plugin("acme/lightbox", "1.0.0", "previous", 12, true, []),
+          plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
+          plugin("acme/seo", "0.4.0", "installed", 30),
+          plugin("other/lightbox", "1.0.0", "installed", 40),
+        ];
+  rows = [...rows, ...plugins];
   const done = <T>(value: unknown): Result<T> => ({ ok: true, value: structuredClone(value) as T });
   const list = <T>(): Result<T> => done<T>({ packages: rows });
 
@@ -50,6 +69,7 @@ export function packagesMock(params: URLSearchParams) {
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
+    if (method === "PUT" && path === "/api/v1/packages/plugins/active") return activatePlugin<T>(body as JsonBody | undefined);
     return undefined;
   };
 
@@ -58,24 +78,49 @@ export function packagesMock(params: URLSearchParams) {
     if (name.includes("bad")) return fail("package.invalid", 400);
     if (name.includes("key")) return fail("package.key_changed", 409);
     if (name.includes("taken")) return fail("store.conflict", 409);
-    const id = `test/${name.replace(/\.zip$/, "").replace(/[^a-z0-9-]+/g, "-").slice(0, 40) || "theme"}`;
+    const kind = name.includes("plugin") ? "plugin" : "theme";
+    const id = `test/${name.replace(/\.zip$/, "").replace(/[^a-z0-9-]+/g, "-").slice(0, 40) || kind}`;
     let version = "1.0.0";
     for (let n = 1; rows.some((r) => r.id === id && r.version === version); n++) version = `1.0.${n}`;
-    const made = row(id, version, "installed", 0, !name.includes("unsigned"));
+    const made = row(id, version, "installed", 0, !name.includes("unsigned"), kind, kind === "plugin" ? ["api.example.com"] : undefined);
     rows = [...rows, made];
     return done<T>(made);
   }
 
   function activate<T>(body: JsonBody | undefined): Result<T> {
-    const to = body?.["default"] === true ? null : rows.find((r) => r.id === body?.["id"] && r.version === body?.["version"]);
+    const to = body?.["default"] === true ? null : rows.find((r) => r.kind === "theme" && r.id === body?.["id"] && r.version === body?.["version"]);
     if (to === undefined) return fail("store.not_found", 404);
     if (to?.status === "active") return list<T>();
     // As the server's batch: the previous slot frees up only when an active one moves into it.
-    const moves = rows.some((r) => r.status === "active");
+    const moves = rows.some((r) => r.kind === "theme" && r.status === "active");
     rows = rows.map((r) => {
+      if (r.kind !== "theme") return r;
       if (r === to) return { ...r, status: "active" };
       if (r.status === "active") return { ...r, status: "previous" };
       if (r.status === "previous" && moves) return { ...r, status: "installed" };
+      return r;
+    });
+    return list<T>();
+  }
+
+  /** Several plugins can be active at once; each id keeps one active and one previous version. */
+  function activatePlugin<T>(body: JsonBody | undefined): Result<T> {
+    const id = body?.["id"];
+    const mine = (r: Row): boolean => r.kind === "plugin" && r.id === id;
+    const to = body?.["off"] === true ? rows.find((r) => mine(r) && r.status === "active") : rows.find((r) => mine(r) && r.version === body?.["version"]);
+    if (!to) return body?.["off"] === true && rows.some(mine) ? list<T>() : fail("store.not_found", 404);
+    if (body?.["off"] !== true) {
+      // The same plugin name from another author cannot be active beside this one.
+      const name = (x: string): string => x.split("/")[1] ?? x;
+      if (rows.some((r) => r.kind === "plugin" && r.status === "active" && r.id !== id && name(r.id) === name(to.id))) return fail("store.conflict", 409);
+      if (to.status === "active") return list<T>();
+    }
+    const had = rows.some((r) => mine(r) && r.status === "active");
+    rows = rows.map((r) => {
+      if (!mine(r)) return r;
+      if (r === to) return { ...r, status: body?.["off"] === true ? "previous" : "active" };
+      if (r.status === "active") return { ...r, status: "previous" };
+      if (r.status === "previous" && had) return { ...r, status: "installed" };
       return r;
     });
     return list<T>();

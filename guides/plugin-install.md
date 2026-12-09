@@ -35,4 +35,5 @@ If an installed plugin cannot load later (its file gone, a core update outside i
 pages render without it, still 200, and the log says `plugin.package_invalid`: install it again
 or a newer version. The API behind these commands: `POST /api/v1/packages/zip`,
 `PUT /api/v1/packages/plugins/active` (`{id, version}` or `{id, off: true}`),
-`GET /api/v1/packages` (`blog guide api` for the fields).
+`GET /api/v1/packages` (`blog guide api` for the fields; each plugin row has `hosts`, read from its
+stored document, `null` if that is gone or broken).
