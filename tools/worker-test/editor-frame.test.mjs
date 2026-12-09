@@ -474,12 +474,9 @@ const shiftObserver = () => {
   window.__shifts = [];
   // What moved and when, so a failure on a runner says which element and from where to where.
   window.__shiftInfo = [];
-  // Without the save status's own label, which changes its words (and so its width) as the post syncs.
-  window.__textShifts = [];
   new PerformanceObserver((l) => {
     for (const e of l.getEntries()) {
       window.__shifts.push(e.value);
-      if (!(e.sources ?? []).every((x) => x.node?.className === "saved")) window.__textShifts.push(e.value);
       const box = (r) => `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
       window.__shiftInfo.push(`${Math.round(e.startTime)}ms ${e.value.toFixed(4)}: ` + (e.sources ?? []).map((x) => `${x.node?.nodeName}.${x.node?.className} ${box(x.previousRect)} -> ${box(x.currentRect)}`).join("; "));
     }
@@ -579,9 +576,39 @@ test("a slow theme type sheet moves nothing: the frame waits for it, the handove
     release();
     await page.locator(".cm-content .cm-line").first().waitFor();
     await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-    assert.deepEqual(await page.evaluate(() => window.__textShifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
+    assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
   } finally {
     await context.close();
+  }
+});
+
+test("leaving a post while its type sheet is still loading is not an error, by a page load or in the app", async () => {
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `leave-early-${T}`, title: "Server title", markdown: "Server body." });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  for (const how of ["page load", "in the app"]) {
+    const { context, page, release } = await heldPage(1440);
+    try {
+      const errors = [];
+      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      page.on("pageerror", (e) => errors.push(`page error: ${e}`));
+      await context.route("**/admin/editor-type.css*", async (route) => {
+        await new Promise((ok) => setTimeout(ok, 700));
+        await route.abort("failed").catch(() => undefined);
+      });
+      await page.goto(at("/admin/"));
+      await page.waitForSelector("a.row");
+      await page.locator(`a.row[href$="/admin/posts/${r.json.id}"]`).first().click();
+      await page.waitForTimeout(100);
+      if (how === "page load") await page.goto(at("/admin/"));
+      else await page.goBack();
+      await page.waitForSelector("a.row");
+      await page.waitForTimeout(1200); // the sheet's answer comes, and fails, after the writer left
+      release();
+      // The browser's own line for the request this test fails on purpose is not the editor's to hide.
+      assert.deepEqual(errors.filter((e) => !/^Failed to load resource/.test(e)), [], how);
+    } finally {
+      await context.close();
+    }
   }
 });
 

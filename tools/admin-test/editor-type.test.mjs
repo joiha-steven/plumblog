@@ -19,6 +19,8 @@ const fake = {
   querySelectorAll: () => head.filter((l) => "data-editor-type" in l.attrs),
   querySelector: () => head.find((l) => "data-editor-type" in l.attrs) ?? null,
 };
+const handlers = {};
+globalThis.addEventListener = (ev, f) => (handlers[ev] = f);
 Object.defineProperty(globalThis, "document", { value: fake, configurable: true, writable: true });
 const { editorTypeReady, startEditorType } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
@@ -113,4 +115,69 @@ test("a link taken away by a newer one says nothing when its own 3 s are up, and
   }
   assert.deepEqual(errors, []);
   assert.equal(links().length, 1);
+});
+
+test("an open the writer left says nothing when its sheet fails or is late, and the open goes on", async () => {
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (f) => timers.push(f);
+  try {
+    let screen = true; // the route is still the editor
+    startEditorType(false, () => screen);
+    const link = links().at(-1);
+    const ready = editorTypeReady();
+    screen = false; // the writer went elsewhere before the answer
+    settle(link, "onerror");
+    await ready;
+    startEditorType(false, () => screen);
+    const late = editorTypeReady();
+    for (const t of timers) t();
+    await late;
+  } finally {
+    globalThis.setTimeout = realSet;
+    console.error = log;
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("a page that is being left says nothing about its cut sheet", async () => {
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  try {
+    startEditorType();
+    const link = links().at(-1);
+    const ready = editorTypeReady();
+    handlers.pagehide(); // the browser cuts what is in flight as it unloads
+    settle(link, "onerror");
+    await ready;
+  } finally {
+    console.error = log;
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("the editor's own start (the route has not started one yet) knows its open: left, it says nothing", async () => {
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (f) => timers.push(f);
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  try {
+    // A module state with no start yet: the frame asks first.
+    const fresh = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text + "\n//fresh").toString("base64")}`);
+    let screen = true;
+    const ready = fresh.editorTypeReady(() => screen);
+    screen = false;
+    for (const t of timers) t();
+    await ready;
+  } finally {
+    globalThis.setTimeout = realSet;
+    console.error = log;
+  }
+  assert.deepEqual(errors, []);
 });

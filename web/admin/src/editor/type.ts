@@ -22,8 +22,15 @@ const settle = (link: Element, remove: boolean): void => {
   done?.();
 };
 
-/** `boot`: started before the route runs (a page load on an edit route); the route's own start then is that one. */
-export function startEditorType(boot = false): void {
+/** The page is going away: a request cut by that is no failure. */
+let leaving = false;
+if (typeof addEventListener === "function") addEventListener("pagehide", () => (leaving = true));
+
+/**
+ * `boot`: started before the route runs (a page load on an edit route); the route's own start then is that one.
+ * `live`: whether the open that started it is still the screen; an answer that comes after the writer left says nothing.
+ */
+export function startEditorType(boot = false, live: () => boolean = () => true): void {
   if (!boot && atBoot) {
     atBoot = false;
     return;
@@ -38,6 +45,7 @@ export function startEditorType(boot = false): void {
     waiting.set(link, done);
     const fail = (why: string): void => {
       if (!waiting.has(link)) return;
+      if (leaving || !live()) return settle(link, true);
       console.error(`editor: the theme's type did not load (${why}); the editor keeps the admin's own`);
       settle(link, true);
     };
@@ -56,7 +64,8 @@ export function startEditorType(boot = false): void {
   });
 }
 
-export const editorTypeReady = (): Promise<void> => {
-  if (!typeLoad) startEditorType();
+/** What the editor waits for; a start of its own (the route's has not run yet) is for the same open, so `live` is passed on. */
+export const editorTypeReady = (live?: () => boolean): Promise<void> => {
+  if (!typeLoad) startEditorType(false, live);
   return typeLoad as Promise<void>;
 };

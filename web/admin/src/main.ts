@@ -100,7 +100,7 @@ function editor(route: Route): void {
   const id = route.id;
   // At once, not after the frame chunk. The editor chunk waits for the frame's paint (frame.ts).
   askPost(id);
-  void import("./editor/type").then((m) => m.startEditorType()).catch(() => undefined);
+  void import("./editor/type").then((m) => m.startEditorType(false, live)).catch(() => undefined);
   const c: Ctx = {
     root,
     api,

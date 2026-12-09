@@ -58,7 +58,7 @@ export async function openEditor(c: Ctx): Promise<void> {
   // a second at most. Already in (a post, usually): no wait.
   // The first family only: load() of the whole list rejects at once when any face in it fails,
   // and Inter-fallback (local Arial or Liberation Sans) fails where neither is installed (some Linux).
-  await import("./type").then((m) => m.editorTypeReady(), () => undefined);
+  await import("./type").then((m) => m.editorTypeReady(c.live), () => undefined);
   const face = getComputedStyle(document.documentElement).getPropertyValue("--ty-font").split(",")[0];
   await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
   if (!c.live()) return;

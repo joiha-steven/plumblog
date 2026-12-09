@@ -147,7 +147,7 @@ export async function openDirect(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
-  await editorTypeReady();
+  await editorTypeReady(c.live);
   try {
     await mountEditor({ ...c, post, lang: post ? c.lang : ((await c.site)?.lang ?? c.lang) });
   } catch (e) {
