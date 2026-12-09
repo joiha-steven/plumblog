@@ -1,2 +1,3 @@
-# why: toasts stand in one labelled landmark (axe region), and the fallback toast shown when the toast part fails to load uses it too, so the helper lives in the shell (ui.ts); the touch header is 68 px and the rail's mark sits level with the title. Measured against main 068958d7: shell 26648 -> 26713 (+65), css 22890 -> 22910 (+20), editor and text unchanged; editor load 188307 -> 188392 (+85).
-editor-load 85
+# why: toasts stand in one labelled landmark (axe region), and the fallback toast shown when the toast part fails to load uses it too, so the helper lives in the shell (ui.ts); the touch header is 68 px and the rail's mark sits level with the title. Measured against main b0b6173d: shell 26878 -> 26945 (+67), css app.css 23248 -> 23269 (+21), editor 133628 -> 133627, text unchanged; editor load 188890 -> 188977 (+87).
+editor-load 87
+css 21
