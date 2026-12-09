@@ -1,5 +1,5 @@
 {
-  "about": "The sample blog upgrade.test.mjs builds with a released Worker (releases.json) through its own HTTP API, then upgrades. Files are relative to this one; {{ref}} in Markdown becomes that media item's URL. Vietnamese text is written as \\u escapes (the repo keeps non-ASCII to locales). The scheduled post's time is set at run time (now + 1 day). `edit_markdown` is saved after the post is made, which keeps a revision. `domain` is the custom domain `blog setup --domain` gives the site (its zone is in the fake API).",
+  "about": "The sample blog upgrade.test.mjs builds with a released Worker (releases.json) through its own HTTP API, then upgrades. Files are relative to this one; {{ref}} in Markdown becomes that media item's URL. Vietnamese text is written as \\u escapes (the repo keeps non-ASCII to locales). The scheduled post's time is set at run time (now + 1 day). `edit_markdown` is saved after the post is made, which keeps a revision. `domain` is the custom domain `blog setup --domain` gives the site (its zone is in the fake API). `theme_package` is installed only where the release's schema has packages (golden-site.mjs).",
   "domain": "pho.example.org",
   "owner": { "login": "owner", "slug": "owner", "display_name": "Ch\u1ee7 blog", "password": "upgrade golden pass 1" },
   "settings": {
@@ -9,6 +9,7 @@
     "multilang": "by_lang"
   },
   "plugins": ["reading-progress"],
+  "theme_package": { "version": "1.0.0" },
   "webhooks": [{ "url": "https://hooks.example.org/plumblog", "events": ["post.published", "post.updated"] }],
   "theme_options": { "spring": { "list_images": true } },
   "tags": [{ "ref": "street", "slug": "am-thuc-duong-pho", "name": "\u1ea8m th\u1ef1c \u0111\u01b0\u1eddng ph\u1ed1" }],

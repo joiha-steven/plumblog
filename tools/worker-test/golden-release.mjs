@@ -114,11 +114,14 @@ function bundleConfig(bundle) {
 
 /**
  * The fake Cloudflare API on the local D1 file of `state` (created empty here, as `blog setup`
- * creates the database). Returns { base, dump(), close() }; dump() is { secrets: {script:
- * {name: value}}, objects: {"<bucket>/<key>": body} }.
+ * creates the database; with the release `bundle`'s config, or this tree's without one). Returns
+ * { base, dump(), close() }; dump() is { secrets: {script: {name: value}}, objects:
+ * {"<bucket>/<key>": body} }.
  */
-export async function fakeCloudflare(server, state, bundle) {
-  wrangler(["d1", "execute", "DB", "--local", "--persist-to", state, "--command", "SELECT 1"], bundleConfig(bundle));
+export async function fakeCloudflare(server, state, bundle = null) {
+  const args = ["d1", "execute", "DB", "--local", "--persist-to", state, "--command", "SELECT 1"];
+  if (bundle) wrangler(args, bundleConfig(bundle));
+  else wrangler(args);
   const file = readdirSync(join(state, "v3/d1/miniflare-D1DatabaseObject")).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite");
   const child = spawn(server, [join(state, "v3/d1/miniflare-D1DatabaseObject", file), TOKEN], { stdio: ["pipe", "pipe", "inherit"] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -146,8 +149,9 @@ function blog(bin, dir, base, args) {
 }
 
 /**
- * `blog setup --domain <domain>` of the release in a fresh site folder: { dir, out, code } (the
- * owner's one-time code). On failure the folder (it holds the token's .env) is removed.
+ * `blog setup --domain <domain>` with `rel.blog` (a release's CLI, or this tree's) in a fresh
+ * site folder: { dir, out, code } (the owner's one-time code). On failure the folder (it holds
+ * the token's .env) is removed.
  */
 export function setUpSite(rel, fake, domain) {
   const dir = mkdtempSync(join(tmpdir(), "plumblog-golden-site-"));

@@ -7,6 +7,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { themeDoc } from "./package-theme.mjs";
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FIXTURE_DIR = join(ROOT, "tools/worker-test/fixtures/upgrade");
 const COOKIE = "__Host-plumblog_session";
@@ -107,12 +109,13 @@ async function uploadMedia(api, m) {
 
 /**
  * Builds the sample blog on a Worker of a site `blog setup` just made: the owner (with setup's
- * one-time `code`; `siteId` salts the password), the settings, a plugin, a theme option, a tag, a series,
+ * one-time `code`; `siteId` salts the password), the settings, a plugin, an active theme package
+ * when `packages` (the schema has them), a theme option, a tag, a series,
  * media, posts (translation, renamed slug, edited with a revision, a page, draft, scheduled) and
  * an approved reader comment, then a webhook. Returns the created items
  * by fixture ref.
  */
-export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86_400_000 }) {
+export async function buildSite(w, { code, siteId, packages, scheduledAt = Date.now() + 86_400_000 }) {
   const { owner } = SITE;
   const setup = await client(w).call("POST", "/api/auth/setup", {
     body: { code, login: owner.login, slug: owner.slug, display_name: owner.display_name, password: await stretched(siteId), turnstile_token: "pass" },
@@ -121,6 +124,13 @@ export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86
   const api = client(w, setup.session);
   for (const [key, value] of Object.entries(SITE.settings)) await api.ok("PUT", `/api/v1/settings/${key}`, { body: { value } });
   for (const name of SITE.plugins) await api.ok("PUT", `/api/v1/plugins/${name}`, { body: { enabled: true } });
+  // A theme package, installed and made active as an owner does, where the schema has packages
+  // (migration 0033; v0.1.1 has none). The package is this tree's Spring theme as `test/paper`.
+  if (packages) {
+    const doc = themeDoc(SITE.theme_package.version);
+    await api.ok("POST", "/api/v1/packages/themes", { raw: Buffer.from(JSON.stringify(doc)) });
+    await api.ok("PUT", "/api/v1/packages/themes/active", { body: { id: doc.id, version: doc.version } });
+  }
   for (const [theme, options] of Object.entries(SITE.theme_options)) {
     for (const [key, value] of Object.entries(options)) await api.ok("PUT", `/api/v1/themes/${theme}/options/${key}`, { body: { value } });
   }

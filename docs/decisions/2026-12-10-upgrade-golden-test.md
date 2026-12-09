@@ -34,6 +34,10 @@ the upgrade changed is caught without listing it. A setting or column the upgrad
 difference too, unless the test names it with the reason. What is compared, and what is not and
 why, is the Upgrade row of ARCHITECTURE's Testing table.
 
+Packages are not covered yet. v0.1.1 has no packages schema, so its site cannot hold a theme package. The
+sample installs and activates one whenever the pinned release's schema has `packages`. A second test
+builds the sample on this tree's own setup and Worker to prove that path works.
+
 The test proves the checker works with three mutations of a copy of the site: an image swapped
 for bytes of the same size, a post's stored HTML blanked, and one revision row deleted. Each must
 be named exactly.

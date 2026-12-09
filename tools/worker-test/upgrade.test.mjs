@@ -22,6 +22,8 @@ import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./gold
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
 const setOrigin = (url) => `UPDATE settings SET value_json = '${JSON.stringify(url)}' WHERE key = 'origin';`;
+const siteIdOf = (dir) => JSON.parse(d1Query(dir, "SELECT value_json FROM settings WHERE key = 'site_id'")[0].value_json);
+const hasPackages = (dir) => d1Query(dir, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'packages'").length > 0;
 const storedOrigin = (dir) => d1Query(dir, "SELECT value_json FROM settings WHERE key = 'origin'")[0]?.value_json;
 // What this tree's migrations add to rows the release made, and why that is not a change to
 // the owner's data; diff() reports anything else new. 0041: comments by signed-in commenters.
@@ -70,8 +72,8 @@ for (const release of RELEASES) {
       assert.equal(origin, JSON.stringify(`https://${SITE.domain}`), "setup stored the custom domain as the origin");
       const old = await startRelease(rel, stateDir.dir, siteVars(secrets, stub), setOrigin);
       workers.push(old);
-      const siteId = JSON.parse(d1Query(stateDir.dir, "SELECT value_json FROM settings WHERE key = 'site_id'")[0].value_json);
-      built = { siteId, ...(await buildSite(old, { code: site.code, siteId })) };
+      const siteId = siteIdOf(stateDir.dir);
+      built = { siteId, ...(await buildSite(old, { code: site.code, siteId, packages: hasPackages(stateDir.dir) })) };
       d1Exec(stateDir.dir, PASSKEY);
       beforeSnap = await snapshot({ state: stateDir.dir, url: old.url });
       await old.stop({ keepState: true });
@@ -240,3 +242,33 @@ for (const release of RELEASES) {
     });
   });
 }
+
+// The sample's theme package is installed only where the release's schema has packages, which
+// v0.1.1 does not: this runs the builder on this tree's schema (its own setup and Worker), so
+// the branch a newer pinned release takes is known to work.
+describe("the sample blog on this tree's schema", () => {
+  test("gets its theme package installed and active", async () => {
+    const stub = await turnstileStub();
+    const state = makeStateDir();
+    let fake, site, w;
+    try {
+      fake = await fakeCloudflare(head.fake, state.dir);
+      site = setUpSite({ blog: head.blog }, fake, SITE.domain);
+      const secrets = (await fake.dump()).secrets.plumblog;
+      w = await startWorker({ state: state.dir, vars: siteVars(secrets, stub), seedSql: setOrigin });
+      assert.ok(hasPackages(state.dir), "this tree's schema has packages");
+      await buildSite(w, { code: site.code, siteId: siteIdOf(state.dir), packages: true });
+      const snap = await snapshot({ state: state.dir, url: w.url });
+      const key = `package theme/test/paper/${SITE.theme_package.version}`;
+      assert.equal(snap[key]?.status, "active", `${key}: ${JSON.stringify(snap[key])}`);
+      assert.ok(snap["site packages"]?.theme_package, `the site runs the package: ${JSON.stringify(snap["site packages"])}`);
+      assert.equal(snap[`post 1`].reader_status, 200, "the post reads under the package theme");
+    } finally {
+      await w?.stop();
+      fake?.close();
+      state.remove();
+      if (site) rmSync(site.dir, { recursive: true, force: true });
+      stub.close();
+    }
+  });
+});
