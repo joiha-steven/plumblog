@@ -660,7 +660,11 @@ async fn render_or_default<S: ExtSource + SearchSource>(
 fn failure(detail: &str) -> Response {
     console_error!("pages: render failed: {detail}");
     let text = core_text("en", keys::PAGE_FAILED);
-    Response::error(text, 500).unwrap_or_else(|_| Response::empty().expect("empty response"))
+    let mut res =
+        Response::error(text, 500).unwrap_or_else(|_| Response::empty().expect("empty response"));
+    // A failure is nobody's page: no cache (the edge's default for a 500 included) may keep it.
+    let _ = res.headers_mut().set("cache-control", "no-store");
+    res
 }
 
 pub(crate) fn core_text(lang: &str, key: Key) -> String {

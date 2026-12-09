@@ -12,8 +12,11 @@ extensions keep their own copies.
 curl -sI "$ORIGIN/some-post" | grep -iE 'x-plumblog-(cache|version)|etag|cache-control|age'
 ```
 
-- `x-plumblog-cache`: `hit` (edge copy), `store` (copy from R2), `miss` (rendered now), `bypass`
-  (the cache failed, the page was rendered: look in the system log for `pages.store_failed`).
+- `x-plumblog-cache`: `hit` (edge copy), `store` (copy from R2), `miss` (rendered now, then kept).
+  `bypass` means this answer was built fresh and not kept: the cache lookup failed (a console
+  warning only), the page is not cacheable (a failed read made it incomplete), or a cached
+  redirect was asked with a query string. A failed R2 copy is `miss` and logs `pages.store_failed`
+  (system log). Repeated `bypass` on a normal page: read the Worker's console log in Cloudflare.
 - `x-plumblog-version`: the deployed version. After a deploy, readers may still reach the old one
   for a minute; the same URL later must show the new one.
 - `etag`: starts `W/"<content version>...`. Make the change, fetch again: it must differ. If it
