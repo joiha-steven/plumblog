@@ -116,6 +116,28 @@ fn stack(s: &str) -> bool {
         && plain.matches('"').count().is_multiple_of(2)
 }
 
+/// The type the admin editor takes from a theme: the declared values as variables (`vars`, the
+/// engine's `editor_css`) and the font rules (`faces`, unless the admin already has the set's
+/// files: `baked`), rebuilt by [`sanitize`] so that nothing of the manifest reaches the admin as
+/// CSS. Only the manifest's own inline engine output is read, never a file of the theme. Empty
+/// for a theme with no `[typography]` or one converted by an older `blog`: the editor keeps the
+/// admin's own type.
+pub(crate) fn for_theme(
+    vars: Option<&str>,
+    faces: Option<&str>,
+    baked: bool,
+    fonts_url: &str,
+) -> String {
+    let Some(vars) = vars else {
+        return String::new();
+    };
+    let faces = match (faces, baked) {
+        (Some(css), false) => css.replace("{{fonts}}", fonts_url),
+        _ => String::new(),
+    };
+    sanitize(&format!("{faces}{vars}"), &format!("{fonts_url}/"))
+}
+
 /// The column widths (in body sizes) the editor's sheet takes: `plumblog_typography::EDITOR_MEASURE_EM`
 /// (a test keeps the two equal; the Worker does not link the engine).
 const MEASURE_EM: (f64, f64) = (10.0, 100.0);

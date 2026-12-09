@@ -94,8 +94,7 @@ struct Fonts {
     faces_css: Option<String>,
     #[serde(default)]
     vars_css: Option<String>,
-    /// The variables (all of them, script rules included) the admin's editor reads, whatever the
-    /// level: the reader's own CSS stays as it was.
+    /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
     #[serde(default)]
     editor_css: Option<String>,
     /// The editor already has this set's font files (the admin ships the writer set): its CSS
@@ -106,6 +105,14 @@ struct Fonts {
     preload: Vec<String>,
     #[serde(default)]
     preload_by_lang: BTreeMap<String, Vec<String>>,
+}
+
+impl Fonts {
+    /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
+    fn editor_sheet(&self, fonts_url: &str) -> String {
+        let (vars, faces) = (self.editor_css.as_deref(), self.faces_css.as_deref());
+        crate::editor_css::for_theme(vars, faces, self.editor_baked, fonts_url)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -378,7 +385,7 @@ impl Theme {
             &schema,
             &asset,
         )?;
-        let editor_css = editor_css(&manifest.fonts, &format!("{assets_url}/fonts"));
+        let editor_css = manifest.fonts.editor_sheet(&format!("{assets_url}/fonts"));
         // The engine's variables: after the core sheets (which hold the defaults), before the
         // theme's own rules, which read them.
         style_css.insert_str(0, manifest.fonts.vars_css.as_deref().unwrap_or_default());
@@ -1413,22 +1420,6 @@ fn add_templates(
         env.add_template_owned(name.to_owned(), src.to_owned())?;
     }
     Ok(())
-}
-
-/// The type the admin editor takes from the theme: the declared values as variables (and the
-/// font rules, unless the admin already has the set's files), rebuilt by `editor_css::sanitize`
-/// so that nothing of the manifest reaches the admin as CSS. Only the manifest's own inline
-/// engine output is read: never a file of the theme. Empty for a theme with no `[typography]`
-/// or one converted by an older `blog`: the editor keeps the admin's own type.
-fn editor_css(fonts: &Fonts, fonts_url: &str) -> String {
-    let Some(vars) = &fonts.editor_css else {
-        return String::new();
-    };
-    let faces = match (&fonts.faces_css, fonts.editor_baked) {
-        (Some(css), false) => css.replace("{{fonts}}", fonts_url),
-        _ => String::new(),
-    };
-    crate::editor_css::sanitize(&format!("{faces}{vars}"), &format!("{fonts_url}/"))
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped
