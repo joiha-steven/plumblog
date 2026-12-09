@@ -57,8 +57,8 @@ Read the failed job (`gh run view <id> --log-failed | grep -E 'not ok|aborted|FA
 - A real failure: back to the session. Never rerun until green without a reason.
 
 A PR the queue ejects (`gh run list --event merge_group`): read the failed run first. Its own test: back
-to the session. Another PR's test or a clash of two PRs: send the one that merged last-but-one the fix, hold the
-rest, and open a "main red" PR at once if main itself is red. A flake: rerun the failed jobs, say so.
+to the session. Another PR's test or a clash of two PRs: the fix goes to the PR that entered the queue later of the two (the
+one the run was testing); the other stays queued; and open a "main red" PR at once if main itself is red. A flake: rerun the failed jobs, say so.
 
 ## 6. After merge
 

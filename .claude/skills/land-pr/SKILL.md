@@ -67,7 +67,7 @@ Don't poll CI: Auto-fix and the main session watch it.
 - Merge queue (when its ruleset exists, docs/decisions/2026-12-09-merge-queue.md): once `check` is green,
   `gh pr merge --auto` queues the PR and the queue re-runs `check` on it plus the PRs ahead; no merging main
   (conflicts aside). A rejected PR leaves the queue: read `gh run list --event merge_group`, fix, push; the PM
-  re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`.
+  re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`, then `git pull` before the next push.
 - Logs: `gh run view <run-id> --job <job-id> --log`; each shard ends its timing table in a totals line (`grep "worker-test:"`).
 
 A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on
