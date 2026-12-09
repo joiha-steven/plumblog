@@ -52,7 +52,10 @@ WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024)) # base; growth goes in budgets/ (key 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
 # cap_ok <key> <size> <cap> <what> [unit]: fails with the exact budgets/ line to add (scripts/budget --over).
-cap_ok() { [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
+cap_ok() { scripts/budget --record "$1" "$2"; [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
+
+# Sizes this run measures, for the growth-against-main table (scripts/budget --growth, issue #632).
+mkdir -p target && : > target/budget-sizes.txt
 
 mode=full
 crates=""

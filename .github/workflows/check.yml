@@ -19,6 +19,8 @@ concurrency:
 
 permissions:
   contents: read
+  # scripts/budget-vs-main downloads main's size artifact (issue #632).
+  actions: read
 
 jobs:
   # Eight jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
@@ -72,6 +74,19 @@ jobs:
       - name: scripts/check (all steps, shard 1's Worker tests)
         if: matrix.shard == 1
         run: scripts/check
+      # The sizes this run measured: a main run's file is what later PRs compare their growth with.
+      - name: Sizes for the next PR (shard 1)
+        if: always() && matrix.shard == 1
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: budget-sizes
+          path: target/budget-sizes.txt
+          if-no-files-found: warn
+      - name: Growth against main (shard 1, pull requests)
+        if: always() && matrix.shard == 1 && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/budget-vs-main
       # media-gps.test.mjs and anonymity.test.mjs decode uploaded images with Pillow and avifdec and fail in CI
       # (`CI` is set) when either is missing; any of shards 2 to 8 may run it.
       - name: Image decoders for the Worker tests (shards 2 to 8)

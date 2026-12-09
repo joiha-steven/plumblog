@@ -100,13 +100,13 @@ not a speed gate.
    - speed the slow files up (issue #168).
 
    Never raise the cap without the timing table in the PR.
-## 6b. Size caps: never guess the number
-
-A cap failure prints the line to add, e.g. `add the line 'guides-js 825'` (growth + 3). Put it in
-this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line; never edit the base.
-- Use CI's number from a run on a merge with current main: a local build or an older main
-  measures other bytes (#572 re-measured three times).
-- Main moved and CI fails it again: merge main, push, add the newly printed amount to that line.
+## 6b. Size caps: size the line to growth against main
+CI's "Growth against main" step (shard 1, also the job summary) prints each key that grew: main's
+size, this PR's, the growth, then one block of lines. Put that block in this PR's one
+`budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line (growth + 3), cap room or not: room under the
+cap hides growth the next PR pays for (#632). Never edit the base. "main unknown" means only the cap gates.
+- A cap failure prints its own line too (`scripts/budget --over`); use the larger. Main moved and CI asks
+  again: merge main, push, read the new block. Use CI's numbers, never a local build's.
 
 ## 7. After merge: clean up
 

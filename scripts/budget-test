@@ -88,6 +88,77 @@ grep -qxF "    wasm-raw 99" <<< "$out" || fail "--over wasm-raw line: $out"
 expect_fail "unknown key" --over nope 2 1
 expect_fail "usage" --over shell 2
 
+# --record appends; --growth compares a PR with main (issue #632): growth under the cap still asks for a line.
+export BUDGET_SIZES="$tmp/sizes-pr.txt"
+scripts/budget --record guides-js 43000; scripts/budget --record css 20000; scripts/budget --record css 21000
+scripts/budget --record shell 900; scripts/budget --record entry 7
+[ "$(wc -l < "$BUDGET_SIZES" | tr -d ' ')" = 5 ] || fail "--record lines"
+expect_fail "unknown key" --record nope 1
+expect_fail "non-negative integer" --record css -5
+printf 'guides-js 42000\ncss 21000\nshell 950\n' > "$tmp/sizes-main.txt"
+out=$(scripts/budget --growth "$tmp/sizes-main.txt") || fail "--growth failed: $out"
+grep -qE "guides-js +42000 +43000 +\+1000 B" <<< "$out" || fail "--growth row: $out"
+grep -qxF "    guides-js 1003" <<< "$out" || fail "--growth line is growth + 3: $out"
+! grep -qE "^  css " <<< "$out" || fail "--growth: a key that did not grow has no row: $out"
+! grep -qE "^  shell " <<< "$out" || fail "--growth: a shrunk key has no row: $out"
+grep -qF "1 more key(s) shrank" <<< "$out" || fail "--growth says a key shrank: $out"
+grep -qE "entry +\? +7 +main unknown" <<< "$out" || fail "--growth: a key main lacks: $out"
+# A PR file that already carries the growth covers it; a smaller line is told to rise.
+printf '# why: x\nguides-js 1003\n' > "$tmp/own.txt"
+out=$(BUDGET_PR_FILES="$tmp/own.txt" scripts/budget --growth "$tmp/sizes-main.txt")
+grep -qF "covered (this PR adds 1003)" <<< "$out" || fail "--growth covered: $out"
+! grep -qF "Add these" <<< "$out" || fail "--growth: a covered key asks again: $out"
+printf '# why: x\nguides-js 500\n' > "$tmp/own.txt"
+out=$(BUDGET_PR_FILES="$tmp/own.txt" scripts/budget --growth "$tmp/sizes-main.txt")
+grep -qF "raise 500 to 1003" <<< "$out" || fail "--growth raise: $out"
+# Main's file missing or "-": every key reads unknown, nothing asks for a line, exit 0.
+for m in - "$tmp/none.txt"; do
+  out=$(scripts/budget --growth "$m") || fail "--growth with no main failed: $out"
+  grep -qF "main has no number for 4 key(s)" <<< "$out" || fail "--growth no main: $out"
+  ! grep -qF "Add these" <<< "$out" || fail "--growth no main asks for lines: $out"
+done
+# No growth at all, and no recorded sizes.
+printf 'guides-js 43000\ncss 21000\nshell 900\nentry 7\n' > "$tmp/sizes-main.txt"
+out=$(scripts/budget --growth "$tmp/sizes-main.txt"); grep -qF "no key grew" <<< "$out" || fail "--growth none: $out"
+out=$(scripts/budget --growth "$tmp/sizes-main.txt" "$tmp/absent.txt"); grep -qF "nothing to compare" <<< "$out" || fail "--growth no sizes: $out"
+# Malformed main lines are skipped, not fatal.
+printf 'garbage\nguides-js x\nguides-js 42000\n' > "$tmp/sizes-main.txt"
+scripts/budget --growth "$tmp/sizes-main.txt" > /dev/null || fail "--growth malformed main"
+
+# scripts/budget-vs-main with a fake gh: the merged-with commit's run wins, then the latest green
+# main run, then nothing. FAKE has runs-commit (ids), runs-main ("id sha") and art-<id> (a sizes file).
+fake="$tmp/fake"; mkdir -p "$fake/bin"
+cat > "$fake/bin/gh" <<'GH'
+#!/usr/bin/env bash
+if [ "$2" = list ]; then
+  case "$*" in
+    *"--commit"*) cat "$FAKE/runs-commit" 2> /dev/null ;;
+    *"--branch main"*) cat "$FAKE/runs-main" 2> /dev/null ;;
+  esac
+  exit 0
+fi
+id=$3
+dir=""; while [ $# -gt 0 ]; do [ "$1" = -D ] && dir=$2; shift; done
+[ -f "$FAKE/art-$id" ] || exit 1
+mkdir -p "$dir"; cp "$FAKE/art-$id" "$dir/budget-sizes.txt"
+GH
+chmod +x "$fake/bin/gh"
+printf 'guides-js 42000\n' > "$fake/art-11"; printf 'guides-js 42900\n' > "$fake/art-22"
+vs() { FAKE="$fake" PATH="$fake/bin:$PATH" BUDGET_BASE_SHA=aaaaaaaa BUDGET_SIZES="$tmp/sizes-pr.txt" scripts/budget-vs-main; }
+rm -f "$fake/runs-commit" "$fake/runs-main"
+out=$(vs) || fail "budget-vs-main with nothing failed: $out"
+grep -qF "main sizes: none found" <<< "$out" || fail "budget-vs-main nothing: $out"
+grep -qF "main has no number" <<< "$out" || fail "budget-vs-main nothing table: $out"
+printf '22 1234567890abcdef\n' > "$fake/runs-main"
+out=$(vs); grep -qF "latest green main run 22" <<< "$out" || fail "budget-vs-main latest main: $out"
+grep -qE "guides-js +42900 +43000 +\+100 B" <<< "$out" || fail "budget-vs-main latest main row: $out"
+printf '11\n' > "$fake/runs-commit"
+out=$(vs); grep -qF "run 11 for aaaaaaaa" <<< "$out" || fail "budget-vs-main commit run: $out"
+grep -qE "guides-js +42000 +43000 +\+1000 B" <<< "$out" || fail "budget-vs-main commit row: $out"
+printf '99\n' > "$fake/runs-commit" # a run with no artifact falls through to latest main
+out=$(vs); grep -qF "latest green main run 22" <<< "$out" || fail "budget-vs-main falls back: $out"
+unset BUDGET_SIZES
+
 # The real folder is valid.
 unset BUDGETS_DIR
 scripts/budget --validate || fail "the real budgets/ folder is invalid"

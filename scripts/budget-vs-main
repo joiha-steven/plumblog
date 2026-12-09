@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# CI, shard 1, after scripts/check: prints this run's sizes against main's (issue #632), with the
+# exact budgets/ lines the growth needs. Main's sizes are the `budget-sizes` artifact (scripts/budget
+# --record) of the run for the first parent of this run's merge commit: the main this PR was tested
+# with, not whichever main is newest. No artifact for that commit: the latest green main run's, and
+# the output says which. Nothing found: says so. Advisory, always exits 0; the caps stay the gate.
+# Needs GH_TOKEN and `actions: read`. BUDGET_BASE_SHA overrides the parent (tests).
+set -uo pipefail
+cd "$(dirname "$0")/.."
+pr=${BUDGET_SIZES:-target/budget-sizes.txt}
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+
+# Budgets files this PR adds relative to its base: what it already asks for.
+base=${BUDGET_BASE_SHA:-$(git cat-file -p HEAD 2> /dev/null | awk '/^parent /{print $2; exit}')}
+BUDGET_PR_FILES=""
+if [ -n "$base" ] && git cat-file -e "$base" 2> /dev/null; then
+  BUDGET_PR_FILES=$(git diff --name-only --diff-filter=AM "$base" HEAD -- budgets/ 2> /dev/null | tr '\n' ' ')
+fi
+export BUDGET_PR_FILES
+
+# fetch <run id>: downloads that run's budget-sizes into $work/main.txt; fails when it has none.
+fetch() {
+  rm -rf "$work/dl"
+  gh run download "$1" -n budget-sizes -D "$work/dl" > /dev/null 2>&1 && [ -s "$work/dl/budget-sizes.txt" ] \
+    && cp "$work/dl/budget-sizes.txt" "$work/main.txt"
+}
+
+source_note="main sizes: none found (no budget-sizes artifact yet)"
+if [ -n "$base" ]; then
+  for id in $(gh run list --workflow check.yml --commit "$base" --status success --limit 10 --json databaseId -q '.[].databaseId' 2> /dev/null); do
+    if fetch "$id"; then source_note="main sizes: run $id for ${base:0:10}, the commit this run merged with"; break; fi
+  done
+fi
+if [ ! -s "$work/main.txt" ]; then
+  while read -r id sha; do
+    [ -n "$id" ] || continue
+    if fetch "$id"; then source_note="main sizes: latest green main run $id (${sha:0:10}); no artifact for the commit this run merged with (${base:0:10})"; break; fi
+  done < <(gh run list --workflow check.yml --branch main --status success --limit 15 --json databaseId,headSha -q '.[] | "\(.databaseId) \(.headSha)"' 2> /dev/null)
+fi
+
+{
+  echo "$source_note"
+  scripts/budget --growth "$([ -s "$work/main.txt" ] && echo "$work/main.txt" || echo -)" "$pr"
+} | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+exit 0
