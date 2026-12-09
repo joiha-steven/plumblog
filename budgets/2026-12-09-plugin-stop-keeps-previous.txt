@@ -1,0 +1,2 @@
+# why: a stopped plugin version is remembered (#582, decision 2026-12-09-plugin-stop-keeps-previous). Measured as scripts/check does (worker-build --release, worker-entry strip, Python zlib 9) on this branch merged with main 068958d7: packages-api.mjs 5,306 B with main's file, 5,350 B with this branch's (+44: the stopped-row statement and the last-ran guard of the activation batch); cap was 5,310.
+packages 44

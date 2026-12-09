@@ -4256,6 +4256,17 @@
     },
     {
       "expect": {
+        "count": 2,
+        "sha256": "96822e05f7129bf8cc5a4467f98ba7cdba5644685973023b61ea914588d33f75"
+      },
+      "input": {
+        "migration": "0040_package_stopped.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0040_package_stopped.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",
