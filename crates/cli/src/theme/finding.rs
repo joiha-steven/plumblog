@@ -3,6 +3,7 @@
 
 use crate::text::Text;
 use plumblog_i18n::{Key, key};
+use plumblog_render::Problem;
 use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,6 +359,8 @@ pub struct Finding {
     pub args: Vec<(&'static str, String)>,
     /// A sentence of its own, for kinds whose message depends on the exact problem.
     pub what: Option<Key>,
+    /// A loader problem, rendered in the owner's language as `{detail}` when the finding is.
+    pub problem: Option<Problem>,
 }
 
 impl Finding {
@@ -370,6 +373,7 @@ impl Finding {
             line,
             args: Vec::new(),
             what: None,
+            problem: None,
         }
     }
 
@@ -385,12 +389,23 @@ impl Finding {
         self
     }
 
+    /// The loader's problem, which becomes the `{detail}` of the message.
+    #[must_use]
+    pub fn problem(mut self, p: Problem) -> Self {
+        self.problem = Some(p);
+        self
+    }
+
     /// Two lines: `error [id] file:line: what`, then the fix.
     #[must_use]
     pub fn render(&self, text: &Text) -> String {
         let (what, fix) = self.kind.keys();
         let what = self.what.unwrap_or(what);
-        let args: Vec<(&str, String)> = self.args.iter().map(|(k, v)| (*k, v.clone())).collect();
+        let mut args: Vec<(&str, String)> =
+            self.args.iter().map(|(k, v)| (*k, v.clone())).collect();
+        if let Some(p) = &self.problem {
+            args.push(("detail", crate::problem_text::said(text, p)));
+        }
         let level = match self.level {
             Level::Error => text.t(key!("cli.finding.error"), &[]),
             Level::Warning => text.t(key!("cli.finding.warning"), &[]),

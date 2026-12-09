@@ -221,9 +221,15 @@ fn page(dir: &Path, text: &Text, sample: &Sample, target: &str, lang: &str) -> (
     match Theme::load(&files, Some(&default), Vec::new(), ASSETS_URL) {
         Ok(theme) => match sample.render(&theme, target, lang) {
             (status, Ok(report)) => (status, report.html),
-            (_, Err(e)) => (500, failure_page(text, &files, &e.detail)),
+            (_, Err(e)) => (
+                500,
+                failure_page(text, &files, &crate::problem_text::said(text, &e.problem)),
+            ),
         },
-        Err(e) => (500, failure_page(text, &files, &e.detail)),
+        Err(e) => (
+            500,
+            failure_page(text, &files, &crate::problem_text::said(text, &e.problem)),
+        ),
     }
 }
 

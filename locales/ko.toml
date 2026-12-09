@@ -1204,6 +1204,41 @@ reason_empty = "파일이 비어 있어요"
 reason_format = "내용이 blog 잠금 파일 형식이 아니에요"
 reason_io = "파일을 읽지 못했어요"
 
+[cli.problem]
+# Why a theme or plugin does not load or cannot be packed: the {detail} of the findings and
+# of plugin.pack.err_problems. {host}, {path}, {file}, {name}, {slot} and {tag} are raw names.
+host_too_long = '호스트 "{host}"이(가) 253자를 넘어요.'
+host_not_bare = '호스트 "{host}"은(는) 소문자로 된 이름만 써야 해요(영문자, 숫자, -, 점. 스킴, 경로, 포트, 와일드카드, 인증 정보는 안 돼요).'
+host_no_dot = '호스트 "{host}"에는 api.example.com처럼 점이 하나 이상 있어야 해요.'
+host_bad_label = '호스트 "{host}"에 빈 부분이 있거나 -로 시작하거나 끝나는 부분이 있어요.'
+host_looks_like_ip = '호스트 "{host}"은(는) IP 주소처럼 보여요. 도메인 이름을 쓰세요.'
+host_twice = '호스트 "{host}"이(가) 두 번 적혀 있어요.'
+hosts_too_many = "capabilities.hosts에 호스트가 {count}개 있어요. 최대 {max}개까지 가능해요."
+needs_bindings = "Worker 바인딩({bindings})이 필요해요. 서버 코드가 필요하다는 뜻이므로 번들로 제공하세요."
+host_undeclared = "{path}: 호스트 {host}이(가) 나오지만 plugin.toml의 [capabilities] hosts에 없어요."
+name_bundled = '이름 "{name}"은(는) 기본 포함 플러그인의 이름이에요. 다른 이름을 고르세요.'
+file_missing = "{path} 파일이 없어요."
+api_malformed = "{file}: api에는 1 이상의 정수인 min과 max가 있어야 해요(받은 값: {got})."
+api_bad_range = "{file}: api의 min {min}과 max {max}는 1 이상이어야 하고, min이 max보다 클 수 없어요."
+api_out_of_range = "{file}: 이 패키지는 API {min}~{max}에서 동작해요. 이 블로그의 API는 {api}예요."
+colors_differ = "theme.toml: [colors.light]와 [colors.dark]에는 같은 키가 정의되어 있어야 해요."
+slot_unknown = '{file}: 슬롯 "{slot}"은(는) 없어요. 사용할 수 있는 슬롯: {known}.'
+slot_twice = 'plugin.toml: 슬롯 "{slot}"이(가) 두 번 적혀 있어요.'
+slot_not_known = 'slot("{slot}")은(는) 슬롯이 아니에요. 사용할 수 있는 슬롯: {known}.'
+slot_not_declared = 'slot("{slot}")이(가) 선언되지 않았어요. theme.toml의 `slots`에 추가하세요(선언된 슬롯: {declared}).'
+value_marker_missing = "{path}에 값을 채울 {marker}이(가) 없어요."
+plugin_name_invalid = "플러그인 이름은 영문 소문자, 숫자, -로 이루어지고 영문자로 시작해야 해요."
+plugin_name_mismatch = 'plugin.toml: 이름 "{name}"은(는) 폴더 이름과 같아야 해요.'
+requires_invalid = 'plugin.toml: requires "{name}"은(는) Worker 바인딩 이름이 아니에요(A-Z, 0-9, _ 로 이루어지고 영문자로 시작).'
+requires_twice = 'plugin.toml: requires "{name}"이(가) 두 번 적혀 있어요.'
+file_foreign = "{path}: 플러그인에 속하지 않는 파일이에요(plugin.toml, README.md, partials/, assets/, locales/만 허용)."
+partial_no_slot = "{path}: plugin.toml에 그 이름의 슬롯이 없어요."
+tag_forbidden = "{path}: {tag}은(는) 쓸 수 없어요. partial은 자기 슬롯만 채워요."
+filter_unsafe = "{path}: {filter} 필터는 쓸 수 없어요. partial 출력은 항상 이스케이프돼요."
+path_outside = 'plugin.toml: "{path}"은(는) 폴더 안의 경로여야 해요.'
+asset_not_in_assets = 'plugin.toml: "{path}"은(는) assets/ 안에 있어야 해요.'
+detail = "{detail}"
+
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
 # update.signature_invalid, release.reply_invalid and release.cache_unwritable.
