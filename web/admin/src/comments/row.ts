@@ -2,7 +2,8 @@
 
 import { h } from "../dom";
 import { lang, t } from "../i18n";
-import type { QueueItem, View } from "./logic";
+import type { QueueItem } from "./logic";
+import type { View } from "./threads";
 
 const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
 

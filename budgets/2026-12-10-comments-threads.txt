@@ -1,6 +1,4 @@
-# why: C4a adds six keys to the comment queue item (parent_id, reply_to_id, author, edited, hidden, thread_more); the admin's shape table in model.gen.ts is in the shell. Measured by a local scripts/admin-build on this branch (CI's number on a merge with main replaces it).
-shell 105
-# why: same shape keys, counted in the editor-load total (shell + editor + css + text).
-editor-load 177
-# why: the threads view's page rules in css/pages/comments.css (nested reply, hidden stub, reply box); measured locally.
-css 53
+# why: the threads view's page rules in css/pages/comments.css (indented reply, muted hidden stub, reply box), the one page sheet that ships inside app.css; measured by a local scripts/admin-build on this branch (CI's number on a merge with main replaces it).
+css 36
+# why: the same css bytes counted in the editor-load total (shell + editor + css + text); measured locally.
+editor-load 37

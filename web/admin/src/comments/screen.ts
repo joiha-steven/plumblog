@@ -10,10 +10,11 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "../ui";
 import { lock } from "./load";
-import { type Action, type QueueItem, type QueuePage, type Tab, TABS, type View, actionsFor, mergePage, moveCount, queuePath, replySlot, tabOf, viewOf } from "./logic";
+import { type Action, type QueueItem, type QueuePage, type Tab, TABS, actionsFor, mergePage, moveCount, queuePath, tabOf } from "./logic";
 import { countLabel, refreshPending, setPending } from "./pending";
 import { replyButton } from "./reply";
 import { commentRow, pushParam, viewSwitch } from "./row";
+import { type View, replySlot, viewOf, viewPath } from "./threads";
 
 const tabName = (tab: Tab): string =>
   // i18n: admin.comments.tab.pending admin.comments.tab.approved admin.comments.tab.spam admin.comments.tab.trashed
@@ -237,7 +238,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
       body.replaceChildren(loadingRows());
     }
     const before = rows.length;
-    const r = await api.call<QueuePage>("GET", queuePath(tab, cursor, view));
+    const r = await api.call<QueuePage>("GET", viewPath(queuePath(tab, cursor), view));
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.forbidden") {

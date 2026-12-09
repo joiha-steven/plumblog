@@ -65,17 +65,20 @@ test("the nav badge shows nothing at zero or unknown, the number below the cap, 
   assert.equal(m.badgeText(1000, 1000, "999+"), "999+");
 });
 
+const out2 = await build({ entryPoints: [new URL("web/admin/src/comments/threads.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const th = await import(`data:text/javascript;base64,${Buffer.from(out2.outputFiles[0].text).toString("base64")}`);
+
 test("the view comes from ?view=, anything else is flat; threads is asked for only when chosen", () => {
-  assert.equal(m.viewOf(""), "flat");
-  assert.equal(m.viewOf("?status=spam&view=threads"), "threads");
-  assert.equal(m.viewOf("?view=tree"), "flat");
-  assert.equal(m.queuePath("pending", null, "threads"), `/api/v1/comments/queue?status=pending&limit=${m.PAGE}&view=threads`);
-  assert.equal(m.queuePath("pending", "c", "flat"), `/api/v1/comments/queue?status=pending&limit=${m.PAGE}&cursor=c`);
+  assert.equal(th.viewOf(""), "flat");
+  assert.equal(th.viewOf("?status=spam&view=threads"), "threads");
+  assert.equal(th.viewOf("?view=tree"), "flat");
+  assert.equal(th.viewPath(m.queuePath("pending", null), "threads"), `/api/v1/comments/queue?status=pending&limit=${m.PAGE}&view=threads`);
+  assert.equal(th.viewPath(m.queuePath("pending", "c"), "flat"), `/api/v1/comments/queue?status=pending&limit=${m.PAGE}&cursor=c`);
 });
 
 test("a new reply goes after the last row of its thread, or at the end when the thread is not shown", () => {
   const rows = [item(1), item(2, { parent_id: 1 }), item(3), item(4, { parent_id: 3 })];
-  assert.equal(m.replySlot(rows, item(9, { parent_id: 1 })), 2);
-  assert.equal(m.replySlot(rows, item(9, { parent_id: 3 })), 4);
-  assert.equal(m.replySlot(rows, item(9, { parent_id: 77 })), 4);
+  assert.equal(th.replySlot(rows, item(9, { parent_id: 1 })), 2);
+  assert.equal(th.replySlot(rows, item(9, { parent_id: 3 })), 4);
+  assert.equal(th.replySlot(rows, item(9, { parent_id: 77 })), 4);
 });
