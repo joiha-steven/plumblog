@@ -252,7 +252,7 @@
               "label_key": "options.date_style_medium"
             },
             {
-              "label": "Short: 4/18/2026",
+              "label": "Short: 2026-04-18",
               "value": "short",
               "label_key": "options.date_style_short"
             }
@@ -492,7 +492,7 @@
               "label_key": "options.date_style_medium"
             },
             {
-              "label": "Ngắn: 18/4/2026",
+              "label": "Ngắn: 2026-04-18",
               "value": "short",
               "label_key": "options.date_style_short"
             }

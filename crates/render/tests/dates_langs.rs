@@ -120,17 +120,17 @@ fn shown_date(html: &str) -> String {
 #[test]
 fn each_style_reads_as_the_language_writes_dates() {
     let cases = [
-        ("en", ["April 18, 2026", "Apr 18, 2026", "4/18/2026"]),
+        ("en", ["April 18, 2026", "Apr 18, 2026", "2026-04-18"]),
         (
             "vi",
-            ["18 th\u{e1}ng 4, 2026", "18 thg 4, 2026", "18/4/2026"],
+            ["18 th\u{e1}ng 4, 2026", "18 thg 4, 2026", "2026-04-18"],
         ),
         (
             "zh-hans",
             [
                 "2026\u{5e74}4\u{6708}18\u{65e5}",
                 "2026\u{5e74}4\u{6708}18\u{65e5}",
-                "2026/4/18",
+                "2026-04-18",
             ],
         ),
         (
@@ -138,16 +138,16 @@ fn each_style_reads_as_the_language_writes_dates() {
             [
                 "2026\u{5e74}4\u{6708}18\u{65e5}",
                 "2026\u{5e74}4\u{6708}18\u{65e5}",
-                "2026/4/18",
+                "2026-04-18",
             ],
         ),
-        ("es", ["18 de abril de 2026", "18 abr 2026", "18/4/2026"]),
+        ("es", ["18 de abril de 2026", "18 abr 2026", "2026-04-18"]),
         (
             "ja",
             [
                 "2026\u{5e74}4\u{6708}18\u{65e5}",
                 "2026\u{5e74}4\u{6708}18\u{65e5}",
-                "2026/4/18",
+                "2026-04-18",
             ],
         ),
         (
@@ -155,7 +155,7 @@ fn each_style_reads_as_the_language_writes_dates() {
             [
                 "2026\u{b144} 4\u{c6d4} 18\u{c77c}",
                 "2026\u{b144} 4\u{c6d4} 18\u{c77c}",
-                "2026. 4. 18.",
+                "2026-04-18",
             ],
         ),
     ];
@@ -203,16 +203,32 @@ fn each_choice_label_shows_the_date_it_renders() {
 }
 
 #[test]
-fn the_full_style_ships_its_sheet_and_the_others_do_not() {
-    // The sheet's one rule, in the theme CSS only while the full style is chosen.
-    let wraps = |css: &str| css.contains("time{white-space:normal}");
-    assert!(
-        wraps(theme(&[("date_style", "\"full\"")]).css()),
-        "full ships date-full.css"
+fn the_date_column_follows_the_style() {
+    // The writer list's column (`--date-w`; a style's own `ol.posts` outranks writer.css's
+    // `.posts`) fits each style's longest shipped date; only full lets a longer one wrap.
+    let column = |style: &str| {
+        let t = theme(&[("date_style", &format!("\"{style}\""))]);
+        let css = t.css();
+        let at = css
+            .find("ol.posts{--date-w:")
+            .or_else(|| css.find(".posts{--date-w:"))
+            .expect("a date column");
+        let at = at + css[at..].find(':').unwrap() + 1;
+        let width = css[at..at + css[at..].find(['}', ';']).unwrap()].to_owned();
+        (
+            width,
+            css.contains("time{margin-inline-end:0;white-space:normal}"),
+        )
+    };
+    assert_eq!(
+        column("medium"),
+        ("calc(var(--t-xs) * 9)".to_owned(), false)
     );
-    for other in [&[][..], &[("date_style", "\"short\"")][..]] {
-        assert!(!wraps(theme(other).css()), "{other:?}");
-    }
+    assert_eq!(
+        column("full"),
+        ("calc(var(--t-xs) * 11.2)".to_owned(), true)
+    );
+    assert_eq!(column("short"), ("calc(var(--t-xs) * 6)".to_owned(), false));
 }
 
 /// The chip group after one list row, or `None` when the row has none.

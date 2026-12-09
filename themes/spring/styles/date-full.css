@@ -1,4 +1,7 @@
-/* The full date style (theme option date_style): a spelled-out month can outgrow the writer
-   list's date column ("18 de septiembre de 2026" is 24 characters, the column 15), so a date
-   there wraps between words instead of running into the title. */
-.entry > .meta > time { white-space: normal; }
+/* The full date style (theme option date_style): the writer list's date column grows to the
+   longest shipped full date, "September 28, 2026" (18 mono characters of .6em, with a little
+   room; medium fits 15), and the date drops the separator margin it never uses there. A longer
+   one ("18 de septiembre de 2026" is 24) wraps between words instead of running into the
+   title. `ol.posts` outranks writer.css, which comes later. */
+ol.posts { --date-w: calc(var(--t-xs) * 11.2); }
+.entry > .meta > time { margin-inline-end: 0; white-space: normal; }

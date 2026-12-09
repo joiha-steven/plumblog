@@ -107,8 +107,9 @@ img, video { max-width: 100%; height: auto; }
    the end of the post's meta line they sit inline. */
 .lang-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-2) 0 0; }
 span.lang-chips { display: inline-flex; margin: 0; }
-.lang-chips a { display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); font: 500 var(--t-xs)/1 var(--font); color: var(--c-text-2); text-decoration: none; }
+.lang-chips a { position: relative; display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); font: 500 var(--t-xs)/1 var(--font); color: var(--c-text-2); text-decoration: none; }
 .lang-chips a:hover { color: var(--c-accent); border-color: currentColor; }
+.lang-chips a::after { content: ""; position: absolute; inset: calc((24px - var(--tap)) / 2 - 1px) 0; } /* a finger-sized target on a 24px chip */
 
 /* Site header: one 64px row at every width, ruled off from the page like the footer: the name,
    then search, light/dark and the menu. Menu items, the index pages and the languages live in the

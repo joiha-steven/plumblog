@@ -90,9 +90,9 @@ error_rate = "Kết nối của bạn gửi quá nhiều bình luận. Đợi v�
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make in the medium and short styles, 15 characters; a longer format or month
-# name needs it re-measured. Full dates may wrap there (styles/date-full.css).
-short = "{day} {month}, {year}"
+# shipped locales make in the chosen style: 15 characters for medium, 18 for full
+# (styles/date-full.css; longer ones wrap), 10 for short, which is ISO and has no pattern here.
+medium = "{day} {month}, {year}"
 month_1 = "thg 1"
 month_2 = "thg 2"
 month_3 = "thg 3"
@@ -108,7 +108,6 @@ month_12 = "thg 12"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{day} {month}, {year}"
 # The short style, numbers only: {month} is the month's number.
-numeric = "{day}/{month}/{year}"
 month_long_1 = "tháng 1"
 month_long_2 = "tháng 2"
 month_long_3 = "tháng 3"
@@ -180,7 +179,7 @@ date_style_help = "Cách ghi ngày đăng trong danh sách, trên bài và trong
 # Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
 date_style_full = "Đầy đủ: 18 tháng 4, 2026"
 date_style_medium = "Vừa: 18 thg 4, 2026"
-date_style_short = "Ngắn: 18/4/2026"
+date_style_short = "Ngắn: 2026-04-18"
 frame = "Đóng khung ảnh"
 frame_help = "Viền một khung liền quanh mỗi ảnh trong bài và quanh ảnh bìa của bài. Ảnh có gắn liên kết thì không có khung. Chú thích ảnh nằm ngoài khung."
 frame_width = "Độ dày khung"

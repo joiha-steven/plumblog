@@ -1,0 +1,3 @@
+/* The short date style (theme option date_style): ISO dates are 10 mono characters, so the
+   writer list's date column narrows and gives the titles the room back (`ol.posts`: see date-full.css). */
+ol.posts { --date-w: calc(var(--t-xs) * 6); }

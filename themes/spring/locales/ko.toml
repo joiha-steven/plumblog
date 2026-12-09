@@ -92,10 +92,10 @@ error_rate = "이 연결에서 댓글을 너무 많이 보냈어요. 몇 분 뒤
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make in the medium and short styles, 15 characters; a longer format or month
-# name needs it re-measured. Full dates may wrap there (styles/date-full.css).
+# shipped locales make in the chosen style: 15 characters for medium, 18 for full
+# (styles/date-full.css; longer ones wrap), 10 for short, which is ISO and has no pattern here.
 # Post dates in lists and post headers; {month} is one of the month_N names below.
-short = "{year}년 {month} {day}일"
+medium = "{year}년 {month} {day}일"
 month_1 = "1월"
 month_2 = "2월"
 month_3 = "3월"
@@ -111,7 +111,6 @@ month_12 = "12월"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{year}년 {month} {day}일"
 # The short style, numbers only: {month} is the month's number.
-numeric = "{year}. {month}. {day}."
 month_long_1 = "1월"
 month_long_2 = "2월"
 month_long_3 = "3월"
@@ -180,11 +179,11 @@ credit_text_help = "그 줄에 넣을 문구를 직접 정해요. 링크는 그�
 show_author = "글에 작성자 표시"
 show_author_help = "글 날짜 아래에 작성자를 보여 줘요. 끄면 숨기지만, 검색 엔진은 누가 썼는지 알 수 있어요."
 date_style = "날짜 형식"
-date_style_help = "목록, 글, 댓글에서 날짜를 표시하는 방식입니다."
+date_style_help = "목록, 글, 댓글에서 날짜를 표시하는 방식입니다. 한국어에서는 전체와 보통이 같게 표시됩니다."
 # Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
 date_style_full = "전체: 2026년 4월 18일"
 date_style_medium = "보통: 2026년 4월 18일"
-date_style_short = "숫자만: 2026. 4. 18."
+date_style_short = "숫자만: 2026-04-18"
 frame = "이미지 테두리"
 frame_help = "글 속 이미지와 글의 커버 둘레에 단색 테두리를 둘러요. 링크가 걸린 이미지에는 테두리가 없어요. 캡션은 테두리 밖에 있어요."
 frame_width = "테두리 두께"

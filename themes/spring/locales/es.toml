@@ -92,10 +92,10 @@ error_rate = "Se han enviado demasiados comentarios desde tu conexión. Espera u
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make in the medium and short styles, 15 characters; a longer format or month
-# name needs it re-measured. Full dates may wrap there (styles/date-full.css).
+# shipped locales make in the chosen style: 15 characters for medium, 18 for full
+# (styles/date-full.css; longer ones wrap), 10 for short, which is ISO and has no pattern here.
 # Post dates in lists and post headers; {month} is one of the month_N names below.
-short = "{day} {month} {year}"
+medium = "{day} {month} {year}"
 month_1 = "ene"
 month_2 = "feb"
 month_3 = "mar"
@@ -111,7 +111,6 @@ month_12 = "dic"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{day} de {month} de {year}"
 # The short style, numbers only: {month} is the month's number.
-numeric = "{day}/{month}/{year}"
 month_long_1 = "enero"
 month_long_2 = "febrero"
 month_long_3 = "marzo"
@@ -184,7 +183,7 @@ date_style_help = "Cómo se muestran las fechas en las listas, en las entradas y
 # Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
 date_style_full = "Completo: 18 de abril de 2026"
 date_style_medium = "Medio: 18 abr 2026"
-date_style_short = "Corto: 18/4/2026"
+date_style_short = "Corto: 2026-04-18"
 frame = "Enmarcar imágenes"
 frame_help = "Añade un marco sólido a cada imagen de una entrada y a su portada. Una imagen que además es un enlace no lleva marco. Los pies de foto quedan fuera del marco."
 frame_width = "Grosor del marco"

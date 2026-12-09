@@ -16,7 +16,8 @@ pub(crate) enum DateStyle {
     Full,
     /// Month abbreviated: `Apr 18, 2026`. The default, and the only form before the option.
     Medium,
-    /// Numbers only, in the language's order: `4/18/2026`.
+    /// ISO `2026-04-18` in every language: numbers in a language's own order are ambiguous
+    /// across languages (6/1 in en is 1/6 in vi); ISO reads one way and sorts.
     Short,
 }
 
@@ -40,8 +41,8 @@ pub(crate) fn display(
     let i = usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0);
     let (pattern, month) = match style {
         DateStyle::Full => (keys::DATE_FULL, text(keys::MONTHS_LONG[i], &[])),
-        DateStyle::Medium => (keys::DATE_SHORT, text(keys::MONTHS[i], &[])),
-        DateStyle::Short => (keys::DATE_NUMERIC, month.to_string()),
+        DateStyle::Medium => (keys::DATE_MEDIUM, text(keys::MONTHS[i], &[])),
+        DateStyle::Short => return format!("{year:04}-{month:02}-{day:02}"),
     };
     text(
         pattern,
@@ -74,17 +75,14 @@ mod tests {
             let args: Vec<String> = args.iter().map(|(n, v)| format!("{n}={v}")).collect();
             format!("{}({})", k.as_str(), args.join(","))
         };
-        assert_eq!(
-            display(text, DateStyle::Short, (2026, 4, 8)),
-            "date.numeric(day=8,month=4,year=2026)"
-        );
+        assert_eq!(display(text, DateStyle::Short, (2026, 4, 8)), "2026-04-08");
         assert_eq!(
             display(text, DateStyle::Full, (2026, 12, 31)),
             "date.full(day=31,month=date.month_long_12(),year=2026)"
         );
         assert_eq!(
             display(text, DateStyle::Medium, (2026, 1, 1)),
-            "date.short(day=1,month=date.month_1(),year=2026)"
+            "date.medium(day=1,month=date.month_1(),year=2026)"
         );
     }
 }

@@ -4,17 +4,14 @@
 
 use plumblog_i18n::{Key, key};
 
-/// A post date in the medium style (`date::DateStyle`): `{month} {day}, {year}`. Named before
-/// the other styles existed; a pushed theme's locales may override it under this name.
-pub const DATE_SHORT: Key = key!("date.short");
+/// A post date in the medium style (`date::DateStyle`), the default: `{month} {day}, {year}`.
+/// The short style is ISO (`2026-04-18`) in every language, so it has no pattern.
+pub const DATE_MEDIUM: Key = key!("date.medium");
 
 /// The full style, `{month}` one of [`MONTHS_LONG`]: `April 18, 2026`.
 pub const DATE_FULL: Key = key!("date.full");
 
-/// The short style, numbers only, `{month}` the month's number: `4/18/2026`.
-pub const DATE_NUMERIC: Key = key!("date.numeric");
-
-/// Short month names, January first, filled into [`DATE_SHORT`].
+/// Short month names, January first, filled into [`DATE_MEDIUM`].
 pub const MONTHS: [Key; 12] = [
     key!("date.month_1"),
     key!("date.month_2"),

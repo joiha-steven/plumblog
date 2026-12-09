@@ -15,7 +15,10 @@ the data and the URLs stay as decided there).
   picture corner (so every card keeps its height and its date in line), and at the end of the
   post page's meta line.
 - **Look**: sans, a 1px border and a small radius, so the chips never read as part of the mono
-  date; at least 24px tall (WCAG 2.5.8), wrapping as a line of their own at 375px.
+  date; 24px tall (WCAG 2.5.8) with a 44px tap area (the theme's own rule, `--tap`), wrapping
+  as a line of their own at 375px. The post header uses the same chips (the audit's S5: its
+  codes were plain grey text with a 25x36 tap area); hover and the theme's focus ring mark them
+  as links.
 
 ## Why
 
@@ -24,5 +27,5 @@ reader is already in added nothing.
 
 ## Cost
 
-No query or data change. The theme CSS grows 248 B raw at the defaults (budget file
+No query or data change. The theme CSS grows 360 B raw at the defaults, date sheets included (budget file
 `2026-12-09-spring-lang-chips-dates`).
