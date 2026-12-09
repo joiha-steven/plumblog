@@ -93,6 +93,17 @@ error_links = "Demasiados enlaces: un comentario puede tener {n} como máximo."
 error_form = "No se pudo leer el formulario. Inténtalo de nuevo."
 error_check = "No se superó la comprobación antispam. Inténtalo de nuevo; tu texto sigue aquí."
 error_rate = "Se han enviado demasiados comentarios desde tu conexión. Espera unos minutos."
+reply = "Responder"
+replying_to = "Respondiendo a {name}"
+cancel_reply = "Cancelar"
+edited = "editado"
+remembered = "Cuando se apruebe tu primer comentario, este navegador se recordará y los siguientes aparecerán al instante."
+forget = "Olvidar este navegador"
+notice_posted = "Gracias. Tu comentario está publicado."
+notice_edited = "Tu comentario se ha modificado."
+notice_deleted = "Tu comentario se ha retirado."
+notice_forgotten = "Este navegador se ha olvidado. Tu próximo comentario esperará aprobación otra vez."
+error_forbidden = "Un comentario solo se puede cambiar desde el navegador que lo escribió."
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the

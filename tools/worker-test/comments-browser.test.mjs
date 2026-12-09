@@ -274,3 +274,34 @@ test("edit and delete need no Turnstile token, but the address limiter still cou
   assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-5", key: "b".repeat(64), token: null })).to, error("auth.forbidden"));
   assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-6", key, token: null })).to, to("deleted"));
 });
+
+test("the post page shows a thread: replies nest under their root, a reply to a reply names who it answers", async () => {
+  const { key, first } = await trusted("threader", "Thea");
+  await send({ name: "Thea", body: "to the root", reply_to: String(first.id) }, { client: "threader", key });
+  const one = last();
+  await send({ name: "Thea", body: "to the reply", reply_to: String(one.id) }, { client: "threader", key });
+  const two = last();
+  // The owner's reply: the Author badge comes from author_user_id.
+  sql(`UPDATE comments SET author_user_id = (SELECT id FROM users LIMIT 1), edited_at = ${Date.now()} WHERE id = ${one.id}`);
+  sql("UPDATE site SET content_version = content_version + 1");
+  const html = await (await fetch(`${worker.url}${POST}`)).text();
+  // From this thread's root on: earlier tests left other threads on the page.
+  const section = html.slice(html.indexOf(`id="c${first.id}"`));
+  const at = (needle) => {
+    const i = section.indexOf(needle);
+    assert.ok(i >= 0, `${needle} is on the page`);
+    return i;
+  };
+  assert.ok(at('class="comment-list replies"') < at(`id="c${one.id}"`));
+  assert.ok(at(`id="c${one.id}"`) < at(`id="c${two.id}"`));
+  assert.match(section, new RegExp(`<li class="comment is-owner is-reply" id="c${one.id}">`));
+  assert.match(section, /<span class="badge">Author<\/span>/);
+  assert.equal((section.match(/class="edited"/g) ?? []).length, 1);
+  assert.match(section, /<p class="reply-to" dir="auto">@Thea<\/p>/, "a reply to a reply names its target");
+  assert.equal((section.match(/class="reply" href="#comment_form"/g) ?? []).length >= 3, true);
+  assert.match(section, /<form class="forget" action="\/first-post\/comments" method="post">/);
+  // The forget form works with no script and no token, and clears the cookie.
+  const gone = await send({ action: "forget" }, { client: "forgetter", token: null });
+  assert.equal(gone.to, to("forgotten"));
+  assert.match(gone.setCookie, /Max-Age=0/);
+});

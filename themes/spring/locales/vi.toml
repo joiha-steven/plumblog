@@ -91,6 +91,17 @@ error_links = "Quá nhiều liên kết: mỗi bình luận tối đa {n}."
 error_form = "Không đọc được biểu mẫu. Bạn thử lại nhé."
 error_check = "Chưa qua được bước chống spam. Bạn thử lại nhé; chữ bạn viết vẫn còn đây."
 error_rate = "Kết nối của bạn gửi quá nhiều bình luận. Đợi vài phút rồi thử lại."
+reply = "Trả lời"
+replying_to = "Đang trả lời {name}"
+cancel_reply = "Huỷ"
+edited = "đã sửa"
+remembered = "Sau khi bình luận đầu tiên được duyệt, trình duyệt này được nhớ để các bình luận sau hiện ngay."
+forget = "Quên trình duyệt này"
+notice_posted = "Cảm ơn bạn. Bình luận đã được đăng."
+notice_edited = "Bình luận đã được sửa."
+notice_deleted = "Bình luận đã được gỡ."
+notice_forgotten = "Đã quên trình duyệt này. Bình luận tiếp theo sẽ chờ duyệt lại."
+error_forbidden = "Chỉ trình duyệt đã viết bình luận mới sửa được nó."
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the

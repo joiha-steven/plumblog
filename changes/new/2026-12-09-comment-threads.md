@@ -1,0 +1,1 @@
+- Comments now read as threads: replies sit under their comment, the owner's and writers' replies carry an Author badge, an edited comment says so, and a reply to a reply shows who it answers. Each comment has a Reply link, and a "Forget this browser" button sits under the form.

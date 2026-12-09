@@ -1,0 +1,2 @@
+# why: C3a moves the comment thread CSS out of Spring into the core `comments` sheet and adds replies, the Author badge, the edited mark, the reply bar and the forget link. Measured by crates/render/tests/extensions.rs on this branch: the largest bundled-plugin configuration (back-to-top) inlines 56679 bytes of CSS (spring + plugin); the check refuses a size equal to its cap, so the cap goes from 55956 to 56679 + 1 = 56680. Spring dropped its own comment rules in the same change.
+theme-css 724

@@ -376,6 +376,8 @@ impl Theme {
 
         let mut env = Environment::new();
         env.set_formatter(html_formatter);
+        // The core's own partials, under `core/`: a theme includes one or ships its own file.
+        env.add_template("core/comments.html", include_str!("../core/comments.html"))?;
         if let Some(fallback) = default {
             add_templates(&mut env, fallback, |p| theme.read(p).is_none())?;
         }

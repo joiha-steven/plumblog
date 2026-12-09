@@ -93,6 +93,17 @@ error_links = "リンクが多すぎます。1件のコメントに入れられ�
 error_form = "フォームを読み取れませんでした。もう一度お試しください。"
 error_check = "スパム対策の確認を通過できませんでした。もう一度お試しください。入力した内容は残っています。"
 error_rate = "お使いのネットワークからのコメントが多すぎます。数分待ってからお試しください。"
+reply = "返信"
+replying_to = "{name} さんに返信中"
+cancel_reply = "キャンセル"
+edited = "編集済み"
+remembered = "最初のコメントが承認されると、このブラウザは記憶され、以降のコメントはすぐに表示されます。"
+forget = "このブラウザを忘れる"
+notice_posted = "ありがとうございます。コメントを投稿しました。"
+notice_edited = "コメントを変更しました。"
+notice_deleted = "コメントを削除しました。"
+notice_forgotten = "このブラウザを忘れました。次のコメントは再び承認待ちになります。"
+error_forbidden = "コメントを変更できるのは、書き込んだブラウザだけです。"
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
