@@ -367,8 +367,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     outline?.place();
     const opts: [Mode, IconName][] = [["write", "pen"], ...(canSplit() ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
     const had = modes.contains(document.activeElement); // rebuilt keys: focus goes to the pressed one, never the page
-    // Named on the key itself: narrow phones hide the label and show only the icon.
-    const key = ([m, ic]: [Mode, IconName]) => h("button", { type: "button", "aria-pressed": String(m === mode), "aria-label": modeName(m), onclick: () => setMode(m) }, phone() ? icon(ic) : null, h("span", { class: "lbl" }, modeName(m)));
+    // Named on the key itself. Both icon and label are always drawn: CSS shows the icon on phones and hides the label on narrow ones, so a resize or a rotation needs no redraw.
+    const key = ([m, ic]: [Mode, IconName]) => h("button", { type: "button", "aria-pressed": String(m === mode), "aria-label": modeName(m), onclick: () => setMode(m) }, icon(ic, "mi"), h("span", { class: "lbl" }, modeName(m)));
     modes.replaceChildren(...opts.map(key));
     if (had) modes.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   };

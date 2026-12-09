@@ -260,7 +260,6 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
   // CodeMirror's line breaks (\r\n and \r become \n): offsets here are offsets in its document.
   const body = (typeof local === "object" ? local.body : unknown ? "" : (post?.markdown ?? "")).replace(/\r\n?/g, "\n");
   const width = document.documentElement.clientWidth;
-  const phone = width < 600;
   const status = post?.status ?? "draft";
   // i18n: admin.status.draft admin.status.scheduled admin.status.published admin.status.trashed
   const statusName = t(`admin.status.${status}`);
@@ -343,7 +342,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
       h(
         "div",
         { class: "ed-mid", inert: "" },
-        h("div", { class: "seg", role: "group", "aria-label": t("admin.editor.modes") }, ...modes.map(([ic, name], i) => h("button", { type: "button", "aria-pressed": String(i === 0) }, phone ? icon(ic) : null, h("span", { class: "lbl" }, name)))),
+        h("div", { class: "seg", role: "group", "aria-label": t("admin.editor.modes") }, ...modes.map(([ic, name], i) => h("button", { type: "button", "aria-pressed": String(i === 0) }, icon(ic, "mi"), h("span", { class: "lbl" }, name)))),
       ),
       h("div", { class: "ed-actions", inert: "" }, h("span", { class: "saved" }), h("button", { type: "button", class: "ib", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings") }, icon("panel")), pubBtn),
     ),

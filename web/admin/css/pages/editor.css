@@ -67,14 +67,15 @@
 .up.fail { color: var(--st-err); background: var(--st-err-bg); }
 .slash { width: var(--slash-w); max-height: min(var(--pop-w-lg), 50vh); overflow: auto; font-family: var(--ui); }
 .slash .ico { display: grid; place-items: center; width: var(--mark-size); height: var(--mark-size); color: var(--muted); flex: none; }
-.phone-status { display: none; align-items: center; justify-content: space-between; gap: var(--sp-12); padding-top: var(--sp-16); font: var(--type-meta); color: var(--faint); }
+.phone-status { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); padding-top: var(--sp-16); font: var(--type-meta); color: var(--faint); }
+/* The keys always hold their icon, and the phone status line is always drawn: from 600 px the text names the key alone and the header holds the status. */
+@media (min-width: 600px) { .mi, .phone-status { display: none; } }
 @media (max-width: 599px) {
   /* The mode switch (44 px keys in a track) is taller than the phone header: grow, keep air. */
   .ed-top { gap: var(--sp-4); height: auto; min-height: var(--head-h); padding-block: var(--sp-4); }
-  .crumb, .ed-top .saved { display: none; }
+  .crumb, .saved { display: none; }
   .ed-mid { flex: 1; justify-content: flex-start; }
   .ed-actions { flex: none; gap: var(--sp-2); }
-  .phone-status { display: flex; }
 }
 /* Writing column: Markdown marks stay visible but dimmed; the text looks as it will publish. */
 .cm-line.cm-h1 { font-family: var(--ty-head-font); font-size: var(--w-h1); line-height: var(--lh-tight); font-weight: var(--ty-head); letter-spacing: var(--w-ls-h1); padding-top: var(--w-space-h1) !important; }

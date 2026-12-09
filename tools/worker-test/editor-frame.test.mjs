@@ -635,20 +635,41 @@ async function editorWithLocalChanges(width, locale, slug) {
   return { context, page };
 }
 
-test("Spanish at 390 px: nothing in the editor header passes the right edge, and the mode keys keep a name", async () => {
-  const { context, page } = await editorWithLocalChanges(390, "es-ES", "es-fit");
+// Every locale the admin ships, at the two narrowest phone widths: the longest status and labels of each.
+for (const width of [360, 390]) {
+  test(`${width} px: nothing in the editor header passes the right edge in any locale, and the mode keys keep a name`, async () => {
+    for (const locale of ["en-US", "es-ES", "vi-VN", "ko-KR", "ja-JP", "zh-CN", "zh-TW"]) {
+      const { context, page } = await editorWithLocalChanges(width, locale, `fit-${width}-${locale.toLowerCase()}`);
+      try {
+        const out = await page.evaluate(() => {
+          const edge = document.documentElement.clientWidth;
+          const past = [...document.querySelectorAll(".ed-top, .ed-top *, .phone-status, .phone-status *, .title-in")]
+            .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && Math.round(b.right) > edge; })
+            .map((el) => `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().right)}`);
+          const keys = [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ name: k.getAttribute("aria-label"), w: Math.round(k.getBoundingClientRect().width), h: Math.round(k.getBoundingClientRect().height), icon: k.querySelector("svg")?.getBoundingClientRect().width > 0 }));
+          return { edge, past, keys, scroll: document.documentElement.scrollWidth };
+        });
+        assert.deepEqual(out.past, [], `${locale}: past the right edge (${out.edge}): ${out.past}`);
+        assert.ok(out.scroll <= out.edge, `${locale}: the page scrolls sideways: ${out.scroll} > ${out.edge}`);
+        assert.ok(out.keys.length >= 2 && out.keys.every((k) => k.name && k.w >= 44 && k.h >= 44 && k.icon), `${locale}: mode keys are named, 44 px, with their icon: ${JSON.stringify(out.keys)}`);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+}
+
+test("rotating or resizing re-lays the mode keys: icons on a phone, text on a tablet, with no redraw", async () => {
+  const { context, page } = await editorWithLocalChanges(768, "es-ES", "rotate");
   try {
-    const out = await page.evaluate(() => {
-      const edge = document.documentElement.clientWidth;
-      const past = [...document.querySelectorAll(".ed-top, .ed-top *, .phone-status, .phone-status *, .title-in")]
-        .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && Math.round(b.right) > edge; })
-        .map((el) => `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().right)}`);
-      const keys = [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ name: k.getAttribute("aria-label"), w: Math.round(k.getBoundingClientRect().width), h: Math.round(k.getBoundingClientRect().height) }));
-      return { edge, past, keys, scroll: document.documentElement.scrollWidth };
-    });
-    assert.deepEqual(out.past, [], `past the right edge (${out.edge}): ${out.past}`);
-    assert.ok(out.scroll <= out.edge, `the page scrolls sideways: ${out.scroll} > ${out.edge}`);
-    assert.ok(out.keys.length >= 2 && out.keys.every((k) => k.name && k.w >= 44 && k.h >= 44), `mode keys are named and 44 px: ${JSON.stringify(out.keys)}`);
+    const keys = () => page.evaluate(() => [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ icon: (k.querySelector("svg")?.getBoundingClientRect().width ?? 0) > 0, label: k.querySelector(".lbl").getBoundingClientRect().width > 2 })));
+    assert.ok((await keys()).every((k) => !k.icon && k.label), "a tablet shows the text keys");
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(300);
+    assert.ok((await keys()).every((k) => k.icon && !k.label), `a phone shows the icons alone: ${JSON.stringify(await keys())}`);
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.waitForTimeout(300);
+    assert.ok((await keys()).every((k) => !k.icon && k.label), "back to a tablet: the text keys");
   } finally {
     await context.close();
   }
