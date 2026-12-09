@@ -183,9 +183,12 @@ export function createPreview(o: PreviewOpts): Preview {
     clearTimeout(s.timer);
     s.el.remove();
   };
-  const showNote = (k: "offline" | "error") => {
-    drop(pending);
-    pending = undefined;
+  /** `late` keeps the frame still loading: its answer, if it comes after all, replaces the note. */
+  const showNote = (k: "offline" | "error", late?: Slot) => {
+    if (!late) {
+      drop(pending);
+      pending = undefined;
+    }
     drop(frame);
     frame = undefined;
     setWarn("");
@@ -216,7 +219,7 @@ export function createPreview(o: PreviewOpts): Preview {
   const fail = (s: Slot, why: string) => {
     if (pending !== s) return;
     console.warn(`preview failed: ${why}`);
-    showNote(o.offline() ? "offline" : "error");
+    showNote(o.offline() ? "offline" : "error", s);
   };
 
   /* ---------- what the frame says ---------- */
@@ -227,7 +230,7 @@ export function createPreview(o: PreviewOpts): Preview {
       if (!m) continue;
       if (m.k === "scroll") s.y = m.y;
       else if (m.k === "script-error") {
-            const n = m.s ? "storage" : "script";
+        const n = m.s ? "storage" : "script";
         console.warn(`preview: a script of the theme ${m.s ? "used storage, which the preview blocks" : "failed"}: ${m.m}`);
         if (s.notice !== "script") s.notice = n;
         if (s === frame) setWarn(s.notice);

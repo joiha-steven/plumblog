@@ -957,7 +957,10 @@ test("Preview runs the theme's scripts with an opaque origin: no cookie, no reac
       fetch("/api/v1/me", { credentials: "include" }).catch(() => {});
       fetch("/api/v1/posts", { method: "POST", credentials: "include", headers: { "content-type": "text/plain" }, body: "{}" }).catch(() => {});</script>`);
     const sent = [];
-    page.on("request", async (r) => /\/api\/v1\/(me|posts)$/.test(r.url()) && r.frame() !== page.mainFrame() && sent.push({ m: r.method(), cookie: (await r.allHeaders()).cookie ?? null }));
+    page.on("request", async (r) => {
+      if (!/\/api\/v1\/(me|posts)$/.test(r.url()) || r.frame() === page.mainFrame()) return;
+      sent.push({ m: r.method(), cookie: (await r.allHeaders()).cookie ?? null });
+    });
     await modeButton(page, "preview").click();
     await previewText(page).getByText("Before the editor.").first().waitFor();
     const d = await frameHtml(page).evaluate((el) => ({ ...el.dataset }));
@@ -967,6 +970,10 @@ test("Preview runs the theme's scripts with an opaque origin: no cookie, no reac
     // The theme's script cannot act as the signed-in owner: the requests it makes carry no session.
     await until(async () => sent.length >= 2, "the script's two requests went out");
     assert.deepEqual(sent.map((x) => x.cookie), [null, null], `no session cookie rides along: ${JSON.stringify(sent)}`);
+    // The browser withholds the answers from the frame (CORS: they are not for it), so what the API says to a
+    // request with no cookie is asked directly: the same two requests are refused.
+    const anon = [await fetch(w.url + "/api/v1/me"), await fetch(w.url + "/api/v1/posts", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })];
+    assert.deepEqual(anon.map((r) => r.status === 401 || r.status === 403), [true, true], `refused as anonymous: ${anon.map((r) => r.status)}`);
   } finally {
     await context.close();
   }
@@ -1001,6 +1008,10 @@ test("Preview believes only its own frame: forged messages change nothing", asyn
     await page.waitForTimeout(300);
     assert.equal(await page.locator(".pv-warn").isVisible(), false, "the admin window is not the frame");
     // The real nonce from another opaque-origin frame (origin "null" is right, the source is not).
+    await page.evaluate(() => {
+      window.__seen = [];
+      addEventListener("message", (e) => window.__seen.push({ origin: e.origin, k: e.data?.k, from: e.source === window ? "admin" : "frame" }));
+    });
     await page.route("**/api/preview", async (route) => {
       const res = await route.fetch();
       const headers = { ...res.headers() };
@@ -1028,28 +1039,34 @@ test("Preview believes only its own frame: forged messages change nothing", asyn
       form.submit();
     }, nonce);
     await until(async () => (await page.frames().find((f) => f !== page.mainFrame() && f.name() === "other")?.evaluate(() => document.title).catch(() => ""))?.includes("OTHERFRAME"), "the other frame rendered");
-    await page.waitForTimeout(500);
-    assert.equal(await page.locator(".pv-warn").isVisible(), false, "another frame's script error is not the preview's");
+    // Positive control: the other frame's script did run, and its message (right nonce, origin "null") did reach the admin window.
+    await until(async () => (await page.evaluate(() => window.__seen)).some((m) => m.k === "script-error" && m.origin === "null"), "the other frame's script-error reached the admin window");
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".pv-warn").isVisible(), false, "and was rejected: it is not the preview's frame");
   } finally {
     await context.close();
   }
 });
 
-test("Preview: a scheme chosen while a frame is still loading is the scheme it commits", async () => {
+test("Preview: a scheme chosen after a frame said ready and before it is shown is the scheme it commits", async () => {
   const { context, page } = await openEditor("preview", 1440);
   try {
     await modeButton(page, "split").click();
     await previewText(page).getByText("Before the editor.").first().waitFor();
-    await page.route("**/api/preview", async (route) => {
+    // The new page answers `applied` only once its fonts are in: hold them back, so there is a window
+    // between `ready` (it has taken `init` and its scheme) and the swap.
+    await page.route("**/*.woff2", async (route) => {
       await new Promise((r) => setTimeout(r, 1200));
       await route.continue().catch(() => {});
     });
     await page.locator(".cm-content").click();
     await page.keyboard.press("End");
     await page.keyboard.type(" Racing.");
+    const pendingTheme = () => page.frameLocator(".ed-preview iframe.pv-frame[data-wait]").locator("html").getAttribute("data-theme", { timeout: 200 }).catch(() => null);
+    await until(async () => (await pendingTheme()) === "light", "the new frame took its init (light)");
     await page.locator(".pv-bar button", { hasText: tx("admin.editor.preview_dark") }).click();
     await previewText(page).getByText("Racing.").first().waitFor();
-    await until(async () => (await frameHtml(page).getAttribute("data-theme")) === "dark", "the new frame is dark");
+    await until(async () => (await frameHtml(page).getAttribute("data-theme")) === "dark", "the shown frame is dark");
   } finally {
     await context.close();
   }
@@ -1065,6 +1082,34 @@ test("Preview: a slow good render (3 s) is not called failed", async () => {
     await modeButton(page, "preview").click();
     await previewText(page).getByText("Before the editor.").first().waitFor({ timeout: 15_000 });
     assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "three seconds is slow, not broken");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a request that outlives the bound is called failed, and its answer, when it comes, still wins", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    let release;
+    const gate = new Promise((r) => (release = r));
+    let held = 0;
+    await page.route("**/api/preview", async (route) => {
+      held++;
+      await gate;
+      await route.continue().catch(() => {});
+    });
+    await page.clock.install();
+    await modeButton(page, "preview").click();
+    await page.clock.fastForward(500);
+    await until(async () => held === 1, "the request is held");
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "not failed at once");
+    await page.clock.fastForward(31_000);
+    await page.locator(".ed-preview [role=alert]").waitFor();
+    // The same frame answers after all: it is shown, and the note goes.
+    release();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "the late answer clears the note");
+    assert.equal(await page.locator(".pv-warn").isVisible(), false);
   } finally {
     await context.close();
   }
