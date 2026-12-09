@@ -142,6 +142,15 @@ fn old_links_stay_at_0_in_id_order_until_their_post_is_saved() {
         "1:1 2 3, 2:2 4, 3:1, 4:1 2 3 4, 5:2, 7:1 3",
         "the id order readers saw"
     );
+    // The primary section of an unsaved old post is its lowest tag id, as before the migration.
+    assert!(
+        order(&c).iter().all(|row| {
+            let (_, ids) = row.split_once(':').unwrap();
+            let ids: Vec<i64> = ids.split(' ').map(|i| i.parse().unwrap()).collect();
+            ids[0] == *ids.iter().min().unwrap()
+        }),
+        "the first tag of an old post is its lowest id"
+    );
     // The migration's own rows: the site row of its trigger changes, never a link.
     assert!(c.total_changes() - rows < 10, "the migration rewrote rows");
     save(&c, 4, "[3,1,4,2]");
