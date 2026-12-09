@@ -732,7 +732,6 @@ dependencies = [
  "plumblog-model",
  "plumblog-syslog",
  "unicode-normalization",
- "unicode-properties",
 ]
 
 [[package]]

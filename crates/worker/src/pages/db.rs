@@ -99,7 +99,8 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
             .latest_comments(post.id, CommentStatus::Approved, COMMENTS_SHOWN)
             .await
             .map_err(err)?;
-        // Closed with nothing approved: no section (`view` returns `None`); skip the key read.
+        // Closed with nothing approved: `plumblog_comments::view` owns this rule (it returns
+        // `None`); the early return only skips the Turnstile key read.
         if !switched_on && rows.is_empty() {
             return Ok(None);
         }

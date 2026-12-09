@@ -18,7 +18,7 @@ pub const SETTING_ENABLED: &str = "site_comments";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checked {
     pub name: String,
-    /// The reader's Markdown, line breaks normalised and trimmed. [`submit`] renders it once
+    /// The reader's Markdown, line breaks normalised and trimmed. `submit` in the store renders it once
     /// into `body_html`.
     pub body: String,
 }
@@ -137,6 +137,7 @@ pub struct Actor {
     pub role: Role,
 }
 
+/// Whether `role` holds `permission`.
 ///
 /// # Errors
 /// `auth.unauthenticated` without a role, `auth.forbidden` when the role lacks `permission`.

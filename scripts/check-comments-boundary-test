@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+// Self-test for scripts/check-comments-boundary: planted cases must fail, allowed ones pass.
+const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require("node:fs");
+const { join, dirname } = require("node:path");
+const { tmpdir } = require("node:os");
+const { check } = require("./check-comments-boundary");
+
+const bad = {
+  "plain sql": 'fn f() { q("SELECT id FROM comments"); }',
+  "lowercase": 'fn f() { q("delete from comments where id = 1"); }',
+  "insert into": 'fn f() { q("INSERT INTO comments (a) VALUES (1)"); }',
+  "update": 'fn f() { q("UPDATE comments SET status = 1"); }',
+  "join": 'fn f() { q("SELECT 1 FROM posts p JOIN comments c ON c.post_id = p.id"); }',
+  "quoted": 'fn f() { q("SELECT 1 FROM \\"comments\\""); }',
+  "across newline": 'fn f() { q("SELECT 1 FROM\\n   comments"); }\nconst X: &str = "FROM\n  comments";',
+  "error code": "fn f() { let c = ErrorCode::CommentBody; }",
+  "error code in a use": "use plumblog_model::ErrorCode::CommentName as N;",
+  "alias of render_comment": "use plumblog_markdown::render_comment as r;",
+  "bare render_comment": "fn f() { let g = render_comment; }",
+  "tests.rs is not exempt": 'fn t() { q("SELECT * FROM comments"); }',
+};
+const good = {
+  "crates/comments/src/x.rs": 'fn f() { q("SELECT 1 FROM comments"); render_comment("a"); }',
+  "crates/worker/src/comments/d1.rs": 'fn f() { q("UPDATE comments SET a = 1"); ErrorCode::CommentBody; }',
+  "crates/store/src/comments.rs": "fn f() { render_comment(b); }",
+  "crates/worker/src/pages/db.rs": "// comments are read in the page; from comments of the post\nfn f() {}",
+};
+
+const root = mkdtempSync(join(tmpdir(), "cbound-"));
+const put = (rel, src) => {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), src);
+};
+let failed = 0;
+try {
+  for (const [rel, src] of Object.entries(good)) put(rel, src);
+  const clean = check(root);
+  if (clean.length) { failed++; console.error("allowed cases flagged:", clean); }
+  let i = 0;
+  for (const [name, src] of Object.entries(bad)) {
+    const rel = name === "tests.rs is not exempt" ? "crates/other/src/tests.rs" : `crates/other/src/b${i++}.rs`;
+    put(rel, src);
+    if (!check(root).some((e) => e.startsWith(rel))) { failed++; console.error(`planted case not caught: ${name}`); }
+  }
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
+if (failed) process.exit(1);
+console.log("comments boundary tests: ok");

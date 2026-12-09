@@ -8,10 +8,15 @@
 //! `<post>?comment=pending#comments`. Every refusal is a 303 to
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
+mod rate;
+mod target;
+
+pub(crate) use target::comment_target;
+
 use crate::api::{Ctx, limit, site};
 use crate::d1::D1Store;
 use crate::keys;
-use crate::pages::{comment_target, core_text, routes};
+use crate::pages::{core_text, routes};
 use crate::webcrypto::WebCrypto;
 use plumblog_comments::{CHECKS_PER_WINDOW, CheckCounts, token_well_shaped};
 use plumblog_model::{Error, ErrorCode, RequestId, Result as CoreResult};
@@ -130,11 +135,11 @@ impl CommentGate for Turnstile {
 
     async fn precheck(&self, _remote_ip: Option<&str>) -> CoreResult<()> {
         // The address comes from the context (hashed there); a limiter failure refuses too.
-        self.limiter(limit::comment_precheck(&self.ctx).await)
+        self.limiter(rate::comment_precheck(&self.ctx).await)
     }
 
     async fn record(&self, _remote_ip: Option<&str>) -> CoreResult<()> {
-        self.limiter(limit::comment_record(&self.ctx).await)
+        self.limiter(rate::comment_record(&self.ctx).await)
     }
 }
 

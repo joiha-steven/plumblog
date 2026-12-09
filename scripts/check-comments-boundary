@@ -1,56 +1,77 @@
-#!/usr/bin/env bash
-# Comment module boundary (issue #621, docs/decisions/2026-12-09-comments-module.md):
-# scripts/check-comments-boundary [ROOT]
-# Why: comment rules (limits, status, SQL on the `comments` table) live in one module so phases
-# C2-C6 change one place. Outside the allowed places, Rust code may not
-#   A. run SQL against the `comments` table, or
-#   B. build comment rules: call `render_comment` or raise a `ErrorCode::Comment*` error.
-# Allowed: crates/comments/, the store's comment files, crates/worker/src/comments/, test files
-# (tests/, *_tests.rs, contract/), and the LEGACY list below: places that predate the module and
-# touch the table for another reason. The list may only shrink; never add to it, move the code.
-set -euo pipefail
-root="${1:-.}"
-cd "$root"
+#!/usr/bin/env node
+// Comment module boundary: scripts/check-comments-boundary [ROOT]
+// Why: comment rules (limits, status, SQL on the `comments` table) live in one module so phases
+// C2-C6 change one place (issue #621, docs/decisions/2026-12-09-comments-module.md). In Rust
+// outside the allowed places this refuses
+//   A. SQL on the `comments` table (any case, any whitespace or newline, quoted or not),
+//   B. any use of an `ErrorCode::Comment*` code,
+//   C. any mention of `render_comment` (calls and aliases alike).
+// Allowed: the comment module itself (ALLOWED) and the LEGACY list: places that predate the
+// module and touch comments for another reason. LEGACY may only shrink: never add to it, move
+// the code instead. Tests are not exempt; only the module's own tests are, as part of ALLOWED.
+const { readFileSync, readdirSync, statSync } = require("node:fs");
+const { join, resolve, relative } = require("node:path");
 
-legacy=(
-  crates/worker/src/d1/reader_sql.rs   # export listing of every comment by id
-  crates/worker/src/d1/media_clean.rs  # rewrites comment bodies when a media file is removed
-  crates/worker/src/d1/selftest.rs     # deploy self-test row
-  crates/worker/src/api/limit.rs       # builds the rate-limited error for the gate
-  crates/cli/src/theme/sample.rs       # renders the sample comments of `blog theme check`
-)
-allowed_prefix=(
-  crates/comments/
-  crates/store/src/comments.rs
-  crates/store/src/memory/comments.rs
-  crates/store/src/contract/
-  crates/worker/src/comments/
-  crates/markdown/
-)
+const ALLOWED = [
+  "crates/comments/",
+  "crates/store/src/comments.rs",
+  "crates/store/src/memory/comments.rs",
+  "crates/store/src/contract/", // the store contract suite seeds and reads comments
+  "crates/worker/src/comments/",
+  "crates/markdown/", // render_comment itself and its tests
+];
+const LEGACY = {
+  "crates/model/src/lib.rs": "the error-code table",
+  "crates/worker/src/api/http_status.rs": "maps comment error codes to HTTP statuses",
+  "crates/worker/src/d1/reader_sql.rs": "export listing of every comment by id",
+  "crates/worker/src/d1/media_clean.rs": "rewrites comment bodies when a media file is removed (and its tests)",
+  "crates/worker/src/d1/selftest.rs": "deploy self-test row",
+  "crates/worker/src/d1/version_rules_tests.rs": "the version-bump triggers fire on comment writes",
+  "crates/worker/src/pages/tests.rs": "page tests that seed comments",
+  "crates/worker/src/pages/off_tests.rs": "page tests for the comment target",
+  "crates/cli/src/theme/sample.rs": "renders the sample comments of `blog theme check`",
+  "crates/cli/tests/dump/mod.rs": "the dump test seeds comments",
+};
+const RULES = [
+  ["SQL on the comments table", /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+[\\"'`\[]*comments\b/i],
+  ["ErrorCode::Comment*", /ErrorCode::Comment[A-Za-z]*/],
+  ["render_comment", /render_comment/],
+];
 
-is_allowed() {
-  local f="$1" a
-  case "$f" in */tests/*|*_tests.rs|*/tests.rs) return 0 ;; esac
-  for a in "${allowed_prefix[@]}" "${legacy[@]}"; do
-    case "$f" in "$a"*) return 0 ;; esac
-  done
-  return 1
+function* rust(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (name === "target" || name === "node_modules") continue;
+    if (statSync(p).isDirectory()) yield* rust(p);
+    else if (name.endsWith(".rs")) yield p;
+  }
 }
 
-fail=0
-while IFS= read -r hit; do
-  file="${hit%%:*}"
-  is_allowed "$file" && continue
-  echo "comments boundary: $hit" >&2
-  fail=1
-done < <(grep -rnEI --include='*.rs' \
-  -e '(FROM|INTO|UPDATE|JOIN|TABLE)[[:space:]]+comments([[:space:]]|\b)' \
-  -e 'render_comment\(' \
-  -e 'Error::new\([[:space:]]*ErrorCode::Comment' \
-  crates 2> /dev/null || true)
+function check(root) {
+  const errors = [];
+  for (const file of rust(join(root, "crates"))) {
+    const rel = relative(root, file).split("\\").join("/");
+    if (ALLOWED.some((a) => rel.startsWith(a)) || rel in LEGACY) continue;
+    // Line comments are prose ("reads from comments"), not code.
+    const src = readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, (m) => m.replace(/[^\n]/g, " "));
+    for (const [what, re] of RULES) {
+      const m = re.exec(src);
+      if (m) {
+        const line = src.slice(0, m.index).split("\n").length;
+        errors.push(`${rel}:${line}: ${what}`);
+      }
+    }
+  }
+  return errors;
+}
 
-if [ "$fail" = 1 ]; then
-  echo "comments boundary: comment SQL and rules belong in crates/comments, the store's comment files or crates/worker/src/comments/ (see scripts/check-comments-boundary)" >&2
-  exit 1
-fi
-echo "comments boundary: ok"
+module.exports = { check };
+if (require.main === module) {
+  const errors = check(resolve(process.argv[2] || "."));
+  if (errors.length) {
+    for (const e of errors) console.error(`comments boundary: ${e}`);
+    console.error("comments boundary: comment SQL and rules belong in crates/comments, the store's comment files or crates/worker/src/comments/ (see scripts/check-comments-boundary)");
+    process.exit(1);
+  }
+  console.log("comments boundary: ok");
+}

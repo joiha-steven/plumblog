@@ -27,12 +27,15 @@ phases build on it.
   call it: they emit events (`comment.created`, `comment.approved`, `comment.replied`) on the
   existing system log and webhook path, and mail subscribes. Password reset and invites reuse mail
   the same way.
-- A check enforces this (`scripts/check-comments-boundary`, part of `scripts/check`): Rust
-  outside the allowed places may not run SQL against `comments`, call `render_comment`, or raise a
-  `ErrorCode::Comment*` error. Allowed: `crates/comments/`, the store's comment files and
-  contract suite, `crates/worker/src/comments/`, `crates/markdown/`, test files, and a short
-  legacy list (export listing, media cleanup rewrite, deploy self-test, the rate-limit error, the
-  theme-check sample) that may only shrink.
+- A check enforces this (`scripts/check-comments-boundary`, with a self-test of planted cases, both
+  in `scripts/check`): Rust outside the allowed places may not run SQL on `comments` (any case,
+  any whitespace, quoted or not), use any `ErrorCode::Comment*` code, or mention
+  `render_comment`. Allowed: `crates/comments/`, the store's comment files and contract suite,
+  `crates/worker/src/comments/`, `crates/markdown/`. Tests are not exempt. A short named legacy
+  list (the error-code table, the HTTP status map, export listing, media cleanup, deploy
+  self-test, page and trigger tests, the theme-check sample, the dump test) may only shrink.
+- The Worker's rate-limit calls (`rate.rs`) and the comment-target lookup (`target.rs`) moved into
+  the folder too; `api/limit.rs` and `pages/` keep no comment code.
 
 ## Theme contract (built in C3)
 - Core passes `comments`, a view model: threads with replies, counts, form state (open or closed,
@@ -52,16 +55,26 @@ phases build on it.
   edit/delete in the window. It has its own size budget and counts under the theme JS cap. The
   preview is the server's `render_comment`, never a second renderer.
 
-## Data planned for C2 (not in this change; forward-only migrations, migration-drill)
-- `commenters`: id, key hash, name, status (`new`, `trusted`, `blocked`), created. Decided: the
-  key is 32 random bytes in an HttpOnly cookie and only its SHA-256 is stored; random input needs
-  no salt, and the lookup is by hash.
+## Data and policy planned for C2 (not in this change; forward-only migrations, migration-drill)
+- `commenters`: id, key hash, name, status (`new`, `trusted`, `blocked`), created.
+- Trust key: 32 random bytes; only their SHA-256 is stored (random input needs no salt; lookup is
+  by hash). Cookie `__Host-pb_commenter`, `Secure; HttpOnly; SameSite=Lax; Path=/`, Max-Age 400
+  days (the browser cap). No rotation per comment. Revoke by blocking the commenter row. A "forget
+  this browser" link beside the form clears the cookie.
+- Edit window: the server accepts an edit or delete only when `now - created_at <= 15 min` (never
+  measured from `edited_at`) and the key hash matches the comment's `commenter_id`.
+- Blocked: a blocked commenter's new comments are stored straight as `spam`, and the commenter
+  sees the same "awaiting moderation" answer, so spammers are not tipped off. Clearing the cookie
+  gives a new `new` commenter; accepted, since it only buys moderation again.
 - `comments` gains `commenter_id`, `author_user_id` (owner or writer replies), `reply_to_id` (the
   comment answered) and `edited_at`. `parent_id` stays the thread root, so one level is a rule of
   the module (a reply to a reply stores the root as `parent_id` and the answered one as
   `reply_to_id`), not of the schema.
-- `comment_subscriptions` (C6): comment or thread, email, confirm-token hash, `confirmed_at`,
-  `unsubscribed_at`; the row is deleted on unsubscribe.
+- `comment_subscriptions` (C6): comment or thread, email, confirm-token hash, `confirmed_at`.
+  - The email is stored plain, because sending needs it. It never appears in API answers, logs,
+    webhook payloads or the system log. It is in backups: it is the owner's data.
+  - Unconfirmed rows are deleted after 48 hours by the daily job. On unsubscribe the row is
+    deleted, so there is no `unsubscribed_at` column.
 - Rows written per comment are measured against the D1 Free budget before C2 merges.
 
 ## Not changing

@@ -301,7 +301,7 @@ markdown pulldown-latex         # LaTeX to MathML at save time
 i18n     toml                   # feature `toml` only: locale files are written in TOML, converted to JSON off the Worker
 i18n     serde_json             # the runtime reads locale files as JSON
 store unicode-normalization  # in-memory search folds diacritics like FTS5 unicode61
-store unicode-properties     # tests only: checks the comment-name invisible table against Unicode
+comments unicode-properties  # tests only: checks the comment-name invisible table against Unicode
 webhook serde_json            # payload JSON
 release  serde                  # typed update pack index
 release  serde_json             # the update pack index is JSON
@@ -541,6 +541,7 @@ scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
 
 step "comments boundary: comment SQL and rules only in the comment module"
+scripts/check-comments-boundary-test || fail "comments boundary tests (above)"
 scripts/check-comments-boundary || fail "comments boundary (see scripts/check-comments-boundary for why)"
 
 step "vi locales: one tone-mark placement (mark on the second vowel of oa, oe, uy)"
