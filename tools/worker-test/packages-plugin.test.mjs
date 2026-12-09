@@ -296,3 +296,13 @@ test("a second list serves hosts from the cache: no document read, and a documen
   assert.deepEqual(hostsOf(second, "test/cached"), ["cache.example.com"]);
   assert.equal(hostsOf(second, "test/lost"), null);
 });
+
+test("the system log shows a plugin change's package as written, not hidden as an email", async () => {
+  const d = pluginDoc("test/logged", "1.2.0", "logged");
+  assert.equal((await post(d)).status, 201);
+  assert.equal((await use({ id: "test/logged", version: "1.2.0" })).status, 200);
+  const log = await call("GET", "/log?kind=plugin.changed");
+  assert.equal(log.status, 200, log.text);
+  assert.equal(log.json.entries[0].subject, ref(d));
+});
+
