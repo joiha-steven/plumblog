@@ -59,19 +59,19 @@ Don't poll CI: Auto-fix and the main session watch it.
 | `check shard 1/8` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
 | `check shard 2/8` to `8/8` | each builds and runs a seventh of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
-| `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
+| `dependency audit` | `scripts/deps-audit pr`: licenses, bans, sources; advisories when a manifest or lockfile changed | ~30 s |
+| `check` | the required status; passes only if every shard, the WebKit job and the dependency audit passed | seconds |
 
 - A new push cancels the PR's older run.
 - A rerun re-tests its run's old merge commit (#498, #501): rerun only if main has not moved; else merge main and push.
 - `fresh` (required too) re-runs the text rules on the PR merged with main's tip as main moves: red = merge main.
-- Merge queue (when its ruleset exists, docs/decisions/2026-12-09-merge-queue.md): once `check` is green,
-  `gh pr merge --auto` queues the PR and the queue re-runs `check` on it plus the PRs ahead; no merging main
-  (conflicts aside). A rejected PR leaves the queue: read `gh run list --event merge_group`, fix, push; the PM
-  re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`, then `git pull` before the next push.
+- Merge queue (when its ruleset exists, docs/decisions/2026-12-09-merge-queue.md): once `check` is green, `gh pr merge --auto`
+  queues the PR and the queue re-runs `check` on it plus the PRs ahead; no merging main (conflicts aside). A rejected PR
+  leaves the queue: read `gh run list --event merge_group`, fix, push; the PM re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`, then `git pull` before the next push.
+- `dependency audit` red: `NOT CHECKED` = network, rerun that job; an advisory or license finding = bump, or an entry with its why (`deny.toml`, `tools/audit-allow.json`).
 - Logs: `gh run view <run-id> --job <job-id> --log`; each shard ends its timing table in a totals line (`grep "worker-test:"`).
 
-A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on
-the PR, and open or update an issue for the flake. Never rerun until green without saying so.
+A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake. Never rerun until green without saying so.
 
 ## 5. Merge conflict
 
@@ -100,13 +100,13 @@ not a speed gate.
    - speed the slow files up (issue #168).
 
    Never raise the cap without the timing table in the PR.
-## 6b. Size caps: never guess the number
-
-A cap failure prints the line to add, e.g. `add the line 'guides-js 825'` (growth + 3). Put it in
-this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line; never edit the base.
-- Use CI's number from a run on a merge with current main: a local build or an older main
-  measures other bytes (#572 re-measured three times).
-- Main moved and CI fails it again: merge main, push, add the newly printed amount to that line.
+## 6b. Size caps: line = growth against main
+CI's "Growth against main" step (shard 1) prints each key that grew (main, this PR, growth), then one
+block of lines. Put it in this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line
+(growth + 3), cap room or not: room hides growth the next PR pays for (#632). Never edit the base.
+"main unknown" means only the cap gates; `chunk`, `theme-css` show only the largest.
+- A cap failure prints its own line too (`scripts/budget --over`); use the larger. Main moved: merge
+  main, push, read the new block (CI's numbers, never a local build's).
 
 ## 7. After merge: clean up
 

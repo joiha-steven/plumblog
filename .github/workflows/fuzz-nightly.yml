@@ -1,0 +1,83 @@
+name: fuzz-nightly
+# The cargo-fuzz targets (scripts/fuzz, fuzz/) against main: Markdown render and sanitizer, the
+# comment form check, the redirect path rules. 60 s each, every night and on demand; not part of
+# the required `check`. A crash opens or updates one issue labelled `security` that names only the
+# run and the target: on this public repo the log, any artifact and the Actions cache (a fork's
+# PR run may restore it) are readable by others, and a sanitizer crash may be an XSS bypass. So
+# the run prints no crash text (scripts/fuzz --quiet), uploads nothing and never caches the
+# crash inputs; the owner triages in private (docs/decisions/2026-12-10-fuzz-targets.md). The
+# corpus (inputs that ran fine) is kept between runs in the cache.
+# Runs main's own code only (schedule and manual): no PR code ever holds this token.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per target
+        default: "60"
+
+concurrency:
+  group: fuzz-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  fuzz:
+    name: fuzz targets on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/tools
+            target/fuzz-build
+            target/fuzz-corpus
+          key: fuzz-${{ hashFiles('fuzz/Cargo.lock', 'scripts/fuzz') }}-${{ github.run_id }}
+          restore-keys: fuzz-
+      - name: scripts/fuzz
+        id: fuzz
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || '60' }}
+        run: |
+          set +e
+          scripts/fuzz --quiet --seconds "$SECONDS_EACH" 2>&1 | tee fuzz.log
+          echo "rc=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Open or update the security issue
+        if: steps.fuzz.outputs.rc != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Fuzzing: a target fails on main"
+          gh label list --search security --json name -q '.[].name' | grep -qx security \
+            || gh label create security --color B60205 --description "Security finding"
+          # The run link and the target names only: never panic text or an input (see the top).
+          targets=$(sed -n 's/^fuzz: \([a-z]*\) CRASHED.*/\1/p' fuzz.log | sort -u | tr '\n' ' ')
+          {
+            echo "The nightly fuzz run failed on main: $RUN_URL"
+            echo "Targets: ${targets:-none named (the run itself failed; see its log)}"
+            echo
+            echo "Triage in private: run \`scripts/fuzz --seconds 600 <target>\` locally and keep the"
+            echo "input off GitHub until fixed (a draft security advisory if it is a bypass). The fix"
+            echo "lands with a unit test in the crate that failed, red first."
+          } > body.md
+          n=$(gh issue list --state open --label security --search "\"$title\" in:title" --json number -q '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file body.md
+          else
+            gh issue create --title "$title" --label security --body-file body.md
+          fi
+      - name: Result
+        env:
+          RC: ${{ steps.fuzz.outputs.rc }}
+        run: exit "$RC"

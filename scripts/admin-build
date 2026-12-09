@@ -107,6 +107,8 @@ cap ENCODER_BUDGET encoder $((1536 * 1024))
 fail() { echo "admin-build: FAIL: $1" >&2; exit 1; }
 mock=false
 [ "${1:-}" = "--dev" ] && mock=true
+# rec key size: notes a real build's size for the growth-against-main table (scripts/budget --growth); the mock build is not what ships.
+rec() { $mock || scripts/budget --record "$@"; }
 
 scripts/tools-install
 bin=tools/node_modules/.bin
@@ -246,6 +248,7 @@ chunk_max=0 chunk_cap=0
 check_size() { # file budget label key
   local size; size=$(gz "$1")
   echo "admin-build: $3 $(basename "$1") gzip = $size bytes (budget ${5:-$2})"
+  rec "$4" "$size"
   [ "$size" -le "$2" ] && return 0
   if [ "$4" = chunk ]; then
     over+="$3 $(basename "$1") $size > $2; "
@@ -291,6 +294,7 @@ for f in "$out"/i18n/*/*.js; do
 done
 shell_size=$((shell_size + text_size))
 echo "admin-build: shell ($(echo $shell_files | wc -w | tr -d ' ') files + text $text_size) gzip = $shell_size bytes (budget $SHELL_JS_BUDGET_TXT)"
+rec shell "$shell_size"
 [ "$shell_size" -le "$SHELL_JS_BUDGET" ] || over_add shell "$shell_size" "$SHELL_JS_BUDGET" shell
 for f in "$out"/chunks/*.js; do
   [ -e "$f" ] || continue
@@ -332,6 +336,7 @@ auth_files=$(node -e '
 auth_size=0
 for f in $auth_files; do auth_size=$((auth_size + $(gz "$f"))); done
 echo "admin-build: auth ($(echo $auth_files | wc -w | tr -d ' ') files) gzip = $auth_size bytes (budget $AUTH_JS_BUDGET_TXT)"
+rec auth "$auth_size"
 [ "$auth_size" -le "$AUTH_JS_BUDGET" ] || over_add auth "$auth_size" "$AUTH_JS_BUDGET" auth
 # The editor frame (web/admin/src/editor/frame.ts) paints the post before the editor chunk: it must
 # fit the first round trip (one TCP window less headers) and import nothing outside the shell, or a
@@ -418,10 +423,12 @@ done
 css_size=$(gz "$out/app.css")
 load_size=$((shell_size + editor_size + css_size + editor_text))
 echo "admin-build: editor load (shell $shell_size + editor $editor_size in $(echo $editor_files | wc -w | tr -d ' ') files + css $css_size + text $editor_text) gzip = $load_size bytes (budget $EDITOR_LOAD_BUDGET_TXT)"
+rec editor-load "$load_size"
 [ "$load_size" -le "$EDITOR_LOAD_BUDGET" ] || over_add editor-load "$load_size" "$EDITOR_LOAD_BUDGET" "editor load"
 check_size "$out/app.css" "$CSS_BUDGET" "css" css "$CSS_BUDGET_TXT"
 encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name") + $(gz "$scr/$scrub_worker") + $(gz "$scr/$scrub_wasm")))
 echo "admin-build: encoder ($worker_name + $wasm_name + $scrub_worker + $scrub_wasm) gzip = $encoder_size bytes (budget $ENCODER_BUDGET_TXT)"
+rec encoder "$encoder_size"
 [ "$encoder_size" -le "$ENCODER_BUDGET" ] || over_add encoder "$encoder_size" "$ENCODER_BUDGET" encoder
 # What the encoder worker bundles (its glue and the codec) must not be in the admin script
 # bundle: nothing in the shell or in any chunk may carry it, only the worker file does.
