@@ -65,7 +65,11 @@ page key, the stored copy's key and the `ETag`. At the cutoff every key changes 
 miss, a render that drops the stale year (the page builder uses `this_year` only under `-y`),
 and a new ETag, whether or not the write succeeded. Render itself still reads no clock: the
 year's state is an input fixed where that row was read, passed down explicitly (no
-per-isolate state, so a fresh or idle isolate cannot get another request's year). Rejected: storing the
+per-isolate state, so a fresh or idle isolate cannot get another request's year). A known,
+safe race: for a search, `entry.mjs` (its key) and wasm (its render) read the year separately,
+so across the cutoff, or when wasm's `site_head` read fails, a search page with full dates can
+be stored under the `-y` key. It only ever shows more years, never a wrong one, and the next
+version or cutoff moves the key. Rejected: storing the
 day it was written and ignoring a value over 2 days old at render. Render would read the clock
 (two renders of one version could differ), pages cached under the old version (edge `s-maxage`
 of a year) would still be served, and the daily run writes only on change, so a healthy site's
