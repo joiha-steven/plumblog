@@ -13,7 +13,7 @@ word on notches. A second theme would have to redo all of it, and the editor has
   address needs no new syntax, survives any editor, and is stripped before the address is stored in
   the page. Stored posts have none, so they do not change. Tables and code ask for nothing: when the page is built (so stored posts get it) a code block is
   `wide` when a line is over 72 columns (CJK letters count two) and a table when it has five or
-  more columns or a row of over 72 columns of text. Only those use the room, and only they clear a sidenote.
+  more columns, or the longest unbreakable piece of each column (a word or a code span; CJK letters break anywhere) sums to over 72, or one piece is over 72. A term plus a long sentence wraps and stays plain. Only those use the room, and only they clear a sidenote.
 - Only top-level children of `.prose` break out: a table in a list or a callout stays in its box.
 - A wide table uses a negative margin with equal padding, not a wider table: its content keeps the
   column and only scrolls over the margins. Every other table is untouched.

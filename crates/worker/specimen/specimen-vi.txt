@@ -76,6 +76,10 @@ Một bảng ngắn nằm gọn trong cột, kể cả ngay sau một ghi chú d
 | Độ cao dòng | 1,7 |
 | Độ rộng dòng | 66 ký tự |
 
+| Thuật ngữ | Ý nghĩa |
+|:--|:--|
+| Độ rộng dòng | Số ký tự trên một dòng, quyết định mắt phải đi xa đến đâu trước khi tìm sang dòng kế tiếp. Quá ngắn thì chữ bị đứt đoạn, quá dài thì người đọc dễ lạc dòng. |
+
 ## Mã
 Khối không ghi ngôn ngữ thì không có thanh đầu:
 

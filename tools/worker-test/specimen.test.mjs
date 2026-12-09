@@ -89,10 +89,16 @@ test("a breakout never runs under a sidenote", async () => {
           // A table that fits the column stays beside a long note: no gap under its paragraph.
           const small = document.querySelector(".prose > .table:not(.wide)");
           const gap = box(small).top - box(small.previousElementSibling).bottom;
-          return { notes: notes.length, wide: wide.length, hits, gap };
+          // "Term + long definition" wraps, so it is not wide and stays inside the column.
+          const plain = [...document.querySelectorAll(".prose > .table:not(.wide)")];
+          const col = box(document.querySelector(".prose"));
+          const inside = plain.every((t) => box(t).right <= col.right + 1);
+          return { notes: notes.length, wide: wide.length, hits, gap, plain: plain.length, inside };
         });
         assert.ok(r.notes >= 2 && r.wide >= 4, `${lang} ${width}: notes ${r.notes}, breakouts ${r.wide}`);
         assert.deepEqual(r.hits, [], `${lang} at ${width}px: ${r.hits} under a sidenote`);
+        assert.equal(r.plain, 2, `${lang} at ${width}px: the two short tables are not wide`);
+        assert.ok(r.inside, `${lang} at ${width}px: a plain table leaves the column`);
         assert.ok(r.gap < 60, `${lang} at ${width}px: ${r.gap}px of empty column above the small table`);
       } finally {
         await ctx.close();

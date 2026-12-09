@@ -75,6 +75,10 @@ A short table stays in the column, even right after a long note.[^short]
 | Line height | 1.7 |
 | Measure | 66 ch |
 
+| Term | Meaning |
+|:--|:--|
+| Measure | The number of characters on a line, which sets how far the eye travels before it has to find the next line. Too short and the text feels choppy, too long and readers lose their place. |
+
 ## Code
 A block with no language has no header:
 

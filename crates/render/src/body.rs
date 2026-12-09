@@ -97,10 +97,49 @@ fn wide_code(html: &str) -> String {
 /// A table with at least this many columns is `wide`.
 const WIDE_TABLE_COLUMNS: usize = 5;
 
-/// Marks each table box that is likely wider than the column `class="table wide"`: five or more
-/// columns, or a row whose cells hold more than [`WIDE_COLUMNS`] columns of text. The browser
-/// decides the real width, so a flagged table that fits only loses nothing; a plain one is left
-/// exactly as it was. Done here so posts stored earlier get it too.
+/// Width of the longest piece of a cell that cannot wrap: a word, or a whole inline code span.
+/// East Asian letters break anywhere, so each counts as its own piece.
+fn unbreakable(cell: &str) -> usize {
+    let mut joined = String::with_capacity(cell.len());
+    let mut in_code = false;
+    let mut rest = cell;
+    while let Some(i) = rest.find(['<', ' ']) {
+        let (head, tail) = rest.split_at(i);
+        joined.push_str(head);
+        if tail.starts_with("<code") {
+            in_code = true;
+        } else if tail.starts_with("</code") {
+            in_code = false;
+        }
+        joined.push(if tail.starts_with(' ') && in_code {
+            '\u{a0}'
+        } else {
+            tail.chars().next().unwrap()
+        });
+        rest = &tail[1..];
+    }
+    joined.push_str(rest);
+    let mut best = 0;
+    for word in code_text(&joined).split(|c: char| c.is_ascii_whitespace()) {
+        let mut run = 0;
+        for c in word.chars() {
+            if columns(c) == 2 {
+                best = best.max(run).max(2);
+                run = 0;
+            } else {
+                run += 1;
+            }
+        }
+        best = best.max(run);
+    }
+    best
+}
+
+/// Marks each table box that cannot wrap into the text column `class="table wide"`: five or more
+/// columns, or the longest unbreakable piece of each column (a word or a code span) adding up to
+/// more than [`WIDE_COLUMNS`], or one such piece over it alone. A "term + long sentence" table
+/// wraps fine and stays plain. The browser decides the real width, so a flagged table that fits
+/// loses nothing. Done here so posts stored earlier get it too.
 fn wide_tables(html: &str) -> String {
     const OPEN: &str = "<div class=\"table\">";
     const CLOSE: &str = "</table></div>";
@@ -111,15 +150,20 @@ fn wide_tables(html: &str) -> String {
             break;
         };
         let table = &rest[start..start + len];
-        let wide = table.split("<tr>").skip(1).any(|row| {
+        let mut widest: Vec<usize> = Vec::new();
+        let mut many = false;
+        for row in table.split("<tr>").skip(1) {
             let row = row.replace("</th>", "</td>");
             let cells: Vec<&str> = row.split("</td>").collect();
-            let text: usize = cells
-                .iter()
-                .map(|c| code_text(c).chars().map(columns).sum::<usize>())
-                .sum();
-            cells.len() > WIDE_TABLE_COLUMNS || text > WIDE_COLUMNS
-        });
+            many |= cells.len() > WIDE_TABLE_COLUMNS;
+            for (i, cell) in cells.iter().enumerate() {
+                if widest.len() <= i {
+                    widest.push(0);
+                }
+                widest[i] = widest[i].max(unbreakable(cell));
+            }
+        }
+        let wide = many || widest.iter().sum::<usize>() > WIDE_COLUMNS;
         out.push_str(&rest[..start]);
         out.push_str(if wide {
             "<div class=\"table wide\">"
@@ -151,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn five_columns_or_a_long_row_make_a_table_wide() {
+    fn a_table_that_cannot_wrap_is_wide() {
         let small = table(&[&["a", "b"], &["c", "d"]]);
         assert_eq!(wide_tables(&small), small);
         let four = table(&[&["a", "b", "c", "d"]]);
@@ -160,14 +204,21 @@ mod tests {
             wide_tables(&table(&[&["a", "b", "c", "d", "e"]]))
                 .starts_with("<div class=\"table wide\">")
         );
-        let long = "word ".repeat(15);
-        assert!(wide_tables(&table(&[&[&long, "x"]])).contains("table wide"));
-        // CJK letters count two columns each: 37 of them are 74.
-        assert!(wide_tables(&table(&[&[&"\u{4e2d}".repeat(37)]])).contains("table wide"));
-        assert_eq!(
-            wide_tables(&table(&[&[&"\u{4e2d}".repeat(36)]])),
-            table(&[&[&"\u{4e2d}".repeat(36)]])
-        );
+        // Term plus a long sentence wraps: stays plain.
+        let long = "word ".repeat(30);
+        let term = table(&[&["Term", &long]]);
+        assert_eq!(wide_tables(&term), term);
+        // Long CJK text breaks anywhere: stays plain.
+        let cjk = table(&[&[&"\u{4e2d}".repeat(60), "x"]]);
+        assert_eq!(wide_tables(&cjk), cjk);
+        // Unbreakable pieces that add up past the measure, even in short rows.
+        let a = "x".repeat(40);
+        assert!(wide_tables(&table(&[&[&a, &a]])).contains("table wide"));
+        // One code span over the measure, spaces included.
+        let code = format!("<code>{}</code>", "ab ".repeat(30));
+        assert!(wide_tables(&table(&[&[&code, "x"]])).contains("table wide"));
+        let short = table(&[&["<code>a b</code>", "x"]]);
+        assert_eq!(wide_tables(&short), short);
     }
 
     #[test]
