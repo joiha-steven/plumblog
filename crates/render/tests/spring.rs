@@ -578,8 +578,19 @@ fn highlighter_loads_only_on_posts_with_code() {
             .unwrap()
     };
     assert!(!render(&p).contains("highlight.js"));
+    // The scroll boxes (code, tables, display math) load only where one can be, so spring.js
+    // stays under the theme check's 5 KB script limit.
+    let scroll = "<script src=\"/theme/assets/scroll.js\" defer></script>";
+    assert!(!render(&p).contains("scroll.js"));
+    p.body.has_math = true;
+    assert!(render(&p).contains(scroll));
+    p.body.has_math = false;
+    p.body.html = "<div class=\"table\"><table></table></div>".into();
+    assert!(render(&p).contains(scroll));
+    p.body.html = String::new();
     p.body.has_code = true;
     assert!(render(&p).contains("<script src=\"/theme/assets/highlight.js\" defer></script>"));
+    assert!(render(&p).contains(scroll));
 }
 
 #[test]
@@ -903,6 +914,15 @@ fn comments_section() {
     let closed = show(Some(&c));
     assert!(!closed.contains("<form class=\"comment-form\""));
     assert!(closed.contains("Comments are closed."));
+    // Closed with nothing to show: one line, not "No comments yet." over "Comments are closed."
+    // (the section stays: a form sent from an older cached page lands on #comments to say why).
+    c.items.clear();
+    c.more = false;
+    let empty = show(Some(&c));
+    assert!(empty.contains("Comments are closed."), "{empty}");
+    assert!(!empty.contains("No comments yet."), "{empty}");
+    c.open = true;
+    assert!(show(Some(&c)).contains("No comments yet."));
 }
 
 #[test]
