@@ -249,9 +249,12 @@ fn sample_comments() -> Comments {
     let item = |id, author: &str, at, src: &str| CommentItem {
         id,
         author: author.to_owned(),
-        owner: false,
+        owner: id == 3,
         created_at: at,
         html: plumblog_markdown::render_comment(src).html,
+        edited: id == 2,
+        reply_to: String::new(),
+        replies: Vec::new(),
     };
     Comments {
         open: true,
@@ -262,13 +265,23 @@ fn sample_comments() -> Comments {
                 1_780_000_000,
                 "A first comment with *emphasis* and a [link](https://example.com).",
             ),
-            item(
-                2,
-                "A very long display name that keeps going to test wrapping",
-                1_780_100_000,
-                "A second one.\n\nWith two paragraphs.",
-            ),
+            {
+                let mut second = item(
+                    2,
+                    "A very long display name that keeps going to test wrapping",
+                    1_780_100_000,
+                    "A second one.\n\nWith two paragraphs.",
+                );
+                // One level of replies, one of them by the author and one to a reply.
+                let mut by_author = item(3, "Plum", 1_780_200_000, "Thanks, both of you.");
+                by_author.owner = true;
+                let mut to_reply = item(4, "Linh", 1_780_300_000, "Same here.");
+                "Plum".clone_into(&mut to_reply.reply_to);
+                second.replies = vec![by_author, to_reply];
+                second
+            },
         ],
+        count: 4,
         action_url: "/comment".to_owned(),
         turnstile_key: String::new(),
         max_length: 2_000,
