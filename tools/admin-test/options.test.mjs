@@ -844,7 +844,8 @@ test("Plugins: one hint under the list names the folder and the deploy command; 
   assert.equal(hint.textContent, "Plugins come with the build: add a folder to plugins/ and run blog deploy.");
   assert.deepEqual([...hint.querySelectorAll("code")].map((c) => c.textContent), ["plugins/", "blog deploy"]);
   const e = await mount("plugins", { plugins: [] });
-  assert.match([...e.box.querySelectorAll("p.hint")].at(-1).textContent, /blog deploy/);
+  // The uploaded plugins block follows it, with its own hint.
+  assert.ok([...e.box.querySelectorAll("p.hint")].some((p) => /blog deploy/.test(p.textContent)));
 });
 
 test("Plugins: a plugin removed from the build says so; it can be switched off if stored on, never on", async () => {
@@ -919,6 +920,8 @@ test("Plugins: no plugins is an empty state, a failed list can be retried", asyn
   const s = await mount("plugins", { plugins: [] });
   assert.match(s.box.textContent, /No plugins installed/);
   assert.equal(s.$(".seg"), null);
+  // The uploaded plugins still mount under the empty state: uploading is how the first one gets here.
+  assert.deepEqual([...s.box.querySelectorAll("h3")].map((x) => x.textContent), ["Uploaded plugins"]);
   const f = await mount("plugins", { fail: { "GET /api/v1/plugins": { code: "internal", status: 500 } } });
   assert.ok(f.$("[role=alert]"));
 });

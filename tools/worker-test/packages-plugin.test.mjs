@@ -204,3 +204,42 @@ test("an active plugin's document gone from R2: pages answer 200 without it, log
   assert.deepEqual(marks(html), []);
   assert.match(w.log(), /plugin\.package_invalid package=test\/badge@1\.0\.0/);
 });
+
+test("the list carries each plugin's declared hosts from its document: none, some, and null when the document is gone", async () => {
+  const FONTS = pluginDoc("test/fonts", "1.0.0", "fonts", { manifest: { capabilities: { hosts: ["fonts.example.com", "cdn.example.org"] } } });
+  const GONE = pluginDoc("test/gone", "1.0.0", "gone");
+  assert.equal((await post(FONTS)).status, 201);
+  assert.equal((await post(GONE)).status, 201);
+  const doc = `packages/plugin/test/gone/1.0.0-${GONE.hash.slice(0, 16)}.json`;
+  assert.equal(r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(doc).changes, 0), 1);
+  const list = await call("GET", "/packages");
+  assert.equal(list.status, 200, list.text);
+  const hostsOf = (id, version) => list.json.packages.find((p) => p.id === id && p.version === version)?.hosts;
+  assert.deepEqual(hostsOf("test/fonts", "1.0.0"), ["fonts.example.com", "cdn.example.org"]);
+  assert.deepEqual(hostsOf("test/clock", "1.0.0"), []);
+  assert.equal(hostsOf("test/gone", "1.0.0"), null);
+  assert.ok(list.json.packages.filter((p) => p.kind === "plugin").every((p) => "hosts" in p));
+  assert.ok(list.json.packages.filter((p) => p.kind === "theme").every((p) => !("hosts" in p)));
+  // The child's output arrives a moment after the answer.
+  for (let i = 0; i < 20 && !/plugin\.package_invalid package=test\/gone@1\.0\.0#/.test(w.log()); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.match(w.log(), /plugin\.package_invalid package=test\/gone@1\.0\.0#/);
+});
+
+test("a second list serves hosts from the cache: no document read, and a document gone before its first list stays null", async () => {
+  const CACHED = pluginDoc("test/cached", "1.0.0", "cached", { manifest: { capabilities: { hosts: ["cache.example.com"] } } });
+  const LOST = pluginDoc("test/lost", "1.0.0", "lost", { manifest: { capabilities: { hosts: ["lost.example.com"] } } });
+  assert.equal((await post(CACHED)).status, 201);
+  assert.equal((await post(LOST)).status, 201);
+  const drop = (d) => r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(`packages/plugin/${d.id}/${d.version}-${d.hash.slice(0, 16)}.json`).changes, 0);
+  assert.equal(drop(LOST), 1);
+  const hostsOf = (list, id) => list.json.packages.find((p) => p.id === id)?.hosts;
+  const first = await call("GET", "/packages");
+  assert.deepEqual(hostsOf(first, "test/cached"), ["cache.example.com"]);
+  assert.equal(hostsOf(first, "test/lost"), null);
+  // The document is content-addressed, so the cached hosts cannot be stale; with the document
+  // gone from R2, an answer that still has them did no read.
+  assert.equal(drop(CACHED), 1);
+  const second = await call("GET", "/packages");
+  assert.deepEqual(hostsOf(second, "test/cached"), ["cache.example.com"]);
+  assert.equal(hostsOf(second, "test/lost"), null);
+});

@@ -27,8 +27,13 @@
 .ed.focus .ed-top { opacity: 0; }
 .ed.focus .ed-top:focus-within { opacity: 1; }
 @media (hover: hover) { .ed.focus .ed-top:hover { opacity: 1; } }
-.ed.focus .cm-line, .ed.focus .cm-img { opacity: var(--a-dim); transition: opacity var(--dur-3) var(--ease); }
-.ed.focus .cm-line.cm-cur, .ed.focus .cm-img.cm-cur { opacity: 1; }
+/* Other lines fade by color, not opacity: faded text stays readable at 4.5:1 (opacity fell to 1.9:1). */
+.ed.focus .cm-line:not(.cm-cur), .ed.focus .cm-line:not(.cm-cur) * { color: var(--faint) !important; text-decoration-color: currentColor !important; transition: color var(--dur-3) var(--ease); }
+.ed.focus .cm-line:not(.cm-cur) .cm-hl { background: none; }
+/* A find match keeps its color and ink text on a faded line: the faint gray fell to 3.45:1 on it (dark). */
+.ed.focus .cm-line:not(.cm-cur) :is(.cm-searchMatch, .cm-searchMatch *) { color: var(--ink-text) !important; }
+.ed.focus .cm-img:not(.cm-cur) img { opacity: var(--a-dim); transition: opacity var(--dur-3) var(--ease); }
+.ed.focus .cm-img:not(.cm-cur) .cm-cap { color: var(--faint); }
 /* CodeMirror glue: transparent, inherits the column's font. */
 .cm-editor { background: transparent; color: var(--ink-text); font-family: inherit; }
 .cm-editor.cm-focused { outline: none; }
@@ -162,6 +167,8 @@
 }
 .cm-searchMatch { background: var(--hl-yellow) !important; color: var(--ink-text); }
 .cm-searchMatch-selected { background: var(--sel) !important; outline: 1px solid var(--accent); }
+/* On a match, dimmed marks and picture sources are ink: their gray fell to 4.3:1 on the match color. */
+.cm-searchMatch :is(.cm-link, .cm-url, .cm-mk) { color: var(--ink-text) !important; }
 /* The outline (editor/outline.ts): in the margin left of the text on wide screens, placed by its script.
    Its padding keeps an item's focus ring inside the scroll box, which would cut it off. */
 .outline { display: none; }

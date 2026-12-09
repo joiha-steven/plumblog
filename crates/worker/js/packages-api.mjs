@@ -9,7 +9,7 @@
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, packageRef, plainObject } from "./packages.mjs";
-import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
+import { Fail, checkedDocument, declaredHosts, packageInvalid, sha256 } from "./packages-check.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -109,11 +109,69 @@ const packageRow = (DB, kind, id, version) =>
     return r.results.at(-1) ?? null;
   });
 
-const listJson = (DB) =>
+const listRows = (DB) =>
   d1("packages", async () => {
     const r = await DB.prepare(`SELECT ${COLUMNS} FROM packages ORDER BY kind, id, installed_at DESC, version LIMIT ?1`).bind(MAX_ROWS).all();
-    return { packages: r.results.map(rowJson) };
+    return r.results;
   });
+
+// Hosts by document key. The key carries the content hash, so an entry never goes stale; only
+// successes are kept, so a missing or invalid document is tried again on the next list.
+const HOSTS_CACHE = new Map();
+const MAX_CONCURRENT_READS = 6;
+
+/** Only `capabilities.hosts` of the stored document: no full install check, no hashing. */
+async function readHosts(MEDIA, docKey) {
+  const obj = await MEDIA.get(docKey);
+  if (!obj) throw packageInvalid("the document is not in storage");
+  const doc = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
+  const m = plainObject(doc) && plainObject(doc.files) && typeof doc.files["plugin.toml.json"] === "string" ? JSON.parse(doc.files["plugin.toml.json"]) : null;
+  if (!plainObject(m)) throw packageInvalid("the document has no plugin.toml");
+  return declaredHosts(m);
+}
+
+/**
+ * A plugin document's declared hosts, read from R2 (the one source of truth: no D1 copy), or null
+ * when the document is missing or unreadable. Logged like plugin_package.rs does: console only,
+ * `plugin.package_invalid` is no system log kind.
+ */
+async function documentHosts(MEDIA, row) {
+  const ref = packageRef("plugin", row.id, row.version, row.hash);
+  try {
+    if (!ref) throw packageInvalid("bad package reference");
+    const hit = HOSTS_CACHE.get(ref.docKey);
+    if (hit) return hit;
+    const hosts = await readHosts(MEDIA, ref.docKey);
+    HOSTS_CACHE.set(ref.docKey, hosts);
+    return hosts;
+  } catch (e) {
+    console.warn(`plugin.package_invalid package=${ref?.value ?? `${row.id}@${row.version}`} detail=${e?.message ?? e}; the list shows no hosts for it`);
+    return null;
+  }
+}
+
+/** Runs `fn` over `items` with at most `limit` in flight; `fn` must not throw. */
+async function pooled(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/** The list: plugin rows add `hosts`, one cached read per distinct document, a few at a time. */
+async function listJson(DB, MEDIA) {
+  const rows = await listRows(DB);
+  const plugins = [...new Map(rows.filter((r) => r.kind === "plugin").map((r) => [r.hash, r])).values()];
+  const hosts = new Map();
+  await pooled(plugins, MAX_CONCURRENT_READS, async (r) => hosts.set(r.hash, await documentHosts(MEDIA, r)));
+  return { packages: rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r))) };
+}
 
 // System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as
 // the Rust handlers did.
@@ -303,7 +361,7 @@ function kindIn(v) {
 
 const zipPost = async ({ json }, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), signerIn(json?.signer), kindIn(json?.kind));
 
-async function activate({ json: j }, { DB }) {
+async function activate({ json: j }, { DB, MEDIA }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
   const isDefault = j?.default === true;
   const [id, version] = [str("id"), str("version")];
@@ -323,7 +381,7 @@ async function activate({ json: j }, { DB }) {
   } else {
     throw invalid("id", "send id and version of an installed theme, or default: true alone");
   }
-  return { body: await listJson(DB), logs: logged("activate", subject) };
+  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject) };
 }
 
 /** Why `id`@`version` did not become active (PLUGIN_FITS failed, or a concurrent change). */
@@ -337,7 +395,7 @@ async function pluginRefusal(DB, id, version) {
 }
 
 /** `{id, version}`: that installed plugin version becomes active; `{id, off: true}`: none of `id` is. */
-async function pluginActivate({ json: j }, { DB }) {
+async function pluginActivate({ json: j }, { DB, MEDIA }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
   const [id, version, off] = [str("id"), str("version"), j?.off === true];
   if (id === undefined || (off ? version !== undefined : version === undefined)) {
@@ -348,7 +406,7 @@ async function pluginActivate({ json: j }, { DB }) {
     const rows = await d1("packages", async () => (await DB.prepare("SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 LIMIT 1").bind(id).all()).results);
     if (rows.length === 0) throw new Fail("store.not_found", `plugin ${id} is not installed`);
     await d1("activate_plugin", () => DB.batch(PLUGIN_OFF.map((sql) => bind(sql, [id]))));
-    return { body: await listJson(DB), logs: logged("deactivate", id, "plugin") };
+    return { body: await listJson(DB, MEDIA), logs: logged("deactivate", id, "plugin") };
   }
   const row = await packageRow(DB, "plugin", id, version);
   if (!row) throw new Fail("store.not_found", `plugin ${id}@${version} is not installed`);
@@ -358,11 +416,11 @@ async function pluginActivate({ json: j }, { DB }) {
   // a restore left behind.
   await d1("activate_plugin", () => DB.batch(PLUGIN_ACTIVATE.map((sql) => bind(sql, [id, version]))));
   if ((await packageRow(DB, "plugin", id, version))?.status !== "active") throw await pluginRefusal(DB, id, version);
-  return { body: await listJson(DB), logs: logged("activate", r.value, "plugin") };
+  return { body: await listJson(DB, MEDIA), logs: logged("activate", r.value, "plugin") };
 }
 
 const ROUTES = {
-  list: async (_input, { DB }) => ({ body: await listJson(DB) }),
+  list: async (_input, { DB, MEDIA }) => ({ body: await listJson(DB, MEDIA) }),
   blob_put: blobPut,
   theme_post: themePost,
   zip_open: zipOpen,

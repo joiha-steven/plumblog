@@ -1,9 +1,13 @@
 /**
- * Settings > Appearance > Installed: the themes uploaded as packages (`/api/v1/packages`, decision 2026-12-08-package-key-pin).
- * Each version is a row: use it, roll back to the one before in one click, or go back to the default theme. A zip made with
- * `blog theme pack` uploads here; the server checks it, pins a signed theme's key and installs it without switching to it.
- * An unsigned theme is used only after a question. Its own chunk, asked for by options/index.ts once the theme list is drawn.
- * Owner only (`theme.manage`): without it the list answers 403 and this draws nothing.
+ * Settings > Appearance > Installed (themes) and Settings > Plugins > Installed (plugins): the packages uploaded as zips
+ * (`/api/v1/packages`, decision 2026-12-08-package-key-pin). Each version is a row: use it, or roll back to the one before in
+ * one click. A zip made with `blog theme pack` / `blog plugin pack` uploads here; the server checks it, pins a signed
+ * package's key and installs it without switching to it. An unsigned one is used only after a question.
+ * A theme stops by going back to the default theme (a question first); a plugin stops at once, with no question: the server
+ * makes the stopped version `previous` (and the `previous` it had before drops to `installed`), so the row offers Use again,
+ * one click to bring it back. Using a plugin does not turn it on: its switch in the list above does.
+ * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
+ * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
  */
 
 import type { Api, ApiError } from "../api/client";
@@ -17,27 +21,49 @@ interface Row {
   version: string;
   status: "active" | "previous" | "installed";
   signed: boolean;
+  /** Outside hosts a plugin says it talks to; the upload answer has it, the list may not. */
+  hosts?: string[];
 }
 
+export type PackageKind = "theme" | "plugin";
+
 const LIST = "/api/v1/packages";
-const ACTIVE = "/api/v1/packages/themes/active";
+const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
+/** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
+function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind
+  return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
+}
+
+/** The state line of a row: in use / previous, and not signed. */
+function stateOf(kind: PackageKind, r: Row): HTMLElement {
+  const on = r.status === "active" ? t("admin.options.active") : r.status === "previous" ? say(kind, "previous") : null;
+  return h("div", { class: "pk-meta" }, on ? h("span", {}, on) : null, r.signed ? null : h("span", {}, t("admin.packages.unsigned")));
+}
+
+/** A plugin's declaration, worded as what it says and not as a promise: nothing here enforces it. */
+function hostsLine(r: Row): string | null {
+  if (!Array.isArray(r.hosts)) return null;
+  return r.hosts.length ? t("admin.packages.plugin_hosts", { hosts: r.hosts.join(", ") }) : t("admin.packages.plugin_hosts_none");
+}
 /** The server's cap (`MAX_FILE_BYTES`): a larger file is refused before it is sent. */
 const MAX_ZIP = 25 * 1024 * 1024;
 
 /** A refusal in words the owner can act on; anything else keeps the generic message. */
-function explain(e: ApiError, offline: boolean): string {
+function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = false): string {
   if (offline || e.code === "network") return t("admin.state.network_title");
   switch (e.code) {
     case "package.invalid":
-      return t("admin.packages.err_invalid");
+      return say(kind, "err_invalid");
     case "package.key_changed":
-      return t("admin.packages.err_key");
+      return say(kind, "err_key");
     case "store.conflict":
-      return t("admin.packages.err_conflict");
+      // A plugin's conflict means something else on activation (a name taken, or the cap) than on upload (same version).
+      return say(kind, kind === "plugin" && upload ? "err_conflict_upload" : "err_conflict");
     case "api.body_too_large":
-      return t("admin.packages.err_large");
+      return say(kind, "err_large");
     case "store.not_found":
-      return t("admin.packages.err_gone");
+      return say(kind, "err_gone");
     default:
       return errorHint(e);
   }
@@ -70,22 +96,36 @@ function ending(what: string, done: () => void): { caught: (e: unknown) => void;
 }
 
 /** What an upload installed, with the unsigned warning and Use it now (not for a version already in use). */
-function installed(r: Row, use: (b: HTMLButtonElement) => void): HTMLElement {
+function installed(kind: PackageKind, r: Row, use: (b: HTMLButtonElement) => void): HTMLElement {
   const now = h("button", { class: "btn", type: "button" }, t("admin.packages.use_now"));
   now.addEventListener("click", () => use(now));
   return h(
     "div",
     { class: "confirm-q" },
     h("strong", {}, t("admin.packages.installed", { id: r.id, version: r.version })),
-    r.signed ? null : h("p", { class: "auth-alert" }, t("admin.packages.unsigned_hint", { id: r.id, version: r.version })),
+    hostsLine(r) ? h("p", { class: "hint" }, hostsLine(r)) : null,
+    r.signed ? null : h("p", { class: "auth-alert" }, say(kind, "unsigned_hint", { id: r.id, version: r.version })),
     r.status === "active" ? null : h("div", { class: "btn-row" }, now),
   );
 }
 
+/** A line in the block's status area: an alert for a refusal, a plain hint for progress. */
+function noteSay(note: HTMLElement, text: string, alert: boolean): void {
+  note.replaceChildren(h("p", { class: alert ? "auth-alert" : "hint", role: alert ? "alert" : null }, text));
+}
+
+/** The rows, or the empty sentence: the list role only around rows (a sentence in one is an axe aria-required-children error). */
+function fill(list: HTMLElement, rows: HTMLElement[], none: () => HTMLElement): void {
+  if (rows.length) list.setAttribute("role", "list");
+  else list.removeAttribute("role");
+  list.replaceChildren(...(rows.length ? rows : [none()]));
+}
+
 export interface PackagesOptions {
+  kind: PackageKind;
   offline: () => boolean;
   /**
-   * Called after the active theme changed, so the theme list above can be read again. Appearance mounts this block
+   * Called after the active theme or plugin changed, so the list above can be read again. Appearance mounts this block
    * afresh then: `focus` (the version switched to, `id@version`, or "heading") comes back as `PackagesOptions.focus`.
    */
   changed: (focus: string) => void;
@@ -93,12 +133,66 @@ export interface PackagesOptions {
   focus?: string | undefined;
 }
 
+interface UploadContext {
+  kind: PackageKind;
+  api: Api;
+  o: PackagesOptions;
+  note: HTMLElement;
+  file: File;
+  /** Locks the block for the write and returns how it ends. */
+  start: (what: string) => ReturnType<typeof ending>;
+  add: (r: Row) => void;
+  use: (r: Row, b: HTMLButtonElement) => void;
+}
+
+function uploadZip(c: UploadContext): void {
+  const { kind, file, note } = c;
+  const tell = (text: string, alert = true): void => noteSay(note, text, alert);
+  if (file.size > MAX_ZIP) return tell(say(kind, "err_large"));
+  if (c.o.offline()) return tell(t("admin.state.network_title"));
+  // A question left open would wait out the upload with its answer refused: it closes instead.
+  closePop(false);
+  const end = c.start(`upload of ${file.name}`);
+  tell(t("admin.packages.uploading", { name: file.name }), false);
+  // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
+  void c.api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
+    if (!x.ok) {
+      console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
+      return tell(explain(kind, x.error, c.o.offline(), true));
+    }
+    const r = x.value;
+    // One upload route takes both kinds: a zip of the other kind is installed, and belongs to the other page.
+    if (r.kind !== kind) return tell(say(kind, "other_kind"), false);
+    c.add(r);
+    note.replaceChildren(installed(kind, r, (b) => c.use(r, b)));
+  }, end.caught).finally(end.done);
+}
+
+/** Draws the list into `box`: loading rows, then the section, or nothing for a role without the permission, or the failure with Try again. */
+function loadPackages(box: HTMLElement, api: Api, section: HTMLElement, set: (rows: Row[]) => void, focus: () => void, retry: () => void): void {
+  box.replaceChildren(loadingRows(2));
+  void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
+    // Owner only: a role without theme.manage sees the theme list above and nothing here.
+    if (!x.ok && x.error.code === "auth.forbidden") return box.replaceChildren();
+    if (!x.ok) return box.replaceChildren(failed(x.error, retry));
+    if (!Array.isArray(x.value?.packages)) {
+      console.error("admin packages: the package list answer has no packages array", x.value);
+      return box.replaceChildren(failed({ code: "bad_response", status: 200 }, retry));
+    }
+    set(x.value.packages);
+    box.replaceChildren(section);
+    focus();
+  });
+}
+
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
+  const kind = o.kind;
+  const ACTIVE = activePath(kind);
   const list = h("div", { class: "pk-list", role: "list" });
   const note = h("div", { role: "status" });
   const pick = h("input", { type: "file", accept: ".zip,application/zip", hidden: true });
-  const upload = h("button", { class: "btn", type: "button", onclick: () => pick.click() }, t("admin.packages.upload"));
-  const heading = h("h3", { class: "grp", tabindex: "-1" }, t("admin.packages.title"));
+  const upload = h("button", { class: "btn", type: "button", onclick: () => pick.click() }, say(kind, "upload"));
+  const heading = h("h3", { class: "grp", tabindex: "-1" }, say(kind, "title"));
   let rows: Row[] = [];
   let busy = false;
   /**
@@ -118,29 +212,24 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   const section = h(
     "section",
-    { class: "sec", "aria-label": t("admin.packages.title") },
+    { class: "sec", "aria-label": say(kind, "title") },
     heading,
     list,
     note,
     h("div", { class: "btn-row" }, upload, pick),
-    h("p", { class: "hint" }, ...withCode((a) => t("admin.packages.hint", a), { command: "blog theme pack" })),
+    h("p", { class: "hint" }, ...withCode((a) => say(kind, "hint", a), { command: `blog ${kind} pack` })),
   );
 
   const draw = (): void => {
-    const themes = rows.filter((r) => r.kind === "theme");
-    // With no rows the sentence stands alone: a list role with no items fails aria-required-children.
-    if (themes.length === 0) return void (list.removeAttribute("role"), list.replaceChildren(h("p", { class: "hint" }, t("admin.packages.none"))));
-    list.setAttribute("role", "list");
-    list.replaceChildren(...themes.map(rowOf));
+    const mine = rows.filter((r) => r.kind === kind);
+    fill(list, mine.map(rowOf), () => h("p", { class: "hint" }, say(kind, "none")));
   };
 
+  // A previous plugin version is a roll back only while another version of it is in use; else it is plainly used again.
+  const back = (r: Row): boolean => kind === "theme" || rows.some((x) => x.kind === kind && x.id === r.id && x.status === "active");
+
   function rowOf(r: Row, i: number): HTMLElement {
-    const meta = h(
-      "div",
-      { class: "pk-meta" },
-      r.status === "active" ? h("span", {}, t("admin.options.active")) : r.status === "previous" ? h("span", {}, t("admin.packages.previous")) : null,
-      r.signed ? null : h("span", {}, t("admin.packages.unsigned")),
-    );
+    const meta = stateOf(kind, r);
     const act = (label: string, run: (b: HTMLButtonElement) => void): HTMLButtonElement => {
       const b = h("button", { class: "btn", type: "button", "aria-describedby": `pkg-${i}` }, label);
       b.addEventListener("click", () => run(b));
@@ -149,96 +238,66 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
     const end =
       r.status === "active"
-        ? act(t("admin.packages.stop"), (b) => stop(b))
-        : act(r.status === "previous" ? t("admin.packages.rollback") : t("admin.packages.use"), (b) => use(r, b));
-    const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: null, author: null, state: meta.childNodes.length ? meta : null, end });
+        ? act(t("admin.packages.stop"), (b) => stop(r, b))
+        : act(r.status === "previous" ? (back(r) ? t("admin.packages.rollback") : t("admin.packages.plugin_use_again")) : t("admin.packages.use"), (b) => use(r, b));
+    const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, end });
     row.dataset.pkg = `${r.id}@${r.version}`;
     return row;
   }
 
   /**
-   * Switches the site to `body` (a version, or the default theme); `done` says what happened. With a question open (`msg`
+   * Switches the site to `body` (a version, the default theme, or one plugin off); `done` says what happened; `focus` is the
+   * row (`id@version`) or "heading" that keeps focus. With a question open (`msg`
    * in it), its buttons are off while the write is in flight: Escape and Cancel cannot close it, so the answer lands
    * where it is read (ui.ts onKey).
    */
-  function activate(body: { id: string; version: string } | { default: true }, done: string, msg?: HTMLElement): void {
+  function activate(body: { id: string; version: string } | { id: string; off: true } | { default: true }, done: string, focus: string, msg?: HTMLElement): void {
     if (busy) return;
-    if (o.offline()) return void (msg ? (msg.textContent = explain({ code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
+    if (o.offline()) return void (msg ? (msg.textContent = explain(kind, { code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
     const asked = msg?.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
     for (const b of asked) b.disabled = true;
     setBusy(true);
-    const end = release("switching theme", () => asked.forEach((b) => (b.disabled = false)));
+    const end = release(`switching ${kind}`, () => asked.forEach((b) => (b.disabled = false)));
     void api.call<{ packages: Row[] }>("PUT", ACTIVE, body).then((x) => {
       if (!x.ok) {
-        console.error(`admin packages: switching theme failed: ${x.error.code} (${x.error.status})`);
-        return void (msg?.isConnected ? (msg.textContent = explain(x.error, o.offline())) : toast(explain(x.error, o.offline())));
+        console.error(`admin packages: switching ${kind} failed: ${x.error.code} (${x.error.status})`);
+        return void (msg?.isConnected ? (msg.textContent = explain(kind, x.error, o.offline())) : toast(explain(kind, x.error, o.offline())));
       }
       closePop(false);
       rows = x.value.packages;
       draw();
       // Focus stays in the block: on the version just switched to, or the heading when the default theme came back;
-      // Appearance draws the block again, and the new one takes focus there too.
-      const key = "id" in body ? `${body.id}@${body.version}` : "heading";
-      focusOn(key);
+      // the page above draws the block again, and the new one takes focus there too.
+      focusOn(focus);
       toast(done);
-      o.changed(key);
+      o.changed(focus);
     }, end.caught).finally(end.done);
   }
 
   function use(r: Row, anchor: HTMLElement): void {
     const body = { id: r.id, version: r.version };
-    const done = t("admin.packages.now", { id: r.id, version: r.version });
-    // An unsigned theme runs only after the owner says so: nothing proves who made it.
-    if (r.signed) return activate(body, done);
-    ask(anchor, t("admin.packages.unsigned_q"), t("admin.packages.unsigned_hint", { id: r.id, version: r.version }), t("admin.packages.use_anyway"), (msg) => activate(body, done, msg));
+    const done = say(kind, "now", { id: r.id, version: r.version });
+    const at = `${r.id}@${r.version}`;
+    // An unsigned package runs only after the owner says so: nothing proves who made it.
+    if (r.signed) return activate(body, done, at);
+    ask(anchor, say(kind, "unsigned_q"), say(kind, "unsigned_hint", { id: r.id, version: r.version }), t("admin.packages.use_anyway"), (msg) => activate(body, done, at, msg));
   }
 
-  function stop(anchor: HTMLElement): void {
-    ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), msg));
+  function stop(r: Row, anchor: HTMLElement): void {
+    // A plugin stops at once; the stopped version becomes `previous` and its row offers Use again.
+    if (kind === "plugin") return activate({ id: r.id, off: true }, t("admin.packages.plugin_stopped", { id: r.id, version: r.version }), `${r.id}@${r.version}`);
+    ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), "heading", msg));
   }
 
   pick.addEventListener("change", () => {
     const file = pick.files?.[0];
     pick.value = "";
     if (!file || busy) return;
-    const say = (text: string, alert = true): void => {
-      note.replaceChildren(h("p", { class: alert ? "auth-alert" : "hint", role: alert ? "alert" : null }, text));
-    };
-    if (file.size > MAX_ZIP) return say(t("admin.packages.err_large"));
-    if (o.offline()) return say(t("admin.state.network_title"));
-    // A question left open would wait out the upload with its answer refused: it closes instead.
-    closePop(false);
-    setBusy(true);
-    const end = release(`upload of ${file.name}`);
-    say(t("admin.packages.uploading", { name: file.name }), false);
-    // Typed as a zip whatever the browser guessed (some give no type at all); the name stays for the dev mock.
-    void api.putBlob<Row>("/api/v1/packages/zip", new File([file], file.name, { type: "application/zip" }), "POST").then((x) => {
-      if (!x.ok) {
-        console.error(`admin packages: upload of ${file.name} failed: ${x.error.code} (${x.error.status})`);
-        return say(explain(x.error, o.offline()));
-      }
-      const r = x.value;
-      rows = [...rows.filter((y) => !(y.id === r.id && y.version === r.version)), r];
-      draw();
-      note.replaceChildren(installed(r, (b) => use(r, b)));
-    }, end.caught).finally(end.done);
+    const add = (r: Row): void => ((rows = [...rows.filter((y) => !(y.kind === r.kind && y.id === r.id && y.version === r.version)), r]), draw());
+    uploadZip({ kind, api, o, note, file, start: (what) => (setBusy(true), release(what)), add, use });
   });
 
-  const load = (): void => {
-    box.replaceChildren(loadingRows(2));
-    void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
-      // Owner only: a role without theme.manage sees the theme list above and nothing here.
-      if (!x.ok && x.error.code === "auth.forbidden") return box.replaceChildren();
-      if (!x.ok) return box.replaceChildren(failed(x.error, load));
-      if (!Array.isArray(x.value?.packages)) {
-        console.error("admin packages: the package list answer has no packages array", x.value);
-        return box.replaceChildren(failed({ code: "bad_response", status: 200 }, load));
-      }
-      rows = x.value.packages;
-      draw();
-      box.replaceChildren(section);
-      if (o.focus) focusOn(o.focus);
-    });
-  };
+  const load = (): void =>
+    loadPackages(box, api, section, (list) => ((rows = list), draw()), () => o.focus && focusOn(o.focus), load);
   load();
 }
