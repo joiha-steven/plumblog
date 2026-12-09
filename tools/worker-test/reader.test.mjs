@@ -16,6 +16,10 @@ const COVER_VARIANTS = JSON.stringify([
   { key: "media/1/cover-960.avif", width: 960, height: 480, bytes: 1, mime: "image/avif" },
 ]);
 const DAY = 86_400_000;
+/** A list row's language chips: links to the post's translations, outside the row itself. */
+const CHIPS = /<p class="lang-chips">[\s\S]*?<\/p>/g;
+/** A page's body without its language chips, for "this list has no such post" checks. */
+const rows = async (path) => (await text(path)).body.replace(CHIPS, "");
 const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
 const hash = createHash("sha256").update(TOKEN).digest("hex");
 
@@ -145,9 +149,11 @@ test("another language lives under /<lang>/, with alternates both ways", async (
   // translation (no not-translated page, no redirect).
   assert.equal((await text("/vi/hello-world")).status, 404);
 
-  // The home page and /page/N are the default language only, like the feed.
-  assert.doesNotMatch((await text("/")).body, /chao-the-gioi/);
-  assert.doesNotMatch((await text("/nothing")).body, /chao-the-gioi/);
+  // The home page and /page/N list the default language only, like the feed; a row links its
+  // translation only from its chips.
+  assert.match((await text("/")).body, /<p class="lang-chips"><a href="\/vi\/chao-the-gioi" hreflang="vi">/);
+  assert.doesNotMatch(await rows("/"), /chao-the-gioi/);
+  assert.doesNotMatch(await rows("/nothing"), /chao-the-gioi/);
   assert.match((await text("/vi/feed.xml")).body, /chao-the-gioi/);
   assert.doesNotMatch((await text("/feed.xml")).body, /chao-the-gioi/);
   const map = (await text("/sitemap.xml")).body;
@@ -160,7 +166,7 @@ test("each language has its own home, with its own feed links and hreflang", asy
   assert.equal(vi.status, 200, vi.body);
   assert.match(vi.body, /<html lang="vi"/);
   assert.match(vi.body, /href="\/vi\/chao-the-gioi"/);
-  assert.doesNotMatch(vi.body, /hello-world/, "only vi posts");
+  assert.doesNotMatch(vi.body.replace(CHIPS, ""), /hello-world/, "only vi posts (the original only from a chip)");
   assert.match(vi.body, /<link rel="canonical" href="https:\/\/blog\.test\/vi\/">/);
   assert.match(vi.body, /href="\/vi\/feed\.xml"/);
   assert.doesNotMatch(vi.body, /href="\/feed\.xml"/);
