@@ -177,7 +177,10 @@ const EDITOR_TYPE: &str = "/admin/editor-type.css";
 
 /// The editor loads this when it opens, so a theme switch shows at the next open and in-app
 /// navigation needs no page load. The sheet is rebuilt from checked values only
-/// (`Theme::editor_css`); `no-cache` plus an `ETag` of its bytes makes each open a cheap 304.
+/// (`Theme::editor_css`). One URL for every theme: `no-cache` plus an `ETag` of the sheet's bytes
+/// makes the browser ask again at each open, and the answer is a body-less 304 for the same sheet
+/// or the new sheet after a switch. The theme lookup (`prepare`, one site-row read once the
+/// theme is loaded) comes first either way: the `ETag` names the sheet, and the sheet is the theme's.
 async fn editor_type(req: &Request, env: &Env) -> Result<Response> {
     let css = match env.d1("DB") {
         Ok(d1) => {

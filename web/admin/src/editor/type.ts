@@ -2,14 +2,15 @@
  * The active theme's type for the editor: the Worker's /admin/editor-type.css (variables and font
  * rules rebuilt from checked values) as a stylesheet after the admin's own, whose defaults it
  * replaces. Started at the route (main.ts) and awaited by the frame, so it runs beside the post
- * and adds no wait of its own. A new link at every open, its URL new too: a theme switch shows the
- * next time the editor opens, and in-app navigation needs no page load. A failure, or no answer in
+ * and adds no wait of its own. A new link at every open, one stable URL: the answer is `no-cache` with
+ * an ETag, so every open is a conditional request (a 304 for the same theme, the new sheet for
+ * another), checked in Chrome and WebKit: a new link with the same href loads again and shows the
+ * current theme, never the last one's. In-app navigation needs no page load. A failure, or no answer in
  * 3 s, takes the link away again (a late sheet would move the text under the cursor) and leaves the
  * editor in the admin's own type, or in the last theme's, with a line in the console.
  */
 let typeLoad: Promise<void> | undefined;
 let atBoot = false;
-let opens = 0;
 let latest: HTMLLinkElement | undefined;
 /** The links not settled yet, each with what lets the open waiting for it go on. A settled link is off this list for good: its late answer, error or timer counts for nothing. */
 const waiting = new Map<Element, () => void>();
@@ -32,7 +33,7 @@ export function startEditorType(boot = false): void {
   latest = link;
   link.rel = "stylesheet";
   link.setAttribute("data-editor-type", "");
-  link.href = `/admin/editor-type.css?${Date.now()}-${++opens}`;
+  link.href = "/admin/editor-type.css";
   typeLoad = new Promise<void>((done) => {
     waiting.set(link, done);
     const fail = (why: string): void => {

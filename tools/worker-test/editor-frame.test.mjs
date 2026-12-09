@@ -472,7 +472,15 @@ function seedDraft(page, key, draft) {
 
 const shiftObserver = () => {
   window.__shifts = [];
-  new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
+  // What moved and when, so a failure on a runner says which element and from where to where.
+  window.__shiftInfo = [];
+  new PerformanceObserver((l) => {
+    for (const e of l.getEntries()) {
+      window.__shifts.push(e.value);
+      const box = (r) => `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+      window.__shiftInfo.push(`${Math.round(e.startTime)}ms ${e.value.toFixed(4)}: ` + (e.sources ?? []).map((x) => `${x.node?.nodeName}.${x.node?.className} ${box(x.previousRect)} -> ${box(x.currentRect)}`).join("; "));
+    }
+  }).observe({ type: "layout-shift", buffered: true });
 };
 
 /** The frame's lines as text, and its title. */
@@ -543,7 +551,7 @@ for (const kind of ["post", "new"]) {
       assert.ok(sel.focused, "the editor has focus");
       assert.ok(sel.line?.startsWith("Second local"), `caret line: ${sel.line}`);
       assert.equal(sel.offset, 10, "the caret is where the frame was clicked, in the draft");
-      assert.deepEqual(await page.evaluate(() => window.__shifts), [], "layout shifts");
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
     } finally {
       await context.close();
     }

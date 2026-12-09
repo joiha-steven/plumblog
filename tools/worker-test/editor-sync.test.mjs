@@ -178,7 +178,9 @@ test("a new post is saved to the server, then updated, and a concurrent change a
     assert.equal(slow.length, 1, "exactly one post");
     assert.equal(slow[0].markdown, "Alpha. Beta.");
     assert.equal(new URL(page.url()).pathname, `/admin/posts/${slow[0].id}`);
-    problems.splice(before6, problems.length - before6, ...problems.slice(before6).filter((x) => !/ERR_INTERNET_DISCONNECTED|no response/.test(x)));
+    // The blip also cuts the theme's type sheet the redrawn editor asks for: Chrome logs that as a plain
+    // ERR_FAILED (no URL), and the editor says so itself and keeps the admin's own type.
+    problems.splice(before6, problems.length - before6, ...problems.slice(before6).filter((x) => !/ERR_INTERNET_DISCONNECTED|no response|^console: Failed to load resource: net::ERR_FAILED$|the theme's type did not load/.test(x)));
 
     assert.deepEqual(problems, []);
   } finally {

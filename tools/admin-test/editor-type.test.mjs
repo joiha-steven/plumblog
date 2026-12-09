@@ -1,5 +1,5 @@
 // The editor's theme type (web/admin/src/editor/type.ts): a stylesheet link started at the route, one
-// per open with a URL of its own, the last theme's link kept until the new one is in, and never
+// per open with one stable URL, the last theme's link kept until the new one is in, and never
 // a failure for the editor: it keeps the admin's own type.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,7 +29,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 test("a link per open, the old one kept until the new one is in; the boot's start and the route's are one", async () => {
   startEditorType(true);
   assert.equal(links().length, 1);
-  assert.match(links()[0].href, /^\/admin\/editor-type\.css\?\d+-\d+$/);
+  assert.equal(links()[0].href, "/admin/editor-type.css");
   startEditorType(); // the route of the same open
   assert.equal(links().length, 1);
   const ready = editorTypeReady();
@@ -38,7 +38,7 @@ test("a link per open, the old one kept until the new one is in; the boot's star
   // A theme switch: the next open adds its own link, and the first goes when it has loaded.
   startEditorType();
   assert.equal(links().length, 2);
-  assert.notEqual(links()[0].href, links()[1].href);
+  assert.equal(links()[0].href, links()[1].href, "one URL for every open: the server's ETag tells a theme switch");
   const next = editorTypeReady();
   settle(links()[1], "onload");
   await next;
@@ -112,5 +112,5 @@ test("a link taken away by a newer one says nothing when its own 3 s are up, and
     console.error = log;
   }
   assert.deepEqual(errors, []);
-  assert.equal(links().at(-1) !== undefined && links().length, 1);
+  assert.equal(links().length, 1);
 });
