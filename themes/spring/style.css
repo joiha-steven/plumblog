@@ -28,6 +28,8 @@
   --space: 1.1em;      /* block gap outside posts */
   --line: calc(var(--fs) * var(--lh)); /* one body line: post spacing is counted in it, so text keeps one rhythm */
   --gutter: clamp(1rem, 4vw, 2rem);
+  --lay-measure: var(--measure); /* the core layout sheet's column, and the owner's width option */
+  --lay-gutter: var(--gutter);
   /* Shapes, sizes and depth: the admin design language (docs/design.md, Admin design language). */
   --r-sm: 4px;   /* inline code, kbd */
   --r-md: 6px;   /* checkboxes, small marks */
@@ -286,11 +288,6 @@ figure { margin-inline: 0; }
 video { aspect-ratio: 16 / 9; }
 figure img, video { display: block; width: 100%; border-radius: var(--r-item); background: var(--c-surface); }
 figcaption { margin-top: .7em; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); }
-@media (max-width: 40rem) {
-  .prose figure.wide { margin-inline: calc(-1 * var(--gutter)); }
-  .prose figure.wide img { border-radius: 0; }
-  .prose figure.wide figcaption { padding-inline: var(--gutter); }
-}
 
 
 /* Tables scroll inside their box instead of widening the page. */
@@ -401,6 +398,9 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .live-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-1) var(--s-4); margin: 0; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
 .live-foot a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .live-note { margin: 0; padding: var(--s-4); font-size: var(--t-sm); color: var(--c-text-2); }
+/* Wider, the panel covers the list's titles but not the dates hanging left of them: the page behind
+   fades, so no date is left beside the panel without its row. */
+@media (min-width: 64.001rem) { :root:has(.search-panel:not([hidden])) main { opacity: .15; } }
 @media (max-width: 64rem) {
   /* Phones and tablets: over the header itself. Below it the panel's edge cut the first line of
      the page. Centred on the header's last 4rem, so it covers the search button and its shadow

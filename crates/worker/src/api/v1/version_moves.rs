@@ -20,7 +20,6 @@ const MOVES: &[RouteId] = &[
     RouteId::SeriesMerge,
     RouteId::MediaUpdate,
     RouteId::MediaVariant,
-    RouteId::MediaCleanCommit,
     RouteId::CommentModerate,
     RouteId::CommentDelete,
     RouteId::RedirectPut,
@@ -74,18 +73,6 @@ const EXEMPT: &[(RouteId, &str)] = &[
     (
         RouteId::MediaDelete,
         "only an item no post uses can be deleted",
-    ),
-    (
-        RouteId::MediaCleanStage,
-        "writes new copies to R2 only; pages change at the commit",
-    ),
-    (
-        RouteId::MediaCleanDiscard,
-        "drops staged copies no page names",
-    ),
-    (
-        RouteId::MediaCleanTrash,
-        "deletes old files after the commit moved every page off them",
     ),
     (RouteId::WebhookCreate, "outgoing webhooks; admin only"),
     (RouteId::WebhookUpdate, "outgoing webhooks; admin only"),

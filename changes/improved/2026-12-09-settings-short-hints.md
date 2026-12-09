@@ -1,0 +1,1 @@
+- Settings explanations are shorter. Under each field you see one short line, and the rest (defaults, limits, what a switch keeps or drops) opens with the field's ? button. This covers the site icon and share image, time zone, comments, the upload limits, the Cloudflare plan, anonymity mode and a redirect's old path.

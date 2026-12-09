@@ -17,6 +17,10 @@
 {#- Only posts with code pay for the highlighter; without it code is plain, readable text. #}
 <script src="{{ asset("highlight.js") }}" defer></script>
 {%- endif %}
+{%- if post.has_code or post.has_math or 'class="table"' in post.html %}
+{#- Code, tables and formulas wider than the column scroll in their box; only posts with one load this. #}
+<script src="{{ asset("scroll.js") }}" defer></script>
+{%- endif %}
 {%- if 'class="callout"' in post.html %}
 {#- Callout labels come from the locale, so the stylesheet reads them as custom properties;
     css_string quotes them for CSS (HTML escaping would show "&amp;" in a label). #}
@@ -82,7 +86,7 @@
   </nav>
   {%- endif %}
   {#- post.html is rendered from Markdown on save and sanitized by core; it is trusted here. #}
-  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}" data-selected="{{ t("post.code_selected") }}" data-wrap="{{ t("post.wrap_code") }}" data-scroll-code="{{ t("post.scroll_code") }}" data-scroll-table="{{ t("post.scroll_table") }}" data-scroll-math="{{ t("post.scroll_math") }}">
+  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}" data-selected="{{ t("post.code_selected") }}" data-wrap="{{ t("post.wrap_code") }}" data-scroll-code="{{ t("post.scroll_code") }}" data-scroll-table="{{ t("post.scroll_table") }}" data-scroll-math="{{ t("post.scroll_math") }}" data-scroll-code-n="{{ t("post.scroll_code_n") }}" data-scroll-table-n="{{ t("post.scroll_table_n") }}" data-scroll-math-n="{{ t("post.scroll_math_n") }}">
 {{ post.html | safe }}
   </div>
   <footer class="post-foot">
@@ -123,7 +127,8 @@
   {%- if comments.more %}
   <p class="comments-empty">{{ t("comments.latest_only", n=comments.items | length) }}</p>
   {%- endif %}
-  {%- else %}
+  {%- elif comments.open %}
+  {#- Closed and empty says "closed" once, below; "no comments yet" over it would cancel itself. #}
   <p class="comments-empty">{{ t("comments.empty") }}</p>
   {%- endif %}
   {#- The form redirects back with ?comment=pending or ?comment=error&code=<code>. The page is
