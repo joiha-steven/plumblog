@@ -50,24 +50,42 @@ fn columns(c: char) -> usize {
 }
 
 /// The text of a code block's inner HTML: tags dropped, the four escapes the renderer writes undone.
+/// One pass with no `replace` chain, which costs the wasm more than the rule is worth.
+#[inline(never)] // one copy in the wasm, not one per caller
 fn code_text(inner: &str) -> String {
+    const ESCAPES: [(&str, char); 4] = [
+        ("&lt;", '<'),
+        ("&gt;", '>'),
+        ("&quot;", '"'),
+        ("&amp;", '&'),
+    ];
     let mut out = String::with_capacity(inner.len());
     let mut in_tag = false;
-    for c in inner.chars() {
+    let mut skip = 0;
+    for (i, c) in inner.char_indices() {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
         match c {
             '<' => in_tag = true,
             '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
+            _ if in_tag => {}
+            '&' => match ESCAPES.iter().find(|(e, _)| inner[i..].starts_with(e)) {
+                Some((e, plain)) => {
+                    out.push(*plain);
+                    skip = e.len() - 1;
+                }
+                None => out.push(c),
+            },
+            _ => out.push(c),
         }
     }
-    out.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&amp;", "&")
+    out
 }
 
 /// Marks each code block that has a line over [`WIDE_COLUMNS`] columns `class="code wide"`.
+#[inline(never)] // one copy in the wasm, not one per caller
 fn wide_code(html: &str) -> String {
     const OPEN: &str = "<div class=\"code\"";
     const CLOSE: &str = "</code></pre></div>";
@@ -98,41 +116,41 @@ fn wide_code(html: &str) -> String {
 const WIDE_TABLE_COLUMNS: usize = 5;
 
 /// Width of the longest piece of a cell that cannot wrap: a word, or a whole inline code span.
-/// East Asian letters break anywhere, so each counts as its own piece.
+/// East Asian letters break anywhere, so each counts as its own piece. A single pass over the
+/// cell's HTML: tags and the tail of an `&...;` escape add nothing.
+#[inline(never)] // one copy in the wasm, not one per caller
 fn unbreakable(cell: &str) -> usize {
-    let mut joined = String::with_capacity(cell.len());
-    let mut in_code = false;
-    let mut rest = cell;
-    while let Some(i) = rest.find(['<', ' ']) {
-        let (head, tail) = rest.split_at(i);
-        joined.push_str(head);
-        if tail.starts_with("<code") {
-            in_code = true;
-        } else if tail.starts_with("</code") {
-            in_code = false;
-        }
-        joined.push(if tail.starts_with(' ') && in_code {
-            '\u{a0}'
-        } else {
-            tail.chars().next().unwrap()
-        });
-        rest = &tail[1..];
-    }
-    joined.push_str(rest);
-    let mut best = 0;
-    for word in code_text(&joined).split(|c: char| c.is_ascii_whitespace()) {
-        let mut run = 0;
-        for c in word.chars() {
-            if columns(c) == 2 {
-                best = best.max(run).max(2);
-                run = 0;
-            } else {
-                run += 1;
+    let (mut best, mut run, mut span) = (0, 0, 0);
+    let (mut tag, mut in_tag, mut in_code, mut in_escape) = (0, false, false, false);
+    for (i, c) in cell.char_indices() {
+        if in_tag {
+            if c == '>' {
+                in_tag = false;
+                let name = &cell[tag..i];
+                if name.starts_with("code") {
+                    in_code = true;
+                } else if name.starts_with("/code") {
+                    in_code = false;
+                    best = best.max(span);
+                    span = 0;
+                }
             }
+        } else if c == '<' {
+            (in_tag, tag) = (true, i + 1);
+        } else if in_escape {
+            in_escape = c != ';';
+        } else if in_code {
+            span += columns(c);
+            in_escape = c == '&';
+        } else if c.is_ascii_whitespace() || columns(c) == 2 {
+            best = best.max(run).max(columns(c) * (columns(c) - 1));
+            run = 0;
+        } else {
+            run += 1;
+            in_escape = c == '&';
         }
-        best = best.max(run);
     }
-    best
+    best.max(run).max(span)
 }
 
 /// Marks each table box that cannot wrap into the text column `class="table wide"`: five or more
@@ -140,6 +158,7 @@ fn unbreakable(cell: &str) -> usize {
 /// more than [`WIDE_COLUMNS`], or one such piece over it alone. A "term + long sentence" table
 /// wraps fine and stays plain. The browser decides the real width, so a flagged table that fits
 /// loses nothing. Done here so posts stored earlier get it too.
+#[inline(never)] // one copy in the wasm, not one per caller
 fn wide_tables(html: &str) -> String {
     const OPEN: &str = "<div class=\"table\">";
     const CLOSE: &str = "</table></div>";

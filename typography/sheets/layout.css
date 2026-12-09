@@ -1,47 +1,40 @@
-/* Reading layout: the text column and what may leave it. A theme gives the column's width
-   (--lay-measure) and its side margin (--lay-gutter); the post's top-level wide and full figures,
-   tables and long code use the room beside the column, and never reach past the screen. */
+/* Reading layout: the column (--lay-measure, --lay-gutter) and what may leave it. */
 :root {
   --lay-measure: var(--ty-measure);
-  --lay-gutter: 1rem; /* side margin; a theme may make it grow with the screen */
-  --lay-wide: calc(var(--lay-measure) * 1.35); /* a wide figure, table or code block */
-  /* Each side keeps its margin and the notch, rounded corner or hinge the screen reports. */
+  --lay-gutter: 1rem;
+  --lay-wide: calc(var(--lay-measure) * 1.35);
   --lay-pad-l: max(var(--lay-gutter), env(safe-area-inset-left, 0px));
   --lay-pad-r: max(var(--lay-gutter), env(safe-area-inset-right, 0px));
-  --lay-room: calc(100vw - var(--lay-pad-l) - var(--lay-pad-r)); /* what a column may use */
+  --lay-room: calc(100vw - var(--lay-pad-l) - var(--lay-pad-r));
   --lay-col: min(var(--lay-measure), var(--lay-room));
-  --lay-x: min(var(--lay-wide), var(--lay-room)); /* the widest a breakout goes: never under the column */
+  --lay-x: min(var(--lay-wide), var(--lay-room));
 }
 
-/* A column of its own, for a theme with no wrapper: centred, never under a notch. */
-.lay-column { box-sizing: content-box; max-width: var(--lay-measure); margin-inline: auto; padding-left: var(--lay-pad-l); padding-right: var(--lay-pad-r); } /* env() insets are physical: left stays left in RTL */
+/* For a theme with no wrapper. Insets are physical: left stays left in RTL. */
+.lay-column { box-sizing: content-box; max-width: var(--lay-measure); margin-inline: auto; padding-left: var(--lay-pad-l); padding-right: var(--lay-pad-r); }
 
-/* Figures: the picture fills its box; the caption sits close under it. */
 :where(.prose) figure img { display: block; width: 100%; height: auto; }
 :where(.prose) figcaption { margin-top: .6em; }
 
-/* `![alt](url#wide)` and `#full`. Wide stays centred on the column and grows to --lay-x; full
-   reaches both screen edges. Phones show wide the same way, edge to edge. */
+/* `#wide` grows to --lay-x; `#full` reaches both screen edges, and so does wide on phones. */
 .prose > figure.wide { margin-inline: calc((100% - var(--lay-x)) / 2); }
 .prose > figure.full { margin-inline: calc(50% - 50vw); }
 .prose > figure.full img { border-radius: 0; }
 .prose > figure:is(.wide, .full) > figcaption { max-width: var(--lay-col); margin-inline: auto; }
-html:has(.prose > figure:is(.wide, .full)) { overflow-x: clip; } /* 100vw counts a classic scrollbar */
+html:has(.prose > figure:is(.wide, .full)) { overflow-x: clip; }
 @media (max-width: 40rem) {
   .prose > figure.wide { margin-inline: calc(50% - 50vw); }
   .prose > figure.wide img { border-radius: 0; }
 }
 
-/* A `table.wide` (five columns or a long row, marked when the page is built) or block of code wider than the column scrolls inside a box that reaches --lay-x. The
-   table's padding keeps its own edges on the column, so a narrow one does not move. */
+/* Tables and code that cannot wrap (marked at page build) scroll in a box up to --lay-x. */
 .prose > .table.wide { margin-inline: calc((100% - var(--lay-x)) / 2); padding-inline: calc((var(--lay-x) - 100%) / 2); }
 .prose > .code.wide { margin-inline: calc((100% - var(--lay-x)) / 2); }
 
-/* A breakout starts below anything floated beside the column (a theme's sidenote, whose margin
-   box has no width), so its wide box never runs under it. Both sides: a float may be physical. */
+/* A breakout starts below a sidenote floated in the margin. */
 .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { clear: both; }
 
-/* An unfolded foldable shows two screens with a hinge between: nothing crosses it. */
+/* A foldable's hinge: nothing crosses it. */
 @media (horizontal-viewport-segments: 2) {
   .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { margin-inline: 0; padding-inline: 0; }
   .prose > figure.full img { border-radius: inherit; }
