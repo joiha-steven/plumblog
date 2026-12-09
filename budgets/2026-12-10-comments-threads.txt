@@ -1,4 +1,6 @@
-# why: the threads view's page rules in css/pages/comments.css (indented reply, muted hidden stub, reply box), the one page sheet that ships inside app.css; measured by a local scripts/admin-build on this branch (CI's number on a merge with main replaces it).
+# why: the threads view's page rules in css/pages/comments.css (indented reply, muted hidden stub, reply box), the one page sheet that ships inside app.css; the file's CI run on a merge with main passed with these lines (css 23874 against 23879).
 css 23
-# why: the same css bytes counted in the editor-load total (shell + editor + css + text); measured locally.
+# why: the same css bytes counted in the editor-load total (shell + editor + css + text); CI measured 192034 against 192040.
 editor-load 24
+# why: C4a's two statements for the threads view (first-of-thread page, thread bodies), the owner's reply with its checks and log line, the new route, tool name and item keys; measured 4220491 by CI (check shard 1/8 on the head 5410a8ce merged with main).
+wasm-raw 15362
