@@ -55,6 +55,7 @@ export const ERROR_CODES = [
   "package.invalid",
   "package.incomplete",
   "package.key_changed",
+  "package.in_use",
   "store.daily_limit",
   "settings.languages_over_budget",
   "settings.languages_over_d1",

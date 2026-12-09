@@ -61,7 +61,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateProbeRefused
         | ErrorCode::UpdateRollbackFirst
         | ErrorCode::PackageIncomplete
-        | ErrorCode::PackageKeyChanged => 409,
+        | ErrorCode::PackageKeyChanged
+        | ErrorCode::PackageInUse => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,

@@ -10,6 +10,8 @@
  * Flags `?packages=`: `active` (ink/paper 1.2.0 in use, 1.1.0 previous; the theme list above still names Spring), `empty` (none yet),
  * `error` (the list fails), `unsigned` (the previous version is unsigned), `slow` (an upload takes 20 s),
  * `plugins-empty` (no uploaded plugins).
+ * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
+ * `package.in_use` for one in use or previous, and answers the list.
  * `?role=writer`: 403 on every route.
  */
 
@@ -70,8 +72,20 @@ export function packagesMock(params: URLSearchParams) {
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
     if (method === "PUT" && path === "/api/v1/packages/plugins/active") return activatePlugin<T>(body as JsonBody | undefined);
+    if (method === "DELETE") return remove<T>(path);
     return undefined;
   };
+
+  function remove<T>(path: string): Result<T> {
+    const m = /^\/api\/v1\/packages\/(theme|plugin)s\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
+    if (!m) return fail("store.not_found", 404);
+    const [, kind, author, name, version] = m.map((x) => decodeURIComponent(x ?? ""));
+    const at = rows.find((r) => r.kind === kind && r.id === `${author}/${name}` && r.version === version);
+    if (!at) return fail("store.not_found", 404);
+    if (at.status !== "installed") return fail("package.in_use", 409);
+    rows = rows.filter((r) => r !== at);
+    return list<T>();
+  }
 
   function upload<T>(file: Blob): Result<T> {
     const name = (file instanceof File ? file.name : "theme.zip").toLowerCase();
