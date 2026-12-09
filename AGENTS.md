@@ -1,6 +1,6 @@
 # AGENTS.md
 
-How to work on plumblog. What to build, and why, is in `docs/ARCHITECTURE.md`; read the section you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
+How to work on plumblog. What to build, and why, is in `docs/ARCHITECTURE.md`; UI and design rules in `docs/design.md`; read the section you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
 
 ## Commands
 
