@@ -46,8 +46,8 @@ const addressOf = (client) => {
 };
 
 /** One form post: the status, where it went, the key it set, and the Set-Cookie line. */
-async function send(fields, { client = "default", key, slug = POST } = {}) {
-  const body = new URLSearchParams({ "cf-turnstile-response": "pass", ...fields }).toString();
+async function send(fields, { client = "default", key, slug = POST, token = "pass" } = {}) {
+  const body = new URLSearchParams({ ...(token === null ? {} : { "cf-turnstile-response": token }), ...fields }).toString();
   const res = await fetch(`${worker.url}${slug}/comments`, {
     method: "POST",
     redirect: "manual",
@@ -251,4 +251,26 @@ test("a thread whose root is no longer shown takes no replies", async () => {
   const r = await send({ name: "Ann", body: "answering into the void", reply_to: String(reply.id) }, { client: "rootless-2", key });
   assert.equal(r.to, error("comments.form_invalid"));
   assert.equal(last().id, reply.id, "nothing was stored");
+});
+
+test("edit and delete need no Turnstile token, but the address limiter still counts them", async () => {
+  const { key } = await trusted("no-widget");
+  await send({ name: "Ann", body: "first draft" }, { client: "no-widget", key });
+  const c = last();
+  // No token field at all, and a token no browser could send: both are fine for the author.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "second draft" }, { client: "nw-1", key, token: null })).to, to("edited"));
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "third draft" }, { client: "nw-2", key, token: "x" })).to, to("edited"));
+  assert.equal(row(c.id).body, "third draft");
+  // A new comment and a reply still need the token.
+  assert.equal((await send({ name: "Ann", body: "no token" }, { client: "nw-3", key, token: null })).to, error("comments.check_failed"));
+  // Forgetting a browser never needed one.
+  assert.equal((await send({ action: "forget" }, { client: "nw-4", token: null })).to, to("forgotten"));
+  // The limiter is the post limiter: the sixth attempt from one address is refused.
+  const seen = [];
+  for (let i = 0; i < 7; i++) seen.push((await send({ action: "edit", id: String(c.id), body: `e${i}` }, { client: "nw-flood", key, token: null })).to);
+  assert.equal(seen.filter((t) => t === to("edited")).length, 5);
+  assert.deepEqual(seen.slice(5), [error("comments.rate_limited"), error("comments.rate_limited")]);
+  // A wrong key is still refused, and costs the same limiter.
+  assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-5", key: "b".repeat(64), token: null })).to, error("auth.forbidden"));
+  assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-6", key, token: null })).to, to("deleted"));
 });

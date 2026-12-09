@@ -31,8 +31,12 @@ one level deep, and an author may fix or take back a comment for 15 minutes.
   key cookie is still set on a refusal, so a retry is the same browser. Unknown `action=` values
   are refused. Edit and delete act only through the URL of the comment's own post.
 - **One route.** Edit, delete and forget post to the comment form's own URL with `action=`, so the
-  route table is unchanged and each write passes the same Turnstile and per-address gate (a wrong
-  key costs a D1 read like a post does). Forget only clears the cookie.
+  route table is unchanged and a new comment or reply passes Turnstile and the per-address gate.
+  Edit and delete (C3a) carry no Turnstile token: the key is an HttpOnly `__Host-` SameSite cookie
+  bound to that browser's own comments, so a bot gains nothing it did not already pass
+  Turnstile for, and the widget would only add friction and weight to a small form. They stay
+  behind the same per-address limiter as posts (every attempt counts; a wrong key costs a D1 read
+  like a post does). Forget only clears the cookie, behind no check at all.
 - **Schema.** Migration 0041 adds `commenters` and five columns on `comments`
   (`commenter_id`, `author_user_id`, `reply_to_id`, `edited_at`, `edit_locked`), nothing backfilled. Each new
   foreign key has a partial index (`WHERE col IS NOT NULL`): a parent delete finds children by

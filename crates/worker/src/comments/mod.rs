@@ -1,8 +1,10 @@
 //! `POST /<slug>/comments` (and `/<lang>/<slug>/comments`): a reader's comment form (docs/ARCHITECTURE.md, Reader site).
 //!
 //! Order, cheapest refusal first, and nothing written before the gate has passed: method and
-//! form shape (64 KB cap) -> token shape (no D1 read or fetch before it) -> post exists, published, comments open -> name and body limits ->
-//! [`CommentGate::precheck`] (read-only per-IP cap) -> [`CommentGate::verify`] (Turnstile) ->
+//! form shape (64 KB cap) -> token shape (no D1 read or fetch before it; not for the author's
+//! own edit or delete, which carry none) -> post exists, published, comments open -> name and body limits ->
+//! [`CommentGate::precheck`] (read-only per-IP cap) -> [`CommentGate::verify`] (Turnstile; not for
+//! edit and delete) ->
 //! [`CommentGate::record`] (count the attempt) -> insert as
 //! pending -> one `comment.created` system log entry (ids only) -> 303 to
 //! `<post>?comment=pending#comments`. Every refusal is a 303 to
@@ -368,13 +370,14 @@ async fn accept(
     if form.action == "forget" {
         return Accept::Stored(Done::Forgotten, Some(trust::clear_cookie()));
     }
+    let own = matches!(form.action.as_str(), "edit" | "delete");
     // Before the post lookup: a token no browser could send costs no D1 read and no fetch.
-    // Refused as a failed check; the log line has the length only, never the token.
-    if !token_well_shaped(&form.token) {
+    // Refused as a failed check; the log line has the length only, never the token. Edit and
+    // delete carry none: see the check below.
+    if !own && !token_well_shaped(&form.token) {
         let detail = format!("malformed token ({} bytes)", form.token.len());
         return Accept::Refused(Error::new(ErrorCode::CommentCheckFailed, detail));
     }
-    let own = matches!(form.action.as_str(), "edit" | "delete");
     if own && (form.key.is_none() || form.target.is_none()) {
         return Accept::Refused(Error::new(ErrorCode::Forbidden, "no key or no comment"));
     }
@@ -402,11 +405,14 @@ async fn accept(
     let ip = form.remote_ip.as_deref();
     // An address at its cap is refused by one read, with no siteverify call. Then the token
     // is checked, and only a valid one is counted: a flood without tokens writes nothing.
-    // Edits and deletes pass the same gate: a wrong key costs a D1 read like a post does.
+    // Edits and deletes pass the same limiter (not Turnstile): a wrong key costs a D1 read like a post does.
     if let Err(e) = gate.precheck(ip).await {
         return Accept::Refused(e);
     }
-    if let Err(e) = gate.verify(&form.token, ip).await {
+    // No Turnstile for the author's own edit or delete: the key is an HttpOnly `__Host-`
+    // SameSite cookie tied to that browser's own comments, so a bot gains nothing it did not
+    // already pass Turnstile for. They stay behind the per-address limiter, which counts them.
+    if !own && let Err(e) = gate.verify(&form.token, ip).await {
         return Accept::Refused(e);
     }
     if let Err(e) = gate.record(ip).await {
