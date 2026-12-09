@@ -48,6 +48,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         zone: plumblog_render::Zone::UTC,
+        sections: Vec::new(),
         day_only: false,
         this_year: None,
         nav: vec![],
@@ -254,6 +255,7 @@ fn a_post() -> Post {
         series: None,
         related: vec![],
         author: None,
+        primary_tag: None,
     }
 }
 
