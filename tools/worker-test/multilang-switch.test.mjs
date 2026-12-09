@@ -96,6 +96,9 @@ function assertBound(log, what) {
   const got = saveCost(log);
   console.log(`${what}: bound ${m[1]} rows, D1 wrote ${got.written} and read ${got.read}`);
   assert.ok(Number(m[1]) >= got.written, `${what}: bound ${m[1]} below the ${got.written} rows written`);
+  // Coarse on purpose (a group with a main-language post costs no fallback row), but not wild:
+  // drift of the per-post factors past 10x the rows written plus 10,000 fixed rows shows here.
+  assert.ok(Number(m[1]) <= 10 * got.written + 10_000, `${what}: bound ${m[1]} far above the ${got.written} rows written`);
   return got;
 }
 
@@ -330,7 +333,7 @@ test("a lost dirty set: the bound is reserved, then settled to the real rows", a
   const got = saveCost(log);
   console.log(`reserved ${est} (the bound), D1 wrote ${got.written}; the guard read ${guardRead} rows`);
   assert.ok(Number(est) > got.written, "the bound is above the real rows");
-  assert.ok(Number(guardRead) < 1_000, `the guard reads counters only: ${guardRead}`);
+  assert.ok(Number(guardRead) < 3_000, `the guard reads counters and index entries only: ${guardRead}`);
   await new Promise((r) => setTimeout(r, 300));
   const day = w.query("SELECT day_rows FROM rate_counts WHERE key = 'write:user:1'")[0].day_rows;
   assert.ok(day < Number(est), `settled to the real rows: ${day} < ${est}`);

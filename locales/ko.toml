@@ -3043,6 +3043,7 @@ package_key_changed = "테마 업로드가 거부됐어요: 이전 버전은 다
 package_in_use = "테마 또는 플러그인 버전을 삭제하지 않았어요: 사용 중이거나 되돌리기용으로 보관 중이에요"
 settings_languages_over_budget = "사이트 언어 변경이 거부됐어요. 토큰이나 계정의 하루 쓰기 한도를 넘게 돼요"
 settings_languages_over_d1 = "사이트 언어 변경이 거부됐어요. 무료 요금제의 하루 데이터베이스 쓰기 한도를 넘게 돼요"
+settings_languages_over_save = "사이트 언어 변경이 거부됐어요. 다시 만드는 과정에서 한 번에 너무 많은 데이터베이스 행을 읽거나 써야 해요"
 settings_multilang_invalid = "언어 설정이 거부됐어요. 두 선택지 중 하나가 아닌 값이었어요"
 settings_anonymity_on = "시간대 변경이 거부됐어요. 익명 모드가 켜져 있어서 사이트는 UTC로 동작해요"
 settings_multilang_slug_clash = "언어 변경이 거부됐어요. 다국어를 끄면 주 언어로 나열된 글들의 주소가 겹쳐요"

@@ -180,6 +180,9 @@ stable_codes! {
         // (`plan::Limits::d1_daily_rows` minus what the write counters saw today): nothing was
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
+        // Retired (2026-12-09, decision language-change-guard): never sent now. Kept so system
+        // log rows written by v0.1.0 and v0.1.1 (`api.limit_refused`) still read and show.
+        LanguagesOverSave => "settings.languages_over_save",
         // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
         MultilangInvalid => "settings.multilang_invalid",
         // A setting anonymity mode turns off (the site time zone) was written while the mode
@@ -664,6 +667,7 @@ mod tests {
             "settings.languages_over_budget",
         ),
         (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
+        (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
         (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
         (ErrorCode::AnonymityOn, "settings.anonymity_on"),
         (

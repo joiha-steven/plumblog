@@ -15,12 +15,18 @@ fn read_entry(r: &mut Row) -> Result<LogEntry> {
         .ok_or_else(|| storage("query_log", &format!("bad request id {raw_request:?}")))?;
     let kind = r.code("event kind", EventKind::parse)?;
     let actor = r.opt_int()?.map(UserId);
-    let error = r.opt_code("error", ErrorCode::parse)?;
+    // An unknown code (a row from another version) must not fail the whole list: shown raw.
+    let raw_error = r.opt_text()?;
+    let error = raw_error.as_deref().and_then(ErrorCode::parse);
     let detail = r.text()?;
     let actor_name = r.opt_text()?;
+    let mut event = Event::restore(at_ms, request_id, kind, actor, error, &detail);
+    if let (None, Some(raw)) = (error, raw_error.as_deref()) {
+        event = event.field("stored_error", raw);
+    }
     Ok(LogEntry {
         id,
-        event: Event::restore(at_ms, request_id, kind, actor, error, &detail),
+        event,
         actor_name,
     })
 }

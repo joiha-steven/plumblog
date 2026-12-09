@@ -1152,7 +1152,6 @@ test("turning on refused for the day's writes says so plainly, and the switch sh
   assert.match(bad.$("#set-multilang-err").textContent, /^Choose one of the two choices/);
 });
 
-
 test("turning off refused for the day's writes says Still on, in the switch's own spot, and the switch stays on", async () => {
   const resets_at = Date.UTC(2026, 11, 2);
   const time = new Date(resets_at).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });

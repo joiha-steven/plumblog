@@ -3043,6 +3043,7 @@ package_key_changed = "佈景主題的上傳被拒絕：之前的版本用另一
 package_in_use = "未移除佈景主題或外掛程式的這個版本：它正在使用，或被保留用於復原"
 settings_languages_over_budget = "網站語言的變更被拒絕：這會超出某個權杖或帳號的每日寫入上限"
 settings_languages_over_d1 = "網站語言的變更被拒絕：這會超出免費方案每日的資料庫寫入次數"
+settings_languages_over_save = "網站語言的變更被拒絕：重建時，單次儲存會讀取或寫入過多資料庫列"
 settings_multilang_invalid = "語言設定被拒絕：它的值不是兩個選項之一"
 settings_anonymity_on = "時區的變更被拒絕：匿名模式已開啟，網站使用 UTC"
 settings_multilang_slug_clash = "語言的變更被拒絕：關閉多語言後，列在主要語言下的文章會使用相同的網址"

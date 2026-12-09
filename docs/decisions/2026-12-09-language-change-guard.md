@@ -6,8 +6,10 @@ language change writes, then refused it when it did not fit the day. The point w
 one change from burning D1 Free's 100,000 rows a day. Issue #618 asked for a simpler guard:
 (a) refuse above N posts, or (b) run the change from the CLI in batches.
 
-Measured on a copy (a worker over local D1, one translation group per post, 3 tags each, every
-3rd post in a series; rows are D1's `rows_written` for the settings save, index entries billed):
+Measured on 2026-12-09 with a throwaway Worker test on the PM's Mac (wrangler dev, local D1; a
+scratch copy of `tools/worker-test/lang-guard-sizes.test.mjs`'s fixture run on the old build; one
+translation group per post, 3 tags each, every 3rd post in a series; rows are the `rows_written`
+the Worker logs for the settings save, which counts index entries):
 
 | site posts | posts in fr | add fr | per post | drop fr | per post |
 |---|---|---|---|---|---|
@@ -20,20 +22,26 @@ It is linear in the posts of the language being added or dropped (since migratio
 `by_lang` build writes rows only for its own posts), and in tags per post.
 
 Decision: (a). A guard, not an estimator: the bound is `posts x (8 + 3 x tags per post)` for an
-add, `rows x (2 + tags per post)` for a drop, `site posts x (4 + 2 x tags per post)` for the
-fallback rows a `multilang` flip builds or deletes, plus a frozen language's dirty groups
+add, `rows x (2 + tags per post)` for a drop, `posts outside the main language x (5 + 6 x tags per post)` for the
+fallback rows (measured 60,707 rows for 2,900 groups at 3 tags: 20.9 each) a `multilang` flip builds or deletes, plus a frozen language's dirty groups
 (`listing_dirty`) and 100 rows of slack. Tags per post come from the default language's counters.
-It stays above every measurement (17 vs 14.6 at 3 tags, 26 vs 22.3 at 6; 5 vs 4.0 and 8 vs 6.5 for
-drops: asserted in the unit tests and in `tools/worker-test/lang-guard*.test.mjs`). The refusal,
+The fallback count is the posts outside the main language, in every language, listed or not
+(one indexed count): a site that dropped a language still has its posts, and turning multilang
+off or on gives or takes a row for each of their groups. A flip with an unchanged language list
+is checked too. The added language's tags per post come from its own tag links (one indexed
+count), the higher of that and the default language's. The bound sits 1.17x above the 3-tag
+measurement (17 vs 14.6 per post; 26 vs 22.3 at 6 tags; 5 vs 4.0 and 8 vs 6.5 for drops: asserted
+in the unit tests and in `tools/worker-test/lang-guard*.test.mjs`). The change is compared with 90%
+of the plan's day (`DAY_ALLOWANCE_PCT`), not the whole of it, so the site's own writes keep a tenth. The refusal,
 the day-left check, the caller's budget and the reservation settled by `settle_writes` are the
 ones that were there; only the number they are given is simpler.
 
-Effect on a Free site, empty day, 3 tags per post: adding a language works up to about 5,800
-posts in it (3,800 at 6 tags), dropping one up to about 19,000, flipping `multilang` up to about
-9,500 posts in all. Above that the save is refused with `settings.languages_over_d1` and no
+Effect on a Free site, empty day, 3 tags per post: adding a language works up to about 5,200
+posts in it (3,400 at 6 tags), dropping one up to about 17,000, flipping `multilang` up to about
+3,900 posts outside the main language (a single-language site flips freely). Above that the save is refused with `settings.languages_over_d1` and no
 `resets_at`: the admin says to move the site to Workers Paid first (locale keys
 `err_languages_over_d1_never`, `err_multilang_off_over_d1_never`). At 15,000 posts a change that
-would really bill 87,000 rows is refused, because its bound is 255,000; that is the price of not
+would really bill 87,000 rows is refused, because its bound is above 100,000; that is the price of not
 counting exactly. A site that size is expected to be on Workers Paid.
 
 Why not (b): batching needs a resumable state machine (a half-built language is visible to the
@@ -42,15 +50,21 @@ Paid already solves. Revisit if real Free sites above these sizes show up.
 
 Removed with it:
 - The per-save read and write caps (`LANGUAGE_CHANGE_MAX_READS`, `MULTILANG_FLIP_MAX_READS`,
-  `MULTILANG_FLIP_MAX_ROWS`) and the error `settings.languages_over_save` with its locale keys in
-  every language and its admin text: reads are 50x cheaper than writes on the Free day and the
+  `MULTILANG_FLIP_MAX_ROWS`) and the admin's text for `settings.languages_over_save` in every
+  language: reads are 50x cheaper than writes on the Free day and the
   post-count bound already keeps a change small enough to read in one statement.
 - The exact fallback count (`FALLBACK_SQL`), the frozen-language diffs (`DIFF_SQL`,
   `DIRTY_DIFF_SQL`) and their SQL-plan tests, the estimate columns of the ignored scale test
   (`crates/cli/tests/listing/scale.rs` still times the migrations and flips), and the Worker tests
-  `multilang-fallback-budget` and `multilang-switch-langs`, which only held those estimates to D1.
+  `multilang-fallback-budget` and `multilang-switch-langs`, which held those estimates to D1.
   What the flips do (fallbacks built and deleted, the diff equal to a fresh build, a lost dirty
-  set rebuilt whole) stays asserted in `multilang-switch.test.mjs` and the SQL rule tests.
+  set rebuilt whole) stays asserted in `multilang-switch.test.mjs` and the SQL rule tests; the
+  case `multilang-fallback-budget` had of posts in a language no longer listed is now
+  `posts_in_unlisted_languages_are_counted_by_a_flip` and a Worker test in
+  `lang-guard-sizes.test.mjs`.
+- The error code `settings.languages_over_save` stays as a retired code (never sent), with its
+  system-log label, because sites that ran v0.1.0 or v0.1.1 have `api.limit_refused` rows with it;
+  the log reader also shows a code it does not know raw instead of failing the page.
 - The slug checks for turning `multilang` off stay (`lang_guard.rs`).
 
 Supersedes the estimator parts of 2026-12-01-language-change-budget, 2026-12-01-multilang-switch,

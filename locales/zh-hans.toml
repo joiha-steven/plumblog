@@ -3043,6 +3043,7 @@ package_key_changed = "主题上传被拒绝：之前的版本用另一个密钥
 package_in_use = "未移除主题或插件的这个版本：它正在使用，或被保留用于回滚"
 settings_languages_over_budget = "站点语言的修改被拒绝：它会超出某个令牌或账号的每日写入上限"
 settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免费套餐的每日数据库写入次数"
+settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"
 settings_multilang_invalid = "语言设置被拒绝：它的值不是两个可选项之一"
 settings_anonymity_on = "时区的修改被拒绝：匿名模式已开启，站点使用 UTC"
 settings_multilang_slug_clash = "语言的修改被拒绝：关闭多语言后，列在主语言下的文章会共用同一个地址"

@@ -36,10 +36,16 @@ const fn drop_rows_per_post(t: i64) -> i64 {
 }
 
 /// Rows written per group when fallback rows are built or deleted (multilang off or on): the
-/// listing row (3, 4 in a series) and 2 per tag row.
+/// listing row and its counters (5), and per tag row its entries and the tag counter it moves
+/// (6). Measured 60,707 rows for 2,900 groups at 3 tags (20.9 each).
 const fn fallback_rows_per_post(t: i64) -> i64 {
-    4 + 2 * t
+    5 + 6 * t
 }
+
+/// The share of the plan's D1 day a language change may be sized against: the bound is the
+/// most it could write, but the rest of the day (sign-ins, comments, edits, the system log) has
+/// to fit too, so a tenth of it stays out of reach.
+pub const DAY_ALLOWANCE_PCT: i64 = 90;
 
 /// Rows every change writes besides its posts: the settings row, the run marks, rounding.
 const SLACK_ROWS: i64 = 100;
@@ -83,7 +89,14 @@ pub fn rows_bound(
     reference: &LangCounters,
     counters: &[(String, LangCounters)],
 ) -> i64 {
-    let t = tags_per_post(reference);
+    // The added language's own tags per post (its tag links over its posts) when it has posts
+    // not built yet, else the default language's: the higher of the two.
+    let t_new = if reference.unbuilt_posts > 0 {
+        (reference.unbuilt_tag_links + reference.unbuilt_posts - 1) / reference.unbuilt_posts
+    } else {
+        0
+    };
+    let t = tags_per_post(reference).max(t_new);
     let k_add = add_rows_per_post(t);
     let of = |l: &String| counters.iter().find(|(c, _)| c == l).map(|(_, c)| c);
     let langs = i64::try_from(ch.added.len()).unwrap_or(i64::MAX).max(1);
@@ -97,11 +110,10 @@ pub fn rows_bound(
         rows = rows.saturating_add(groups.saturating_mul(k_add));
     }
     if ch.freezes || ch.flips || ch.was == Multilang::Off {
-        rows = rows.saturating_add(
-            reference
-                .site_posts
-                .saturating_mul(fallback_rows_per_post(t)),
-        );
+        // Only a group with no post in the main language gets a fallback row: those whose
+        // posts are all in other languages, at most the posts outside the main one.
+        let others = (reference.site_posts - reference.own_posts).max(0);
+        rows = rows.saturating_add(others.saturating_mul(fallback_rows_per_post(t)));
     }
     if !ch.freezes {
         for c in ch.removed.iter().filter_map(of) {
@@ -175,12 +187,13 @@ pub struct Over {
     pub left: i64,
 }
 
-/// Which limit `rows` passes, if any: the plan's D1 day minus the rows the counters saw today
+/// Which limit `rows` passes, if any: the plan's D1 day (less [`DAY_ALLOWANCE_PCT`]) minus the rows the counters saw today
 /// (every caller), then the caller's own budget (`cap`; `None` for the owner's session).
 #[must_use]
 pub fn over_on(plan: Plan, rows: i64, usage: &DayUsage, cap: Option<i64>) -> Option<Over> {
     let day = plan.limits().d1_daily_rows;
-    let d1_left = (day - usage.spent).max(0);
+    let allowance = day * DAY_ALLOWANCE_PCT / 100;
+    let d1_left = (allowance - usage.spent).max(0);
     if rows > d1_left {
         return Some(Over {
             code: ErrorCode::LanguagesOverD1,
@@ -235,7 +248,9 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         read += refuse_slugs_off_cannot_serve(ctx).await?;
     }
     let ch = change(&langs, key, value);
-    if ch.added.is_empty() && ch.removed.is_empty() {
+    // A flip with the same language list still builds or deletes the main language's fallback
+    // rows for posts in other languages.
+    if ch.added.is_empty() && ch.removed.is_empty() && !ch.flips {
         return Ok(());
     }
     let (counters, reference, r) = read_counters(ctx, &ch, &parse_settings(&langs).lang).await?;
@@ -290,8 +305,11 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     .with_number("estimated_rows", rows)
     .with_number("limit_rows", o.limit)
     .with_number("left_rows", o.left);
-    // Tomorrow helps only when the change fits in a whole day.
-    if rows <= o.limit {
+    // Tomorrow helps only when the change fits in a whole day's allowance.
+    if rows
+        <= o.limit
+            .min(plan.limits().d1_daily_rows * DAY_ALLOWANCE_PCT / 100)
+    {
         e = e.with_number("resets_at", (day + 1).saturating_mul(DAY_MS));
     }
     Err(e)
@@ -447,7 +465,9 @@ mod tests {
             series: 1,
             tags: 50,
             site_posts: n + unbuilt,
+            own_posts: n,
             unbuilt_posts: unbuilt,
+            unbuilt_tag_links: unbuilt * tags,
             ..LangCounters::default()
         }
     }
@@ -567,14 +587,18 @@ mod tests {
             flips: true,
             was: Multilang::ByLang,
         };
-        let reference = site(1_000, 3, 0);
+        // 1,000 posts in the main language and 1,000 more in fr.
+        let reference = LangCounters {
+            site_posts: 2_000,
+            ..site(1_000, 3, 0)
+        };
         let fr = LangCounters {
             listed: 1_000,
             tag_rows: 3_000,
             ..site(1_000, 3, 0)
         };
         let frozen = rows_bound(&off, &reference, &[("fr".into(), fr)]);
-        assert!(frozen < 20_000, "no listing rows are dropped: {frozen}");
+        assert!(frozen < 30_000, "no listing rows are dropped: {frozen}");
         let on = Change {
             added: vec!["fr".into()],
             removed: vec![],
@@ -597,6 +621,78 @@ mod tests {
         assert!(
             b - a > 15_000,
             "the whole language {b} against 10 groups {a}"
+        );
+    }
+
+    /// Posts in a language no longer listed still get a fallback row when multilang goes off
+    /// (and lose it when it goes on): 8,000 left over from an earlier drop, 1,000 in en.
+    #[test]
+    fn posts_in_unlisted_languages_are_counted_by_a_flip() {
+        let reference = LangCounters {
+            site_posts: 9_000,
+            ..site(1_000, 3, 0)
+        };
+        let off = Change {
+            added: vec![],
+            removed: vec![],
+            freezes: true,
+            flips: true,
+            was: Multilang::ByLang,
+        };
+        let on = Change {
+            added: vec![],
+            removed: vec![],
+            freezes: false,
+            flips: true,
+            was: Multilang::Off,
+        };
+        for ch in [off, on] {
+            let rows = rows_bound(&ch, &reference, &[]);
+            assert!(rows > 80_000, "8,000 other posts at 23 rows each: {rows}");
+        }
+        // Nothing outside the main language, nothing to build: a single-language site flips freely.
+        let alone = site(9_000, 3, 0);
+        let on = Change {
+            added: vec![],
+            removed: vec![],
+            freezes: false,
+            flips: true,
+            was: Multilang::Off,
+        };
+        assert!(rows_bound(&on, &alone, &[]) < 1_000);
+    }
+
+    /// The added language's own tags per post count: 4,000 fr posts at 6 tags (about 89,000 rows
+    /// billed) against a main language at 3.
+    #[test]
+    fn the_added_languages_tags_per_post_count() {
+        let reference = LangCounters {
+            unbuilt_posts: 4_000,
+            unbuilt_tag_links: 24_000,
+            ..site(1_000, 3, 4_000)
+        };
+        let rows = rows_bound(&adding("fr"), &reference, &[]);
+        assert!(rows > 4_000 * 22, "{rows}");
+        let like_main = LangCounters {
+            unbuilt_tag_links: 12_000,
+            ..reference
+        };
+        assert!(rows > rows_bound(&adding("fr"), &like_main, &[]) + 30_000);
+    }
+
+    /// A tenth of the Free day stays out of reach: a change that fits the day but not its 90%
+    /// is refused, with no reset time to wait for.
+    #[test]
+    fn a_tenth_of_the_day_is_kept_back() {
+        let usage = DayUsage {
+            spent: 0,
+            caller: Some(0),
+        };
+        assert_eq!(over_on(Plan::Free, 90_000, &usage, None), None);
+        let o = over_on(Plan::Free, 90_001, &usage, None).unwrap();
+        assert_eq!(
+            (o.code, o.limit, o.left),
+            (ErrorCode::LanguagesOverD1, 100_000, 90_000)
         );
     }
 }

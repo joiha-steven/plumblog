@@ -141,9 +141,9 @@ test("a token whose day has too little left is refused before any write: setting
   assert.doesNotMatch(log, /put_setting/, "the settings save never ran");
   const line = budgetLine(log);
   assert.equal(line.verdict, "refused");
-  // The counters of two languages (~50 tags each), a few settings and the write counters (144 when
-  // measured), against the ~1,000 listing and ~3,000 tag rows the change would touch.
-  assert.ok(line.read < 300, `rows read ${line.read}`);
+  // The counters of two languages, a few settings and the write counters, and the index entries of
+  // the site's 2,000 posts and their tag links (about 2 per post): never the listing rows.
+  assert.ok(line.read < 6_000, `rows read ${line.read}`);
   assert.ok(dayRows(TOKEN_KEY) < CAP - 2_000 + 100, "the estimate was not reserved");
   const [entry] = refusals("settings.languages_over_budget");
   assert.ok(entry, "a system log entry");
@@ -178,7 +178,7 @@ test("the owner's session is held to D1's day too: refused when the counters saw
   assert.doesNotMatch(log, /put_setting/);
   // The counters, plus one `posts_home` index entry per published post of fr (1,000), the
   // language being added: since 0028 those are its rows, so the estimate counts them.
-  assert.ok(budgetLine(log).read < 1_300);
+  assert.ok(budgetLine(log).read < 12_000, "index entries of the posts and their tag links, never listing rows");
   assert.equal(refusals("settings.languages_over_d1").length, 1, "one system log entry");
 });
 

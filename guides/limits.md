@@ -36,7 +36,7 @@ save. The Worker works out the most rows that could write (about 17 per post of 
 at 3 tags per post, 5 per post of a dropped one) and refuses before writing when that passes what is
 left of today: 429 `settings.languages_over_d1` (Free plan's 100 000) or `settings.languages_over_budget`
 (a token's budget), with `estimated_rows`, `limit_rows`, `left_rows`. Retry after `resets_at`; without
-it the change is bigger than a whole day (on the Free plan, about 5,800 posts in an added language), so
+it the change is bigger than a whole day (on the Free plan, about 5,200 posts in an added language), so
 move the site to Workers Paid first.
 
 Turning `multilang` off, or changing `site_lang` while it is off, is refused, 409
