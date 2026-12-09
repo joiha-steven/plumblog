@@ -453,7 +453,8 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
     if (kind === "plugins" && writer) return fail("auth.forbidden", 403);
     if (kind === "themes") {
       if (flag === "unavailable") return fail("theme.unavailable", 409);
-      const d = structuredClone(themeFixtures.declarations[l]);
+      // Spring's options in es too, so a Spanish shot shows its longer labels (plugins have en and vi only).
+      const d = structuredClone(themeFixtures.declarations[lang?.startsWith("es") ? "es" : l]);
       return done(flag === "bare" ? { ...d, groups: [], options: [] } : d);
     }
     const all = pluginFixtures.declarations as Record<string, Record<string, unknown>>;

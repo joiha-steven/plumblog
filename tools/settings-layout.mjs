@@ -84,7 +84,7 @@ const measure = () =>
     // A field, a segmented control or one of its buttons whose content is wider than its own box: a seg's buttons
     // shrink, so nowrap text in a half spills out of each button rather than out of the seg.
     const spill = [...sec.querySelectorAll(".field, .seg, .seg button")].filter((x) => shown(x) && x.scrollWidth > x.clientWidth + 1).map((x) => x.id || x.querySelector("[id]")?.id || x.className);
-    // The right edge of each field's switch drawn directly in this box, not in a nested one (list rows have their own).
+    // The right edge of each switch in a field (`.field`: a list row's switch is not one) drawn in this box, not in a nested one.
     const switches = [...sec.querySelectorAll(".field input[role=switch]")].filter((x) => shown(x) && x.closest(".cols") === sec).map((x) => x.getBoundingClientRect().right);
     return { left, width, ch60, kids, hints, spill, switches, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
   });
@@ -106,7 +106,10 @@ function rules(at, w, secs, pairs = true) {
     const edges = col >= HALF_MIN ? [s.left + col, s.left + s.width] : [s.left + s.width];
     return edges.flatMap((e) => {
       const mine = s.switches.filter((r) => edges.every((o) => Math.abs(r - e) <= Math.abs(r - o)));
-      return mine.length && Math.max(...mine) - Math.min(...mine) > 1 ? [`${mine.map(Math.round).join(", ")} near ${Math.round(e)}`] : [];
+      // One line per column, and that line at the column's edge: 0 to 6 px in (a phone insets every switch by 4).
+      const apart = mine.length && Math.max(...mine) - Math.min(...mine) > 1;
+      const away = mine.some((r) => e - r < -0.5 || e - r > 6);
+      return apart || away ? [`${mine.map(Math.round).join(", ")} at ${Math.round(e)}`] : [];
     });
   });
   check(off.length === 0, `${at}: switches in one column share their right edge${off.length ? ` (${off.join("; ")})` : ""}`);
@@ -246,9 +249,25 @@ async function shortHints(browser, w2) {
   }
 }
 
+/** Appearance's options in Spanish, the longest labels a theme ships: every rule, and segs wrap rather than clip. */
+async function longLabels(browser) {
+  for (const w of [375, 768, 1232]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    await ctx.addCookies([{ name: "pb_lang", value: "es", url: base }]);
+    const page = await ctx.newPage();
+    const at = `Appearance options at ${w} px, es`;
+    try {
+      if (await ready(() => page.goto(base + "/admin/settings/appearance?tab=options", WAIT).then(() => page.waitForSelector("#app-excerpt_words", WAIT)), at)) rules(at, w, await page.evaluate(measure), true);
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
 const browser = await webkit.launch();
 try {
   await screens(browser);
+  await longLabels(browser);
   const w2 = await narrowestTwo(browser);
   check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
   if (w2 !== null) {

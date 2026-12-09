@@ -561,6 +561,276 @@
           "max_items": null
         }
       ]
+    },
+    "es": {
+      "name": "spring",
+      "version": "0.2.0",
+      "lang": "es",
+      "groups": [
+        {
+          "key": "look",
+          "label": "Aspecto",
+          "help": null,
+          "label_key": "options.group_look",
+          "help_key": null,
+          "icon": "palette"
+        },
+        {
+          "key": "reading",
+          "label": "Lectura",
+          "help": null,
+          "label_key": "options.group_reading",
+          "help_key": null,
+          "icon": "book-open"
+        }
+      ],
+      "options": [
+        {
+          "key": "style",
+          "label": "Estilo",
+          "help": "Cómo se ve todo el sitio. Todos los estilos ofrecen la misma comodidad de lectura.",
+          "type": "choice",
+          "label_key": "options.style",
+          "help_key": "options.style_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "writer",
+          "choices": [
+            {
+              "label": "Escritor",
+              "value": "writer",
+              "label_key": "options.style_writer"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "accent",
+          "label": "Color de acento",
+          "help": "Se usa en los enlaces, el anillo de foco y la selección de texto.",
+          "type": "color",
+          "label_key": "options.accent",
+          "help_key": "options.accent_help",
+          "group": "look",
+          "icon": null,
+          "token": "accent",
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": {
+            "light": "#8a2d6f",
+            "dark": "#e2a3d2"
+          },
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "list_layout",
+          "label": "Lista de entradas",
+          "help": "Filas, o una cuadrícula de tarjetas con la portada de cada entrada. Una entrada sin portada muestra la primera letra de su título. La cuadrícula ensancha las listas, la cabecera y el pie a 1200 píxeles; las entradas conservan su columna de texto.",
+          "type": "choice",
+          "label_key": "options.list_layout",
+          "help_key": "options.list_layout_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "list",
+          "choices": [
+            {
+              "label": "Lista",
+              "value": "list",
+              "label_key": "options.list_layout_list"
+            },
+            {
+              "label": "Cuadrícula, tarjetas grandes",
+              "value": "grid-large",
+              "label_key": "options.list_layout_grid_large"
+            },
+            {
+              "label": "Cuadrícula, tarjetas pequeñas",
+              "value": "grid-small",
+              "label_key": "options.list_layout_grid_small"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "index_layout",
+          "label": "Páginas de etiquetas, series y archivo",
+          "help": "Lista, o una nube: los nombres se muestran más grandes cuanto más entradas tienen, en un orden mezclado que es el mismo en cada visita. Los años siguen de más reciente a más antiguo. La nube omite las descripciones de las series.",
+          "type": "choice",
+          "label_key": "options.index_layout",
+          "help_key": "options.index_layout_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "list",
+          "choices": [
+            {
+              "label": "Lista",
+              "value": "list",
+              "label_key": "options.index_layout_list"
+            },
+            {
+              "label": "Nube",
+              "value": "cloud",
+              "label_key": "options.index_layout_cloud"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "list_images",
+          "label": "Mostrar imágenes en la lista de entradas",
+          "help": null,
+          "type": "toggle",
+          "label_key": "options.list_images",
+          "help_key": null,
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": false,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "show_description",
+          "label": "Mostrar la descripción del sitio",
+          "help": "La línea breve bajo el nombre del sitio en la página de inicio. Desactivado, se oculta ahí; los buscadores la siguen recibiendo.",
+          "type": "toggle",
+          "label_key": "options.show_description",
+          "help_key": "options.show_description_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": true,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "credit",
+          "label": "Mostrar “Publicado con plumblog”",
+          "help": "Una línea pequeña al final de cada página que enlaza al sitio web de plumblog. Desactivado, se oculta.",
+          "type": "toggle",
+          "label_key": "options.credit",
+          "help_key": "options.credit_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": true,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "credit_text",
+          "label": "Texto de la línea de crédito",
+          "help": "Tus propias palabras para esa línea, que seguirá enlazando a plumblog. Déjalo vacío para mostrar “Publicado con plumblog” en el idioma del lector.",
+          "type": "short_text",
+          "label_key": "options.credit_text",
+          "help_key": "options.credit_text_help",
+          "group": "look",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "",
+          "choices": [],
+          "max_len": 80,
+          "max_items": null
+        },
+        {
+          "key": "excerpt_words",
+          "label": "Longitud del extracto (palabras)",
+          "help": "Se usa cuando una entrada no tiene extracto propio. Con 0 se ocultan los extractos.",
+          "type": "number",
+          "label_key": "options.excerpt_words",
+          "help_key": "options.excerpt_words_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": 0,
+          "max": 120,
+          "step": 5,
+          "format": null,
+          "default": 55,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "sidenotes",
+          "label": "Notas junto al texto",
+          "help": "Desactivado: las notas quedan al final de la entrada.",
+          "type": "toggle",
+          "label_key": "options.sidenotes",
+          "help_key": "options.sidenotes_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": true,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "show_author",
+          "label": "Mostrar el autor en las entradas",
+          "help": "La línea “Por” bajo la fecha de una entrada. Desactivado, se oculta; los buscadores siguen sabiendo quién la escribió.",
+          "type": "toggle",
+          "label_key": "options.show_author",
+          "help_key": "options.show_author_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": true,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        }
+      ]
     }
   },
   "stored": {

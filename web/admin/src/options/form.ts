@@ -143,6 +143,8 @@ const choice: Make = (d, id, def, changed) => {
       changed();
     });
     node.id = id;
+    // Labels a theme writes can be long (es on a phone): the buttons keep them whole and wrap to a second row.
+    node.classList.add("flow");
     const keys = [...node.querySelectorAll("button")];
     return {
       node,

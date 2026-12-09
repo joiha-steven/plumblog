@@ -1,4 +1,4 @@
-# why: an odd theme toggle keeps the left half (.cols > .half.lone, .lone + *), so switches stand in two lines; auto-fill keeps an empty right track. Measured on this branch merged with main f0a64426: app.css 23474 vs cap 23465 (+9); editor load (which counts the css) 189268 vs 189263 (+5); shell 27027 at its cap 27027 (0 left). Each +3.
-css 12
-editor-load 8
+# why: an odd theme toggle keeps the left half (.cols > .half.lone, .lone + *), auto-fill keeps an empty right track, and a theme choice wraps (.seg.flow) instead of clipping long labels. Measured locally on this branch (main f0a64426): app.css 23499 vs cap 23465 (+34); editor load 189293 vs 189263 (+30); shell 27027 at cap. Each +3; to be replaced by the line CI prints on a merge with current main.
+css 37
+editor-load 33
 shell 3
