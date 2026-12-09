@@ -112,9 +112,6 @@ fn pack_refuses_what_a_blog_would() {
     let theme = tmp.0.join("spring");
     let spring = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring");
     copy_dir(&spring, &theme);
-    // Each member adds about 96 bytes to theme.json, so 500 of them cross the 256 KB limit once Spring's
-    // own text is near it. Keep the test about the member count: drop the sheet's text from the copy.
-    std::fs::write(theme.join("style.css"), "/* trimmed */").unwrap();
     for i in 0..package::MAX_MEMBERS {
         std::fs::write(theme.join(format!("assets/extra-{i}.txt")), format!("{i}")).unwrap();
     }

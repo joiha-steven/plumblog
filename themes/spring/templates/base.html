@@ -109,7 +109,7 @@
           {%- for item in site.nav %}
           <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>{{ item.label }}</a>
           {%- endfor %}
-          {#- The owner's flagged sections follow their own menu, in section order; one the owner already put in the menu is not repeated (same url). #}
+          {#- Sections follow the owner's menu; a url already there is not repeated. #}
           {%- set own_urls = site.nav | map(attribute="url") | list %}
           {%- for s in site.sections if s.url not in own_urls %}
           <a href="{{ s.url }}"{% if page.kind == "tag" and tag.url == s.url %} aria-current="page"{% endif %}>{{ s.name }}</a>

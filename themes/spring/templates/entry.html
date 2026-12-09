@@ -49,7 +49,7 @@
     {%- elif grid %}
     <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
     {%- endif %}
-    {#- A row is one link, so the kicker is plain text here (the post page links it). #}
+    {#- Plain text: a row is one link. #}
     {%- if post.primary_tag and post.primary_tag.is_section %}
     <span class="kicker">{{ post.primary_tag.name }}</span>
     {%- endif %}
