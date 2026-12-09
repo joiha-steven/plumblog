@@ -72,7 +72,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
   });
   const filters = h(
     "div",
-    { class: "filters" },
+    { class: "filters wrap" },
     h("div", { class: "seg snug", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values()),
     views,
   );
