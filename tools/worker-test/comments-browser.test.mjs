@@ -360,6 +360,14 @@ test("edit, delete and forget from another origin are refused and change nothing
   const attempts = [
     { origin: "https://evil.example" },
     { origin: "https://sub." + new URL(worker.url).host },
+    // Exact match only: another port, the other scheme, a look-alike that starts with the origin.
+    { origin: worker.url.replace(/:\d+$/, (m) => `:${Number(m.slice(1)) + 1}`) },
+    // (The scheme is pinned in crates/worker/src/comments/origin_tests.rs: the dev proxy rewrites it here.)
+    { origin: `${worker.url}.evil.example` },
+    // `null` alone, or with a weaker Sec-Fetch-Site, is no proof.
+    { origin: "null" },
+    { origin: "null", fetchSite: "same-site" },
+    { origin: "https://evil.example", fetchSite: "same-origin" },
     { origin: null, fetchSite: "cross-site" },
     { origin: null, fetchSite: "same-site" },
     { origin: null },
@@ -375,5 +383,7 @@ test("edit, delete and forget from another origin are refused and change nothing
   assert.deepEqual(sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0], before);
   // The same request from this site, either way the browser marks it, goes through.
   assert.equal((await send({ action: "edit", id: String(c.id), body: "fine" }, { client: "csrf-ok-1", key, token: null })).to, to("edited"));
+  // A page sent with no-referrer posts `Origin: null`; with same-origin that is the reader.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "no referrer" }, { client: "csrf-ok-3", key, token: null, origin: "null", fetchSite: "same-origin" })).to, to("edited"));
   assert.equal((await send({ action: "edit", id: String(c.id), body: "fine too" }, { client: "csrf-ok-2", key, token: null, origin: null, fetchSite: "same-origin" })).to, to("edited"));
 });

@@ -11,6 +11,8 @@
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
 #[cfg(test)]
+mod origin_tests;
+#[cfg(test)]
 mod plan_tests;
 mod rate;
 mod target;
@@ -438,15 +440,27 @@ async fn accept(
     }
 }
 
-/// True when `Origin` is this site's origin, or, with no `Origin`, `Sec-Fetch-Site` says
-/// `same-origin`. A request with neither is refused.
+/// True when `Origin` is exactly this site's origin (scheme, host and port), `Origin: null` with
+/// `Sec-Fetch-Site: same-origin`, or, with no `Origin`, `Sec-Fetch-Site: same-origin`. A request with neither is refused.
 fn same_origin(req: &Request) -> bool {
     let header = |name: &str| req.headers().get(name).ok().flatten();
     let Ok(url) = req.url() else { return false };
-    let site = url.origin().ascii_serialization();
-    match header("origin") {
-        Some(o) => o == site,
-        None => header("sec-fetch-site").is_some_and(|s| s == "same-origin"),
+    origin_ok(
+        &url.origin().ascii_serialization(),
+        header("origin").as_deref(),
+        header("sec-fetch-site").as_deref(),
+    )
+}
+
+/// The pure rule behind [`same_origin`], so scheme and port are tested exactly (the local
+/// dev proxy rewrites `Origin`, so the Worker tests cannot send a wrong scheme).
+fn origin_ok(site: &str, origin: Option<&str>, fetch_site: Option<&str>) -> bool {
+    let same = fetch_site == Some("same-origin");
+    match origin {
+        // `Origin: null` is what a page sent with `Referrer-Policy: no-referrer` posts; it is
+        // trusted only together with `Sec-Fetch-Site: same-origin` (as `js/stats.mjs` does).
+        Some(o) => o == site || (same && o == "null"),
+        None => same,
     }
 }
 

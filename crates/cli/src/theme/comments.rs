@@ -1,4 +1,4 @@
-//! `theme.comments_replies`: a template loops `comments.items` and no template reads `replies`.
+//! `theme.comments_replies`: a template loops `comments.items` and no template reads `.replies`.
 //! Since the threaded view model `items` holds root comments only, so such a theme silently
 //! drops every reply. The check looks at the template text; it does not reject unknown fields.
 
@@ -11,7 +11,7 @@ pub(super) fn check<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> 
         .into_iter()
         .filter(|(p, _)| p.starts_with("templates/") && p.contains(".html"))
         .collect();
-    if templates.iter().any(|(_, t)| t.contains("replies")) {
+    if templates.iter().any(|(_, t)| t.contains(".replies")) {
         return Vec::new();
     }
     templates
@@ -52,6 +52,12 @@ mod tests {
             ("templates/comment.html", nested),
         ];
         assert!(check(files).is_empty());
+    }
+
+    #[test]
+    fn the_word_replies_in_prose_does_not_hide_the_warning() {
+        let post = format!("{FLAT}\n<p>No replies yet.</p>");
+        assert_eq!(check([("templates/post.html", post.as_str())]).len(), 1);
     }
 
     #[test]
