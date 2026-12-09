@@ -1,0 +1,178 @@
+//! Migration 0041's statements under `EXPLAIN QUERY PLAN` on real SQLite, every migration
+//! applied, no ANALYZE (D1 has none, so this is the plan D1 gets): the commenter lookup seeks
+//! the unique `key_hash` index, every by-id write seeks the primary key, and the foreign key
+//! actions of the three new `comments` columns find their children by a partial index. A
+//! parent delete without those indexes reads all of `comments` once per deleted parent: the
+//! delete tests count full-scan steps and fail then (proved red by dropping the index).
+
+use rusqlite::{Connection, StatementStatus};
+
+fn db() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    for f in files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "sql"))
+    {
+        c.execute_batch(&std::fs::read_to_string(f).unwrap())
+            .unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+    }
+    c
+}
+
+fn plan(c: &Connection, sql: &str) -> Vec<String> {
+    let n = sql.matches('?').count();
+    let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    let args = vec![rusqlite::types::Value::Integer(1); n];
+    st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Every plan line of `sql` must be a SEARCH (no SCAN of a table), and one must name `want`.
+fn seeks(c: &Connection, sql: &str, want: &str) {
+    let lines = plan(c, sql);
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.starts_with("SCAN") || l.starts_with("SCAN CONSTANT ROW")),
+        "scan in {sql}: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains(want)),
+        "{sql}: want {want}, got {lines:?}"
+    );
+}
+
+#[test]
+fn commenter_lookups_seek_an_index() {
+    let c = db();
+    let key = "INDEX sqlite_autoindex_commenters_1 (key_hash=?)";
+    seeks(
+        &c,
+        "SELECT id, key_hash, name, status, created_at FROM commenters WHERE key_hash = ?",
+        key,
+    );
+    seeks(
+        &c,
+        "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM commenters WHERE key_hash = ?)",
+        key,
+    );
+    let pk = "SEARCH commenters USING INTEGER PRIMARY KEY (rowid=?)";
+    seeks(&c, "UPDATE commenters SET status = ? WHERE id = ?", pk);
+    seeks(
+        &c,
+        "UPDATE commenters SET status = 'trusted' WHERE id = ? AND status = 'new'",
+        pk,
+    );
+}
+
+#[test]
+fn comment_reads_and_writes_seek_by_key() {
+    let c = db();
+    let pk = "SEARCH comments USING INTEGER PRIMARY KEY (rowid=?)";
+    seeks(&c, "SELECT id FROM comments WHERE id = ?", pk);
+    seeks(
+        &c,
+        "UPDATE comments SET body = ?, body_html = ?, edited_at = ? WHERE id = ? AND edit_locked = 0 AND status IN ('pending', 'approved')",
+        pk,
+    );
+    seeks(
+        &c,
+        "UPDATE comments SET status = ?, edit_locked = CASE WHEN status != 'approved' AND ? = 'approved' THEN 1 ELSE edit_locked END WHERE id = ?",
+        pk,
+    );
+    seeks(
+        &c,
+        "UPDATE comments SET status = 'trashed' WHERE id = ? AND edit_locked = 0 AND status IN ('pending', 'approved')",
+        pk,
+    );
+    // The reply's same-post guard.
+    seeks(
+        &c,
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM comments WHERE id = ? AND post_id = ?)",
+        "SEARCH comments EXISTS USING INTEGER PRIMARY KEY (rowid=?)",
+    );
+    // A page's approved comments and the moderation queue keep their old indexes.
+    seeks(
+        &c,
+        "SELECT id FROM comments WHERE post_id = ? AND status = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+        "comments_post",
+    );
+}
+
+/// Full-scan steps one delete takes (the foreign key actions included).
+fn fullscan_steps(c: &Connection, sql: &str) -> i32 {
+    let mut st = c.prepare(sql).unwrap();
+    st.execute([]).unwrap();
+    st.get_status(StatementStatus::FullscanStep)
+}
+
+fn with_comments() -> Connection {
+    let c = db();
+    c.execute_batch(
+        "INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at)
+           VALUES (1, 'a', 'a', 'A', 'owner', 0, 0), (2, 'b', 'b', 'B', 'writer', 0, 0);
+         INSERT INTO commenters (id, key_hash, name, created_at) VALUES (1, 'k', 'C', 0);
+         INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at,
+           author_id, title, markdown, html, created_at, updated_at)
+           VALUES (1, 'post', 1, 'en', 'p', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
+    )
+    .unwrap();
+    // 3000 comments of other browsers/authors: what a scan would have to read.
+    for i in 0..3000 {
+        c.execute(
+            "INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (1, 'x', 'y', 'approved', ?)",
+            [i],
+        )
+        .unwrap();
+    }
+    // The three targets, each owning one comment.
+    c.execute_batch(
+        "INSERT INTO comments (id, post_id, author_name, body, status, created_at, commenter_id, author_user_id)
+           VALUES (5000, 1, 'c', 'b', 'approved', 1, 1, 2);
+         INSERT INTO comments (id, post_id, author_name, body, status, created_at, reply_to_id)
+           VALUES (5001, 1, 'c', 'b', 'approved', 1, 5000);",
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn deleting_a_commenter_finds_its_comments_by_index() {
+    let c = with_comments();
+    let steps = fullscan_steps(&c, "DELETE FROM commenters WHERE id = 1");
+    assert_eq!(steps, 0, "commenter delete scanned comments");
+}
+
+#[test]
+fn deleting_a_user_finds_its_replies_by_index() {
+    let c = with_comments();
+    let steps = fullscan_steps(&c, "DELETE FROM users WHERE id = 2");
+    assert_eq!(steps, 0, "user delete scanned comments");
+}
+
+#[test]
+fn deleting_a_comment_finds_its_answers_by_index() {
+    let c = with_comments();
+    let steps = fullscan_steps(&c, "DELETE FROM comments WHERE id = 5000");
+    assert_eq!(steps, 0, "comment delete scanned comments");
+}
+
+#[test]
+fn the_comment_update_trigger_body_seeks_the_site_row() {
+    let c = db();
+    seeks(
+        &c,
+        "UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now')) WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+        "SEARCH site USING INTEGER PRIMARY KEY (rowid=?)",
+    );
+}

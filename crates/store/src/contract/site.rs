@@ -8,8 +8,8 @@ use super::kit::{
 };
 use super::posts::comment;
 use crate::{
-    CommentStatus, Counted, DayCap, LogQuery, NewComment, NewWebhook, OptionOwner, PluginState,
-    PostStatus, Store, Webhook, WriteSlot,
+    CommentRefs, CommentStatus, CommenterStatus, Counted, DayCap, LogQuery, NewComment,
+    NewCommenter, NewWebhook, OptionOwner, PluginState, PostStatus, Store, Webhook, WriteSlot,
 };
 use plumblog_model::api::IntSetting;
 
@@ -254,6 +254,111 @@ pub async fn comment_delete_cascades<S: Store>(db: &S) -> Check {
 }
 
 /// Bumps when the old or new status is approved, and only then.
+/// Trusted browsers, reply links and edits (migration 0041): rows round-trip, a taken key hash
+/// and links to another post are refused, trust only moves `new` to `trusted`, and an edit of an
+/// approved comment moves the content version.
+pub async fn commenters_and_links<S: Store>(db: &S) -> Check {
+    let owner = user(db, "alice").await?;
+    let first = save(db, post(owner, "vi", "p", PostStatus::Published)).await?;
+    let second = save(db, post(owner, "vi", "q", PostStatus::Published)).await?;
+    let new = |hash: &str| NewCommenter {
+        key_hash: hash.to_owned(),
+        name: "Ann".into(),
+        created_at: T0,
+    };
+    let ann = ok("add_commenter", db.add_commenter(new("aa")).await)?;
+    eq!("a new browser is new", ann.status, CommenterStatus::New)?;
+    fails(
+        "taken key hash",
+        db.add_commenter(new("aa")).await,
+        ErrorCode::InvalidInput,
+    )?;
+    let got = ok("by hash", db.commenter_by_key_hash("aa").await)?;
+    eq!("found by hash", got, Some(ann.clone()))?;
+    eq!(
+        "unknown hash",
+        ok("by hash", db.commenter_by_key_hash("zz").await)?,
+        None
+    )?;
+    ok("trust", db.trust_commenter_if_new(ann.id).await)?;
+    eq!(
+        "new becomes trusted",
+        ok("by hash", db.commenter_by_key_hash("aa").await)?.map(|b| b.status),
+        Some(CommenterStatus::Trusted)
+    )?;
+    ok(
+        "block",
+        db.set_commenter_status(ann.id, CommenterStatus::Blocked)
+            .await,
+    )?;
+    ok("trust again", db.trust_commenter_if_new(ann.id).await)?;
+    eq!(
+        "blocked stays blocked",
+        ok("by hash", db.commenter_by_key_hash("aa").await)?.map(|b| b.status),
+        Some(CommenterStatus::Blocked)
+    )?;
+    fails(
+        "unknown commenter",
+        db.set_commenter_status(crate::CommenterId(9_999), CommenterStatus::New)
+            .await,
+        ErrorCode::NotFound,
+    )?;
+
+    let root = ok(
+        "add root",
+        db.add_comment(comment(first, None, CommentStatus::Approved))
+            .await,
+    )?;
+    let mut reply = comment(first, Some(root), CommentStatus::Approved);
+    reply.links = CommentRefs {
+        commenter_id: Some(ann.id),
+        author_user_id: Some(owner),
+        reply_to_id: Some(root),
+    };
+    let rid = ok("add reply", db.add_comment(reply.clone()).await)?;
+    let back = ok("get reply", db.get_comment(rid).await)?;
+    eq!("links round-trip", back.links, reply.links)?;
+    eq!("not edited yet", back.edited_at, None)?;
+    let mut other = comment(second, None, CommentStatus::Pending);
+    other.links.reply_to_id = Some(root);
+    fails(
+        "reply target on another post",
+        db.add_comment(other).await,
+        ErrorCode::InvalidInput,
+    )?;
+    let mut ghost = comment(first, None, CommentStatus::Pending);
+    ghost.links.commenter_id = Some(crate::CommenterId(9_999));
+    fails(
+        "missing commenter",
+        db.add_comment(ghost).await,
+        ErrorCode::InvalidInput,
+    )?;
+
+    let v = version(db).await?;
+    ok(
+        "edit",
+        db.edit_comment(rid, "new text", "<p>new text</p>", 777)
+            .await,
+    )?;
+    let edited = ok("get reply", db.get_comment(rid).await)?;
+    eq!(
+        "edit stored",
+        (
+            edited.body.as_str(),
+            edited.body_html.as_deref(),
+            edited.edited_at
+        ),
+        ("new text", Some("<p>new text</p>"), Some(777))
+    )?;
+    eq!("status kept", edited.status, CommentStatus::Approved)?;
+    version_is(db, "edit of an approved comment", v + 1).await?;
+    fails(
+        "edit of a missing comment",
+        db.edit_comment(CommentId(9_999), "x", "x", 1).await,
+        ErrorCode::NotFound,
+    )
+}
+
 pub async fn comment_versions<S: Store>(db: &S) -> Check {
     let u = user(db, "alice").await?;
     let p = save(db, post(u, "vi", "p", PostStatus::Published)).await?;

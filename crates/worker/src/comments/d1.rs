@@ -1,6 +1,7 @@
-use plumblog_model::{CommentId, PostId, Result};
+use plumblog_model::{CommentId, PostId, Result, UserId};
 use plumblog_store::{
-    Comment, CommentCounts, CommentStatus, CommentStore, NewComment, PostStatus, QueuedComment,
+    Comment, CommentCounts, CommentRefs, CommentStatus, CommentStore, Commenter, CommenterId,
+    CommenterStatus, NewComment, NewCommenter, PostStatus, QueuedComment,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -8,8 +9,8 @@ use super::{
     D1Store, Failure, Row, bound, guard, int, invalid, not_found, opt_int, opt_text, text,
 };
 
-pub(super) const COMMENT_COLS: &str =
-    "id, post_id, parent_id, author_name, body, body_html, status, created_at";
+pub(super) const COMMENT_COLS: &str = "id, post_id, parent_id, author_name, body, body_html, \
+     status, created_at, commenter_id, author_user_id, reply_to_id, edited_at, edit_locked";
 
 fn read_comment(r: &mut Row) -> Result<Comment> {
     Ok(Comment {
@@ -21,6 +22,13 @@ fn read_comment(r: &mut Row) -> Result<Comment> {
         body_html: r.opt_text()?,
         status: r.code("comment status", CommentStatus::parse)?,
         created_at: r.int()?,
+        links: CommentRefs {
+            commenter_id: r.opt_int()?.map(CommenterId),
+            author_user_id: r.opt_int()?.map(UserId),
+            reply_to_id: r.opt_int()?.map(CommentId),
+        },
+        edited_at: r.opt_int()?,
+        edit_locked: r.int()? != 0,
     })
 }
 
@@ -36,12 +44,21 @@ impl CommentStore for D1Store {
                 &[bound(parent.0), int(c.post_id.0)?],
             )?);
         }
+        if let Some(reply) = c.links.reply_to_id {
+            stmts.push(guard(
+                self,
+                "add_comment_reply_to",
+                "EXISTS (SELECT 1 FROM comments WHERE id = ? AND post_id = ?)",
+                &[bound(reply.0), int(c.post_id.0)?],
+            )?);
+        }
         let insert_at = stmts.len();
         // A missing post fails the FK: InvalidInput.
         stmts.push(self.stmt(
             "add_comment",
             "INSERT INTO comments (post_id, parent_id, author_name, body, body_html, status, \
-             created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+             created_at, commenter_id, author_user_id, reply_to_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             &[
                 int(c.post_id.0)?,
                 opt_int(c.parent_id.map(|p| p.0))?,
@@ -50,13 +67,16 @@ impl CommentStore for D1Store {
                 opt_text(c.body_html.as_deref()),
                 text(c.status.as_str()),
                 int(c.created_at)?,
+                opt_int(c.links.commenter_id.map(|x| x.0))?,
+                opt_int(c.links.author_user_id.map(|x| x.0))?,
+                opt_int(c.links.reply_to_id.map(|x| x.0))?,
             ],
         )?);
         match self.batch_guarded("add_comment", stmts).await {
             Ok(results) => Self::last_row_id("add_comment", &results[insert_at]).map(CommentId),
             Err(Failure::Guard) => Err(invalid(format!(
-                "parent comment {} is not on post {}",
-                c.parent_id.map_or(0, |p| p.0),
+                "parent or reply target comment {} is not on post {}",
+                c.parent_id.or(c.links.reply_to_id).map_or(0, |p| p.0),
                 c.post_id.0
             ))),
             Err(Failure::Error(e)) => Err(e),
@@ -164,7 +184,7 @@ impl CommentStore for D1Store {
         let s = self.stmt(
             "list_comments_by_status",
             "SELECT c.id, c.post_id, c.parent_id, c.author_name, c.body, c.body_html, c.status, \
-             c.created_at, p.lang, p.slug, p.title, p.status FROM comments c JOIN posts p ON p.id = c.post_id \
+             c.created_at, c.commenter_id, c.author_user_id, c.reply_to_id, c.edited_at, c.edit_locked, p.lang, p.slug, p.title, p.status FROM comments c JOIN posts p ON p.id = c.post_id \
              WHERE c.status = ?1 AND (?2 IS NULL OR (c.created_at, c.id) > (?2, ?3)) \
              ORDER BY c.created_at, c.id LIMIT ?4",
             &[
@@ -208,12 +228,33 @@ impl CommentStore for D1Store {
     async fn set_comment_status(&self, id: CommentId, status: CommentStatus) -> Result<()> {
         let up = self.stmt(
             "set_comment_status",
-            "UPDATE comments SET status = ? WHERE id = ?",
+            "UPDATE comments SET status = ?1, \
+             edit_locked = CASE WHEN status != 'approved' AND ?1 = 'approved' THEN 1 ELSE edit_locked END \
+             WHERE id = ?2",
             &[text(status.as_str()), bound(id.0)],
         )?;
         let results = self.batch("set_comment_status", vec![up]).await?;
         if Self::changes("set_comment_status", &results[0])? == 0 {
             return Err(not_found("comment", id.0));
+        }
+        Ok(())
+    }
+
+    async fn trash_comment_if_open(&self, id: CommentId) -> Result<()> {
+        let up = self.stmt(
+            "trash_comment_if_open",
+            "UPDATE comments SET status = 'trashed' WHERE id = ? \
+             AND edit_locked = 0 AND status IN ('pending', 'approved')",
+            &[bound(id.0)],
+        )?;
+        let results = self.batch("trash_comment_if_open", vec![up]).await?;
+        if Self::changes("trash_comment_if_open", &results[0])? == 0 {
+            // Gone, or no longer the author's to take down.
+            self.get_comment(id).await?;
+            return Err(plumblog_model::Error::new(
+                plumblog_model::ErrorCode::CommentsClosed,
+                "edit window closed",
+            ));
         }
         Ok(())
     }
@@ -228,6 +269,105 @@ impl CommentStore for D1Store {
         let results = self.batch("delete_comment", vec![del]).await?;
         if Self::changes("delete_comment", &results[0])? == 0 {
             return Err(not_found("comment", id.0));
+        }
+        Ok(())
+    }
+    // 2 statements in one batch: the guard keeps a taken hash from a silent second row.
+    async fn add_commenter(&self, c: NewCommenter) -> Result<Commenter> {
+        let stmts = vec![
+            guard(
+                self,
+                "add_commenter_free",
+                "NOT EXISTS (SELECT 1 FROM commenters WHERE key_hash = ?)",
+                &[text(&c.key_hash)],
+            )?,
+            self.stmt(
+                "add_commenter",
+                "INSERT INTO commenters (key_hash, name, created_at) VALUES (?, ?, ?)",
+                &[text(&c.key_hash), text(&c.name), int(c.created_at)?],
+            )?,
+        ];
+        match self.batch_guarded("add_commenter", stmts).await {
+            Ok(results) => {
+                let id = Self::last_row_id("add_commenter", &results[1])?;
+                Ok(Commenter {
+                    id: CommenterId(id),
+                    key_hash: c.key_hash,
+                    name: c.name,
+                    status: CommenterStatus::New,
+                    created_at: c.created_at,
+                })
+            }
+            Err(Failure::Guard) => Err(invalid("commenter key hash is taken")),
+            Err(Failure::Error(e)) => Err(e),
+        }
+    }
+
+    // 1 query: the unique index on key_hash.
+    async fn commenter_by_key_hash(&self, key_hash: &str) -> Result<Option<Commenter>> {
+        let s = self.stmt(
+            "commenter_by_key_hash",
+            "SELECT id, key_hash, name, status, created_at FROM commenters WHERE key_hash = ?",
+            &[text(key_hash)],
+        )?;
+        let Some(mut r) = self.row(s).await? else {
+            return Ok(None);
+        };
+        Ok(Some(Commenter {
+            id: CommenterId(r.int()?),
+            key_hash: r.text()?,
+            name: r.text()?,
+            status: r.code("commenter status", CommenterStatus::parse)?,
+            created_at: r.int()?,
+        }))
+    }
+
+    async fn set_commenter_status(&self, id: CommenterId, status: CommenterStatus) -> Result<()> {
+        let up = self.stmt(
+            "set_commenter_status",
+            "UPDATE commenters SET status = ? WHERE id = ?",
+            &[text(status.as_str()), bound(id.0)],
+        )?;
+        let results = self.batch("set_commenter_status", vec![up]).await?;
+        if Self::changes("set_commenter_status", &results[0])? == 0 {
+            return Err(not_found("commenter", id.0));
+        }
+        Ok(())
+    }
+
+    async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()> {
+        let up = self.stmt(
+            "trust_commenter_if_new",
+            "UPDATE commenters SET status = 'trusted' WHERE id = ? AND status = 'new'",
+            &[bound(id.0)],
+        )?;
+        self.batch("trust_commenter_if_new", vec![up]).await?;
+        Ok(())
+    }
+
+    async fn edit_comment(
+        &self,
+        id: CommentId,
+        body: &str,
+        body_html: &str,
+        edited_at: i64,
+    ) -> Result<()> {
+        let up = self.stmt(
+            "edit_comment",
+            // The lock and the status are checked in the write itself: an edit that was read
+            // before a moderator approved the comment cannot land after it.
+            "UPDATE comments SET body = ?, body_html = ?, edited_at = ? WHERE id = ? \
+             AND edit_locked = 0 AND status IN ('pending', 'approved')",
+            &[text(body), text(body_html), bound(edited_at), bound(id.0)],
+        )?;
+        let results = self.batch("edit_comment", vec![up]).await?;
+        if Self::changes("edit_comment", &results[0])? == 0 {
+            // Gone, or no longer the author's to change.
+            self.get_comment(id).await?;
+            return Err(plumblog_model::Error::new(
+                plumblog_model::ErrorCode::CommentsClosed,
+                "edit window closed",
+            ));
         }
         Ok(())
     }
