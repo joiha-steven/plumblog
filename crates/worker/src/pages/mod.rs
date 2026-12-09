@@ -158,10 +158,11 @@ fn redirect_answer(
 async fn target_kept<S: ExtSource + SearchSource>(
     src: &impl ReaderSource,
     db: &S,
+    choice: &crate::theme_runtime::Choice,
     outcome: &Outcome,
 ) -> bool {
     match outcome {
-        Outcome::Redirect(to) => target_renders(src, db, to).await,
+        Outcome::Redirect(to) => target_renders(src, db, choice, to).await,
         _ => true,
     }
 }
@@ -171,10 +172,11 @@ async fn target_kept<S: ExtSource + SearchSource>(
 async fn target_renders<S: ExtSource + SearchSource>(
     src: &impl ReaderSource,
     db: &S,
+    choice: &crate::theme_runtime::Choice,
     to: &str,
 ) -> bool {
     matches!(
-        render_or_default(&crate::theme_runtime::choose(), src, db, to, "").await,
+        render_or_default(choice, src, db, to, "").await,
         Ok((Outcome::Page { status: 200, .. }, _))
     )
 }
@@ -278,8 +280,12 @@ fn answer_conditional(resp: Response, conditional: bool, etag: &str) -> Result<R
 }
 
 /// The request's theme snapshot and the `ETag` of its pages.
-fn choose_with_etag(env: &Env, version: u64) -> (crate::theme_runtime::Choice, String) {
-    let choice = crate::theme_runtime::choose();
+fn choose_with_etag(
+    env: &Env,
+    version: u64,
+    year: &'static str,
+) -> (crate::theme_runtime::Choice, String) {
+    let choice = crate::theme_runtime::choose(year);
     let etag = etag(
         version,
         &choice.key_tag(),
@@ -323,16 +329,16 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
         if let Some(refusal) = search_limit::refused(req, env, &path).await? {
             return Ok(refusal);
         }
-        crate::theme_package::prepare(env, &d1).await;
-        return live(src, &db, &origin, &path, &query).await;
+        let year = crate::theme_package::prepare(env, &d1).await;
+        return live(src, &db, (&origin, &path, &query), year).await;
     }
     // From the store (every write readers can see bumps it), after any due scheduled post.
-    let version = match due::version(&d1, req, env).await {
+    let (version, year) = match due::version(&d1, req, env).await {
         Ok(v) => v,
         Err(e) => return Ok(failure(&format!("content version: {e}"))),
     };
     // One snapshot for the key, the ETag, the render and the stored copy (no await since).
-    let (choice, etag) = choose_with_etag(env, version);
+    let (choice, etag) = choose_with_etag(env, version, year);
     // The ETag names the site's state, not a path: a 304 is only right for a page that exists,
     // so it is decided after the lookup or render (a missing path must stay a 404).
     let conditional = cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag);
@@ -415,7 +421,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             };
             // The one edge-cache path of redirects, the favicon's too: kept under the
             // versioned page key, so entry.mjs answers repeats without wasm.
-            if keep && target_kept(src, &db, &redirect).await {
+            if keep && target_kept(src, &db, &choice, &redirect).await {
                 cache::put_later(ctx, env, key, resp.cloned()?, None);
             } else {
                 resp.headers_mut()
@@ -597,15 +603,14 @@ fn live_search_query(url: &worker::Url, path: &str) -> Option<String> {
 async fn live<S: ExtSource + SearchSource>(
     src: &impl ReaderSource,
     db: &S,
-    origin: &str,
-    path: &str,
-    query: &str,
+    (origin, path, query): (&str, &str, &str),
+    year: &'static str,
 ) -> Result<Response> {
-    let (outcome, tag) =
-        match render_or_default(&crate::theme_runtime::choose(), src, db, path, query).await {
-            Ok(o) => o,
-            Err(e) => return Ok(failure(e.detail())),
-        };
+    let choice = crate::theme_runtime::choose(year);
+    let (outcome, tag) = match render_or_default(&choice, src, db, path, query).await {
+        Ok(o) => o,
+        Err(e) => return Ok(failure(e.detail())),
+    };
     let (status, content_type, body, cacheable) = match outcome {
         Outcome::Page {
             status,
@@ -709,7 +714,7 @@ pub async fn render(
     query: &str,
 ) -> std::result::Result<Outcome, RenderError> {
     render_in(
-        &crate::theme_runtime::choose(),
+        &crate::theme_runtime::choose(""),
         src,
         ext,
         search,

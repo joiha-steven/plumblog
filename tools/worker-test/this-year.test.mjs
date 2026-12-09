@@ -196,3 +196,40 @@ describe("the editor preview in a fresh isolate", () => {
   });
 });
 
+describe("search in a fresh isolate", () => {
+  const T = Date.now();
+  const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
+  const sha = (v) => createHash("sha256").update(v).digest("hex");
+  let w;
+  before(async () => {
+    w = await startWorker({
+      seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
+        INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${sha(TOKEN)}', 'owner', ${T}, NULL, NULL);`,
+    });
+  });
+  after(() => w?.stop());
+
+  test("shows this year's date as the reader does, before any reader page was served", async (t) => {
+    if (settled(Date.now()) === "null") return t.skip("near New Year no year is stored, so every date keeps its year");
+    const headers = { authorization: `Bearer ${TOKEN}`, origin: w.url, "content-type": "application/json" };
+    const put = await fetch(`${w.url}/api/v1/themes/spring/options/date_hide_year`, { method: "PUT", headers, body: JSON.stringify({ value: true }) });
+    assert.ok(put.ok, `option: ${put.status}`);
+    const body = { lang: "en", slug: "zebrafish", status: "published", published_at: Date.now() - 60_000, title: "Zebrafish", markdown: "Zebrafish words." };
+    const post = await fetch(`${w.url}/api/v1/posts`, { method: "POST", headers, body: JSON.stringify(body) });
+    assert.ok(post.ok, `post: ${post.status}`);
+    const shown = (html) => html.match(/<time datetime="\d{4}-\d\d-\d\d">([^<]*)<\/time>/)?.[1];
+    // The first page request of this isolate is a search (wasm's search path reads no version);
+    // the second is the same search from entry.mjs's cache.
+    const found = [];
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(`${w.url}/search?q=zebrafish`);
+      assert.equal(res.status, 200, `search ${i}`);
+      found.push(shown(await res.text()));
+    }
+    const inReader = shown(await (await fetch(`${w.url}/zebrafish`)).text());
+    assert.ok(inReader && found.every(Boolean), `dates found: ${found} / ${inReader}`);
+    assert.doesNotMatch(inReader, /\d{4}/, `the reader drops this year: ${inReader}`);
+    for (const d of found) assert.equal(d, inReader, "search shows the date as the reader does");
+  });
+});
+

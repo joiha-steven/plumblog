@@ -21,9 +21,6 @@ pub const COMMENTS_SHOWN: u32 = 100;
 // Workers are single-threaded, so futures need not be `Send` (see auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait ExtSource {
-    /// Bumped by every write readers can see, option changes included; part of every cache
-    /// key and `ETag`.
-    async fn content_version(&self) -> Result<u64, String>;
     /// The theme's stored `(key, value_json)` options and the enabled plugins with theirs, in
     /// id order. One read: pages pay it on every miss.
     async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String>;
@@ -62,12 +59,12 @@ impl<S: SettingsStore> Db<'_, S> {
 
 impl<S: SiteStore> Db<'_, S> {
     /// The content version, when the next scheduled post is due (`site.next_due_at`), and when
-    /// the stored `this_year` goes stale (ms, `plumblog_model::zone::settled_until`). Records
-    /// whether that year is live at `now` (ms) for this request's key and render
+    /// the stored `this_year` goes stale (ms, `plumblog_model::zone::settled_until`), and
+    /// whether that year is live at `now` (ms), for the caller's key and render
     /// (`super::year`): the one clock read a page depends on is the caller's, here.
     /// 1 query; plus 1 R2 read per document the first time an isolate meets an installed
     /// theme or plugin set.
-    pub async fn head(&self, now: i64) -> Result<(u64, Option<i64>, Option<i64>), String> {
+    pub async fn head(&self, now: i64) -> Result<Head, String> {
         // The same row names the installed packages, so choosing them costs no other query.
         let head = self.0.site_head().await.map_err(err)?;
         crate::theme_package::select(
@@ -80,17 +77,27 @@ impl<S: SiteStore> Db<'_, S> {
         let stale_at = head
             .this_year
             .map(|y| plumblog_model::zone::settled_until(y).saturating_mul(1000));
-        super::year::set(super::year::tag_at(head.this_year, now));
-        Ok((version, head.next_due_at, stale_at))
+        Ok(Head {
+            version,
+            due_at: head.next_due_at,
+            stale_at,
+            year: super::year::tag_at(head.this_year, now),
+        })
     }
 }
 
-impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'_, S> {
-    // 1 query ([`Db::head`]).
-    async fn content_version(&self) -> Result<u64, String> {
-        self.head(super::year::now_ms()).await.map(|(v, _, _)| v)
-    }
+/// What one read of the site row tells a request ([`Db::head`]).
+pub struct Head {
+    pub version: u64,
+    /// When a scheduled post is next due (`site.next_due_at`).
+    pub due_at: Option<i64>,
+    /// When the stored `this_year` stops being live (`zone::settled_until`).
+    pub stale_at: Option<i64>,
+    /// [`super::year::tag_at`] of the stored year at the request's clock.
+    pub year: &'static str,
+}
 
+impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'_, S> {
     // 1 query.
     async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String> {
         self.0.render_options(theme, bundled).await.map_err(err)

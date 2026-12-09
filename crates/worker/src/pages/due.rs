@@ -45,27 +45,32 @@ fn should_publish(due_at: Option<i64>, now: i64, last_try: i64) -> bool {
 /// # Errors
 ///
 /// The site row cannot be read.
-pub async fn version(d1: &D1Store, req: &Request, env: &Env) -> Result<u64, String> {
-    let v = publish_and_read(d1, req).await?;
+pub async fn version(
+    d1: &D1Store,
+    req: &Request,
+    env: &Env,
+) -> Result<(u64, &'static str), String> {
+    let (v, year) = publish_and_read(d1, req).await?;
     // Test builds: a worker-test holds the request here and writes before its data reads.
     #[cfg(feature = "contract-tests")]
     crate::test_hooks::pause_env(env, &format!("v{v}-{}", now_ms()), "reader:after_version").await;
     #[cfg(not(feature = "contract-tests"))]
     let _ = env;
-    Ok(v)
+    Ok((v, year))
 }
 
-async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<u64, String> {
+async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<(u64, &'static str), String> {
     let db = Db(d1);
     let now = now_ms();
-    let (version, due_at, stale_at) = db.head(now).await?;
+    let head = db.head(now).await?;
+    let (version, due_at, stale_at) = (head.version, head.due_at, head.stale_at);
     let last_try = LAST_TRY.with(Cell::get);
     let publish = should_publish(due_at, now, last_try);
     // The same rule for a stored this_year past its year (the daily run that clears it
     // stopped): the first request clears it, and every page is drawn again with full dates.
     let expire = should_publish(stale_at, now, last_try);
     if !publish && !expire {
-        return Ok(version);
+        return Ok((version, head.year));
     }
     let ray = req.headers().get("cf-ray").ok().flatten();
     let scope = Scope::new(request_id(ray.as_deref(), || format!("due{now}")), None);
@@ -79,11 +84,11 @@ async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<u64, String> {
         crate::webhooks::publish_job(d1, &scope).await;
     }
     match db.head(now).await {
-        Ok((after, due_at, stale_at)) => {
-            if due_at.is_some_and(|t| t <= now) || stale_at.is_some_and(|t| t <= now) {
+        Ok(after) => {
+            if after.due_at.is_some_and(|t| t <= now) || after.stale_at.is_some_and(|t| t <= now) {
                 LAST_TRY.with(|c| c.set(now));
             }
-            Ok(after)
+            Ok((after.version, after.year))
         }
         // The page under the old key is at worst the one from before the publish.
         Err(e) => {
@@ -92,7 +97,7 @@ async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<u64, String> {
                 "{} due posts: version re-read failed: {e}",
                 scope.log_prefix()
             );
-            Ok(version)
+            Ok((version, head.year))
         }
     }
 }

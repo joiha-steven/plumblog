@@ -11,7 +11,7 @@ use plumblog_store::{PluginState, SettingsStore};
 
 /// The home page as the current choice renders it over `db`: (body, cacheable).
 fn home(db: &MemoryStore) -> (String, bool) {
-    let choice = crate::theme_runtime::choose();
+    let choice = crate::theme_runtime::choose("");
     match run(render_in(
         &choice,
         SampleSource::get(),

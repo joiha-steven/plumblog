@@ -55,11 +55,11 @@ pub(super) async fn render_stored(
     env: &Env,
     d1: &D1Store,
     id: &str,
-    version: u64,
+    (version, year): (u64, &'static str),
     path: &str,
 ) -> std::result::Result<Option<cache::Stored>, String> {
     let db = Db(d1);
-    let choice = crate::theme_runtime::choose();
+    let choice = crate::theme_runtime::choose(year);
     let outcome = match render_in(&choice, &db, &db, &db, path, "").await {
         Ok(o) => o,
         Err(RenderError::Theme(_)) => return Ok(None),

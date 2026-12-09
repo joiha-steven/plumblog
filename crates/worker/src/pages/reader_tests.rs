@@ -171,9 +171,6 @@ fn a_static_page_shows_no_comment_form() {
 struct NoComments<'a>(Db<'a, MemoryStore>);
 
 impl super::db::ExtSource for NoComments<'_> {
-    async fn content_version(&self) -> Result<u64, String> {
-        self.0.content_version().await
-    }
     async fn render_options(
         &self,
         theme: &str,

@@ -4,18 +4,9 @@
 //! `crates/worker/js/entry.mjs`; the two must agree, or the JS cache path and wasm would use
 //! different keys.
 
-use std::cell::Cell;
-
 /// Appended to the theme tag in the page key, the stored copy's key and the `ETag` while a year
 /// is live; empty otherwise (no year stored, or a stale one).
 pub const LIVE: &str = "-y";
-
-thread_local! {
-    /// Set by each version read (`Db::head`), as the theme selection is: what that request's
-    /// key, ETag and render use. Only a request across the cutoff itself could see another
-    /// request's value, and both sides of it are correct pages.
-    static TAG: Cell<&'static str> = const { Cell::new("") };
-}
 
 /// [`LIVE`] when `this_year` is stored and `now_ms` is before its end
 /// (`plumblog_model::zone::settled_until`), else empty.
@@ -26,11 +17,6 @@ pub fn tag_at(this_year: Option<i32>, now_ms: i64) -> &'static str {
     } else {
         ""
     }
-}
-
-/// Records [`tag_at`] for this request (`Db::head`).
-pub fn set(tag: &'static str) {
-    TAG.with(|t| t.set(tag));
 }
 
 /// Milliseconds since the epoch: the Worker's clock, or the host's in native tests. For version
@@ -44,12 +30,6 @@ pub fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     i64::try_from(ms).unwrap_or(i64::MAX)
-}
-
-/// The tag the last version read recorded.
-#[must_use]
-pub fn tag() -> &'static str {
-    TAG.with(Cell::get)
 }
 
 #[cfg(test)]
