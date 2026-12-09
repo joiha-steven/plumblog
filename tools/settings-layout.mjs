@@ -68,8 +68,10 @@ const measure = () =>
       .filter((k) => k.getClientRects().length > 0)
       .map((k) => {
         const b = k.getBoundingClientRect();
-        // `.inset` (a filter or row strip) bleeds to the screen edge on phones on purpose, so it can scroll.
-        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), bleed: k.matches(".inset"), left: b.left, right: b.right, top: b.top, width: b.width };
+        // The system log's filter row bleeds to the screen edge below 768 px on purpose, so it can scroll
+        // (components.css, `.filters.inset`); from 768 up it is an ordinary field.
+        const bleed = innerWidth < 768 && k.matches(".filters.inset");
+        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
     return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
@@ -80,6 +82,8 @@ function rules(at, w, secs, pairs = true) {
   check(secs.length > 0, `${at}: has .cols boxes`);
   check(secs.every((s) => s.over <= 0), `${at}: no sideways scroll`);
   check(secs.every((s) => s.kids.every((k) => k.bleed || (k.left >= s.left - 1 && k.right <= s.left + s.width + 1))), `${at}: every field stays inside its box`);
+  // The one bleed reaches the screen edge and no further: it takes the gutter, not more.
+  check(secs.every((s) => s.kids.every((k) => !k.bleed || (k.left >= -0.5 && k.right <= w + 0.5))), `${at}: the filter row bleeds to the screen edge only`);
   check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
   check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
   for (const s of secs) {
