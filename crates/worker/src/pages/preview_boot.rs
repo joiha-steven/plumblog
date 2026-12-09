@@ -37,8 +37,8 @@ pub fn inject(html: String, nonce: &str) -> String {
         return html;
     }
     let at = html
-        .find(super::PREVIEW_MARK)
-        .map(|i| i + super::PREVIEW_MARK.len());
+        .find(super::preview::PREVIEW_MARK)
+        .map(|i| i + super::preview::PREVIEW_MARK.len());
     match at {
         Some(at) => format!(
             "{}<script>{}</script>{}",

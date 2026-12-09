@@ -27,6 +27,7 @@ pub enum Kind {
     ThemeMotion,
     ThemeIdName,
     ThemeLocaleKey,
+    ThemeRenamedKey,
     ThemePageProblem,
     ThemeAssetMissing,
     ThemeTooLarge,
@@ -53,7 +54,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
@@ -67,6 +68,7 @@ impl Kind {
         Self::ThemeMotion,
         Self::ThemeIdName,
         Self::ThemeLocaleKey,
+        Self::ThemeRenamedKey,
         Self::ThemePageProblem,
         Self::ThemeAssetMissing,
         Self::ThemeTooLarge,
@@ -100,6 +102,7 @@ impl Kind {
             | Self::ThemeJsSize
             | Self::ThemeHardColor
             | Self::ThemeLocaleKey
+            | Self::ThemeRenamedKey
             | Self::ThemePageProblem
             | Self::PackageRequires
             | Self::TextHard => Level::Warning,
@@ -123,6 +126,7 @@ impl Kind {
             Self::ThemeMotion => "theme.motion",
             Self::ThemeIdName => "theme.id_underscore",
             Self::ThemeLocaleKey => "theme.locale_key",
+            Self::ThemeRenamedKey => "theme.renamed_key",
             Self::ThemePageProblem => "theme.page_problem",
             Self::ThemeAssetMissing => "theme.asset_missing",
             Self::ThemeTooLarge => "theme.too_large",
@@ -236,6 +240,10 @@ impl Kind {
             Self::ThemeLocaleKey => (
                 key!("cli.finding.theme_locale_key.what"),
                 key!("cli.finding.theme_locale_key.fix"),
+            ),
+            Self::ThemeRenamedKey => (
+                key!("cli.finding.theme_renamed_key.what"),
+                key!("cli.finding.theme_renamed_key.fix"),
             ),
             Self::ThemePageProblem => (
                 key!("cli.finding.theme_page_problem.what"),
@@ -483,29 +491,30 @@ mod tests {
             Kind::ThemeMotion => 10,
             Kind::ThemeIdName => 11,
             Kind::ThemeLocaleKey => 12,
-            Kind::ThemePageProblem => 13,
-            Kind::ThemeAssetMissing => 14,
-            Kind::ThemeTooLarge => 15,
-            Kind::ThemePushed => 16,
-            Kind::FileSecretName => 17,
-            Kind::FileSecretContent => 18,
-            Kind::FileStray => 19,
-            Kind::FileSymlink => 20,
-            Kind::FileAdmin => 21,
-            Kind::FileTooMany => 22,
-            Kind::FileAssetName => 23,
-            Kind::FileTooLarge => 24,
-            Kind::FileNotText => 25,
-            Kind::TextHard => 26,
-            Kind::PluginLoad => 27,
-            Kind::PluginBroken => 28,
-            Kind::PluginCssSize => 29,
-            Kind::PackageId => 30,
-            Kind::PackageVersion => 31,
-            Kind::PackageApi => 32,
-            Kind::PackageUpdateUrl => 33,
-            Kind::PackageHost => 34,
-            Kind::PackageRequires => 35,
+            Kind::ThemeRenamedKey => 13,
+            Kind::ThemePageProblem => 14,
+            Kind::ThemeAssetMissing => 15,
+            Kind::ThemeTooLarge => 16,
+            Kind::ThemePushed => 17,
+            Kind::FileSecretName => 18,
+            Kind::FileSecretContent => 19,
+            Kind::FileStray => 20,
+            Kind::FileSymlink => 21,
+            Kind::FileAdmin => 22,
+            Kind::FileTooMany => 23,
+            Kind::FileAssetName => 24,
+            Kind::FileTooLarge => 25,
+            Kind::FileNotText => 26,
+            Kind::TextHard => 27,
+            Kind::PluginLoad => 28,
+            Kind::PluginBroken => 29,
+            Kind::PluginCssSize => 30,
+            Kind::PackageId => 31,
+            Kind::PackageVersion => 32,
+            Kind::PackageApi => 33,
+            Kind::PackageUpdateUrl => 34,
+            Kind::PackageHost => 35,
+            Kind::PackageRequires => 36,
         }
     }
 
@@ -514,6 +523,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 36);
+        assert_eq!(Kind::ALL.len(), 37);
     }
 }

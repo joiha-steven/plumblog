@@ -1,4 +1,5 @@
 use plumblog_model::TokenScope;
+use plumblog_model::api::THIS_YEAR_SETTING;
 use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use plumblog_store::{
     Admin, NewSession, NewUser, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY,
@@ -251,9 +252,9 @@ impl SiteStore for D1Store {
     async fn site_head(&self) -> Result<SiteHead> {
         let s = self.stmt(
             "site_head",
-            "SELECT content_version, theme_package, plugin_packages, next_due_at FROM site \
-             WHERE id = 1",
-            &[],
+            "SELECT content_version, theme_package, plugin_packages, next_due_at, \
+             (SELECT value_json FROM settings WHERE key = ?) FROM site WHERE id = 1",
+            &[text(THIS_YEAR_SETTING)],
         )?;
         let mut row = self
             .row(s)
@@ -264,6 +265,7 @@ impl SiteStore for D1Store {
             theme_package: row.opt_text()?,
             plugin_packages: row.opt_text()?,
             next_due_at: row.opt_int()?,
+            this_year: row.opt_text()?.and_then(|v| v.trim().parse().ok()),
         })
     }
 }

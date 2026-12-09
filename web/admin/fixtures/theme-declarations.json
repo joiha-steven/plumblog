@@ -224,6 +224,60 @@
           "choices": [],
           "max_len": null,
           "max_items": null
+        },
+        {
+          "key": "date_style",
+          "label": "Date style",
+          "help": "How post dates read in lists, on posts and in comments.",
+          "type": "choice",
+          "label_key": "options.date_style",
+          "help_key": "options.date_style_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "medium",
+          "choices": [
+            {
+              "label": "Full: April 18, 2026",
+              "value": "full",
+              "label_key": "options.date_style_full"
+            },
+            {
+              "label": "Medium: Apr 18, 2026",
+              "value": "medium",
+              "label_key": "options.date_style_medium"
+            },
+            {
+              "label": "Short: 2026-04-18",
+              "value": "short",
+              "label_key": "options.date_style_short"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "date_hide_year",
+          "label": "Hide the year for this year's posts",
+          "help": "Posts from this year show \"Apr 18\" instead of \"Apr 18, 2026\". Older posts keep their year. For a couple of days around New Year every date shows its year, so readers in every time zone see the right one.",
+          "type": "toggle",
+          "label_key": "options.date_hide_year",
+          "help_key": "options.date_hide_year_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": false,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
         }
       ]
     },
@@ -426,6 +480,60 @@
           "step": null,
           "format": null,
           "default": true,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "date_style",
+          "label": "Kiểu ngày",
+          "help": "Cách ghi ngày đăng trong danh sách, trên bài và trong bình luận.",
+          "type": "choice",
+          "label_key": "options.date_style",
+          "help_key": "options.date_style_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "medium",
+          "choices": [
+            {
+              "label": "Đầy đủ: 18 tháng 4, 2026",
+              "value": "full",
+              "label_key": "options.date_style_full"
+            },
+            {
+              "label": "Vừa: 18 thg 4, 2026",
+              "value": "medium",
+              "label_key": "options.date_style_medium"
+            },
+            {
+              "label": "Ngắn: 2026-04-18",
+              "value": "short",
+              "label_key": "options.date_style_short"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "date_hide_year",
+          "label": "Ẩn năm với bài đăng trong năm nay",
+          "help": "Bài trong năm nay ghi \"18 thg 4\" thay vì \"18 thg 4, 2026\". Bài các năm trước vẫn giữ năm. Vài ngày quanh Tết Dương lịch, mọi ngày đều ghi năm để người đọc ở múi giờ nào cũng thấy đúng.",
+          "type": "toggle",
+          "label_key": "options.date_hide_year",
+          "help_key": "options.date_hide_year_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": false,
           "choices": [],
           "max_len": null,
           "max_items": null

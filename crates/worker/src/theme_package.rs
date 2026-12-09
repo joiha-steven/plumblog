@@ -136,12 +136,19 @@ fn reload(loaded: Option<&Loaded>) -> bool {
 /// [`theme_runtime::prepare`], then [`select`] from a fresh read of the site row: for
 /// renders that do not read the content version (search, the draft preview, icons, options,
 /// the Plugins API).
-pub async fn prepare(env: &Env, store: &D1Store) {
+pub async fn prepare(env: &Env, store: &D1Store) -> &'static str {
     theme_runtime::prepare(env).await;
     match store.site_head().await {
-        Ok(h) => select(h.theme_package.as_deref(), h.plugin_packages.as_deref()).await,
-        // The previous choice stands; pages of this request may use a stale theme.
-        Err(e) => log(&format!("theme.package_read_failed detail={e}")),
+        Ok(h) => {
+            select(h.theme_package.as_deref(), h.plugin_packages.as_deref()).await;
+            crate::pages::year::tag_at(h.this_year, crate::pages::year::now_ms())
+        }
+        // The previous choice stands; pages of this request may use a stale theme. No year:
+        // every date keeps its year, which is never wrong.
+        Err(e) => {
+            log(&format!("theme.package_read_failed detail={e}"));
+            ""
+        }
     }
 }
 

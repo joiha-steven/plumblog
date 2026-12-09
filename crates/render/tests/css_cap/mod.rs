@@ -12,7 +12,11 @@ const BASE: i64 = 40_000;
 pub const CONFIGURATIONS: [&[(&str, &str)]; 3] = [
     &[],
     &[("index_layout", "\"cloud\"")],
-    &[("index_layout", "\"cloud\""), ("frame", "true")],
+    &[
+        ("index_layout", "\"cloud\""),
+        ("frame", "true"),
+        ("date_style", "\"full\""),
+    ],
 ];
 
 /// Base plus every `theme-css` line under `budgets/`.

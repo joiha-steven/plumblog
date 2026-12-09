@@ -96,9 +96,10 @@ error_rate = "Se han enviado demasiados comentarios desde tu conexión. Espera u
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# shipped locales make in the chosen style: 15 characters for medium, 18 for full
+# (styles/date-full.css; longer ones wrap), 10 for short, which is ISO and has no pattern here.
 # Post dates in lists and post headers; {month} is one of the month_N names below.
-short = "{day} {month} {year}"
+medium = "{day} {month} {year}"
 month_1 = "ene"
 month_2 = "feb"
 month_3 = "mar"
@@ -111,6 +112,23 @@ month_9 = "sep"
 month_10 = "oct"
 month_11 = "nov"
 month_12 = "dic"
+# The full style (theme option date_style): {month} is one of the month_long_N names below.
+full = "{day} de {month} de {year}"
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{day} de {month}"
+medium_no_year = "{day} {month}"
+month_long_1 = "enero"
+month_long_2 = "febrero"
+month_long_3 = "marzo"
+month_long_4 = "abril"
+month_long_5 = "mayo"
+month_long_6 = "junio"
+month_long_7 = "julio"
+month_long_8 = "agosto"
+month_long_9 = "septiembre"
+month_long_10 = "octubre"
+month_long_11 = "noviembre"
+month_long_12 = "diciembre"
 
 [tag]
 title = "#{name}"
@@ -166,6 +184,14 @@ credit_text = "Texto de la línea de crédito"
 credit_text_help = "Tus propias palabras para esa línea, que seguirá enlazando a plumblog. Déjalo vacío para mostrar “Publicado con plumblog” en el idioma del lector."
 show_author = "Mostrar el autor en las entradas"
 show_author_help = "La línea “Por” bajo la fecha de una entrada. Desactivado, se oculta; los buscadores siguen sabiendo quién la escribió."
+date_style = "Formato de fecha"
+date_style_help = "Cómo se muestran las fechas en las listas, en las entradas y en los comentarios."
+# Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
+date_style_full = "Completo: 18 de abril de 2026"
+date_style_medium = "Medio: 18 abr 2026"
+date_style_short = "Corto: 2026-04-18"
+date_hide_year = "Ocultar el año en las entradas de este año"
+date_hide_year_help = "Las entradas de este año muestran «18 abr» en lugar de «18 abr 2026». Las de años anteriores conservan el año. Durante un par de días alrededor de Año Nuevo, todas las fechas muestran el año, para que los lectores de cualquier zona horaria vean el correcto."
 frame = "Enmarcar imágenes"
 frame_help = "Añade un marco sólido a cada imagen de una entrada y a su portada. Una imagen que además es un enlace no lleva marco. Los pies de foto quedan fuera del marco."
 frame_width = "Grosor del marco"

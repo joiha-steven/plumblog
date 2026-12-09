@@ -1603,6 +1603,10 @@ fix = "請改成含底線的名稱，例如把「{text}」改成「my_{text}」�
 what = "文字鍵 `{key}` 在語言 {lang} 和英文中都沒有文字。"
 fix = "請把這個鍵加到 locales/en.toml，以及佈景主題提供的其他語言檔。"
 
+[cli.finding.theme_renamed_key]
+what = "文字鍵 `{old}` 已不再讀取：它已改名為 `{new}`，因此顯示的是預設主題的文字，而不是你的。"
+fix = "在主題附帶的每個語言檔中，把 `{old}` 改為 `{new}`。"
+
 [cli.finding.theme_page_problem]
 what = "有頁面沒有完整顯示：{detail}"
 fix = "請修正訊息指出的部分。"
