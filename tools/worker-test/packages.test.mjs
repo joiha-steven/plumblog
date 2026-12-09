@@ -51,7 +51,7 @@ function hashOf(files, assets) {
 }
 
 /** The spring theme as `test/paper` at `version`, its accent `accent`, one listed asset. */
-function themeDoc(version, accent, { api = null, assets = { "marker.css": MARKER_SHA } } = {}) {
+function themeDoc(version, accent, { api = null, assets = { "marker.css": MARKER_SHA }, editor = null, name = "paper" } = {}) {
   const files = {};
   for (const p of walk(SPRING).sort()) {
     const rel = relative(SPRING, p).replaceAll("\\", "/");
@@ -59,10 +59,11 @@ function themeDoc(version, accent, { api = null, assets = { "marker.css": MARKER
   }
   Object.assign(files, TOML_AS_JSON);
   const m = JSON.parse(files["theme.toml.json"]);
-  Object.assign(m, { name: "paper", id: "test/paper", version });
+  Object.assign(m, { name, id: `test/${name}`, version });
   if (api) m.api = api;
+  if (editor) m.fonts = { ...m.fonts, editor_css: editor };
   files["theme.toml.json"] = JSON.stringify(m).replaceAll(DEFAULT_ACCENT, accent);
-  return { id: "test/paper", api: 2, name: "paper", version, hash: hashOf(files, assets), files, assets };
+  return { id: `test/${name}`, api: 2, name, version, hash: hashOf(files, assets), files, assets };
 }
 
 const seedSql = [
@@ -330,3 +331,34 @@ test("the system log shows a theme change's package as written, not hidden as an
   assert.ok(!log.json.entries.some((e) => e.subject.includes("{redacted}")), JSON.stringify(log.json.entries.map((e) => e.subject)));
 });
 
+
+test("the editor's type sheet has one URL: a 304 for the same theme, the new sheet after an activation or a rollback", async () => {
+  const sheetOf = (n) => `:root{--ty-measure:calc(${n} * var(--ty-size));}`;
+  assert.equal((await putBlob(MARKER_CSS)).status, 204);
+  const a = themeDoc("1.0.0", ACCENT_A, { editor: sheetOf(30), name: "ink" });
+  const b = themeDoc("1.1.0", ACCENT_B, { editor: sheetOf(35), name: "ink" });
+  for (const d of [a, b]) {
+    const made = await install(d);
+    assert.equal(made.status, 201, made.text);
+  }
+  const sheet = (etag) => fetch(`${w.url}/admin/editor-type.css`, { headers: etag ? { "if-none-match": etag } : {} });
+  assert.equal((await activate({ id: "test/ink", version: "1.0.0" })).status, 200);
+  const first = await sheet();
+  const tagA = first.headers.get("etag");
+  assert.equal(await first.text(), sheetOf(30));
+  const same = await sheet(tagA);
+  assert.equal(same.status, 304);
+  assert.equal(await same.text(), "", "a 304 has no body");
+  // A switch: the browser sends the last theme's validator to the same URL and gets the new sheet.
+  assert.equal((await activate({ id: "test/ink", version: "1.1.0" })).status, 200);
+  const switched = await sheet(tagA);
+  assert.equal(switched.status, 200);
+  assert.equal(await switched.text(), sheetOf(35));
+  const tagB = switched.headers.get("etag");
+  assert.notEqual(tagB, tagA);
+  assert.equal((await sheet(tagB)).status, 304);
+  // A rollback: the first theme's validator is good again.
+  assert.equal((await activate({ id: "test/ink", version: "1.0.0" })).status, 200);
+  assert.equal((await sheet(tagA)).status, 304);
+  assert.equal((await sheet(tagB)).status, 200);
+});

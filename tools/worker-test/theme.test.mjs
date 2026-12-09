@@ -91,6 +91,37 @@ const OLD_BLOG = themeJson("paper", (files) => {
   return files;
 });
 
+/** Manifests whose CSS is meant for the admin. Each input has a marker of its own, so a test names the
+    source it is about, and a fine value beside it (`--ty-strong: 777`, `Ok` face) proves the sheet was read at all. */
+const EVIL_FONTS = (word) => `url("https://evil.test/${word}.woff2"),url("/api/v1/${word}.woff2")`;
+const HOSTILE = themeJson("paper", (files) => {
+  const manifest = JSON.parse(files["theme.toml.json"]);
+  const bad = (word) => `body{display:none}.${word}{visibility:hidden}a[href]{content:"${word}"}`;
+  manifest.fonts = {
+    editor_baked: false,
+    // The engine's inline faces: a face of the theme's own folder is fine, the others are not.
+    faces_css:
+      `${bad("inlinefaces")}@font-face{font-family:Ok;src:url("{{fonts}}/ok.woff2") format("woff2")}` +
+      `@font-face{font-family:Bad;src:${EVIL_FONTS("inlinefaces")}}@import url(//evil.test/inlinefaces.css);`,
+    editor_css:
+      `${bad("editorcss")}:root{--ty-font:"a\\";}body{display:none}x{";--ty-head-font:Georgia, </style><script>editorcss</script>;--ty-size:999rem}` +
+      `:root{--ty-head-font:Georgia, </style><script>editorcss</script>;--ty-size:999rem;--ty-strong:777;--ty-measure:calc(40 * var(--ty-size));background:url(//evil.test/editorcss)}` +
+      // A comment opened in one value would eat the rest of the sheet and a `*/` in another would pick which rules die.
+      `:root{--ty-size:1rem/*;--ty-lh:1.4}:root{--ty-track:0em */}:lang(ja){--ty-font:Meiryo;background:red}` +
+      `@font-face{font-family:"q</style><b>editorcss";src:local("Q")}@import url(//evil.test/editorcss.css);`,
+  };
+  files["theme.toml.json"] = JSON.stringify(manifest);
+  return files;
+});
+/** A theme whose manifest points at a faces file of its own (`[fonts] faces`), with nothing inline: the admin never reads a theme's file. */
+const HOSTILE_FILE = themeJson("paper", (files) => {
+  const manifest = JSON.parse(files["theme.toml.json"]);
+  manifest.fonts = { faces: "assets/fonts/faces.css", editor_baked: false, editor_css: ":root{--ty-strong:555}" };
+  files["assets/fonts/faces.css"] = `body{display:none}@font-face{font-family:Evil;src:url("{{fonts}}/evilfile.woff2")}@font-face{font-family:evilfile;src:local("E")}`;
+  files["theme.toml.json"] = JSON.stringify(manifest);
+  return files;
+});
+
 const tagOf = (json) => JSON.parse(json).hash.slice(0, 16);
 
 // plumblog_render::pushed::MAX_DOCUMENT: the largest theme.json a Worker parses.
@@ -181,6 +212,12 @@ describe("pushed theme", () => {
       missing: { vars: { PLUMBLOG_THEME: "ghost" }, assets: assetsWith("other", null) },
       made: { vars: { PLUMBLOG_THEME: "demo-theme" }, assets: assetsWith("demo-theme", MADE), seedSql: seed },
       oldblog: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
+      // Never asked for a page before the test: its first request is the admin's.
+      oldadmin: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
+      // Met first by the cron run: its pre-render loads the theme, with no request to carry the log write.
+      oldcron: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
+      hostile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE), seedSql: seed },
+      hostilefile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE_FILE), seedSql: seed },
       embedded: {},
       oldtheme: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", NO_SERIES), seedSql: seriesSeed },
       fragile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", FRAGILE), seedSql: postSeed },
@@ -190,7 +227,7 @@ describe("pushed theme", () => {
     // three at a time still left nine starts at 57-70 s each on CI (runs 47945626321, 47948556275).
     const started = await startWorkers(Object.values(setups));
     Object.keys(setups).forEach((k, i) => (workers[k] = started[i]));
-    for (const k of Object.keys(setups)) first[k] = await cold(workers[k]);
+    for (const k of Object.keys(setups)) if (k !== "oldadmin" && k !== "oldcron") first[k] = await cold(workers[k]);
   });
   after(async () => {
     await Promise.all(Object.values(workers).map((w) => w.stop()));
@@ -233,10 +270,85 @@ describe("pushed theme", () => {
     const rows = () => w.query("SELECT kind, detail FROM system_log WHERE kind = 'theme.engine_output_missing'");
     for (let i = 0; i < 40 && rows().length === 0; i++) await new Promise((r) => setTimeout(r, 250));
     assert.equal(rows().length, 1, JSON.stringify(rows()));
-    assert.equal(rows()[0].detail, "paper 0.2.0");
+    // The version and the document's hash, so an unversioned theme logs again after a fix and a re-break.
+    assert.equal(rows()[0].detail, `paper 0.2.0\nhash\t${tagOf(OLD_BLOG)}`);
     assert.equal(count(w.log(), "theme.engine_output_missing name=paper"), 1, w.log());
     // A theme with its engine output (the pushed one) writes nothing.
     assert.equal(workers.pushed.query("SELECT count(*) AS n FROM system_log WHERE kind = 'theme.engine_output_missing'")[0].n, 0);
+  });
+
+  const editorType = (w, headers = {}) => fetch(`${w.url}/admin/editor-type.css`, { headers });
+
+  test("the editor's type is the theme's own, from a sheet the editor asks for, never in the shell", async () => {
+    const mine = await (await editorType(workers.pushed)).text();
+    const other = await (await editorType(workers.hostile)).text();
+    // Spring's measure and size; the hostile theme's own value, which Spring does not have.
+    assert.match(mine, /^:root\{--ty-font:Inter, /, mine);
+    assert.ok(mine.includes("--ty-size:clamp(") && !mine.includes("--ty-strong:777") && !mine.includes("@font-face"), mine);
+    assert.ok(other.includes("--ty-strong:777;--ty-measure:calc(40 * var(--ty-size))"), other);
+    assert.ok(!other.includes("Inter"), "one theme's sheet is not another's");
+    // Revalidates: a 304 while the sheet is the same, and nothing of the theme in any page.
+    const res = await editorType(workers.pushed);
+    assert.equal(res.headers.get("content-type"), "text/css; charset=utf-8");
+    assert.match(res.headers.get("cache-control"), /no-cache/);
+    const again = await editorType(workers.pushed, { "if-none-match": res.headers.get("etag") });
+    assert.equal(again.status, 304);
+    for (const path of ["/admin/posts/new", "/admin/posts/1", "/admin/", "/admin/settings"]) {
+      const html = await (await fetch(`${workers.pushed.url}${path}`)).text();
+      assert.ok(!html.includes("<style") && !html.includes("--ty-"), path);
+    }
+    // No `[typography]` or an older blog's push: an empty sheet, so the editor keeps the admin's own type.
+    assert.notEqual(await (await editorType(workers.embedded)).text(), "", "the embedded Spring has one");
+    assert.equal(await (await editorType(workers.oldblog)).text(), "");
+  });
+
+  const sheetRules = (css) => css.match(/[^{}]+\{[^{}]*\}/g) ?? [];
+  const leaks = (css, words) => words.filter((w) => css.includes(w));
+
+  test("the admin rebuilds a theme's editor_css from checked values: hostile input is dropped, the rest kept", async () => {
+    const css = await (await editorType(workers.hostile)).text();
+    assert.ok(css.includes("--ty-strong:777") && css.includes("--ty-measure:calc(40 * var(--ty-size))"), css);
+    assert.deepEqual(leaks(css, ["display:none", "visibility", "evil", "editorcss", "@import", "background", "<", "script", "999rem", "a[href]", "/*", "*/", "--ty-track"]), [], css);
+    // The comment markers are not values, so the rule after them is read as itself and survives.
+    assert.ok(css.includes("--ty-lh:1.4") && css.includes(":lang(ja){--ty-font:Meiryo;}"), css);
+    // Only variables in :root or :lang() rules and font rules have a selector at all.
+    for (const rule of sheetRules(css)) assert.match(rule, /^(:root|:lang\([a-zA-Z-]+\)(,:lang\([a-zA-Z-]+\))*|@font-face)\{/, rule);
+    // The shell is the same page for every theme.
+    const html = await (await fetch(`${workers.hostile.url}/admin/posts/new`)).text();
+    assert.deepEqual(leaks(html, ["evil", "editorcss", "<style", "--ty-"]), [], html);
+  });
+
+  test("the engine's inline faces reach the admin only for font files of the theme's own folder", async () => {
+    const css = await (await editorType(workers.hostile)).text();
+    assert.match(css, /@font-face\{font-family:Ok;src:url\("\/_theme\/paper\/assets\/fonts\/ok\.woff2"\) format\("woff2"\);font-display:optional\}/, css);
+    assert.deepEqual(leaks(css, ["inlinefaces", "evil.test", "/api/", "Bad"]), [], css);
+  });
+
+  test("a theme's own faces file is never read into the admin", async () => {
+    const css = await (await editorType(workers.hostilefile)).text();
+    assert.equal(css, ":root{--ty-strong:555;}");
+  });
+
+  test("a flagged theme met first by the cron run is logged too, by its content hash", async () => {
+    const w = workers.oldcron;
+    await cron(w);
+    const rows = () => w.query("SELECT detail FROM system_log WHERE kind = 'theme.engine_output_missing'");
+    for (let i = 0; i < 40 && rows().length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+    assert.equal(rows().length, 1, `${JSON.stringify(rows())}\n${w.log()}`);
+    assert.equal(rows()[0].detail, `paper 0.2.0\nhash\t${tagOf(OLD_BLOG)}`);
+  });
+
+  test("a flagged theme met first by an admin request is logged after the answer, by its content hash", async () => {
+    const w = workers.oldadmin;
+    assert.equal(await (await editorType(w)).text(), "");
+    const rows = () => w.query("SELECT detail FROM system_log WHERE kind = 'theme.engine_output_missing'");
+    for (let i = 0; i < 40 && rows().length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+    assert.equal(rows().length, 1, JSON.stringify(rows()));
+    assert.equal(rows()[0].detail, `paper 0.2.0\nhash\t${tagOf(OLD_BLOG)}`);
+    // Another request of the same isolate does not write again.
+    await editorType(w);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(rows().length, 1);
   });
 
   test("a pushed theme without series.html shows series pages with the default template, cached", async () => {

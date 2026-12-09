@@ -118,7 +118,10 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     if is_file(&path)
         && !matches!(
             path.as_str(),
-            "/admin/manifest.webmanifest" | "/admin/icon.svg" | "/admin/icon-maskable.svg"
+            "/admin/manifest.webmanifest"
+                | "/admin/icon.svg"
+                | "/admin/icon-maskable.svg"
+                | EDITOR_TYPE
         )
     {
         let h = Headers::new();
@@ -129,6 +132,9 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
                 .with_status(404)
                 .with_headers(h),
         );
+    }
+    if path == EDITOR_TYPE {
+        return editor_type(req, env).await;
     }
     let nonce = match nonce() {
         Ok(n) => n,
@@ -164,6 +170,44 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     h.set("referrer-policy", "same-origin")?;
     h.set("x-robots-tag", "noindex")?;
     Ok(Response::ok(body)?.with_headers(h))
+}
+
+/// The editor's type sheet (the active theme's typography; empty for a theme with none).
+const EDITOR_TYPE: &str = "/admin/editor-type.css";
+
+/// The editor loads this when it opens, so a theme switch shows at the next open and in-app
+/// navigation needs no page load. The sheet is rebuilt from checked values only
+/// (`Theme::editor_css`). One URL for every theme: `no-cache` plus an `ETag` of the sheet's bytes
+/// makes the browser ask again at each open, and the answer is a body-less 304 for the same sheet
+/// or the new sheet after a switch. The theme lookup (`prepare`, one site-row read once the
+/// theme is loaded) comes first either way: the `ETag` names the sheet, and the sheet is the theme's.
+async fn editor_type(req: &Request, env: &Env) -> Result<Response> {
+    let css = match env.d1("DB") {
+        Ok(d1) => {
+            crate::theme_package::prepare(env, &D1Store::new(d1)).await;
+            crate::theme_runtime::current()
+                .map(|t| t.editor_css().to_owned())
+                .unwrap_or_default()
+        }
+        Err(e) => {
+            worker::console_error!("admin: D1 binding DB for the editor's type: {e}");
+            String::new()
+        }
+    };
+    // FNV-1a of the bytes: a name for this exact sheet, not a secret.
+    let hash = css.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let etag = format!("W/\"{hash:016x}\"");
+    let h = Headers::new();
+    h.set("etag", &etag)?;
+    h.set("cache-control", "private, no-cache")?;
+    h.set("x-robots-tag", "noindex")?;
+    if plumblog_cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag) {
+        return Ok(Response::empty()?.with_status(304).with_headers(h));
+    }
+    h.set("content-type", "text/css; charset=utf-8")?;
+    Ok(Response::ok(css)?.with_headers(h))
 }
 
 /// iOS reads no manifest and no SVG for its home screen. A static asset (scripts/assemble-assets).

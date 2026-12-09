@@ -2512,3 +2512,65 @@ fn a_set_with_no_font_files_is_not_flagged_as_pushed_by_an_older_blog() {
     );
     assert!(html.contains("--ty-font:"), "its variables are there");
 }
+
+#[test]
+fn the_editor_takes_its_type_from_the_themes_declaration() {
+    let with = |edit: &dyn Fn(&str) -> String| {
+        let files: Vec<(String, String)> = theme_files()
+            .into_iter()
+            .map(|(p, t)| {
+                if p == "theme.toml" {
+                    (p, edit(&t))
+                } else {
+                    (p, t)
+                }
+            })
+            .collect();
+        load(&files, &BTreeMap::new())
+    };
+    // The writer set: the admin ships its files, so the editor gets the variables only.
+    let spring = load(&theme_files(), &BTreeMap::new());
+    assert!(
+        spring.editor_css().starts_with(":root{--ty-font:Inter"),
+        "{}",
+        spring.editor_css()
+    );
+    assert!(
+        !spring.editor_css().contains("@font-face"),
+        "the admin has those files"
+    );
+    // Level 0: the declared values, and nothing for the reader.
+    let level0 = with(&|t| {
+        t.replace(
+            "engine = 1\nfont_set = \"writer\"",
+            "level0 = 1\nfont = \"Georgia, serif\"\nsize = [18, 20]\nleading = 1.6\nmeasure = 30",
+        )
+    });
+    let css = level0.editor_css();
+    assert!(css.contains("--ty-font:Georgia, serif"), "{css}");
+    assert!(css.contains("--ty-lh:1.6"), "{css}");
+    assert!(css.contains("--ty-measure:"), "{css}");
+    assert!(!css.contains("@font-face"), "{css}");
+    assert!(
+        !level0.css().contains("--ty-lh:1.6"),
+        "the reader keeps what the theme styles"
+    );
+    // A measure the Worker's check would refuse is brought into its range, never lost.
+    for (declared, shown) in [("8", "10"), ("150", "100"), ("45", "45")] {
+        let t = with(&|t| {
+            t.replace(
+                "engine = 1\nfont_set = \"writer\"",
+                &format!("level0 = 1\nmeasure = {declared}"),
+            )
+        });
+        let css = t.editor_css();
+        assert!(
+            css.contains(&format!("--ty-measure:calc({shown} * var(--ty-size))")),
+            "{declared}: {css}"
+        );
+    }
+    assert_eq!(plumblog_typography::EDITOR_MEASURE_EM, (10.0, 100.0));
+    // No `[typography]` at all: the editor keeps the core defaults.
+    let none = with(&|t| t.replace("engine = 1\nfont_set = \"writer\"", ""));
+    assert_eq!(none.editor_css(), "");
+}

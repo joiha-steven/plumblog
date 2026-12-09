@@ -77,7 +77,15 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
     // Level 0 writes nothing. A set with no font files (`system`) still writes its variables,
     // so the loader can tell "built by a current blog" from "pushed by an older one".
     if faces_css.is_empty() && vars_css.is_empty() {
-        return Ok(json.to_owned());
+        // Level 0: the reader keeps what the theme styles itself; the editor still gets the
+        // values the theme declared, beside whatever `[fonts]` it wrote.
+        let editor = prepared.editor_vars();
+        if editor.is_empty() {
+            return Ok(json.to_owned());
+        }
+        let mut doc: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        doc["fonts"]["editor_css"] = serde_json::Value::String(editor);
+        return serde_json::to_string(&doc).map_err(|e| e.to_string());
     }
     // Paths under `assets/`, like a hand-written `[fonts] preload`, filled in at load.
     let paths = |urls: Vec<String>| -> Vec<String> {
@@ -104,6 +112,8 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         "vars_css": vars_css,
         "preload": base,
         "preload_by_lang": by_lang,
+        "editor_css": prepared.editor_vars(),
+        "editor_baked": decl.font_set.as_deref() == Some(plumblog_typography::ADMIN_SET),
     });
     serde_json::to_string(&doc).map_err(|e| e.to_string())
 }

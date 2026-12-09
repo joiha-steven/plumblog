@@ -32,17 +32,25 @@ fn css_value(kind: &str, value: &Value) -> String {
 /// `:root{...}` with only the tokens whose profile value differs from the core's, in schema
 /// order; `:root{}` when none does.
 pub(crate) fn vars_css(profile: &Profile, core: &Profile) -> String {
-    let (p, c) = (
-        serde_json::to_value(profile).expect("a profile is JSON"),
-        serde_json::to_value(core).expect("a profile is JSON"),
-    );
+    block(profile, Some(core))
+}
+
+/// `:root{...}` with every token of the schema: for a page that has no core sheet under it
+/// (the admin's editor, whose own defaults are not the core's).
+pub(crate) fn vars_all(profile: &Profile) -> String {
+    block(profile, None)
+}
+
+fn block(profile: &Profile, core: Option<&Profile>) -> String {
+    let p = serde_json::to_value(profile).expect("a profile is JSON");
+    let c = core.map(|c| serde_json::to_value(c).expect("a profile is JSON"));
     let mut out = String::new();
     for t in tokens() {
-        let (value, base) = (at(&p, &t.profile), at(&c, &t.profile));
-        let same = if t.kind == "ramp" {
-            profile.size.same_as(&core.size)
-        } else {
-            value == base
+        let value = at(&p, &t.profile);
+        let same = match (core, &c) {
+            (Some(core), Some(c)) if t.kind == "ramp" => profile.size.same_as(&core.size),
+            (Some(_), Some(c)) => value == at(c, &t.profile),
+            _ => false,
         };
         if !same {
             // Writing to a String cannot fail.

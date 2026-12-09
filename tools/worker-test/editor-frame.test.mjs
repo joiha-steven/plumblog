@@ -95,8 +95,8 @@ async function api(method, path, body) {
 }
 
 /** A signed-in page whose editor chunk waits for `release()` (or fails with `fail()`). No service worker: it would answer the chunk itself. */
-async function heldPage(width, height = 900) {
-  const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", serviceWorkers: "block" });
+async function heldPage(width, height = 900, locale = "en-US") {
+  const context = await browser.newContext({ viewport: { width, height }, locale, serviceWorkers: "block" });
   await context.addCookies(cookies);
   const page = await context.newPage();
   const writes = [];
@@ -472,7 +472,15 @@ function seedDraft(page, key, draft) {
 
 const shiftObserver = () => {
   window.__shifts = [];
-  new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
+  // What moved and when, so a failure on a runner says which element and from where to where.
+  window.__shiftInfo = [];
+  new PerformanceObserver((l) => {
+    for (const e of l.getEntries()) {
+      window.__shifts.push(e.value);
+      const box = (r) => `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+      window.__shiftInfo.push(`${Math.round(e.startTime)}ms ${e.value.toFixed(4)}: ` + (e.sources ?? []).map((x) => `${x.node?.nodeName}.${x.node?.className} ${box(x.previousRect)} -> ${box(x.currentRect)}`).join("; "));
+    }
+  }).observe({ type: "layout-shift", buffered: true });
 };
 
 /** The frame's lines as text, and its title. */
@@ -543,12 +551,95 @@ for (const kind of ["post", "new"]) {
       assert.ok(sel.focused, "the editor has focus");
       assert.ok(sel.line?.startsWith("Second local"), `caret line: ${sel.line}`);
       assert.equal(sel.offset, 10, "the caret is where the frame was clicked, in the draft");
-      assert.deepEqual(await page.evaluate(() => window.__shifts), [], "layout shifts");
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
     } finally {
       await context.close();
     }
   });
 }
+
+// The save-status label says "Saved on this device" on a draft, the long "not live until you press Update" on a
+// published post with changes only here, and has other words in other languages: its slot is one size for all.
+for (const [label, { locale = "en-US", published = false, width = 1440 }] of [
+  ["a draft post", {}],
+  ["a published post with changes only on this device", { published: true }],
+  ["the same in Spanish", { published: true, locale: "es-ES" }],
+  ["the same on a tablet", { published: true, width: 768 }],
+  ["the same on a phone", { published: true, width: 390 }],
+]) {
+  test(`a slow theme type sheet moves nothing: ${label}`, async () => {
+    const user = await userId();
+    const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `slow-sheet-${T}-${locale.slice(0, 2)}-${published}-${width}`, title: "Server title", markdown: "Server body.\n\nSecond paragraph.", ...(published ? { status: "published" } : {}) });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const { context, page, release } = await heldPage(width, 900, locale);
+    try {
+      let answered = 0;
+      await context.route("**/admin/editor-type.css*", async (route) => {
+        await new Promise((ok) => setTimeout(ok, 600));
+        answered++;
+        await route.continue();
+      });
+      await page.addInitScript(shiftObserver);
+      await page.goto(at("/admin/"));
+      if (published) await seedDraft(page, `${user}:post-${r.json.id}`, { title: "Local title", body: "Local body.\n\nSecond local.", base: r.json.updated_at, version: r.json.version, rev: 1, savedAt: Date.now() });
+      await page.goto(at(`/admin/posts/${r.json.id}`));
+      await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+      assert.equal(answered, 1, "the frame was drawn only once the sheet was in");
+      const slot = () => page.evaluate(() => {
+        const b = document.querySelector(".ed-actions .saved")?.getBoundingClientRect();
+        const seg = document.querySelector(".ed-mid")?.getBoundingClientRect();
+        // Across, not down: an empty box has no line, so only its text gives it a height. The mode switch stays put too.
+        return b && seg ? [b.left, b.width, seg.left].map(Math.round) : null;
+      });
+      const inFrame = await slot();
+      release();
+      await page.locator(".cm-content .cm-line").first().waitFor();
+      await page.waitForTimeout(500);
+      // The slot is the same box in the frame and in the editor, whatever it says.
+      const box = await slot();
+      if (width >= 900) assert.ok(box && box[1] > 100, `the slot is there (${box})`);
+      assert.deepEqual(box, inFrame, "the status slot and the mode switch are in the same place in the frame (before its text) and in the editor");
+      const said = await page.evaluate(() => document.querySelector(".ed-actions .saved")?.title ?? "");
+      if (published && width >= 900) assert.ok(said.length > 40, `the long status is what the slot holds: ${said}`);
+      // At a desktop width the long English status is whole. Spanish is longer (410 of 424 px on a Mac, more in
+      // Linux's fonts): there it may end in an ellipsis, and the title (asserted above) holds all of it.
+      if (published && width >= 1440 && locale === "en-US") assert.ok(await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return el.scrollWidth <= el.clientWidth; }), `the status is cut: ${said}`);
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("leaving a post while its type sheet is still loading is not an error, by a page load or in the app", async () => {
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `leave-early-${T}`, title: "Server title", markdown: "Server body." });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  for (const how of ["page load", "in the app"]) {
+    const { context, page, release } = await heldPage(1440);
+    try {
+      const errors = [];
+      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      page.on("pageerror", (e) => errors.push(`page error: ${e}`));
+      await context.route("**/admin/editor-type.css*", async (route) => {
+        await new Promise((ok) => setTimeout(ok, 700));
+        await route.abort("failed").catch(() => undefined);
+      });
+      await page.goto(at("/admin/"));
+      await page.waitForSelector("a.row");
+      await page.locator(`a.row[href$="/admin/posts/${r.json.id}"]`).first().click();
+      await page.waitForTimeout(100);
+      if (how === "page load") await page.goto(at("/admin/"));
+      else await page.goBack();
+      await page.waitForSelector("a.row");
+      await page.waitForTimeout(1200); // the sheet's answer comes, and fails, after the writer left
+      release();
+      // The browser's own line for the request this test fails on purpose is not the editor's to hide.
+      assert.deepEqual(errors.filter((e) => !/^Failed to load resource/.test(e)), [], how);
+    } finally {
+      await context.close();
+    }
+  }
+});
 
 test("the frame's click is not carried when the editor opens other text than the frame showed", async () => {
   const user = await userId();

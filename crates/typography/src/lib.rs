@@ -18,6 +18,15 @@ mod vars;
 
 pub use core::core_profile;
 pub use declaration::{Declaration, ENGINE_VERSION, LEVEL0_VERSION};
+
+/// The font set whose files the admin ships, so its editor does not load them twice.
+pub const ADMIN_SET: &str = "writer";
+
+/// The column width (in body sizes) the admin's editor shows: a declared measure outside it is
+/// brought to the nearest end there, so a theme never silently loses its width in the editor.
+/// The Worker's sheet check (`crates/render/src/editor_css.rs`) accepts exactly this range; a
+/// test holds the two together.
+pub const EDITOR_MEASURE_EM: (f64, f64) = (10.0, 100.0);
 pub use error::Error;
 pub use faces::Scope;
 pub use floor::{Finding, FindingCode, MIN_BODY_PX, measure_chars};
@@ -26,7 +35,7 @@ pub use profile::{Families, Profile, ProfileFace, Track, Weights};
 pub use set::{Metrics, set_files, set_json, set_label, set_names};
 pub use size::Ramp;
 
-pub use tokens::{Token, admin_map_ts, tokens};
+pub use tokens::{Token, tokens};
 
 use lang::{Coverage, coverage};
 
@@ -102,6 +111,35 @@ impl Prepared {
             prepared.set = Some(set);
         }
         Ok(prepared)
+    }
+
+    /// Every variable the admin editor reads, with the per-script `:lang()` rules of a set;
+    /// empty at level 0 with nothing declared. Whole, not a difference from the core: the
+    /// editor's own defaults are not the core's.
+    #[must_use]
+    pub fn editor_vars(&self) -> String {
+        let mut profile = self.profile.clone();
+        let core = core_profile();
+        profile.measure_em = profile
+            .measure_em
+            .clamp(EDITOR_MEASURE_EM.0, EDITOR_MEASURE_EM.1);
+        // A level 0 theme writes its font as free text; the Worker rebuilds the editor's sheet
+        // from checked values only (render's editor_css), and this keeps an odd stack out early.
+        let safe = |f: &str| {
+            f.chars()
+                .all(|c| c.is_alphanumeric() || " ,'\"._-".contains(c))
+        };
+        if !safe(&profile.families.text) {
+            profile.families.text.clone_from(&core.families.text);
+        }
+        if !safe(&profile.families.head) {
+            profile.families.head.clone_from(&core.families.head);
+        }
+        match &self.set {
+            Some(set) => format!("{}{}", vars::vars_all(&profile), vars::script_css(set)),
+            None if vars::vars_css(&profile, &core) == ":root{}" => String::new(),
+            None => vars::vars_all(&profile),
+        }
     }
 
     /// The `:root{...}` block and the per-script `:lang()` rules; empty at level 0. Goes after
