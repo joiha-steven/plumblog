@@ -552,11 +552,8 @@ fn dev_serves_pages_over_loopback_and_shows_an_edit_on_the_next_request() {
     let (status, _) = get(port, "/nowhere", &host);
     assert!(status.contains("404"), "{status}");
     // Assets come from the folder, and a stranger's Host header is refused (DNS rebinding).
-    let (status, css) = get(port, "/_theme/fonts/faces.css", &host);
-    assert!(
-        status.contains("200") && css.contains("@font-face"),
-        "{status}"
-    );
+    let (status, _) = get(port, "/_theme/fonts/inter-latin.woff2", &host);
+    assert!(status.contains("200"), "{status}");
     let (status, _) = get(port, "/", "evil.example");
     assert!(status.contains("403"), "{status}");
     server.join().unwrap();
@@ -638,7 +635,7 @@ fn check_reports_assets_referenced_but_missing() {
     // post.html is borrowed from the default theme, which loads asset("highlight.js").
     std::fs::remove_file(dir.join("templates/post.html")).unwrap();
     std::fs::remove_file(dir.join("assets/highlight.js")).unwrap();
-    // A font named in faces.css and preloaded by theme.toml.
+    // A font of the theme's font set.
     std::fs::remove_file(dir.join("assets/fonts/inter-latin.woff2")).unwrap();
     // The theme's own template and the theme's script list.
     edit(&dir, "templates/home.html", |s| {
@@ -667,7 +664,6 @@ fn check_reports_assets_referenced_but_missing() {
         .collect();
     for want in [
         ("templates/post.html", "assets/highlight.js"),
-        ("assets/fonts/faces.css", "assets/fonts/inter-latin.woff2"),
         ("theme.toml", "assets/fonts/inter-latin.woff2"),
         ("templates/home.html", "assets/gone.js"),
         ("theme.toml", "assets/extra.js"),
@@ -997,7 +993,8 @@ fn check_document_and_push_document_carry_the_same_files() {
             .map(String::as_str)
             .collect::<Vec<_>>()
     );
-    assert!(doc.contains_key("assets/fonts/faces.css"));
+    // The font files come from the font set; no font stylesheet is carried.
+    assert!(!doc.keys().any(|p| p.starts_with("assets/")));
     assert!(!doc.keys().any(|p| p.contains("woff2")));
 }
 
@@ -1030,12 +1027,12 @@ fn check_fails_on_a_file_the_push_document_lacks() {
 #[test]
 fn check_fails_on_a_carried_file_that_is_not_utf8() {
     let (_t, dir) = fresh_theme("demo-theme");
-    std::fs::write(dir.join("assets/fonts/faces.css"), b"a{}\xff").unwrap();
+    std::fs::write(dir.join("style.css"), b"a{}\xff").unwrap();
     assert!(theme::store::build(&dir).is_err());
     let f = findings(&dir);
     let hit = f
         .iter()
-        .find(|x| x.kind.id() == "file.not_text" && x.file == "assets/fonts/faces.css")
+        .find(|x| x.kind.id() == "file.not_text" && x.file == "style.css")
         .unwrap_or_else(|| panic!("{f:#?}"));
     assert_eq!(hit.level, Level::Error);
     for text in [en(), Text::new("vi")] {
@@ -1114,4 +1111,39 @@ fn literal_motion_is_an_error_only_for_a_theme_with_the_core_sheet() {
         s.replace("core_css = [\"motion\", \"text\", \"layout\"]\n", "")
     });
     assert_eq!(only(&dir), Level::Warning);
+}
+
+#[test]
+fn check_says_a_refused_typography_in_the_owners_language_not_as_a_raw_key() {
+    let (_t, dir) = fresh_theme("bad-typography");
+    edit(&dir, "theme.toml", |s| {
+        s.replace("font_set = \"writer\"", "font_set = \"nope\"")
+    });
+    let err = theme::check_theme(&en(), &dir).unwrap_err();
+    let msg = format!("{err:?}");
+    assert!(
+        msg.contains("is not a font set this version ships"),
+        "{msg}"
+    );
+    assert!(!msg.contains("typography.error."), "{msg}");
+}
+
+#[test]
+fn dev_says_a_refused_typography_in_the_owners_language_not_as_a_raw_key() {
+    let (_t, dir) = fresh_theme("bad-typography-dev");
+    edit(&dir, "theme.toml", |s| {
+        s.replace("font_set = \"writer\"", "font_set = \"nope\"")
+    });
+    let listener = dev::bind(0).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (d, text) = (dir.clone(), en());
+    let server = std::thread::spawn(move || dev::serve(&listener, &d, &text, Some(1)).unwrap());
+    let (status, page) = get(port, "/", &format!("127.0.0.1:{port}"));
+    assert!(status.contains("500"), "{status}");
+    assert!(
+        page.contains("is not a font set this version ships"),
+        "{page}"
+    );
+    assert!(!page.contains("typography.error."), "{page}");
+    server.join().unwrap();
 }

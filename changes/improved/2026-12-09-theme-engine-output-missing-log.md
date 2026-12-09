@@ -1,0 +1,1 @@
+- System log: a theme pushed with an older `blog` renders without its fonts. The log now says so once per theme version and tells you to push it again with a current `blog`.

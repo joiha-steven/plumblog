@@ -18,6 +18,8 @@ clap.workspace = true
 # The `toml` features convert authored TOML to the JSON the Worker loads (theme check, push).
 plumblog-i18n = { workspace = true, features = ["toml"] }
 plumblog-render = { workspace = true, features = ["toml"] }
+# The font files a theme on a font set must ship (`theme check`).
+plumblog-typography.workspace = true
 # `blog theme dev` and `theme check` render the sample posts the way saving a post does.
 plumblog-markdown.workspace = true
 ureq.workspace = true

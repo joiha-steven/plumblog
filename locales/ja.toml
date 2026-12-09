@@ -1868,12 +1868,6 @@ err_languages_over_d1 = "何も保存されませんでした。サイトの言�
 err_languages_over_d1_never = "何も保存されませんでした。サイトの言語を変更すると、投稿一覧が再構築され、約{rows}回のデータベース書き込みが発生します。これは、Cloudflareのプランで1日に許可される{limit}回を超えています。Freeプランの場合は、先にサイトをWorkers Paidに移行してください。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "何も保存されませんでした。サイトの言語を変更すると、投稿一覧が再構築され、約{rows}回のデータベース書き込みが発生します。このトークンまたはアカウントの1日の上限{limit}のうち、本日の残りは{left}です。{time}（UTCの00:00）以降にもう一度お試しいただくか、オーナーとしてログインして変更してください。"
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "何も保存されませんでした。サイトの言語を変更すると、投稿一覧が1回の処理で再構築され、約{reads}回のデータベース読み取りと{rows}回の書き込みが発生します。これは1回の保存で使える上限（読み取り{limit_reads}回、書き込み{limit_rows}回。Cloudflareの無料プランで1日に使える量の一部です）を超えています。言語を1つずつ追加し直して、1回の保存で再構築する量を減らしてください。1つの言語でも拒否される場合は、plumblogのissueでご相談ください。"
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "オンにできませんでした。サイトの投稿が多すぎて、1回の保存では切り替えられません。何も変更されていません。オンにする必要がある場合は、plumblogのissueでご相談ください。"
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1882,8 +1876,6 @@ err_multilang_off_over_d1 = "オンのままです。何も変更されていま
 err_multilang_off_over_d1_never = "オンのままです。何も変更されていません。オフにすると投稿一覧が再構築され、約{rows}回のデータベース書き込みが発生します。これは、Cloudflareのプランで1日に許可される{limit}回を超えています。Freeプランの場合は、先にサイトをWorkers Paidに移行してください。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "オンのままです。何も変更されていません。オフにすると投稿一覧が再構築され、約{rows}回のデータベース書き込みが発生します。このトークンまたはアカウントの1日の上限{limit}のうち、本日の残りは{left}です。{time}（UTCの00:00）以降にもう一度お試しいただくか、オーナーとしてログインして操作してください。"
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "オンのままです。何も変更されていません。サイトの投稿が多すぎて、1回の保存ではオフにできません。オフにする必要がある場合は、plumblogのissueでご相談ください。"
 err_anonymity_on = "保存されませんでした。匿名モードがオンの間は、タイムゾーンを設定できません。"
 err_anonymity_unfinished = "匿名モードはオンですが、古いデータの消去が完了していません。1日以内に自動で完了します。"
 err_anonymity_unknown = "匿名モードがオンになったかどうか確認できませんでした。ページを再読み込みして確認してください。"
@@ -3005,6 +2997,7 @@ comment_moderated = "コメントを審査しました"
 media_missing_sizes = "サイズのない画像"
 api_limit_refused = "上限に達しました"
 package_file_missing = "テーマまたはプラグインのファイルがありません"
+theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

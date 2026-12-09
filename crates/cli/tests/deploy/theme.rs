@@ -196,13 +196,13 @@ fn push_uploads_the_theme_and_binds_it() {
             && !doc.files.contains_key("theme.toml")
             && doc.files.contains_key("templates/base.html")
     );
-    // Below assets/ the document carries only the file the loader reads (`fonts.faces`).
+    // Below assets/ the document carries nothing: Spring's fonts come from the engine's set.
     let carried: Vec<_> = doc
         .files
         .keys()
         .filter(|p| p.starts_with("assets/"))
         .collect();
-    assert_eq!(carried, ["assets/fonts/faces.css"]);
+    assert!(carried.is_empty(), "{carried:?}");
     assert!(doc.assets.contains_key("spring.js"));
     // What the version serves loads the way the Worker loads it (issue #110).
     let default = plumblog_cli::theme::files::Embedded::default_theme();

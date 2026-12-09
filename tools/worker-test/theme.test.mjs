@@ -82,6 +82,15 @@ const API_OUT_OF_RANGE = themeJson("paper", (files) => {
   return files;
 });
 
+/** A theme pushed by a `blog` from before the typography engine: `[typography]` is declared, no font rules came with it. */
+const OLD_BLOG = themeJson("paper", (files) => {
+  const manifest = JSON.parse(files["theme.toml.json"]);
+  assert.ok(manifest.typography?.engine, "Spring declares the engine");
+  delete manifest.fonts;
+  files["theme.toml.json"] = JSON.stringify(manifest);
+  return files;
+});
+
 const tagOf = (json) => JSON.parse(json).hash.slice(0, 16);
 
 // plumblog_render::pushed::MAX_DOCUMENT: the largest theme.json a Worker parses.
@@ -171,6 +180,7 @@ describe("pushed theme", () => {
       overcap: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OVER_CAP) },
       missing: { vars: { PLUMBLOG_THEME: "ghost" }, assets: assetsWith("other", null) },
       made: { vars: { PLUMBLOG_THEME: "demo-theme" }, assets: assetsWith("demo-theme", MADE), seedSql: seed },
+      oldblog: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
       embedded: {},
       oldtheme: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", NO_SERIES), seedSql: seriesSeed },
       fragile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", FRAGILE), seedSql: postSeed },
@@ -214,6 +224,19 @@ describe("pushed theme", () => {
     const log = workers.pushed.log();
     assert.equal(count(log, "theme.pushed_loaded name=paper"), 1, log);
     assert.ok(!log.includes("theme.pushed_invalid") && !log.includes("theme.pushed_missing"), log);
+  });
+
+  test("a theme pushed by an older blog renders and tells the owner in the system log, once per version", async () => {
+    const w = workers.oldblog;
+    assert.equal(first.oldblog.res.status, 200);
+    await (await fetch(w.url + "/archive/")).text();
+    const rows = () => w.query("SELECT kind, detail FROM system_log WHERE kind = 'theme.engine_output_missing'");
+    for (let i = 0; i < 40 && rows().length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+    assert.equal(rows().length, 1, JSON.stringify(rows()));
+    assert.equal(rows()[0].detail, "paper 0.2.0");
+    assert.equal(count(w.log(), "theme.engine_output_missing name=paper"), 1, w.log());
+    // A theme with its engine output (the pushed one) writes nothing.
+    assert.equal(workers.pushed.query("SELECT count(*) AS n FROM system_log WHERE kind = 'theme.engine_output_missing'")[0].n, 0);
   });
 
   test("a pushed theme without series.html shows series pages with the default template, cached", async () => {

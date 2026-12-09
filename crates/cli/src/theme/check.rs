@@ -613,39 +613,6 @@ fn css_urls(path: &str, css: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// Paths under `assets/` named in `theme.toml` (`[fonts] preload`, `preload_by_lang`,
-/// `[js] files`), as `(line, path)`.
-fn manifest_assets(src: &str, manifest: &toml::Table) -> Vec<(Option<usize>, String)> {
-    let strings = |v: Option<&toml::Value>| -> Vec<String> {
-        v.and_then(toml::Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let fonts = manifest.get("fonts");
-    let mut paths = strings(fonts.and_then(|f| f.get("preload")));
-    if let Some(by) = fonts
-        .and_then(|f| f.get("preload_by_lang"))
-        .and_then(toml::Value::as_table)
-    {
-        for v in by.values() {
-            paths.extend(strings(Some(v)));
-        }
-    }
-    paths.extend(strings(manifest.get("js").and_then(|j| j.get("files"))));
-    paths
-        .into_iter()
-        .filter(|p| p.starts_with("assets/"))
-        .map(|p| {
-            let line = src.find(&format!("\"{p}\"")).map(|at| line_at(src, at));
-            (line, p)
-        })
-        .collect()
-}
-
 /// Files the theme uses from its `assets/` that are not there: `asset()` in its templates
 /// and in the default templates it borrows, `url()` in its stylesheets under `assets/`, and
 /// paths in `theme.toml`. The Worker serves a pushed theme's own `assets/` only, so each would
@@ -681,7 +648,7 @@ fn missing_asset_findings(
         }
     }
     if let Some(m) = manifest {
-        for (line, p) in manifest_assets(src, m) {
+        for (line, p) in super::manifest_assets::manifest_assets(src, m) {
             refs.push(("theme.toml".to_owned(), line, p));
         }
     }

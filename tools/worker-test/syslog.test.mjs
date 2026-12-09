@@ -236,4 +236,21 @@ describe("log read", () => {
       assert.deepEqual(r.json, { error: "input.invalid", field }, query);
     }
   });
+
+  test("rows with a retired or unknown error code still list: the retired one by its code, an unknown one raw", async () => {
+    lw.exec(`INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) VALUES
+      (9000, 'old-1', 'api.limit_refused', 1, 'settings.languages_over_save', 'olga\nadded\tfr'),
+      (9100, 'old-2', 'api.limit_refused', 1, 'settings.from_a_newer_version', 'olga')`);
+    try {
+      const r = await get("?limit=100");
+      assert.equal(r.status, 200, r.text);
+      const by = Object.fromEntries(r.json.entries.map((e) => [e.request_id, e]));
+      assert.equal(by["old-1"].error_code, "settings.languages_over_save");
+      assert.equal(by["old-2"].error_code, null);
+      assert.deepEqual(by["old-2"].fields, [{ key: "stored_error", value: "settings.from_a_newer_version" }]);
+      assert.ok(by["seed-a"], "the rest of the list is there");
+    } finally {
+      lw.exec("DELETE FROM system_log WHERE request_id IN ('old-1', 'old-2')");
+    }
+  });
 });

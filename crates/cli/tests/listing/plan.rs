@@ -486,29 +486,6 @@ fn multilang_default_seeks_four_times() {
     assert!(!detail.contains("SCAN posts"), "{detail}");
 }
 
-/// The budget guard's read of a frozen language's diff (`crates/worker/src/d1/frozen_diff.rs`,
-/// one per language turning on) under the same check: the published posts once, each group by
-/// seeks of `posts_group_lang`, each row by its key; no scan or range per outer row.
-#[test]
-fn frozen_diff_read_passes_the_same_check() {
-    let c = db();
-    let sql = super::frozen_diff::DIFF_SQL
-        .replace("?1", "?")
-        .replace("?2", "?");
-    let lines = plan(&c, &sql);
-    check("frozen diff", &sql, &lines);
-    for want in [
-        "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
-        GROUP,
-        GROUP_LANG,
-        "SEARCH s USING PRIMARY KEY (grp=? AND lang=?) LEFT-JOIN",
-        "SEARCH s USING PRIMARY KEY (grp=? AND lang=? AND tag_id=?) LEFT-JOIN",
-        "SEARCH wt USING AUTOMATIC COVERING INDEX (grp=? AND tag_id=?)",
-    ] {
-        assert!(has(&lines, want), "frozen diff: {want}");
-    }
-}
-
 const DIRTY_GROUPS: &str = "SEARCH listing_dirty USING INTEGER PRIMARY KEY (rowid>?)";
 
 /// 0022's rebuild of a frozen language from the dirty set: each statement walks the set's
@@ -591,39 +568,6 @@ fn dirty_capture_writes_one_row_after_a_seek() {
         n, 7,
         "a capture statement was added or removed: plan it here"
     );
-}
-
-/// The budget guard's read of a tracked frozen language's diff (`DIRTY_DIFF_SQL`, 0022): the
-/// dirty set once, then per group the same seeks as the rebuild: its posts by
-/// `posts_group_lang`, its stored row and tag rows by primary key (group, language). Never the
-/// published posts or a language's range.
-#[test]
-fn dirty_diff_read_seeks_only_the_dirty_groups() {
-    let c = db();
-    let sql = super::frozen_diff::DIRTY_DIFF_SQL
-        .replace("?1", "?")
-        .replace("?2", "?");
-    let lines = plan(&c, &sql);
-    check("dirty diff", &sql, &lines);
-    for want in [
-        DIRTY_GROUPS,
-        GROUP,
-        GROUP_LANG,
-        "SEARCH s USING PRIMARY KEY (grp=? AND lang=?) LEFT-JOIN",
-        "SEARCH s USING PRIMARY KEY (grp=? AND lang=? AND tag_id=?) LEFT-JOIN",
-        "SEARCH s USING PRIMARY KEY (grp=? AND lang=?)",
-    ] {
-        assert!(has(&lines, want), "dirty diff: {want}");
-    }
-    for l in &lines {
-        assert!(
-            !l.detail.contains("posts_by_date")
-                && !l.detail.contains("listing_home")
-                && !l.detail.contains("tag_listing_page"),
-            "dirty diff: {}",
-            l.detail
-        );
-    }
 }
 
 /// Migration 0028's own statements. The purge reads the marked languages' rows by language
