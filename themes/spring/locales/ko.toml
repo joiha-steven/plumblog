@@ -13,9 +13,10 @@ description_fallback = "{site}의 글"
 menu = "메뉴"
 search = "검색"
 skip_to_content = "본문으로 건너뛰기"
-site = "사이트"
+site = "주요"
 toggle_theme = "라이트/다크 전환"
 feed = "RSS"
+footer = "바닥글"
 
 [home]
 pinned = "고정"
@@ -156,10 +157,10 @@ sidenotes = "본문 옆 주석"
 sidenotes_help = "끄면 주석이 글 끝에 모여요."
 show_description = "사이트 설명 표시"
 show_description_help = "홈에서 사이트 이름 아래에 나오는 짧은 한 줄이에요. 끄면 홈에서만 숨기고, 검색 엔진에는 그대로 전달돼요."
-credit = "“plumblog 기반” 표시"
+credit = "“plumblog로 발행” 표시"
 credit_help = "모든 페이지 맨 아래에 plumblog 웹사이트로 연결되는 작은 문구를 보여 줘요. 끄면 숨겨요."
 credit_text = "문구 직접 입력"
-credit_text_help = "그 줄에 넣을 문구를 직접 정해요. 링크는 그대로 plumblog로 연결돼요. 비워 두면 독자의 언어로 “Powered by plumblog”가 표시돼요."
+credit_text_help = "그 줄에 넣을 문구를 직접 정해요. 링크는 그대로 plumblog로 연결돼요. 비워 두면 독자의 언어로 “plumblog로 발행”이 표시돼요."
 show_author = "글에 작성자 표시"
 show_author_help = "글 날짜 아래에 작성자를 보여 줘요. 끄면 숨기지만, 검색 엔진은 누가 썼는지 알 수 있어요."
 frame = "이미지 테두리"
@@ -227,4 +228,6 @@ title = "목차"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "plumblog 기반"
+credit = "plumblog로 발행"
+# The project's name inside `credit`, which becomes its link; never translated.
+credit_name = "plumblog"

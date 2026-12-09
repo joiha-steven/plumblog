@@ -126,6 +126,8 @@ impl Sample {
             zone: plumblog_render::Zone::UTC,
             day_only: false,
             nav: Vec::new(),
+            // Filled per page with the theme's labels (`Route::render`).
+            footer_nav: Vec::new(),
             // The footer links are shown, so the check renders them.
             indexes: SiteIndexes {
                 tags_url: Some("/tag".to_owned()),
@@ -297,7 +299,28 @@ impl Route<'_> {
             canonical: format!("{ORIGIN}{}", self.path),
             origin: ORIGIN.to_owned(),
         };
-        self.theme.render_reporting(&self.sample.site, &page, body)
+        // The default footer menu, labelled in the page's language as the Worker does.
+        let mut site = self.sample.site.clone();
+        let ix = &site.indexes;
+        let label = |k| self.theme.text(self.lang, k, &[]);
+        site.footer_nav = [
+            (plumblog_render::BROWSE_TAGS, ix.tags_url.clone()),
+            (plumblog_render::BROWSE_SERIES, ix.series_url.clone()),
+            (plumblog_render::BROWSE_ARCHIVE, ix.archive_url.clone()),
+            (plumblog_render::NAV_FEED, Some(site.feed_url.clone())),
+        ]
+        .into_iter()
+        .filter_map(|(k, url)| {
+            Some(plumblog_render::NavItem {
+                label: label(k),
+                url: url?,
+                current: false,
+                kind: "index",
+                rel: "",
+            })
+        })
+        .collect();
+        self.theme.render_reporting(&site, &page, body)
     }
 
     fn all(&self) -> Vec<&Post> {
