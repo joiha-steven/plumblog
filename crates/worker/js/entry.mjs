@@ -152,6 +152,9 @@ const put = (ctx, key, res) => {
   ctx.waitUntil(caches.default.put(key, copy).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
 };
 
+/** The due time this isolate last sent to wasm to publish, and when (ms). */
+let dueTry = [null, 0];
+
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 
 /**
@@ -162,8 +165,14 @@ async function cached(req, url, env, ctx, q) {
   const row = await env.DB.prepare("SELECT content_version, theme_package, next_due_at FROM site WHERE id = 1").first();
   const version = row?.content_version;
   if (!Number.isSafeInteger(version) || version < 0) throw new Error(`content_version is ${JSON.stringify(version)}`);
-  // A scheduled post is due (site.next_due_at, migration 0039): wasm publishes it first (pages::due).
-  if (row.next_due_at !== null && Date.now() >= row.next_due_at) return null;
+  // A scheduled post is due (site.next_due_at, migration 0039): one request goes to wasm, which
+  // publishes it first (pages::due). If that leaves the same time due (a failing publish), pages
+  // come from cache until pages::due's RETRY_MS has passed; the cron stays the backstop.
+  const due = row.next_due_at, now = Date.now();
+  if (due !== null && now >= due && (due !== dueTry[0] || now - dueTry[1] >= 10_000)) {
+    dueTry = [due, now];
+    return null;
+  }
   const tag = themeTag(env, row.theme_package);
   if (tag === null) return null;
   const id = env.CF_VERSION_METADATA?.id;

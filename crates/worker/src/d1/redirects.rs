@@ -398,7 +398,6 @@ impl D1Store {
         to: &str,
         now: i64,
     ) -> Result<()> {
-        // save_post shares the statements and bumps once itself, so the bump is added here.
         let lang = site_lang(self).await?;
         let mut stmts = Vec::new();
         // The owner's rows must not hide a published post: refused while one lives there.

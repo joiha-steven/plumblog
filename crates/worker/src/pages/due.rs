@@ -14,6 +14,7 @@ use crate::d1::D1Store;
 /// Fewest milliseconds between two publish attempts of one isolate after one left a post due
 /// (a failure, or more than a run's worth due): requests must not each run it (and log it)
 /// again. A publish that cleared everything due sets nothing, so the next due post is on time.
+/// entry.mjs waits the same 10 s before it skips the page cache again for the same due time.
 const RETRY_MS: i64 = 10_000;
 
 thread_local! {

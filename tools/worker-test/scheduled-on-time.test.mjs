@@ -76,3 +76,26 @@ test("a request before the time publishes nothing", async () => {
   await home();
   assert.equal(row(p.id).status, "scheduled");
 });
+
+test("a failing publish skips the cache once, then pages come from cache while it backs off", async () => {
+  const p = await schedule("so-stuck", 2500);
+  // The JS entry answers a cache hit itself (x-plumblog-entry: js); wasm answers what it skips.
+  const cache = async () => (await fetch(`${w.url}/`)).headers.get("x-plumblog-entry");
+  await home();
+  assert.equal(await cache(), "js", "the home page is cached before the time");
+  // publish_job lists webhooks before it publishes: without the table every run fails.
+  w.exec("ALTER TABLE webhooks RENAME TO webhooks_off");
+  try {
+    await until(p.published_at + 50);
+    assert.equal(await cache(), null, "the first request after the time goes to wasm to publish");
+    assert.equal(row(p.id).status, "scheduled", "the publish failed");
+    assert.equal(await cache(), "js", "while the retry backs off, pages come from cache");
+    assert.equal(await cache(), "js", "and again");
+  } finally {
+    w.exec("ALTER TABLE webhooks_off RENAME TO webhooks");
+  }
+  // The retry after the backoff (pages::due RETRY_MS, 10 s) publishes it.
+  await until(p.published_at + 10_200);
+  assert.match(await home(), /On time so-stuck/, "the retry publishes it");
+  assert.equal(row(p.id).status, "published");
+});
