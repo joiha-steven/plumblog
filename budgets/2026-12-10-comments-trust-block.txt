@@ -2,7 +2,7 @@
 editor-load 7
 # why: Comments trust/block adds GET/PUT commenter and GET setup routes plus the bulk move and audit line (set_commenter about 6.3 KB unoptimized, same shape as moderate); measured 1653750 by CI on a merge with main
 wasm-gzip 3507
-# why: the same Comments trust/block routes, raw wasm before gzip; measured 4230947 by CI on a merge with main
-wasm-raw 10456
+# why: the same Comments trust/block routes, raw wasm before gzip; measured 4231076 by CI on a merge with main
+wasm-raw 10585
 # why: the Comments settings entry (route name, nav entry) and the generated model's commenter keys sit in the shell; measured 27096 by CI on a merge with main
 shell 4
