@@ -129,6 +129,14 @@ const EXEMPT: &[(RouteId, &str)] = &[
         RouteId::PackageZipInstall,
         "installs without activating; pages change at the activation",
     ),
+    (
+        RouteId::PackageThemeRemove,
+        "deletes an installed row only (never active or previous): pages load only the version the site row names, and its files stay named by that document",
+    ),
+    (
+        RouteId::PackagePluginRemove,
+        "deletes an installed row only (never active or previous): pages load only the versions the site row names, and their files stay named by those documents",
+    ),
 ];
 
 const MARK: &str = "version-moves: ";
