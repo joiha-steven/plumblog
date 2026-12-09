@@ -1572,15 +1572,22 @@ fn add_functions(
         "slot",
         move |state: &State, name: &str| -> Result<Value, minijinja::Error> {
             if !slots.iter().any(|s| s == name) {
-                let known = if SLOTS.contains(&name) {
-                    "add it to `slots` in theme.toml"
+                let (kind, list) = if SLOTS.contains(&name) {
+                    (ProblemKind::SlotNotDeclared, slots.join(", "))
                 } else {
-                    "unknown slot"
+                    (ProblemKind::SlotNotKnown, SLOTS.join(", "))
                 };
+                let key = if kind == ProblemKind::SlotNotKnown {
+                    "known"
+                } else {
+                    "declared"
+                };
+                let problem = Problem::new(kind, &[("slot", name), (key, &list)]);
                 return Err(minijinja::Error::new(
                     minijinja::ErrorKind::InvalidOperation,
-                    format!("slot({name:?}): {known}; declared: {}", slots.join(", ")),
-                ));
+                    problem.to_string(),
+                )
+                .with_source(problem));
             }
             Ok(Value::from_safe_string(fill_slot(state, &partials, name)))
         },

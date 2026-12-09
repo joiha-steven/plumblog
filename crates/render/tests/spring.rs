@@ -549,7 +549,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
     let err = theme
         .render(&site(), &page("en"), &Body::NotFound { recent: &[] })
         .unwrap_err();
-    assert!(err.detail.contains("unknown slot"), "{}", err.detail);
+    assert!(err.detail.contains("slot.not_known"), "{}", err.detail);
     assert!(
         err.detail.contains("404.html"),
         "error names the template: {}",

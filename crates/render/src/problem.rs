@@ -45,6 +45,8 @@ kinds! {
     ColorsDiffer => "colors.differ";
     SlotUnknown => "slot.unknown";
     SlotTwice => "slot.twice";
+    SlotNotKnown => "slot.not_known";
+    SlotNotDeclared => "slot.not_declared";
     ValueMarkerMissing => "file.value_marker_missing";
     PluginNameInvalid => "plugin.name_invalid";
     PluginNameMismatch => "plugin.name_mismatch";
@@ -159,10 +161,26 @@ impl std::error::Error for ThemeError {}
 
 impl From<minijinja::Error> for ThemeError {
     fn from(e: minijinja::Error) -> Self {
+        // A template function can fail with a typed problem as the error's source.
+        let mut source = std::error::Error::source(&e);
+        let mut typed = None;
+        while let Some(s) = source {
+            if let Some(p) = s.downcast_ref::<Problem>() {
+                typed = Some(p.clone());
+                break;
+            }
+            source = s.source();
+        }
         // `{:#}` includes the template name, line and source excerpt.
-        Self::parsed(format!("{e:#}"))
+        let detail = format!("{e:#}");
+        match typed {
+            Some(problem) => Self { detail, problem },
+            None => Self::parsed(detail),
+        }
     }
 }
+
+impl std::error::Error for Problem {}
 
 #[cfg(test)]
 mod tests {

@@ -11,6 +11,7 @@ use plumblog_cli::theme::finding::Kind;
 use plumblog_cli::theme::{self};
 use plumblog_model::package_store::PackageKind;
 use plumblog_render::ProblemKind;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn repo() -> PathBuf {
@@ -49,15 +50,26 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// Every kind has a non-empty sentence in every language file.
+/// The `{name}` placeholders of a sentence.
+fn placeholders(text: &str) -> BTreeSet<String> {
+    text.split('{')
+        .skip(1)
+        .filter_map(|rest| rest.split_once('}').map(|(n, _)| n.to_owned()))
+        .collect()
+}
+
+/// Every kind has a non-empty sentence in every language file, and each translation keeps
+/// exactly the placeholders of the English one (a dropped `{host}` fails here).
 #[test]
 fn every_problem_kind_has_a_sentence_in_every_locale() {
     let dir = repo().join("locales");
+    let load =
+        |path: &Path| plumblog_i18n::parse_toml(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let en = load(&dir.join("en.toml"));
     let mut langs = 0;
     for e in std::fs::read_dir(&dir).unwrap() {
         let path = e.unwrap().path();
-        let src = std::fs::read_to_string(&path).unwrap();
-        let strings = plumblog_i18n::parse_toml(&src).unwrap();
+        let strings = load(&path);
         langs += 1;
         for kind in ProblemKind::ALL {
             let key = key_of(*kind).as_str();
@@ -65,9 +77,42 @@ fn every_problem_kind_has_a_sentence_in_every_locale() {
                 .get(key)
                 .unwrap_or_else(|| panic!("{path:?}: {key}"));
             assert!(!text.is_empty(), "{path:?}: {key}");
+            assert_eq!(
+                placeholders(text),
+                placeholders(&en[key]),
+                "{path:?}: {key}"
+            );
         }
     }
     assert_eq!(langs, 7);
+}
+
+/// A `slot()` call the theme never declared fails when a page renders: the problem is typed
+/// too, so `blog theme check` says it in Vietnamese.
+#[test]
+fn a_render_time_slot_problem_is_said_in_vietnamese() {
+    let tmp = Temp::new("slot");
+    let dir = tmp.0.join("t");
+    theme::new(&Text::new("en"), &dir, None).unwrap();
+    let home = dir.join("templates/home.html");
+    let s = std::fs::read_to_string(&home).unwrap();
+    std::fs::write(&home, format!("{s}\n{{{{ slot(\"sidebar\") }}}}\n")).unwrap();
+    let findings = check_theme(&DirFiles::read(&dir).unwrap());
+    let f = findings
+        .iter()
+        .find(|f| {
+            f.problem
+                .as_ref()
+                .is_some_and(|p| p.kind == ProblemKind::SlotNotKnown)
+        })
+        .unwrap_or_else(|| panic!("{findings:?}"));
+    let en = f.render(&Text::new("en"));
+    assert!(en.contains("slot(\"sidebar\") is not a slot"), "{en}");
+    let vi = f.render(&Text::new("vi"));
+    assert!(
+        vi.contains("slot(\"sidebar\")") && !vi.contains("is not a slot"),
+        "{vi}"
+    );
 }
 
 /// A theme problem: `blog theme check` says it in Vietnamese, with the machine code kept
