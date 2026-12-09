@@ -1864,12 +1864,6 @@ err_languages_over_d1 = "没有保存任何内容。更改站点语言会重建�
 err_languages_over_d1_never = "没有保存任何内容。更改站点语言会重建文章列表，约需 {rows} 次数据库写入，超过了你的 Cloudflare 套餐一整天允许的 {limit} 次。在免费版上，请先把站点升级到 Workers Paid。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "没有保存任何内容。更改站点语言会重建文章列表，约需 {rows} 次数据库写入，而这个令牌或账号今天的 {limit} 次中只剩 {left} 次。请在 {time}（00:00 UTC）之后再试，或以所有者身份登录后再更改。"
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "没有保存任何内容。更改站点语言会一次性重建文章列表：约需 {reads} 次数据库读取和 {rows} 次写入，超过了单次保存的上限（{limit_reads} 次读取、{limit_rows} 次写入，约为 Cloudflare 免费套餐一天额度的一部分）。请一次只加回一种语言，让每次保存重建得少一些。如果单独一种语言仍被拒绝，请到 plumblog 的 issues 中求助。"
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "未能开启：站点的文章太多，无法在一次保存中开启。没有任何更改。如果你需要开启，请到 plumblog 的 issues 中求助。"
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1878,8 +1872,6 @@ err_multilang_off_over_d1 = "仍为开启：没有任何更改。关闭它会重
 err_multilang_off_over_d1_never = "仍为开启：没有任何更改。关闭它会重建文章列表，约需 {rows} 次数据库写入，超过了你的 Cloudflare 套餐一整天允许的 {limit} 次。在免费版上，请先把站点升级到 Workers Paid。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "仍为开启：没有任何更改。关闭它会重建文章列表，约需 {rows} 次数据库写入，而这个令牌或账号今天的 {limit} 次中只剩 {left} 次。请在 {time}（00:00 UTC）之后再试，或以所有者身份登录后再操作。"
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "仍为开启：没有任何更改。站点的文章太多，无法在一次保存中关闭。如果你需要关闭，请到 plumblog 的 issues 中求助。"
 err_anonymity_on = "未保存：开启匿名模式期间无法设置时区。"
 err_anonymity_unfinished = "匿名模式已开启，但旧数据没有清理完。它会在一天内自动完成。"
 err_anonymity_unknown = "我们无法确认匿名模式是否已开启。请刷新页面查看。"
@@ -3051,7 +3043,6 @@ package_key_changed = "主题上传被拒绝：之前的版本用另一个密钥
 package_in_use = "未移除主题或插件的这个版本：它正在使用，或被保留用于回滚"
 settings_languages_over_budget = "站点语言的修改被拒绝：它会超出某个令牌或账号的每日写入上限"
 settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免费套餐的每日数据库写入次数"
-settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"
 settings_multilang_invalid = "语言设置被拒绝：它的值不是两个可选项之一"
 settings_anonymity_on = "时区的修改被拒绝：匿名模式已开启，站点使用 UTC"
 settings_multilang_slug_clash = "语言的修改被拒绝：关闭多语言后，列在主语言下的文章会共用同一个地址"

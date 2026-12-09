@@ -74,8 +74,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UploadQuota
         | ErrorCode::DailyWriteLimit
         | ErrorCode::LanguagesOverBudget
-        | ErrorCode::LanguagesOverD1
-        | ErrorCode::LanguagesOverSave => 429,
+        | ErrorCode::LanguagesOverD1 => 429,
         // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
         ErrorCode::Storage
         | ErrorCode::Internal

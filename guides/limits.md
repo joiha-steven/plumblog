@@ -32,15 +32,12 @@ Photos added in the admin (anonymity off) go to storage unread and have no such 
 ## Language changes
 
 Adding or removing a site language (or switching `multilang`) rebuilds its post lists in the same
-save (about 3 rows per group plus 2 per tag; 9,203 at 2,000 posts in pairs). If the rebuild would
-pass what is left today, the save is refused before writing: 429 `settings.languages_over_d1` (Free
-plan's 100 000) or `settings.languages_over_budget` (a token's budget). Retry after `resets_at`. One
-save that adds or removes languages may also read at most 1,000,000 rows (adding a language works up
-to about 18,000 posts in pairs); one that switches `multilang` on or off may use at most 40% of the
-Free plan's day, 2,000,000 reads and 40,000 writes. A bigger rebuild is refused, 429
-`settings.languages_over_save` (`estimated_reads`, `limit_reads`, `estimated_rows`, `limit_rows`),
-and waiting does not help: add the languages back one at a time. Turning `multilang` back on
-rebuilds only what changed while it was off.
+save. The Worker works out the most rows that could write (about 17 per post of an added language
+at 3 tags per post, 5 per post of a dropped one) and refuses before writing when that passes what is
+left of today: 429 `settings.languages_over_d1` (Free plan's 100 000) or `settings.languages_over_budget`
+(a token's budget), with `estimated_rows`, `limit_rows`, `left_rows`. Retry after `resets_at`; without
+it the change is bigger than a whole day (on the Free plan, about 5,800 posts in an added language), so
+move the site to Workers Paid first.
 
 Turning `multilang` off, or changing `site_lang` while it is off, is refused, 409
 `settings.multilang_slug_clash`, while two live posts or pages of different groups share a slug, in

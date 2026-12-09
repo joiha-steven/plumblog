@@ -1,10 +1,11 @@
 // A change of site languages is held to the day's D1 writes before anything is written
-// (crates/worker/src/api/v1/lang_budget.rs): its listing rebuild (migration 0019's settings
-// triggers) is estimated from the listing counters, then refused when it passes what the
-// caller's daily budget has left (a token) or what D1's Free day has left (everyone, the
-// owner's session included). A refusal must leave settings and listings as they were and cost
-// only small reads; an allowed change must build or drop the listing, and the estimate must
-// stay close to what D1 billed. Fixture: tools/worker-test/listing-cost.test.mjs's 2,000 posts, in en and fr.
+// (crates/worker/src/api/v1/lang_guard.rs): a bound on the rows its listing rebuild (migration
+// 0019's settings triggers) writes, worked out from the post counts, is refused when it passes
+// what the caller's daily budget has left (a token) or what D1's Free day has left (everyone,
+// the owner's session included). A refusal must leave settings and listings as they were and
+// cost only small reads; an allowed change must build or drop the listing, and the bound must
+// sit above what D1 billed, but not far above. Fixture: tools/worker-test/listing-cost.test.mjs's
+// 2,000 posts, in en and fr; the bigger sites are in lang-guard-sizes.test.mjs.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -85,19 +86,12 @@ async function logged(fn, until) {
   return { out, log: w.log().slice(start) };
 }
 
-/** The budget line of a request: `lang_budget <allowed|refused> ... estimated_rows=N estimated_reads=E ... rows_read=R`. */
+/** The budget line of a request: `lang_budget <allowed|refused> ... estimated_rows=N ... rows_read=R`. */
 function budgetLine(log) {
-  const m = log.match(/lang_budget (allowed|refused)[^\n]* estimated_rows=(\d+) estimated_reads=(\d+)[^\n]* rows_read=(\d+)/);
+  const m = log.match(/lang_budget (allowed|refused)[^\n]* estimated_rows=(\d+)[^\n]* rows_read=(\d+)/);
   assert.ok(m, `a lang_budget line in:\n${log}`);
-  console.log(`lang_budget ${m[1]}: estimated_rows=${m[2]} estimated_reads=${m[3]} rows_read=${m[4]}`);
-  return { verdict: m[1], estimated: Number(m[2]), reads: Number(m[3]), read: Number(m[4]) };
-}
-
-/** Rows read by the settings save itself (the listing rebuild runs inside it). */
-function saveReads(log) {
-  const m = log.match(/d1\.batch put_setting statements=\d+ [^\n]* rows_read=(\d+)/);
-  assert.ok(m, `a put_setting batch in:\n${log}`);
-  return Number(m[1]);
+  console.log(`lang_budget ${m[1]}: estimated_rows=${m[2]} rows_read=${m[3]}`);
+  return { verdict: m[1], estimated: Number(m[2]), read: Number(m[3]) };
 }
 
 /** Rows written by the settings save itself (the trigger work happens inside it). */
@@ -124,10 +118,11 @@ const setDay = (key, rows) =>
 const dayRows = (key) => w.query(`SELECT day_rows FROM rate_counts WHERE key = '${key}'`)[0]?.day_rows;
 const refusals = (code) => w.query(`SELECT detail FROM system_log WHERE kind = 'api.limit_refused' AND error_code = '${code}'`);
 
-function assertWithin(estimated, billed, what) {
-  const off = Math.abs(estimated - billed) / billed;
-  console.log(`${what}: estimated ${estimated}, D1 billed ${billed} (${(off * 100).toFixed(1)}% off)`);
-  assert.ok(off <= 0.1, `${what}: estimate ${estimated} vs billed ${billed}`);
+/** The bound never below what D1 billed, and within `slack` times it (a coarse bound, not an exact count). */
+function assertBound(estimated, billed, what, slack = 1.5) {
+  console.log(`${what}: bound ${estimated}, D1 billed ${billed} (${(estimated / billed).toFixed(2)}x)`);
+  assert.ok(estimated >= billed, `${what}: bound ${estimated} below billed ${billed}`);
+  assert.ok(estimated <= billed * slack, `${what}: bound ${estimated} far above billed ${billed}`);
 }
 
 test("a token whose day has too little left is refused before any write: settings and listings unchanged, only small reads, logged with the numbers", async () => {
@@ -155,7 +150,7 @@ test("a token whose day has too little left is refused before any write: setting
   for (const f of ["estimated_rows", "limit_rows", "left_rows", "removed"]) assert.match(entry.detail, new RegExp(f), entry.detail);
 });
 
-test("the same token under its budget drops the language; the estimate is within 10% of what D1 billed, and its day counts the real rows", async () => {
+test("the same token under its budget drops the language; the bound is above what D1 billed, and its day counts the real rows", async () => {
   setDay(TOKEN_KEY, 0);
   const { out, log } = await logged(() => put("token", ["en", "vi"]), /put_setting/);
   assert.equal(out.status, 204, out.raw);
@@ -163,7 +158,7 @@ test("the same token under its budget drops the language; the estimate is within
   assert.equal(after.setting, '["en","vi"]');
   assert.ok(!after.listing.some((r) => r.lang === "fr") && !after.counters.some((r) => r.lang === "fr"), "fr dropped");
   const billed = saveRows(log);
-  assertWithin(budgetLine(log).estimated, billed, "drop a language, 2,000 posts");
+  assertBound(budgetLine(log).estimated, billed, "drop a language, 2,000 posts");
   // Settled after the answer: the request's rows replace its reservations.
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(dayRows(TOKEN_KEY) >= billed, `day_rows ${dayRows(TOKEN_KEY)} >= ${billed}`);
@@ -197,7 +192,7 @@ test("a save that keeps the same languages is never held, even with D1's day nea
   assert.equal((await logged(() => put("session", "en", "site_lang"), /put_setting/)).out.status, 204);
 });
 
-test("with D1's day free the owner's session adds the language: its listing is built, the estimate within 10%", async () => {
+test("with D1's day free the owner's session adds the language: its listing is built, the bound above what D1 billed", async () => {
   setDay("write:user:999", 0);
   const { out, log } = await logged(() => put("session", ["en", "vi", "fr"]), /put_setting/);
   assert.equal(out.status, 204, out.raw);
@@ -207,11 +202,7 @@ test("with D1's day free the owner's session adds the language: its listing is b
   assert.equal(fr(after.tagListing)?.n, after.tagListing.find((r) => r.lang === "en").n);
   assert.ok(fr(after.counters), "its counters");
   const line = budgetLine(log);
-  assertWithin(line.estimated, saveRows(log), "add a language, 2,000 posts");
-  const read = saveReads(log);
-  const off = Math.abs(line.reads - read) / read;
-  console.log(`add a language, 2,000 posts: estimated ${line.reads} reads, D1 read ${read} (${(off * 100).toFixed(1)}% off)`);
-  assert.ok(off <= 0.15, `read estimate ${line.reads} vs ${read}`);
+  assertBound(line.estimated, saveRows(log), "add a language, 2,000 posts");
 });
 
 test("over MCP the token is refused the same way", async () => {

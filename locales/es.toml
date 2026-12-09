@@ -1864,12 +1864,6 @@ err_languages_over_d1 = "No se guardó nada. Cambiar los idiomas del sitio recon
 err_languages_over_d1_never = "No se guardó nada. Cambiar los idiomas del sitio reconstruye sus listas de entradas, unas {rows} escrituras en la base de datos, más de las {limit} que tu plan de Cloudflare permite en un día completo. En el plan Free, pasa primero el sitio a Workers Paid."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "No se guardó nada. Cambiar los idiomas del sitio reconstruye sus listas de entradas, unas {rows} escrituras en la base de datos, y a este token o cuenta le quedan hoy {left} de sus {limit}. Inténtalo de nuevo después de las {time} (00:00 UTC) o haz el cambio con la sesión del propietario."
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "No se guardó nada. Cambiar los idiomas del sitio reconstruye sus listas de entradas en un solo paso: unas {reads} lecturas y {rows} escrituras en la base de datos, más de lo que puede usar un guardado ({limit_reads} lecturas, {limit_rows} escrituras, una parte de lo que el plan gratuito de Cloudflare permite en un día). Añade los idiomas de uno en uno, para que cada guardado reconstruya menos. Si aun así se rechaza un solo idioma, pide ayuda en las incidencias de plumblog."
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "No se activó: el sitio tiene demasiadas entradas para activarlo en un solo guardado. No cambió nada. Si necesitas activarlo, pide ayuda en las incidencias de plumblog."
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1878,8 +1872,6 @@ err_multilang_off_over_d1 = "Sigue activado: no cambió nada. Desactivarlo recon
 err_multilang_off_over_d1_never = "Sigue activado: no cambió nada. Desactivarlo reconstruye tus listas de entradas, unas {rows} escrituras en la base de datos, más de las {limit} que tu plan de Cloudflare permite en un día completo. En el plan Free, pasa primero el sitio a Workers Paid."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "Sigue activado: no cambió nada. Desactivarlo reconstruye tus listas de entradas, unas {rows} escrituras en la base de datos, y a este token o cuenta le quedan hoy {left} de sus {limit}. Inténtalo de nuevo después de las {time} (00:00 UTC) o hazlo con la sesión del propietario."
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "Sigue activado: no cambió nada. El sitio tiene demasiadas entradas para desactivarlo en un solo guardado. Si necesitas desactivarlo, pide ayuda en las incidencias de plumblog."
 err_anonymity_on = "No se guardó: no puedes definir una zona horaria mientras el modo anónimo está activado."
 err_anonymity_unfinished = "El modo anónimo está activado, pero no terminó de borrarse la información anterior. Terminará por sí solo en un día."
 err_anonymity_unknown = "No pudimos saber si se activó el modo anónimo. Recarga la página para comprobarlo."
@@ -3051,7 +3043,6 @@ package_key_changed = "Se rechazó la subida de un tema: una versión anterior v
 package_in_use = "No se quitó una versión de tema o plugin: está en uso o se guarda para volver atrás"
 settings_languages_over_budget = "Se rechazó un cambio de idiomas del sitio: superaría el límite diario de escritura de un token o una cuenta"
 settings_languages_over_d1 = "Se rechazó un cambio de idiomas del sitio: superaría las escrituras diarias de la base de datos del plan gratuito"
-settings_languages_over_save = "Se rechazó un cambio de idiomas del sitio: su reconstrucción leería o escribiría demasiadas filas de la base de datos en un solo guardado"
 settings_multilang_invalid = "Se rechazó un ajuste de idiomas: su valor no era una de las dos opciones"
 settings_anonymity_on = "Se rechazó un cambio de zona horaria: el modo anónimo está activado, así que el sitio funciona en UTC"
 settings_multilang_slug_clash = "Se rechazó un cambio de idiomas: con los idiomas desactivados, las entradas del idioma principal compartirían una misma dirección"

@@ -129,16 +129,6 @@ export function explain(e: ApiError, image = false, key?: Key, turningOff = fals
     case "settings.languages_over_d1":
     case "settings.languages_over_budget":
       return languagesText(e, key === "multilang" && turningOff);
-    case "settings.languages_over_save":
-      // A flip has no smaller step to suggest; its numbers are in the system log.
-      if (key === "multilang" && turningOff) return t("admin.settings.err_multilang_off_over_save");
-      if (key === "multilang") return t("admin.settings.err_multilang_over_save");
-      return t("admin.settings.err_languages_over_save", {
-        reads: (e.estimated_reads ?? 0).toLocaleString(lang()),
-        rows: (e.estimated_rows ?? 0).toLocaleString(lang()),
-        limit_reads: (e.limit_reads ?? 2_000_000).toLocaleString(lang()),
-        limit_rows: (e.limit_rows ?? 40_000).toLocaleString(lang()),
-      });
     default:
       return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
