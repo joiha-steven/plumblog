@@ -259,7 +259,7 @@ test("a draft previews as the published page, theme scripts included, in an opaq
   assert.equal(res.headers.get("x-robots-tag"), "noindex");
   assert.match(res.headers.get("server-timing"), /^render;dur=\d+$/);
   // Opaque origin even opened on its own (scripts run, with no cookie or storage); framed only by the admin.
-  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-scripts; object-src 'none'; base-uri 'none'; frame-ancestors 'self'");
+  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-scripts; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'self'");
   // The JS entry's X-Frame-Options DENY would override that 'self' and blank the editor's frame.
   assert.equal(res.headers.get("x-frame-options"), null);
   const html = await res.text();

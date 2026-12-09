@@ -24,8 +24,9 @@ pub const MAX_BODY: usize = MAX_POST_REQUEST;
 /// if opened outside the editor's frame, so it holds no cookie and cannot call the admin or the
 /// API as the writer. Only the admin may frame it. The theme's fonts and scripts pass their CORS
 /// check because `/theme/*`, `/plugin/*` and `/_pkg/*` answer `Access-Control-Allow-Origin: *`.
-pub const CSP: &str =
-    "sandbox allow-scripts; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+/// The draft is unpublished, so a theme or plugin script must not be able to send it elsewhere:
+/// `connect-src 'self'` and `form-action 'none'` (reader pages keep their own policy).
+pub const CSP: &str = "sandbox allow-scripts; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'self'";
 
 /// Renders the form: `nonce` (the editor's channel to the frame, see `pages::preview_boot`; empty: none), `title`, `body`, `lang` (empty: the site's language), `excerpt` (empty: the
 /// automatic one), and the post's settings as ids, `tags` (comma-separated), `series_id` and

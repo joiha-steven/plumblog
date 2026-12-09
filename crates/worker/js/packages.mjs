@@ -208,6 +208,8 @@ export async function serveAsset(req, url, env, ctx) {
     res = new Response(hit.body, hit);
     // The Cache API answers with the zone's Browser Cache TTL; the bytes never change.
     res.headers.set("cache-control", IMMUTABLE);
+    // Files stored before this header existed come back without it (cached for a year).
+    res.headers.set("access-control-allow-origin", "*");
   } else {
     let assets;
     try {

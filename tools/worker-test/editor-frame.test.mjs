@@ -689,7 +689,7 @@ test("POST /api/preview renders an unsaved draft with the theme, never cached or
   assert.match(res.headers.get("content-type"), /^text\/html/);
   assert.match(res.headers.get("cache-control"), /no-store/);
   assert.equal(res.headers.get("x-robots-tag"), "noindex");
-  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-scripts; object-src 'none'; base-uri 'none'; frame-ancestors 'self'", "opaque origin: scripts, never the site's origin");
+  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-scripts; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'self'", "opaque origin: scripts, never the site's origin");
   assert.equal(res.headers.get("x-frame-options"), null, "DENY would blank the editor's frame");
   assert.match(res.headers.get("server-timing"), /^render;dur=\d+$/);
   const html = await res.text();

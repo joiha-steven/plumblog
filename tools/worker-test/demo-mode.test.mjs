@@ -222,7 +222,7 @@ describe("the editor preview", () => {
     assert.match(res.headers.get("content-security-policy"), /^sandbox allow-scripts;/);
     const html = await res.text();
     assert.match(html, /Typed by a visitor\./);
-    assert.match(html, /var N = "0123456789abcdef0123456789abcdef"/);
+    assert.match(html, /var N="0123456789abcdef0123456789abcdef"/);
     assert.deepEqual(counts(on), before);
   });
 });
