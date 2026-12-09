@@ -28,27 +28,70 @@ esac
 cd_dir=target/tools/cargo-deny-$CARGO_DENY_VERSION
 deny=$cd_dir/cargo-deny
 
+# The tarball is kept and its sha256 checked on every run, then unpacked again: a cached binary
+# is never trusted on its own. A download that fails is "not checked" (2); a wrong sha is a
+# finding (1): someone or something changed the release.
 install_deny() {
-  [ -x "$deny" ] && return 0
-  echo "deps-audit: installing cargo-deny $CARGO_DENY_VERSION (first run only)"
+  local name="cargo-deny-$CARGO_DENY_VERSION-$cd_plat" tgz="$cd_dir/cargo-deny.tar.gz" got
   mkdir -p "$cd_dir"
-  local name="cargo-deny-$CARGO_DENY_VERSION-$cd_plat" tgz="$cd_dir/cargo-deny.tar.gz"
-  curl -fsSL --retry 3 -o "$tgz" \
-    "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz" \
-    || fail "downloading cargo-deny $CARGO_DENY_VERSION failed (offline?)"
-  local got
+  if [ ! -f "$tgz" ]; then
+    echo "deps-audit: downloading cargo-deny $CARGO_DENY_VERSION (first run only)"
+    # The file is checked too: curl with --retry was seen exiting 0 after a refused connection.
+    if ! curl -fsSL --retry 3 -o "$tgz.part" \
+      "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz" \
+      || [ ! -s "$tgz.part" ]; then
+      rm -f "$tgz.part"
+      unchecked "downloading cargo-deny $CARGO_DENY_VERSION failed (offline?)"
+    fi
+    mv "$tgz.part" "$tgz"
+  fi
   got=$( (sha256sum "$tgz" 2> /dev/null || shasum -a 256 "$tgz") | cut -d' ' -f1)
-  [ "$got" = "$cd_sha" ] || { rm -f "$tgz"; fail "cargo-deny download sha256 $got != pinned $cd_sha"; }
+  [ "$got" = "$cd_sha" ] || { rm -f "$tgz"; fail "cargo-deny tarball sha256 $got != pinned $cd_sha"; }
+  rm -f "$deny"
   tar -xzf "$tgz" -C "$cd_dir" --strip-components=1 "$name/cargo-deny" || fail "unpacking cargo-deny failed"
-  rm -f "$tgz"
 }
 
-# An ignored advisory with no reason is a silent hole: each entry is one line,
-# { id = "...", reason = "..." }, with a reason that says why it cannot reach a blog.
+# An exception with no reason is a silent hole. deny.toml is parsed as TOML (tomllib, Python
+# 3.11+), so a bare id, a { crate = ... } entry or a "]" inside a reason cannot slip past.
+# Tested by scripts/deps-audit-test.
+python_toml() {
+  local py
+  for py in python3.13 python3.12 python3.11 python3; do
+    if command -v "$py" > /dev/null && "$py" -c 'import tomllib' 2> /dev/null; then
+      echo "$py"
+      return 0
+    fi
+  done
+  fail "needs Python 3.11 or newer (tomllib) to read deny.toml"
+}
+
 ignores_have_reasons() {
-  local bad
-  bad=$(awk '/^ignore *= *\[/{on=1} on && /id *=/ && !/reason *= *"[^"]+"/{print NR": "$0} on && /\]/{on=0}' deny.toml)
-  [ -z "$bad" ] || { echo "$bad" >&2; fail "deny.toml: every ignore entry needs reason = \"why\" on its line"; }
+  local file=${1:-deny.toml}
+  "$(python_toml)" - "$file" <<'PY' || fail "$file: every exception needs reason = \"why\" (above)"
+import sys, tomllib
+path = sys.argv[1]
+try:
+    with open(path, "rb") as f:
+        cfg = tomllib.load(f)
+except (OSError, tomllib.TOMLDecodeError) as e:
+    print(f"{path}: {e}", file=sys.stderr)
+    sys.exit(1)
+lists = {
+    "advisories.ignore": cfg.get("advisories", {}).get("ignore", []),
+    "bans.skip": cfg.get("bans", {}).get("skip", []),
+    "bans.skip-tree": cfg.get("bans", {}).get("skip-tree", []),
+    "bans.deny": cfg.get("bans", {}).get("deny", []),
+    "licenses.exceptions": cfg.get("licenses", {}).get("exceptions", []),
+}
+bad = 0
+for where, entries in lists.items():
+    for i, e in enumerate(entries):
+        reason = e.get("reason") if isinstance(e, dict) else None
+        if not isinstance(reason, str) or not reason.strip():
+            print(f"  {path}: {where}[{i}] has no reason: {e!r}", file=sys.stderr)
+            bad += 1
+sys.exit(1 if bad else 0)
+PY
 }
 
 policy() {
@@ -62,8 +105,12 @@ advisories() {
   install_deny
   ignores_have_reasons
   echo "deps-audit: Rust advisories (RustSec database)"
+  # Everything the check needs is fetched first, each failure "not checked"; the check itself
+  # then runs --offline, so a network error can never come out as a finding (cargo-deny 0.22
+  # has no --disable-fetch: --offline is it, and also covers the crate downloads).
+  cargo metadata --locked --format-version 1 > /dev/null || unchecked "cargo could not fetch the crates to read the dependency tree"
   "$deny" fetch db || unchecked "the RustSec advisory database could not be fetched"
-  "$deny" --log-level warn check advisories || fail "Rust advisories (above): bump the crate, or add an ignore with a reason to deny.toml"
+  "$deny" --offline --log-level warn check advisories || fail "Rust advisories (above): bump the crate, or add an ignore with a reason to deny.toml"
   echo "deps-audit: npm advisories (tools/package-lock.json, high and critical)"
   node tools/deps-audit-npm.mjs tools
 }
@@ -86,6 +133,8 @@ case "${1:-}" in
       echo "deps-audit: advisories skipped: no manifest or lockfile changed (the nightly run checks main)"
     fi
     ;;
+  # For scripts/deps-audit-test: the exception rule alone, on any file.
+  reasons) ignores_have_reasons "${2:?file}" ;;
   *) fail "usage: scripts/deps-audit policy|advisories|pr|all" ;;
 esac
 echo "deps-audit: ok"

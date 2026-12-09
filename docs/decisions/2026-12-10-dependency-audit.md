@@ -17,11 +17,15 @@ change bumps both.
   while a new upstream advisory never turns every open PR red at once (six sessions work in
   parallel). A release checks every advisory. `audit-nightly.yml` checks main every night and on a
   finding opens or comments on one issue labelled `security`, fixed in one PR.
-- **Exceptions say why.** A `deny.toml` ignore without `reason` and a `tools/audit-allow.json`
-  entry without `why` fail the check; an allow entry that no longer matches anything fails too, so
-  the list only shrinks.
-- **A fetch failure is never a pass.** If the RustSec database or the npm registry cannot be
-  reached, the script exits 2 with "NOT CHECKED ... this is not a pass": the job is red, and the
-  nightly run opens no issue for it.
-- **Licenses.** The allow list is what the tree uses today, each compatible with AGPL-3.0-only. A
-  new license is added in the PR that brings it.
+- **Exceptions say why.** Every `deny.toml` exception (advisory ignores, ban skips and denies,
+  license exceptions) must be a table with a non-empty `reason`; the file is parsed as TOML
+  (Python `tomllib`, 3.11+), so no spelling slips past (`scripts/deps-audit-test`, run by
+  `scripts/check`). A `tools/audit-allow.json` entry without `why` fails too, and one that no
+  longer matches anything fails, so the list only shrinks.
+- **A fetch failure is never a pass.** If cargo-deny, the crates, the RustSec database or the
+  npm registry cannot be fetched, the script exits 2 with "NOT CHECKED ... this is not a pass":
+  the job is red, and the nightly run opens no issue for it. Everything is fetched first and the
+  advisory check then runs `--offline`, so a network error never comes out as a finding (exit 1).
+  The cargo-deny tarball's sha256 is checked on every run, not only on download.
+- **Licenses.** The allow list is only what the tree needs today (each one removed and the check
+  rerun), all compatible with AGPL-3.0-only. A new license is added in the PR that brings it.
