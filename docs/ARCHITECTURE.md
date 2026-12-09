@@ -65,6 +65,7 @@ crates/cache      cache rules with no I/O: page keys, `Cache-Control`/`ETag` per
 crates/store      storage traits (posts, users, media, settings, log...) + in-memory impl for tests
 crates/webhook    outgoing webhooks: payloads, signing, secret sealing, URL guard, retries; no I/O
 crates/release    release files: minisign parsing, SHA256SUMS, the update pack; no I/O, no crypto backend
+crates/typography typography engine: a theme's declaration and the page language to CSS variables, `@font-face` rules and preloads, a profile for the admin editor and readability findings; sets and the token schema are data in `typography/`; no I/O
 crates/render     theme runtime: minijinja templates, template data, theme/plugin options
 crates/worker     the only server crate with I/O: routes per feature (pages, api, mcp, media, cron), D1/R2/cache adapters, and still the request rules next to that I/O (post save, media cleanup, language budget); moving those into a pure crate is planned for 0.2
 crates/cli        the `blog` binary: setup, deploy, content and theme commands, guides
@@ -557,6 +558,31 @@ Never cached: any request with `Cookie` or `Authorization` for media; any write;
 
 **Extending it safely.** A new table or write path that changes reader output must bump `content_version` in the same transaction as the write (`d1::bump`/`bump_if`) and gets a case in `tools/worker-test/cache-invalidation.test.mjs`: warm the affected URLs, make the change through the API, assert the next request. A new response kind gets its header in `crates/cache` and a line in the golden test and the table above. Never add a purge call, a TTL that hides a change, or a key without the content version.
 
+## Typography engine
+
+Decision `2026-12-09-typography-engine`. Typography is the product's core: what the writer types must look like what the reader sees, in every style and theme. One engine makes every typographic value, from one source, for the reader, the admin and `blog theme check`. Nothing in it is copied by hand: values come from data, and a test or the build fails when a copy would go stale.
+
+**Data (`typography/`).** `sets/<name>.toml` is a font set, written by hand: font stacks, the values it gives the `--ty-*` tokens, the sources (release zips pinned by sha256, the measure-only Liberation fonts among them), subsets, builds (with the subsets each preloads), metric fallbacks per family, the scripts it covers (`by_lang`: subsets a language needs; `system`: the reader's own families for scripts no subset carries, such as ja, ko, zh-hans, zh-hant, ar, he, hi, th) and the reader's recommended ranges for size, leading and measure. `sets/<name>.gen.toml` is written by `scripts/subset-fonts`: the woff2 files with their unicode-ranges and preload flag, the measured metrics of each measured family (units per em, ascent, descent, line gap, x-height, average glyph width) and the numbers of its fallback face. Fallbacks are measured against pinned Liberation Sans and Mono (metric-compatible with Arial and Courier New), so they reproduce on Linux CI. `sheets/text.css` is the core `text` sheet (moved from `crates/render/core-css/`, unchanged). `tokens.toml` is the token schema: each `--ty-*` variable, its profile path, its kind and the admin property that takes it. Shipped sets: `writer` (Inter, Inter Display, JetBrains Mono) and `system` (no files). A set's files are written to the `install` folder its TOML names, for now the theme that ships them; a set the core serves itself comes with level 2 themes.
+
+**Crate (`crates/typography`, no I/O, no user-facing text).** `build.rs` converts the TOML to JSON (the Worker links no TOML parser) and reads the core defaults out of the text sheet's `:root` block, failing the build if a value there stops having the shape the engine reads. Every set struct and the declaration refuse unknown keys. `resolve(declaration, lang, also, fonts_base, scope)` returns, from one code path:
+- `vars_css`: a `:root{}` block. For each token in the schema, the value is read from the profile by the schema's path and written only if it differs from the core's, so no variable name is spelled in code. Then, for each script the set has no subset for, a `:lang()` rule that puts the reader's own fonts for it into the text and heading stacks, after the set's web fonts. Goes after the core sheets and before the theme's CSS.
+- `faces_css`: minified `@font-face` rules; `swap` for preloaded faces, `optional` for the rest; then each family's metric fallback (text, display, mono).
+- `preload`: file URLs by rule, from the set's data: the preloaded latin faces, then the preloaded faces of the subsets each page language needs (the page's own first, then those of the other languages a list shows).
+- `profile`: plain data (families, size ramp, leading, measure, tracking, weights, faces, metrics by family, per-script system fonts), serialised to JSON for the editor.
+- `findings`: the readability floor.
+
+Language tags are normalised first (`vi-VN` is `vi`; `zh`, `zh-CN` are `zh-hans`; `zh-TW`, `zh-HK`, `zh-Hant` are `zh-hant`). `Scope::All` declares every subset (a theme's CSS is one string for every page; the browser fetches only the files a page's characters need); `Scope::Langs` narrows it for the preview and the specimen.
+
+**Body size.** One model for the core and for overrides: `min_px` up to a viewport width `min_at`, a straight ramp to `max_px` at `max_at`, then flat. The core's clamp in `text.css` is read into the same four numbers (17 px at 400, 19 px at about 844), so `profile.size.px_at(width)` is what the reader gets at any width; a test evaluates the emitted CSS at 375, 768 and 1440 px and compares.
+
+**Theme levels.** A theme declares `[typography]` in `theme.toml`. Level 0 (`level0 = 1`, required once any value is declared; declaring nothing is allowed and warns per missing value): the theme styles itself and declares `font`, `size` (`[min, max]` px, optionally `size_ramp = [min_at, max_at]`), `leading` and `measure` (em; 32 is about 66 characters) so the editor matches it; missing values take the core default and a finding. Level 1 (`engine = 1`, `font_set`): the engine writes variables and faces; `size`, `size_ramp`, `leading`, `measure`, `track`, `h2_track`, `h3_track`, `strong` and `head` override the set. Level 2 will add a core-served font set, level 3 the reading-layout sheet. Refused, with a keyed error: `engine = 0`, an `engine` newer than the core's, an unknown `level0`, both keys, `font_set` without `engine`, `font` at level 1, a level 0 key it does not read, a size that cannot be drawn, and any unknown key.
+
+**Readability floor and errors.** Findings are warnings with a fix, never refusals: body size under 16 px or outside the set's range, leading outside 1.5-1.9, measure outside 45-80 characters (measure divided by the text family's measured average glyph width), a subset the page language needs that the set does not carry, a shipped family (text, display or mono) with no metric fallback, a level 0 theme missing its four values. A finding is `{code, params}` and an error a key with values; their words are locale keys, `typography.finding.<code>.what` and `.fix` and `typography.error.*`, in every language. Contrast and wiring into `blog theme check` come later.
+
+**Admin.** `web/admin/src/typography-map.generated.ts` (profile key to admin property, from `tokens.toml`) is generated by the crate; a test fails when it is stale (`UPDATE_GENERATED=1 cargo test -p plumblog-typography` rewrites it). The editor still draws its own copy until the writing column switches to the profile.
+
+**Budgets.** Keys `typography-sheet-<name>` (raw bytes of a sheet; text 7,900 B base, measured 7,851) and `typography-set-<name>` (total woff2 bytes of a set; writer 287,000 B base, measured 286,372), checked by `crates/typography/tests/budgets.rs`, which asks `scripts/budget` for the cap; growth goes in `budgets/`.
+
 ## Testing
 
 | Layer | What it proves | Runs in |
@@ -636,6 +662,8 @@ The `theme.json` cap comes from the cold load, which the first request of every 
 The editor chunk is near its line (110.7 of 110 KB after part C): new editor features load as their own lazy chunk, as the paste converter does, never into the editor chunk.
 
 The embedded default theme and the renderer (for `blog theme check | dev`) made the `blog` binary about 1.8 MB larger; the Worker wasm is within its budget (`scripts/check` prints the figure). The Worker links `serde_json` already but not `toml`, `toml_parser` or `toml_datetime`: `scripts/check` fails if `cargo tree -p plumblog-worker --target wasm32-unknown-unknown -e normal` lists any of them, and the `toml` features are enabled only by `blog`, the Worker's build script and tests.
+
+Merging: `main` requires `check` and `fresh`. Two PRs green alone can still break main together, so the exact tree that lands must pass `check`: a merge queue (`merge_group` runs `check` and `fresh`, `docs/decisions/2026-12-09-merge-queue.md`), or, where a queue is unavailable (user-owned repos), "require branches to be up to date".
 
 ## Release
 

@@ -3231,3 +3231,46 @@ err_cannot_cancel = "現在無法取消這次更新，因為它已開始變更�
 err_cannot_rollback = "目前沒有可回復的內容：新版本尚未安裝。"
 err_rollback_first = "請先回復或清除失敗的更新。"
 token_rollback_first = "目前無法變更權杖。請先回復失敗的更新。如果已經回復，請在下次更新完成後再變更。"
+
+# The typography engine: refused declarations and readability warnings (crates/typography).
+
+[typography.finding.size_out_of_range]
+what = "內文字級為 {min}\u00A0px 到 {max}\u00A0px。讀者舒適的範圍是 {rec_min}\u00A0px 到 {rec_max}\u00A0px，且不應小於 {floor}\u00A0px。"
+fix = "把 `[typography]` 裡的 `size` 設在建議範圍內，手機上至少 {floor}\u00A0px。"
+
+[typography.finding.leading_out_of_range]
+what = "行高是 {value}；介於 {rec_min} 到 {rec_max} 之間最易閱讀。"
+fix = "把 `leading` 設在該範圍內。堆疊的越南語聲調符號需要空間。"
+
+[typography.finding.measure_out_of_range]
+what = "每行約 {chars} 個字元；{rec_min} 到 {rec_max} 個字元最易閱讀。"
+fix = "設定 `measure`，讓每行容納 {rec_min} 到 {rec_max} 個字元。"
+
+[typography.finding.no_script]
+what = "此字型集沒有適用於頁面語言 `{lang}` 的 `{subset}` 子集。"
+fix = "請選擇包含 `{subset}` 的字型集；否則這部分文字會使用讀者裝置內建的字型。"
+
+[typography.finding.no_metric_fallback]
+what = "此字型集附帶 {family}，但沒有度量相符的備用字型。"
+fix = "用 `scripts/subset-fonts` 重新產生字型集，字型載入時文字就不會跳動。"
+
+[typography.finding.level0_undeclared]
+what = "佈景主題沒有宣告自己的排版。"
+fix = "在 theme.toml 中加入 `[typography]`：用 `level0 = 1` 加上 `font`、`size`、`leading` 和 `measure`，或用 `engine = 1` 加上 `font_set`。在此之前，編輯器使用核心預設值。"
+
+[typography.finding.level0_incomplete]
+what = "佈景主題沒有宣告 `{field}`。"
+fix = "在 `[typography]` 中用 `level0 = 1` 宣告 `font`、`size`、`leading` 和 `measure`，讓編輯器與佈景主題一致。"
+
+[typography.error]
+unknown_set = "`font_set = \"{set}\"` 不是此版本內建的字型集。"
+unsupported_engine = "佈景主題要求排版引擎 {version}，而此版本最高支援 {newest}。請更新核心，或調低 `engine`。"
+unsupported_level0 = "`level0 = {version}` 不是此核心認得的版本。請使用 `level0 = 1`。"
+bad_engine = "`engine = 0` 無效。不使用引擎的佈景主題請用 `level0 = 1`；使用引擎則從 `engine = 1` 開始。"
+no_set = "已設定 `engine`，但缺少 `font_set`。請指定字型集，例如 `writer` 或 `system`。"
+set_without_engine = "`font_set` 需要和 `engine = 1` 一起使用。"
+both_levels = "`[typography]` 中只能使用 `engine` 或 `level0` 其中之一，不能同時使用。"
+font_at_level1 = "`font` 用於不使用引擎的佈景主題。使用 `engine` 時由字型集選擇字型：請刪除 `font`。"
+level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起宣告，核心才知道佈景主題遵循哪一版約定。"
+level0_field = "層級 0 不讀取 `{field}`。層級 0 只接受 `font`、`size`、`leading` 和 `measure`。"
+bad_size = "無法繪製 `size` 或 `size_ramp`：字級和寬度必須從第一個數增大到第二個數。"

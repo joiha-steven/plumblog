@@ -25,7 +25,9 @@ pub fn is_extra(rel: &str, embedded: &[&str]) -> bool {
 
 /// A locale file without its `[admin.<name>]` sections (each runs to the next `[` header).
 /// The bare `[admin]` section stays: the Worker's shell uses its title and noscript text.
-/// The `blog` CLI's `[cli]` tables are left out too: the CLI embeds its own copy. The admin
+/// The `blog` CLI's `[cli]` tables are left out too: the CLI embeds its own copy. So are the
+/// `[typography.*]` messages (refused declarations and readability warnings): only `blog theme
+/// check` prints them, and the Worker only logs the key (+552 B gzip of wasm when they were in). The admin
 /// client's text is built into its bundle by scripts/admin-build.
 pub fn without_admin_client_text(src: &str) -> String {
     let mut keep = true;
@@ -34,7 +36,8 @@ pub fn without_admin_client_text(src: &str) -> String {
         if line.starts_with('[') {
             keep = !(line.starts_with("[admin.")
                 || line.starts_with("[cli]")
-                || line.starts_with("[cli."));
+                || line.starts_with("[cli.")
+                || line.starts_with("[typography."));
         }
         if keep {
             out.push_str(line);
