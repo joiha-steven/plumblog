@@ -158,7 +158,7 @@ const hashed = (row, hash = []) => Object.fromEntries(Object.entries(row).map(([
 
 /**
  * The stored rows, every column: each `setting`, user, media (plus its R2 objects), tag, series,
- * revision, passkey, plugin and theme or plugin option. Posts, comments and redirects are in [`snapshot`].
+ * revision, passkey, plugin, webhook, package (with the site's active ones) and theme or plugin option. Posts, comments and redirects are in [`snapshot`].
  */
 function storedRows(q, state, out) {
   for (const s of q("SELECT key, value_json, updated_at FROM settings ORDER BY key")) out[`setting ${s.key}`] = { label: "", value: JSON.parse(s.value_json), updated_at: s.updated_at };
@@ -183,6 +183,14 @@ function storedRows(q, state, out) {
   for (const r of q("SELECT * FROM revisions ORDER BY id")) out[`revision ${r.id}`] = { label: `post ${r.post_id}`, ...hashed(r, ["markdown"]) };
   for (const k of q("SELECT * FROM passkeys ORDER BY id")) out[`passkey ${k.id}`] = { label: k.name, ...hashed(k, ["public_key"]) };
   for (const pl of q("SELECT * FROM plugins ORDER BY id")) out[`plugin ${pl.id}`] = { label: "", ...pl };
+  for (const w of q("SELECT * FROM webhooks ORDER BY id")) out[`webhook ${w.id}`] = { label: w.url, ...hashed(w, ["secret"]) };
+  // Installed theme and plugin packages and which ones the site runs (migrations 0033, 0037):
+  // read where the schema has them, so a release that had packages is compared too.
+  if (q("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'packages'").length) {
+    for (const p of q("SELECT * FROM packages ORDER BY kind, id, version")) out[`package ${p.kind}/${p.id}/${p.version}`] = { label: "", ...p };
+    const cols = q("SELECT name FROM pragma_table_info('site') WHERE name IN ('theme_package', 'plugin_packages')").map((c) => c.name);
+    if (cols.length) out["site packages"] = { label: "", ...q(`SELECT ${cols.join(", ")} FROM site`)[0] };
+  }
   for (const e of q("SELECT * FROM extension_options ORDER BY owner_kind, owner_id, key")) {
     out[`option ${e.owner_kind}/${e.owner_id}/${e.key}`] = { label: "", value: JSON.parse(e.value_json), updated_at: e.updated_at };
   }

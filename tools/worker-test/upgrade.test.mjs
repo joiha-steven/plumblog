@@ -25,9 +25,11 @@ const setOrigin = (url) => `UPDATE settings SET value_json = '${JSON.stringify(u
 const storedOrigin = (dir) => d1Query(dir, "SELECT value_json FROM settings WHERE key = 'origin'")[0]?.value_json;
 // What this tree's migrations add to rows the release made, and why that is not a change to
 // the owner's data; diff() reports anything else new. 0041: comments by signed-in commenters.
-const UPGRADE_ADDS = Object.fromEntries(
-  ["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"]),
-);
+// 0033/0037: packages; a release before them has none, and the test asserts none appear.
+const UPGRADE_ADDS = {
+  ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
+  "site packages": "0033_packages.sql, 0037_plugin_packages.sql: the release had no packages",
+};
 // A passkey needs a real authenticator to register, so the one in the sample is written as
 // the Worker stores it (crates/worker passkey.rs), before the first snapshot.
 const PASSKEY = "INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, name, created_at, last_used_at) VALUES (1, 1, 'Z29sZGVuLWNyZWRlbnRpYWw', 'pQECAyYgASFYIGdvbGRlbi1wdWJsaWMta2V5LXgtY29vcmRpbmF0ZS0wMQ', 3, 'Laptop', 1764000000000, 1764100000000)";
@@ -156,7 +158,15 @@ for (const release of RELEASES) {
       assert.equal(postOf("about").reader_status, 200, "the page");
       assert.ok(afterSnap["list /"].links.includes(pho.url), "the home page lists the post");
       assert.deepEqual(afterSnap["option theme/spring/list_images"].value, true, "the theme option");
-      assert.equal(Object.keys(afterSnap).filter((k) => k.startsWith("revision ")).length >= 1, true, "the edit kept a revision");
+      // One revision per post made, and one per later edit of its title or text.
+      const revisions = SITE.posts.length + SITE.posts.filter((p) => p.edit_markdown).length;
+      assert.equal(Object.keys(afterSnap).filter((k) => k.startsWith("revision ")).length, revisions, "revisions");
+      assert.equal(afterSnap[`plugin ${SITE.plugins[0]}`]?.enabled, 1, "the plugin stays enabled");
+      assert.equal(afterSnap["webhook 1"]?.url, SITE.webhooks[0].url, "the webhook");
+      if (!("site packages" in beforeSnap)) {
+        assert.deepEqual(afterSnap["site packages"], { label: "", theme_package: null, plugin_packages: null }, "no package appears");
+        assert.ok(!Object.keys(afterSnap).some((k) => k.startsWith("package ")), "no package appears");
+      }
       assert.ok(afterSnap["passkey 1"], "the passkey");
       const feeds = Object.entries(afterSnap).filter(([k]) => /^feed \/(\w\w\/)?feed\./.test(k));
       for (const p of [pho, en]) {

@@ -107,9 +107,9 @@ async function uploadMedia(api, m) {
 
 /**
  * Builds the sample blog on a Worker of a site `blog setup` just made: the owner (with setup's
- * one-time `code`; `siteId` salts the password), the settings, a theme option, a tag, a series,
+ * one-time `code`; `siteId` salts the password), the settings, a plugin, a theme option, a tag, a series,
  * media, posts (translation, renamed slug, edited with a revision, a page, draft, scheduled) and
- * an approved reader comment. Returns the created items
+ * an approved reader comment, then a webhook. Returns the created items
  * by fixture ref.
  */
 export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86_400_000 }) {
@@ -120,6 +120,7 @@ export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86
   if (setup.status !== 201 || !setup.session) throw new Error(`owner setup: HTTP ${setup.status} ${setup.text.slice(0, 300)}`);
   const api = client(w, setup.session);
   for (const [key, value] of Object.entries(SITE.settings)) await api.ok("PUT", `/api/v1/settings/${key}`, { body: { value } });
+  for (const name of SITE.plugins) await api.ok("PUT", `/api/v1/plugins/${name}`, { body: { enabled: true } });
   for (const [theme, options] of Object.entries(SITE.theme_options)) {
     for (const [key, value] of Object.entries(options)) await api.ok("PUT", `/api/v1/themes/${theme}/options/${key}`, { body: { value } });
   }
@@ -161,5 +162,7 @@ export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86
     await api.ok("PUT", `/api/v1/comments/${row.id}/status`, { body: { status: c.status } });
     comments[c.name] = row.id;
   }
+  // Last, so publishing the sample's posts sends it nothing.
+  for (const h of SITE.webhooks) await api.ok("POST", "/api/v1/webhooks", { body: { url: h.url, events: h.events } });
   return { cookie: setup.session, media, tags, series, posts, comments };
 }
