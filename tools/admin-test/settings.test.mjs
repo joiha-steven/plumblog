@@ -2015,3 +2015,18 @@ test("General's second chunk gone once: the retry screen with no half form, then
     for (const id of ["#set-site_title", "#set-site_timezone", "#set-site_icon", "#set-site_lang", "#set-upload-usage"]) assert.ok(s.$(id), `${id} is drawn`);
   });
 });
+
+test("General's jump list is in the section list before the form arrives, and only on General", () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const never = { call: () => new Promise(() => {}), media: () => new Promise(() => {}) };
+  m.mountSettings(box, never, { role: "owner", offline: () => false, head: document.createElement("div") });
+  // Drawn with the list, in the same task: nothing below "General" moves when the form comes (CLS at 1440 px).
+  const sub = box.querySelector(".subnav a[aria-current=page] + .jump-sub");
+  assert.ok(sub, "under General, before any answer");
+  assert.deepEqual([...sub.querySelectorAll("a")].map((a) => a.getAttribute("href")), ["#set-general", "#set-language", "#set-cf", "#set-privacy"]);
+  assert.equal(box.querySelector("form"), null, "the form is not there yet");
+  m.mountSettings(box, never, { role: "owner", offline: () => false, section: "users", head: document.createElement("div") });
+  assert.equal(box.querySelector(".jump-sub"), null, "other sections have none");
+  box.remove();
+});

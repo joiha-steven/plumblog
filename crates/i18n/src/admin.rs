@@ -130,6 +130,12 @@ mod build {
         ("admin.settings.leave_go", "settings"),
         ("admin.settings.leave_body", "settings"),
         ("admin.settings.leave_title", "settings"),
+        // General's jump list is drawn with the section list, before General's own text is in (no shift).
+        ("admin.settings.jump_label", "settings"),
+        ("admin.settings.jump_site", "settings"),
+        ("admin.settings.section_lang", "settings"),
+        ("admin.settings.section_cf", "settings"),
+        ("admin.settings.section_privacy", "settings"),
         ("admin.webhooks.title", "settings"),
         ("admin.redirects.title", "settings"),
         ("admin.update.title", "settings"),
