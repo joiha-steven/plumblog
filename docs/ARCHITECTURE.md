@@ -552,7 +552,7 @@ Decision `2026-12-09-cache-engine`. The pure rules (keys, headers, who may be st
 | Icon, manifest | `public, max-age=300, s-maxage=31536000` | weak `ETag` | yes |
 | Redirect (rule) / stored row | page policy / `public, max-age=3600` | none | rule only if the target exists |
 | 404, failed option read, failed render (500) | `no-store` | none | never |
-| Bundled theme and plugin assets | `public, max-age=31536000, immutable` (`_headers`) | none | by Cloudflare static assets |
+| Bundled theme and plugin assets | `public, max-age=31536000, immutable` (`_headers`), only under `/theme/spring/<stamp>/` and `/plugin/<name>/<stamp>/`: the stamp (`crates/asset_stamp.rs`, a hash of the files) is in the path, shared by the build script and `scripts/assemble-assets`, so a file exists only under its own stamp and during a deploy an old page never gets a new file nor a new page an old one (a stamp the new deploy no longer has is a 404, not cached) | none | by Cloudflare static assets |
 | Media, anonymous | `public, max-age=31536000, immutable` | R2 `ETag` | yes, keyed by version, 10 MiB cap, no Range |
 | Media, signed in | `private, no-store` | none | never |
 | Admin shell | `private, no-cache`, `Vary: cookie, accept-language` | none | never |
@@ -562,7 +562,7 @@ Never cached: any request with `Cookie` or `Authorization` for media; any write;
 
 **Failure modes.** A failing Cache API or R2 read is a miss or a bypass (`x-plumblog-cache: bypass`) and the page is rendered; a failed R2 put is logged (`pages.store_failed`) and a failed Cache API put is a console warning; the page is still served either way. The only hard dependency is the D1 version read; if it fails the Worker answers a plain 5xx rather than guess.
 
-**Debugging.** `x-plumblog-cache: hit|miss|store|bypass` (`store` = from R2) and `x-plumblog-version` on every answer; `x-plumblog-entry: js` means wasm did not start. Compare the `ETag` before and after a change: it must differ. A page that looks stale in a browser is the browser's own copy or an extension: reload with the network tab open.
+**Debugging.** `x-plumblog-cache: hit|miss|store|bypass` (`store` = from R2; `miss` = rendered now and kept, anything not kept (404, no-store page, uncached redirect, search without a kept copy) is `bypass`) and `x-plumblog-version` on every answer; `x-plumblog-entry: js` means wasm did not start. Compare the `ETag` before and after a change: it must differ. A page that looks stale in a browser is the browser's own copy or an extension: reload with the network tab open.
 
 **Extending it safely.** A new table or write path that changes reader output must bump `content_version` in the same transaction as the write (`d1::bump`/`bump_if`) and gets a case in `tools/worker-test/cache-invalidation.test.mjs`: warm the affected URLs, make the change through the API, assert the next request. A new response kind gets its header in `crates/cache` and a line in the golden test and the table above. Never add a purge call, a TTL that hides a change, or a key without the content version.
 
