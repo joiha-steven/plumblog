@@ -67,8 +67,10 @@ function stringMap(v, what, doc) {
 // A plugin's declared outside hosts and the slots its partials fill, which install answers so
 // the CLI and the admin can show them (crates/render/src/plugin: `capabilities.hosts`,
 // `partials/<slot>.html`).
+export const declaredHosts = (m) => (plainObject(m.capabilities) && Array.isArray(m.capabilities.hosts) ? m.capabilities.hosts.filter((h) => typeof h === "string") : []);
+
 function declared(m, files) {
-  const hosts = plainObject(m.capabilities) && Array.isArray(m.capabilities.hosts) ? m.capabilities.hosts.filter((h) => typeof h === "string") : [];
+  const hosts = declaredHosts(m);
   const slots = Object.keys(files)
     .filter((p) => /^partials\/[^/]+\.html$/.test(p))
     .map((p) => p.slice("partials/".length, -".html".length))
