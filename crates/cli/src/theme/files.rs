@@ -56,15 +56,18 @@ impl DirFiles {
         let Some((_, src)) = self.entries.iter().find(|(p, _)| p == "theme.toml") else {
             return;
         };
-        let Some(e) = convert::typography_error(src) else {
+        let errors = convert::typography_errors(src);
+        if errors.is_empty() {
             return;
-        };
-        let params: Vec<(&str, String)> = e.params();
-        let said = format!("[typography]: {}", text.t(e.key(), &params));
-        for (path, msg) in &mut self.convert_errors {
-            if path == "theme.toml" {
-                msg.clone_from(&said);
-            }
+        }
+        // Every typed refusal, each in the owner's language; other conversion messages stay.
+        self.convert_errors.retain(|(path, msg)| {
+            path != "theme.toml" || !msg.contains("[typography]: typography.error.")
+        });
+        for e in &errors {
+            let params: Vec<(&str, String)> = e.params();
+            let said = format!("[typography]: {}", text.t(e.key(), &params));
+            self.convert_errors.push(("theme.toml".to_owned(), said));
         }
     }
 

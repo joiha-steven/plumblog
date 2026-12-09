@@ -5,7 +5,9 @@
 mod common;
 
 use common::runtime;
-use plumblog_render::{Body, PageInfo, Site, Theme};
+use plumblog_markdown::Rendered;
+use plumblog_render::{Body, Link, PageInfo, Post, Site, Theme};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 fn theme_files() -> Vec<(String, String)> {
@@ -195,4 +197,220 @@ fn a_style_table_the_engine_refuses_is_an_error() {
     let not_a_table = src("[typography.styles]\nstyle = 3\n");
     let json = plumblog_i18n::toml_to_json(&not_a_table).unwrap();
     assert!(plumblog_render::convert::with_typography(&not_a_table, &json).is_err());
+}
+
+#[test]
+fn each_style_preloads_only_its_own_fonts() {
+    // Magazine is a draft (not pickable), so the test offers it.
+    let both: Vec<_> = spring_with("[typography.styles.style.magazine]\nfont_set = \"system\"\n")
+        .into_iter()
+        .map(|(p, t)| (p, t.replace(", draft = true", "")))
+        .collect();
+    let writer = home(&both, "writer");
+    let magazine = home(&both, "magazine");
+    assert!(
+        writer.contains("as=\"font\"") && writer.contains("font-family:Inter"),
+        "writer keeps the theme's set"
+    );
+    assert!(
+        !magazine.contains("as=\"font\"") && !magazine.contains("font-family:Inter"),
+        "the style that names a system set preloads and loads no font file"
+    );
+}
+
+#[test]
+fn a_style_table_for_a_choice_the_theme_does_not_offer_is_refused() {
+    let t = theme_files()
+        .into_iter()
+        .find(|(p, _)| p == "theme.toml")
+        .unwrap()
+        .1;
+    let typo = format!("{t}\n[typography.styles.style.nope]\nfont_set = \"system\"\n");
+    let json = plumblog_i18n::toml_to_json(&typo).unwrap();
+    let err = plumblog_render::convert::with_typography(&typo, &json).unwrap_err();
+    assert!(err.contains("style:nope"), "{err}");
+    let other = format!("{t}\n[typography.styles.layout.wide]\nfont_set = \"system\"\n");
+    let json = plumblog_i18n::toml_to_json(&other).unwrap();
+    assert!(plumblog_render::convert::with_typography(&other, &json).is_err());
+}
+
+fn a_post() -> Post {
+    Post {
+        url: "/first".into(),
+        title: "First".into(),
+        lang: "en".into(),
+        published_at: 1_772_668_800,
+        pinned: false,
+        excerpt: None,
+        body: Rendered {
+            html: "<p>Some words.</p>".into(),
+            excerpt: "Some words".into(),
+            reading_minutes: 1,
+            ..Rendered::default()
+        },
+        tags: vec![Link {
+            name: "rust".into(),
+            url: "/tag/rust".into(),
+        }],
+        cover: None,
+        thumb: None,
+        media: BTreeMap::default(),
+        translations: vec![],
+        notices: vec![],
+        series: None,
+        related: vec![],
+        author: None,
+    }
+}
+
+/// Every reader page kind the styles touch, rendered with `style` picked.
+fn pages(files: &[(String, String)], stored: Option<&str>) -> Vec<String> {
+    let theme = Theme::load(
+        &runtime(files.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/theme/assets",
+    )
+    .unwrap();
+    let options: Vec<(String, String)> = stored
+        .map(|v| vec![("style".to_owned(), format!("\"{v}\""))])
+        .unwrap_or_default();
+    let theme = theme.with_options(&options, &[]).0;
+    let a = a_post();
+    let posts = [&a];
+    let link = Link {
+        name: "x".into(),
+        url: "/x".into(),
+    };
+    let bodies = [
+        Body::Home {
+            posts: &posts,
+            older_url: None,
+            newer_url: None,
+        },
+        Body::Post {
+            post: &a,
+            prev: None,
+            next: None,
+            comments: None,
+        },
+        Body::Tag {
+            tag: &link,
+            posts: &posts,
+            older_url: None,
+            newer_url: None,
+        },
+        Body::Series {
+            series: &link,
+            description: "d",
+            posts: &posts,
+            prev_url: None,
+            next_url: None,
+        },
+        Body::Search {
+            query: "first",
+            posts: &posts,
+            more: false,
+        },
+        Body::NotFound { recent: &posts },
+    ];
+    bodies
+        .iter()
+        .map(|b| theme.render(&site(), &page("en"), b).unwrap())
+        .collect()
+}
+
+const MAGAZINE_OFFERED: &str = ", draft = true";
+
+/// Spring with Magazine pickable and `extra` appended.
+fn spring_offering_magazine(extra: &str) -> Vec<(String, String)> {
+    spring_with(extra)
+        .into_iter()
+        .map(|(p, t)| (p, t.replace(MAGAZINE_OFFERED, "")))
+        .collect()
+}
+
+#[test]
+fn writer_is_byte_identical_on_every_page_kind_whatever_other_styles_carry() {
+    let plain = pages(&theme_files(), Some("writer"));
+    assert_eq!(plain.len(), 6);
+    let with_tables = pages(
+        &spring_offering_magazine("[typography.styles.style.magazine]\nfont_set = \"system\"\n"),
+        Some("writer"),
+    );
+    assert_eq!(plain, with_tables);
+    // No saved value at all is the default style: the same bytes again.
+    assert_eq!(plain, pages(&theme_files(), None));
+}
+
+#[test]
+fn a_style_with_real_font_files_preloads_only_its_own() {
+    // The theme runs the system set (no font files); Magazine brings writer's.
+    let theme_on_system: Vec<_> =
+        spring_offering_magazine("[typography.styles.style.magazine]\nfont_set = \"writer\"\n")
+            .into_iter()
+            .map(|(p, t)| {
+                (
+                    p,
+                    t.replacen("font_set = \"writer\"", "font_set = \"system\"", 1),
+                )
+            })
+            .collect();
+    for page in pages(&theme_on_system, Some("writer")) {
+        assert!(
+            !page.contains("as=\"font\"") && !page.contains("Inter"),
+            "base is system"
+        );
+    }
+    for page in pages(&theme_on_system, Some("magazine")) {
+        let preloads: Vec<&str> = page
+            .split("<link")
+            .filter(|l| l.contains("as=\"font\""))
+            .collect();
+        assert!(!preloads.is_empty(), "the style's set is preloaded");
+        let own = plumblog_typography::set_files("writer").unwrap();
+        for l in preloads {
+            let href = l
+                .split("href=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            let name = href.strip_prefix("/theme/assets/fonts/").unwrap_or(href);
+            assert!(own.iter().any(|f| f == name), "only its own files: {href}");
+        }
+    }
+}
+
+#[test]
+fn a_saved_style_that_no_longer_exists_falls_back_to_the_themes_fonts() {
+    // After a theme update a stored `old` is not a choice any more: the page is the default one,
+    // with the theme's fonts, and rendering does not fail.
+    let files =
+        spring_offering_magazine("[typography.styles.style.magazine]\nfont_set = \"system\"\n");
+    assert_eq!(pages(&files, Some("old")), pages(&files, Some("writer")));
+}
+
+#[test]
+fn style_tables_without_an_engine_or_under_two_options_are_refused_in_words() {
+    let t = theme_files()
+        .into_iter()
+        .find(|(p, _)| p == "theme.toml")
+        .unwrap()
+        .1;
+    let level0 = t.replace(
+        "engine = 1\nfont_set = \"writer\"",
+        "level0 = 1\nfont = \"Georgia, serif\"\nsize = [18, 20]\nleading = 1.6\nmeasure = 30",
+    );
+    let src = format!("{level0}\n[typography.styles.style.magazine]\nsize = [20, 22]\n");
+    let json = plumblog_i18n::toml_to_json(&src).unwrap();
+    let err = plumblog_render::convert::with_typography(&src, &json).unwrap_err();
+    assert!(err.contains("typography.error.styles_need_engine"), "{err}");
+    let two = format!(
+        "{t}\n[typography.styles.style.magazine]\nfont_set = \"system\"\n\n[typography.styles.excerpt_words.9]\nfont_set = \"system\"\n"
+    );
+    let json = plumblog_i18n::toml_to_json(&two).unwrap();
+    let err = plumblog_render::convert::with_typography(&two, &json).unwrap_err();
+    assert!(err.contains("typography.error.one_style_option"), "{err}");
 }
