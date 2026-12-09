@@ -11,6 +11,7 @@
   --u: var(--ty-line);
   --ty-gap: var(--u);
   --features: "onum", "liga";
+  --ty-lg: calc(var(--ty-size) * 1.45); /* chapter titles */
   /* Paper and ink; every pair measured: text 13.5:1 and 12.7:1, secondary 5.7:1 and 7.2:1, accent 7.1:1 and 8.7:1. */
   --c-bg: light-dark(#f5edda, #12151c); --c-text: light-dark(#2b2118, #ddd7c8); --c-text-2: light-dark(#6b5a46, #a8a293);
   --c-rule: light-dark(#d8c9a8, #2d3342); --c-surface: light-dark(#ece0c6, #1a1e28); --c-field: light-dark(#efe4cc, #0d1016);
@@ -50,7 +51,7 @@ h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-sp
 .toc h2 { font-style: italic; letter-spacing: 0; margin-bottom: calc(var(--u) * .5); text-align: center; }
 
 /* The page: justified where there is room, hyphenated, paragraphs indented rather than spaced. */
-.prose { counter-reset: chapter; hyphens: auto; }
+.prose { counter-reset: chapter; }
 @media (min-width: 40rem) { .prose { text-align: justify; text-justify: inter-word; } }
 .prose p { margin: 0; }
 .prose p + p { text-indent: 1.6em; }
@@ -60,7 +61,7 @@ h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-sp
 .prose > p:first-child::first-line { font-style: italic; }
 .prose > p:first-child { text-indent: 0; }
 /* Chapters: a roman numeral over each section title; 3u above, 1u below. */
-.prose h2 { counter-increment: chapter; font-size: 1.45em; line-height: var(--ty-lh); text-align: center; text-wrap: balance; margin: calc(var(--u) * 3) 0 var(--u); }
+.prose h2 { counter-increment: chapter; text-align: center; text-wrap: balance; margin: calc(var(--u) * 3) 0 var(--u); }
 .prose h2::before { content: counter(chapter, upper-roman); display: block; margin-bottom: calc(var(--u) * .5); font: 600 .6em/1 var(--ty-font); letter-spacing: .32em; text-indent: .32em; color: var(--c-accent); }
 .prose h3 { font-style: italic; font-weight: 500; margin: calc(var(--u) * 2) 0 calc(var(--u) * .5); }
 .prose h2 + h3 { margin-top: var(--u); }
@@ -117,11 +118,3 @@ mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
 /* On a marker, links and note numbers keep the text color, so any accent stays readable. */
 mark a, mark a:hover, mark .fnref a { color: inherit; }
-u {
-  text-decoration: none;
-  padding-bottom: .14em;
-  background: linear-gradient(179.5deg, transparent calc(100% - .19em), color-mix(in srgb, currentColor 80%, transparent) calc(100% - .16em) calc(100% - .07em), transparent calc(100% - .03em));
-  border-radius: 0 0 .6em .15em / 0 0 .2em .1em;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}

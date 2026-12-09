@@ -1209,3 +1209,22 @@ fn every_style_table_error_is_listed_in_the_owners_language() {
         "said in words: {all:?}"
     );
 }
+
+/// A style sheet's own palette (`--c-*` role tokens) is not a hard-coded color; the same hex in
+/// a rule still is.
+#[test]
+fn check_exempts_a_palette_of_role_tokens_but_not_a_color_in_a_rule() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "styles/book.css", |s| {
+        format!(
+            "{s}\n:root {{ --c-bg: light-dark(#f5edda, #12151c); }}\n.x {{ color: #abcdef; }}\n"
+        )
+    });
+    let f = findings(&dir);
+    let hard: Vec<_> = f
+        .iter()
+        .filter(|x| x.kind.id() == "theme.hard_color" && x.file == "styles/book.css")
+        .collect();
+    assert_eq!(hard.len(), 1, "{f:#?}");
+    assert!(hard[0].args.iter().any(|(_, v)| v == "#abcdef"));
+}

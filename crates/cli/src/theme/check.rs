@@ -353,8 +353,16 @@ fn hard_colors(path: &str, css: &str) -> Vec<Finding> {
             continue;
         }
         let b = code.as_bytes();
+        // A style sheet that sets the `--c-*` role tokens is naming its own palette (Book's paper
+        // and ink), not hard-coding a color into a rule; those declarations are exempt.
+        let sets_role_token = |i: usize| {
+            let head = &code[..i];
+            let start = head.rfind([';', '{']).map_or(0, |p| p + 1);
+            head[start..].trim_start().starts_with("--c-")
+        };
         let hit = (0..b.len()).find(|&i| {
             b[i] == b'#'
+                && !sets_role_token(i)
                 && matches!(
                     b.get(i + 1..)
                         .map(|r| r.iter().take_while(|c| c.is_ascii_hexdigit()).count()),

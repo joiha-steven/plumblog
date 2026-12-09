@@ -112,6 +112,11 @@ fn pack_refuses_what_a_blog_would() {
     let theme = tmp.0.join("spring");
     let spring = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring");
     copy_dir(&spring, &theme);
+    // The extra files count against the theme's size too (a line each); drop the other
+    // languages so the file count is the only thing this theme breaks.
+    for lang in ["vi", "es", "ko", "ja", "zh-hans", "zh-hant"] {
+        std::fs::remove_file(theme.join(format!("locales/{lang}.toml"))).unwrap();
+    }
     for i in 0..package::MAX_MEMBERS {
         std::fs::write(theme.join(format!("assets/extra-{i}.txt")), format!("{i}")).unwrap();
     }
