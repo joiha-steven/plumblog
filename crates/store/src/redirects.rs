@@ -112,12 +112,14 @@ fn encode(path: &str) -> String {
 }
 
 /// A row's `from_path` as the reader matches it: encoded as requests arrive, no trailing
-/// slash (the reader strips it before the lookup). Nothing else changes, so the owner's
+/// slashes (the reader strips them before the lookup). Nothing else changes, so the owner's
 /// paths stay as given and a language-scoped row keeps its `/<lang>/` prefix.
 #[must_use]
 pub fn normalize_from(path: &str) -> String {
     let mut out = encode(path);
-    if out.len() > 1 && out.ends_with('/') {
+    // Every one: the reader turns `/old/` into `/old` before any lookup, so a row ending in
+    // `/` could never fire.
+    while out.len() > 1 && out.ends_with('/') {
         out.pop();
     }
     out
@@ -201,6 +203,20 @@ pub fn default_lang(value_json: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{default_lang, normalize_from, normalize_to, other_spelling};
+
+    /// Found by the `redirects` fuzz target: one slash popped left `/old//` stored as `/old/`,
+    /// which no request reaches (`/old/` is a 301 to `/old` before any lookup), so the
+    /// owner's redirect never fired.
+    #[test]
+    fn from_drops_every_trailing_slash_and_is_stable() {
+        assert_eq!(normalize_from("/old//"), "/old");
+        assert_eq!(normalize_from("/old///"), "/old");
+        assert_eq!(normalize_from("/"), "/");
+        for p in ["/old//", "/a/b//", "/\0/\0//", "/"] {
+            let once = normalize_from(p);
+            assert_eq!(normalize_from(&once), once, "{p:?}");
+        }
+    }
 
     #[test]
     fn from_is_normalized_and_to_only_encoded() {

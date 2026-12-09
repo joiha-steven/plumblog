@@ -602,6 +602,7 @@ Language tags are normalised first (`vi-VN` is `vi`; `zh`, `zh-CN` are `zh-hans`
 | Worker integration | every route, roles (writer cannot reach settings), publish flow, cache versioning | local `wrangler dev` |
 | Browser | admin flows in Node with a DOM (`scripts/admin-test`); the admin in WebKit (`scripts/webkit-smoke`) | CI |
 | Performance | Lighthouse 100 + CLS 0 (skills `admin-lighthouse`, `reader-lighthouse`); CPU scaling (`scripts/check`), budgets (`scripts/perf`) | local, CI |
+| Fuzzing | Markdown render and sanitizer, comment check, redirect paths never panic and keep their invariants (`fuzz/`, `scripts/fuzz`) | nightly |
 | Migrations | applied to the latest demo backup, no rows lost (skill `migration-drill`) | local |
 
 Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users never need it.
