@@ -72,6 +72,9 @@ async function copy(text: string): Promise<void> {
   }
 }
 
+/** Jobs every cron run does (the rest run daily or in a daily window): their subjects in the log. */
+export const EVERY_RUN_JOBS: ReadonlySet<string> = new Set(["posts.publish_due", "webhook_deliveries.send", "pages.prerender", "pages.cleanup"]);
+
 const mono = (text: string): HTMLElement => h("span", { class: "log-mono" }, text);
 
 /** The opened entry: every fact the row leaves out, and the two copy buttons. */
@@ -101,6 +104,11 @@ function details(e: LogEntry): HTMLElement {
     { class: "log-inner" },
     h("dl", { class: "kv log-kv" }, rows),
     e.fields.length ? [h("h3", { class: "cap" }, t("admin.syslog.d_fields")), h("dl", { class: "kv log-kv" }, fields)] : null,
+    // A failed job is not lost: the next run does its work again, within 10 minutes for the jobs
+    // every run does, the next day for the daily ones (crates/worker/src/jobs.rs).
+    e.kind === "job.run" && e.error_code !== null
+      ? h("p", { class: "log-hint" }, EVERY_RUN_JOBS.has(e.subject) ? t("admin.syslog.job_next") : t("admin.syslog.job_next_daily"))
+      : null,
     h("p", { class: "log-hint" }, t("admin.syslog.request_hint")),
     h(
       "div",
