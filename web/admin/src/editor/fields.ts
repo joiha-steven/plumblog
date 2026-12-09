@@ -16,7 +16,6 @@ import { t } from "../i18n";
 import { nameOf, refuseFile, sizedSrc } from "../media/logic";
 import { closePop, errorHint, limitText, openPop } from "../ui";
 import { type TagCache, mountTagPicker, newTagCache } from "../tags/pick";
-import { announce, shift } from "../reorder";
 import { loadSections, tagChip } from "./tag-chip";
 import { EXCERPT_COUNT_FROM, EXCERPT_MAX, excerptLines, excerptPlaceholder } from "./fields-logic";
 import { libraryContent } from "./library";
@@ -110,17 +109,15 @@ function tagsField(host: FieldsHost): HTMLElement {
     picker.input.focus();
     picker.refresh();
   };
-  /** Moves a chip one place; the primary tag is whichever is first. */
-  const move = (id: number, d: -1 | 1) => {
-    const cur = host.fields().tags;
-    const to = shift(cur, cur.indexOf(id), d);
-    if (!to) return;
-    host.setFields({ tags: to });
-    chips();
-    const keys = well.querySelectorAll<HTMLElement>(`.tag[data-id="${id}"] button:not(:disabled)`);
-    (well.querySelector<HTMLElement>(`.tag[data-id="${id}"] button[data-d="${d}"]:not(:disabled)`) ?? keys[0])?.focus();
-    announce(t("admin.editor.fields.tag_moved", { name: ui.names.get(id) ?? t("admin.editor.fields.tag_unknown", { id: String(id) }), n: String(to.indexOf(id) + 1), m: String(to.length) }));
-  };
+  /** Moves a chip one place; the code for it loads on the first move. */
+  const move = (id: number, d: -1 | 1) =>
+    void import("./tag-move").then(
+      (m) => m.moveTag({ tags: host.fields().tags, names: ui.names, well, set: (tags) => host.setFields({ tags }), redraw: chips }, id, d),
+      (e: unknown) => {
+        console.error("admin editor: loading the tag mover failed", e);
+        say(err, t("admin.state.network_hint"));
+      },
+    );
   const picker = mountTagPicker(well, {
     api: host.api,
     id: "pf-tags",

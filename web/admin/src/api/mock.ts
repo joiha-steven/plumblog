@@ -897,7 +897,7 @@ export function mockApi(params: URLSearchParams): Api {
       }
       if (path.split("?")[0] === "/api/v1/tags/sections") {
         await settle();
-        return down<T>() ?? (method === "GET" ? undefined : refusal<T>()) ?? sectionsCall<T>(method, body, tags);
+        return down<T>() ?? (method === "GET" ? undefined : refusal<T>()) ?? sectionsCall<T>(method, body, tags, params.get("role") === "writer");
       }
       if (/^\/api\/v1\/(tags|series|redirects)/.test(path)) {
         taxonomy ??= (await import("./mock-taxonomy")).taxonomyMock(params, tags, store);

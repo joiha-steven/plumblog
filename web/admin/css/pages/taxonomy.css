@@ -2,11 +2,10 @@
 .tx-path { font: var(--type-mono); }
 /* Tags and Series live in one content column, the reading measure: the count sits against the "more" key, never mid-screen. */
 .taxa { max-width: calc(var(--measure) + 2 * max(var(--gutter), env(safe-area-inset-left, 0px))); }
-/* Sections (Tags screen): the ordered list above the rows, aligned with the row text; each row's Section switch sits before its menu key. */
-.secs { display: grid; gap: var(--sp-8); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--stack) max(var(--gutter), env(safe-area-inset-left, 0px)); }
+/* Sections (Tags screen): the ordered list is made of the same rows as the tags below, so text and keys share their edges; the Section switch sits before each row's menu key. */
+.secs { display: grid; gap: var(--sp-8); }
+.secs > :not(.rows) { margin: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .secs-head { display: flex; align-items: baseline; gap: var(--sp-12); }
-.secs-list { max-width: 28rem; display: grid; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
-.secs-row { display: grid; grid-template-columns: var(--sp-24) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-8); min-height: var(--ctl-tall); }
-.sec-tog { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-8); min-width: var(--ctl-tall); min-height: var(--ctl-tall); font: var(--type-meta); color: var(--muted); cursor: pointer; }
+.sec-tog { display: flex; align-items: center; justify-content: center; gap: var(--sp-8); min-width: var(--ctl-tall); min-height: var(--ctl-tall); cursor: pointer; }
 /* On a phone the switch alone (its name is read out) leaves the tag name room. */
-@media (max-width: 599px) { .sec-tog > span { position: absolute; width: var(--sp-1); height: var(--sp-1); overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (max-width: 599px) { .sec-tog > span { display: none; } }

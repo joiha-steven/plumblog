@@ -30,10 +30,12 @@ function words(e: ApiError): string {
   return errorHint(e);
 }
 
-export function sectionsBlock(api: Api, changed: () => void) {
+/** `own`: this person may change sections (the owner); anyone else reads the list and is told so. */
+export function sectionsBlock(api: Api, changed: () => void, own: boolean) {
   let list: Sec[] = [];
   let busy = false;
   const count = h("span", { class: "hint", id: "secs-count" });
+  const help = h("p", { class: "hint" }, t("admin.taxa.sections_help"));
   const note = h("p", { class: "hint", id: "secs-note" });
   // In the page only while it has something to say, so the screen's own alert is the first one.
   const msg = h("p", { class: "err", role: "alert" });
@@ -41,8 +43,9 @@ export function sectionsBlock(api: Api, changed: () => void) {
     msg.textContent = text;
     if (!msg.isConnected) note.after(msg);
   };
-  const ol = h("ol", { class: "secs-list", "aria-labelledby": "secs-h" });
-  const el = h("section", { class: "secs", "aria-labelledby": "secs-h" }, h("div", { class: "secs-head" }, h("h2", { class: "label", id: "secs-h" }, t("admin.taxa.sections")), count), note, ol);
+  // The same row system as the tag rows below (css: .rows, .row-act), so both blocks share their edges.
+  const ol = h("div", { class: "rows secs-list", role: "list", "aria-labelledby": "secs-h" });
+  const el = h("section", { class: "secs", "aria-labelledby": "secs-h" }, h("div", { class: "secs-head" }, h("h2", { class: "label", id: "secs-h" }, t("admin.taxa.sections")), count), help, note, ol);
   const full = (): boolean => list.length >= MAX_SECTIONS;
   const counted = (): string => t("admin.taxa.sections_count", { n: String(list.length), max: String(MAX_SECTIONS) });
   const fail = (what: string, e: ApiError): void => {
@@ -52,14 +55,15 @@ export function sectionsBlock(api: Api, changed: () => void) {
 
   function draw(focus?: [number, -1 | 1]): void {
     count.textContent = counted();
-    note.textContent = !list.length ? t("admin.taxa.sections_empty") : full() ? t("admin.taxa.sections_full", { max: String(MAX_SECTIONS) }) : "";
+    note.textContent = !own ? t("admin.taxa.sections_owner") : !list.length ? t("admin.taxa.sections_empty") : full() ? t("admin.taxa.sections_full", { max: String(MAX_SECTIONS) }) : "";
     note.hidden = !note.textContent;
     ol.hidden = !list.length;
     ol.replaceChildren(
       ...list.map((s, i) => {
         const key = (d: -1 | 1) =>
-          h("button", { type: "button", class: "ib lg", "data-d": String(d), disabled: !shift(list, i, d), "aria-label": d < 0 ? t("admin.taxa.section_up", { name: s.name }) : t("admin.taxa.section_down", { name: s.name }), onclick: () => void move(i, d) }, icon(d < 0 ? "chevup" : "chev"));
-        return h("li", { class: "secs-row" }, h("span", { class: "hint" }, String(i + 1)), h("span", { class: "row-title" }, s.name), key(-1), key(1));
+          h("button", { type: "button", class: d < 0 ? "ib tall" : "ib tall edge", "data-d": String(d), disabled: !shift(list, i, d), "aria-label": d < 0 ? t("admin.taxa.section_up", { name: s.name }) : t("admin.taxa.section_down", { name: s.name }), onclick: () => void move(i, d) }, icon(d < 0 ? "chevup" : "chev"));
+        const place = h("div", { class: "row-meta" }, h("span", { class: "row-date" }, String(i + 1)));
+        return h("div", { class: "row-act secs-row", role: "listitem" }, h("div", { class: "row still duo tx flat" }, h("div", { class: "row-main" }, h("span", { class: "row-title" }, s.name)), place), ...(own ? [key(-1), key(1)] : []));
       }),
     );
     if (focus) {
@@ -97,7 +101,8 @@ export function sectionsBlock(api: Api, changed: () => void) {
   }
 
   /** Each tag row's Section switch: a label with visible text, so state never rests on position alone. */
-  function toggle(id: number, name: string, on: boolean): HTMLLabelElement {
+  function toggle(id: number, name: string, on: boolean): HTMLLabelElement | null {
+    if (!own) return null;
     const box = h("input", { class: "sw", type: "checkbox", role: "switch", "data-id": String(id), checked: on, "aria-label": t("admin.taxa.section_toggle_for", { name }) });
     box.addEventListener("change", () => {
       const want = box.checked;
@@ -120,7 +125,7 @@ export function sectionsBlock(api: Api, changed: () => void) {
         announce(want ? t("admin.taxa.section_on", { name, count: counted() }) : t("admin.taxa.section_off", { name, count: counted() }));
       });
     });
-    return h("label", { class: "sec-tog" }, h("span", {}, t("admin.taxa.section_toggle")), box);
+    return h("label", { class: "sec-tog hint" }, h("span", {}, t("admin.taxa.section_toggle")), box);
   }
 
   /** Puts every switch under `root` in line with the list: on for sections, the rest off and locked at the limit. */

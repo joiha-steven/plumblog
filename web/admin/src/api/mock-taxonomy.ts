@@ -157,7 +157,7 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
       const label = kind === "tags" ? b.name : b.title;
       if (label !== undefined && String(label).trim() === "") return fail("input.invalid", 400, { field: kind === "tags" ? "name" : "title" });
       if (slug !== one.slug) addRedirect(prefix + one.slug, prefix + slug);
-      const bad = kind === "tags" && typeof b.section === "boolean" ? setSection(tags, one as Tag, b.section) : undefined;
+      const bad = kind === "tags" && typeof b.section === "boolean" ? (params.get("role") === "writer" ? fail("auth.forbidden", 403) : setSection(tags, one as Tag, b.section)) : undefined;
       if (bad) return bad as Result<T>;
       Object.assign(one, { slug, ...(label === undefined ? {} : kind === "tags" ? { name: label } : { title: label }) });
       return { ok: true, value: structuredClone(kind === "tags" ? shaped(one as Tag) : one) as T };

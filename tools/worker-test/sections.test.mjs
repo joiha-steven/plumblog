@@ -10,6 +10,7 @@ import { startWorker } from "./harness.mjs";
 const DAY = 86_400_000;
 const T = Date.now();
 const session = randomBytes(32).toString("base64url");
+const writerSession = randomBytes(32).toString("base64url");
 const readToken = `plb_${randomBytes(32).toString("base64url")}`;
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 let w;
@@ -17,8 +18,8 @@ let w;
 before(async () => {
   w = await startWorker({
     seedSql: [
-      `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
-      `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(session)}', 1, ${T}, ${T + DAY});`,
+      `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
+      `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(session)}', 1, ${T}, ${T + DAY}), ('${sha(writerSession)}', 2, ${T}, ${T + DAY});`,
       `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 'reader', '${sha(readToken)}', 'read', ${T}, NULL, NULL);`,
     ].join("\n"),
   });
@@ -143,4 +144,53 @@ test("a read-only token reads the sections but cannot change them", async () => 
   assert.equal((await call("PUT", "/api/v1/tags/sections", { ids: [] }, bearer)).status, 403);
   const t = await tag();
   assert.equal((await call("PATCH", `/api/v1/tags/${t.id}`, { section: true }, bearer)).status, 403);
+});
+
+test("flagging a 13th section together with a rename is all or nothing", async () => {
+  await put([]);
+  const full = [];
+  for (let i = 0; i < 12; i++) full.push((await tag()).id);
+  assert.equal((await put(full)).status, 200);
+  const t = await tag();
+  const redirects = () => w.query("SELECT COUNT(*) AS c FROM redirects")[0].c;
+  const before = redirects();
+  const r = await call("PATCH", `/api/v1/tags/${t.id}`, { name: "Renamed", slug: "renamed-away", section: true });
+  assert.deepEqual([r.status, r.json.error], [409, "section.limit_reached"], JSON.stringify(r.json));
+  const after = (await call("GET", `/api/v1/tags/${t.id}`)).json;
+  assert.deepEqual([after.name, after.slug, after.section], [t.name, t.slug, false]);
+  assert.equal(redirects(), before, "no redirect was written");
+  assert.deepEqual(await sections(), full);
+  // A slug in use with a flag that would fit: 409 on slug, and the flag is not set.
+  await call("PATCH", `/api/v1/tags/${full[0]}`, { section: false });
+  const other = await tag();
+  const clash = await call("PATCH", `/api/v1/tags/${t.id}`, { slug: other.slug, section: true });
+  assert.deepEqual([clash.status, clash.json.error], [409, "store.conflict"], JSON.stringify(clash.json));
+  assert.equal((await call("GET", `/api/v1/tags/${t.id}`)).json.section, false);
+  const ok = await call("PATCH", `/api/v1/tags/${t.id}`, { name: "Renamed", section: true });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.deepEqual([ok.json.name, ok.json.section], ["Renamed", true]);
+  await put([]);
+});
+
+test("sections need settings.manage; a writer still creates and renames tags", async () => {
+  const as = { cookie: `__Host-plumblog_session=${writerSession}` };
+  const t = await tag();
+  const flag = await call("PATCH", `/api/v1/tags/${t.id}`, { section: true }, as);
+  assert.equal(flag.status, 403, JSON.stringify(flag.json));
+  const both = await call("PATCH", `/api/v1/tags/${t.id}`, { name: "Writer name", section: true }, as);
+  assert.equal(both.status, 403, JSON.stringify(both.json));
+  const same = (await call("GET", `/api/v1/tags/${t.id}`)).json;
+  assert.deepEqual([same.name, same.section], [t.name, false], "nothing was written");
+  assert.equal((await call("PUT", "/api/v1/tags/sections", { ids: [t.id] }, as)).status, 403);
+  assert.deepEqual(await sections(), []);
+  assert.equal((await call("GET", "/api/v1/tags/sections", undefined, as)).status, 200);
+  const created = await call("POST", "/api/v1/tags", { slug: "by-writer", name: "By writer" }, as);
+  assert.equal(created.status, 201);
+  const renamed = await call("PATCH", `/api/v1/tags/${t.id}`, { name: "Writer renamed" }, as);
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.json));
+  // The owner flags it; a writer renaming a section tag is fine and keeps the flag.
+  assert.equal((await call("PATCH", `/api/v1/tags/${t.id}`, { section: true })).status, 200);
+  const again = await call("PATCH", `/api/v1/tags/${t.id}`, { name: "Again" }, as);
+  assert.deepEqual([again.status, again.json.section], [200, true]);
+  assert.equal((await call("PATCH", `/api/v1/tags/${t.id}`, { section: false })).status, 200);
 });

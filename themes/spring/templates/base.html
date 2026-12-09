@@ -96,7 +96,7 @@
       <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
     </button>
     {%- set ix = site.indexes %}
-    {%- if site.nav or ix.tags_url or ix.series_url or ix.archive_url or page.languages %}
+    {%- if site.nav or site.sections or ix.tags_url or ix.series_url or ix.archive_url or page.languages %}
     {#- One menu at every width: details/summary, so it opens without JS; spring.js only closes it on an outside click or Esc. #}
     <details class="menu">
       <summary class="icon-btn" aria-label="{{ t("nav.menu") }}" title="{{ t("nav.menu") }}">
@@ -104,10 +104,15 @@
         <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
       </summary>
       <div class="menu-panel">
-        {%- if site.nav %}
+        {%- if site.nav or site.sections %}
         <nav class="site-nav" aria-label="{{ t("nav.site") }}">
           {%- for item in site.nav %}
           <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>{{ item.label }}</a>
+          {%- endfor %}
+          {#- The owner's flagged sections follow their own menu, in section order; one the owner already put in the menu is not repeated (same url). #}
+          {%- set own_urls = site.nav | map(attribute="url") | list %}
+          {%- for s in site.sections if s.url not in own_urls %}
+          <a href="{{ s.url }}"{% if page.kind == "tag" and tag.url == s.url %} aria-current="page"{% endif %}>{{ s.name }}</a>
           {%- endfor %}
         </nav>
         {%- endif %}

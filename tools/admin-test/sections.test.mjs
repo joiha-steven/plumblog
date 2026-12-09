@@ -94,19 +94,20 @@ function server({ sections = [], count = 4, refuse } = {}) {
   };
   return s;
 }
-function mount(api) {
+function mount(api, owner = true) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
   document.getElementById("live")?.replaceChildren();
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountTaxonomy(box, "tags", api);
+  m.mountTaxonomy(box, "tags", api, owner);
   return box;
 }
 const live = () => document.getElementById("live")?.textContent;
 const secNames = (box) => [...box.querySelectorAll(".secs-row .row-title")].map((x) => x.textContent);
 const key = (box, i, d) => box.querySelectorAll(".secs-row")[i].querySelector(`button[data-d="${d}"]`);
+const helpLine = (box) => box.querySelector(".secs > p.hint:not(#secs-note)").textContent;
 const switches = (box) => [...box.querySelectorAll(".row-act input.sw")];
 
 test("no sections yet: one line says what a section is, count 0 of 12, no list", async () => {
@@ -114,6 +115,8 @@ test("no sections yet: one line says what a section is, count 0 of 12, no list",
   await settle();
   assert.equal(box.querySelector("#secs-count").textContent, T("admin.taxa.sections_count", { n: "0", max: "12" }));
   assert.equal(box.querySelector("#secs-note").textContent, T("admin.taxa.sections_empty"));
+  assert.equal(helpLine(box), T("admin.taxa.sections_help"), "the help line shows with no sections too");
+  assert.notEqual(T("admin.taxa.sections_empty"), T("admin.taxa.sections_help"), "the two lines do not repeat each other");
   assert.equal(box.querySelector(".secs-list").hidden, true);
   assert.equal(switches(box).length, 4, "every tag has its switch");
   assert.ok(switches(box).every((b) => !b.checked && !b.disabled));
@@ -123,6 +126,8 @@ test("sections show in order; an end key that cannot move is disabled; the switc
   const box = mount(server({ sections: [3, 1, 2] }));
   await settle();
   assert.deepEqual(secNames(box), ["Charlie", "Alpha", "Bravo"]);
+  assert.equal(helpLine(box), T("admin.taxa.sections_help"));
+  assert.equal(box.querySelector("#secs-note").hidden, true, "under 12: only the help line");
   assert.equal(box.querySelector("#secs-count").textContent, T("admin.taxa.sections_count", { n: "3", max: "12" }));
   assert.equal(key(box, 0, -1).disabled, true);
   assert.equal(key(box, 2, 1).disabled, true);
@@ -207,6 +212,7 @@ test("at 12 sections the other switches are disabled with the reason; a stale 40
   assert.equal(note.textContent, T("admin.taxa.sections_full", { max: "12" }));
   assert.equal(off[0].getAttribute("aria-describedby"), "secs-note");
   assert.equal(note.hidden, false);
+  assert.equal(helpLine(full), T("admin.taxa.sections_help"), "at 12 the help line stays beside the full message");
 
   // Another tab filled the last place after this screen read the list.
   const api = server({ sections: twelve.slice(0, 11), count: 13 });
@@ -229,6 +235,34 @@ test("a failed list read shows the screen's message, not a half block", async ()
   const box = mount(api);
   await settle();
   assert.equal(box.querySelector(".secs [role=alert]").textContent, T("admin.state.error_hint"));
+});
+
+test("every Up and Down key names its tag, and each is a real key (44 px is set in css, measured in a browser)", async () => {
+  const box = mount(server({ sections: [2, 4] }));
+  await settle();
+  const names = [...box.querySelectorAll(".secs-row button")].map((b) => b.getAttribute("aria-label"));
+  assert.deepEqual(names, ["Bravo", "Delta"].flatMap((n) => [T("admin.taxa.section_up", { name: n }), T("admin.taxa.section_down", { name: n })]));
+  assert.ok([...box.querySelectorAll(".secs-row button")].every((b) => b.tagName === "BUTTON" && b.type === "button"));
+});
+
+test("a writer reads the list: no switches, no Up or Down, one line saying who can change it", async () => {
+  const api = server({ sections: [3, 1] });
+  const box = mount(api, false);
+  await settle();
+  assert.deepEqual(secNames(box), ["Charlie", "Alpha"]);
+  assert.equal(box.querySelectorAll(".secs-row button").length, 0);
+  assert.equal(box.querySelectorAll("input.sw").length, 0, "hidden, not just disabled");
+  assert.equal(box.querySelector("#secs-note").textContent, T("admin.taxa.sections_owner"));
+  assert.equal(helpLine(box), T("admin.taxa.sections_help"));
+  assert.equal(box.querySelectorAll(".row-act:not(.secs-row)").length, 4, "the tag rows are still there");
+  assert.equal(api.calls.some((c) => c.method !== "GET"), false);
+});
+
+test("a writer with no sections still gets the owner line, not the how-to-add line", async () => {
+  const box = mount(server(), false);
+  await settle();
+  assert.equal(box.querySelector("#secs-note").textContent, T("admin.taxa.sections_owner"));
+  assert.equal(box.querySelector(".secs-list").hidden, true);
 });
 
 // ---- the post's tag chips ----
@@ -279,6 +313,7 @@ test("move later: the order changes, the next chip becomes primary, the move is 
   const p = await chipsPanel({ tags: [3, 1, 2] });
   const before = p.fields();
   p.chips()[0].querySelector('button[data-d="1"]').click();
+  await settle(); // the mover is a lazy chunk
   assert.deepEqual(p.fields().tags, [1, 3, 2]);
   assert.equal(m.sameFields(p.fields(), before), false, "a reorder alone is an unsaved change");
   assert.equal(p.chips()[0].getAttribute("aria-label"), T("admin.editor.fields.tag_primary", { name: "Alpha" }));
@@ -291,16 +326,22 @@ test("move later: the order changes, the next chip becomes primary, the move is 
 
 test("Alt + Arrow on a chip key moves the chip; a plain arrow, or the end of the row, does nothing", async () => {
   const p = await chipsPanel({ tags: [1, 2, 3] });
-  const press = (chip, k, alt) => chip.querySelector("button").dispatchEvent(new win.KeyboardEvent("keydown", { key: k, altKey: alt, bubbles: true, cancelable: true }));
-  press(p.chips()[1], "ArrowLeft", false);
+  const press = async (chip, k, alt) => {
+    const e = new win.KeyboardEvent("keydown", { key: k, altKey: alt, bubbles: true, cancelable: true });
+    chip.querySelector("button").dispatchEvent(e);
+    await settle(); // the mover is a lazy chunk
+    return e;
+  };
+  await press(p.chips()[1], "ArrowLeft", false);
   assert.deepEqual(p.fields().tags, [1, 2, 3]);
-  press(p.chips()[1], "ArrowLeft", true);
+  const first = await press(p.chips()[1], "ArrowLeft", true);
+  assert.equal(first.defaultPrevented, true, "the browser's own Alt + Arrow (history) is stopped at once, before the mover loads");
   assert.deepEqual(p.fields().tags, [2, 1, 3]);
-  press(p.chips()[0], "ArrowLeft", true);
+  await press(p.chips()[0], "ArrowLeft", true);
   assert.deepEqual(p.fields().tags, [2, 1, 3], "already first");
-  press(p.chips()[2], "ArrowRight", true);
+  await press(p.chips()[2], "ArrowRight", true);
   assert.deepEqual(p.fields().tags, [2, 1, 3], "already last");
-  press(p.chips()[0], "ArrowRight", true);
+  await press(p.chips()[0], "ArrowRight", true);
   assert.deepEqual(p.fields().tags, [1, 2, 3]);
 });
 

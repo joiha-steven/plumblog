@@ -30,8 +30,10 @@ export function seedSections(tags: SecTag[], how: string | null): void {
   if (how === "full") set(tags, tags.slice(0, MAX_SECTIONS).map((x) => x.id));
 }
 
-export function sectionsCall<T>(method: string, body: Record<string, unknown> | undefined, tags: SecTag[]): Result<T> {
+/** `writer`: reads work, writes are the owner's (settings.manage), as on the server. */
+export function sectionsCall<T>(method: string, body: Record<string, unknown> | undefined, tags: SecTag[], writer = false): Result<T> {
   if (method === "PUT") {
+    if (writer) return fail("auth.forbidden", 403);
     const ids = body?.["ids"];
     if (!Array.isArray(ids) || !ids.every((i) => tags.some((x) => x.id === i))) return fail("input.invalid", 400, { field: "ids" });
     if (ids.length > MAX_SECTIONS) return fail("section.limit_reached", 409);

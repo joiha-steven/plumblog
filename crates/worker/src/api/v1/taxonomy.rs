@@ -10,11 +10,11 @@ use super::{Input, Principal, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply, fields};
 
-const MAX_NAME: usize = 100;
+pub(super) const MAX_NAME: usize = 100;
 const MAX_DESCRIPTION: usize = 2000;
 
 /// Not blank, no control characters (newlines only where `multiline`).
-fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
+pub(super) fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
     if !multiline && v.trim().is_empty() {
         return Err(invalid(field, "empty"));
     }
@@ -28,12 +28,12 @@ fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
     Ok(())
 }
 
-fn slug(v: &str) -> Result<()> {
+pub(super) fn slug(v: &str) -> Result<()> {
     fields::slug(v).map_err(|e| e.at("slug"))
 }
 
 /// A slug another row holds is `Conflict` on `slug`.
-fn slug_conflict(e: Error) -> Error {
+pub(super) fn slug_conflict(e: Error) -> Error {
     if e.code == ErrorCode::Conflict {
         e.at("slug")
     } else {
@@ -41,7 +41,7 @@ fn slug_conflict(e: Error) -> Error {
     }
 }
 
-async fn log(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64) {
+pub(super) async fn log(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64) {
     ctx.syslog(
         p.event(ctx, EventKind::ContentChanged)
             .subject(subject)
@@ -59,7 +59,7 @@ fn section_out(order: Option<i64>) -> [(&'static str, Out); 2] {
     ]
 }
 
-fn tag_json(t: &Tag) -> String {
+pub(super) fn tag_json(t: &Tag) -> String {
     let [flag, order] = section_out(t.section_order);
     object(&[
         ("id", Out::Int(t.id.0)),
@@ -143,7 +143,7 @@ fn list_json(key: &str, items: &[String], next: Option<&str>) -> String {
     ])
 }
 
-async fn tag(ctx: &Ctx, id: i64) -> Result<Tag> {
+pub(super) async fn tag(ctx: &Ctx, id: i64) -> Result<Tag> {
     ctx.store.get_tag(TagId(id)).await
 }
 
@@ -263,35 +263,6 @@ pub async fn tag_create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     Ok(Reply::json(201, tag_json(&t)))
 }
 
-pub async fn tag_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
-    p.require(Permission::WritePost)?;
-    let mut t = tag(ctx, input.id()).await?;
-    if let Some(s) = input.str("slug") {
-        // An unchanged slug is not re-checked: one stored under the old rule stays.
-        if s != t.slug {
-            slug(s)?;
-        }
-        t.slug = s.to_owned();
-    }
-    if let Some(n) = input.str("name") {
-        text("name", n, MAX_NAME, false)?;
-        t.name = n.to_owned();
-    }
-    // A body with only `section` writes no rename (which would move the version again).
-    if input.str("slug").is_some() || input.str("name").is_some() {
-        ctx.store
-            .update_tag(&t, ctx.now)
-            .await
-            .map_err(slug_conflict)?;
-    }
-    // After the rename: a refused flag (`section.limit_reached`) leaves the rename done.
-    if let Some(on) = input.bool("section") {
-        ctx.store.set_tag_section(t.id, on).await?;
-    }
-    log(ctx, p, "tag.update", &t.name, t.id.0).await;
-    Ok(Reply::json(200, tag_json(&tag(ctx, t.id.0).await?)))
-}
-
 fn sections_json(all: &[Tag]) -> String {
     let items: Vec<String> = all.iter().map(tag_json).collect();
     object(&[("sections", Out::Raw(format!("[{}]", items.join(","))))])
@@ -308,7 +279,7 @@ pub async fn section_list(ctx: &Ctx) -> Result<Reply> {
 /// `PUT /api/v1/tags/sections` `{"ids": [...]}`: exactly these tags are the sections, in this
 /// order. An unknown id is 400 on `ids`, a repeat too, over the cap 409 `section.limit_reached`.
 pub async fn section_set(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
-    p.require(Permission::WritePost)?;
+    p.require(Permission::ManageSettings)?;
     let ids: Vec<TagId> = input
         .ints("ids")
         .unwrap_or_default()

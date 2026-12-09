@@ -67,7 +67,7 @@ function panel(title: string, body: HTMLElement[], action: HTMLButtonElement, ms
   return h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, title), ...body), msg, h("div", { class: "btn-row end" }, cancel, action));
 }
 
-export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
+export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api, owner = true): void {
   const base = `/api/v1/${k}`;
   const rows = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -82,7 +82,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   const top = h("div", { class: "taxa-top" }, bar);
   const host = h("div");
   // Tags only: the ordered sections above the list; each row carries a Section switch that keeps in line with it.
-  const blk = k === "tags" ? sectionsBlock(api, () => blk?.sync(rows)) : undefined;
+  const blk = k === "tags" ? sectionsBlock(api, () => blk?.sync(rows), owner) : undefined;
   if (blk) blk.el.hidden = true; // shown with the first list
   box.replaceChildren(...(blk ? [blk.el] : []), top, host);
   let items: Taxon[] = [];
@@ -151,7 +151,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
       h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts_count", { count: x.posts }))),
     ];
     const link = h("a", { class: "row duo tx", href: `${HREF.posts}?${k === "tags" ? "tag" : "series"}=${x.id}` }, ...main);
-    return h("div", { class: blk ? "row-act has-sec" : "row-act", "data-id": String(x.id) }, link, blk?.toggle(x.id, shown(k, x), x.section === true), more);
+    return h("div", { class: "row-act", "data-id": String(x.id) }, link, blk?.toggle(x.id, shown(k, x), x.section === true), more);
   }
 
   /** Runs one write with the button busy; on success `done`, else the message in `msg`. */

@@ -60,11 +60,11 @@ const mediaBox = (me: Me, api: Api): HTMLElement =>
   });
 
 /** Tags and series share one chunk: the same list, rename, merge and delete. */
-const taxonomyBox = (kind: "tags" | "series", api: Api): HTMLElement =>
+const taxonomyBox = (kind: "tags" | "series", api: Api, owner: boolean): HTMLElement =>
   lazyBox("taxa", kind, async (box) => {
     const [{ mountTaxonomy }] = await Promise.all([import("./taxonomy/index"), loadArea("taxonomy"), loadArea("tags")]);
     box.replaceChildren();
-    mountTaxonomy(box, kind, api);
+    mountTaxonomy(box, kind, api, owner);
   });
 
 /** Settings lives in its own chunk: the shell never carries it. */
@@ -84,18 +84,19 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
 }
 
 export function screen(name: Screen, me: Me, api: Api, section?: string, id?: number): Child[] {
+  const owner = me.role === "owner";
   switch (name) {
     case "posts":
     case "pages": {
       // The search field is the header's rightmost control; the list fills it.
       const find = h("div", { class: "find q" });
       return name === "posts"
-        ? [head(t("admin.nav.posts"), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner: me.role === "owner" })]
+        ? [head(t("admin.nav.posts"), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner })]
         : [head(t("admin.nav.pages"), find), pagesList(api, find)];
     }
     case "tags":
     case "series":
-      return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.series")), taxonomyBox(name, api)];
+      return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.series")), taxonomyBox(name, api, owner)];
     case "media":
       // The chunk puts Upload in the header (the box's previous sibling), where every screen keeps its main create action.
       return [head(t("admin.nav.media")), mediaBox(me, api)];

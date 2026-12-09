@@ -9,7 +9,7 @@ use crate::api::body::json_string;
 use plumblog_comments::{COMMENTS_SHOWN, Comments, ViewInput};
 use plumblog_store::{
     CommentStatus, CommentStore, ORIGIN_KEY, PostStore, PostSummary, RenderOptions, SettingsStore,
-    SiteStore, TURNSTILE_SITE_KEY, comment,
+    SiteStore, TURNSTILE_SITE_KEY, TaxonomyStore, comment,
 };
 
 /// Store reads that shape every page.
@@ -137,7 +137,7 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
     }
 }
 
-impl<S: PostStore> SearchSource for Db<'_, S> {
+impl<S: PostStore + TaxonomyStore> SearchSource for Db<'_, S> {
     async fn search(
         &self,
         lang: &str,
@@ -154,5 +154,12 @@ impl<S: PostStore> SearchSource for Db<'_, S> {
         limit: u32,
     ) -> Result<Vec<PostSummary>, String> {
         self.0.search_native(lang, query, limit).await.map_err(err)
+    }
+
+    async fn tags_by_ids(
+        &self,
+        ids: &[plumblog_model::TagId],
+    ) -> Result<Vec<plumblog_store::Tag>, String> {
+        self.0.tags_by_ids(ids).await.map_err(err)
     }
 }

@@ -43,6 +43,16 @@ fn publish_vi(db: &MemoryStore, slug: &str, text: &str) {
 }
 
 fn publish_in(db: &MemoryStore, lang: &str, slug: &str, text: &str) {
+    publish_tagged(db, lang, slug, text, Vec::new());
+}
+
+fn publish_tagged(
+    db: &MemoryStore,
+    lang: &str,
+    slug: &str,
+    text: &str,
+    tag_ids: Vec<plumblog_model::TagId>,
+) {
     let author = run(plumblog_store::UserStore::list_users(db)).unwrap()[0].id;
     run(db.save_post(SavePost {
         id: None,
@@ -68,7 +78,7 @@ fn publish_in(db: &MemoryStore, lang: &str, slug: &str, text: &str) {
         series_id: None,
         series_position: None,
         word_goal: None,
-        tag_ids: Vec::new(),
+        tag_ids,
         media_ids: Vec::new(),
         search_text: text.to_owned(),
         revision: None,
@@ -336,4 +346,46 @@ fn only_a_listed_language_has_a_search_page_else_it_is_a_post_path() {
     // A listed language's search page wins over a stored post of that slug.
     publish_in(&db, "vi", "search", "Shadowed");
     assert!(search_at(&db, "/vi/search", "").contains("action=\"/vi/search\""));
+}
+
+#[test]
+fn a_hit_carries_its_first_tag_as_primary_and_none_without_tags() {
+    let db = MemoryStore::default();
+    run(seed::sample_posts(&db)).unwrap();
+    let news = run(plumblog_store::TaxonomyStore::ensure_tag(
+        &db, "news", "News",
+    ))
+    .unwrap();
+    let rust = run(plumblog_store::TaxonomyStore::ensure_tag(
+        &db, "rust", "Rust",
+    ))
+    .unwrap();
+    publish_tagged(&db, "en", "tagged", "zebra", vec![news, rust]);
+    publish_in(&db, "en", "plain", "zebra");
+    let found = run(plumblog_store::PostStore::search(&db, "en", "zebra", 10)).unwrap();
+    assert_eq!(found.len(), 2);
+    let tags = run(super::search::tags_of(&Db(&db), &found)).unwrap();
+    let settings = run(super::source::ReaderSource::settings(SampleSource::get())).unwrap();
+    let posts: Vec<_> = found
+        .iter()
+        .map(|s| {
+            (
+                s.slug.clone(),
+                super::search::to_render(s, &settings, &tags),
+            )
+        })
+        .collect();
+    let primary = |slug: &str| {
+        posts
+            .iter()
+            .find(|(s, _)| s == slug)
+            .unwrap()
+            .1
+            .primary_tag
+            .clone()
+    };
+    let t = primary("tagged").unwrap();
+    assert_eq!((t.slug.as_str(), t.name.as_str()), ("news", "News"));
+    assert_eq!(t.url, "/tag/news");
+    assert!(primary("plain").is_none());
 }

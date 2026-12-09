@@ -32,6 +32,7 @@ const LOADS = {
   "editor/publish.ts": ["editor", "tags"],
   "editor/lang.ts": ["langs"], // the panel's language sections, loaded when the panel first opens
   "editor/find.ts": ["editor"], // find and replace, loaded on the first Mod-f
+  "editor/tag-move.ts": ["editor"], // the tag chip mover, loaded on the first move (the editor area is open by then)
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "auth/tokens.ts": ["account", "auth"], // the account page's token section, its own chunk loaded beside it
