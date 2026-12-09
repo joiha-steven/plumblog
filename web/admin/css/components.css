@@ -563,6 +563,18 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .sec :is(h2, h3, h4).grp { display: flex; align-items: center; gap: var(--sp-8); }
 .sec :is(h2, h3, h4).grp svg { color: var(--muted); }
 .sec .grp-help { font: var(--type-small); color: var(--muted); }
+/* Settings layout (docs/design.md, "Admin settings layout"; tools/settings-layout.mjs checks it). One column first;
+   from 1024 px a `.cols` box (a section, or a form panel in one) pairs its `.half` fields and every other child
+   spans both columns; a `.cols` section takes the content column's width. Sections are tighter than plain ones;
+   help text keeps a readable measure at any width. */
+.sec.cols { padding-bottom: var(--sp-24); margin-bottom: var(--sp-24); }
+.cols :is(.hint, .grp-help) { max-width: var(--caption-w); }
+@media (min-width: 1024px) {
+  /* The element name outweighs a page's own one-column rule for its panel, which comes later. */
+  :is(section, form).cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-24); }
+  .sec.cols { max-width: none; }
+  .cols > :not(.half) { grid-column: 1 / -1; }
+}
 /* Code field (options/code.ts): the textarea's text is transparent over a <pre> with the same box and
    font, so the colored copy shows through and the caret, selection and undo stay the textarea's. */
 .code-f { position: relative; border-radius: var(--r-10); background-color: var(--well); }

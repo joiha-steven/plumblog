@@ -1,0 +1,4 @@
+# why: the Settings layout rules (docs/design.md, "Admin settings layout"): `.cols`, its two-column grid from 1024 px, `.half`, the tighter section rhythm and the 60ch help measure. Measured against main a96aebd8: css 23269 -> 23346 gzip (+77, 10 B left before); shell 26970 -> 26972 (+2, at its cap before); editor load 189005 -> 189085 (+80, 38 B left before).
+css 70
+shell 5
+editor-load 45
