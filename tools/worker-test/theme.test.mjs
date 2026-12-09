@@ -153,6 +153,24 @@ const NO_SERIES = themeJson("paper", (f) => {
   return rest;
 });
 
+/**
+ * A pushed theme whose Magazine choice is pickable and carries its own type (a `fonts.by_style` entry, as
+ * the converter writes it): the "Zed" face, preloaded, in place of the theme's Inter.
+ */
+const STYLED = themeJson("paper", (f) => {
+  const m = JSON.parse(f["theme.toml.json"]);
+  for (const c of m.options.style.choices) delete c.draft;
+  m.fonts.by_style = {
+    "style:magazine": {
+      faces_css: '@font-face{font-family:"Zed";src:url("{{fonts}}/zed.woff2") format("woff2")}',
+      vars_css: ":root{--ty-font:Zed,serif}",
+      preload: ["assets/fonts/zed.woff2"],
+      preload_by_lang: {},
+    },
+  };
+  return { ...f, "theme.toml.json": JSON.stringify(m) };
+});
+
 /** The document `blog theme push` builds for a theme made by `blog theme new` (issue #110: a hand-built one hid a missing file). */
 const MADE_DIR = mkdtempSync(join(tmpdir(), "plumblog-theme-new-"));
 const MADE = execFileSync(
@@ -220,6 +238,7 @@ describe("pushed theme", () => {
       hostilefile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE_FILE), seedSql: seed },
       embedded: {},
       oldtheme: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", NO_SERIES), seedSql: seriesSeed },
+      styled: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", STYLED), seedSql: seed },
       fragile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", FRAGILE), seedSql: postSeed },
     };
     for (const s of Object.values(setups)) if (s.assets) dirs.push(s.assets);
@@ -375,6 +394,24 @@ describe("pushed theme", () => {
     assert.equal((await put(w, "/api/v1/themes/spring/options/accent", "#336699")).status, 400);
     const html = await (await fetch(`${w.url}/`)).text();
     assert.match(html, new RegExp(`--c-accent:light-dark\\(${MARKER_ACCENT},`), "still the pushed theme");
+  });
+
+  test("switching the style bumps the content version and the next request serves the new style's fonts", async () => {
+    const w = workers.styled;
+    const before = await (await fetch(`${w.url}/`)).text();
+    assert.match(before, /font-family:"Inter"/, "writer: the theme's own set");
+    assert.doesNotMatch(before, /Zed/);
+    const v0 = contentVersion(w);
+    assert.equal((await put(w, "/api/v1/themes/paper/options/style", "magazine")).status, 204);
+    assert.notEqual(contentVersion(w), v0, "the option write moved the content version");
+    const after = await (await fetch(`${w.url}/`)).text();
+    assert.match(after, /font-family:"Zed"/, "the picked style's faces");
+    assert.match(after, /--ty-font:Zed,serif/, "its variables");
+    assert.match(after, /rel="preload" href="\/_theme\/paper\/assets\/fonts\/zed\.woff2" as="font"/, "its preload");
+    assert.doesNotMatch(after, /font-family:"Inter"|inter-latin\.woff2/, "none of the theme's own set");
+    // And back: writer again, no stale page of the other style.
+    assert.equal((await put(w, "/api/v1/themes/paper/options/style", "writer")).status, 204);
+    assert.doesNotMatch(await (await fetch(`${w.url}/`)).text(), /Zed/);
   });
 
   test("a broken theme.json falls back to the default and is logged once", async () => {
