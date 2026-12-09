@@ -1,0 +1,118 @@
+// Accessibility gate, reader side (issue #654): axe on the public pages of every offered Spring
+// style, light and dark, at a phone and a desktop width, on the real Worker with the sample site, the
+// specimen post (images, code, a table, quotes) with comments, a series and an archive year.
+// Zero serious or critical violations; tools/a11y-allow.json holds exceptions (a11y-lib.mjs).
+// Styles come from themes/spring/theme.toml: Book and Magazine join the run the day their `draft`
+// flag goes, with no edit here.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright-core";
+import { quietRoutes, seedSample, startWorker } from "./harness.mjs";
+import { assertGate, gate, scan } from "./a11y-lib.mjs";
+
+const WIDTHS = [375, 1440];
+const SCHEMES = ["light", "dark"];
+const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
+const T = Date.now();
+
+/** The offered (not draft) choices of the theme's `style` option, in file order. */
+function offeredStyles(toml) {
+  const block = toml.split("[options.style]")[1]?.split(/\n\[/)[0] ?? "";
+  return [...block.matchAll(/\{\s*value = "([^"]+)"[^}]*\}/g)].filter((m) => !/draft\s*=\s*true/.test(m[0])).map((m) => m[1]);
+}
+const STYLES = offeredStyles(readFileSync(new URL("../../themes/spring/theme.toml", import.meta.url), "utf8"));
+
+let worker, browser, pages, g;
+const api = async (method, path, body) => {
+  const res = await fetch(`${worker.url}/api/v1${path}`, {
+    method,
+    headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json();
+  assert.ok(res.status < 300, `${path}: ${res.status} ${JSON.stringify(json)}`);
+  return json;
+};
+
+before(async () => {
+  worker = await startWorker();
+  await seedSample(worker, { specimen: true });
+  const hash = createHash("sha256").update(TOKEN).digest("hex");
+  const [owner] = worker.query("SELECT id FROM users WHERE role = 'owner' LIMIT 1");
+  worker.exec(`INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, ${owner.id}, 'a11y', '${hash}', 'owner', ${T}, NULL, NULL)`);
+  const series = await api("POST", "/series", { slug: "orchard", title: "The Orchard", description: "Growing plums." });
+  await api("POST", "/posts", { lang: "en", slug: "orchard-one", title: "Orchard one", markdown: "First.\n", status: "published", series_id: series.id, series_position: 1 });
+  const [spec] = worker.query("SELECT id FROM posts WHERE slug = 'specimen'");
+  const [tag] = worker.query("SELECT slug FROM tags ORDER BY slug LIMIT 1");
+  const [year] = worker.query("SELECT strftime('%Y', published_at / 1000, 'unixepoch') y FROM posts WHERE status = 'published' AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 1");
+  // Raw SQL skips the store, so the content version is bumped by hand. Comments: a thread with a reply.
+  worker.exec(
+    `INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0);
+     UPDATE posts SET comments_enabled = 1 WHERE id = ${spec.id};
+     INSERT INTO comments (id, post_id, author_name, body, body_html, status, created_at) VALUES (9001, ${spec.id}, 'Mia', 'Lovely.', '<p>Lovely.</p>', 'approved', ${T - 3000});
+     INSERT INTO comments (post_id, parent_id, reply_to_id, author_name, body, body_html, status, created_at) VALUES (${spec.id}, 9001, 9001, 'Noor', 'Agreed.', '<p>Agreed.</p>', 'approved', ${T - 2000});
+     UPDATE site SET content_version = content_version + 1;`,
+  );
+  pages = [
+    ["home", "/"],
+    ["post", "/specimen"],
+    ["tag", `/tag/${tag.slug}`],
+    ["series", "/series/orchard"],
+    ["search", "/search?q=plum"],
+    ["404", "/no-such-page"],
+    ["archive-year", `/archive/${year.y}`],
+  ];
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
+  g = gate("reader");
+});
+after(async () => {
+  await browser?.close();
+  await worker?.stop();
+});
+
+async function setStyle(style) {
+  const res = await fetch(`${worker.url}/__option?owner=theme&id=spring&key=style`, { method: "POST", body: JSON.stringify(style) });
+  assert.equal(res.status, 200, await res.text());
+}
+
+for (const style of STYLES) {
+  test(`style ${style}`, async () => {
+    await setStyle(style);
+    for (const scheme of SCHEMES) {
+      const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1440, height: 900 }, locale: "en-US", bypassCSP: true });
+      // Nothing outside the local Worker: the comment form's Turnstile script has no place in a scan.
+      await context.route((u) => !["127.0.0.1", "localhost"].includes(u.hostname), (r) => r.abort());
+      const page = await context.newPage();
+      try {
+        for (const [name, path] of pages) {
+          await page.goto(`${worker.url}${path}`, { waitUntil: "load" });
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 900 });
+            g.add(await scan(page, name, `${style} | ${scheme} | ${width}`));
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
+}
+
+test("canary: axe is live, an image without alt is found", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent('<!doctype html><html lang="en"><title>t</title><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></main>');
+    assert.ok((await scan(page, "canary", "x")).some((v) => v.rule === "image-alt" && v.impact === "critical"));
+    // The specimen post really carries what the scan is meant to cover.
+    await page.goto(`${worker.url}/specimen`);
+    for (const sel of ["pre, .code", "table", "blockquote", "img", ".comments li, #comments"]) assert.ok((await page.locator(sel).count()) > 0, sel);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the gate: no serious or critical violation outside the allow file", () => {
+  assertGate(g, assert);
+});

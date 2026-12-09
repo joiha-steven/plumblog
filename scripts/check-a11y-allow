@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+// Every entry of tools/a11y-allow.json needs a scope, a page, a rule and a real `why`
+// (the gate itself, tools/worker-test/a11y-lib.mjs, also fails an entry that matches nothing).
+import { readFileSync } from "node:fs";
+import { allowProblems } from "../tools/worker-test/a11y-lib.mjs";
+
+const list = JSON.parse(readFileSync(new URL("../tools/a11y-allow.json", import.meta.url), "utf8")).allow;
+const bad = allowProblems(list);
+for (const b of bad) console.log(`  ${b}`);
+process.exit(bad.length ? 1 : 0);
