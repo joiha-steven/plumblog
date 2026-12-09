@@ -17,4 +17,4 @@ workspace = true
 [features]
 # Adds `Policy::AllowLoopbackHttpForTests` so worker tests can deliver to a local receiver
 # over plain http. Only test builds of the Worker enable it; deploys never do.
-test-receiver = []
+test-receiver = ["plumblog-model/test-receiver"]

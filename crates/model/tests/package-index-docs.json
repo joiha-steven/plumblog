@@ -1,0 +1,2813 @@
+{
+ "_why": "Update index documents and what the Worker's reader (crates/worker/src/package_updates/index.rs) makes of them: the offers it keeps, the positions it skips, or the code of a whole-index refusal. The offers' own rules are package-index-cases.json.",
+ "cases": [
+  {
+   "name": "a good index gives every offer",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.1.0",
+     "1.2.0"
+    ],
+    "bad": []
+   }
+  },
+  {
+   "name": "an empty list is a good index with no offers",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": []
+   },
+   "expect": {
+    "offers": [],
+    "bad": []
+   }
+  },
+  {
+   "name": "text that is not JSON is refused",
+   "id": "test/paper",
+   "raw": "<html>moved</html>",
+   "expect": {
+    "error": "index_json"
+   }
+  },
+  {
+   "name": "an empty body is refused",
+   "id": "test/paper",
+   "raw": "",
+   "expect": {
+    "error": "index_json"
+   }
+  },
+  {
+   "name": "a JSON list is not an index",
+   "id": "test/paper",
+   "raw": "[]",
+   "expect": {
+    "error": "index_json"
+   }
+  },
+  {
+   "name": "JSON null is not an index",
+   "id": "test/paper",
+   "raw": "null",
+   "expect": {
+    "error": "index_json"
+   }
+  },
+  {
+   "name": "another package's id is refused",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/other",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "error": "index_id"
+   }
+  },
+  {
+   "name": "a missing id is refused",
+   "id": "test/paper",
+   "doc": {
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "error": "index_id"
+   }
+  },
+  {
+   "name": "an id of another type is refused",
+   "id": "test/paper",
+   "doc": {
+    "id": 7,
+    "versions": []
+   },
+   "expect": {
+    "error": "index_id"
+   }
+  },
+  {
+   "name": "the id compares exactly, not by case",
+   "id": "test/paper",
+   "doc": {
+    "id": "Test/Paper",
+    "versions": []
+   },
+   "expect": {
+    "error": "index_id"
+   }
+  },
+  {
+   "name": "missing versions are refused",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper"
+   },
+   "expect": {
+    "error": "index_versions"
+   }
+  },
+  {
+   "name": "versions that are not a list are refused",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": {
+     "1.1.0": {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    }
+   },
+   "expect": {
+    "error": "index_versions"
+   }
+  },
+  {
+   "name": "100 offers are fine",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.0.0",
+      "url": "https://themes.example.com/paper/1.0.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.3.0",
+      "url": "https://themes.example.com/paper/1.3.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.4.0",
+      "url": "https://themes.example.com/paper/1.4.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.5.0",
+      "url": "https://themes.example.com/paper/1.5.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.6.0",
+      "url": "https://themes.example.com/paper/1.6.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.7.0",
+      "url": "https://themes.example.com/paper/1.7.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.8.0",
+      "url": "https://themes.example.com/paper/1.8.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.9.0",
+      "url": "https://themes.example.com/paper/1.9.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.10.0",
+      "url": "https://themes.example.com/paper/1.10.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.11.0",
+      "url": "https://themes.example.com/paper/1.11.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.12.0",
+      "url": "https://themes.example.com/paper/1.12.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.13.0",
+      "url": "https://themes.example.com/paper/1.13.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.14.0",
+      "url": "https://themes.example.com/paper/1.14.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.15.0",
+      "url": "https://themes.example.com/paper/1.15.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.16.0",
+      "url": "https://themes.example.com/paper/1.16.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.17.0",
+      "url": "https://themes.example.com/paper/1.17.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.18.0",
+      "url": "https://themes.example.com/paper/1.18.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.19.0",
+      "url": "https://themes.example.com/paper/1.19.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.20.0",
+      "url": "https://themes.example.com/paper/1.20.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.21.0",
+      "url": "https://themes.example.com/paper/1.21.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.22.0",
+      "url": "https://themes.example.com/paper/1.22.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.23.0",
+      "url": "https://themes.example.com/paper/1.23.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.24.0",
+      "url": "https://themes.example.com/paper/1.24.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.25.0",
+      "url": "https://themes.example.com/paper/1.25.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.26.0",
+      "url": "https://themes.example.com/paper/1.26.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.27.0",
+      "url": "https://themes.example.com/paper/1.27.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.28.0",
+      "url": "https://themes.example.com/paper/1.28.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.29.0",
+      "url": "https://themes.example.com/paper/1.29.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.30.0",
+      "url": "https://themes.example.com/paper/1.30.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.31.0",
+      "url": "https://themes.example.com/paper/1.31.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.32.0",
+      "url": "https://themes.example.com/paper/1.32.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.33.0",
+      "url": "https://themes.example.com/paper/1.33.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.34.0",
+      "url": "https://themes.example.com/paper/1.34.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.35.0",
+      "url": "https://themes.example.com/paper/1.35.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.36.0",
+      "url": "https://themes.example.com/paper/1.36.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.37.0",
+      "url": "https://themes.example.com/paper/1.37.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.38.0",
+      "url": "https://themes.example.com/paper/1.38.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.39.0",
+      "url": "https://themes.example.com/paper/1.39.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.40.0",
+      "url": "https://themes.example.com/paper/1.40.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.41.0",
+      "url": "https://themes.example.com/paper/1.41.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.42.0",
+      "url": "https://themes.example.com/paper/1.42.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.43.0",
+      "url": "https://themes.example.com/paper/1.43.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.44.0",
+      "url": "https://themes.example.com/paper/1.44.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.45.0",
+      "url": "https://themes.example.com/paper/1.45.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.46.0",
+      "url": "https://themes.example.com/paper/1.46.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.47.0",
+      "url": "https://themes.example.com/paper/1.47.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.48.0",
+      "url": "https://themes.example.com/paper/1.48.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.49.0",
+      "url": "https://themes.example.com/paper/1.49.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.50.0",
+      "url": "https://themes.example.com/paper/1.50.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.51.0",
+      "url": "https://themes.example.com/paper/1.51.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.52.0",
+      "url": "https://themes.example.com/paper/1.52.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.53.0",
+      "url": "https://themes.example.com/paper/1.53.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.54.0",
+      "url": "https://themes.example.com/paper/1.54.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.55.0",
+      "url": "https://themes.example.com/paper/1.55.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.56.0",
+      "url": "https://themes.example.com/paper/1.56.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.57.0",
+      "url": "https://themes.example.com/paper/1.57.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.58.0",
+      "url": "https://themes.example.com/paper/1.58.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.59.0",
+      "url": "https://themes.example.com/paper/1.59.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.60.0",
+      "url": "https://themes.example.com/paper/1.60.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.61.0",
+      "url": "https://themes.example.com/paper/1.61.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.62.0",
+      "url": "https://themes.example.com/paper/1.62.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.63.0",
+      "url": "https://themes.example.com/paper/1.63.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.64.0",
+      "url": "https://themes.example.com/paper/1.64.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.65.0",
+      "url": "https://themes.example.com/paper/1.65.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.66.0",
+      "url": "https://themes.example.com/paper/1.66.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.67.0",
+      "url": "https://themes.example.com/paper/1.67.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.68.0",
+      "url": "https://themes.example.com/paper/1.68.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.69.0",
+      "url": "https://themes.example.com/paper/1.69.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.70.0",
+      "url": "https://themes.example.com/paper/1.70.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.71.0",
+      "url": "https://themes.example.com/paper/1.71.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.72.0",
+      "url": "https://themes.example.com/paper/1.72.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.73.0",
+      "url": "https://themes.example.com/paper/1.73.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.74.0",
+      "url": "https://themes.example.com/paper/1.74.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.75.0",
+      "url": "https://themes.example.com/paper/1.75.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.76.0",
+      "url": "https://themes.example.com/paper/1.76.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.77.0",
+      "url": "https://themes.example.com/paper/1.77.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.78.0",
+      "url": "https://themes.example.com/paper/1.78.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.79.0",
+      "url": "https://themes.example.com/paper/1.79.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.80.0",
+      "url": "https://themes.example.com/paper/1.80.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.81.0",
+      "url": "https://themes.example.com/paper/1.81.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.82.0",
+      "url": "https://themes.example.com/paper/1.82.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.83.0",
+      "url": "https://themes.example.com/paper/1.83.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.84.0",
+      "url": "https://themes.example.com/paper/1.84.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.85.0",
+      "url": "https://themes.example.com/paper/1.85.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.86.0",
+      "url": "https://themes.example.com/paper/1.86.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.87.0",
+      "url": "https://themes.example.com/paper/1.87.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.88.0",
+      "url": "https://themes.example.com/paper/1.88.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.89.0",
+      "url": "https://themes.example.com/paper/1.89.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.90.0",
+      "url": "https://themes.example.com/paper/1.90.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.91.0",
+      "url": "https://themes.example.com/paper/1.91.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.92.0",
+      "url": "https://themes.example.com/paper/1.92.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.93.0",
+      "url": "https://themes.example.com/paper/1.93.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.94.0",
+      "url": "https://themes.example.com/paper/1.94.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.95.0",
+      "url": "https://themes.example.com/paper/1.95.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.96.0",
+      "url": "https://themes.example.com/paper/1.96.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.97.0",
+      "url": "https://themes.example.com/paper/1.97.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.98.0",
+      "url": "https://themes.example.com/paper/1.98.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.99.0",
+      "url": "https://themes.example.com/paper/1.99.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.0.0",
+     "1.1.0",
+     "1.2.0",
+     "1.3.0",
+     "1.4.0",
+     "1.5.0",
+     "1.6.0",
+     "1.7.0",
+     "1.8.0",
+     "1.9.0",
+     "1.10.0",
+     "1.11.0",
+     "1.12.0",
+     "1.13.0",
+     "1.14.0",
+     "1.15.0",
+     "1.16.0",
+     "1.17.0",
+     "1.18.0",
+     "1.19.0",
+     "1.20.0",
+     "1.21.0",
+     "1.22.0",
+     "1.23.0",
+     "1.24.0",
+     "1.25.0",
+     "1.26.0",
+     "1.27.0",
+     "1.28.0",
+     "1.29.0",
+     "1.30.0",
+     "1.31.0",
+     "1.32.0",
+     "1.33.0",
+     "1.34.0",
+     "1.35.0",
+     "1.36.0",
+     "1.37.0",
+     "1.38.0",
+     "1.39.0",
+     "1.40.0",
+     "1.41.0",
+     "1.42.0",
+     "1.43.0",
+     "1.44.0",
+     "1.45.0",
+     "1.46.0",
+     "1.47.0",
+     "1.48.0",
+     "1.49.0",
+     "1.50.0",
+     "1.51.0",
+     "1.52.0",
+     "1.53.0",
+     "1.54.0",
+     "1.55.0",
+     "1.56.0",
+     "1.57.0",
+     "1.58.0",
+     "1.59.0",
+     "1.60.0",
+     "1.61.0",
+     "1.62.0",
+     "1.63.0",
+     "1.64.0",
+     "1.65.0",
+     "1.66.0",
+     "1.67.0",
+     "1.68.0",
+     "1.69.0",
+     "1.70.0",
+     "1.71.0",
+     "1.72.0",
+     "1.73.0",
+     "1.74.0",
+     "1.75.0",
+     "1.76.0",
+     "1.77.0",
+     "1.78.0",
+     "1.79.0",
+     "1.80.0",
+     "1.81.0",
+     "1.82.0",
+     "1.83.0",
+     "1.84.0",
+     "1.85.0",
+     "1.86.0",
+     "1.87.0",
+     "1.88.0",
+     "1.89.0",
+     "1.90.0",
+     "1.91.0",
+     "1.92.0",
+     "1.93.0",
+     "1.94.0",
+     "1.95.0",
+     "1.96.0",
+     "1.97.0",
+     "1.98.0",
+     "1.99.0"
+    ],
+    "bad": []
+   }
+  },
+  {
+   "name": "101 offers refuse the whole index",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.0.0",
+      "url": "https://themes.example.com/paper/1.0.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.3.0",
+      "url": "https://themes.example.com/paper/1.3.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.4.0",
+      "url": "https://themes.example.com/paper/1.4.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.5.0",
+      "url": "https://themes.example.com/paper/1.5.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.6.0",
+      "url": "https://themes.example.com/paper/1.6.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.7.0",
+      "url": "https://themes.example.com/paper/1.7.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.8.0",
+      "url": "https://themes.example.com/paper/1.8.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.9.0",
+      "url": "https://themes.example.com/paper/1.9.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.10.0",
+      "url": "https://themes.example.com/paper/1.10.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.11.0",
+      "url": "https://themes.example.com/paper/1.11.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.12.0",
+      "url": "https://themes.example.com/paper/1.12.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.13.0",
+      "url": "https://themes.example.com/paper/1.13.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.14.0",
+      "url": "https://themes.example.com/paper/1.14.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.15.0",
+      "url": "https://themes.example.com/paper/1.15.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.16.0",
+      "url": "https://themes.example.com/paper/1.16.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.17.0",
+      "url": "https://themes.example.com/paper/1.17.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.18.0",
+      "url": "https://themes.example.com/paper/1.18.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.19.0",
+      "url": "https://themes.example.com/paper/1.19.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.20.0",
+      "url": "https://themes.example.com/paper/1.20.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.21.0",
+      "url": "https://themes.example.com/paper/1.21.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.22.0",
+      "url": "https://themes.example.com/paper/1.22.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.23.0",
+      "url": "https://themes.example.com/paper/1.23.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.24.0",
+      "url": "https://themes.example.com/paper/1.24.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.25.0",
+      "url": "https://themes.example.com/paper/1.25.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.26.0",
+      "url": "https://themes.example.com/paper/1.26.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.27.0",
+      "url": "https://themes.example.com/paper/1.27.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.28.0",
+      "url": "https://themes.example.com/paper/1.28.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.29.0",
+      "url": "https://themes.example.com/paper/1.29.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.30.0",
+      "url": "https://themes.example.com/paper/1.30.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.31.0",
+      "url": "https://themes.example.com/paper/1.31.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.32.0",
+      "url": "https://themes.example.com/paper/1.32.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.33.0",
+      "url": "https://themes.example.com/paper/1.33.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.34.0",
+      "url": "https://themes.example.com/paper/1.34.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.35.0",
+      "url": "https://themes.example.com/paper/1.35.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.36.0",
+      "url": "https://themes.example.com/paper/1.36.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.37.0",
+      "url": "https://themes.example.com/paper/1.37.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.38.0",
+      "url": "https://themes.example.com/paper/1.38.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.39.0",
+      "url": "https://themes.example.com/paper/1.39.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.40.0",
+      "url": "https://themes.example.com/paper/1.40.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.41.0",
+      "url": "https://themes.example.com/paper/1.41.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.42.0",
+      "url": "https://themes.example.com/paper/1.42.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.43.0",
+      "url": "https://themes.example.com/paper/1.43.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.44.0",
+      "url": "https://themes.example.com/paper/1.44.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.45.0",
+      "url": "https://themes.example.com/paper/1.45.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.46.0",
+      "url": "https://themes.example.com/paper/1.46.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.47.0",
+      "url": "https://themes.example.com/paper/1.47.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.48.0",
+      "url": "https://themes.example.com/paper/1.48.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.49.0",
+      "url": "https://themes.example.com/paper/1.49.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.50.0",
+      "url": "https://themes.example.com/paper/1.50.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.51.0",
+      "url": "https://themes.example.com/paper/1.51.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.52.0",
+      "url": "https://themes.example.com/paper/1.52.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.53.0",
+      "url": "https://themes.example.com/paper/1.53.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.54.0",
+      "url": "https://themes.example.com/paper/1.54.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.55.0",
+      "url": "https://themes.example.com/paper/1.55.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.56.0",
+      "url": "https://themes.example.com/paper/1.56.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.57.0",
+      "url": "https://themes.example.com/paper/1.57.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.58.0",
+      "url": "https://themes.example.com/paper/1.58.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.59.0",
+      "url": "https://themes.example.com/paper/1.59.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.60.0",
+      "url": "https://themes.example.com/paper/1.60.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.61.0",
+      "url": "https://themes.example.com/paper/1.61.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.62.0",
+      "url": "https://themes.example.com/paper/1.62.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.63.0",
+      "url": "https://themes.example.com/paper/1.63.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.64.0",
+      "url": "https://themes.example.com/paper/1.64.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.65.0",
+      "url": "https://themes.example.com/paper/1.65.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.66.0",
+      "url": "https://themes.example.com/paper/1.66.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.67.0",
+      "url": "https://themes.example.com/paper/1.67.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.68.0",
+      "url": "https://themes.example.com/paper/1.68.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.69.0",
+      "url": "https://themes.example.com/paper/1.69.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.70.0",
+      "url": "https://themes.example.com/paper/1.70.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.71.0",
+      "url": "https://themes.example.com/paper/1.71.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.72.0",
+      "url": "https://themes.example.com/paper/1.72.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.73.0",
+      "url": "https://themes.example.com/paper/1.73.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.74.0",
+      "url": "https://themes.example.com/paper/1.74.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.75.0",
+      "url": "https://themes.example.com/paper/1.75.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.76.0",
+      "url": "https://themes.example.com/paper/1.76.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.77.0",
+      "url": "https://themes.example.com/paper/1.77.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.78.0",
+      "url": "https://themes.example.com/paper/1.78.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.79.0",
+      "url": "https://themes.example.com/paper/1.79.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.80.0",
+      "url": "https://themes.example.com/paper/1.80.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.81.0",
+      "url": "https://themes.example.com/paper/1.81.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.82.0",
+      "url": "https://themes.example.com/paper/1.82.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.83.0",
+      "url": "https://themes.example.com/paper/1.83.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.84.0",
+      "url": "https://themes.example.com/paper/1.84.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.85.0",
+      "url": "https://themes.example.com/paper/1.85.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.86.0",
+      "url": "https://themes.example.com/paper/1.86.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.87.0",
+      "url": "https://themes.example.com/paper/1.87.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.88.0",
+      "url": "https://themes.example.com/paper/1.88.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.89.0",
+      "url": "https://themes.example.com/paper/1.89.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.90.0",
+      "url": "https://themes.example.com/paper/1.90.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.91.0",
+      "url": "https://themes.example.com/paper/1.91.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.92.0",
+      "url": "https://themes.example.com/paper/1.92.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.93.0",
+      "url": "https://themes.example.com/paper/1.93.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.94.0",
+      "url": "https://themes.example.com/paper/1.94.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.95.0",
+      "url": "https://themes.example.com/paper/1.95.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.96.0",
+      "url": "https://themes.example.com/paper/1.96.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.97.0",
+      "url": "https://themes.example.com/paper/1.97.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.98.0",
+      "url": "https://themes.example.com/paper/1.98.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.99.0",
+      "url": "https://themes.example.com/paper/1.99.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.100.0",
+      "url": "https://themes.example.com/paper/1.100.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "error": "index_too_many"
+   }
+  },
+  {
+   "name": "one offer of the wrong type is skipped, the others stay",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": "4096",
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.3.0",
+      "url": "https://themes.example.com/paper/1.3.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.1.0",
+     "1.3.0"
+    ],
+    "bad": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "an entry that is not an object is skipped",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     "1.0.0",
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     null
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.1.0"
+    ],
+    "bad": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "name": "an offer without api is skipped",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [],
+    "bad": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "a negative or fractional size is skipped",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": -1,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 10.5,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [],
+    "bad": [
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "name": "an api bound over u32 is skipped",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 4294967296
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [],
+    "bad": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "a numeric min_from is skipped; null and absent are fine",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes.",
+      "min_from": 1
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes.",
+      "min_from": null
+     },
+     {
+      "version": "1.3.0",
+      "url": "https://themes.example.com/paper/1.3.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes."
+     }
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.2.0",
+     "1.3.0"
+    ],
+    "bad": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "a changelog that is not text is skipped; absent is fine",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": [
+       "x"
+      ]
+     },
+     {
+      "version": "1.2.0",
+      "url": "https://themes.example.com/paper/1.2.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      }
+     }
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.2.0"
+    ],
+    "bad": [
+     0
+    ]
+   }
+  },
+  {
+   "name": "unknown members are ignored",
+   "id": "test/paper",
+   "doc": {
+    "id": "test/paper",
+    "note": "hi",
+    "versions": [
+     {
+      "version": "1.1.0",
+      "url": "https://themes.example.com/paper/1.1.0.zip",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096,
+      "api": {
+       "min": 1,
+       "max": 9
+      },
+      "changelog": "Fixes.",
+      "extra": 1
+     }
+    ]
+   },
+   "expect": {
+    "offers": [
+     "1.1.0"
+    ],
+    "bad": []
+   }
+  }
+ ]
+}

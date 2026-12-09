@@ -12,6 +12,11 @@ unicode-normalization.workspace = true
 # Slugs (src/slug.rs) keep letters, numbers and marks of every script by General_Category.
 unicode-properties.workspace = true
 
+[features]
+# Adds `ssrf::Policy::AllowLoopbackHttpForTests` for the local webhook receiver (the webhook crate's
+# own `test-receiver` turns it on). Only test builds of the Worker enable it; deploys never do.
+test-receiver = []
+
 [lints]
 workspace = true
 
