@@ -1,0 +1,199 @@
+// Released versions and the real `blog setup` / `blog deploy`, run locally (upgrade.test.mjs).
+// The CLIs talk to the CLI tests' fake Cloudflare API (crates/cli/examples/fake_cf_serve) whose
+// D1 database is the SQLite file `wrangler dev` serves: setup's and deploy's own migrations and
+// post-migration steps write the rows the local Worker then reads.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+import { ASSETS_DIR, startWorker, wrangler } from "./harness.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const REPO = "joiha-steven/plumblog";
+const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
+/** The API token in the site folder's .env; the fake accepts only this one. */
+const TOKEN = "tok_golden_0123456789abcdefABCDEF";
+// A setup or deploy against the local fake: seconds. A hang must fail the test, not stall it.
+const CLI_TIMEOUT_MS = 120_000;
+
+/** The released versions to upgrade from (fixtures/upgrade/releases.json). */
+export const RELEASES = JSON.parse(readFileSync(join(ROOT, "tools/worker-test/fixtures/upgrade/releases.json"), "utf8")).releases;
+
+/** This machine's release target (the `blog-v<version>-<target>` asset), or an error naming it. */
+function cliTarget() {
+  const t = { "darwin arm64": "aarch64-apple-darwin", "darwin x64": "x86_64-apple-darwin", "linux arm64": "aarch64-unknown-linux-musl", "linux x64": "x86_64-unknown-linux-musl" }[`${process.platform} ${process.arch}`];
+  if (!t) throw new Error(`no released blog CLI for ${process.platform} ${process.arch}`);
+  return t;
+}
+
+/**
+ * A signed release asset, downloaded once into the cache (CI keeps it with actions/cache,
+ * keyed on releases.json) and checked against the pinned sha256 every time. A failed download
+ * or a wrong hash is an error, never a skip. Returns the archive's path.
+ */
+async function asset(version, name, sha256) {
+  const cache = process.env.PLUMBLOG_RELEASE_CACHE ?? join(homedir(), ".cache/plumblog-releases");
+  const archive = join(cache, `${sha256}-${name}`);
+  if (!existsSync(archive)) {
+    const url = `https://github.com/${REPO}/releases/download/v${version}/${name}`;
+    let res;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    } catch (e) {
+      throw new Error(`could not download ${name} from ${url}: ${e.message}`, { cause: e });
+    }
+    if (res.status !== 200) throw new Error(`could not download ${name}: HTTP ${res.status} from ${url}`);
+    mkdirSync(cache, { recursive: true });
+    const tmp = `${archive}.${process.pid}.tmp`;
+    writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+    renameSync(tmp, archive);
+  }
+  const got = sha256hex(readFileSync(archive));
+  if (got !== sha256) {
+    rmSync(archive, { force: true });
+    throw new Error(`${name}: sha256 ${got}, releases.json pins ${sha256}; the cached copy was removed`);
+  }
+  return archive;
+}
+
+/** Unpacks `archive` into a fresh dir under target/upgrade (per run: parallel files never share one). */
+function unpack(archive, label) {
+  const dir = join(ROOT, "target/upgrade", `${label}-${process.pid}-${randomUUID().slice(0, 8)}`);
+  mkdirSync(dir, { recursive: true });
+  const tar = spawnSync("tar", ["xzf", archive, "-C", dir], { encoding: "utf8" });
+  if (tar.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(`unpacking ${archive} failed: ${tar.stderr}`);
+  }
+  return dir;
+}
+
+/** The released Worker bundle and `blog` CLI of `release`: { bundle: {dir, worker, assets}, blog, remove }. */
+export async function released(release) {
+  const v = release.version;
+  const target = cliTarget();
+  if (!release.cli[target]) throw new Error(`releases.json has no ${target} CLI for v${v}`);
+  const dirs = [];
+  const remove = () => dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
+  // A failure part way leaves nothing behind: the caller never got `remove`.
+  try {
+    const dir = unpack(await asset(v, `plumblog-bundle-v${v}.tar.gz`, release.bundle), `v${v}`);
+    dirs.push(dir);
+    const cliDir = unpack(await asset(v, `blog-v${v}-${target}.tar.gz`, release.cli[target]), `v${v}-cli`);
+    dirs.push(cliDir);
+    const meta = JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8"));
+    if (meta.version !== v) throw new Error(`the v${v} bundle says it is version ${meta.version}`);
+    const bundle = { dir, worker: join(dir, "worker/entry.mjs"), assets: join(dir, "assets"), migrations: join(dir, "migrations") };
+    return { version: v, bundle, blog: join(cliDir, "blog"), remove };
+  } catch (e) {
+    remove();
+    throw e;
+  }
+}
+
+/** This tree's `blog` binary and the fake API server, built once (cargo's own lock serialises builds). */
+export function buildHeadCli() {
+  execFileSync("cargo", ["build", "-q", "-p", "plumblog-cli", "--bin", "blog", "--example", "fake_cf_serve"], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
+  return { blog: join(ROOT, "target/debug/blog"), fake: join(ROOT, "target/debug/examples/fake_cf_serve") };
+}
+
+/** tools/wrangler.dev.toml serving the release's Worker and assets (paths absolute). */
+function bundleConfig(bundle) {
+  const text = readFileSync(join(ROOT, "tools/wrangler.dev.toml"), "utf8")
+    .replace(/^migrations_dir = .*$/m, `migrations_dir = ${JSON.stringify(bundle.migrations)}`)
+    .replace(/^main = .*$/m, `main = ${JSON.stringify(bundle.worker)}`)
+    .replace(/^directory = .*$/m, `directory = ${JSON.stringify(bundle.assets)}`);
+  const file = join(bundle.dir, "wrangler.toml");
+  writeFileSync(file, text);
+  return file;
+}
+
+/**
+ * The fake Cloudflare API on the local D1 file of `state` (created empty here, as `blog setup`
+ * creates the database; with the release `bundle`'s config, or this tree's without one). Returns
+ * { base, dump(), close() }; dump() is { secrets: {script: {name: value}}, objects:
+ * {"<bucket>/<key>": body} }.
+ */
+export async function fakeCloudflare(server, state, bundle = null) {
+  const args = ["d1", "execute", "DB", "--local", "--persist-to", state, "--command", "SELECT 1"];
+  if (bundle) wrangler(args, bundleConfig(bundle));
+  else wrangler(args);
+  const file = readdirSync(join(state, "v3/d1/miniflare-D1DatabaseObject")).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite");
+  const child = spawn(server, [join(state, "v3/d1/miniflare-D1DatabaseObject", file), TOKEN], { stdio: ["pipe", "pipe", "inherit"] });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const next = async () => {
+    const { value, done } = await lines.next();
+    if (done) throw new Error("the fake Cloudflare API exited");
+    return value;
+  };
+  const base = await next();
+  const dump = async () => {
+    child.stdin.write("dump\n");
+    return JSON.parse(await next());
+  };
+  return { base, dump, close: () => child.kill("SIGKILL") };
+}
+
+/** Runs `blog <args>` in the site folder against the fake; stdout, or an error with both streams. */
+function blog(bin, dir, base, args) {
+  const env = { ...process.env, PLUMBLOG_CF_API_BASE: base, PLUMBLOG_SMOKE_BASE: base, NO_COLOR: "1" };
+  delete env.CLOUDFLARE_API_TOKEN;
+  delete env.CLOUDFLARE_ACCOUNT_ID;
+  const r = spawnSync(bin, ["--lang", "en", ...args], { cwd: dir, env, encoding: "utf8", timeout: CLI_TIMEOUT_MS });
+  if (r.status !== 0) throw new Error(`blog ${args.join(" ")} (${bin}) failed: ${r.error?.message ?? `exit ${r.status}`}\n${r.stdout}\n${r.stderr}`);
+  return r.stdout;
+}
+
+/**
+ * `blog setup --domain <domain>` with `rel.blog` (a release's CLI, or this tree's) in a fresh
+ * site folder: { dir, out, code } (the owner's one-time code). On failure the folder (it holds
+ * the token's .env) is removed.
+ */
+export function setUpSite(rel, fake, domain) {
+  const dir = mkdtempSync(join(tmpdir(), "plumblog-golden-site-"));
+  try {
+    writeFileSync(join(dir, ".env"), `CLOUDFLARE_API_TOKEN=${TOKEN}\n`);
+    const out = blog(rel.blog, dir, fake.base, ["setup", "--domain", domain]);
+    const code = /^Setup code[^:]*: ([A-Z0-9-]+)$/m.exec(out)?.[1];
+    if (!code) throw new Error(`no setup code in the output of blog setup:\n${out}`);
+    return { dir, out, code };
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+/**
+ * This tree's `blog deploy` on the site, with this tree's Worker build as the bundle (the
+ * upload goes to the fake; the local Worker is started from the same build). Returns stdout.
+ */
+export function deploy(head, site, fake) {
+  const dir = join(site.dir, "bundle");
+  const out = dirname(ASSETS_DIR);
+  mkdirSync(join(dir, "worker"), { recursive: true });
+  for (const f of readdirSync(out)) if (f !== "assets") cpSync(join(out, f), join(dir, "worker", f), { recursive: true });
+  cpSync(ASSETS_DIR, join(dir, "assets"), { recursive: true });
+  cpSync(join(ROOT, "migrations"), join(dir, "migrations"), { recursive: true });
+  return blog(head.blog, site.dir, fake.base, ["deploy", "--bundle", dir]);
+}
+
+/** Puts R2 objects the CLI wrote through the API (`<bucket>/<key>`) into the local bucket. */
+export function mirrorR2(objects, state, config) {
+  for (const [path, body] of Object.entries(objects)) {
+    const key = path.slice(path.indexOf("/") + 1);
+    const file = join(state, `mirror-${randomUUID()}`);
+    writeFileSync(file, body);
+    const args = ["r2", "object", "put", `plumblog-dev/${key}`, "--local", "--persist-to", state, "--file", file];
+    wrangler(args, config);
+    rmSync(file);
+  }
+}
+
+/** Starts the released Worker on `state` with the release's assets; its origin moves to its local URL. */
+export function startRelease(rel, state, vars, seedSql) {
+  return startWorker({ state, config: bundleConfig(rel.bundle), main: rel.bundle.worker, assets: rel.bundle.assets, vars, seedSql });
+}

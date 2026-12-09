@@ -160,7 +160,8 @@
   "version-moves.test.mjs": 23.7,
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
-  "webhooks.test.mjs": 40.4
+  "webhooks.test.mjs": 40.4,
+  "upgrade.test.mjs": 37.2
  },
  "shards": {
   "1": [],
@@ -312,7 +313,8 @@
    "stats.test.mjs",
    "syslog.test.mjs",
    "this-year.test.mjs",
-   "sections.test.mjs"
+   "sections.test.mjs",
+   "upgrade.test.mjs"
   ],
   "8": [
    "admin-media-backfill.test.mjs",
