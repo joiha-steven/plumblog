@@ -24,7 +24,8 @@ export function anonPart(c: Ctx) {
   // The switch is described by the count line only while it shows; `hintId` is what `setError` keeps.
   const describeClean = (shown: boolean): void => {
     const f = fields.anonymity;
-    f.hintId = shown ? "set-anonymity-hint set-anonymity-clean" : "set-anonymity-hint";
+    // The help (what the mode removes) stays part of what is said, after the hint and the count line.
+    f.hintId = shown ? "set-anonymity-hint set-anonymity-clean set-anonymity-help" : "set-anonymity-hint set-anonymity-help";
     f.input.setAttribute("aria-describedby", f.err.hidden ? f.hintId : `${f.hintId} ${f.err.id}`);
   };
   const paintClean = async (): Promise<void> => {

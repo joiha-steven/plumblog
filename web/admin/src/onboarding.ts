@@ -1,5 +1,5 @@
 import type { Api } from "./api/client";
-import { h } from "./dom";
+import { h, rich } from "./dom";
 import { getOnce } from "./early";
 import { icon } from "./icons";
 import { t } from "./i18n";
@@ -13,7 +13,6 @@ import type { currentCounts, onNavData } from "./sidenav";
 const GUIDES = "https://github.com/joiha-steven/plumblog/blob/main/guides/";
 
 /** Text where `...` marks code (`blog backup`), as the locale files write it for the terminal too. */
-const rich = (text: string): (HTMLElement | string)[] => text.split("`").map((p, i) => (i % 2 ? h("code", {}, p) : p)).filter((p) => p !== "");
 
 /**
  * What a new owner sees first, on the Posts screen: six steps to get going. The first three are
