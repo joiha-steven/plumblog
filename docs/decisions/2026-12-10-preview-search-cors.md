@@ -14,8 +14,10 @@ in the preview. Readers were not affected (same origin).
   answer with credentials anyway. Any site could already fetch the same page with a server or a plain link;
   `*` only lets another page's script read it. `Origin: null` also comes from `file:` pages and
   other sandboxed frames; they read public search results, nothing more.
-- **No `Vary: Origin`.** The answer is `max-age=0, must-revalidate` with no validator, so a browser
-  refetches it each time; the edge cache is not split (one entry per query).
+- **No `Vary: Origin`.** Search answers carry `Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400` and
+  no `ETag`/`Last-Modified` (seen in search-cache.test.mjs): a browser copy is stale at once and
+  cannot be revalidated, so every fetch goes to the network and a reader's header-less copy is
+  never reused for the preview; the edge cache is not split (one entry per query).
 - **Rejected: a same-origin proxy path for the preview.** It needs a second route, the theme
   would have to know the preview URL, and the parity of "the published page" would be lost.
 - **Rejected: `*` for all origins.** No reason; the preview is the only caller that needs it.
