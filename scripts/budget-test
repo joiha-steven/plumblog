@@ -73,12 +73,18 @@ expect_ok wasm-gzip 1572864 1572864
 put 2026-12-01-x.txt '# why: x\nwasm-gzip 4096\n'
 expect_ok wasm-gzip 1572864 1576960
 scripts/budget --validate || fail "--validate with a wasm-gzip increase"
-put 2026-12-01-x.txt '# why: x\nwasm-raw 4096\n'; expect_fail "2026-12-01-x.txt:2: unknown key 'wasm-raw'" --validate
+put 2026-12-01-x.txt '# why: x\nwasm-gzip 5\nwasm-raw 4096\n'
+expect_ok wasm-raw 4194304 4198400
+expect_ok wasm-gzip 1572864 1572869
+scripts/budget --validate || fail "--validate with a wasm-raw increase"
+put 2026-12-01-x.txt '# why: x\nwasm-rawx 4096\n'; expect_fail "2026-12-01-x.txt:2: unknown key 'wasm-rawx'" --validate
 
 # --over names the key and the exact line to add (growth + 3), and refuses bad input.
 out=$(scripts/budget --over guides-js 44301 43479) || fail "--over failed: $out"
 grep -qxF "    guides-js 825" <<< "$out" || fail "--over line: $out"
 grep -qF "    # why: " <<< "$out" || fail "--over why template: $out"
+out=$(scripts/budget --over wasm-raw 4194400 4194304) || fail "--over wasm-raw failed: $out"
+grep -qxF "    wasm-raw 99" <<< "$out" || fail "--over wasm-raw line: $out"
 expect_fail "unknown key" --over nope 2 1
 expect_fail "usage" --over shell 2
 
