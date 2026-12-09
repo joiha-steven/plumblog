@@ -398,6 +398,9 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .live-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-1) var(--s-4); margin: 0; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
 .live-foot a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .live-note { margin: 0; padding: var(--s-4); font-size: var(--t-sm); color: var(--c-text-2); }
+/* Wider, the panel covers the list's titles but not the dates hanging left of them: the page behind
+   fades, so no date is left beside the panel without its row. */
+@media (min-width: 64.001rem) { :root:has(.search-panel:not([hidden])) main { opacity: .15; } }
 @media (max-width: 64rem) {
   /* Phones and tablets: over the header itself. Below it the panel's edge cut the first line of
      the page. Centred on the header's last 4rem, so it covers the search button and its shadow
