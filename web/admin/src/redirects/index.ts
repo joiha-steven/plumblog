@@ -125,7 +125,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         }
       });
       const err = h("span", { class: "err", id: `${id}-err`, hidden: true });
-      return { input, err, el: h("div", { class: "field" }, labelRow(h("label", { for: id }, label), help.btn), input, h("span", { class: "hint", id: `${id}-hint` }, hint), help.panel, err) };
+      return { input, err, el: h("div", { class: "field half" }, labelRow(h("label", { for: id }, label), help.btn), input, h("span", { class: "hint", id: `${id}-hint` }, hint), help.panel, err) };
     };
     const from = field("rd-from", t("admin.redirects.from"), r?.from ?? "", t("admin.redirects.from_hint"), t("admin.redirects.help_from"));
     const to = field("rd-to", t("admin.redirects.to_label"), r?.to ?? "", t("admin.redirects.to_hint"), t("admin.redirects.help_to"));
@@ -181,7 +181,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
     const form = h(
       "form",
       {
-        class: "acct-panel",
+        class: "acct-panel cols",
         novalidate: true,
         onsubmit: (e: Event) => {
           e.preventDefault();
@@ -237,6 +237,6 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
 
   o.head.append(addBtn);
   // Keeps the heading settings.ts drew (as Appearance does); the add form opens above the list, so rows arriving move nothing.
-  sectionTop(box, t("admin.redirects.title"), t("admin.redirects.intro")).below(h("section", { class: "sec" }, addBox, list, tail));
+  sectionTop(box, t("admin.redirects.title"), t("admin.redirects.intro")).below(h("section", { class: "sec cols" }, addBox, list, tail));
   void load(false);
 }
