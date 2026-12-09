@@ -1,0 +1,230 @@
+// The Settings layout rules (docs/design.md, "Admin settings layout") in a real WebKit engine, against a
+// served admin with the mock API (scripts/webkit-smoke runs it after the smoke test):
+//
+//   node tools/settings-layout.mjs http://localhost:8790
+//
+// Why: the rules are numbers (two columns only where each can be 320 px, gaps, help text at most 60ch), and the
+// admin's own tests run in Node, which lays nothing out. Each screen named below must keep them, on both sides of
+// every shell switch (phone, tablet, icon rail at 1024, full sidebar at 1100).
+import { webkit } from "playwright-core";
+
+const base = process.argv[2];
+if (!base) {
+  console.error("usage: node tools/settings-layout.mjs BASE_URL");
+  process.exit(2);
+}
+
+const ADD = "button.btn.primary[aria-expanded]";
+/** Screen, path, what must be on it before it is measured, and a button that opens its form (or null). */
+const SCREENS = [
+  ["General", "/admin/settings", "#set-site_title", null],
+  ["People", "/admin/settings/users", ".usr", ADD],
+  ["Redirects", "/admin/settings/redirects", ".rd-path", ADD],
+];
+const WIDTHS = [375, 768, 1023, 1024, 1100, 1232, 1440];
+/** --sp-24 between the columns, --sp-16 between rows, --half-min the narrowest column. */
+const GAP = 24;
+const ROW_GAP = 16;
+const HALF_MIN = 320;
+
+const failures = [];
+const check = (ok, what) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures.push(what);
+};
+const near = (a, b) => Math.abs(a - b) < 1.5;
+/** Waits for `step` (a goto or a selector) at most 10 s; a miss is a FAIL named `what`, never a thrown timeout that skips the rest. */
+const ready = async (step, what) => {
+  const ok = await step().then(
+    () => true,
+    () => false,
+  );
+  if (!ok) check(false, `${what}: not ready (timed out)`);
+  return ok;
+};
+const WAIT = { timeout: 10_000 };
+
+/** Every `.cols` box on the page (a section, or a form panel in one): its content box, gaps, each child's box, and its help text's widths. */
+const measure = () =>
+  [...document.querySelectorAll(".cols")].map((sec) => {
+    const cs = getComputedStyle(sec);
+    const r = sec.getBoundingClientRect();
+    const px = (k) => parseFloat(cs[k]);
+    const left = r.left + px("borderLeftWidth") + px("paddingLeft");
+    const width = r.width - px("borderLeftWidth") - px("paddingLeft") - px("paddingRight") - px("borderRightWidth");
+    // 60ch in the help text's own font.
+    const probe = document.createElement("span");
+    probe.className = "hint";
+    probe.style.setProperty("display", "block");
+    probe.style.setProperty("width", "60ch");
+    sec.append(probe);
+    const ch60 = probe.getBoundingClientRect().width;
+    probe.remove();
+    const kids = [...sec.children]
+      .filter((k) => k.getClientRects().length > 0)
+      .map((k) => {
+        const b = k.getBoundingClientRect();
+        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), left: b.left, right: b.right, top: b.top, width: b.width };
+      });
+    const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
+    return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
+  });
+
+/** The rules for one screen at one width; `secs` from `measure`. */
+function rules(at, w, secs) {
+  check(secs.length > 0, `${at}: has .cols boxes`);
+  check(secs.every((s) => s.over <= 0), `${at}: no sideways scroll`);
+  check(secs.every((s) => s.kids.every((k) => k.left >= s.left - 1 && k.right <= s.left + s.width + 1)), `${at}: every field stays inside its box`);
+  check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
+  check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
+  for (const s of secs) {
+    const col = (s.width - GAP) / 2;
+    const box = `a ${Math.round(s.width)} px box`;
+    const halves = s.kids.filter((k) => k.half);
+    if (col >= HALF_MIN) {
+      check(halves.every((k) => near(k.width, col)), `${at}, ${box}: each .half is one of two ${Math.round(col)} px columns`);
+      if (halves.length > 1) check(halves.some((a) => halves.some((b) => near(a.top, b.top) && near(b.left - a.right, GAP))), `${at}, ${box}: two fields side by side, ${GAP} px apart`);
+      check(s.kids.filter((k) => !k.half && !k.text).every((k) => near(k.width, s.width)), `${at}, ${box}: every other field spans the row`);
+    } else {
+      check(s.kids.every((k) => near(k.left, s.left) && (k.text || near(k.width, s.width))), `${at}, ${box} (columns would be ${Math.round(col)} px): one column, every field full width`);
+    }
+  }
+  if (w === 1440) check(secs.some((s) => (s.width - GAP) / 2 >= HALF_MIN && s.kids.filter((k) => k.half).length > 1), `${at}: two columns somewhere (not two columns: the layout is missing)`);
+}
+
+async function screens(browser) {
+  for (const [name, path, sel, open] of SCREENS) {
+    for (const w of WIDTHS) {
+      const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+      const at = `${name} at ${w} px`;
+      try {
+        if (!(await ready(() => page.goto(base + path, WAIT).then(() => page.waitForSelector(sel, WAIT)), at))) continue;
+        if (open) {
+          if (!(await ready(() => page.click(open, WAIT).then(() => page.waitForSelector("form", WAIT)), `${at}, its form`))) continue;
+        }
+        rules(at, w, await page.evaluate(measure));
+      } finally {
+        await page.close();
+      }
+    }
+  }
+}
+
+/** The narrowest viewport from 1024 px at which the upload limit sits in one of two columns, or null. */
+async function narrowestTwo(browser) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  try {
+    if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => page.waitForSelector("#set-upload_daily_bytes", WAIT)), "General at 1024 px"))) return null;
+    const paired = () =>
+      page.evaluate(() => {
+        const f = document.querySelector("#set-upload_daily_bytes");
+        const half = f.closest(".half")?.getBoundingClientRect().width ?? 0;
+        return half > 0 && half < f.closest(".cols").getBoundingClientRect().width / 2;
+      });
+    for (let w = 1024; w <= 1440; w++) {
+      await page.setViewportSize({ width: w, height: 900 });
+      if (await paired()) return w;
+    }
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
+/** Whether the upload limit sits in one of two columns on General at `w` px. */
+async function pairsAt(browser, w) {
+  const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+  try {
+    const at = `General at ${w} px`;
+    if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => page.waitForSelector("#set-upload_daily_bytes", WAIT)), at))) return;
+    rules(at, w, await page.evaluate(measure));
+    const paired = await page.evaluate(() => {
+      const f = document.querySelector("#set-upload_daily_bytes");
+      const half = f.closest(".half")?.getBoundingClientRect().width ?? 0;
+      return half > 0 && half < f.closest(".cols").getBoundingClientRect().width / 2;
+    });
+    check(paired, `${at}: just above the switch, still two columns (fractional widths do not drop it to one)`);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Today's upload use, every answer (`?usage=` of the mock API; error shows Try again), in the longest languages at
+ * the narrowest two columns and in one column at 1100 px: the line must fit the room it holds while loading, so
+ * nothing below moves when it arrives. In a half the room is four lines and Try again is on a line of its own. */
+async function usageHold(browser, w2) {
+  // Odd widths just above the switch: layout units are fractional there.
+  for (const w of [w2 + 1, w2 + 3]) await pairsAt(browser, w);
+  for (const [w, lang] of [w2, 1100].flatMap((w) => ["vi", "es", "en"].map((l) => [w, l]))) {
+    for (const answer of ["error", "off", "ok"]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+      await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
+      const page = await ctx.newPage();
+      const at = `General at ${w} px, ${lang}, today's use "${answer}"`;
+      try {
+        const shown = answer === "error" ? "#set-upload-usage.act .linkbtn" : "#set-upload-usage:not(.act)";
+        const loaded = () => page.waitForFunction(() => !/\u2026/.test(document.querySelector("#set-upload-usage").textContent), null, WAIT);
+        if (!(await ready(() => page.goto(`${base}/admin/settings?usage=${answer}`, WAIT).then(() => page.waitForSelector(shown, WAIT)).then(loaded), at))) continue;
+        const m = await page.evaluate(() => {
+          const u = document.querySelector("#set-upload-usage");
+          const cs = getComputedStyle(u);
+          const text = u.querySelector("span")?.getBoundingClientRect();
+          const btn = u.querySelector(".linkbtn")?.getBoundingClientRect();
+          return { held: parseFloat(cs.minHeight), lh: parseFloat(cs.lineHeight), height: u.getBoundingClientRect().height, textBottom: text?.bottom, btnTop: btn?.top };
+        });
+        check(m.height <= m.held + 0.5, `${at}: fits the ${Math.round(m.held)} px it holds (${Math.round(m.height)} px)`);
+        if (w === w2) check(near(m.held, 4 * m.lh), `${at}: in a half it holds four lines (${Math.round(m.held)} px, line ${m.lh} px)`);
+        if (w === w2 && answer === "error") check(m.btnTop >= m.textBottom - 0.5, `${at}: Try again on a line of its own, under the text`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+}
+
+/** The line under a field whose details sit behind its "?" stays one line, at the narrowest half and on a phone, in
+ * the longest languages (docs/design.md, "Admin settings layout": one short line, the rest in the help). */
+const SHORT = [
+  ["/admin/settings", null, ["site_icon", "site_image", "site_timezone", "site_comments", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan", "anonymity"].map((k) => `#set-${k}-hint`)],
+  ["/admin/settings/redirects", ADD, ["#rd-from-hint"]],
+];
+async function shortHints(browser, w2) {
+  for (const [w, lang] of [w2, 375].flatMap((w) => ["en", "vi", "es", "ja", "ko", "zh-hans", "zh-hant"].map((l) => [w, l]))) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
+    const page = await ctx.newPage();
+    try {
+      for (const [path, open, ids] of SHORT) {
+        const at = `${path} at ${w} px, ${lang}`;
+        if (!(await ready(() => page.goto(base + path, WAIT).then(() => (open ? page.click(open, WAIT) : null)).then(() => page.waitForSelector(ids[0], WAIT)), at))) continue;
+        const lines = await page.evaluate((ids) => ids.map((id) => {
+          const el = document.querySelector(id);
+          if (!el) return [id, 0];
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          return [id, Math.round(el.getBoundingClientRect().height / lh)];
+        }), ids);
+        for (const [id, n] of lines) check(n === 1, `${at}: ${id} is one line (${n})`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
+const browser = await webkit.launch();
+try {
+  await screens(browser);
+  const w2 = await narrowestTwo(browser);
+  check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
+  if (w2 !== null) {
+    await usageHold(browser, w2);
+    await shortHints(browser, w2);
+  }
+} finally {
+  await browser.close();
+}
+if (failures.length > 0) {
+  console.error(`settings-layout: ${failures.length} failed`);
+  process.exit(1);
+}
+console.log("settings-layout: all passed");

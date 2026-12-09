@@ -89,34 +89,39 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     for (const b of c.askButtons) b.disabled = c.saving;
   };
 
+  // Fields that pair in two columns on wide screens (docs/design.md, "Admin settings layout").
+  const half = (el: HTMLElement): HTMLElement => {
+    el.classList.add("half");
+    return el;
+  };
   const form = h(
     "form",
     { class: "opts", novalidate: true, "aria-labelledby": "set-general", "data-hold": "" },
     h(
       "section",
-      { class: "sec" },
+      { class: "sec cols" },
       h("h2", { id: "set-general" }, t("admin.settings.general")),
       field("site_title", t("admin.settings.title"), t("admin.settings.title_hint"), text("site_title", t("admin.settings.title_default")), { help: { text: t("admin.settings.help_site_title"), guide: "site" } }),
       field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", ""), { help: { text: t("admin.settings.help_site_description"), guide: "site" } }),
       field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
       field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { help: { text: t("admin.settings.help_site_icon"), guide: "site" }, ...(icon.choose && { beside: icon.choose }), below: icon.below }),
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { help: { text: t("admin.settings.help_site_image"), guide: "site" }, ...(social.choose && { beside: social.choose }), below: social.below }),
-      field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per, { help: { text: t("admin.settings.help_site_per_page"), guide: "site" } }),
-      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { help: { text: t("admin.settings.help_site_timezone") }, below: h("div", {}, tzAnon, tzNote) }),
+      half(field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per, { help: { text: t("admin.settings.help_site_per_page"), guide: "site" } })),
+      half(field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { help: { text: t("admin.settings.help_site_timezone") }, below: h("div", {}, tzAnon, tzNote) })),
       commentsField,
-      capField,
-      fileMaxField,
+      half(capField),
+      half(fileMaxField),
     ),
     h(
       "section",
-      { class: "sec", "aria-labelledby": "set-language" },
+      { class: "sec cols", "aria-labelledby": "set-language" },
       h("h3", { class: "grp", id: "set-language" }, t("admin.settings.section_lang")),
-      field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select, { help: { text: t("admin.settings.help_site_lang"), guide: "translate" } }),
+      half(field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select, { help: { text: t("admin.settings.help_site_lang"), guide: "translate" } })),
       multi.field,
       others,
     ),
-    h("section", { class: "sec", "aria-labelledby": "set-cf" }, h("h3", { class: "grp", id: "set-cf" }, t("admin.settings.section_cf")), pl.planField),
-    h("section", { class: "sec", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
+    h("section", { class: "sec cols", "aria-labelledby": "set-cf" }, h("h3", { class: "grp", id: "set-cf" }, t("admin.settings.section_cf")), pl.planField),
+    h("section", { class: "sec cols", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
     bar.el,
   );
   showOthers();

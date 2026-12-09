@@ -1372,7 +1372,7 @@ test("anonymity: its own Privacy block after Language, off with no stored value,
   assert.equal(sw.getAttribute("role"), "switch");
   assert.equal(s.$("label[for=set-anonymity]").textContent, "Anonymity mode");
   // One short line under the switch; what it keeps and drops is behind its "?".
-  assert.equal(s.$("#set-anonymity-hint").textContent, "Keeps as few traces as possible of who runs this site.");
+  assert.equal(s.$("#set-anonymity-hint").textContent, "Leaves as few traces of you as possible.");
   assert.match(s.$("#set-anonymity-help").textContent, /^No sign-in history is kept, and the system log keeps only the last 7 days\./);
   assert.equal(s.$("#set-site_timezone").disabled, false);
   assert.equal(anonHint(s).hidden, true, "no zone hint while off");
@@ -1595,7 +1595,7 @@ test("plan: its own Cloudflare block, free with no stored value, the help text o
   assert.equal(sec.querySelector("h3").textContent, "Cloudflare");
   assert.equal(s.$("label[for=set-cloudflare_plan]").textContent, "Cloudflare plan");
   assert.equal(s.$("#set-cloudflare_plan").value, "free");
-  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /^Which Workers plan your Cloudflare account is on\./);
+  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /^Your Cloudflare account's Workers plan\./);
   const cells = [...s.$("#set-plan-table").querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
   assert.deepEqual(cells[0], ["Database writes a day", "100,000", "1,600,000"]);
   assert.deepEqual(cells.at(-1), ["Newest posts rendered ahead", "3", "12"]);

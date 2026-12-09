@@ -16,6 +16,7 @@ A machine enforces these in `scripts/check`; the rest is reviewed (skill `ui-rev
 | Motion only through the motion tokens (admin, themes, plugins) | `scripts/check-motion` |
 | Size caps on the admin shell, CSS, editor frame, editor load, chunks, auth and encoder | `scripts/admin-build`, `budgets/` |
 | Size cap on spring's inlined CSS (raw bytes, key `theme-css`) | `crates/render/tests/spring.rs` `inlined_css_fits_the_budget`, `budgets/` |
+| Settings screens: two columns only where each is 320 px wide, gaps, help at 60ch (Admin settings layout) | `tools/settings-layout.mjs` (CI job `webkit`) |
 
 ## Principles, reader and admin
 
@@ -55,3 +56,42 @@ Models: Bear and iA Writer for focus; Braun and Dieter Rams (Bauhaus) for the co
 - **Motion (reader and admin).** Only `transform` and `opacity` animate. Three durations: 120 ms for states (hover, press, select), 180 ms for anything that opens or appears and for page changes, 300 ms only for the fades while writing and the "Saved" color settling; ease-out, linear only for progress bars. Tokens in `tokens.css`; the names shared with the reader's core `motion` sheet hold its values, and themes time things with that sheet (`scripts/check-motion`). Popovers, toasts, cards and phone sheets rise 4 px without fading; the drawer, in the margin or over the text, slides in from the right; only full-screen backdrops fade. Closing is instant. Under `prefers-reduced-motion` one rule stops every animation and transition, press and lift included.
 - **Danger, two roles.** A row action is a bordered key (`btn danger`); an action inside a settings column is quiet, its text on the label edge (`btn quiet danger flush`). `scripts/check-admin-css` refuses a third.
 - **Never:** big rounded cards; soft drop shadows on everything; gradients on controls or swatches; glass except on the editor's phone tool bar and on buttons over pictures; emoji or filled cartoon icons; everything centered; oversized hero text; colored icon tiles; decorative illustrations; more than one accent; status shown by color alone; full-width rules between list rows; edge-to-edge toolbars.
+
+## Admin settings layout
+
+Every Settings screen follows these rules. **[checked]** marks what `tools/settings-layout.mjs` measures in
+WebKit at 375, 768, 1023, 1024, 1100, 1232 and 1440 px (both sides of each shell switch), and at the
+narrowest two-column width plus 1 and 3 px, on each screen it lists (`scripts/webkit-smoke`, CI job
+`webkit`); the rest is reviewed (skill `ui-review`).
+
+- Two columns only where each can be 320 px (`--half-min`), one otherwise, decided by the box's own width,
+  never by the viewport. **[checked]** Why: the sidebar, icon rail and section list change the content
+  column at 1024 and 1100 px (columns of 314 px at 1024, 274 at 1100, 340 from 1232); below 320 a label, a
+  control and two lines of help no longer fit.
+- A box opts in with `.cols` (a `section.sec`, a form panel inside one, or a `header.sec` drawn before its
+  section loads, so both have one width); a child pairs only with `.half`,
+  every other child spans both columns. **[checked]** Why: the markup states the pairs, so DOM order is
+  reading order.
+- `.half`: short inputs (a number, a number with its unit, a code) and selects; a toggle row pairs only with
+  another toggle row (beside a select their controls sit at different heights). Full width: text a person
+  writes (titles, descriptions, URLs, paths), image pickers, lists, menus, color rows, checkbox groups,
+  headings and notes. Why: a long value cut to 320 px wraps; a short one at 704 px leaves the row empty.
+- Pair only fields that belong together, without moving a field: the order (and tab order) is the same at
+  every width (Posts per page with Time zone, the two upload limits). Why: a pair reads as one row.
+- Column gap 24 px (`--sp-24`), row gap the section's own 16 px. **[checked]** Why: wider than the row gap,
+  so a pair reads as two fields.
+- A `.cols` section takes the whole content column, and ends with 24 px padding, its rule and
+  24 px margin (32 + 32 for a plain section). Why: Settings is a long form; the rule still marks the break.
+- Under a field, one short line (the first point); defaults, ranges and side effects go in its "?" help, which
+  is said with the control. **[checked: the moved lines are one line in all 7 languages, at the narrowest half
+  and at 375]** Why: a long form scans by its labels; paragraphs under every field hide them.
+- In a field: label, control, hint, help, error. Hints and help are at most 60ch (`--caption-w`), also
+  in a full-width field. **[checked: 60ch]** Why: one reading order; long lines are hard to follow back.
+- A held status line (today's upload use) reserves the room of its longest answer (in a two-column half: four
+  lines, Try again on its own line), so nothing below moves when it arrives. **[checked: every answer in vi,
+  es and en, at the narrowest two columns (four lines, Try again under the text) and in one column at 1100]**
+- A refused value: the message under its field, `aria-invalid` on the control and the `--st-err` border
+  (6:1 light, 7.7:1 dark); focus keeps its own ring.
+- Unsaved edits show one sticky Save bar at the bottom (`settings-savebar.ts`). Why: Save stays in reach on
+  a long form.
+- No sideways scroll and no field outside its box, at any width. **[checked]**

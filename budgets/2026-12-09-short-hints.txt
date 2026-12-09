@@ -1,3 +1,3 @@
-# why: the "?" help renders `a command` as code, as a hint does (help.ts is in the shell), so long explanations can move from the line under a field into its help. Measured against main 3f2071ec: shell 26969 -> 27008 gzip (+39, 9 B left before, 30 needed); editor load 189024 -> 189059 (+35, 19 B left before, 16 needed). Each +3.
-shell 33
-editor-load 19
+# why: rich() (`a command` as code) moves into dom.ts, shared by help.ts, onboarding and General, so the "?" help can hold text moved from the line under a field. Measured against main 37459250: shell 26967 -> 27021 gzip (+54, 11 B left before, 43 needed); editor load 189195 -> 189244 (+49, 5 B left before, 44 needed). Each +3.
+shell 46
+editor-load 47
