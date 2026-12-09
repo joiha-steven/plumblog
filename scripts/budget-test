@@ -132,6 +132,11 @@ cat > "$fake/bin/gh" <<'GH'
 #!/usr/bin/env bash
 if [ "$2" = list ]; then
   case "$*" in
+    *"--event push"*) ;;
+    *) echo "gh called without --event push: $*" >&2; exit 3 ;;
+  esac
+  [ -z "${FAKE_FAIL:-}" ] || { echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; }
+  case "$*" in
     *"--commit"*) cat "$FAKE/runs-commit" 2> /dev/null ;;
     *"--branch main"*) cat "$FAKE/runs-main" 2> /dev/null ;;
   esac
@@ -157,6 +162,8 @@ out=$(vs); grep -qF "run 11 for aaaaaaaa" <<< "$out" || fail "budget-vs-main com
 grep -qE "guides-js +42000 +43000 +\+1000 B" <<< "$out" || fail "budget-vs-main commit row: $out"
 printf '99\n' > "$fake/runs-commit" # a run with no artifact falls through to latest main
 out=$(vs); grep -qF "latest green main run 22" <<< "$out" || fail "budget-vs-main falls back: $out"
+out=$(FAKE_FAIL=1 vs); grep -qF "budget-vs-main: gh run list failed: HTTP 403" <<< "$out" || fail "budget-vs-main hides a gh error: $out"
+grep -qF "main sizes: none found" <<< "$out" || fail "budget-vs-main stays green on a gh error: $out"
 unset BUDGET_SIZES
 
 # The real folder is valid.

@@ -74,14 +74,17 @@ jobs:
       - name: scripts/check (all steps, shard 1's Worker tests)
         if: matrix.shard == 1
         run: scripts/check
-      # The sizes this run measured: a main run's file is what later PRs compare their growth with.
-      - name: Sizes for the next PR (shard 1)
-        if: always() && matrix.shard == 1
+      # The sizes this run measured: main's file is what later PRs compare their growth with. Pushes
+      # only: a PR (a fork's included, from its own "main") runs a workflow it can change, and its
+      # numbers must never be read as main's (scripts/budget-vs-main lists push runs only).
+      - name: Sizes for the next PR (shard 1, main)
+        if: always() && matrix.shard == 1 && github.event_name == 'push'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: budget-sizes
           path: target/budget-sizes.txt
           if-no-files-found: warn
+          retention-days: 90
       - name: Growth against main (shard 1, pull requests)
         if: always() && matrix.shard == 1 && github.event_name == 'pull_request'
         env:
