@@ -101,6 +101,8 @@ function details(e: LogEntry): HTMLElement {
     { class: "log-inner" },
     h("dl", { class: "kv log-kv" }, rows),
     e.fields.length ? [h("h3", { class: "cap" }, t("admin.syslog.d_fields")), h("dl", { class: "kv log-kv" }, fields)] : null,
+    // A failed job is not lost: the next run (every 10 minutes) does its work again.
+    e.kind === "job.run" && e.error_code !== null ? h("p", { class: "log-hint" }, t("admin.syslog.job_next")) : null,
     h("p", { class: "log-hint" }, t("admin.syslog.request_hint")),
     h(
       "div",

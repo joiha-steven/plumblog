@@ -237,6 +237,18 @@ test("screen: a row opens in place with its request id; the marker for a removed
   assert.ok(region.hidden);
 });
 
+test("screen: a failed scheduled job shows its plain message and the next step; other errors do not claim a retry", async () => {
+  const a = fakeApi([{ entries: [entry(2, Date.now(), { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "store.failed" }), entry(1, Date.now() - 1000, { kind: "auth.sign_in_failed", level: "warning", error_code: "auth.invalid_credentials" })], next_cursor: null }]);
+  const { body } = mount(a);
+  await wait();
+  for (const row of body.querySelectorAll(".log-btn")) row.click();
+  const [job, other] = [...body.querySelectorAll(".log-detail")];
+  assert.ok(body.querySelector(".log-err").textContent === "admin.syslog.err.store_failed", "the plain message on the row");
+  assert.ok(job.textContent.includes("admin.syslog.err.store_failed"));
+  assert.ok(job.textContent.includes("admin.syslog.job_next"), "the next step");
+  assert.ok(!other.textContent.includes("admin.syslog.job_next"));
+});
+
 test("screen: Load more keeps the rows and asks with the cursor", async () => {
   const now = Date.now();
   const a = fakeApi([{ entries: [entry(2, now)], next_cursor: "c1" }, { entries: [entry(1, now - 1000)], next_cursor: null }]);
