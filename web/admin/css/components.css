@@ -575,10 +575,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 :is(header, section, form).cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
 .cols > :not(.half) { grid-column: 1 / -1; }
 .cols :is(.hint, .grp-help) { max-width: var(--caption-w); }
-/* A held line in a half (today's upload use) gets the room of its longest answer at --half-min: Try again goes
-   on a line of its own, so the text keeps the full width. */
-.cols > .half .hint.hold { min-height: var(--hint-hold-half); }
-.cols > .half .hint.act { flex-direction: column; align-items: flex-start; gap: 0; }
+/* A held line in a half (today's upload use) gets the room of its longest answer at --half-min, only while the
+   box has two columns (664 px = 2 x --half-min + --sp-24; a container query takes no custom property): Try again
+   goes on a line of its own, so the text keeps the full width. */
+.cols { container-type: inline-size; }
+@container (min-width: 664px) {
+  .cols > .half .hint.hold { min-height: var(--hint-hold-half); }
+  .cols > .half .hint.act { flex-direction: column; align-items: flex-start; gap: 0; }
+}
 /* Code field (options/code.ts): the textarea's text is transparent over a <pre> with the same box and
    font, so the colored copy shows through and the caret, selection and undo stay the textarea's. */
 .code-f { position: relative; border-radius: var(--r-10); background-color: var(--well); }

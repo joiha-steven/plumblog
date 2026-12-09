@@ -126,12 +126,13 @@ async function narrowestTwo(browser) {
 }
 
 /** Today's upload use, every answer (`?usage=` of the mock API; error shows Try again), in the longest languages at
- * the narrowest two columns: the line must fit the room it holds while loading, so nothing below moves when it arrives. */
+ * the narrowest two columns and in one column at 1100 px: the line must fit the room it holds while loading, so
+ * nothing below moves when it arrives. */
 async function usageHold(browser) {
-  const w = await narrowestTwo(browser);
-  check(w !== null, "General: the upload limit pairs at some width from 1024 px");
-  if (w === null) return;
-  for (const lang of ["vi", "es", "en"]) {
+  const w2 = await narrowestTwo(browser);
+  check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
+  if (w2 === null) return;
+  for (const [w, lang] of [w2, 1100].flatMap((w) => ["vi", "es", "en"].map((l) => [w, l]))) {
     for (const answer of ["error", "off", "ok"]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
       await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
@@ -142,12 +143,9 @@ async function usageHold(browser) {
         await page.waitForFunction(() => !/\u2026/.test(document.querySelector("#set-upload-usage").textContent));
         const m = await page.evaluate(() => {
           const u = document.querySelector("#set-upload-usage");
-          const r = document.createRange();
-          r.selectNodeContents(u);
-          const rects = [...r.getClientRects()];
-          return { held: parseFloat(getComputedStyle(u).minHeight), height: u.getBoundingClientRect().height, lines: new Set(rects.map((x) => Math.round(x.top))).size };
+          return { held: parseFloat(getComputedStyle(u).minHeight), height: u.getBoundingClientRect().height };
         });
-        check(m.height <= m.held + 0.5, `General at ${w} px, ${lang}, today's use "${answer}" (${m.lines} lines): fits the ${Math.round(m.held)} px it holds (${Math.round(m.height)} px)`);
+        check(m.height <= m.held + 0.5, `General at ${w} px, ${lang}, today's use "${answer}": fits the ${Math.round(m.held)} px it holds (${Math.round(m.height)} px)`);
       } finally {
         await ctx.close();
       }

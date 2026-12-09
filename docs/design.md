@@ -82,8 +82,8 @@ lists (`scripts/webkit-smoke`, CI job `webkit`); the rest is reviewed (skill `ui
   24 px margin (32 + 32 for a plain section). Why: Settings is a long form; the rule still marks the break.
 - In a field: label, control, hint, help, error. Hints and help are at most 60ch (`--caption-w`), also
   in a full-width field. **[checked: 60ch]** Why: one reading order; long lines are hard to follow back.
-- A held status line (today's upload use) reserves the room of its longest answer, Try again on its own
-  line, so nothing below moves when it arrives. **[checked: vi, es, en, failed read, narrowest two columns]**
+- A held status line (today's upload use) reserves the room of its longest answer (in a two-column half: four
+  lines, Try again on its own line), so nothing below moves when it arrives. **[checked: vi, es, en, failed read, narrowest two columns]**
 - A refused value: the message under its field, `aria-invalid` on the control and the `--st-err` border
   (6:1 light, 7.7:1 dark); focus keeps its own ring.
 - Unsaved edits show one sticky Save bar at the bottom (`settings-savebar.ts`). Why: Save stays in reach on
