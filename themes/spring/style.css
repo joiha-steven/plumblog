@@ -84,6 +84,7 @@ img, video { max-width: 100%; height: auto; }
 .meta > * { position: relative; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
 .meta.series, .comment .meta { --sep: 0px; }
+.comment .meta > * + *::before { content: none; } /* the core thread sheet spaces the meta items itself */
 .meta > :not(:last-child) { margin-inline-end: var(--sep); }
 .meta > * + *::before { content: "\00b7"; position: absolute; inset-inline-end: 100%; width: var(--sep); text-align: center; }
 /* Inline and box-less in height (border and padding do not grow a line box), so a badge never moves the rows. */
@@ -433,6 +434,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .hint { font-size: var(--t-sm); color: var(--c-text-2); }
 .notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); border-left: 2px solid var(--c-text-2); }
 .notice.is-error { border-left-color: var(--c-accent); }
+.comments > .notice { margin-top: var(--comment-gap); } /* a result line sits under the thread, not against it */
 
 .posts { list-style: none; padding: 0; margin: 0; }
 .excerpt { margin: .35em 0 0; color: var(--c-text-2); line-height: 1.6; }
