@@ -89,17 +89,63 @@ fn offered(manifest: &toml::Table, key: &str) -> bool {
         })
 }
 
-/// What the engine refuses in a theme's `[typography]` table (or in one of its styles'), as its
-/// typed error (a locale key and values), so a caller with a language says it in that language.
-/// `None` when the table is absent or accepted.
+/// Everything wrong with a theme's `[typography]` (and its style tables) as typed errors (a
+/// locale key and values), so a caller with a language says each in that language: the shape of
+/// the style tables first, then what the engine refuses in each declaration. Empty when the
+/// table is absent or accepted.
+#[must_use]
+pub fn typography_errors(src: &str) -> Vec<plumblog_typography::Error> {
+    use plumblog_typography::Prepared;
+    let Ok(table) = toml::from_str::<toml::Table>(src) else {
+        return Vec::new();
+    };
+    let Some(Ok(decls)) = table.get("typography").map(declarations) else {
+        return Vec::new();
+    };
+    let mut out = style_shape(&table, &decls);
+    out.extend(
+        decls
+            .iter()
+            .filter_map(|(_, decl)| Prepared::new(decl, "{{fonts}}").err()),
+    );
+    out
+}
+
+/// The first of [`typography_errors`].
 #[must_use]
 pub fn typography_error(src: &str) -> Option<plumblog_typography::Error> {
-    use plumblog_typography::Prepared;
-    let table: toml::Table = toml::from_str(src).ok()?;
-    declarations(table.get("typography")?)
-        .ok()?
+    typography_errors(src).into_iter().next()
+}
+
+/// What is wrong with the style tables as a whole: no engine under them, a table for a choice
+/// the theme does not offer, or tables under more than one option (the renderer takes the type
+/// of the first option that carries one, so a second would be silently ignored).
+fn style_shape(
+    manifest: &toml::Table,
+    decls: &[(Option<String>, plumblog_typography::Declaration)],
+) -> Vec<plumblog_typography::Error> {
+    use plumblog_typography::Error;
+    let keys: Vec<&String> = decls.iter().filter_map(|(k, _)| k.as_ref()).collect();
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if decls[0].1.engine.is_none() {
+        out.push(Error::StylesNeedEngine);
+    }
+    let options: std::collections::BTreeSet<_> = keys
         .iter()
-        .find_map(|(_, decl)| Prepared::new(decl, "{{fonts}}").err())
+        .filter_map(|k| k.split_once(':').map(|(o, _)| o))
+        .collect();
+    if options.len() > 1 {
+        out.push(Error::OneStyleOption);
+    }
+    out.extend(
+        keys.into_iter()
+            .filter(|k| !offered(manifest, k))
+            .map(|k| Error::StyleNotOffered(k.clone())),
+    );
+    out
 }
 
 /// The engine's refusal as the `[typography]: key params` line a caller reports.
@@ -157,12 +203,8 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         return Ok(json.to_owned());
     };
     let decls = declarations(typography)?;
-    for (key, _) in decls.iter().filter_map(|(k, d)| Some((k.as_ref()?, d))) {
-        if !offered(&table, key) {
-            return Err(format!(
-                "[typography.styles]: {key} is not a choice of an option of this theme"
-            ));
-        }
+    if let Some(e) = style_shape(&table, &decls).first() {
+        return Err(refused(e));
     }
     let (_, decl) = &decls[0];
     let prepared = Prepared::new(decl, "{{fonts}}").map_err(|e| refused(&e))?;
@@ -174,11 +216,6 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         .skip(1)
         .filter_map(|(k, d)| Some((k.as_ref()?, d)))
     {
-        if style.engine.is_none() {
-            return Err(format!(
-                "[typography.styles]: {key} needs the engine (engine = 1)"
-            ));
-        }
         let p = Prepared::new(style, "{{fonts}}").map_err(|e| refused(&e))?;
         let (preload, preload_by_lang) = preload_lists(&p);
         by_style.insert(
