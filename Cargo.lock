@@ -630,6 +630,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "plumblog-comments"
+version = "0.1.1"
+dependencies = [
+ "plumblog-markdown",
+ "plumblog-model",
+ "unicode-properties",
+]
+
+[[package]]
 name = "plumblog-i18n"
 version = "0.1.1"
 dependencies = [
@@ -675,6 +684,7 @@ name = "plumblog-render"
 version = "0.1.1"
 dependencies = [
  "minijinja",
+ "plumblog-comments",
  "plumblog-i18n",
  "plumblog-markdown",
  "plumblog-model",
@@ -688,11 +698,11 @@ dependencies = [
 name = "plumblog-store"
 version = "0.1.1"
 dependencies = [
+ "plumblog-comments",
  "plumblog-markdown",
  "plumblog-model",
  "plumblog-syslog",
  "unicode-normalization",
- "unicode-properties",
 ]
 
 [[package]]
@@ -738,6 +748,7 @@ dependencies = [
  "idna_adapter",
  "plumblog-auth",
  "plumblog-cache",
+ "plumblog-comments",
  "plumblog-i18n",
  "plumblog-markdown",
  "plumblog-model",

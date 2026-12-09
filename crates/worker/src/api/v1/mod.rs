@@ -3,6 +3,9 @@
 //! route, checks its access and input against the table, then calls the handler. Session
 //! cookie or API token alike, except routes marked `session_only` (user admin).
 
+// The file lives with the rest of the comment code (`comments/`); declared here so its private
+// helpers (`super::`) resolve as before.
+#[path = "../../comments/api.rs"]
 mod comments;
 mod export;
 mod folder_redirects;

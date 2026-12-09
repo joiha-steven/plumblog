@@ -3,36 +3,14 @@
 //! cannot drift apart (docs/ARCHITECTURE.md, Reader site).
 
 use crate::{Post, PostStatus, SettingsStore};
-use plumblog_markdown::render_comment;
-use plumblog_model::{
-    CommentId, Error, ErrorCode, Permission, PostId, Result, Role, UserId, stable_codes,
+use plumblog_comments::allowed;
+pub use plumblog_comments::{
+    Actor, BODY_MAX, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, LINKS_MAX,
+    Moderation, NAME_MAX, NewComment, SETTING_ENABLED, check,
 };
+use plumblog_markdown::render_comment;
+use plumblog_model::{CommentId, Permission, PostId, Result, Role};
 use plumblog_syslog::{EventKind, LogSink, Scope, record};
-
-stable_codes! {
-    /// Stored in `comments.status`.
-    pub enum CommentStatus {
-        Pending => "pending",
-        Approved => "approved",
-        Spam => "spam",
-        Trashed => "trashed",
-    }
-}
-
-/// A row of `comments`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Comment {
-    pub id: CommentId,
-    pub post_id: PostId,
-    pub parent_id: Option<CommentId>,
-    pub author_name: String,
-    pub body: String,
-    /// `render_comment(body)` as of the submit; `None` for rows from before
-    /// `0004_comment_html.sql` (render them when the page is built).
-    pub body_html: Option<String>,
-    pub status: CommentStatus,
-    pub created_at: i64,
-}
 
 /// A comment in the moderation queue and its post's language, slug, title and status (for
 /// the public link, only when readers can open it, and context).
@@ -43,45 +21,6 @@ pub struct QueuedComment {
     pub post_slug: String,
     pub post_title: String,
     pub post_status: PostStatus,
-}
-
-/// Most comments counted per status: a count equal to this means "this many or more". A spam
-/// flood must not make the admin's 30-second poll read every row (D1 bills rows read).
-pub const COUNT_CAP: i64 = 1000;
-
-/// How many comments hold each status; a status with none is 0. Each is at most
-/// [`COUNT_CAP`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CommentCounts {
-    pub pending: i64,
-    pub approved: i64,
-    pub spam: i64,
-    pub trashed: i64,
-}
-
-impl CommentCounts {
-    /// Adds `n` comments of `status`, stopping at [`COUNT_CAP`].
-    pub fn add(&mut self, status: CommentStatus, n: i64) {
-        let slot = match status {
-            CommentStatus::Pending => &mut self.pending,
-            CommentStatus::Approved => &mut self.approved,
-            CommentStatus::Spam => &mut self.spam,
-            CommentStatus::Trashed => &mut self.trashed,
-        };
-        *slot = slot.saturating_add(n).min(COUNT_CAP);
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewComment {
-    pub post_id: PostId,
-    /// Must be a comment of the same post.
-    pub parent_id: Option<CommentId>,
-    pub author_name: String,
-    pub body: String,
-    pub body_html: Option<String>,
-    pub status: CommentStatus,
-    pub created_at: i64,
 }
 
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
@@ -129,119 +68,15 @@ pub trait CommentStore {
     async fn delete_comment(&self, id: CommentId) -> Result<()>;
 }
 
-/// Longest display name, in characters after trimming.
-pub const NAME_MAX: usize = 60;
-/// Longest comment, in characters after trimming.
-pub const BODY_MAX: usize = 5000;
-/// Most links in one comment, allowed or not: more is link spam.
-pub const LINKS_MAX: usize = 30;
-/// Site setting (JSON `true`/`false`) behind the admin's Comments switch; absent means on.
-/// Named `site_*` because the settings API refuses keys with a dot.
-pub const SETTING_ENABLED: &str = "site_comments";
-
-/// A comment that passed the limits: what gets stored.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Checked {
-    pub name: String,
-    /// The reader's Markdown, line breaks normalised and trimmed. [`submit`] renders it once
-    /// into `body_html`.
-    pub body: String,
-}
-
-/// Characters that draw nothing, so they could blank a display name or hide inside one
-/// ("Ann" + a tag character shows as "Ann"): every format character (`General_Category` Cf:
-/// bidi controls, zero-width characters, soft hyphen, BOM, tags...), the other
-/// `Default_Ignorable_Code_Point` code points (fillers, variation selectors, the combining
-/// grapheme joiner, reserved ranges), and U+2800, which is not ignorable but renders as a blank
-/// cell. Sorted, merged ranges for Unicode 18.0; the `invisible_table_matches_unicode` test
-/// rebuilds the set from the Unicode tables (a dev-dependency) so it cannot drift: when the
-/// test crate moves to a new Unicode version, regenerate this from the test's failure message.
-const INVISIBLE: &[(char, char)] = &[
-    ('\u{ad}', '\u{ad}'),
-    ('\u{34f}', '\u{34f}'),
-    ('\u{600}', '\u{605}'),
-    ('\u{61c}', '\u{61c}'),
-    ('\u{6dd}', '\u{6dd}'),
-    ('\u{70f}', '\u{70f}'),
-    ('\u{890}', '\u{891}'),
-    ('\u{8e2}', '\u{8e2}'),
-    ('\u{115f}', '\u{1160}'),
-    ('\u{17b4}', '\u{17b5}'),
-    ('\u{180b}', '\u{180f}'),
-    ('\u{200b}', '\u{200f}'),
-    ('\u{202a}', '\u{202e}'),
-    ('\u{2060}', '\u{206f}'),
-    ('\u{2800}', '\u{2800}'),
-    ('\u{3164}', '\u{3164}'),
-    ('\u{fe00}', '\u{fe0f}'),
-    ('\u{feff}', '\u{feff}'),
-    ('\u{ffa0}', '\u{ffa0}'),
-    ('\u{fff0}', '\u{fffb}'),
-    ('\u{110bd}', '\u{110bd}'),
-    ('\u{110cd}', '\u{110cd}'),
-    ('\u{13430}', '\u{1343f}'),
-    ('\u{1bca0}', '\u{1bca3}'),
-    ('\u{1d173}', '\u{1d17a}'),
-    ('\u{e0000}', '\u{e0fff}'),
-];
-
-/// Whether `c` draws nothing: a control (Cc) or in [`INVISIBLE`]. The body keeps such
-/// characters (the theme isolates its direction).
-fn invisible(c: char) -> bool {
-    c.is_control()
-        || INVISIBLE
-            .binary_search_by(|&(lo, hi)| {
-                if hi < c {
-                    std::cmp::Ordering::Less
-                } else if lo > c {
-                    std::cmp::Ordering::Greater
-                } else {
-                    std::cmp::Ordering::Equal
-                }
-            })
-            .is_ok()
-}
-
-/// Checks the reader's form fields.
-///
-/// # Errors
-/// `comments.name_invalid` (1-60 visible characters), `comments.body_invalid` (1-5000
-/// characters) or `comments.too_many_links` (more than 30).
-pub fn check(name: &str, body: &str) -> Result<Checked> {
-    let name = name
-        .chars()
-        .filter(|c| !invisible(*c))
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if !(1..=NAME_MAX).contains(&name.chars().count()) {
-        return Err(Error::new(ErrorCode::CommentName, "name length"));
-    }
-    // Browsers send textarea line breaks as CRLF; count and store one character per break.
-    let body = body.replace("\r\n", "\n").replace('\r', "\n");
-    let body = body.trim();
-    if !(1..=BODY_MAX).contains(&body.chars().count()) {
-        return Err(Error::new(ErrorCode::CommentBody, "body length"));
-    }
-    let links = render_comment(body).links;
-    if links > LINKS_MAX {
-        return Err(Error::new(
-            ErrorCode::CommentLinks,
-            format!("{links} links"),
-        ));
-    }
-    Ok(Checked {
-        name,
-        body: body.to_owned(),
-    })
-}
-
 /// Whether readers may comment on `post` now: the site switch is on, the post is published
 /// and its own switch is on. No auto-close.
 #[must_use]
 pub fn is_open(site_enabled: bool, post: &Post) -> bool {
-    site_enabled && post.status == PostStatus::Published && post.comments_enabled
+    plumblog_comments::is_open(
+        site_enabled,
+        post.status == PostStatus::Published,
+        post.comments_enabled,
+    )
 }
 
 /// The site switch. On by default: only JSON `false` turns it off, so a missing or odd value
@@ -313,35 +148,6 @@ pub async fn submit<S: CommentStore + LogSink>(
     Ok(id)
 }
 
-stable_codes! {
-    /// What a moderator does to a comment; the code is the `status` field of the
-    /// `comment.moderated` event.
-    pub enum Moderation {
-        Approve => "approved",
-        Spam => "spam",
-        Trash => "trashed",
-        Delete => "deleted",
-    }
-}
-
-/// Who acts, as the session or token resolved them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Actor {
-    pub id: UserId,
-    pub role: Role,
-}
-
-fn allowed(role: Option<Role>, permission: Permission) -> Result<()> {
-    match role {
-        None => Err(Error::new(ErrorCode::Unauthenticated, permission.as_str())),
-        Some(r) if r.can(permission) => Ok(()),
-        Some(r) => Err(Error::new(
-            ErrorCode::Forbidden,
-            format!("{} lacks {}", r.as_str(), permission.as_str()),
-        )),
-    }
-}
-
 /// Approves, spams, trashes or deletes a comment, then records one `comment.moderated`
 /// event (comment id, post id, new status; the actor is the scope's user). Never the
 /// comment's name or text. The store bumps the content version when readers see a change.
@@ -360,12 +166,7 @@ pub async fn moderate<S: CommentStore + LogSink>(
 ) -> Result<()> {
     allowed(actor.map(|a| a.role), Permission::ModerateComments)?;
     let comment = store.get_comment(id).await?;
-    let status = match action {
-        Moderation::Approve => Some(CommentStatus::Approved),
-        Moderation::Spam => Some(CommentStatus::Spam),
-        Moderation::Trash => Some(CommentStatus::Trashed),
-        Moderation::Delete => None,
-    };
+    let status = action.target();
     match status {
         Some(status) => store.set_comment_status(id, status).await?,
         None => store.delete_comment(id).await?,
@@ -394,65 +195,6 @@ async fn log_moderation<S: LogSink>(
 
 #[cfg(test)]
 mod tests {
-    use super::{COUNT_CAP, CommentCounts, CommentStatus, INVISIBLE, invisible};
-    use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
-
-    /// `Default_Ignorable_Code_Point` code points that are not Cf, from Unicode
-    /// `DerivedCoreProperties.txt` (the Unicode tables crate does not expose the property).
-    const IGNORABLE_NOT_FORMAT: &[(u32, u32)] = &[
-        (0x34f, 0x34f),
-        (0x115f, 0x1160),
-        (0x17b4, 0x17b5),
-        (0x180b, 0x180d),
-        (0x180f, 0x180f),
-        (0x2065, 0x2065),
-        (0x3164, 0x3164),
-        (0xfe00, 0xfe0f),
-        (0xffa0, 0xffa0),
-        (0xfff0, 0xfff8),
-        (0xe0000, 0xe0fff),
-    ];
-
-    #[test]
-    fn counts_stop_at_the_cap() {
-        let mut c = CommentCounts::default();
-        c.add(CommentStatus::Pending, COUNT_CAP - 1);
-        c.add(CommentStatus::Pending, 5);
-        c.add(CommentStatus::Spam, i64::MAX);
-        assert_eq!((c.pending, c.spam, c.approved), (COUNT_CAP, COUNT_CAP, 0));
-    }
-
-    #[test]
-    fn invisible_table_matches_unicode() {
-        let sorted = INVISIBLE.windows(2).all(|w| w[0].1 < w[1].0);
-        assert!(sorted, "INVISIBLE must be sorted and not overlap");
-        let mut wrong = Vec::new();
-        for u in 0..=0x10_ffff_u32 {
-            let Some(c) = char::from_u32(u) else { continue };
-            let want = c.is_control()
-                || c.general_category() == GeneralCategory::Format
-                || IGNORABLE_NOT_FORMAT
-                    .iter()
-                    .any(|&(lo, hi)| (lo..=hi).contains(&u))
-                || u == 0x2800;
-            let have = invisible(c);
-            if want != have {
-                wrong.push(format!("U+{u:04X} want {want}"));
-            }
-        }
-        assert!(
-            wrong.is_empty(),
-            "INVISIBLE drifted from Unicode {:?}: {}",
-            unicode_properties::UNICODE_VERSION,
-            wrong
-                .iter()
-                .take(20)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
-
     use super::{Actor, BODY_MAX, LINKS_MAX, Moderation, NAME_MAX, check, moderate};
     use super::{set_site_enabled, site_enabled};
     use crate::memory::MemoryStore;

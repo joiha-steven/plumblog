@@ -17,8 +17,10 @@ use plumblog_model::api::{
 };
 use plumblog_model::plan::{FREE, PAID};
 
-use crate::api::limit::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, OPTIONS_PER_WINDOW};
-use crate::comments::{CHECKS_PER_WINDOW, CHECKS_WINDOW_MS};
+use crate::api::limit::OPTIONS_PER_WINDOW;
+use plumblog_comments::{
+    CHECKS_PER_WINDOW, CHECKS_WINDOW_MS, COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS,
+};
 
 /// What limits a write. Each is described once, under the table ([`describe`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
