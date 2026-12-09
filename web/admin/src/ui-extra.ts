@@ -4,7 +4,7 @@ import { h } from "./dom";
 import { icon } from "./icons";
 import { loadArea, t } from "./i18n";
 import { type Route, current, isAuth } from "./router";
-import { type ToastOptions, expanded } from "./ui";
+import { type ToastOptions, expanded, toastBox } from "./ui";
 
 /** The one polite live region, made as this part loads (before any toast is shown) and never removed: a region that is new in the page is often missed by screen readers. */
 const liveRegion = (): HTMLElement => document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
@@ -75,7 +75,9 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
     clearTimeout(toastTimer);
     document.removeEventListener("keydown", reach, true);
     const held = el.contains(document.activeElement);
+    const box = el.parentElement;
     el.remove();
+    if (box?.id === "toasts" && !box.firstElementChild) box.remove();
     closers.delete(el);
     if (held && back?.isConnected) back.focus();
     // The Undo toast is gone: what stood above it drops to the bottom.
@@ -114,7 +116,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
   if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
   if (under && !o.action) el.style.setProperty("--toast-lift", `${under.offsetHeight + 8}px`);
-  document.body.append(el);
+  toastBox().append(el);
   if (o.focus) el.querySelector<HTMLElement>(".toast-act")?.focus();
   arm();
   // Emptied, then filled a moment later: the same text twice in a row is still announced.
