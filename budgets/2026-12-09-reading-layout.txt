@@ -2,3 +2,5 @@
 theme-css 1477
 # why: page-build marking of wide code and tables (render/body.rs) and the specimen seed route; CI measured wasm-gzip 1,644,022 against 1,643,174 (+848) on the merge with main 639a1ea2, before the table marking was added
 wasm-gzip 851
+# why: layout sheet grew with wide tables and code breakouts; measured 3,324 B raw against base 3,250
+typography-sheet-layout 77
