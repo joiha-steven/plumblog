@@ -1,12 +1,13 @@
 //! Scheduled posts go live on the first reader request at or after their time, not up to 10
 //! minutes later at the next cron run (which stays as the backstop). The site row every page
 //! reads already says when the next one is due (`site.next_due_at`, kept by triggers), so a
-//! request with nothing due pays no extra read.
+//! request with nothing due pays no extra read. The same row carries the stored `this_year`,
+//! which goes stale at its year's end the same way (cleared here when no daily run did it).
 
 use std::cell::Cell;
 
 use plumblog_syslog::{Scope, request_id};
-use worker::{Env, Request, console_warn};
+use worker::{Env, Request, console_log, console_warn};
 
 use super::db::Db;
 use crate::d1::D1Store;
@@ -56,17 +57,30 @@ pub async fn version(d1: &D1Store, req: &Request, env: &Env) -> Result<u64, Stri
 
 async fn publish_and_read(d1: &D1Store, req: &Request) -> Result<u64, String> {
     let db = Db(d1);
-    let (version, due_at) = db.head().await?;
+    let (version, due_at, stale_at) = db.head().await?;
     let now = now_ms();
-    if !should_publish(due_at, now, LAST_TRY.with(Cell::get)) {
+    let last_try = LAST_TRY.with(Cell::get);
+    let publish = should_publish(due_at, now, last_try);
+    // The same rule for a stored this_year past its year (the daily run that clears it
+    // stopped): the first request clears it, and every page is drawn again with full dates.
+    let expire = should_publish(stale_at, now, last_try);
+    if !publish && !expire {
         return Ok(version);
     }
     let ray = req.headers().get("cf-ray").ok().flatten();
     let scope = Scope::new(request_id(ray.as_deref(), || format!("due{now}")), None);
-    crate::webhooks::publish_job(d1, &scope).await;
+    if expire {
+        match d1.put_this_year(None, now).await {
+            Ok(()) => console_log!("{} this_year: stale, cleared", scope.log_prefix()),
+            Err(e) => console_warn!("{} this_year: clearing failed: {e}", scope.log_prefix()),
+        }
+    }
+    if publish {
+        crate::webhooks::publish_job(d1, &scope).await;
+    }
     match db.head().await {
-        Ok((after, due_at)) => {
-            if due_at.is_some_and(|t| t <= now) {
+        Ok((after, due_at, stale_at)) => {
+            if due_at.is_some_and(|t| t <= now) || stale_at.is_some_and(|t| t <= now) {
                 LAST_TRY.with(|c| c.set(now));
             }
             Ok(after)

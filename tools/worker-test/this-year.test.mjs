@@ -93,4 +93,20 @@ describe("turning date_hide_year on before any daily run", () => {
     else assert.doesNotMatch(on[year], /\d{4}/, `on: ${on[year]}`);
     assert.match(on[last], new RegExp(`${last}$`), "last year's date keeps its year");
   });
+
+  test("a year left stale by a stopped daily run is cleared by the first request, then an option save sets it again", async () => {
+    const year = String(new Date(T).getUTCFullYear());
+    const stored = () => w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v;
+    // As if the cron stopped in 2020: the year 2020 is past Dec 29 12:00 UTC of 2020.
+    d1Exec(w.state, "UPDATE settings SET value_json = '2020' WHERE key = 'this_year'");
+    const v = contentVersion(w);
+    const shown = await dates();
+    assert.equal(stored(), "null", "the request cleared it");
+    assert.ok(contentVersion(w) > v, "and moved the content version, so no cached page keeps it");
+    assert.match(shown[year], new RegExp(`${year}$`), "every date has its year");
+    assert.equal(stored(), "null", "a second request writes nothing more");
+    await api("PUT", "/themes/spring/options/date_hide_year", { value: true });
+    const want = settled(Date.now());
+    assert.equal(stored(), want === "null" ? "null" : want, "an option save stores the settled year again");
+  });
 });

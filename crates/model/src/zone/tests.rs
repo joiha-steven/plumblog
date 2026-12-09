@@ -1,4 +1,4 @@
-use super::{Zone, civil_utc, names, settled_year};
+use super::{Zone, civil_utc, names, settled_until, settled_year};
 
 fn z(name: &str) -> Zone {
     Zone::parse(name).unwrap()
@@ -175,4 +175,14 @@ fn the_settled_year_is_unset_from_dec_29_noon_to_jan_3_noon() {
     // The first run to store 2027 (Jan 4) comes after UTC-12's New Year (Jan 1, 12:00 UTC).
     assert_eq!(settled_year(utc(2027, 1, 3, 3, 10)), None);
     assert_eq!(settled_year(utc(2027, 1, 4, 3, 10)), Some(2027));
+}
+
+#[test]
+fn a_year_is_settled_until_dec_29_noon_and_not_a_second_later() {
+    for year in [1999, 2026, 2027, 2028] {
+        let end = settled_until(year);
+        assert_eq!(end, utc(i64::from(year), 12, 29, 12, 0));
+        assert_eq!(settled_year(end - 1), Some(year));
+        assert_eq!(settled_year(end), None);
+    }
 }

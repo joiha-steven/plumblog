@@ -178,5 +178,13 @@ pub fn settled_year(secs: i64) -> Option<i32> {
     (before == civil_utc(secs.saturating_add(SETTLED_MARGIN_SECS)).0).then_some(before)
 }
 
+/// The first second (since the epoch) at which `year` is no longer [`settled_year`]: the next
+/// New Year (UTC) less [`SETTLED_MARGIN_SECS`], Dec 29 12:00 UTC. A stored year is stale from
+/// then on whatever wrote it, so a site whose daily run stopped can tell without the run.
+#[must_use]
+pub fn settled_until(year: i32) -> i64 {
+    rule::days_from_civil(i64::from(year) + 1, 1, 1) * 86_400 - SETTLED_MARGIN_SECS
+}
+
 #[cfg(test)]
 mod tests;

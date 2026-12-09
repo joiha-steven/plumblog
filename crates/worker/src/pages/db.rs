@@ -61,10 +61,11 @@ impl<S: SettingsStore> Db<'_, S> {
 }
 
 impl<S: SiteStore> Db<'_, S> {
-    /// The content version and when the next scheduled post is due (`site.next_due_at`).
+    /// The content version, when the next scheduled post is due (`site.next_due_at`), and when
+    /// the stored `this_year` goes stale (ms, `plumblog_model::zone::settled_until`).
     /// 1 query; plus 1 R2 read per document the first time an isolate meets an installed
     /// theme or plugin set.
-    pub async fn head(&self) -> Result<(u64, Option<i64>), String> {
+    pub async fn head(&self) -> Result<(u64, Option<i64>, Option<i64>), String> {
         // The same row names the installed packages, so choosing them costs no other query.
         let head = self.0.site_head().await.map_err(err)?;
         crate::theme_package::select(
@@ -74,14 +75,17 @@ impl<S: SiteStore> Db<'_, S> {
         .await;
         let v = head.content_version;
         let version = u64::try_from(v).map_err(|_| format!("negative content version {v}"))?;
-        Ok((version, head.next_due_at))
+        let stale_at = head
+            .this_year
+            .map(|y| plumblog_model::zone::settled_until(y).saturating_mul(1000));
+        Ok((version, head.next_due_at, stale_at))
     }
 }
 
 impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'_, S> {
     // 1 query ([`Db::head`]).
     async fn content_version(&self) -> Result<u64, String> {
-        self.head().await.map(|(v, _)| v)
+        self.head().await.map(|(v, _, _)| v)
     }
 
     // 1 query.

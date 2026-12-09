@@ -4,7 +4,8 @@ use plumblog_model::{Result, Role, TokenScope, UserId};
 
 use super::{MemoryStore, State, conflict, invalid, next_rowid, next_seq, user_not_found};
 use crate::{
-    Admin, NewSession, NewUser, ProfileUpdate, Session, SiteStore, User, UserStore, page_len,
+    Admin, NewSession, NewUser, ProfileUpdate, Session, SiteHead, SiteStore, User, UserStore,
+    page_len,
 };
 
 impl State {
@@ -108,6 +109,18 @@ fn last_owner(id: UserId) -> plumblog_model::Error {
 impl SiteStore for MemoryStore {
     async fn content_version(&self) -> Result<i64> {
         Ok(self.read(|s| s.content_version))
+    }
+
+    async fn site_head(&self) -> Result<SiteHead> {
+        Ok(self.read(|s| SiteHead {
+            content_version: s.content_version,
+            // As D1's site_head: the this_year setting in the same read.
+            this_year: s
+                .settings
+                .get(plumblog_model::api::THIS_YEAR_SETTING)
+                .and_then(|(v, _)| v.trim().parse().ok()),
+            ..SiteHead::default()
+        }))
     }
 }
 

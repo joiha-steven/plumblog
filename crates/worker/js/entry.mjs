@@ -175,13 +175,16 @@ const notModified = (etag) => new Response(null, { status: 304, headers: { etag,
  * For a search (`q` set) a miss is `[key, tag]`, for fetch to store wasm's answer under.
  */
 async function cached(req, url, env, ctx, q) {
-  const row = await env.DB.prepare("SELECT content_version, theme_package, next_due_at FROM site WHERE id = 1").first();
+  const row = await env.DB.prepare("SELECT content_version, theme_package, next_due_at, (SELECT value_json FROM settings WHERE key = 'this_year') AS this_year FROM site WHERE id = 1").first();
   const version = row?.content_version;
   if (!Number.isSafeInteger(version) || version < 0) throw new Error(`content_version is ${JSON.stringify(version)}`);
   // A scheduled post is due (site.next_due_at, migration 0039): one request goes to wasm, which
   // publishes it first (pages::due). If that leaves the same time due (a failing publish), pages
   // come from cache until pages::due's RETRY_MS has passed; the cron stays the backstop.
-  const due = row.next_due_at, now = Date.now();
+  // A stored this_year past its year (zone::settled_until, Dec 29 12:00 UTC: the daily run that
+  // clears it stopped) is due the same way: wasm clears it, and every page shows full dates.
+  const year = Number.parseInt(row.this_year, 10), stale = Number.isSafeInteger(year) ? Date.UTC(year, 11, 29, 12) : null;
+  const due = row.next_due_at === null ? stale : stale === null ? row.next_due_at : Math.min(row.next_due_at, stale), now = Date.now();
   if (due !== null && now >= due && (due !== dueTry[0] || now - dueTry[1] >= 10_000)) {
     dueTry = [due, now];
     return null;

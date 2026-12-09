@@ -48,8 +48,22 @@ Why 60 hours: readers live from UTC-12 to UTC+14. The first New Year is Dec 31 1
 Dec 30 run already stores null, and if it is missed the Dec 31 run still comes first. The last
 New Year is Jan 1 12:00 UTC; the next year is stored on Jan 4, after it. Around New Year every
 date shows its year for a few days, which is always correct. A site that has never had a daily
-run (or turns the toggle on before one) gets `this_year` from its next theme or plugin option
-save, in the same batch and only when unset, so turning the toggle on takes effect at once.
+run (or turns the toggle on before one) gets the settled year from any theme or plugin option
+save, in the same batch and written as the daily run writes it (only when it differs, never near
+New Year), so turning the toggle on takes effect at once.
+
+**A stopped daily run.** A stored year Y is right only until `settled_until(Y)`, Dec 29 12:00
+UTC of Y, whatever wrote it. The row every request already reads (`site`, with `next_due_at`)
+now carries `this_year` by a subselect, so no new query: from that instant the first request
+goes to wasm (as for a due scheduled post, `pages/due.rs`, `entry.mjs`), which stores null; the
+write bumps the content version, so no cached page keeps a yearless date. Rejected: storing the
+day it was written and ignoring a value over 2 days old at render. Render would read the clock
+(two renders of one version could differ), pages cached under the old version (edge `s-maxage`
+of a year) would still be served, and the daily run writes only on change, so a healthy site's
+value is always older than 2 days. The expiry is exact and needs neither. Deploys set the cron
+on every path: `blog deploy` (`crates/cli/src/deploy.rs`, `cron()`, fails loudly as
+`deployed_cron_failed` with `cli.error.cron_failed`) and the Deploy button's generated config
+(`crates/cli/src/deploy_button.rs`, `triggers.crons`).
 
 ## Cost
 

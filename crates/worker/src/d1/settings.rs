@@ -67,15 +67,20 @@ impl D1Store {
     /// # Errors
     /// The write's storage error; the daily job logs it and the next day's run retries.
     pub async fn put_this_year(&self, year: Option<i32>, now: i64) -> Result<()> {
+        let s = self.this_year_stmt(year, now)?;
+        self.exec(s).await.map(drop)
+    }
+
+    /// [`Self::put_this_year`]'s statement, for a batch of its own or another's.
+    fn this_year_stmt(&self, year: Option<i32>, now: i64) -> Result<Stmt> {
         let value = year.map_or_else(|| "null".to_owned(), |y| y.to_string());
-        let s = self.stmt(
+        self.stmt(
             "put_this_year",
             "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
              ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
              updated_at = excluded.updated_at WHERE value_json IS NOT excluded.value_json",
             &[text(THIS_YEAR_SETTING), text(&value), int(now)?],
-        )?;
-        self.exec(s).await.map(drop)
+        )
     }
 }
 
@@ -207,17 +212,13 @@ impl SettingsStore for D1Store {
                 int(now)?,
             ],
         )?;
-        // A site that has never had its daily run (or turns on date_hide_year before it) gets
-        // this_year now, in the same batch: the toggle works at once instead of after 03:10
-        // UTC. Only when unset, so the daily job stays its one writer after that.
+        // The settled year rides along, as the daily run would store it: the toggle works at
+        // once on a site that never had a daily run, and a year left stale by a stopped run is
+        // replaced. Near New Year (no settled year) nothing is written; an unchanged value
+        // writes nothing either (no version bump of its own).
         let mut writes = vec![up];
         if let Some(year) = plumblog_model::zone::settled_year(now / 1000) {
-            writes.push(self.stmt(
-                "put_option",
-                "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
-                 ON CONFLICT (key) DO NOTHING",
-                &[text(THIS_YEAR_SETTING), text(&year.to_string()), int(now)?],
-            )?);
+            writes.push(self.this_year_stmt(Some(year), now)?);
         }
         self.batch("put_option", writes).await.map(drop)
     }
