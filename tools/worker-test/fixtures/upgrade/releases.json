@@ -1,0 +1,6 @@
+{
+  "about": "Released versions the upgrade test (upgrade.test.mjs) starts from: the signed release asset plumblog-bundle-v<version>.tar.gz, checked against this sha256 (the release's SHA256SUMS line). After each release, add its line (skill release).",
+  "releases": [
+    { "version": "0.1.1", "sha256": "361a1cd4fcb30d89a422582321394eacaba87d196765782b5dd573bf347894c5" }
+  ]
+}

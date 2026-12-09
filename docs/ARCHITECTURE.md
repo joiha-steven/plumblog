@@ -603,6 +603,7 @@ Language tags are normalised first (`vi-VN` is `vi`; `zh`, `zh-CN` are `zh-hans`
 | Browser | admin flows in Node with a DOM (`scripts/admin-test`); the admin in WebKit (`scripts/webkit-smoke`) | CI |
 | Performance | Lighthouse 100 + CLS 0 (skills `admin-lighthouse`, `reader-lighthouse`); CPU scaling (`scripts/check`), budgets (`scripts/perf`) | local, CI |
 | Migrations | applied to the latest demo backup, no rows lost (skill `migration-drill`) | local |
+| Upgrade | each release in `tools/worker-test/fixtures/upgrade/releases.json` (its signed bundle, sha256 pinned) builds the sample blog `fixtures/upgrade/site.json` through its own API; this tree's migrations and Worker take over the same D1 and R2, and `golden-check.mjs` compares every post, media row, R2 object (bytes by sha256), comment, redirect, owner setting and feed item, field by field, plus what readers get (images, language links, redirects, draft 404). Restore and Cloud drills reuse the checker | CI (`upgrade.test.mjs`) |
 
 Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users never need it.
 

@@ -1,0 +1,30 @@
+{
+  "about": "The sample blog upgrade.test.mjs builds with a released Worker (releases.json) through its own HTTP API, then upgrades. Files are relative to this one; {{ref}} in Markdown becomes that media item's URL. Vietnamese text is written as \\u escapes (the repo keeps non-ASCII to locales). The scheduled post's time is set at run time (now + 1 day).",
+  "owner": { "login": "owner", "slug": "owner", "display_name": "Ch\u1ee7 blog", "password": "upgrade golden pass 1" },
+  "settings": {
+    "site_title": "S\u1ed5 tay b\u1ebfp",
+    "site_lang": "vi",
+    "site_languages": ["vi", "en"],
+    "multilang": "by_lang"
+  },
+  "media": [
+    { "ref": "photo", "file": "../gps/photo.jpg", "name": "bat-pho.jpg", "mime": "image/jpeg", "width": 64, "height": 48, "alt": "B\u00e1t ph\u1edf n\u00f3ng" },
+    {
+      "ref": "cover", "jpeg_header": true, "name": "cover.jpg", "mime": "image/jpeg", "width": 1600, "height": 1200, "alt": "",
+      "variants": [{ "file": "../variant-480.webp", "mime": "image/webp", "width": 480, "height": 360 }]
+    }
+  ],
+  "posts": [
+    {
+      "ref": "pho", "lang": "vi", "slug": "pho-ha-noi-cu", "rename_to": "pho-ha-noi", "status": "published", "comments_enabled": true, "published_at": "2026-11-01T08:00:00Z",
+      "title": "Ph\u1edf H\u00e0 N\u1ed9i", "markdown": "N\u01b0\u1edbc d\u00f9ng ninh t\u1eeb x\u01b0\u01a1ng b\u00f2, th\u01a1m qu\u1ebf h\u1ed3i.\n\n![B\u00e1t ph\u1edf n\u00f3ng]({{photo}})\n\n\u0102n k\u00e8m qu\u1ea9y v\u00e0 chanh."
+    },
+    {
+      "ref": "pho-en", "translation_of": "pho", "lang": "en", "slug": "hanoi-pho", "status": "published", "published_at": "2026-11-02T08:00:00Z", "cover": "cover",
+      "title": "Hanoi pho", "markdown": "A broth simmered from beef bones, with cinnamon and star anise.\n\n![A hot bowl of pho]({{photo}})"
+    },
+    { "ref": "draft", "lang": "vi", "slug": "ban-nhap-bi-mat", "status": "draft", "title": "B\u1ea3n nh\u00e1p b\u00ed m\u1eadt", "markdown": "Ch\u01b0a ai \u0111\u01b0\u1ee3c \u0111\u1ecdc d\u00f2ng n\u00e0y." },
+    { "ref": "later", "lang": "en", "slug": "next-week", "status": "scheduled", "title": "Next week", "markdown": "Out on its date, once." }
+  ],
+  "comments": [{ "post": "pho", "name": "Lan", "body": "Ngon qu\u00e1, c\u1ea3m \u01a1n c\u00f4ng th\u1ee9c!", "status": "approved" }]
+}

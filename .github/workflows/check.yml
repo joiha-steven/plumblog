@@ -80,6 +80,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libavif-bin
           python3 -m pip install --user --break-system-packages pillow==11.3.0
+      # upgrade.test.mjs starts from signed release bundles (tools/worker-test/fixtures/upgrade/
+      # releases.json pins each sha256; the test checks it and fails on a failed download).
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: matrix.shard != 1
+        with:
+          path: ~/.cache/plumblog-releases
+          key: releases-${{ hashFiles('tools/worker-test/fixtures/upgrade/releases.json') }}
       - name: Worker tests (shards 2 to 8)
         if: matrix.shard != 1
         run: scripts/worker-test
