@@ -1,10 +1,6 @@
 # why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured 49,616 B by crates/render/tests/extensions.rs on a merge with main 639a1ea2 (cap 48,142 before this file)
 theme-css 1477
-# why: wasm growth vs main by twiggy: code +6.5 KB (wide code and table marking in render/body.rs inlined into Theme::body_data, the image hint); the layout sheet is minified at build time (crates/render/build.rs), so its comments are not in the wasm; the specimen is contract-tests only and not in the release build; after the build-time minify CI had 1,727 B gzip to spare of the earlier 3,875, so 2,148 + 3
-wasm-gzip 2151
 
-# why: same growth as wasm-gzip (code +6.5 KB, no specimen in the release build); after the build-time minify CI had 1,341 B raw to spare of the earlier 7,766, so 6,425 + 3
-wasm-raw 6428
 # why: the layout sheet keeps its why-comments again (minified at build time, so the wasm does not carry them); 3,334 B raw vs base 3,250
 typography-sheet-layout 87
 # why: guides/theme.md documents the layout sheet and its hooks (#wide, #full); measured 44381 by CI on a merge with main (cap 44,325)

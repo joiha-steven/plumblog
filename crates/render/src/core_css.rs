@@ -67,7 +67,15 @@ mod tests {
                 include_str!("../../../typography/sheets/layout.css"),
             ),
         ];
-        for (name, src) in sources {
+        // Every sheet the core ships is checked: a fourth one must be added to `sources` too.
+        let names = super::core_css_names();
+        assert_eq!(
+            names.len(),
+            sources.len(),
+            "a sheet is missing from this test"
+        );
+        for name in names {
+            let (_, src) = sources.iter().find(|(n, _)| *n == name).expect(name);
             assert_eq!(load(&[name.to_owned()]), css::minify(src), "{name}");
         }
     }
