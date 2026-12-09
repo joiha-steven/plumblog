@@ -8,12 +8,17 @@
 .img-app { width: var(--sp-48); height: var(--sp-48); object-fit: contain; border-radius: var(--r-10); }
 .img-card { display: grid; place-items: center; width: min(100%, var(--pop-w-lg)); aspect-ratio: 191 / 100; border-radius: var(--r-12); border: 1px solid var(--line); background: var(--field); overflow: hidden; }
 .img-fill { width: 100%; height: 100%; object-fit: cover; }
+/* No social image: a small note box like the icon tiles beside it, not a 1.91:1 card. */
+.img-card.img-empty { width: auto; aspect-ratio: auto; padding: var(--sp-12) var(--sp-16); background: transparent; }
 .from-line { margin-top: calc(-1 * var(--sp-8)); }
 .plug-list { display: grid; }
 .plug-ico { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-round); border: 1px solid var(--line-ctl); background: var(--key); box-shadow: var(--sh-rest); color: var(--muted); flex: none; }
 .plug-head { display: flex; align-items: center; gap: var(--sp-12); }
 /* The Save row of General and of the theme options: sticky at the bottom of the view, so a long form keeps Save and its message in reach.
    On phones the scroller's padding already keeps it above the bottom bar; the strip from there to the screen edge is filled, so no text shows around the bar. */
+/* Shown only while the form has unsaved edits (settings-savebar.ts). The page's scroll box gets the bar's height as scroll padding while it shows (settings-savebar.ts), so a focused field is never left under it. */
+.save-bar[hidden] { display: none; }
+.opts [id^="set-"] { scroll-margin-top: var(--sp-16); }
 .save-bar { position: sticky; bottom: 0; z-index: var(--z-sticky-in); padding-block: var(--sp-12); background: var(--surface); border-top: 1px solid var(--line); }
 @media (max-width: 767px) {
   .settings { grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); }
@@ -58,3 +63,25 @@
 .ext-desc { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
 .pk-end { display: flex; align-items: center; flex: none; min-height: var(--ctl); }
 .pk-end .usr-tag { margin-inline-start: 0; }
+/* An uploaded package's id can be long: it wraps, and its version moves to the next line instead of being cut off. */
+.ext[data-pkg] .pk-main > .pk-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-8); min-height: var(--ctl); line-height: var(--lh-snug); white-space: normal; overflow-wrap: anywhere; }
+.ext[data-pkg] .ext-ver { margin-inline-start: 0; }
+
+/* General's jump list: under "General" in the section list from 1024 px, a row of links on top of the form below that.
+   Headings land clear of the edge when jumped to. */
+.jump a { text-decoration: none; }
+.jump a[aria-current="location"] { color: var(--text); }
+.jump-row { display: flex; flex-wrap: wrap; column-gap: var(--sp-4); max-width: var(--measure); margin-bottom: var(--sp-16); }
+.jump-row a { display: inline-flex; align-items: center; min-height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); color: var(--muted); font: var(--type-small); }
+.jump-row a[aria-current="location"] { background: var(--field); }
+.jump-sub { display: none; }
+@media (min-width: 1024px) {
+  .jump-row { display: none; }
+  .jump-sub { display: grid; }
+}
+/* Phones: the section tabs fade on each side that has more to scroll to (settings-tabs.ts sets data-fade only when they overflow). */
+@media (max-width: 767px) {
+  .settings > .tabs-fade { --fade-s: black; --fade-e: black; -webkit-mask-image: linear-gradient(to right, var(--fade-s), black var(--sp-48), black calc(100% - var(--sp-48)), var(--fade-e)); mask-image: linear-gradient(to right, var(--fade-s), black var(--sp-48), black calc(100% - var(--sp-48)), var(--fade-e)); }
+  .settings > .tabs-fade[data-fade~="start"] { --fade-s: transparent; }
+  .settings > .tabs-fade[data-fade~="end"] { --fade-e: transparent; }
+}

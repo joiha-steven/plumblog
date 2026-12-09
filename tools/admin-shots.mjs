@@ -511,7 +511,7 @@ const STATES = [
         Object.defineProperty(navigator, "onLine", { get: () => false });
         dispatchEvent(new Event("offline"));
       });
-      await page.waitForSelector(".usr select:disabled");
+      await page.waitForSelector(".usr [data-act=more]:disabled");
     },
   ],
   [
@@ -519,7 +519,8 @@ const STATES = [
     "/admin/settings/users",
     ".usr",
     async (page) => {
-      await page.locator('.usr[data-id="4"] [data-act=delete]').click();
+      await page.locator('.usr[data-id="4"] [data-act=more]').click();
+      await page.locator(".usr-del").click();
       await page.waitForSelector(".confirm");
       await settle(page, ".pop");
     },
@@ -529,7 +530,10 @@ const STATES = [
     "/admin/settings/users?users=last_owner",
     ".usr",
     async (page) => {
-      await page.locator('.usr[data-id="2"] select').selectOption("writer");
+      await page.locator('.usr[data-id="2"] [data-act=more]').click();
+      await page.getByRole("menuitem").first().click();
+      await page.locator(".usr-pick").selectOption("writer");
+      await page.locator(".usr-pick-act .primary").click();
       await page.waitForSelector(".auth-alert:not(:empty)");
     },
   ],

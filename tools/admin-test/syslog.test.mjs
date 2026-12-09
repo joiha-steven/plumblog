@@ -336,7 +336,8 @@ test("screen: the log sits in the Settings frame with System log as the current 
   assert.ok(nav, "the Settings section list");
   assert.equal(nav.querySelector('a[aria-current="page"]').getAttribute("href"), "/admin/settings/log");
   assert.ok([...nav.querySelectorAll("a")].some((a) => a.getAttribute("href") === "/admin/settings"), "General links back");
-  assert.ok(body.querySelector(".settings-main > .filters"), "filters inside the content column");
+  assert.equal(body.querySelector(".settings-main > .sec > h2").textContent, "admin.syslog.title", "titled like the other sections");
+  assert.ok(body.querySelector(".settings-main > .sec > .filters"), "filters inside the content column, under the title");
   assert.ok(body.querySelector(".settings-main .log-btn"), "entries inside the content column");
 });
 
