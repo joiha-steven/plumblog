@@ -64,6 +64,7 @@ impl CommentStore for MemoryStore {
                     created_at: comment.created_at,
                     links: comment.links,
                     edited_at: None,
+                    edit_locked: false,
                 },
             );
             Ok(id)
@@ -172,6 +173,10 @@ impl CommentStore for MemoryStore {
                 .get_mut(&id)
                 .ok_or_else(|| not_found("comment", id.0))?;
             let visible = c.status == CommentStatus::Approved || status == CommentStatus::Approved;
+            // Approving a comment that waited closes its author's edit window for good.
+            if c.status == CommentStatus::Pending && status == CommentStatus::Approved {
+                c.edit_locked = true;
+            }
             c.status = status;
             if visible {
                 s.bump();

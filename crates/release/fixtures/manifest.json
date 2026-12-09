@@ -4267,8 +4267,8 @@
     },
     {
       "expect": {
-        "count": 10,
-        "sha256": "d5fc9f2c86a8bf2af14b5364072f54b7e79fef45170585015bf9327dea43f9de"
+        "count": 11,
+        "sha256": "b41ff18f3563028076e3aabf2b5f93236cbff7ed05ef6ccc3291b2f18c47aa6e"
       },
       "input": {
         "migration": "0041_commenters.sql"

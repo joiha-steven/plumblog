@@ -19,13 +19,22 @@ one level deep, and an author may fix or take back a comment for 15 minutes.
   key hash must be the comment's `commenter_id`, and the comment must be `pending` or `approved`
   (spam and trashed are the moderator's). Edit keeps the status; an approved comment stays
   approved and bumps the page version. Delete is a soft trash, never a cascade, so replies stay.
+  A comment a moderator approved while it was pending is closed to its author for good
+  (`comments.edit_locked`, set by the same UPDATE that sets the status): approving the first
+  comment makes the browser trusted, and without this the author could swap the approved text
+  inside the window and have it shown at once, unmoderated. Comments a trusted browser posts
+  straight to the page keep the normal window.
   Refusals reuse `auth.forbidden` (not yours, no key) and `comments.closed` (window over); the
   readable messages are C3's.
+- **Judged before written.** A reply target (and its thread root, which must be shown too) is
+  checked before the commenter row is created, so a refused post leaves nothing behind; the
+  key cookie is still set on a refusal, so a retry is the same browser. Unknown `action=` values
+  are refused. Edit and delete act only through the URL of the comment's own post.
 - **One route.** Edit, delete and forget post to the comment form's own URL with `action=`, so the
   route table is unchanged and each write passes the same Turnstile and per-address gate (a wrong
   key costs a D1 read like a post does). Forget only clears the cookie.
 - **Schema.** Migration 0041 adds `commenters` and four nullable columns on `comments`
-  (`commenter_id`, `author_user_id`, `reply_to_id`, `edited_at`), nothing backfilled. Each new
+  (`commenter_id`, `author_user_id`, `reply_to_id`, `edited_at`, `edit_locked`), nothing backfilled. Each new
   foreign key has a partial index (`WHERE col IS NOT NULL`): a parent delete finds children by
   index (pinned by `crates/comments/tests/plan.rs`), and a reader without a key writes no extra
   index row. The `version_comments_update` trigger is recreated to watch the columns a reader can

@@ -78,6 +78,23 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
         ok("by hash", db.commenter_by_key_hash("ann").await)?.map(|b| b.status),
         Some(CommenterStatus::Trusted)
     )?;
+    // But the comment that earned the trust is closed to its author: they cannot swap its text
+    // now that it is shown. Neither edit nor delete.
+    fails(
+        "edit after the approval that trusted the browser",
+        edit_own(db, "ann", p, first.id, "swapped", ms(T0 + 11)).await,
+        ErrorCode::CommentsClosed,
+    )?;
+    fails(
+        "delete after that approval",
+        delete_own(db, "ann", p, first.id, ms(T0 + 11)).await,
+        ErrorCode::CommentsClosed,
+    )?;
+    eq!(
+        "the text is the one the owner approved",
+        ok("get", db.get_comment(first.id).await)?.body.as_str(),
+        "hello"
+    )?;
     let (k, r, pid, at) = send("ann", None, p);
     let second = ok(
         "second post",

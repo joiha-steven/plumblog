@@ -291,7 +291,7 @@ async fn own_comment<S: CommentStore>(
         return Err(forbidden());
     }
     let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
-    if !trust::may_edit(comment.created_at, now) {
+    if comment.edit_locked || !trust::may_edit(comment.created_at, now) {
         return Err(plumblog_model::Error::new(
             plumblog_model::ErrorCode::CommentsClosed,
             "edit window over",

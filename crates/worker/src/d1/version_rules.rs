@@ -109,8 +109,9 @@ pub const TABLES: &[(&str, Class)] = &[
                 "reply_to_id",
                 "edited_at",
             ],
-            // `commenter_id` is a browser's identity, never on a page.
-            ignored: &["id", "created_at", "commenter_id"],
+            // `commenter_id` is a browser's identity and `edit_locked` its author's right to edit:
+            // neither is on a page.
+            ignored: &["id", "created_at", "commenter_id", "edit_locked"],
             insert: Some("NEW.status = 'approved'"),
             update: Some("OLD.status = 'approved' OR NEW.status = 'approved'"),
             // A reply removed by the cascade fires its own delete trigger.

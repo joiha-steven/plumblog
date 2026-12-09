@@ -17,6 +17,7 @@ fn comment(id: i64, parent: Option<i64>, post: i64, status: CommentStatus) -> Co
         created_at: 0,
         links: CommentRefs::default(),
         edited_at: None,
+        edit_locked: false,
     }
 }
 

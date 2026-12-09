@@ -65,6 +65,9 @@ pub struct Comment {
     pub links: CommentRefs,
     /// Unix ms of the last edit by its author; `None` if never edited.
     pub edited_at: Option<i64>,
+    /// Set when a moderator approved the comment while it was pending: the author can no
+    /// longer edit or take it back (approval made their browser trusted).
+    pub edit_locked: bool,
 }
 
 /// Most comments counted per status: a count equal to this means "this many or more". A spam

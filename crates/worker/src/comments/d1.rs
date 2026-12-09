@@ -10,7 +10,7 @@ use super::{
 };
 
 pub(super) const COMMENT_COLS: &str = "id, post_id, parent_id, author_name, body, body_html, \
-     status, created_at, commenter_id, author_user_id, reply_to_id, edited_at";
+     status, created_at, commenter_id, author_user_id, reply_to_id, edited_at, edit_locked";
 
 fn read_comment(r: &mut Row) -> Result<Comment> {
     Ok(Comment {
@@ -28,6 +28,7 @@ fn read_comment(r: &mut Row) -> Result<Comment> {
             reply_to_id: r.opt_int()?.map(CommentId),
         },
         edited_at: r.opt_int()?,
+        edit_locked: r.int()? != 0,
     })
 }
 
@@ -183,7 +184,7 @@ impl CommentStore for D1Store {
         let s = self.stmt(
             "list_comments_by_status",
             "SELECT c.id, c.post_id, c.parent_id, c.author_name, c.body, c.body_html, c.status, \
-             c.created_at, c.commenter_id, c.author_user_id, c.reply_to_id, c.edited_at, p.lang, p.slug, p.title, p.status FROM comments c JOIN posts p ON p.id = c.post_id \
+             c.created_at, c.commenter_id, c.author_user_id, c.reply_to_id, c.edited_at, c.edit_locked, p.lang, p.slug, p.title, p.status FROM comments c JOIN posts p ON p.id = c.post_id \
              WHERE c.status = ?1 AND (?2 IS NULL OR (c.created_at, c.id) > (?2, ?3)) \
              ORDER BY c.created_at, c.id LIMIT ?4",
             &[
@@ -227,7 +228,9 @@ impl CommentStore for D1Store {
     async fn set_comment_status(&self, id: CommentId, status: CommentStatus) -> Result<()> {
         let up = self.stmt(
             "set_comment_status",
-            "UPDATE comments SET status = ? WHERE id = ?",
+            "UPDATE comments SET status = ?1, \
+             edit_locked = CASE WHEN status = 'pending' AND ?1 = 'approved' THEN 1 ELSE edit_locked END \
+             WHERE id = ?2",
             &[text(status.as_str()), bound(id.0)],
         )?;
         let results = self.batch("set_comment_status", vec![up]).await?;
