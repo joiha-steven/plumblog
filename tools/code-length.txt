@@ -26,7 +26,6 @@
 859 crates/worker/src/api/mod.rs
 970 crates/worker/src/api/v1/lang_budget.rs
 1307 crates/worker/src/api/v1/media.rs
-1046 crates/worker/src/api/v1/media_clean.rs
 1477 crates/worker/src/api/v1/posts.rs
 1040 crates/worker/src/api/v1/settings.rs
 1003 crates/worker/src/d1/posts.rs

@@ -318,6 +318,74 @@ fn sha256_conflict(e: Error) -> Error {
     }
 }
 
+impl D1Store {
+    /// `MediaStore::replace_media_variants`, but only while the row still holds `r2_key`, the
+    /// original the new size was made from and named after: a clean committed in between moved
+    /// the item, and appending this size would put the old name back in a cleaned row.
+    /// `MediaCleanConflict` then; `Conflict` when only the sizes changed (re-read and retry).
+    /// `stripped`: the new size was stripped with `Mode::All`; when it was not, the row's
+    /// `stripped` mark goes to 0 (one file it names may now carry metadata), else it stays.
+    pub(crate) async fn replace_media_variants_at(
+        &self,
+        id: MediaId,
+        r2_key: &str,
+        expected: &str,
+        new: &str,
+        stripped: bool,
+    ) -> Result<()> {
+        let s = self.stmt(
+            "replace_media_variants",
+            // A row losing its mark drops its hash, as in `replace_media_variants` (d1/media.rs).
+            "UPDATE media SET variants_json = ?4, stripped = stripped AND ?5, \
+             sha256 = CASE WHEN stripped = 1 AND ?5 = 0 THEN NULL ELSE sha256 END \
+             WHERE id = ?1 AND variants_json = ?2 AND r2_key = ?3",
+            &[
+                bound(id.0),
+                text(expected),
+                text(r2_key),
+                text(new),
+                flag(stripped),
+            ],
+        )?;
+        let results = self.batch("replace_media_variants", vec![s]).await?;
+        // One row by id; D1's change count adds rows triggers wrote (migration 0039).
+        if Self::changes("replace_media_variants", &results[0])? > 0 {
+            return Ok(());
+        }
+        let now = plumblog_store::MediaStore::get_media(self, id).await?;
+        Err(if now.r2_key == r2_key {
+            Error::new(
+                ErrorCode::Conflict,
+                format!("media {} variants changed since read", id.0),
+            )
+        } else {
+            Error::new(
+                ErrorCode::MediaCleanConflict,
+                format!(
+                    "media {} was cleaned while the size was added: add it again",
+                    id.0
+                ),
+            )
+        })
+    }
+
+    /// Images not yet cleaned: the count `GET /api/v1/media/uncleaned` answers (`blog media clean`
+    /// sets `stripped`). Files and videos are never counted: their metadata cannot be removed.
+    pub(crate) async fn media_uncleaned(&self) -> Result<i64> {
+        let s = self.stmt(
+            "media_uncleaned",
+            "SELECT COUNT(*) FROM media WHERE stripped = 0 AND kind = 'picture'",
+            &[],
+        )?;
+        let mut r = self
+            .rows(s)
+            .await?
+            .pop()
+            .ok_or_else(|| storage("media_uncleaned", "no row"))?;
+        r.int()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{FIND_BY_SHA256, MEDIA_COLS, REPLACE_VARIANTS_SQL};

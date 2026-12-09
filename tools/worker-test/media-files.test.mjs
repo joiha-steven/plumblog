@@ -368,24 +368,19 @@ describe("pictures take the sniffed extension too, and covers are checked everyw
   });
 });
 
-describe("media clean leaves files alone", () => {
-  test("status counts only pictures and says how many files are kept; stage and commit refuse a file", async () => {
+describe("the uncleaned count leaves files alone", () => {
+  test("GET /api/v1/media/uncleaned counts only pictures, never a file", async () => {
     const lone = await up("lone2.pdf", "application/pdf", PDF);
     assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: true } })).status, 204);
     try {
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
       const pic = await call("POST", `/api/v1/media?${new URLSearchParams({ name: "old.png", mime: "image/png", width: 1, height: 1 })}`, { raw: png });
       w.exec(`UPDATE media SET stripped = 0 WHERE id = ${pic.json.id};`);
-      const st = await call("GET", "/api/v1/media/clean/status");
+      const st = await call("GET", "/api/v1/media/uncleaned");
       assert.equal(st.status, 200, st.bytes.toString());
       const pictures = w.query("SELECT COUNT(*) AS n FROM media WHERE stripped = 0 AND kind = 'picture'")[0].n;
       assert.equal(st.json.left, pictures);
-      assert.equal(st.json.files_kept, w.query("SELECT COUNT(*) AS n FROM media WHERE kind <> 'picture'")[0].n);
-      assert.ok(st.json.files_kept >= 1);
-      const stage = await call("POST", `/api/v1/media/${lone.json.id}/clean/stage`, { body: { part: "original" } });
-      assert.equal(stage.status, 415, stage.bytes.toString());
-      const commit = await call("POST", "/api/v1/media/clean/commit", { body: { items: [{ id: lone.json.id, stem: "0123456789abcdef", original: { key: "media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef.pdf", etag: "x" }, variants: [] }] } });
-      assert.equal(commit.status, 415, commit.bytes.toString());
+      assert.ok(w.query("SELECT COUNT(*) AS n FROM media WHERE kind <> 'picture'")[0].n >= 1, "a file is stored and not counted");
       assert.equal(w.query(`SELECT stripped FROM media WHERE id = ${lone.json.id}`)[0].stripped, 0);
     } finally {
       assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value: false } })).status, 204);
