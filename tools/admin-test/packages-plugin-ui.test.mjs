@@ -307,6 +307,13 @@ test("Remove shows only on installed rows, under the state line; the end keeps i
   for (const [end, has] of state) assert.equal(has, end === "Use", `row with "${end}"`);
 });
 
+test("the stopped plugin version (kept for Use again) has no Remove; another installed one does", async () => {
+  const { box } = await mount([{ ...row("acme/halt", "1.0.0", "installed"), stopped: true }, row("acme/halt", "0.9.0", "installed")]);
+  const removable = [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-name").textContent, [...r.querySelectorAll("button")].some((b) => b.textContent === "Remove")]);
+  assert.equal(removable.length, 2, JSON.stringify(removable));
+  assert.deepEqual(removable.map(([, has]) => has), [false, true], JSON.stringify(removable));
+});
+
 test("Remove asks first, then deletes by the encoded path; the list is drawn again, a toast, focus on the heading", async () => {
   const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => ({ ok: true, value: { packages: ROWS.filter((r) => !(r.id === "studio/analytics-and-very-long-plugin-identifier-for-wrapping" && r.version === "2.0.0")) } }) });
   const before = box.querySelectorAll(".pk").length;

@@ -7,7 +7,7 @@
  * makes the stopped version `previous` (and the `previous` it had before drops to `installed`), so the row offers Use again,
  * one click to bring it back. Using a plugin does not turn it on: its switch in the list above does.
  * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
- * Remove (a version that is neither in use nor previous) deletes it from the blog, after a question; the zip can be uploaded again.
+ * Remove (a version that is neither in use, previous nor stopped) deletes it from the blog, after a question; the zip can be uploaded again.
  * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
  */
 
@@ -22,6 +22,8 @@ interface Row {
   version: string;
   status: "active" | "previous" | "installed";
   signed: boolean;
+  /** The plugin version a stop left (sent only when true): offered as Use again. */
+  stopped?: boolean;
   /** Outside hosts a plugin says it talks to; the upload answer has it, the list may not. */
   hosts?: string[];
 }
@@ -248,7 +250,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
         ? act(t("admin.packages.stop"), (b) => stop(r, b))
         : act(r.status === "previous" ? (back(r) ? t("admin.packages.rollback") : t("admin.packages.plugin_use_again")) : t("admin.packages.use"), (b) => use(r, b));
     // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
-    const extra = r.status === "installed" ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
+    // Not the stopped plugin version: the server keeps it for Use again (409).
+    const extra = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
     const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra, end });
     row.dataset.pkg = `${r.id}@${r.version}`;
     return row;
