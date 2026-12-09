@@ -64,8 +64,11 @@ test("a repeat of a public image comes from the edge cache with the same bytes a
   post = await api("POST", "/posts", { slug: "plums", title: "Plums", markdown: `![plum](${media.src})`, status: "published", published_at: T - 86_400_000 });
   const first = await get(media.src);
   assert.equal(first.res.status, 200);
-  await sleep(500); // the cache write runs after the response
-  const second = await get(media.src);
+  let second = await get(media.src);
+  for (let i = 0; i < 50 && second.res.headers.get("x-plumblog-cache") !== "hit"; i++) {
+    await sleep(100); // the cache write runs after the response
+    second = await get(media.src);
+  }
   assert.equal(second.res.headers.get("x-plumblog-cache"), "hit", "served by the entry from the Cache API");
   assert.ok(second.bytes.equals(bytes));
   assert.equal(second.res.headers.get("cache-control"), "public, max-age=31536000, immutable", "the intended Cache-Control comes back");
@@ -87,4 +90,19 @@ test("unpublishing the post that uses the image makes the next request a 404", a
   await api("PATCH", `/posts/${post.id}`, { status: "draft", published_at: null, expected_version: post.version });
   const after = await get(media.src);
   assert.equal(after.res.status, 404, "the old edge copy is unreachable");
+});
+
+// Over the edge cap the file stays with R2: never kept, so a repeat is never a hit. A PDF is
+// stored as sent (an image upload would be re-encoded and shrink), so it can be made that big.
+test("a file over 10 MiB is never edge-cached", async () => {
+  const body = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(10 * 1024 * 1024 + 1, 0x20), Buffer.from("\n%%EOF\n")]);
+  const m = await api("POST", `/media?${new URLSearchParams({ name: "big.pdf", mime: "application/pdf" })}`, undefined, body);
+  await api("POST", "/posts", { slug: "big", title: "Big", markdown: `[big](${m.src})`, status: "published", published_at: T - 86_400_000 });
+  for (let i = 0; i < 2; i++) {
+    const r = await get(m.src);
+    assert.equal(r.res.status, 200);
+    assert.ok(r.bytes.length > 10 * 1024 * 1024, "the whole file is served");
+    await sleep(300);
+    assert.notEqual(r.res.headers.get("x-plumblog-cache"), "hit", `request ${i + 1}`);
+  }
 });

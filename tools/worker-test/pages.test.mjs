@@ -49,7 +49,7 @@ test("home renders, then comes from the versioned cache", async () => {
 
 test("a matching ETag gets 304 with no body", async () => {
   const etag = (await get("/reading-on-screens")).headers.get("etag");
-  assert.match(etag, /^W\/"\d+-[\d.]+"$/);
+  assert.match(etag, /^W\/"\d+-[\d.]+(-[\w-]+)?"$/);
   const res = await get("/reading-on-screens", { headers: { "if-none-match": etag } });
   assert.equal(res.status, 304);
   assert.equal(await res.text(), "");

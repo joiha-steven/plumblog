@@ -368,7 +368,7 @@ export default class extends WorkerEntrypoint {
     const h = res.headers;
     const p = h.get("x-plumblog-package"), t = h.get("x-plumblog-theme");
     if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (p ? `-p${p}` : t ? `-t${t}` : "") === miss[1]) put(ctx, miss[0], res);
-    if (mkey && res.status === 200 && /^public/.test(h.get("cache-control")) && Number(h.get("content-length")) <= MEDIA_EDGE_MAX) put(ctx, mkey, res);
+    if (mkey && res.status === 200 && /^public/.test(h.get("cache-control")) && (n => n > 0 && n <= MEDIA_EDGE_MAX)(Number(h.get("content-length")))) put(ctx, mkey, res);
     return out(res);
   }
 

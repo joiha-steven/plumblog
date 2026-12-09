@@ -64,13 +64,24 @@ pub fn redirect_cache_control(short: bool) -> &'static str {
     }
 }
 
-/// The `ETag` of the pages of one content version, theme and engine build: the same inputs mean
-/// the same bytes, so browsers may revalidate. Weak (`W/`): Cloudflare drops a strong `ETag` from
-/// any HTML it rewrites (the demo's pages had none, so every visit re-downloaded the page) and
-/// weakens it on compression, but keeps a weak one. The match is weak either way.
+/// The `ETag` of the pages of one content version, theme, engine build and deployed Worker
+/// version (`deploy_id`: none when the binding is missing): the same inputs mean the same bytes,
+/// so browsers may revalidate. The deploy id is in it because a deploy changes templates and the
+/// `?v=` asset stamps with no content edit: a browser holding the old page must get the new one
+/// (the cache keys carry the id for the same reason). Weak (`W/`): Cloudflare drops a strong `ETag`
+/// from any HTML it rewrites and weakens it on compression, but keeps a weak one; the match is
+/// weak either way.
 #[must_use]
-pub fn etag(version: u64, theme_tag: &str, engine_version: &str) -> String {
-    format!("W/\"{version}{theme_tag}-{engine_version}\"")
+pub fn etag(
+    version: u64,
+    theme_tag: &str,
+    engine_version: &str,
+    deploy_id: Option<&str>,
+) -> String {
+    match deploy_id {
+        Some(id) => format!("W/\"{version}{theme_tag}-{engine_version}-{id}\""),
+        None => format!("W/\"{version}{theme_tag}-{engine_version}\""),
+    }
 }
 
 /// Whether an `If-None-Match` header names `etag` (RFC 9110 weak comparison: a listed tag, `W/`

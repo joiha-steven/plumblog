@@ -45,11 +45,23 @@ fn headers_are_unchanged() {
     assert_eq!(INTENDED, "x-plumblog-cache-control");
     assert_eq!(redirect_cache_control(true), "public, max-age=3600");
     assert_eq!(redirect_cache_control(false), PAGE_CACHE_CONTROL);
-    assert_eq!(etag(2497, "", "0.1.1"), "W/\"2497-0.1.1\"");
+    assert_eq!(etag(2497, "", "0.1.1", None), "W/\"2497-0.1.1\"");
     assert_eq!(
-        etag(2497, "-t0123456789abcdef", "0.1.1"),
+        etag(2497, "-t0123456789abcdef", "0.1.1", None),
         "W/\"2497-t0123456789abcdef-0.1.1\""
     );
+}
+
+#[test]
+fn a_deploy_changes_the_etag() {
+    let e = |id| etag(7, "", "0.1.1", id);
+    assert_eq!(e(Some("abc-1")), "W/\"7-0.1.1-abc-1\"");
+    assert_ne!(
+        e(Some("abc-1")),
+        e(Some("abc-2")),
+        "same content, new deploy: no 304"
+    );
+    assert_ne!(e(Some("abc-1")), e(None));
 }
 
 #[test]
