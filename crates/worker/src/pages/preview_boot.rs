@@ -3,7 +3,12 @@
 //! The frame is an opaque-origin sandbox that runs the theme's scripts, so the editor cannot read
 //! its document. A small block first in `<head>` posts `ready`, `scroll` and `script-error` to the
 //! editor and takes `init` and `scheme` back. Every message carries the frame's nonce, which the
-//! editor made for that one frame and sent in the form.
+//! editor made for that one frame and sent in the form; only the parent window is listened to.
+//! `init` applies the scheme and reading position, then `applied` is sent once the theme's fonts are
+//! in (at most 1.5 s), so the frame is shown without a font swap. A storage call throws a
+//! `SecurityError` only in this opaque frame, so a script error carries `s` to be told apart from a
+//! real failure. The script is written compactly on purpose: it is embedded in the wasm, whose raw
+//! size is capped.
 
 use plumblog_model::{Error, ErrorCode, Result};
 
@@ -62,7 +67,7 @@ mod tests {
     fn script_goes_after_the_mark_with_the_nonce() {
         let html = format!("<head>{}<title>x</title>", super::super::PREVIEW_MARK);
         let out = inject(html.clone(), "0123456789abcdef");
-        assert!(out.contains("var N = \"0123456789abcdef\""));
+        assert!(out.contains("var N=\"0123456789abcdef\""));
         assert!(out.find("<script>") > out.find(super::super::PREVIEW_MARK));
         assert!(out.find("<script>") < out.find("<title>"));
         assert_eq!(inject(html.clone(), ""), html);

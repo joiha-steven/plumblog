@@ -700,7 +700,7 @@ test("POST /api/preview renders an unsaved draft with the theme, never cached or
   assert.match(html, /href="\/theme\/[^"]+"/, "the theme's files");
   assert.match(html, /<html[^>]* lang="vi"/);
   assert.match(html, /spring\.js/, "the theme's script stays: it runs in the opaque-origin frame");
-  assert.doesNotMatch(html, /plumblog-preview-channel|var N = /, "no channel without a nonce");
+  assert.doesNotMatch(html, /plumblog-preview-channel|var N=/, "no channel without a nonce");
   // Nothing was saved: the draft exists only in the request.
   const list = await (await fetch(w.url + "/api/v1/posts?per_page=100", { headers: { cookie: `__Host-plumblog_session=${session}` } })).json();
   assert.ok(!JSON.stringify(list).includes("Ch\u01b0\u01a1ng m\u1ed9t"));
@@ -1139,9 +1139,9 @@ test("Preview: a theme script that needs browser storage gets its own notice", a
 test("POST /api/preview: a nonce is echoed into the page's channel, and a bad one is 400", async () => {
   const nonce = "0123456789abcdef0123456789abcdef";
   const html = await (await previewPost({ title: "T", body: "B", nonce })).text();
-  assert.match(html, /var N = "0123456789abcdef0123456789abcdef"/);
-  assert.ok(html.indexOf("plumblog-preview") < html.indexOf("var N ="), "after the mark, first in the head");
-  assert.ok(html.indexOf("var N =") < html.indexOf("spring.js"), "before any script of the theme");
+  assert.match(html, /var N="0123456789abcdef0123456789abcdef"/);
+  assert.ok(html.indexOf("plumblog-preview") < html.indexOf("var N="), "after the mark, first in the head");
+  assert.ok(html.indexOf("var N=") < html.indexOf("spring.js"), "before any script of the theme");
   const bad = await previewPost({ title: "T", body: "B", nonce: 'x"</script><script>alert(1)' });
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).field, "nonce");

@@ -202,6 +202,8 @@ test("serveAsset: listed files only, the same headers as before, from the edge c
     assert.equal(r.status, 200);
     assert.equal(await r.text(), css);
     assert.deepEqual(Object.fromEntries(r.headers), {
+      // Public files: the editor's preview frame has an opaque origin and fetches fonts with `Origin: null`.
+      "access-control-allow-origin": "*",
       "cache-control": "public, max-age=31536000, immutable",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "content-type": "text/css",
