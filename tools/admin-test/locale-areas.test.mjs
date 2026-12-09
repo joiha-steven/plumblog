@@ -33,6 +33,7 @@ const LOADS = {
   "editor/find.ts": ["editor"], // find and replace, loaded on the first Mod-f
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
+  "auth/tokens.ts": ["account", "auth"], // the account page's token section, its own chunk loaded beside it
   "api/media-client.ts": [], // shows no text
   "api/media-parts.ts": [], // the upload in parts: shows no text
   "units.ts": [], // number and time formats, no text; loaded by Settings after its first paint

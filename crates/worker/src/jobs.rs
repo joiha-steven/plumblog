@@ -4,7 +4,8 @@
 //! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log, old
 //! deliveries and expired sessions, deletes old visitor salts and, last, aborts uploads in parts
 //! left unfinished for a day (`media_upload::cleanup`) and, last, the once-a-day update check
-//! (`api::v1::update::daily_check`), and the runs of 00:20-01:29
+//! (`api::v1::update::daily_check`); right after the upkeep it checks installed themes' update
+//! indexes (`package_updates::daily`); the runs of 00:20-01:29
 //! roll up finished stats days (`stats::rollup`). Each job stands alone: one failing never
 //! skips the others. The JS entry's cron gate (`js/entry.mjs`, `due`) runs this only when one
 //! of these has work: a change to when a job has work must change the gate too
@@ -18,6 +19,7 @@ use worker::{Env, console_error, console_log, js_sys};
 
 use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
+use crate::package_updates::PACKAGE_UPDATES_JOB;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
 use crate::webhooks::{self, PUBLISH_JOB};
@@ -82,6 +84,22 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     let mut used = gate + published;
     if daily {
         used += daily_jobs(&store, &scope).await;
+        // Installed themes' update indexes, right after the upkeep and in a share of its own: the
+        // pre-render below takes every call it is left, and a pre-render is repeated every 10
+        // minutes where this runs once a day (a run too short of calls skips it unmarked).
+        let packages = crate::package_updates::daily(
+            env,
+            &store,
+            &scope,
+            scheduled_ms,
+            u64::try_from(now_ms()).unwrap_or_default(),
+            webhooks::SUBREQUESTS
+                .saturating_sub(used)
+                .min(crate::package_updates::MAX_CALLS),
+        )
+        .await;
+        crate::subrequests::lap(PACKAGE_UPDATES_JOB, packages);
+        used += packages;
         // After the daily upkeep, in what it left: salts live in R2, apart from D1's tables.
         let salts = rollup::salt_cleanup(env, &scope, rollup::left(used)).await;
         crate::subrequests::lap(SALT_JOB, salts);

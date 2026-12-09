@@ -318,7 +318,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* High contrast would turn the fills into the page colour and the mark would vanish: draw it in the text colour. */
 @media (forced-colors: active) { .mark::before, .mark::after { forced-color-adjust: none; background-color: CanvasText; } }
 .mark.lg { width: var(--mark-size-lg); height: var(--mark-size-lg); }
-.nav { display: grid; gap: var(--sp-2); }
+.nav { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .side .cap { padding: var(--sp-20) var(--sp-12) var(--sp-6); }
 .side .spacer { flex: 1; min-height: var(--sp-16); }
 .main { min-width: 0; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
@@ -345,7 +345,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav .sub .dot.trashed { background: var(--faint); }
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
 /* The posts sub-items are filled in place as their counts arrive; the wrapper adds no box. */
-.nav-subs { display: contents; }
+.nav li, .nav-subs { display: contents; }
 /* Settings section list: a column beside the page, kept in view while it scrolls. */
 .subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */
@@ -367,7 +367,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 1099px) {
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-24) var(--sp-8); align-items: flex-start; }
-  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .me .who { display: none; }
+  .side .site-id > span, .nav .count, .nav .sub, .side .cap { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }
   .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
@@ -401,6 +401,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .nav a[aria-current="page"] .i, .me:is([aria-expanded="true"], [aria-current="page"]) .i { color: var(--signal); }
   .main { padding-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); }
 }
+/* The rail shows icons alone; the names stay for screen readers (an icon-only link had no name). */
+@media (min-width: 600px) and (max-width: 1099px) { .nav .lbl, .me .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
 /* ===== Page header: title left, actions right, search always the rightmost control ===== */
 .head { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--sp-8); height: var(--head-h); padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); background: var(--surface); }
 .head h1 { font: var(--type-page); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -835,7 +837,7 @@ a.trow:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 @media (max-width: 899px) { .ed-top .lt { display: none; } }
 
 /* The first-run checklist on Posts: a card of steps, each with its action and a way to skip it. */
-.onb { display: grid; gap: var(--sp-8); padding: var(--sp-16); margin: 0 var(--gutter) var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background-color: var(--surface); }
+.onb { display: grid; gap: var(--sp-8); max-width: var(--measure-wide); padding: var(--sp-16); margin: 0 var(--gutter) var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background-color: var(--surface); }
 .onb[hidden] { display: none; }
 .onb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-12); }
 .onb-head h2 { font: var(--type-section); margin: 0; }
