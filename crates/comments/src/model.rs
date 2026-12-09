@@ -1,6 +1,6 @@
 //! What a comment is: the row types and counts every layer shares.
 
-use plumblog_model::{CommentId, PostId, stable_codes};
+use plumblog_model::{CommentId, PostId, UserId, stable_codes};
 
 stable_codes! {
     /// Stored in `comments.status`.
@@ -10,6 +10,43 @@ stable_codes! {
         Spam => "spam",
         Trashed => "trashed",
     }
+}
+
+/// A browser that has commented (`commenters.id`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CommenterId(pub i64);
+
+stable_codes! {
+    /// Stored in `commenters.status`: `new` waits for moderation until one comment is
+    /// approved, `trusted` posts at once, `blocked` is stored as spam.
+    pub enum CommenterStatus {
+        New => "new",
+        Trusted => "trusted",
+        Blocked => "blocked",
+    }
+}
+
+/// A row of `commenters`: a browser, known by the hash of the key in its cookie.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commenter {
+    pub id: CommenterId,
+    /// Hex SHA-256 of the cookie value; the key itself is never stored.
+    pub key_hash: String,
+    pub name: String,
+    pub status: CommenterStatus,
+    pub created_at: i64,
+}
+
+/// Who and what a comment is tied to; all `None` for a plain reader comment of the old kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommentRefs {
+    /// The browser that wrote it.
+    pub commenter_id: Option<CommenterId>,
+    /// Set for a reply by the owner or a writer (the "Author" badge).
+    pub author_user_id: Option<UserId>,
+    /// The comment answered. `parent_id` is the thread root; for a reply to a reply this is
+    /// the reply and `parent_id` its root.
+    pub reply_to_id: Option<CommentId>,
 }
 
 /// A row of `comments`.
@@ -25,6 +62,9 @@ pub struct Comment {
     pub body_html: Option<String>,
     pub status: CommentStatus,
     pub created_at: i64,
+    pub links: CommentRefs,
+    /// Unix ms of the last edit by its author; `None` if never edited.
+    pub edited_at: Option<i64>,
 }
 
 /// Most comments counted per status: a count equal to this means "this many or more". A spam
@@ -63,5 +103,14 @@ pub struct NewComment {
     pub body: String,
     pub body_html: Option<String>,
     pub status: CommentStatus,
+    pub created_at: i64,
+    pub links: CommentRefs,
+}
+
+/// A new browser; the key itself is never passed on, only its hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewCommenter {
+    pub key_hash: String,
+    pub name: String,
     pub created_at: i64,
 }

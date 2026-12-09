@@ -7,13 +7,18 @@
 mod gate;
 mod model;
 mod rules;
+pub mod trust;
 mod view;
 
 pub use gate::{
     CHECKS_PER_WINDOW, CHECKS_WINDOW_MS, COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, CheckCounts,
     MAX_TOKEN_LEN, token_well_shaped,
 };
-pub use model::{COUNT_CAP, Comment, CommentCounts, CommentStatus, NewComment};
+pub use model::{
+    COUNT_CAP, Comment, CommentCounts, CommentRefs, CommentStatus, Commenter, CommenterId,
+    CommenterStatus, NewComment, NewCommenter,
+};
+pub use plumblog_model::CommentId;
 pub use rules::{
     Actor, BODY_MAX, Checked, LINKS_MAX, Moderation, NAME_MAX, SETTING_ENABLED, allowed, check,
     is_open,
@@ -25,3 +30,6 @@ mod tests;
 
 #[cfg(test)]
 mod gate_tests;
+
+#[cfg(test)]
+mod trust_tests;

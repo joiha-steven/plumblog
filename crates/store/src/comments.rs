@@ -5,8 +5,9 @@
 use crate::{Post, PostStatus, SettingsStore};
 use plumblog_comments::allowed;
 pub use plumblog_comments::{
-    Actor, BODY_MAX, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, LINKS_MAX,
-    Moderation, NAME_MAX, NewComment, SETTING_ENABLED, check,
+    Actor, BODY_MAX, COUNT_CAP, Checked, Comment, CommentCounts, CommentRefs, CommentStatus,
+    Commenter, CommenterId, CommenterStatus, LINKS_MAX, Moderation, NAME_MAX, NewComment,
+    NewCommenter, SETTING_ENABLED, check,
 };
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, Permission, PostId, Result, Role};
@@ -66,6 +67,25 @@ pub trait CommentStore {
     async fn set_comment_status(&self, id: CommentId, status: CommentStatus) -> Result<()>;
     /// `NotFound`. Replies (at any depth) go too; bumps if any deleted comment was approved.
     async fn delete_comment(&self, id: CommentId) -> Result<()>;
+    /// `InvalidInput` if `key_hash` is taken (a hash collision of random keys, or a replay).
+    async fn add_commenter(&self, commenter: NewCommenter) -> Result<Commenter>;
+    /// The browser behind a key hash, if any.
+    async fn commenter_by_key_hash(&self, key_hash: &str) -> Result<Option<Commenter>>;
+    /// `NotFound`. A comment of a blocked browser is stored as spam by the caller; this only
+    /// changes the row.
+    async fn set_commenter_status(&self, id: CommenterId, status: CommenterStatus) -> Result<()>;
+    /// Makes a `new` browser `trusted`; any other status is left alone. Not an error when the
+    /// browser is already trusted or blocked, or gone.
+    async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()>;
+    /// `NotFound`. Replaces the text and sets `edited_at`; the status stays. Bumps the content
+    /// version if the comment is approved.
+    async fn edit_comment(
+        &self,
+        id: CommentId,
+        body: &str,
+        body_html: &str,
+        edited_at: i64,
+    ) -> Result<()>;
 }
 
 /// Whether readers may comment on `post` now: the site switch is on, the post is published
@@ -138,6 +158,7 @@ pub async fn submit<S: CommentStore + LogSink>(
             body: comment.body,
             status: CommentStatus::Pending,
             created_at: i64::try_from(now_ms).unwrap_or(i64::MAX),
+            links: CommentRefs::default(),
         })
         .await?;
     let event = scope
@@ -170,6 +191,12 @@ pub async fn moderate<S: CommentStore + LogSink>(
     match status {
         Some(status) => store.set_comment_status(id, status).await?,
         None => store.delete_comment(id).await?,
+    }
+    // Approving a first comment is the owner vouching for that browser.
+    if action == Moderation::Approve
+        && let Some(commenter) = comment.links.commenter_id
+    {
+        store.trust_commenter_if_new(commenter).await?;
     }
     log_moderation(store, scope, actor, &comment, action, now_ms, report).await;
     Ok(())

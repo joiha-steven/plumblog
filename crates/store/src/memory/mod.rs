@@ -29,8 +29,8 @@ use plumblog_model::{
 use plumblog_syslog::Event;
 
 use crate::{
-    ApiToken, ChallengePurpose, Comment, Delivery, Invite, Media, Passkey, PluginState, Post,
-    Redirect, Revision, Series, Session, Tag, User, Webhook,
+    ApiToken, ChallengePurpose, Comment, Commenter, CommenterId, Delivery, Invite, Media, Passkey,
+    PluginState, Post, Redirect, Revision, Series, Session, Tag, User, Webhook,
 };
 
 /// In-memory store. `RefCell` because traits take `&self` like the D1 impl.
@@ -50,6 +50,7 @@ struct Sequences {
     posts: i64,
     revisions: i64,
     comments: i64,
+    commenters: i64,
 }
 
 /// One value per table; post tags live in `Post::tag_ids`.
@@ -83,6 +84,7 @@ struct State {
     /// `redirect_prefixes`, by folder (`from_path` is the folder).
     folder_redirects: BTreeMap<String, Redirect>,
     comments: BTreeMap<CommentId, Comment>,
+    commenters: BTreeMap<CommenterId, Commenter>,
     /// key -> (`value_json`, `updated_at`)
     settings: BTreeMap<String, (String, i64)>,
     /// (`owner_kind` code, `owner_id`, key) -> (`value_json`, `updated_at`)
@@ -134,6 +136,7 @@ impl Default for State {
             folder_redirects: BTreeMap::new(),
             generated_keys: BTreeMap::new(),
             comments: BTreeMap::new(),
+            commenters: BTreeMap::new(),
             settings: BTreeMap::new(),
             options: BTreeMap::new(),
             plugins: BTreeMap::new(),

@@ -506,6 +506,7 @@ pub fn comment(
         body_html: None,
         status,
         created_at: T0,
+        links: crate::CommentRefs::default(),
     }
 }
 

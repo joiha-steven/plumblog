@@ -5,7 +5,8 @@ use plumblog_model::{CommentId, PostId, Result};
 
 use super::{MemoryStore, invalid, next_seq, not_found};
 use crate::{
-    Comment, CommentCounts, CommentStatus, CommentStore, NewComment, QueuedComment, page_len,
+    Comment, CommentCounts, CommentStatus, CommentStore, Commenter, CommenterId, CommenterStatus,
+    NewComment, NewCommenter, QueuedComment, page_len,
 };
 
 #[expect(
@@ -31,6 +32,21 @@ impl CommentStore for MemoryStore {
                     parent.0, comment.post_id.0
                 )));
             }
+            if let Some(c) = comment.links.commenter_id
+                && !s.commenters.contains_key(&c)
+            {
+                return Err(invalid(format!("commenter {} does not exist", c.0)));
+            }
+            if let Some(r) = comment.links.reply_to_id
+                && s.comments
+                    .get(&r)
+                    .is_none_or(|c| c.post_id != comment.post_id)
+            {
+                return Err(invalid(format!(
+                    "reply target {} is not on post {}",
+                    r.0, comment.post_id.0
+                )));
+            }
             let id = CommentId(next_seq(&mut s.seq.comments));
             if comment.status == CommentStatus::Approved {
                 s.bump();
@@ -46,6 +62,8 @@ impl CommentStore for MemoryStore {
                     body_html: comment.body_html,
                     status: comment.status,
                     created_at: comment.created_at,
+                    links: comment.links,
+                    edited_at: None,
                 },
             );
             Ok(id)
@@ -187,6 +205,77 @@ impl CommentStore for MemoryStore {
                 .any(|d| s.comments[d].status == CommentStatus::Approved);
             s.comments.retain(|k, _| !doomed.contains(k));
             if approved {
+                s.bump();
+            }
+            Ok(())
+        })
+    }
+    async fn add_commenter(&self, c: NewCommenter) -> Result<Commenter> {
+        self.write(|s| {
+            if s.commenters.values().any(|x| x.key_hash == c.key_hash) {
+                return Err(invalid("commenter key hash is taken"));
+            }
+            let id = CommenterId(next_seq(&mut s.seq.commenters));
+            let commenter = Commenter {
+                id,
+                key_hash: c.key_hash,
+                name: c.name,
+                status: CommenterStatus::New,
+                created_at: c.created_at,
+            };
+            s.commenters.insert(id, commenter.clone());
+            Ok(commenter)
+        })
+    }
+
+    async fn commenter_by_key_hash(&self, key_hash: &str) -> Result<Option<Commenter>> {
+        Ok(self.read(|s| {
+            s.commenters
+                .values()
+                .find(|c| c.key_hash == key_hash)
+                .cloned()
+        }))
+    }
+
+    async fn set_commenter_status(&self, id: CommenterId, status: CommenterStatus) -> Result<()> {
+        self.write(|s| {
+            s.commenters
+                .get_mut(&id)
+                .ok_or_else(|| not_found("commenter", id.0))?
+                .status = status;
+            Ok(())
+        })
+    }
+
+    async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()> {
+        self.write(|s| {
+            if let Some(c) = s.commenters.get_mut(&id)
+                && c.status == CommenterStatus::New
+            {
+                c.status = CommenterStatus::Trusted;
+            }
+            Ok(())
+        })
+    }
+
+    async fn edit_comment(
+        &self,
+        id: CommentId,
+        body: &str,
+        body_html: &str,
+        edited_at: i64,
+    ) -> Result<()> {
+        self.write(|s| {
+            let c = s
+                .comments
+                .get_mut(&id)
+                .ok_or_else(|| not_found("comment", id.0))?;
+            let approved = c.status == CommentStatus::Approved;
+            body.clone_into(&mut c.body);
+            c.body_html = Some(body_html.to_owned());
+            c.edited_at = Some(edited_at);
+            if approved {
+                // `edited_at` is watched too, so an edit always changes what readers see.
                 s.bump();
             }
             Ok(())

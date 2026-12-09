@@ -209,6 +209,7 @@ fn build(translations: bool, bare: bool) -> Fixture {
             body_html: Some("<p>Nice</p>\n".into()),
             status: CommentStatus::Approved,
             created_at: 1_500_000,
+            links: plumblog_store::CommentRefs::default(),
         }))
         .unwrap();
     }
@@ -226,6 +227,7 @@ fn build(translations: bool, bare: bool) -> Fixture {
             body_html: Some("<p>Hidden</p>\n".into()),
             status: CommentStatus::Approved,
             created_at: 1_500_000,
+            links: plumblog_store::CommentRefs::default(),
         }))
         .unwrap();
     }
