@@ -26,16 +26,31 @@ pub(super) fn manifest_assets(src: &str, manifest: &toml::Table) -> Vec<(Option<
     }
     paths.extend(strings(manifest.get("js").and_then(|j| j.get("files"))));
     // A theme on the typography engine ships the files of its font set in assets/fonts.
-    let set = manifest
-        .get("typography")
+    // So does each style that brings its own set (`[typography.styles.<option>.<value>]`).
+    let typography = manifest.get("typography");
+    let mut sets: Vec<&str> = typography
         .and_then(|t| t.get("font_set"))
-        .and_then(toml::Value::as_str);
-    paths.extend(
-        set.and_then(plumblog_typography::set_files)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|f| format!("assets/fonts/{f}")),
-    );
+        .and_then(toml::Value::as_str)
+        .into_iter()
+        .collect();
+    for table in typography
+        .and_then(|t| t.get("styles"))
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|by_option| by_option.values())
+        .filter_map(toml::Value::as_table)
+        .flat_map(toml::Table::values)
+    {
+        sets.extend(table.get("font_set").and_then(toml::Value::as_str));
+    }
+    for set in sets {
+        paths.extend(
+            plumblog_typography::set_files(set)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|f| format!("assets/fonts/{f}")),
+        );
+    }
     paths
         .into_iter()
         .filter(|p| p.starts_with("assets/"))
@@ -44,4 +59,22 @@ pub(super) fn manifest_assets(src: &str, manifest: &toml::Table) -> Vec<(Option<
             (line, p)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::manifest_assets;
+
+    #[test]
+    fn a_styles_own_font_set_files_are_asked_for_too() {
+        let src = "[typography]\nengine = 1\nfont_set = \"system\"\n\n[typography.styles.style.x]\nfont_set = \"writer\"\n";
+        let manifest: toml::Table = toml::from_str(src).unwrap();
+        let paths = manifest_assets(src, &manifest);
+        assert!(
+            paths
+                .iter()
+                .any(|(_, p)| p.starts_with("assets/fonts/inter")),
+            "{paths:?}"
+        );
+    }
 }
