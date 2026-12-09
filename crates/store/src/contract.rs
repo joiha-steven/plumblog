@@ -5,6 +5,7 @@
 
 mod accounts;
 mod anonymity;
+mod browser;
 mod counts;
 mod deliveries;
 mod export;
@@ -222,6 +223,7 @@ cases! {
     site::comment_delete_cascades,
     site::comment_versions,
     site::commenters_and_links,
+    browser::browser_flow,
     site::comment_moderation,
     site::comment_submit_and_latest,
     export::comments_by_id_pages_every_status,

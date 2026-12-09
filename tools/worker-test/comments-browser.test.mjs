@@ -1,0 +1,203 @@
+// Trusted browsers through the real Worker and local D1 (issue #621, C2): the key cookie, who
+// posts at once, blocked browsers, replies, and the 15-minute edit window. The Turnstile gate
+// runs as in comments.test.mjs (a local siteverify fake); each case posts from its own fake
+// address so the per-address limit of one never touches another.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { after, before, test } from "node:test";
+import { d1Sql, startWorker } from "./harness.mjs";
+
+const SITE_KEY = "1x00000000000000000000AA";
+const POST = "/first-post";
+const COOKIE = "__Host-pb_commenter";
+const WINDOW_MS = 15 * 60 * 1000;
+
+let worker, stub;
+before(async () => {
+  stub = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ success: true, hostname: "127.0.0.1", "error-codes": [] }));
+    });
+  });
+  await new Promise((ok) => stub.listen(0, "127.0.0.1", ok));
+  worker = await startWorker({ vars: { TURNSTILE_SECRET: "stub-secret-value", TURNSTILE_VERIFY_URL: `http://127.0.0.1:${stub.address().port}/verify` } });
+  const res = await fetch(`${worker.url}/__seed`, { method: "POST" });
+  assert.equal(res.status, 200, await res.text());
+  sql(
+    "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), " +
+      `('origin', '"${worker.url}"', 0), ('turnstile_site_key', '"${SITE_KEY}"', 0); ` +
+      "UPDATE posts SET comments_enabled = 1 WHERE slug = 'first-post'; UPDATE site SET content_version = content_version + 1",
+  );
+});
+after(async () => {
+  await worker?.stop();
+  stub?.close();
+});
+
+const sql = (command) => d1Sql(worker.state, command);
+const sha = (key) => createHash("sha256").update(key).digest("hex");
+const addresses = new Map();
+const addressOf = (client) => {
+  if (!addresses.has(client)) addresses.set(client, `10.9.0.${addresses.size + 1}`);
+  return addresses.get(client);
+};
+
+/** One form post: the status, where it went, the key it set, and the Set-Cookie line. */
+async function send(fields, { client = "default", key } = {}) {
+  const body = new URLSearchParams({ "cf-turnstile-response": "pass", ...fields }).toString();
+  const res = await fetch(`${worker.url}${POST}/comments`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "cf-connecting-ip": addressOf(client),
+      ...(key ? { cookie: `${COOKIE}=${key}` } : {}),
+    },
+    body,
+  });
+  await res.arrayBuffer();
+  const setCookie = res.headers.get("set-cookie");
+  return {
+    status: res.status,
+    to: (res.headers.get("location") ?? "").replace(worker.url, ""),
+    setCookie,
+    key: setCookie?.match(new RegExp(`${COOKIE}=([0-9a-f]{64})`))?.[1],
+  };
+}
+const to = (word) => `${POST}?comment=${word}#comments`;
+const error = (code) => `${POST}?comment=error&code=${code}#comments`;
+const row = (id) => sql(`SELECT * FROM comments WHERE id = ${id}`)[0];
+const last = () => sql("SELECT * FROM comments ORDER BY id DESC LIMIT 1")[0];
+
+/** A first-time browser that posted and was approved by hand: trusted from here on. */
+async function trusted(client, name = "Ann") {
+  const r = await send({ name, body: `first from ${client}` }, { client });
+  const first = last();
+  sql(`UPDATE comments SET status = 'approved' WHERE id = ${first.id}; UPDATE commenters SET status = 'trusted' WHERE id = ${first.commenter_id}`);
+  return { key: r.key, first };
+}
+
+test("a new browser gets a key cookie, waits, and only the key's hash is stored", async () => {
+  const r = await send({ name: "Newcomer", body: "hello" }, { client: "new" });
+  console.log("first post:", r.status, r.to, r.setCookie);
+  assert.equal(r.status, 303);
+  assert.equal(r.to, to("pending"));
+  assert.match(r.setCookie, new RegExp(`^${COOKIE}=[0-9a-f]{64}; `));
+  for (const attr of ["Secure", "HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=34560000"]) assert.ok(r.setCookie.includes(attr), `${attr} in ${r.setCookie}`);
+  assert.ok(!/Domain=/i.test(r.setCookie), "a __Host- cookie has no Domain");
+  const c = last();
+  assert.equal(c.status, "pending");
+  const [b] = sql(`SELECT * FROM commenters WHERE id = ${c.commenter_id}`);
+  assert.equal(b.key_hash, sha(r.key));
+  assert.equal(b.status, "new");
+  assert.equal(b.name, "Newcomer");
+  assert.ok(!JSON.stringify(sql("SELECT * FROM commenters")).includes(r.key), "the raw key is never stored");
+});
+
+test("a browser with its key is recognised: no new key, no second commenter row", async () => {
+  const a = await send({ name: "Dee", body: "one" }, { client: "twice" });
+  const before = sql("SELECT count(*) AS n FROM commenters")[0].n;
+  const b = await send({ name: "Dee", body: "two" }, { client: "twice", key: a.key });
+  assert.equal(b.to, to("pending"));
+  assert.equal(b.setCookie, null, "a known browser is not given another key");
+  assert.equal(sql("SELECT count(*) AS n FROM commenters")[0].n, before);
+});
+
+test("a trusted browser's comment shows at once and the page cache refreshes", async () => {
+  const { key } = await trusted("trusted");
+  const r = await send({ name: "Ann", body: "straight onto the page" }, { client: "trusted", key });
+  assert.equal(r.to, to("posted"));
+  assert.equal(last().status, "approved");
+  assert.ok((await (await fetch(`${worker.url}${POST}`)).text()).includes("straight onto the page"));
+});
+
+test("a blocked browser gets the same answer as a new one, stored as spam", async () => {
+  const { key, first } = await trusted("blocked");
+  sql(`UPDATE commenters SET status = 'blocked' WHERE id = ${first.commenter_id}`);
+  const r = await send({ name: "Ann", body: "buy now" }, { client: "blocked", key });
+  assert.equal(r.to, to("pending"), "no sign that it was blocked");
+  assert.equal(last().status, "spam");
+  assert.ok(!(await (await fetch(`${worker.url}${POST}`)).text()).includes("buy now"));
+});
+
+test("a reply keeps the thread root; a pending or foreign comment cannot be answered", async () => {
+  const { key, first } = await trusted("replier");
+  const reply = await send({ name: "Ann", body: "answering myself", reply_to: String(first.id) }, { client: "replier", key });
+  assert.equal(reply.to, to("posted"));
+  const r1 = last();
+  assert.equal(r1.reply_to_id, first.id);
+  assert.equal(r1.parent_id, first.id);
+  const deep = await send({ name: "Ann", body: "a reply to a reply", reply_to: String(r1.id) }, { client: "replier", key });
+  assert.equal(deep.to, to("posted"));
+  const r2 = last();
+  assert.equal(r2.parent_id, first.id, "one level deep: the root stays the thread");
+  assert.equal(r2.reply_to_id, r1.id);
+  // A comment that is not shown cannot be answered, and a missing one neither.
+  await send({ name: "Waiter", body: "still waiting" }, { client: "waiter" });
+  const waiting = last();
+  const bad = await send({ name: "Ann", body: "x", reply_to: String(waiting.id) }, { client: "replier", key });
+  assert.equal(bad.to, error("comments.form_invalid"));
+  const ghost = await send({ name: "Ann", body: "x", reply_to: "999999" }, { client: "replier", key });
+  assert.equal(ghost.to, error("comments.form_invalid"));
+});
+
+test("the author edits inside 15 minutes; after it, never; never someone else's", async () => {
+  const { key, first } = await trusted("editor");
+  const mine = await send({ name: "Ann", body: "typo here" }, { key });
+  const c = last();
+  // Every attempt with a valid token counts against its address (5 per window): one address each.
+  let n = 0;
+  const edit = (fields, opts) => send({ action: "edit", id: String(c.id), ...fields }, { ...opts, client: `editor-${n++}` });
+  const ok = await edit({ body: "typo fixed" }, { key });
+  assert.equal(ok.to, to("edited"));
+  const e = row(c.id);
+  assert.equal(e.body, "typo fixed");
+  assert.equal(e.status, "approved", "the status stays");
+  assert.ok(e.edited_at >= e.created_at);
+  assert.ok(sql("SELECT body_html FROM comments WHERE id = " + c.id)[0].body_html.includes("typo fixed"));
+  // Someone else's key, an unknown key, no key.
+  const other = await trusted("other-person", "Bob");
+  assert.equal((await edit({ body: "mine now" }, { key: other.key })).to, error("auth.forbidden"));
+  assert.equal((await edit({ body: "mine now" }, { key: "a".repeat(64) })).to, error("auth.forbidden"));
+  assert.equal((await edit({ body: "mine now" }, {})).to, error("auth.forbidden"));
+  assert.equal(row(c.id).body, "typo fixed");
+  // An empty edit keeps the text.
+  assert.equal((await edit({ body: "   " }, { key })).to, error("comments.body_invalid"));
+  // Past the window, from the first post and not from the edit.
+  sql(`UPDATE comments SET created_at = ${Date.now() - WINDOW_MS - 60_000} WHERE id = ${c.id}`);
+  assert.equal((await edit({ body: "too late" }, { key })).to, error("comments.closed"));
+  assert.equal(row(c.id).body, "typo fixed");
+  void mine; void first;
+});
+
+test("the author takes a comment down inside the window; it is trashed, not deleted", async () => {
+  const { key } = await trusted("deleter");
+  await send({ name: "Ann", body: "regret" }, { client: "deleter", key });
+  const c = last();
+  const other = await trusted("stranger", "Cy");
+  assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "stranger", key: other.key })).to, error("auth.forbidden"));
+  assert.equal(row(c.id).status, "approved");
+  const r = await send({ action: "delete", id: String(c.id) }, { client: "deleter", key });
+  assert.equal(r.to, to("deleted"));
+  assert.equal(row(c.id).status, "trashed");
+  assert.ok(!(await (await fetch(`${worker.url}${POST}`)).text()).includes("regret"));
+});
+
+test("forgetting a browser drops the cookie and touches no row", async () => {
+  const { key } = await trusted("forgetter");
+  const before = sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0];
+  const r = await send({ action: "forget" }, { client: "forgetter", key });
+  assert.equal(r.to, to("forgotten"));
+  assert.match(r.setCookie, new RegExp(`^${COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly`));
+  assert.deepEqual(sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0], before);
+});
+
+test("a flood from one address is still rate limited", async () => {
+  const seen = [];
+  for (let i = 0; i < 7; i++) seen.push((await send({ name: "Flood", body: `n${i}` }, { client: "flood" })).to);
+  assert.equal(seen.filter((t) => t === to("pending")).length, 5);
+  assert.deepEqual(seen.slice(5), [error("comments.rate_limited"), error("comments.rate_limited")]);
+});

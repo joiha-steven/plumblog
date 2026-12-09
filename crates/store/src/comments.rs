@@ -3,12 +3,12 @@
 //! cannot drift apart (docs/ARCHITECTURE.md, Reader site).
 
 use crate::{Post, PostStatus, SettingsStore};
-use plumblog_comments::allowed;
 pub use plumblog_comments::{
     Actor, BODY_MAX, COUNT_CAP, Checked, Comment, CommentCounts, CommentRefs, CommentStatus,
     Commenter, CommenterId, CommenterStatus, LINKS_MAX, Moderation, NAME_MAX, NewComment,
     NewCommenter, SETTING_ENABLED, check,
 };
+use plumblog_comments::{allowed, trust};
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, Permission, PostId, Result, Role};
 use plumblog_syslog::{EventKind, LogSink, Scope, record};
@@ -167,6 +167,162 @@ pub async fn submit<S: CommentStore + LogSink>(
         .field("comment", &id.0.to_string());
     record(store, event, report).await;
     Ok(id)
+}
+
+/// What a browser's post became: the comment and the status it was stored with (`approved` for
+/// a trusted browser, `pending` for a new one, `spam` for a blocked one; the reader is told
+/// "awaiting moderation" for the last two alike, so a spammer is not tipped off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Posted {
+    pub id: CommentId,
+    pub status: CommentStatus,
+}
+
+/// Stores a checked comment for the browser behind `key_hash` (SHA-256 hex of its cookie key):
+/// a browser never seen is added as `new`, and the comment's status follows the browser's
+/// ([`plumblog_comments::trust::status_for`]). `reply_to` answers an approved comment of the
+/// same post, one level deep. Records one `comment.created` event, ids only. The caller has
+/// already verified the reader (Turnstile) and the rate limit.
+///
+/// # Errors
+/// `comments.form_invalid` when `reply_to` is missing, on another post or not approved; the
+/// store write (`input.invalid` if the post vanished meanwhile).
+#[allow(clippy::too_many_arguments)]
+pub async fn submit_as<S: CommentStore + LogSink>(
+    store: &S,
+    scope: &Scope,
+    post: PostId,
+    comment: Checked,
+    key_hash: &str,
+    reply_to: Option<CommentId>,
+    now_ms: u64,
+    report: impl FnOnce(&str),
+) -> Result<Posted> {
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let browser = if let Some(b) = store.commenter_by_key_hash(key_hash).await? {
+        b
+    } else {
+        let new = NewCommenter {
+            key_hash: key_hash.to_owned(),
+            name: comment.name.clone(),
+            created_at: now,
+        };
+        match store.add_commenter(new).await {
+            Ok(b) => b,
+            // Two posts of one new browser at once: the other won the insert.
+            Err(e) => match store.commenter_by_key_hash(key_hash).await? {
+                Some(b) => b,
+                None => return Err(e),
+            },
+        }
+    };
+    let (parent_id, mut links) = match reply_to {
+        None => (None, CommentRefs::default()),
+        Some(target) => {
+            let bad =
+                |d: &str| plumblog_model::Error::new(plumblog_model::ErrorCode::CommentForm, d);
+            let target = store
+                .get_comment(target)
+                .await
+                .map_err(|_| bad("reply target"))?;
+            let (root, links) =
+                trust::reply_links(&target, post).map_err(|_| bad("reply target"))?;
+            (Some(root), links)
+        }
+    };
+    links.commenter_id = Some(browser.id);
+    let status = trust::status_for(Some(browser.status));
+    let id = store
+        .add_comment(NewComment {
+            post_id: post,
+            parent_id,
+            author_name: comment.name,
+            // Rendered once here, so page builds never parse Markdown and a later renderer
+            // change does not rewrite old comments (docs/ARCHITECTURE.md, Decision log).
+            body_html: Some(render_comment(&comment.body).html),
+            body: comment.body,
+            status,
+            created_at: now,
+            links,
+        })
+        .await?;
+    let event = scope
+        .event(EventKind::CommentCreated, now_ms)
+        .field("post", &post.0.to_string())
+        .field("comment", &id.0.to_string());
+    record(store, event, report).await;
+    Ok(Posted { id, status })
+}
+
+/// The comment `id` if the browser behind `key_hash` wrote it, is not blocked, and is inside the
+/// edit window; `auth.forbidden` for anyone else (an unknown key and another browser's comment
+/// look the same), `comments.closed` once the window is over.
+async fn own_comment<S: CommentStore>(
+    store: &S,
+    key_hash: &str,
+    id: CommentId,
+    now_ms: u64,
+) -> Result<Comment> {
+    let forbidden =
+        || plumblog_model::Error::new(plumblog_model::ErrorCode::Forbidden, "not yours");
+    let browser = store
+        .commenter_by_key_hash(key_hash)
+        .await?
+        .ok_or_else(forbidden)?;
+    let comment = store.get_comment(id).await.map_err(|_| forbidden())?;
+    // A spam or trashed comment is the moderator's decision: the author cannot touch it.
+    let live = matches!(
+        comment.status,
+        CommentStatus::Pending | CommentStatus::Approved
+    );
+    if browser.status == CommenterStatus::Blocked
+        || !live
+        || !trust::is_author(&comment, browser.id)
+    {
+        return Err(forbidden());
+    }
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    if !trust::may_edit(comment.created_at, now) {
+        return Err(plumblog_model::Error::new(
+            plumblog_model::ErrorCode::CommentsClosed,
+            "edit window over",
+        ));
+    }
+    Ok(comment)
+}
+
+/// Replaces the text of the author's own comment within [`trust::EDIT_WINDOW_MS`] of posting.
+/// The status stays (an approved comment stays approved), `edited_at` is set.
+///
+/// # Errors
+/// See [`own_comment`]; the text limits of [`check`]; the store write.
+pub async fn edit_own<S: CommentStore>(
+    store: &S,
+    key_hash: &str,
+    id: CommentId,
+    body: &str,
+    now_ms: u64,
+) -> Result<()> {
+    let comment = own_comment(store, key_hash, id, now_ms).await?;
+    let checked = check(&comment.author_name, body)?;
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let html = render_comment(&checked.body).html;
+    store.edit_comment(id, &checked.body, &html, now).await
+}
+
+/// Takes the author's own comment down within the edit window: a soft trash (the moderator can
+/// still see and restore it), never a delete, so replies to it stay.
+///
+/// # Errors
+/// See [`own_comment`]; the store write.
+pub async fn delete_own<S: CommentStore>(
+    store: &S,
+    key_hash: &str,
+    id: CommentId,
+    now_ms: u64,
+) -> Result<()> {
+    own_comment(store, key_hash, id, now_ms).await?;
+    store.set_comment_status(id, CommentStatus::Trashed).await
 }
 
 /// Approves, spams, trashes or deletes a comment, then records one `comment.moderated`

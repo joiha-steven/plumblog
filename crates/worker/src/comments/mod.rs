@@ -20,8 +20,9 @@ use crate::d1::D1Store;
 use crate::keys;
 use crate::pages::{core_text, routes};
 use crate::webcrypto::WebCrypto;
-use plumblog_comments::{CHECKS_PER_WINDOW, CheckCounts, token_well_shaped};
-use plumblog_model::{Error, ErrorCode, RequestId, Result as CoreResult};
+use plumblog_auth::Crypto;
+use plumblog_comments::{CHECKS_PER_WINDOW, CheckCounts, token_well_shaped, trust};
+use plumblog_model::{CommentId, Error, ErrorCode, RequestId, Result as CoreResult};
 use plumblog_store::comment;
 use plumblog_syslog::{Scope, request_id};
 use worker::{Env, Request, Response, Result, console_error, console_log, js_sys};
@@ -263,14 +264,14 @@ pub async fn handle(
         Ok(d) => D1Store::new(d),
         Err(e) => {
             console_error!("{} comments: no D1 binding DB: {e}", scope.log_prefix());
-            return redirect(&post_url, Err(unavailable().code));
+            return redirect(&post_url, Err(unavailable().code), None);
         }
     };
     // Test builds log this request's D1 calls, so a worker-test can hold a refused post to 0.
     #[cfg(feature = "contract-tests")]
     let calls_before = crate::subrequests::total();
     let res = match accept(req, env, &store, &scope, lang, slug).await {
-        Accept::Stored => redirect(&post_url, Ok(())),
+        Accept::Stored(done, cookie) => redirect(&post_url, Ok(done.word()), cookie.as_deref()),
         Accept::NoPost => {
             // A form for something that is not a public post (stale page, a static page).
             console_log!("{} comments.no_post slug={slug}", scope.log_prefix());
@@ -285,7 +286,7 @@ pub async fn handle(
                 e.code.as_str(),
                 e.detail
             );
-            redirect(&post_url, Err(e.code))
+            redirect(&post_url, Err(e.code), None)
         }
     };
     #[cfg(feature = "contract-tests")]
@@ -297,8 +298,35 @@ pub async fn handle(
     res
 }
 
+/// What a form did, as the `?comment=` word the page shows (a fixed whitelist) and the browser
+/// key to set when it had none.
+enum Done {
+    /// Stored, waiting for moderation (a new browser, or a blocked one: the answer is the
+    /// same, so a spammer is not tipped off).
+    Pending,
+    /// Stored and shown at once (a trusted browser).
+    Posted,
+    Edited,
+    Deleted,
+    /// The browser's key was removed.
+    Forgotten,
+}
+
+impl Done {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Posted => "posted",
+            Self::Edited => "edited",
+            Self::Deleted => "deleted",
+            Self::Forgotten => "forgotten",
+        }
+    }
+}
+
 enum Accept {
-    Stored,
+    /// `Some` cookie: a `Set-Cookie` value for the response.
+    Stored(Done, Option<String>),
     NoPost,
     Refused(Error),
 }
@@ -315,11 +343,19 @@ async fn accept(
         Ok(f) => f,
         Err(e) => return Accept::Refused(e),
     };
+    // Forgetting a browser needs no D1 and no check: it only drops the cookie.
+    if form.action == "forget" {
+        return Accept::Stored(Done::Forgotten, Some(trust::clear_cookie()));
+    }
     // Before the post lookup: a token no browser could send costs no D1 read and no fetch.
     // Refused as a failed check; the log line has the length only, never the token.
     if !token_well_shaped(&form.token) {
         let detail = format!("malformed token ({} bytes)", form.token.len());
         return Accept::Refused(Error::new(ErrorCode::CommentCheckFailed, detail));
+    }
+    let own = matches!(form.action.as_str(), "edit" | "delete");
+    if own && (form.key.is_none() || form.target.is_none()) {
+        return Accept::Refused(Error::new(ErrorCode::Forbidden, "no key or no comment"));
     }
     let post = match comment_target(store, lang, slug).await {
         Ok(Some((id, true))) => id,
@@ -332,15 +368,20 @@ async fn accept(
             return Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e));
         }
     };
-    let checked = match comment::check(&form.name, &form.body) {
-        Ok(c) => c,
-        Err(e) => return Accept::Refused(e),
+    let checked = if own {
+        None
+    } else {
+        match comment::check(&form.name, &form.body) {
+            Ok(c) => Some(c),
+            Err(e) => return Accept::Refused(e),
+        }
     };
     // Built only now: a bad form or a missing post costs no settings read.
     let gate = gate(env, req, scope).await;
     let ip = form.remote_ip.as_deref();
     // An address at its cap is refused by one read, with no siteverify call. Then the token
     // is checked, and only a valid one is counted: a flood without tokens writes nothing.
+    // Edits and deletes pass the same gate: a wrong key costs a D1 read like a post does.
     if let Err(e) = gate.precheck(ip).await {
         return Accept::Refused(e);
     }
@@ -351,12 +392,93 @@ async fn accept(
         return Accept::Refused(e);
     }
     let now = worker::Date::now().as_millis();
+    match checked {
+        Some(checked) => store_post(store, scope, post, checked, &form, now).await,
+        None => change_own(store, &form, now).await,
+    }
+}
+
+/// The SHA-256 hex of a cookie key: all that is stored of it.
+async fn key_hash(key: &str) -> CoreResult<String> {
+    Ok(trust::hex(&WebCrypto::new()?.sha256(key.as_bytes()).await?))
+}
+
+async fn store_post(
+    store: &D1Store,
+    scope: &Scope,
+    post: plumblog_model::PostId,
+    checked: plumblog_store::Checked,
+    form: &Form,
+    now: u64,
+) -> Accept {
+    // A browser with no key gets one now; it is set on the answer whatever the outcome.
+    let (key, fresh) = if let Some(k) = &form.key {
+        (k.clone(), false)
+    } else {
+        let mut bytes = [0u8; 32];
+        let random = WebCrypto::new().and_then(|c| c.random_bytes(&mut bytes));
+        if let Err(e) = random {
+            console_error!("{} comments: no random bytes: {e}", scope.log_prefix());
+            return Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e.to_string()));
+        }
+        (trust::key_hex(&bytes), true)
+    };
+    let hash = match key_hash(&key).await {
+        Ok(h) => h,
+        Err(e) => {
+            return Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e.to_string()));
+        }
+    };
     let report = |m: &str| console_error!("{m}");
-    match comment::submit(store, scope, post, checked, now, report).await {
-        Ok(_) => Accept::Stored,
+    let reply_to = (form.action != "edit").then_some(form.target).flatten();
+    match comment::submit_as(store, scope, post, checked, &hash, reply_to, now, report).await {
+        Ok(posted) => {
+            let done = if posted.status == plumblog_store::CommentStatus::Approved {
+                Done::Posted
+            } else {
+                Done::Pending
+            };
+            Accept::Stored(done, fresh.then(|| trust::set_cookie(&key)))
+        }
+        Err(e) if e.code == ErrorCode::CommentForm => Accept::Refused(e),
         Err(e) => {
             console_error!("{} comments: insert failed: {e}", scope.log_prefix());
             Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e.to_string()))
+        }
+    }
+}
+
+/// An edit or delete of the browser's own comment.
+async fn change_own(store: &D1Store, form: &Form, now: u64) -> Accept {
+    let (Some(key), Some(id)) = (&form.key, form.target) else {
+        return Accept::Refused(Error::new(ErrorCode::Forbidden, "no key or no comment"));
+    };
+    let hash = match key_hash(key).await {
+        Ok(h) => h,
+        Err(e) => {
+            return Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e.to_string()));
+        }
+    };
+    let (done, res) = if form.action == "edit" {
+        (
+            Done::Edited,
+            comment::edit_own(store, &hash, id, &form.body, now).await,
+        )
+    } else {
+        (
+            Done::Deleted,
+            comment::delete_own(store, &hash, id, now).await,
+        )
+    };
+    match res {
+        Ok(()) => Accept::Stored(done, None),
+        Err(e) => {
+            console_error!(
+                "comments: own change refused code={} detail={}",
+                e.code.as_str(),
+                e.detail
+            );
+            Accept::Refused(e)
         }
     }
 }
@@ -366,6 +488,12 @@ struct Form {
     body: String,
     token: String,
     remote_ip: Option<String>,
+    /// `post` (the default), `edit`, `delete` or `forget`.
+    action: String,
+    /// The comment an edit or delete is about, or a post answers.
+    target: Option<CommentId>,
+    /// The browser's key from its cookie, when it has one.
+    key: Option<String>,
 }
 
 async fn read_form(req: &mut Request) -> CoreResult<Form> {
@@ -387,6 +515,7 @@ async fn read_form(req: &mut Request) -> CoreResult<Form> {
         return Err(bad("content length missing or over the cap"));
     }
     let remote_ip = header("cf-connecting-ip");
+    let key = header("cookie").and_then(|c| trust::key_from_cookie_header(&c).map(str::to_owned));
     let bytes = req.bytes().await.map_err(|e| bad(&e.to_string()))?;
     if bytes.len() > MAX_FORM_BYTES {
         return Err(bad("body over the cap"));
@@ -396,28 +525,50 @@ async fn read_form(req: &mut Request) -> CoreResult<Form> {
         body: String::new(),
         token: String::new(),
         remote_ip,
+        action: String::new(),
+        target: None,
+        key,
     };
-    let (mut name, mut body, mut token) = (false, false, false);
+    let (mut name, mut body, mut token, mut action, mut target) =
+        (false, false, false, false, false);
     // The first value of each field wins; repeated fields cannot smuggle a second value.
     for (k, v) in worker::url::form_urlencoded::parse(&bytes) {
         match k.as_ref() {
             "name" if !name => (form.name, name) = (v.into_owned(), true),
             "body" if !body => (form.body, body) = (v.into_owned(), true),
             TOKEN_FIELD if !token => (form.token, token) = (v.into_owned(), true),
+            "action" if !action => (form.action, action) = (v.into_owned(), true),
+            // `reply_to` (a post answering) and `id` (an edit or delete) are one number.
+            "reply_to" | "id" if !target => {
+                form.target = v.parse::<i64>().ok().filter(|n| *n > 0).map(CommentId);
+                target = true;
+            }
             _ => {}
         }
     }
     Ok(form)
 }
 
-/// 303 to the post: `?comment=pending`, or `?comment=error&code=<code>`. Only fixed strings
+/// 303 to the post: `?comment=<word>` ([`Done::word`]), or `?comment=error&code=<code>`. Only fixed strings
 /// go into the URL.
-fn redirect(post_url: &str, outcome: std::result::Result<(), ErrorCode>) -> Result<Response> {
+fn redirect(
+    post_url: &str,
+    outcome: std::result::Result<&'static str, ErrorCode>,
+    set_cookie: Option<&str>,
+) -> Result<Response> {
     let to = match outcome {
-        Ok(()) => format!("{post_url}?comment=pending#comments"),
+        Ok(word) => format!("{post_url}?comment={word}#comments"),
         Err(code) => format!("{post_url}?comment=error&code={}#comments", code.as_str()),
     };
-    Response::redirect_with_status(worker::Url::parse(&to)?, 303)
+    let Some(cookie) = set_cookie else {
+        return Response::redirect_with_status(worker::Url::parse(&to)?, 303);
+    };
+    // A redirect response has immutable headers in the runtime, so this one is built by hand.
+    let mut res = Response::empty()?.with_status(303);
+    res.headers_mut()
+        .set("location", worker::Url::parse(&to)?.as_str())?;
+    res.headers_mut().append("set-cookie", cookie)?;
+    Ok(res)
 }
 
 /// A request id when there is no `cf-ray` (local runs). It only links log lines to the
