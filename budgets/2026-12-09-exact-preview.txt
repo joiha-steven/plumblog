@@ -1,4 +1,5 @@
-# why: the exact preview (#610) replaces the frame code in the editor chunk with the device and color switches, the postMessage channel with its nonce and sender checks, the remembered choice and the scaling, and adds its bar and stage styles to the admin CSS. Measured on the branch against main ff74b4eb: editor load 190909 (cap 189043), css app.css 23439 (cap 23279). Shell 26973 (cap 26970): +3, from the shared module graph after the message field was renamed. The page side of the channel (preview_boot.js) lives in the Worker, not in the admin.
+# why: the exact preview (#610) replaces the frame code in the editor chunk with the device and color switches, the postMessage channel with its nonce and sender checks, the remembered choice and the scaling, and adds its bar and stage styles to the admin CSS. Measured on CI against main at the time: editor load 190917 (cap 189043), css app.css 23439 (cap 23279). Shell 26973 (cap 26970): +3, from the shared module graph after the message field was renamed. The worker wasm grows 1300 B gzip (CI measured 1645604 against 1644304) by the page-side channel script (preview_boot.js, embedded) and its nonce check, plus the preview now reading the footer presence and the owner's menu. The page side of the channel (preview_boot.js) lives in the Worker, not in the admin.
 css 160
-editor-load 1866
+editor-load 1877
 shell 3
+wasm-gzip 1303

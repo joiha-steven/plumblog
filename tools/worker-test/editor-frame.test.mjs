@@ -954,12 +954,13 @@ test("Preview runs the theme's scripts with an opaque origin: no cookie, no reac
       try { document.cookie; d.cookie = "read"; } catch (e) { d.cookie = "blocked"; }
       try { parent.document.title; d.parent = "read"; } catch (e) { d.parent = "blocked"; }
       try { localStorage.length; d.store = "read"; } catch (e) { d.store = "blocked"; }
-      fetch("/api/v1/me", { credentials: "include" }).catch(() => {});
-      fetch("/api/v1/posts", { method: "POST", credentials: "include", headers: { "content-type": "text/plain" }, body: "{}" }).catch(() => {});</script>`);
+      fetch("/api/v1/me", { mode: "no-cors", credentials: "include" }).catch(() => {});
+      fetch("/api/v1/posts", { method: "POST", mode: "no-cors", credentials: "include", headers: { "content-type": "text/plain" }, body: "{}" }).catch(() => {});</script>`);
     const sent = [];
     page.on("request", async (r) => {
       if (!/\/api\/v1\/(me|posts)$/.test(r.url()) || r.frame() === page.mainFrame()) return;
-      sent.push({ m: r.method(), cookie: (await r.allHeaders()).cookie ?? null });
+      const headers = await r.allHeaders();
+      sent.push({ m: r.method(), url: r.url(), headers, body: r.postData(), cookie: headers.cookie ?? null });
     });
     await modeButton(page, "preview").click();
     await previewText(page).getByText("Before the editor.").first().waitFor();
@@ -970,10 +971,15 @@ test("Preview runs the theme's scripts with an opaque origin: no cookie, no reac
     // The theme's script cannot act as the signed-in owner: the requests it makes carry no session.
     await until(async () => sent.length >= 2, "the script's two requests went out");
     assert.deepEqual(sent.map((x) => x.cookie), [null, null], `no session cookie rides along: ${JSON.stringify(sent)}`);
-    // The browser withholds the answers from the frame (CORS: they are not for it), so what the API says to a
-    // request with no cookie is asked directly: the same two requests are refused.
-    const anon = [await fetch(w.url + "/api/v1/me"), await fetch(w.url + "/api/v1/posts", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })];
-    assert.deepEqual(anon.map((r) => r.status === 401 || r.status === 403), [true, true], `refused as anonymous: ${anon.map((r) => r.status)}`);
+    // Chrome blocks the frame from reading the answers (CORS, and for `no-cors` ORB), so Playwright sees them fail. What
+    // the API says to the frame's own requests is therefore asked by replaying exactly the headers the frame sent.
+    const skip = new Set(["host", "content-length", "connection", "accept-encoding"]);
+    const replies = [];
+    for (const x of sent) {
+      const headers = Object.fromEntries(Object.entries(x.headers).filter(([k]) => !skip.has(k.toLowerCase()) && !k.startsWith(":")));
+      replies.push((await fetch(x.url, { method: x.m, headers, body: x.body ?? undefined })).status);
+    }
+    assert.deepEqual(replies.map((c) => c === 401 || c === 403), [true, true], `refused as anonymous: ${replies}`);
   } finally {
     await context.close();
   }
@@ -1103,7 +1109,9 @@ test("Preview: a request that outlives the bound is called failed, and its answe
     await page.clock.fastForward(500);
     await until(async () => held === 1, "the request is held");
     assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "not failed at once");
-    await page.clock.fastForward(31_000);
+    await page.clock.fastForward(29_000);
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "still waiting at 29 s");
+    await page.clock.fastForward(2_000);
     await page.locator(".ed-preview [role=alert]").waitFor();
     // The same frame answers after all: it is shown, and the note goes.
     release();
