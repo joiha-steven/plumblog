@@ -461,9 +461,10 @@ for f in "${files[@]}"; do
   # Renderer fixtures must hold real Vietnamese, Russian and Chinese text to test it.
   # The admin mock's posts must hold real Vietnamese to show how writing in it looks.
   # scripts/check-vi-accents holds the Vietnamese letters it matches on.
+  # The specimen post is one real text per language (vi, ja, zh, ru, el): that is what it tests.
   # The demo's posts are written in many languages (the demo shows exactly that).
   # Update fixtures hold hostile bytes on purpose (BOM, invalid UTF-8, non-ASCII paths).
-  case "$f" in scripts/check-vi-accents|locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|crates/release/fixtures/*|web/admin/fixtures/*|demo-content/*|LICENSE) continue ;; esac
+  case "$f" in scripts/check-vi-accents|locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|crates/release/fixtures/*|web/admin/fixtures/*|demo-content/*|crates/worker/specimen/*|LICENSE) continue ;; esac
   rc=0
   # -I skips binary files; the class allows printable ASCII plus whitespace.
   hits=$(LC_ALL=C grep -nI '[^ -~[:space:]]' "$f") || rc=$?

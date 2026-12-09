@@ -49,6 +49,16 @@ fn the_text_sheet_is_within_its_budget() {
 }
 
 #[test]
+fn the_layout_sheet_is_within_its_budget() {
+    // Raw bytes of typography/sheets/layout.css; the reader inlines it minified.
+    let size = std::fs::read(root().join("typography/sheets/layout.css"))
+        .unwrap()
+        .len();
+    println!("typography-sheet-layout: {size} B");
+    check("typography-sheet-layout", 3_250, size);
+}
+
+#[test]
 fn the_writer_set_is_within_its_budget() {
     // Total woff2 bytes of every file the set lists, in the folder it is installed to.
     let json: serde_json::Value =

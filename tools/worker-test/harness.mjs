@@ -376,9 +376,13 @@ export function makeStateDir() {
  * that something answers on the port. `port` pins the port; only the harness's own test uses it.
  * `assets` replaces the static assets directory (default: the build's, see `ASSETS_DIR`).
  */
-/** Empties the database and saves the sample site (settings, posts, tags, one translated pair). */
-export async function seedSample(worker) {
-  const res = await fetch(`${worker.url}/__seed`, { method: "POST" });
+/**
+ * Empties the database and saves the sample site (settings, posts, tags, one translated pair).
+ * `specimen` adds the specimen post in six languages (crates/worker/specimen/): off by default,
+ * so no other test's lists and counts change.
+ */
+export async function seedSample(worker, { specimen = false } = {}) {
+  const res = await fetch(`${worker.url}/__seed${specimen ? "?specimen=1" : ""}`, { method: "POST" });
   if (res.status !== 200) throw new Error(`/__seed: ${res.status} ${await res.text()}`);
 }
 
