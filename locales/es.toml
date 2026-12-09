@@ -3335,3 +3335,6 @@ font_at_level1 = "`font` es para temas sin el motor. Con `engine` el conjunto el
 level0_unversioned = "`font`, `size`, `leading` y `measure` necesitan `level0 = 1` a su lado, para que el núcleo sepa qué contrato sigue el tema."
 level0_field = "El nivel 0 no lee `{field}`. El nivel 0 admite `font`, `size`, `leading` y `measure`."
 bad_size = "No se puede dibujar `size` o `size_ramp`: los tamaños y los anchos deben crecer del primer número al segundo."
+style_not_offered = "`[typography.styles]` tiene una tabla para `{style}`, que no es una opción de ningún ajuste de este tema. Revisa los nombres de la opción y del valor."
+styles_need_engine = "`[typography.styles]` necesita `engine = 1` en el `[typography]` del propio tema: un estilo solo puede cambiar lo que fija el motor."
+one_style_option = "Solo una opción puede llevar tipografía de estilo. Deja las tablas `[typography.styles.<opción>.<valor>]` bajo una sola opción."
