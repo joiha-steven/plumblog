@@ -110,6 +110,7 @@
   "plan-profile.test.mjs": 23.8,
   "plugin-marker.test.mjs": 75.1,
   "preview-parity.test.mjs": 60,
+  "preview-search-cors.test.mjs": 14.3,
   "post-excerpt.test.mjs": 24.7,
   "post-files.test.mjs": 24.5,
   "r2cron-budget.test.mjs": 104.8,

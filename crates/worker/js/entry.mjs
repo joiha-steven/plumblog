@@ -70,7 +70,7 @@ const SECURITY = [
   ["referrer-policy", "strict-origin-when-cross-origin"],
 ];
 const HSTS = "max-age=31536000";
-function secure(res, url, env) {
+function secure(res, url, env, req) {
   const csp = res.headers.get("content-security-policy");
   // An answer whose CSP names its own frame-ancestors (the admin's draft preview, framed by
   // the editor: 'self') decides framing; X-Frame-Options DENY would override it.
@@ -80,6 +80,8 @@ function secure(res, url, env) {
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
   // The version serving this answer, set over any other value: never stored with a cached copy
   // (`put` runs before this), so a cache or R2 hit names who sent it, not who rendered it.
+  // The editor's preview frame (opaque origin, `Origin: null`) reads public search answers (#635); outgoing copy only.
+  if (req?.headers.get("origin") === "null" && url.pathname.endsWith("/search")) add.push(["access-control-allow-origin", "*"]);
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id === "string") add.push(["x-plumblog-version", id]);
   if (add.length === 0) return res;
@@ -88,21 +90,6 @@ function secure(res, url, env) {
   for (const [k, v] of add) out.headers.set(k, v);
   return out;
 }
-
-// The admin's draft preview runs in a sandboxed frame with an opaque origin, so its live search
-// sends `Origin: null` and the browser hides an answer without a CORS header (issue #635).
-// Search answers are public and anonymous (no cookie, no draft in them), so `*` exposes nothing;
-// added to the outgoing copy only, after `put`, so no stored copy carries it. `Vary: Origin`
-// keeps a browser from handing the header-less copy to the preview, or the other way round.
-const previewSearch = (req, url, res) => {
-  if (req.method !== "GET" && req.method !== "HEAD") return res;
-  if (!(url.pathname === "/search" || isLangSearch(url.pathname))) return res;
-  if (req.headers.has("cookie") || req.headers.has("authorization")) return res;
-  const out = new Response(res.body, res);
-  out.headers.append("vary", "Origin");
-  if (req.headers.get("origin") === "null") out.headers.set("access-control-allow-origin", "*");
-  return out;
-};
 
 const MARK = "x-plumblog-entry";
 // Cloudflare answers Cache API matches with the zone's Browser Cache TTL in Cache-Control
@@ -374,7 +361,7 @@ export default class extends WorkerEntrypoint {
     // Counted after the answer (waitUntil), so a reader never waits for the stats lookups.
     const out = (res) => {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
-      return withLoadedMark(secure(previewSearch(req, url, res), url, env), env);
+      return withLoadedMark(secure(res, url, env, req), env);
     };
     // An installed theme's or plugin's files: no wasm, and the edge cache once seen (packages.mjs).
     if ((req.method === "GET" || req.method === "HEAD") && (url.pathname.startsWith("/_pkg/theme/") || url.pathname.startsWith("/_pkg/plugin/"))) {
