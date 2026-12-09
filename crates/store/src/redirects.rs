@@ -112,15 +112,51 @@ fn encode(path: &str) -> String {
 }
 
 /// A row's `from_path` as the reader matches it: encoded as requests arrive, no trailing
-/// slash (the reader strips it before the lookup). Nothing else changes, so the owner's
+/// slashes (the reader strips them before the lookup). Nothing else changes, so the owner's
 /// paths stay as given and a language-scoped row keeps its `/<lang>/` prefix.
 #[must_use]
 pub fn normalize_from(path: &str) -> String {
     let mut out = encode(path);
-    if out.len() > 1 && out.ends_with('/') {
+    // Every one: the reader turns `/old/` into `/old` before any lookup, so a row ending in
+    // `/` could never fire.
+    while out.len() > 1 && out.ends_with('/') {
         out.pop();
     }
     out
+}
+
+/// The stored keys a delete or an edit of `raw` (a `from` as typed or as the list showed it) may
+/// remove: `listed` is `raw` as stored rows are spelled, `row` the normalized row and `other` its
+/// other spelling. When `listed` differs from `row` (a trailing slash) and a row is stored under
+/// `listed` (an older build kept `/old//` as `/old/`), only that stale row goes, never the live
+/// `/old` beside it; otherwise `row` and `other` go, as for any spelling of the path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowKeys {
+    pub listed: String,
+    pub row: String,
+    pub other: String,
+}
+
+#[must_use]
+pub fn rows_for(default_lang: &str, raw: &str) -> RowKeys {
+    let row = normalize_from(raw);
+    RowKeys {
+        listed: normalize_to(raw),
+        other: other_spelling(default_lang, &row),
+        row,
+    }
+}
+
+impl RowKeys {
+    /// The keys to remove, given whether a row is stored under `listed`.
+    #[must_use]
+    pub fn to_remove(&self, listed_stored: bool) -> Vec<&str> {
+        if listed_stored && self.listed != self.row {
+            vec![&self.listed]
+        } else {
+            vec![&self.row, &self.other]
+        }
+    }
 }
 
 /// A row's `to_path`: only encoded. A trailing slash or a query is part of the target
@@ -200,7 +236,43 @@ pub fn default_lang(value_json: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_lang, normalize_from, normalize_to, other_spelling};
+    use super::{default_lang, normalize_from, normalize_to, other_spelling, rows_for};
+
+    /// Found by the `redirects` fuzz target: one slash popped left `/old//` stored as `/old/`,
+    /// which no request reaches (`/old/` is a 301 to `/old` before any lookup), so the
+    /// owner's redirect never fired.
+    #[test]
+    fn from_drops_every_trailing_slash_and_is_stable() {
+        assert_eq!(normalize_from("/old//"), "/old");
+        assert_eq!(normalize_from("/old///"), "/old");
+        assert_eq!(normalize_from("/"), "/");
+        for p in ["/old//", "/a/b//", "/\0/\0//", "/"] {
+            let once = normalize_from(p);
+            assert_eq!(normalize_from(&once), once, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_stale_listed_row_is_removed_alone() {
+        let k = rows_for("en", "/x/");
+        assert_eq!(
+            (k.listed.as_str(), k.row.as_str(), k.other.as_str()),
+            ("/x/", "/x", "/en/x")
+        );
+        assert_eq!(k.to_remove(true), ["/x/"], "a stale /x/ goes alone");
+        assert_eq!(
+            k.to_remove(false),
+            ["/x", "/en/x"],
+            "no stale row: /x/ means the live /x"
+        );
+        let k = rows_for("en", "/x");
+        assert_eq!(k.to_remove(true), ["/x", "/en/x"]);
+        assert_eq!(rows_for("en", "/en/x").to_remove(false), ["/en/x", "/x"]);
+        assert_eq!(
+            rows_for("en", "/b\u{e0}i").to_remove(false),
+            ["/b%C3%A0i", "/en/b%C3%A0i"]
+        );
+    }
 
     #[test]
     fn from_is_normalized_and_to_only_encoded() {
