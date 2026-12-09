@@ -275,3 +275,26 @@ test("a theme and a plugin sharing a file: removing one keeps it, removing both 
   assert.equal((await remove("plugin", "test/kinds", "1.0.0")).status, 200);
   assert.ok(!has(blob(shared)), "no document names it now");
 });
+
+// Pages render from the documents alone, so a file gone from R2 (the remaining race, decision
+// 2026-12-09-package-remove) breaks only that file: 404 for it, logged, pages still 200.
+test("an active plugin's file gone from R2: pages 200 with the plugin, only that file 404, back once uploaded", async () => {
+  const art = "plugin art, its own";
+  const p = plugin("test/artful", "1.0.0", { "art.png": art });
+  await installPlugin(p);
+  assert.equal((await use("test/artful", "1.0.0")).status, 200);
+  assert.equal((await call("PUT", "/plugins/artful", { body: { enabled: true } })).status, 204, "active is not enabled: its switch");
+  const url = `${w.url}/_pkg/plugin/test/artful/1.0.0-${p.doc.hash.slice(0, 16)}/art.png`;
+  assert.equal(r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(blob(art)).changes, 0), 1);
+  const res = await fetch(`${w.url}/`);
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(html.includes("<p>test/artful@1.0.0</p>"), "the plugin still renders");
+  assert.equal((await fetch(url)).status, 404);
+  assert.match(w.log(), /plugin\.package_file_missing doc=packages\/plugin\/test\/artful\/1\.0\.0-[0-9a-f]{16}\.json path=art\.png/);
+  assert.equal((await putBlob(art)).status, 204, "uploading the file again");
+  const back = await fetch(url);
+  assert.deepEqual([back.status, await back.text()], [200, art]);
+  assert.equal((await off("test/artful")).status, 200);
+});
+
