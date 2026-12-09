@@ -4,8 +4,8 @@
  * one click. A zip made with `blog theme pack` / `blog plugin pack` uploads here; the server checks it, pins a signed
  * package's key and installs it without switching to it. An unsigned one is used only after a question.
  * A theme stops by going back to the default theme (a question first); a plugin stops at once, with no question: the server
- * makes the stopped version `previous` (and the `previous` it had before drops to `installed`), so the row offers Use again,
- * one click to bring it back. Using a plugin does not turn it on: its switch in the list above does.
+ * marks the stopped version `stopped` and keeps the `previous` one (decision 2026-12-09-plugin-stop-keeps-previous), so the
+ * stopped row offers Use again and the previous row Roll back, each one click. Using a plugin does not turn it on: its switch in the list above does.
  * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
  * Remove (a version that is neither in use nor previous) deletes it from the blog, after a question; the zip can be uploaded again.
  * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
@@ -22,6 +22,8 @@ interface Row {
   version: string;
   status: "active" | "previous" | "installed";
   signed: boolean;
+  /** The plugin version a stop left (sent only when true): offered as Use again. */
+  stopped?: boolean;
   /** Outside hosts a plugin says it talks to; the upload answer has it, the list may not. */
   hosts?: string[];
 }
@@ -232,9 +234,6 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     fill(list, mine.map(rowOf), () => h("p", { class: "hint" }, say(kind, "none")));
   };
 
-  // A previous plugin version is a roll back only while another version of it is in use; else it is plainly used again.
-  const back = (r: Row): boolean => kind === "theme" || rows.some((x) => x.kind === kind && x.id === r.id && x.status === "active");
-
   function rowOf(r: Row, i: number): HTMLElement {
     const meta = stateOf(kind, r);
     const act = (label: string, run: (b: HTMLButtonElement) => void, cls = "btn"): HTMLButtonElement => {
@@ -246,7 +245,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const end =
       r.status === "active"
         ? act(t("admin.packages.stop"), (b) => stop(r, b))
-        : act(r.status === "previous" ? (back(r) ? t("admin.packages.rollback") : t("admin.packages.plugin_use_again")) : t("admin.packages.use"), (b) => use(r, b));
+        : act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => use(r, b));
     // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
     const extra = r.status === "installed" ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
     const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra, end });
@@ -293,7 +292,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   }
 
   function stop(r: Row, anchor: HTMLElement): void {
-    // A plugin stops at once; the stopped version becomes `previous` and its row offers Use again.
+    // A plugin stops at once; the server marks the stopped version, whose row offers Use again.
     if (kind === "plugin") return activate({ id: r.id, off: true }, t("admin.packages.plugin_stopped", { id: r.id, version: r.version }), `${r.id}@${r.version}`);
     ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), "heading", msg));
   }

@@ -11,7 +11,7 @@ import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, declaredHosts, packageInvalid, sha256 } from "./packages-check.mjs";
 
-const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
+const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
 // changes nothing. In this order the partial unique indexes hold after every statement: the
 // previous slot is freed before the active one moves into it, and the active slot before the
@@ -98,7 +98,8 @@ async function readCapped(body, max) {
   return out;
 }
 
-const rowJson = (r) => ({ kind: r.kind, id: r.id, version: r.version, hash: r.hash, status: r.status, installed_at: r.installed_at, signed: r.signed === 1 });
+// `stopped` only when set (0040): the plugin version a stop left, which the admin offers to use again.
+const rowJson = (r) => ({ kind: r.kind, id: r.id, version: r.version, hash: r.hash, status: r.status, installed_at: r.installed_at, signed: r.signed === 1, ...(r.stopped === 1 ? { stopped: true } : {}) });
 
 async function d1(what, run) {
   try {

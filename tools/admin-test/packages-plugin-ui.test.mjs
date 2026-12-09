@@ -76,10 +76,17 @@ async function mount(rows = ROWS, answers = {}, { remount = false, offline = fal
       const a = answers[`${method} ${path}`];
       if (a) return typeof a === "function" ? a() : a;
       if (method === "GET") return { ok: true, value: { packages: current } };
+      // As the server (0040): a stop marks the active row stopped and keeps the previous one; a use makes the version that
+      // ran last (active, or the stopped one) previous, and the old previous gives way to it.
+      const mine = (r) => r.kind === "plugin" && r.id === body.id;
+      const last = current.some((r) => mine(r) && (r.status === "active" || (r.stopped && r.version !== body.version)));
       current = current.map((r) => {
-        if (r.kind !== "plugin" || r.id !== body.id) return r;
-        if (body.off) return { ...r, status: r.status === "active" ? "previous" : r.status === "previous" ? "installed" : r.status };
-        return { ...r, status: r.version === body.version ? "active" : r.status === "active" ? "previous" : "installed" };
+        if (!mine(r)) return r;
+        if (body.off) return r.status === "active" ? { ...r, status: "installed", stopped: true } : r;
+        const { stopped, ...rest } = r;
+        if (r.version === body.version) return { ...rest, status: "active" };
+        if (r.status === "active" || stopped) return { ...rest, status: "previous" };
+        return r.status === "previous" && last ? { ...rest, status: "installed" } : r;
       });
       return { ok: true, value: { packages: current } };
     },
@@ -168,13 +175,15 @@ test("roll back activates the previous version in one click", async () => {
   assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", "Stop using"]);
 });
 
-test("stop is at once with no question; the row then offers Use again and keeps focus, and using it again works", async () => {
+test("stop is at once with no question; the stopped row offers Use again, the previous one still Roll back", async () => {
   const { box, calls } = await mount(ROWS, {}, { remount: true });
   button(box, "Stop using").click();
   await settle();
   assert.equal(box.querySelector(".confirm"), null, "no question");
   assert.deepEqual(puts(calls).at(-1), ["PUT", "/api/v1/packages/plugins/active", { id: "acme/lightbox", off: true }]);
   assert.match(document.body.textContent, /Stopped using acme\/lightbox 1\.1\.0\. Press Use again/);
+  const end = (v) => rowsOf(box).find((r) => r[0] === `acme/lightbox${v}`)[3];
+  assert.deepEqual([end("1.1.0"), end("1.0.0")], ["Use again", "Roll back"], "the server kept 1.0.0 previous");
   assert.equal(document.activeElement?.closest(".pk")?.dataset.pkg, "acme/lightbox@1.1.0", "focus stays on the row");
   assert.equal(document.activeElement?.textContent, "Use again");
   document.activeElement.click();
@@ -236,10 +245,21 @@ test("activate conflict (name taken or 16 active) and a missing row read as fix-
   assert.match(document.body.textContent, /isn't installed anymore/);
 });
 
-test("a stopped plugin whose id is also an active theme still reads Use again, not Roll back", async () => {
-  const rows = [{ ...row("acme/x", "1.0.0", "active"), kind: "theme" }, row("acme/x", "1.0.0", "previous")];
+test("each label follows the server's row: previous is Roll back, stopped is Use again, else Use; a theme of that id changes none", async () => {
+  const rows = [{ ...row("acme/x", "1.0.0", "active"), kind: "theme" }, row("acme/x", "1.0.0", "previous"), { ...row("acme/x", "2.0.0", "installed"), stopped: true }, row("acme/x", "3.0.0", "installed")];
   const { box } = await mount(rows);
-  assert.deepEqual(rowsOf(box).map((r) => r[3]), ["Use again"]);
+  assert.deepEqual(rowsOf(box).map((r) => r[3]), ["Roll back", "Use again", "Use"]);
+});
+
+test("stop 1.1, then use 1.2: 1.2 is active, 1.1 (which ran last) offers Roll back, the old previous 1.0 plain Use", async () => {
+  const { box, calls } = await mount([...ROWS, row("acme/lightbox", "1.2.0", "installed")], {}, { remount: true });
+  button(box, "Stop using").click();
+  await settle();
+  [...box.querySelectorAll(".pk")].find((r) => r.dataset.pkg === "acme/lightbox@1.2.0").querySelector(".pk-end button").click();
+  await settle();
+  assert.deepEqual(puts(calls).at(-1)[2], { id: "acme/lightbox", version: "1.2.0" });
+  const end = (v) => rowsOf(box).find((r) => r[0] === `acme/lightbox${v}`)[3];
+  assert.deepEqual([end("1.2.0"), end("1.1.0"), end("1.0.0")], ["Stop using", "Roll back", "Use"]);
 });
 
 test("a failed stop is said in a toast, not swallowed", async () => {
