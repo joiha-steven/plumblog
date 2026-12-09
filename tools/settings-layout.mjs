@@ -81,8 +81,9 @@ const measure = () =>
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
     const shown = (x) => x.getClientRects().length > 0;
-    // A field or a segmented control whose content is wider than its own box (nowrap buttons in a half, say).
-    const spill = [...sec.querySelectorAll(".field, .seg")].filter((x) => shown(x) && x.scrollWidth > x.clientWidth + 1).map((x) => x.id || x.querySelector("[id]")?.id || x.className);
+    // A field, a segmented control or one of its buttons whose content is wider than its own box: a seg's buttons
+    // shrink, so nowrap text in a half spills out of each button rather than out of the seg.
+    const spill = [...sec.querySelectorAll(".field, .seg, .seg button")].filter((x) => shown(x) && x.scrollWidth > x.clientWidth + 1).map((x) => x.id || x.querySelector("[id]")?.id || x.className);
     // The right edge of each field's switch drawn directly in this box, not in a nested one (list rows have their own).
     const switches = [...sec.querySelectorAll(".field input[role=switch]")].filter((x) => shown(x) && x.closest(".cols") === sec).map((x) => x.getBoundingClientRect().right);
     return { left, width, ch60, kids, hints, spill, switches, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
