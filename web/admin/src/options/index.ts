@@ -95,24 +95,26 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         // The form code: its own chunk, asked for with the menu's, not with this one.
         const form = import("./form");
         form.catch(() => undefined); // awaited below only when a form is drawn
-        // The theme's form and the main menu fail and retry apart; the form sits above the menu, its divider between them.
+        // The theme's form and the menus fail and retry apart; the form sits above the menus, its divider between them.
         const menuBox = h("div");
         // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
         const one = (node: Node): void => void panel.append(node, menuBox);
-        // The menu is the owner's choice of tags, whatever the theme declares: it shows even when the theme has no options.
+        // The menus are the owner's choice, whatever the theme declares: they show even when the theme has no options.
         void import("./menu").then(
-          (m) => m.mountMenu(menuBox, api, offline),
-          (e: unknown) => menuBox.replaceChildren(chunkFailed("main menu", e, load, offline)),
+          (m) => m.mountMenus(menuBox, api, offline),
+          (e: unknown) => menuBox.replaceChildren(chunkFailed("menus", e, load, offline)),
         );
         if (!r.ok) return one(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined));
         if (r.decls.options.length === 0) return one(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
         const path = `/api/v1/themes/${enc(r.decls.name)}`;
         const wait = loadingRows(3);
-        one(wait);
+        // The menus join below the form once it is drawn: put under its loading rows, they would jump down when the taller form replaced them (CLS).
+        panel.append(wait);
         // The form chunk, or one it loads (extra.ts), may be gone: the panel says so, the list stays.
         void form
           .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
-          .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)));
+          .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)))
+          .finally(() => panel.append(menuBox));
       };
       // The hidden tab's chunks and reads wait for the theme list's paint (#229), loading rows
       // standing in for a tap before then; a link to this tab fills it at once.

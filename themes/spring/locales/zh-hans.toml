@@ -13,9 +13,10 @@ description_fallback = "来自 {site} 的文章"
 menu = "菜单"
 search = "搜索"
 skip_to_content = "跳到正文"
-site = "站点"
+site = "主要"
 toggle_theme = "切换浅色或深色"
 feed = "RSS"
+footer = "页脚"
 
 [home]
 pinned = "置顶"
@@ -171,10 +172,10 @@ sidenotes = "正文旁的注释"
 sidenotes_help = "关闭后，注释留在文章末尾。"
 show_description = "显示站点简介"
 show_description_help = "首页站点名称下面的一行简介。关闭后首页不显示，搜索引擎仍然能读到。"
-credit = "显示“由 plumblog 驱动”"
+credit = "显示“使用 plumblog 发布”"
 credit_help = "每个页面底部一行小字，链接到 plumblog 网站。关闭后不再显示。"
 credit_text = "署名行文字"
-credit_text_help = "写你自己的话，仍然链接到 plumblog。留空则按读者的语言显示“Powered by plumblog”。"
+credit_text_help = "写你自己的话，仍然链接到 plumblog。留空则按读者的语言显示“使用 plumblog 发布”。"
 show_author = "在文章中显示作者"
 show_author_help = "文章日期下面的“作者”一行。关闭后不显示，搜索引擎仍然知道文章是谁写的。"
 date_style = "日期格式"
@@ -248,4 +249,6 @@ title = "目录"
 # reader: page footer
 [footer]
 # The credit line; the link always goes to the plumblog website.
-credit = "由 plumblog 驱动"
+credit = "使用 plumblog 发布"
+# The project's name inside `credit`, which becomes its link; never translated.
+credit_name = "plumblog"

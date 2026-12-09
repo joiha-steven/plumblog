@@ -16,7 +16,7 @@ export function seedMenu(settings: Record<string, unknown>, params: URLSearchPar
   settings["site_menu"] = mode === "items-full" ? [{ page: 4 }, { tag: 1 }, { tag: 4 }, { tag: 6 }, { page: 32 }, link, { label: "Newsletter", url: "/newsletter" }, { label: "Mail", url: "mailto:me@example.com" }] : [{ page: 4 }, { tag: 1 }, { tag: 4 }, link];
 }
 
-/** The Worker's rule for a `site_menu` write, roughly: at most eight items. */
+/** The Worker's rule for a `site_menu` or `site_footer_menu` write, roughly: at most eight items. */
 export function menuRefused<T>(body: JsonBody | undefined, params: URLSearchParams): Result<T> | undefined {
   const v = (body as Record<string, unknown> | undefined)?.["value"];
   if (!Array.isArray(v) || v.length > 8) return fail("input.invalid", 400, { field: "value" });
