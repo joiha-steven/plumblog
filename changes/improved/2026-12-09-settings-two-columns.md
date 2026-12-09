@@ -1,0 +1,1 @@
+- Settings is more compact on a wide screen. From 1024 px wide, General, People and Redirects put short fields side by side (Posts per page beside Time zone, the two upload limits, the invite's role and expiry, a redirect's From and To), sections sit closer together, and help text keeps a comfortable line length. Phones and tablets keep one column.

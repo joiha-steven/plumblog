@@ -565,6 +565,24 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .sec :is(h2, h3, h4).grp { display: flex; align-items: center; gap: var(--sp-8); }
 .sec :is(h2, h3, h4).grp svg { color: var(--muted); }
 .sec .grp-help { font: var(--type-small); color: var(--muted); }
+/* Settings layout (docs/design.md, "Admin settings layout"; tools/settings-layout.mjs checks it). A `.cols` box (a
+   section, or a form panel in one) pairs its `.half` fields only where each column can be --half-min wide: the
+   track minimum is the larger of that and half the box, so the box's own width (not the viewport, which says
+   nothing of the sidebar or rail beside it) picks one column or two, never three. Every other child spans the
+   row. Sections are tighter than plain ones; help text keeps a readable measure at any width. */
+.sec.cols { max-width: none; padding-bottom: var(--sp-24); margin-bottom: var(--sp-24); }
+/* The element name outweighs a page's own one-column rule for its panel, which comes later. */
+:is(header, section, form).cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
+.cols > :not(.half) { grid-column: 1 / -1; }
+.cols :is(.hint, .grp-help) { max-width: var(--caption-w); }
+/* A held line in a half (today's upload use) gets the room of its longest answer at --half-min, only while the
+   box has two columns (664 px = 2 x --half-min + --sp-24; a container query takes no custom property): Try again
+   goes on a line of its own, so the text keeps the full width. */
+.cols { container-type: inline-size; }
+@container (min-width: 664px) {
+  .cols > .half .hint.hold { min-height: var(--hint-hold-half); }
+  .cols > .half .hint.act { flex-direction: column; align-items: flex-start; gap: 0; }
+}
 /* Code field (options/code.ts): the textarea's text is transparent over a <pre> with the same box and
    font, so the colored copy shows through and the caret, selection and undo stay the textarea's. */
 .code-f { position: relative; border-radius: var(--r-10); background-color: var(--well); }
