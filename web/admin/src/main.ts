@@ -10,7 +10,7 @@ import { canModerate } from "./comments/logic";
 import { clearAppBadge, refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
-import { earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
+import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -18,7 +18,7 @@ import { screen } from "./screens";
 import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { afterPaint, chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
+import { afterPaint, chunkFailed, closePop, failed, followNetwork, head, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
 followSiteTitle(boot, () => setTitle(current(), boot.site)); // a saved title shows without a reload
@@ -157,8 +157,10 @@ function render(): void {
   // holding back the first page's title would only make its first paint (LCP) later.
   const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, me && !me.ok ? knownRole() : undefined);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
-  if (me === undefined) main.append(loadingRows());
-  else if (!me.ok) main.append(failed(me.error, () => void load()));
+  // Until the account is known the screen cannot draw, but the page still has its title (the nav item it is under, else the site).
+  const titled = (): HTMLElement => head(root.querySelector('.side [aria-current="page"] .lbl')?.textContent ?? boot.site);
+  if (me === undefined) main.append(titled(), loadingRows());
+  else if (!me.ok) main.append(titled(), failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void refreshPending(api));
@@ -217,6 +219,7 @@ if (isAuth(first)) {
   setTimeout(() => void loadExtra(), 1500);
   start(() => {
     navigated = true;
+    dropEarly();
     render();
   });
   const network = (): void => {
@@ -239,6 +242,7 @@ if (isAuth(first)) {
     // one after another. A chunk failure is reported by the screen's own import (screens.ts).
     startEarly(api, ["/api/auth/passkey", "/api/auth/tokens"]);
     void import("./auth/account").catch(() => undefined);
+    void import("./auth/tokens").catch(() => undefined);
     void loadArea("account").catch(() => undefined);
     void loadArea("auth").catch(() => undefined);
   } else if (first === "settings" && current().section === "users") {
@@ -248,20 +252,25 @@ if (isAuth(first)) {
     void import("./users").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     void loadArea("users").catch(() => undefined);
-  } else if (first === "settings" && [undefined, "webhooks", "redirects"].includes(current().section)) {
-    // General, Webhooks and Redirects: their chunks alongside `me`, and their reads as soon as
+  } else if (first === "settings" && [undefined, "webhooks", "redirects", "update"].includes(current().section)) {
+    // General, Webhooks, Redirects and Update: their chunks alongside `me`, and their reads as soon as
     // `me` says this user may manage settings (a writer must never call these APIs), not after the
     // chunks run. This callback is registered before load() awaits the same promise, so it runs first.
+    // Update was left out: its first paint waited for `me`, then settings, then its chunk, then its read (mobile Lighthouse 99).
     const section = current().section;
+    const early: Record<string, string[]> = { webhooks: ["/api/v1/webhooks"], redirects: [REDIRECTS_FIRST], update: ["/api/v1/update"] };
     meCall = api.me();
     void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section === "webhooks" ? ["/api/v1/webhooks"] : section ? [REDIRECTS_FIRST] : ["/api/v1/settings"]);
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section ? (early[section] ?? []) : ["/api/v1/settings"]);
     }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
     void import("./settings").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     if (section === "webhooks") {
       void import("./webhooks/index").catch(() => undefined);
       void loadArea("webhooks").catch(() => undefined);
+    } else if (section === "update") {
+      void import("./update/index").catch(() => undefined);
+      void loadArea("update").catch(() => undefined);
     } else if (section) {
       void import("./redirects/index").catch(() => undefined);
       void loadArea("redirects").catch(() => undefined);
@@ -276,16 +285,6 @@ if (isAuth(first)) {
     void import("./taxonomy/index").catch(() => undefined);
     void loadArea("taxonomy").catch(() => undefined);
     void loadArea("tags").catch(() => undefined);
-  } else if (first === "settings" && current().section === "update") {
-    // Update: its chunks and text alongside `me`, and its read once `me` allows it, as above.
-    meCall = api.me();
-    void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, ["/api/v1/update"]);
-    }).catch((e: unknown) => console.error("admin: starting the early update read failed", e));
-    void import("./settings").catch(() => undefined);
-    void import("./update/index").catch(() => undefined);
-    void loadArea("settings").catch(() => undefined);
-    void loadArea("update").catch(() => undefined);
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);

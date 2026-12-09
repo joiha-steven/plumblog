@@ -86,6 +86,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   /** `quiet`: read the run again behind the message on screen (no loading rows, a failure ignored). */
   async function load(quiet = false): Promise<void> {
     if (!quiet) body.replaceChildren(loadingRows(3));
+    // The first read may already be on its way (main.ts starts it beside `me`); later ones ask again.
     const r = await getOnce<UpdateInfo>(api, INFO_PATH);
     if (!alive() || (quiet && (!r.ok || driving))) return;
     if (!r.ok) {

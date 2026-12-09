@@ -3,6 +3,8 @@
 
 use std::cmp::Ordering;
 
+use crate::ssrf::Blocked;
+
 const MAX_PART: usize = 40;
 const MAX_URL: usize = 512;
 
@@ -27,18 +29,12 @@ pub enum Reason {
     Scheme,
     /// The url has no usable host (empty, or not a name or address).
     Host,
-    /// The port is empty, not a number, or outside 1 to 65535.
+    /// The port is not a plain number in 1 to 65535, or is not 443.
     Port,
-    /// The host is `localhost` or a `.localhost` name.
-    Local,
-    /// The host is a loopback address (`127.0.0.0/8`, `::1`).
-    Loopback,
-    /// The host is in a private range (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`).
-    Private,
-    /// The host is a link-local address (`169.254/16`, `fe80::/10`).
-    LinkLocal,
-    /// The host is the unspecified address (`0.0.0.0`, `::`).
-    Unspecified,
+    /// The host is not on the public internet: `localhost`, a `.local`, `.internal` or
+    /// `.home.arpa` name, a name with no dot, or a private, loopback, link-local, tunnelled,
+    /// documentation, multicast or otherwise reserved address (the rules are `ssrf`'s).
+    NotPublic,
     /// The url carries user info (`user@host`).
     Userinfo,
     /// The url has whitespace or a control character.
@@ -226,7 +222,17 @@ pub fn check_update_url(url: &str) -> Result<(), Reason> {
     if authority.contains('@') {
         return Err(Reason::Userinfo);
     }
-    crate::url_host::check_authority(authority)
+    crate::ssrf::check(url, crate::ssrf::Policy::Production)
+        .map(|_| ())
+        .map_err(|b| match b {
+            Blocked::NotHttps => Reason::Scheme,
+            Blocked::Userinfo => Reason::Userinfo,
+            Blocked::BadPort => Reason::Port,
+            Blocked::IpNotPublic | Blocked::ReservedName | Blocked::SingleLabel => {
+                Reason::NotPublic
+            }
+            _ => Reason::Host,
+        })
 }
 
 #[cfg(test)]
@@ -386,7 +392,7 @@ mod tests {
         for u in [
             "https://example.com",
             "https://example.com/a/b.json",
-            "https://example.com:8443/x?y=1",
+            "https://example.com:443/x?y=1",
             "https://example.com/?u=a@b",
         ] {
             assert_eq!(check_update_url(u), Ok(()), "{u}");
@@ -407,12 +413,25 @@ mod tests {
             ("https://", Reason::Host),
             ("https:///path", Reason::Host),
             ("https://:443/x", Reason::Host),
-            ("https://localhost/x", Reason::Local),
-            ("https://127.0.0.1/x", Reason::Loopback),
-            ("https://10.0.0.1:8443/x", Reason::Private),
-            ("https://169.254.169.254/x", Reason::LinkLocal),
-            ("https://0.0.0.0/", Reason::Unspecified),
-            ("https://[::1]/x", Reason::Loopback),
+            ("https://localhost/x", Reason::NotPublic),
+            ("https://127.0.0.1/x", Reason::NotPublic),
+            ("https://10.0.0.1:8443/x", Reason::NotPublic),
+            ("https://169.254.169.254/x", Reason::NotPublic),
+            ("https://0.0.0.0/", Reason::NotPublic),
+            ("https://[::1]/x", Reason::NotPublic),
+            // The webhook policy's cases, which the update check shares (`ssrf`): metadata
+            // and other reserved names, a single label, tunnelled and reserved IPv6, reserved
+            // IPv4, and any port but 443.
+            ("https://metadata.google.internal/x", Reason::NotPublic),
+            ("https://intranet/x", Reason::NotPublic),
+            ("https://[2002:7f00:1::]/", Reason::NotPublic),
+            ("https://[fec0::1]/", Reason::NotPublic),
+            ("https://[ff02::1]/", Reason::NotPublic),
+            ("https://224.0.0.1/", Reason::NotPublic),
+            ("https://255.255.255.255/", Reason::NotPublic),
+            ("https://198.18.0.1/", Reason::NotPublic),
+            ("https://192.0.0.1/", Reason::NotPublic),
+            ("https://a.example:8080/", Reason::Port),
             ("https://example.com:99999/x", Reason::Port),
             ("https://user@example.com", Reason::Userinfo),
             ("https://user:pw@example.com/x", Reason::Userinfo),
