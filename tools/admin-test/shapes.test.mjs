@@ -231,8 +231,9 @@ test("fixtures: theme and plugin declarations match SHAPES.option_declarations a
 
 test("fixtures: Spring's es declarations say what themes/spring/locales/es.toml says", () => {
   const es = JSON.parse(readFileSync(new URL("web/admin/fixtures/theme-declarations.json", root), "utf8")).declarations.es;
-  const toml = readFileSync(new URL("themes/spring/locales/es.toml", root), "utf8");
-  // `options.x` keys live under the toml's [options] table as `x = "..."`.
+  // `options.x` keys live under the toml's [options] table as `x = "..."`: only that table, so a `credit` in
+  // [footer] is never compared by accident.
+  const toml = /^\[options\]\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(readFileSync(new URL("themes/spring/locales/es.toml", root), "utf8"))[1];
   const text = (key) => {
     const name = key.replace(/^options\./, "");
     const m = new RegExp(`^${name} = "(.*)"$`, "m").exec(toml);

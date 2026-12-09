@@ -252,7 +252,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
    shrinking below their label. A label longer than the whole track wraps inside its key. The corners stay one
    row's (key pill + padding + border), concentric with the keys. */
 .seg.flow { flex-wrap: wrap; border-radius: var(--r-seg-row); }
-.seg.flow button { flex: 1 0 auto; max-width: 100%; height: auto; min-height: var(--ctl-in); padding-block: var(--sp-4); white-space: normal; text-align: center; }
+.seg.flow button { flex: 1 0 auto; max-width: 100%; height: auto; min-height: var(--ctl-in); padding-block: var(--sp-4); line-height: var(--lh-snug); white-space: normal; text-align: center; }
 .seg.wrap button:not([aria-pressed="true"], .is-sel) { border-color: var(--line); background-color: var(--well); }
 /* Switch: a recessed round slot with a round knob; when on, the slot lights up. */
 /* An off switch is identified by its outline alone (knob and track are near the surface), so the outline is --sw-edge, at least 3:1 on every surface (scripts/check-admin-contrast). */

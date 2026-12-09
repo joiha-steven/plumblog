@@ -260,10 +260,12 @@ async function longLabels(browser) {
       if (!(await ready(() => page.goto(base + "/admin/settings/appearance?tab=options", WAIT).then(() => page.waitForSelector("#app-excerpt_words", WAIT)), at))) continue;
       rules(at, w, await page.evaluate(measure), true);
       // A theme may name a choice at length: a 60-character label, wider than a phone's track, wraps inside its key.
-      await page.evaluate(() => {
+      const found = await page.evaluate(() => {
         const key = document.querySelector("#app-list_layout button:last-child");
         if (key) key.textContent = "Cuadr\u00edcula de tarjetas peque\u00f1as con portada, fecha y extracto";
+        return key !== null;
       });
+      check(found, `${at}: Spring's post list choice is there to take a 60-character label`);
       rules(`${at}, a 60-character label`, w, await page.evaluate(measure), true);
     } finally {
       await ctx.close();
