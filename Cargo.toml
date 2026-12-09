@@ -8,6 +8,7 @@ members = [
   "crates/auth",
   "crates/syslog",
   "crates/cache",
+  "crates/typography",
   "crates/store",
   "crates/webhook",
   "crates/release",
@@ -116,6 +117,7 @@ plumblog-i18n = { path = "crates/i18n" }
 plumblog-auth = { path = "crates/auth" }
 plumblog-syslog = { path = "crates/syslog" }
 plumblog-cache = { path = "crates/cache" }
+plumblog-typography = { path = "crates/typography" }
 plumblog-store = { path = "crates/store" }
 plumblog-webhook = { path = "crates/webhook" }
 plumblog-render = { path = "crates/render" }

@@ -3223,3 +3223,46 @@ err_cannot_cancel = "Esta actualización ya no se puede cancelar, porque empezó
 err_cannot_rollback = "Todavía no hay nada que revertir: la nueva versión no se ha instalado."
 err_rollback_first = "Primero revierte la actualización fallida o bórrala."
 token_rollback_first = "Ahora no se puede cambiar el token. Primero revierte la actualización fallida. Si ya lo hiciste, cámbialo cuando termine la próxima actualización."
+
+# The typography engine: refused declarations and readability warnings (crates/typography).
+
+[typography.finding.size_out_of_range]
+what = "El texto del cuerpo va de {min}\u00A0px a {max}\u00A0px. Los lectores se sienten cómodos con {rec_min}\u00A0px a {rec_max}\u00A0px, y nunca con menos de {floor}\u00A0px."
+fix = "Fija `size` en `[typography]` dentro del rango recomendado, y al menos {floor}\u00A0px en el móvil."
+
+[typography.finding.leading_out_of_range]
+what = "El interlineado es {value}; el texto se lee mejor entre {rec_min} y {rec_max}."
+fix = "Fija `leading` dentro de ese rango. Las marcas apiladas del vietnamita necesitan espacio."
+
+[typography.finding.measure_out_of_range]
+what = "Una línea tiene unos {chars} caracteres; entre {rec_min} y {rec_max} se lee mejor."
+fix = "Fija `measure` para que una línea tenga entre {rec_min} y {rec_max} caracteres."
+
+[typography.finding.no_script]
+what = "El conjunto de fuentes no tiene el subconjunto `{subset}` para el idioma de la página `{lang}`."
+fix = "Elige un conjunto que incluya `{subset}`; si no, ese texto usará la fuente propia del lector."
+
+[typography.finding.no_metric_fallback]
+what = "El conjunto incluye {family} sin una fuente de respaldo con las mismas métricas."
+fix = "Reconstruye el conjunto con `scripts/subset-fonts` para que el texto no salte al cargar la fuente."
+
+[typography.finding.level0_undeclared]
+what = "El tema no declara su tipografía."
+fix = "Añade `[typography]` a theme.toml: `level0 = 1` con `font`, `size`, `leading` y `measure`, o `engine = 1` con un `font_set`. Hasta entonces el editor usa los valores por defecto del núcleo."
+
+[typography.finding.level0_incomplete]
+what = "El tema no declara `{field}`."
+fix = "Declara `font`, `size`, `leading` y `measure` en `[typography]` con `level0 = 1`, para que el editor coincida con el tema."
+
+[typography.error]
+unknown_set = "`font_set = \"{set}\"` no es un conjunto de fuentes de esta versión."
+unsupported_engine = "El tema pide el motor de tipografía {version}; esta versión llega hasta {newest}. Actualiza el núcleo o baja `engine`."
+unsupported_level0 = "`level0 = {version}` no es una versión que este núcleo conozca. Usa `level0 = 1`."
+bad_engine = "`engine = 0` no es válido. Para un tema sin el motor usa `level0 = 1`; si no, empieza en `engine = 1`."
+no_set = "Hay `engine` pero falta `font_set`. Indica un conjunto de fuentes, como `writer` o `system`."
+set_without_engine = "`font_set` necesita `engine = 1` a su lado."
+both_levels = "En `[typography]` usa `engine` o `level0`, no los dos."
+font_at_level1 = "`font` es para temas sin el motor. Con `engine` el conjunto elige las fuentes: quita `font`."
+level0_unversioned = "`font`, `size`, `leading` y `measure` necesitan `level0 = 1` a su lado, para que el núcleo sepa qué contrato sigue el tema."
+level0_field = "El nivel 0 no lee `{field}`. El nivel 0 admite `font`, `size`, `leading` y `measure`."
+bad_size = "No se puede dibujar `size` o `size_ramp`: los tamaños y los anchos deben crecer del primer número al segundo."
