@@ -740,6 +740,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "plumblog-typography"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "plumblog-webhook"
 version = "0.1.1"
 dependencies = [

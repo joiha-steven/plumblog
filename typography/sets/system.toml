@@ -1,0 +1,28 @@
+# The system font set: no font files, nothing to download. The reader's own fonts, in the
+# order operating systems expect. The safe floor for a theme that wants no web fonts.
+label = "System"
+license_note = ""
+
+[recommend]
+size_px = [16, 21]
+leading = [1.5, 1.9]
+measure_chars = [45, 80]
+
+[stack]
+text = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif'
+display = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif'
+mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace'
+
+[tokens]
+track = "0em"
+h2_track = "0em"
+h3_track = "0em"
+strong = 600
+head = 650
+
+# The system stack covers every script the reader's device does.
+[scripts]
+covers = ["latin", "vietnamese", "latin-ext", "cyrillic", "greek"]
+
+[preload]
+base = []

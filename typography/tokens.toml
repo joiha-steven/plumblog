@@ -1,0 +1,85 @@
+# The token schema: every --ty-* value the engine knows, where the core `text` sheet reads it,
+# what the typography profile calls it, and which admin custom property the editor's writing
+# column takes it as. crates/typography generates web/admin/src/typography-map.generated.ts
+# from this file (a test fails when the copy is stale); nothing else lists these names.
+#
+# kind: font (a font-family stack), length (px or a CSS length), number (unitless), em (a length
+# in em), weight (100-900). `source` says where the value comes from: the font set, a theme
+# override, or the text sheet's own default.
+
+[[token]]
+var = "--ty-font"
+profile = "families.text"
+kind = "font"
+source = "set"
+admin = "--w-font"
+
+[[token]]
+var = "--ty-head-font"
+profile = "families.head"
+kind = "font"
+source = "set"
+admin = "--w-display"
+
+[[token]]
+var = "--ty-mono"
+profile = "families.mono"
+kind = "font"
+source = "set"
+admin = "--w-mono"
+
+[[token]]
+var = "--ty-size"
+profile = "size_px"
+kind = "length"
+source = "override"
+admin = "--w-size"
+
+[[token]]
+var = "--ty-lh"
+profile = "leading"
+kind = "number"
+source = "override"
+admin = "--w-lh"
+
+[[token]]
+var = "--ty-measure"
+profile = "measure_em"
+kind = "length"
+source = "override"
+admin = "--w-measure"
+
+[[token]]
+var = "--ty-track"
+profile = "track.body"
+kind = "em"
+source = "set"
+admin = "--w-track"
+
+[[token]]
+var = "--ty-h2-track"
+profile = "track.h2"
+kind = "em"
+source = "set"
+admin = "--w-ls-h2"
+
+[[token]]
+var = "--ty-h3-track"
+profile = "track.h3"
+kind = "em"
+source = "set"
+admin = "--w-ls-h3"
+
+[[token]]
+var = "--ty-strong"
+profile = "weights.strong"
+kind = "weight"
+source = "set"
+admin = "--w-strong"
+
+[[token]]
+var = "--ty-head"
+profile = "weights.head"
+kind = "weight"
+source = "set"
+admin = "--w-head"

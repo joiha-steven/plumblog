@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Build the spring theme's font subsets (Inter for text, JetBrains Mono for code).
-Dev-time only; output is committed.
+"""Build a font set's woff2 subsets and its metric-matched fallback. Dev-time only; output is committed.
 
-Downloads each font from its official GitHub release (pinned by sha256) into a cache outside the
-repo, trims the variable axes to what the theme uses, splits it into unicode-range subsets and
-writes woff2 files plus the generated @font-face CSS (font-display: swap for the preloaded faces,
-optional for the rest, with a metric-matched fallback for the page that paints before a face arrives).
+The set is data: typography/sets/<name>.toml (sources, subsets, builds, features). For each set this
+downloads the fonts from their official GitHub releases (pinned by sha256) into a cache outside the
+repo, trims the variable axes, splits each build into unicode-range subsets, writes the woff2 files and
+licenses to the set's `install` folder, and writes typography/sets/<name>.gen.toml (the files, their
+unicode-ranges, the measured metrics and the fallback numbers). crates/typography turns those into
+@font-face rules, the preload list and the profile; nothing here writes CSS.
 
-Needs: python3, fonttools, brotli (pip install fonttools brotli).
-Run:   scripts/subset-fonts            (from the repo root)
+Needs: python3, fonttools, brotli (pip install fonttools brotli), and cargo (the script reads the set
+through `cargo run -p plumblog-typography --example set_json`: Python 3.9 has no TOML parser).
+Run:   scripts/subset-fonts            (every set that has fonts)
+       scripts/subset-fonts writer     (one set)
 """
 
 import hashlib
 import io
+import json
 import os
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -23,63 +28,12 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-# name: (release zip URL, sha256, license file in the zip, license file written next to the fonts)
-SOURCES = {
-    "inter": ("https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
-              "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e",
-              "LICENSE.txt", "license-inter.txt"),
-    "jbmono": ("https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
-               "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf",
-               "OFL.txt", "license-jetbrains-mono.txt"),
-}
-
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "themes/spring/assets/fonts"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "plumblog" / "fonts"
-
-# Weights the theme's CSS uses: 400 body, 600 strong, 650-700 headings. Starting at the default (400)
-# instead of 350 saves ~20% per file; dark mode softens text with color instead of weight.
-WGHT = (400, 700)  # keep in sync with --w-* tokens in themes/spring/style.css
-DISPLAY_WGHT = 650  # titles only; one static weight is ~40% smaller than a range
-# Optical size: text cut only. Display cut for headings would roughly double every file.
-OPSZ = 14
-
-# Layout features kept. cv05 (l with tail) and cv08 (I with serifs) disambiguate I/l/1;
-# tnum aligns dates. No `case`: the theme sets no all-caps text.
-FEATURES = ["kern", "calt", "ccmp", "locl", "mark", "mkmk", "tnum", "cv05", "cv08"]
-# Code: no ligatures (readers should see the characters that are typed), marks for Vietnamese.
-MONO_FEATURES = ["ccmp", "locl", "mark", "mkmk"]
-
-# Order matters: a code point goes to the first subset that claims it, so subsets never overlap
-# and a Vietnamese page fetches latin + vietnamese only, never latin-ext as well.
-SUBSETS = [
-    ("latin", "0000-00FF 0131 0152-0153 02BB-02BC 02C6 02DA 02DC 2000-206F 20AC 2122 2191 2193 2212 2215 FEFF FFFD"),
-    ("vietnamese", "0102-0103 0110-0111 0128-0129 0168-0169 01A0-01A1 01AF-01B0 0300-0301 0303-0304 0308-0309 0323 0329 1EA0-1EF9 20AB"),
-    ("latin-ext", "0100-02BA 02BD-02C5 02C7-02CC 02CE-02D7 02DD-02FF 0304 0308 0329 1D00-1DBF 1E00-1E9F 1EF2-1EFF 2020 20A0-20AB 20AD-20C0 2113 2C60-2C7F A720-A7FF"),
-    ("cyrillic", "0301 0400-045F 0460-052F 0490-0491 04B0-04B1 1C80-1C8A 20B4 2116 2DE0-2DFF A640-A69F FE2E-FE2F"),
-    ("greek", "0370-0377 037A-037F 0384-038A 038C 038E-03A1 03A3-03FF 1F00-1FFF"),
-]
-# (source, file in zip, CSS family, style, file stem, axis pins/ranges, features, subset names).
-# Display: Inter's display optical size, used only for titles; Latin scripts only, other scripts
-# fall back to the text cut in the same font stack.
-BUILDS = [
-    ("inter", "InterVariable.ttf", "Inter", "normal", "inter", {"opsz": OPSZ, "wght": WGHT}, FEATURES, None),
-    # Italic is for emphasis in running text: one static regular weight is half the size, and a
-    # rare bold italic shows as regular italic rather than costing every reader the full axis.
-    ("inter", "InterVariable-Italic.ttf", "Inter", "italic", "inter-italic", {"opsz": OPSZ, "wght": 400}, FEATURES, None),
-    ("inter", "InterVariable.ttf", "Inter Display", "normal", "inter-display", {"opsz": 32, "wght": DISPLAY_WGHT},
-     FEATURES, ["latin", "vietnamese", "latin-ext"]),
-    # Code: one regular weight; comments are told apart by color, not italics, so no italic file.
-    ("jbmono", "fonts/variable/JetBrainsMono[wght].ttf", "JetBrains Mono", "normal", "mono", {"wght": 400},
-     MONO_FEATURES, None),
-]
 
 # Letter frequencies used to weigh average glyph width for the fallback size-adjust (English-ish
 # prose; close enough for Vietnamese, which is mostly the same Latin letters).
 SAMPLE = "the quick brown fox jumps over the lazy dog etaoin shrdlu cmfwyp vbgkjqxz THE QUICK BROWN FOX "
-FALLBACKS = [  # (local() names, file to measure on this machine)
-    (["Arial", "Liberation Sans"], "/System/Library/Fonts/Supplemental/Arial.ttf"),
-]
 
 
 def die(msg):
@@ -108,8 +62,16 @@ def to_ranges(cps):
     return ",".join(out)
 
 
-def fetch(name):
-    url, sha, _, _ = SOURCES[name]
+def load_set(name):
+    run = subprocess.run(["cargo", "run", "-q", "-p", "plumblog-typography", "--example", "set_json", "--", name],
+                         cwd=ROOT, capture_output=True, text=True)
+    if run.returncode != 0:
+        die(f"cannot read set {name}: {run.stderr.strip()}")
+    return json.loads(run.stdout)
+
+
+def fetch(src):
+    url, sha = src["url"], src["sha256"]
     CACHE.mkdir(parents=True, exist_ok=True)
     zpath = CACHE / url.rsplit("/", 1)[1]
     if not zpath.exists():
@@ -129,101 +91,101 @@ def avg_width(font):
     return sum(widths) / len(widths) / font["head"].unitsPerEm
 
 
-def main():
-    zips = {name: fetch(name) for name in SOURCES}
-    OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("*.woff2"):
-        old.unlink()
-    for name, (_, _, lic, lic_out) in SOURCES.items():
-        (OUT / lic_out).write_bytes(zips[name].read(lic))
-
-    faces = []
-    inter_metrics = None
-    for src, fname, family, style, stem, axes, features, only in BUILDS:
-        inst = instancer.instantiateVariableFont(TTFont(io.BytesIO(zips[src].read(fname))), axes)
-        available = set(inst.getBestCmap())
-        claimed = set()
-        for name, spec in SUBSETS:
-            # Ranges are claimed in order even for skipped subsets, so the declared unicode-range
-            # stays disjoint and short (it lists spec ranges, not every glyph the font has).
-            spec_cps = [c for c in parse_ranges(spec) if c not in claimed]
-            claimed.update(spec_cps)
-            if only and name not in only:
-                continue
-            cps = [c for c in spec_cps if c in available]
-            font = TTFont(io.BytesIO(_save(inst)))
-            opts = subset.Options()
-            opts.flavor = "woff2"
-            opts.layout_features = features
-            opts.name_IDs = [0, 1, 2, 3, 4, 5, 6]  # keep copyright/license-relevant names
-            opts.notdef_outline = True
-            opts.hinting = False  # variable Inter ships unhinted outlines anyway
-            sub = subset.Subsetter(opts)
-            sub.populate(unicodes=cps)
-            sub.subset(font)
-            out = OUT / f"{stem}-{name}.woff2"
-            font.flavor = "woff2"
-            font.save(out)
-            print(f"subset-fonts: {out.relative_to(ROOT)} {out.stat().st_size} bytes, {len(cps)} code points")
-            w = axes["wght"]
-            weight = f"{w[0]} {w[1]}" if isinstance(w, tuple) else str(w)
-            faces.append((family, style, weight, out.name, to_ranges(spec_cps)))
-        if inter_metrics is None:
-            inter_metrics = inst
-
-    write_css(faces, inter_metrics)
+def axes_of(spec):
+    return {k: (tuple(v) if isinstance(v, list) else v) for k, v in spec.items()}
 
 
-def _save(font):
+def save(font):
     buf = io.BytesIO()
     font.save(buf)
     return buf.getvalue()
 
 
-# The files themes/spring/theme.toml preloads (preload and preload_by_lang): keep in step.
-PRELOADED = {
-    "inter-latin.woff2", "inter-display-latin.woff2", "mono-latin.woff2",
-    "inter-vietnamese.woff2", "inter-display-vietnamese.woff2", "mono-vietnamese.woff2",
-    "inter-cyrillic.woff2", "inter-greek.woff2",
-}
+def build_set(name):
+    data = load_set(name)
+    builds = data.get("build", [])
+    if not builds:
+        print(f"subset-fonts: {name} has no fonts, nothing to build")
+        return
+    out_dir = ROOT / data["install"]
+    zips = {s["name"]: fetch(s) for s in data["source"]}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("*.woff2"):
+        old.unlink()
+    for s in data["source"]:
+        (out_dir / s["license_out"]).write_bytes(zips[s["name"]].read(s["license"]))
+
+    files, metric_font = [], None
+    for b in builds:
+        axes = axes_of(b["axes"])
+        inst = instancer.instantiateVariableFont(TTFont(io.BytesIO(zips[b["source"]].read(b["file"]))), axes)
+        available = set(inst.getBestCmap())
+        claimed = set()
+        for sub in data["subset"]:
+            # Ranges are claimed in order even for skipped subsets, so the declared unicode-range
+            # stays disjoint and short (it lists spec ranges, not every glyph the font has).
+            spec_cps = [c for c in parse_ranges(sub["ranges"]) if c not in claimed]
+            claimed.update(spec_cps)
+            if b.get("subsets") and sub["name"] not in b["subsets"]:
+                continue
+            cps = [c for c in spec_cps if c in available]
+            font = TTFont(io.BytesIO(save(inst)))
+            opts = subset.Options()
+            opts.flavor = "woff2"
+            opts.layout_features = data["features"][b["features"]]
+            opts.name_IDs = [0, 1, 2, 3, 4, 5, 6]  # keep copyright/license-relevant names
+            opts.notdef_outline = True
+            opts.hinting = False  # variable Inter ships unhinted outlines anyway
+            sub_ = subset.Subsetter(opts)
+            sub_.populate(unicodes=cps)
+            sub_.subset(font)
+            out = out_dir / f"{b['stem']}-{sub['name']}.woff2"
+            font.flavor = "woff2"
+            font.save(out)
+            print(f"subset-fonts: {out.relative_to(ROOT)} {out.stat().st_size} bytes, {len(cps)} code points")
+            w = axes["wght"]
+            weight = f"{w[0]} {w[1]}" if isinstance(w, tuple) else str(w)
+            files.append((out.name, b["family"], b["style"], weight, sub["name"], to_ranges(spec_cps), out.stat().st_size))
+        if b.get("metrics") and metric_font is None:
+            metric_font = inst
+    write_gen(name, data, files, metric_font)
 
 
-def write_css(faces, inter):
-    upm = inter["head"].unitsPerEm
-    hhea = inter["hhea"]
-    lines = [
-        "/* GENERATED by scripts/subset-fonts. Do not edit; change the script and rerun. */",
-        "/* Inter 4.1 and JetBrains Mono 2.304, SIL Open Font License 1.1 (see license-*.txt). */",
-    ]
-    for family, style, weight, file, ranges in faces:
-        # swap for the faces theme.toml preloads (what a page's first visit needs to read in the
-        # real font, even on a slow phone, where `optional` would keep it in the fallback for
-        # good); optional for the rest (italic, latin-ext, scripts a page rarely uses): a late
-        # one is skipped for that page instead of reflowing it.
-        display = "swap" if file in PRELOADED else "optional"
-        lines.append(
-            '@font-face{font-family:"%s";font-style:%s;font-weight:%s;font-display:%s;'
-            'src:url("{{fonts}}/%s") format("woff2");unicode-range:%s}' % (family, style, weight, display, file, ranges)
-        )
-    for names, path in FALLBACKS:
-        if not Path(path).exists():
-            die(f"fallback font {path} not found; it is measured to compute size-adjust")
-        fb = TTFont(path)
-        size_adjust = avg_width(inter) / avg_width(fb)
-        asc = hhea.ascent / upm / size_adjust
-        desc = -hhea.descent / upm / size_adjust
-        gap = hhea.lineGap / upm / size_adjust
-        src = ",".join(f'local("{n}")' for n in names)
-        # Trailing zeros are dropped: the reader inlines this CSS under a hard byte cap.
-        pct = lambda v: f"{v * 100:.2f}".rstrip("0").rstrip(".") + "%"
-        lines.append(
-            "@font-face{font-family:Inter-fallback;src:%s;size-adjust:%s;"
-            "ascent-override:%s;descent-override:%s;line-gap-override:%s}"
-            % (src, pct(size_adjust), pct(asc), pct(desc), pct(gap))
-        )
-    css = OUT / "faces.css"
-    css.write_text("\n".join(lines) + "\n")
-    print(f"subset-fonts: {css.relative_to(ROOT)} written")
+def pct(v):
+    # Trailing zeros are dropped: the reader inlines the CSS under a hard byte cap.
+    return f"{v * 100:.2f}".rstrip("0").rstrip(".") + "%"
+
+
+def write_gen(name, data, files, metric_font):
+    lines = ["# GENERATED by scripts/subset-fonts. Do not edit; change the set and rerun."]
+    for fname, family, style, weight, subset_name, ranges in files:
+        lines += ["", "[[file]]", f'name = "{fname}"', f'family = "{family}"', f'style = "{style}"',
+                  f'weight = "{weight}"', f'subset = "{subset_name}"', f'ranges = "{ranges}"']
+    if metric_font is not None:
+        upm = metric_font["head"].unitsPerEm
+        hhea, os2 = metric_font["hhea"], metric_font["OS/2"]
+        lines += ["", "[metrics]", f"units_per_em = {upm}", f"ascent = {hhea.ascent}", f"descent = {hhea.descent}",
+                  f"line_gap = {hhea.lineGap}", f"x_height = {os2.sxHeight}", f"avg_width = {avg_width(metric_font):.4f}"]
+        fb = data.get("fallback")
+        if fb:
+            path = Path(fb["measure"])
+            if not path.exists():
+                die(f"fallback font {path} not found; it is measured to compute size-adjust")
+            size_adjust = avg_width(metric_font) / avg_width(TTFont(path))
+            asc, desc, gap = (v / upm / size_adjust for v in (hhea.ascent, -hhea.descent, hhea.lineGap))
+            local = ", ".join(f'"{n}"' for n in fb["local"])
+            lines += ["", "[fallback]", f"local = [{local}]", f'size_adjust = "{pct(size_adjust)}"',
+                      f'ascent_override = "{pct(asc)}"', f'descent_override = "{pct(desc)}"',
+                      f'line_gap_override = "{pct(gap)}"']
+    out = ROOT / "typography/sets" / f"{name}.gen.toml"
+    out.write_text("\n".join(lines) + "\n")
+    print(f"subset-fonts: {out.relative_to(ROOT)} written")
+
+
+def main():
+    names = sys.argv[1:] or sorted(p.stem for p in (ROOT / "typography/sets").glob("*.toml") if not p.stem.endswith(".gen"))
+    for name in names:
+        build_set(name)
 
 
 if __name__ == "__main__":
