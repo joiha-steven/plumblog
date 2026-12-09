@@ -9,6 +9,8 @@ use crate::date::DateStyle;
 use crate::keys;
 use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
+pub use crate::problem::ThemeError;
+use crate::problem::{Problem, ProblemKind};
 use crate::{PageKind, SLOTS, css, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -17,7 +19,7 @@ use plumblog_model::zone::Zone;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 /// Read-only access to one theme folder (paths relative to it, `/`-separated).
@@ -34,36 +36,6 @@ impl ThemeFiles for &[(&str, &str)] {
     }
     fn paths(&self) -> Vec<&str> {
         self.iter().map(|(p, _)| *p).collect()
-    }
-}
-
-/// A theme that cannot load or a page that cannot render. `detail` names the file (and line,
-/// for templates) so an AI fixing the theme knows where to look.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThemeError {
-    pub detail: String,
-}
-
-impl ThemeError {
-    pub(crate) fn new(detail: impl Into<String>) -> Self {
-        Self {
-            detail: detail.into(),
-        }
-    }
-}
-
-impl fmt::Display for ThemeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.detail)
-    }
-}
-
-impl std::error::Error for ThemeError {}
-
-impl From<minijinja::Error> for ThemeError {
-    fn from(e: minijinja::Error) -> Self {
-        // `{:#}` includes the template name, line and source excerpt.
-        Self::new(format!("{e:#}"))
     }
 }
 
@@ -332,17 +304,18 @@ impl Theme {
     ) -> Result<Self, ThemeError> {
         let manifest_src = crate::contract::read_manifest(theme)?;
         let manifest: Manifest = serde_json::from_str(manifest_src)
-            .map_err(|e| ThemeError::new(format!("{MANIFEST}: {e}")))?;
+            .map_err(|e| ThemeError::parsed(format!("{MANIFEST}: {e}")))?;
         if manifest.colors.light.keys().ne(manifest.colors.dark.keys()) {
-            return Err(ThemeError::new(
-                "theme.toml: [colors.light] and [colors.dark] must define the same keys",
-            ));
+            return Err(ThemeError::new(Problem::new(
+                ProblemKind::ColorsDiffer,
+                &[],
+            )));
         }
         for slot in &manifest.slots {
             if !SLOTS.contains(&slot.as_str()) {
-                return Err(ThemeError::new(format!(
-                    "theme.toml: unknown slot {slot:?}; known: {}",
-                    SLOTS.join(", ")
+                return Err(ThemeError::new(crate::plugin::unknown_slot(
+                    "theme.toml",
+                    slot,
                 )));
             }
         }
@@ -361,7 +334,7 @@ impl Theme {
             &english,
             Owner::Theme(&tokens),
         )
-        .map_err(ThemeError::new)?;
+        .map_err(ThemeError::parsed)?;
 
         let asset = |path: &str| -> String {
             path.strip_prefix("assets/")
@@ -1380,9 +1353,9 @@ fn load_css(
     asset: &dyn Fn(&str) -> String,
 ) -> Result<(String, String, BTreeMap<String, String>), ThemeError> {
     let read = |path: &str| {
-        theme
-            .read(path)
-            .ok_or_else(|| ThemeError::new(format!("{path} is missing")))
+        theme.read(path).ok_or_else(|| {
+            ThemeError::new(Problem::new(ProblemKind::FileMissing, &[("path", path)]))
+        })
     };
     let faces_css = match faces {
         Some(faces) => {
@@ -1407,7 +1380,10 @@ fn load_css(
         if let Some(path) = &decl.css {
             let sheet = read(path)?;
             if decl.kind == FieldType::Number && !sheet.contains(VALUE) {
-                return Err(ThemeError::new(format!("{path} has no {VALUE} to fill in")));
+                return Err(ThemeError::new(Problem::new(
+                    ProblemKind::ValueMarkerMissing,
+                    &[("path", path), ("marker", VALUE)],
+                )));
             }
             styles.insert(path.clone(), css::minify_keeping(VALUE, sheet));
         }
@@ -1456,7 +1432,7 @@ pub(crate) fn locale_strings(
                 continue;
             };
             let strings = plumblog_i18n::parse(files.read(path).unwrap_or_default())
-                .map_err(|e| ThemeError::new(format!("{path}: {}", e.detail)))?;
+                .map_err(|e| ThemeError::parsed(format!("{path}: {}", e.detail)))?;
             merged.entry(lang.to_owned()).or_default().extend(strings);
         }
     }
@@ -1583,15 +1559,22 @@ fn add_functions(
         "slot",
         move |state: &State, name: &str| -> Result<Value, minijinja::Error> {
             if !slots.iter().any(|s| s == name) {
-                let known = if SLOTS.contains(&name) {
-                    "add it to `slots` in theme.toml"
+                let (kind, list) = if SLOTS.contains(&name) {
+                    (ProblemKind::SlotNotDeclared, slots.join(", "))
                 } else {
-                    "unknown slot"
+                    (ProblemKind::SlotNotKnown, SLOTS.join(", "))
                 };
+                let key = if kind == ProblemKind::SlotNotKnown {
+                    "known"
+                } else {
+                    "declared"
+                };
+                let problem = Problem::new(kind, &[("slot", name), (key, &list)]);
                 return Err(minijinja::Error::new(
                     minijinja::ErrorKind::InvalidOperation,
-                    format!("slot({name:?}): {known}; declared: {}", slots.join(", ")),
-                ));
+                    problem.to_string(),
+                )
+                .with_source(problem));
             }
             Ok(Value::from_safe_string(fill_slot(state, &partials, name)))
         },

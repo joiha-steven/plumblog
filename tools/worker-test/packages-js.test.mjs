@@ -24,6 +24,10 @@ test("shared cases: ids, versions, sha256, api ranges and the hash input agree w
   assert.equal(checkApi(undefined), null);
   for (const v of CASES.api.valid) assert.equal(checkApi(v), null, JSON.stringify(v));
   for (const v of CASES.api.invalid) assert.ok(checkApi(v), JSON.stringify(v));
+  // The same code and values as Rust's `Problem` Display (contract.rs).
+  assert.equal(checkApi({ min: 2, max: 3 }, "plugin.toml"), 'api.out_of_range file="plugin.toml" min="2" max="3" api="1"');
+  assert.equal(checkApi({ min: 3, max: 2 }), 'api.bad_range file="theme.toml" min="3" max="2" api="1"');
+  assert.equal(checkApi(1), 'api.malformed file="theme.toml" got="1"');
   for (const c of CASES.asset_paths.valid) {
     const got = parseAssetPath(c.path);
     assert.deepEqual(got && [got.kind, got.docKey, got.file], [c.kind, c.doc_key, c.file], c.path);

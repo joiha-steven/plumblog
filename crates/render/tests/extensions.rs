@@ -238,7 +238,7 @@ fn bad_requires_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("version = ", "requires = [\"stats\"]\nversion = ")
             }),
-            "requires \"stats\" is not a Worker binding name",
+            r#"plugin.requires_invalid name="stats""#,
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
@@ -247,7 +247,7 @@ fn bad_requires_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
                     "requires = [\"STATS\", \"STATS\"]\nversion = ",
                 )
             }),
-            "requires \"STATS\" twice",
+            r#"plugin.requires_twice name="STATS""#,
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
@@ -265,13 +265,13 @@ fn bad_api_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("{ min = 1, max = 1 }", "{ min = 2, max = 2 }")
             }),
-            "runs on API 2 to 2; this blog's API is 1",
+            r#"api.out_of_range file="plugin.toml" min="2" max="2" api="1""#,
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("{ min = 1, max = 1 }", "\"1\"")
             }),
-            "api: expected",
+            "api.malformed",
         ),
     ]
 }
@@ -284,25 +284,25 @@ fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("name = \"hello\"", "name = \"other\"")
             }),
-            "must match the folder",
+            "plugin.name_mismatch",
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("\"head\", \"footer\"", "\"head\", \"sidebar\"")
             }),
-            "unknown slot \"sidebar\"",
+            r#"slot.unknown file="plugin.toml" slot="sidebar""#,
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("assets/hello.css", "../../themes/spring/style.css")
             }),
-            "must be a path inside",
+            "plugin.path_outside",
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("assets/hello.js", "partials/head.html")
             }),
-            "must be in assets/",
+            "plugin.asset_not_in_assets",
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
@@ -347,7 +347,7 @@ fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
             edit(&hello(), "partials/footer.html", |_| {
                 "{% extends \"base.html\" %}".into()
             }),
-            "{% extends %} is not allowed",
+            r#"plugin.tag_forbidden path="partials/footer.html" tag="{% extends %}""#,
         ),
         (
             edit(&hello(), "partials/footer.html", |_| "{% if %}".into()),
@@ -358,21 +358,21 @@ fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
                 .into_iter()
                 .filter(|(p, _)| p != "partials/head.html")
                 .collect(),
-            "partials/head.html is missing",
+            r#"file.missing path="partials/head.html""#,
         ),
         (
             hello()
                 .into_iter()
                 .chain([("partials/sidebar.html".to_owned(), String::new())])
                 .collect(),
-            "partials/sidebar.html: no slot of that name",
+            r#"plugin.partial_no_slot path="partials/sidebar.html""#,
         ),
         (
             hello()
                 .into_iter()
                 .chain([("worker.js".to_owned(), String::new())])
                 .collect(),
-            "worker.js: not part of a plugin",
+            r#"plugin.file_foreign path="worker.js""#,
         ),
     ]);
     cases
@@ -385,15 +385,15 @@ fn partials_cannot_switch_escaping_off() {
     for (src, want) in [
         (
             "{{ plugin.options.greeting|safe }}",
-            "the safe filter is not allowed",
+            r#"plugin.filter_unsafe path="partials/footer.html" filter="safe""#,
         ),
         (
             "{{ plugin.options.greeting | tojson }}",
-            "the tojson filter is not allowed",
+            r#"plugin.filter_unsafe path="partials/footer.html" filter="tojson""#,
         ),
         (
             "{% autoescape false %}{{ plugin.options.greeting }}{% endautoescape %}",
-            "{% autoescape %} is not allowed",
+            r#"plugin.tag_forbidden path="partials/footer.html" tag="{% autoescape %}""#,
         ),
     ] {
         let files = edit(&hello(), "partials/footer.html", |_| src.into());
@@ -422,10 +422,13 @@ fn bad_plugins_do_not_load_and_say_why() {
     for (files, want) in cases {
         let err = plugin(&files).err().unwrap_or_default();
         assert!(err.contains(want), "want {want:?} in {err:?}");
-        assert!(err.starts_with("plugins/hello/"), "names the folder: {err}");
+        assert!(
+            err.starts_with("plugins/hello: "),
+            "names the folder: {err}"
+        );
     }
     let err = Plugin::load("Hello", &refs(&hello()), "/p").err().unwrap();
-    assert!(err.detail.contains("lowercase letters"), "{}", err.detail);
+    assert!(err.detail.contains("plugin.name_invalid"), "{}", err.detail);
 }
 
 #[test]
@@ -490,18 +493,18 @@ fn bad_theme_option_declarations_fail_at_load() {
         (
             "\"after_post\", \"footer\"]",
             "\"after_post\", \"sidebar\"]",
-            "unknown slot \"sidebar\"",
+            r#"slot.unknown file="theme.toml" slot="sidebar""#,
         ),
         (
             "api = { min = 1, max = 1 }",
             "api = { min = 2, max = 3 }",
-            "runs on API 2 to 3; this blog's API is 1",
+            r#"api.out_of_range file="theme.toml" min="2" max="3" api="1""#,
         ),
-        ("api = { min = 1, max = 1 }", "api = 1", "api: expected"),
+        ("api = { min = 1, max = 1 }", "api = 1", "api.malformed"),
         (
             "api = { min = 1, max = 1 }",
             "api = { min = 1 }",
-            "api: expected",
+            "api.malformed",
         ),
     ];
     for (from, to, want) in cases {

@@ -19,16 +19,21 @@ export class Fail extends Error {
 export const packageInvalid = (detail) => new Fail("package.invalid", detail);
 
 
-/** crates/render/src/contract.rs check_api: a missing range passes, else it must include API. */
-export function checkApi(v) {
+/**
+ * crates/render/src/contract.rs check_api: a missing range passes, else it must include API.
+ * A problem is its code and values, as Rust's `Problem` Display writes it (`file` is the manifest).
+ */
+export function checkApi(v, file = "theme.toml") {
   if (v === undefined) return null;
+  const q = JSON.stringify;
   const whole = v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).every((k) => k === "min" || k === "max");
   const bound = (k) => (whole && Number.isSafeInteger(v[k]) && v[k] >= 0 && v[k] <= 0xffffffff ? v[k] : null);
   const [min, max] = [bound("min"), bound("max")];
-  if (min === null || max === null) return `api: expected { min = N, max = N } with whole numbers from 1, got ${JSON.stringify(v)}`;
-  if (min < 1 || max < 1 || min > max) return `api: min ${min} and max ${max} must be from 1, with min not above max`;
+  if (min === null || max === null) return `api.malformed file=${q(file)} got=${q(q(v))}`;
+  const args = `file=${q(file)} min=${q(String(min))} max=${q(String(max))} api=${q(String(API))}`;
+  if (min < 1 || max < 1 || min > max) return `api.bad_range ${args}`;
   if (min <= API && API <= max) return null;
-  return `api: this package runs on API ${min} to ${max}; this blog's API is ${API}`;
+  return `api.out_of_range ${args}`;
 }
 
 // Rust orders map keys by their UTF-8 bytes; JS's default sort is by UTF-16 units, which
@@ -137,8 +142,8 @@ export async function checkedDocument(bytes, kind = "theme") {
   // Stored as sent (the reader ignores `id`), so it must fit the reader's cap as it is.
   if (bytes.byteLength > MAX_DOCUMENT) throw packageInvalid(`over ${MAX_DOCUMENT} bytes`);
   // The parts of Theme::load that need no theme engine: the api range and the manifest name.
-  const apiError = checkApi(m.api);
-  if (apiError) throw packageInvalid(`${toml}: ${apiError}`);
+  const apiError = checkApi(m.api, toml);
+  if (apiError) throw packageInvalid(apiError);
   if (m.name !== pid.name) throw packageInvalid(`${kind} name ${JSON.stringify(m.name ?? null)} is not the active ${kind} ${JSON.stringify(pid.name)}`);
   return { kind, id, version, hash, assets, ref, ...(kind === "plugin" ? declared(m, files) : {}) };
 }

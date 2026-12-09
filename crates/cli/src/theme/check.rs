@@ -10,7 +10,7 @@ use super::motion::{self, line_at};
 use super::sample::Sample;
 use super::secrets;
 use plumblog_render::pushed::MAX_DOCUMENT;
-use plumblog_render::{Plugin, Theme, ThemeFiles};
+use plumblog_render::{Plugin, Theme, ThemeError, ThemeFiles};
 use std::collections::BTreeMap;
 
 /// Reader page CSS budget, compressed as it travels (docs/ARCHITECTURE.md, Budgets).
@@ -78,7 +78,7 @@ fn conversion_findings(
         .convert_errors
         .iter()
         .filter(|(path, _)| !skip.contains(path))
-        .map(|(_, msg)| load_failure(files, msg, kind, plugin))
+        .map(|(_, msg)| load_failure(files, &ThemeError::parsed(msg.clone()), kind, plugin))
         .collect()
 }
 
@@ -423,8 +423,11 @@ fn hard_text(path: &str, src: &str, level: Level) -> Vec<Finding> {
         .collect()
 }
 
-fn load_failure(files: &DirFiles, detail: &str, kind: Kind, plugin: &str) -> Finding {
-    let (mut file, line) = locate_in(files, detail);
+fn load_failure(files: &DirFiles, e: &ThemeError, kind: Kind, plugin: &str) -> Finding {
+    let (mut file, line) = match crate::problem_text::file_of(&e.problem) {
+        Some(f) => (f.to_owned(), None),
+        None => locate_in(files, e.problem.arg("detail").unwrap_or(&e.detail)),
+    };
     // Plugin errors name `plugins/<name>/<file>`.
     if let Some(rest) = file.strip_prefix(&format!("plugins/{plugin}/")) {
         file = rest.to_owned();
@@ -435,7 +438,7 @@ fn load_failure(files: &DirFiles, detail: &str, kind: Kind, plugin: &str) -> Fin
         } else {
             kind
         };
-    Finding::new(Level::Error, kind, &file, line).arg("detail", detail.to_owned())
+    Finding::new(Level::Error, kind, &file, line).problem(e.problem.clone())
 }
 
 /// Everything wrong with the theme folder in `files`.
@@ -464,7 +467,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     let theme = match Theme::load(&view, Some(&default), Vec::new(), ASSETS_URL) {
         Ok(t) => t,
         Err(e) => {
-            out.push(load_failure(files, &e.detail, Kind::ThemeLoad, ""));
+            out.push(load_failure(files, &e, Kind::ThemeLoad, ""));
             return out;
         }
     };
@@ -509,7 +512,7 @@ fn push_document_finding(files: &DirFiles, default: &Embedded) -> Option<Finding
     let doc = Doc(files.document());
     Theme::load(&doc, Some(default), Vec::new(), ASSETS_URL)
         .err()
-        .map(|e| Finding::new(Level::Error, Kind::ThemePushed, "", None).arg("detail", e.detail))
+        .map(|e| Finding::new(Level::Error, Kind::ThemePushed, "", None).problem(e.problem))
 }
 
 /// Asset names are URL path segments as they are: a push serves them at the same path, and
@@ -765,7 +768,7 @@ fn render_findings(theme: &Theme, files: &DirFiles) -> Vec<Finding> {
         let (_, result) = sample.render(theme, &target, sample.lang());
         match result {
             Err(e) => {
-                let f = load_failure(files, &e.detail, Kind::ThemeTemplate, "");
+                let f = load_failure(files, &e, Kind::ThemeTemplate, "");
                 if seen.insert((f.file.clone(), f.line, e.detail.clone())) {
                     out.push(f.arg("page", target));
                 }
@@ -809,7 +812,7 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
     let plugin = match Plugin::load(name, &view, &url) {
         Ok(p) => p,
         Err(e) => {
-            out.push(load_failure(files, &e.detail, Kind::PluginLoad, name));
+            out.push(load_failure(files, &e, Kind::PluginLoad, name));
             return out;
         }
     };
@@ -823,9 +826,7 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
     let theme = match Theme::load(&default, None, vec![plugin], ASSETS_URL) {
         Ok(t) => t,
         Err(e) => {
-            out.push(
-                Finding::new(Level::Error, Kind::PluginLoad, "", None).arg("detail", e.detail),
-            );
+            out.push(Finding::new(Level::Error, Kind::PluginLoad, "", None).problem(e.problem));
             return out;
         }
     };
@@ -847,8 +848,7 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
             Err(e) => {
                 if seen.insert(e.detail.clone()) {
                     out.push(
-                        Finding::new(Level::Error, Kind::PluginBroken, "", None)
-                            .arg("detail", e.detail),
+                        Finding::new(Level::Error, Kind::PluginBroken, "", None).problem(e.problem),
                     );
                 }
             }
