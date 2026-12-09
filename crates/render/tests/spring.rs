@@ -492,6 +492,12 @@ fn inlined_css_fits_the_budget() {
             .map(|&(k, v)| (k.to_owned(), serde_json::from_str(v).unwrap()));
         let theme = load(&files, &chosen.collect());
         let len = theme.css().len();
+        // Noted for the growth-against-main table (scripts/budget --growth); the largest configuration counts.
+        let _ = std::process::Command::new(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/budget"),
+        )
+        .args(["--record", "theme-css", &len.to_string()])
+        .status();
         println!("spring inlined css {options:?}: {len} bytes");
         assert!(!theme.css().contains("/*"), "comments are stripped");
         assert!(

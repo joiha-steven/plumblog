@@ -70,6 +70,7 @@ jobs:
     needs: verify
     permissions:
       contents: read
+      actions: read # check.yml's growth step asks for it (it only runs on pull requests)
     uses: ./.github/workflows/check.yml
 
   bundle:
