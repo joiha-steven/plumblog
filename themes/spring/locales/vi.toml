@@ -107,7 +107,6 @@ month_11 = "thg 11"
 month_12 = "thg 12"
 # The full style (theme option date_style): {month} is one of the month_long_N names below.
 full = "{day} {month}, {year}"
-# The short style, numbers only: {month} is the month's number.
 # The same without the year: a post from the site's current year (theme option date_hide_year).
 full_no_year = "{day} {month}"
 medium_no_year = "{day} {month}"

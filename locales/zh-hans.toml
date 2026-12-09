@@ -1567,6 +1567,10 @@ fix = "请给它加上下划线，例如把“{text}”改为“my_{text}”（�
 what = "文本键 `{key}` 在语言 {lang} 和英语中都没有文本。"
 fix = "请把这个键添加到 locales/en.toml，以及主题提供的其他语言文件中。"
 
+[cli.finding.theme_renamed_key]
+what = "文本键 `{old}` 已不再读取：它已改名为 `{new}`，因此显示的是默认主题的文字，而不是你的。"
+fix = "在主题附带的每个语言文件中，把 `{old}` 改为 `{new}`。"
+
 [cli.finding.theme_page_problem]
 what = "有一个页面没有渲染完整：{detail}"
 fix = "请修复提示中指出的部分。"

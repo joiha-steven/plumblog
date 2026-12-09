@@ -1567,6 +1567,10 @@ fix = "밑줄을 넣어 이름을 바꾸세요. 예: “{text}” → “my_{tex
 what = "`{key}` 텍스트 키가 {lang} 언어에도, 영어에도 없어요."
 fix = "locales/en.toml과 테마가 제공하는 다른 언어 파일에 이 키를 추가하세요."
 
+[cli.finding.theme_renamed_key]
+what = "텍스트 키 `{old}`는 더 이상 읽히지 않습니다. 이름이 `{new}`로 바뀌어 내 문구 대신 기본 테마의 문구가 표시됩니다."
+fix = "테마에 포함된 모든 언어 파일에서 `{old}`를 `{new}`로 바꾸세요."
+
 [cli.finding.theme_page_problem]
 what = "페이지가 덜 완성된 채로 남았어요: {detail}"
 fix = "메시지가 알려 주는 부분을 고치세요."

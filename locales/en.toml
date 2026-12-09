@@ -1568,6 +1568,10 @@ fix = "Rename it with an underscore, e.g. \"{text}\" -> \"my_{text}\" (and every
 what = "Text key `{key}` has no text in language {lang}, or in English."
 fix = "Add the key to locales/en.toml, and to the other language files the theme ships."
 
+[cli.finding.theme_renamed_key]
+what = "Text key `{old}` is no longer read: it was renamed to `{new}`, so the default theme's text shows instead of yours."
+fix = "Rename `{old}` to `{new}` in every language file the theme ships."
+
 [cli.finding.theme_page_problem]
 what = "A page was left incomplete: {detail}"
 fix = "Fix the part the message names."
