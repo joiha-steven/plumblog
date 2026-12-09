@@ -24,6 +24,23 @@ pub struct QueuedComment {
     pub post_status: PostStatus,
 }
 
+/// A page of the threads view: whole threads, never a piece of one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadsPage {
+    /// Thread by thread (the thread's first comment of the status first in the list), each
+    /// thread's root first and then its replies, oldest first, at most [`THREAD_REPLIES_MAX`]
+    /// replies per thread.
+    pub comments: Vec<QueuedComment>,
+    /// The `(created_at, id)` to pass as `after` for the next page; `None` on the last page.
+    pub next: Option<(i64, CommentId)>,
+    /// Roots of the threads that had more replies than were returned.
+    pub truncated: Vec<CommentId>,
+}
+
+/// Replies returned per thread in the threads view; a longer thread is marked in
+/// [`ThreadsPage::truncated`].
+pub const THREAD_REPLIES_MAX: usize = 100;
+
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait CommentStore {
@@ -55,6 +72,17 @@ pub trait CommentStore {
         after: Option<(i64, CommentId)>,
         limit: u32,
     ) -> Result<(Vec<QueuedComment>, bool)>;
+    /// The threads that hold a comment with `status`, whole: each thread appears once, on the
+    /// page of its first comment with that status (oldest first by `(created_at, id)`, paged
+    /// like [`Self::list_comments_by_status`] with `after` from [`ThreadsPage::next`]), with
+    /// every comment of it in any status, so a moderator sees the conversation. At most `limit`
+    /// (capped at [`crate::MAX_PAGE`]) threads.
+    async fn list_threads(
+        &self,
+        status: CommentStatus,
+        after: Option<(i64, CommentId)>,
+        limit: u32,
+    ) -> Result<ThreadsPage>;
     /// How many comments hold each status, across all posts, each counted up to
     /// [`COUNT_CAP`] (reads at most that many rows per status).
     async fn count_comments_by_status(&self) -> Result<CommentCounts>;
@@ -266,6 +294,58 @@ pub async fn submit_as<S: CommentStore + LogSink>(
         .field("comment", &id.0.to_string());
     record(store, event, report).await;
     Ok(Posted { id, status })
+}
+
+/// The owner's or a writer's reply to an approved comment, from the admin: stored approved as
+/// `author` (the "Author" badge), under the thread root, answering `target`. It follows no
+/// reader rule about the post being open (an owner may answer on a closed post) and no edit
+/// window (it has no browser behind it). Records one `comment.created` event, ids only.
+///
+/// # Errors
+/// `auth.forbidden` without `comment.moderate`, `store.not_found` for an unknown target,
+/// `comments.form_invalid` when the target or its root is not approved, `comments.body_invalid`
+/// and `comments.too_many_links` from the shared check; the store write.
+#[allow(clippy::too_many_arguments)]
+pub async fn reply_as_author<S: CommentStore + LogSink>(
+    store: &S,
+    scope: &Scope,
+    actor: Actor,
+    author_name: &str,
+    target: CommentId,
+    body: &str,
+    now_ms: u64,
+    report: impl FnOnce(&str),
+) -> Result<CommentId> {
+    allowed(Some(actor.role), Permission::ModerateComments)?;
+    let target = store.get_comment(target).await?;
+    let root = match target.parent_id {
+        Some(id) => Some(store.get_comment(id).await?),
+        None => None,
+    };
+    let bad = |d: &str| plumblog_model::Error::new(plumblog_model::ErrorCode::CommentForm, d);
+    let (root_id, mut links) = trust::reply_links(&target, root.as_ref(), target.post_id)
+        .map_err(|_| bad("reply target"))?;
+    links.author_user_id = Some(actor.id);
+    let checked = check(author_name, body)?;
+    let id = store
+        .add_comment(NewComment {
+            post_id: target.post_id,
+            parent_id: Some(root_id),
+            author_name: checked.name,
+            body_html: Some(render_comment(&checked.body).html),
+            body: checked.body,
+            status: CommentStatus::Approved,
+            created_at: i64::try_from(now_ms).unwrap_or(i64::MAX),
+            links,
+        })
+        .await?;
+    let event = scope
+        .event(EventKind::CommentCreated, now_ms)
+        .actor(Some(actor.id))
+        .field("post", &target.post_id.0.to_string())
+        .field("comment", &id.0.to_string());
+    record(store, event, report).await;
+    Ok(id)
 }
 
 /// The comment `id` if the browser behind `key_hash` wrote it, is not blocked, and is inside the
@@ -542,6 +622,38 @@ mod tests {
             check("Ann", "<script>x</script>").unwrap().body,
             "<script>x</script>"
         );
+    }
+
+    #[test]
+    fn an_author_reply_needs_a_real_target() {
+        let db = MemoryStore::default();
+        let scope = Scope::new(RequestId::unknown(), None);
+        let reply = |role, target| {
+            run(super::reply_as_author(
+                &db,
+                &scope,
+                Actor {
+                    id: UserId(1),
+                    role,
+                },
+                "Plum",
+                CommentId(target),
+                "hello",
+                1,
+                |_| {},
+            ))
+        };
+        // Both roles may moderate (a read token never reaches this); an unknown target is not found.
+        assert_eq!(code(reply(Role::Writer, 1)), ErrorCode::NotFound);
+        assert_eq!(code(reply(Role::Owner, 1)), ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn an_empty_store_has_no_threads() {
+        use super::CommentStore;
+        let db = MemoryStore::default();
+        let page = run(db.list_threads(super::CommentStatus::Pending, None, 10)).unwrap();
+        assert!(page.comments.is_empty() && page.next.is_none() && page.truncated.is_empty());
     }
 
     #[test]

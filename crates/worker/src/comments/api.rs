@@ -7,7 +7,9 @@ use plumblog_auth::base64url;
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, ErrorCode, Result};
 use plumblog_store::comment::moderate;
-use plumblog_store::{Actor, CommentStatus, CommentStore, Moderation, PostStatus, QueuedComment};
+use plumblog_store::{
+    Actor, CommentStatus, CommentStore, Moderation, PostStatus, PostStore, QueuedComment,
+};
 use plumblog_syslog::Scope;
 
 use super::Input;
@@ -44,14 +46,19 @@ fn cursor(at: i64, id: CommentId) -> String {
     base64url::encode(format!("{at}:{}", id.0).as_bytes())
 }
 
-/// Key for key as `shape::COMMENT_QUEUE_ITEM`.
-fn item_json(q: &QueuedComment, url: Option<String>) -> String {
+/// Key for key as `shape::COMMENT_QUEUE_ITEM`. `hidden`: a stub with no body (the threads view
+/// shows a spam or trashed comment of another status that way); `thread_more`: this root's
+/// thread had more replies than the page carries.
+fn item_json(q: &QueuedComment, url: Option<String>, hidden: bool, thread_more: bool) -> String {
     let c = &q.comment;
     // Rows from before migration 0004 have no stored HTML: render them as the page does.
-    let html = c
-        .body_html
-        .clone()
-        .unwrap_or_else(|| render_comment(&c.body).html);
+    let html = if hidden {
+        String::new()
+    } else {
+        c.body_html
+            .clone()
+            .unwrap_or_else(|| render_comment(&c.body).html)
+    };
     object(&[
         ("id", Out::Int(c.id.0)),
         ("post_id", Out::Int(c.post_id.0)),
@@ -62,6 +69,18 @@ fn item_json(q: &QueuedComment, url: Option<String>) -> String {
         ("body_html", Out::Str(html)),
         ("status", Out::Str(c.status.as_str().to_owned())),
         ("created_at", Out::Int(c.created_at)),
+        (
+            "parent_id",
+            c.parent_id.map_or(Out::Null, |i| Out::Int(i.0)),
+        ),
+        (
+            "reply_to_id",
+            c.links.reply_to_id.map_or(Out::Null, |i| Out::Int(i.0)),
+        ),
+        ("author", Out::Bool(c.links.author_user_id.is_some())),
+        ("edited", Out::Bool(c.edited_at.is_some())),
+        ("hidden", Out::Bool(hidden)),
+        ("thread_more", Out::Bool(thread_more)),
     ])
 }
 
@@ -71,7 +90,22 @@ pub async fn queue(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let status = status(input)?;
     let n = input.limit()?;
     let after = after(input)?;
-    let (rows, more) = ctx.store.list_comments_by_status(status, after, n).await?;
+    let threads = match input.str("view") {
+        None | Some("flat") => false,
+        Some("threads") => true,
+        Some(_) => return Err(invalid("view", "flat or threads")),
+    };
+    let (rows, next, truncated) = if threads {
+        let page = ctx.store.list_threads(status, after, n).await?;
+        (page.comments, page.next, page.truncated)
+    } else {
+        let (rows, more) = ctx.store.list_comments_by_status(status, after, n).await?;
+        let next = rows
+            .last()
+            .filter(|_| more)
+            .map(|q| (q.comment.created_at, q.comment.id));
+        (rows, next, Vec::new())
+    };
     // A failed read fails the page: a moderator must never follow a placeholder link.
     let urls = crate::pages::try_post_urls(&ctx.store).await.map_err(|e| {
         worker::console_error!(
@@ -86,13 +120,19 @@ pub async fn queue(ctx: &Ctx, input: &Input) -> Result<Reply> {
             // Only a published post has a page readers (and the moderator) can open.
             let url = (q.post_status == PostStatus::Published)
                 .then(|| urls.url(&q.post_lang, &q.post_slug));
-            item_json(q, url)
+            // Only the threads view hides: there a spam or trashed comment of another status is
+            // a stub, so a hidden parent keeps its place without its text.
+            let hidden = threads
+                && q.comment.status != status
+                && matches!(
+                    q.comment.status,
+                    CommentStatus::Spam | CommentStatus::Trashed
+                );
+            let more = threads && truncated.contains(&q.comment.id);
+            item_json(q, url, hidden, more)
         })
         .collect();
-    let next = match rows.last() {
-        Some(q) if more => Out::Str(cursor(q.comment.created_at, q.comment.id)),
-        _ => Out::Null,
-    };
+    let next = next.map_or(Out::Null, |(at, id)| Out::Str(cursor(at, id)));
     Ok(Reply::json(
         200,
         object(&[
@@ -152,6 +192,54 @@ async fn run(ctx: &Ctx, p: &Principal, id: CommentId, action: Moderation) -> Res
             e
         })?;
     Ok(Reply::empty())
+}
+
+/// `POST /api/v1/comments/{id}/reply` `{body}`: 201 with the new comment as a queue item. The
+/// signed-in user's display name is its author name; no Turnstile and no per-address limiter
+/// (the caller is authenticated); it answers on a closed post too.
+pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let user = p.user()?;
+    let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
+    let now = u64::try_from(ctx.now).unwrap_or(0);
+    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let actor = Actor {
+        id: user.id,
+        role: user.role,
+    };
+    let id = plumblog_store::comment::reply_as_author(
+        &ctx.store,
+        &scope,
+        actor,
+        &user.display_name,
+        CommentId(input.id()),
+        input.str("body").unwrap_or_default(),
+        now,
+        report,
+    )
+    .await
+    .map_err(|e| {
+        if e.code != ErrorCode::NotFound {
+            worker::console_error!(
+                "[{}] comment.reply {} failed: {e}",
+                ctx.request_id.as_str(),
+                input.id()
+            );
+        }
+        e
+    })?;
+    let urls = crate::pages::try_post_urls(&ctx.store).await?;
+    // One read for the new comment with its post, then the same item the queue returns.
+    let c = ctx.store.get_comment(id).await?;
+    let post = ctx.store.get_post(c.post_id).await?;
+    let url = (post.status == PostStatus::Published).then(|| urls.url(&post.lang, &post.slug));
+    let q = QueuedComment {
+        post_lang: post.lang.clone(),
+        post_slug: post.slug.clone(),
+        post_title: post.title.clone(),
+        post_status: post.status,
+        comment: c,
+    };
+    Ok(Reply::json(201, item_json(&q, url, false, false)))
 }
 
 /// `PUT /api/v1/comments/{id}/status` `{status}`: 204.

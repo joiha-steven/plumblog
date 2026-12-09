@@ -2,6 +2,7 @@
  "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three",
  "times_s": {
   "admin-comments.test.mjs": 29.2,
+  "admin-comments-threads.test.mjs": 20,
   "admin-encode.test.mjs": 40.4,
   "admin-head-geometry.test.mjs": 22.4,
   "admin-icons.test.mjs": 31.1,
@@ -41,6 +42,7 @@
   "cli-token.test.mjs": 20.4,
   "comments-browser.test.mjs": 8,
   "comments-own.test.mjs": 9.2,
+  "comments-threads.test.mjs": 9,
   "comments.test.mjs": 43.2,
   "contract.test.mjs": 47.9,
   "crongate.test.mjs": 46.1,
@@ -206,6 +208,7 @@
    "tokens.test.mjs"
   ],
   "4": [
+   "admin-comments-threads.test.mjs",
    "admin-comments.test.mjs",
    "admin-posts-strip.test.mjs",
    "admin-webhooks.test.mjs",
@@ -235,6 +238,7 @@
    "auth-ui.test.mjs",
    "comments-browser.test.mjs",
    "comments-own.test.mjs",
+   "comments-threads.test.mjs",
    "comments.test.mjs",
    "demo-content.test.mjs",
    "editor-frame.test.mjs",

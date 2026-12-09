@@ -1,0 +1,1 @@
+- In the admin, Comments can show whole threads (a reply under its parent), and you can answer a comment right there: the reply is published at once under your name, with an Author badge, even if the post no longer takes new comments.

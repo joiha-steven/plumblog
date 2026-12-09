@@ -27,3 +27,10 @@
   .cmt-toggle, .cmt-post > a { --tap-pad: calc((var(--ctl) - 1lh) / 2); padding-block: var(--tap-pad); margin-block: calc(-1 * var(--tap-pad)); }
   .cmt { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
 }
+/* Threads view: a reply sits under its parent, indented by one step. A hidden parent is a muted stub. */
+.cmt-nested { margin-inline-start: var(--sp-24); }
+.cmt-stub { opacity: .7; }
+.cmt-reply-box { grid-column: 1 / -1; display: grid; gap: var(--sp-8); }
+.cmt-reply-err { margin: 0; }
+.cmt-reply-err[hidden] { display: none; }
+@media (max-width: 599px) { .cmt-nested { margin-inline-start: var(--sp-12); } }

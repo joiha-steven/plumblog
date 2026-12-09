@@ -282,6 +282,16 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
     p("body_html", Ty::Str),
     p("status", Ty::Code("COMMENT_STATUSES")),
     p("created_at", Ty::Int),
+    // The thread root this one answers, and the comment it answers; `null` for a root.
+    nullable("parent_id", Ty::Int),
+    nullable("reply_to_id", Ty::Int),
+    // Written by the owner or a writer (the "Author" badge), and edited by its author.
+    p("author", Ty::Bool),
+    p("edited", Ty::Bool),
+    // The threads view shows a spam or trashed comment of another status as a stub: no body.
+    p("hidden", Ty::Bool),
+    // On a thread's root: the thread has more replies than the page returned.
+    p("thread_more", Ty::Bool),
 ];
 
 const COMMENT_QUEUE_PAGE: &[Prop] = &[

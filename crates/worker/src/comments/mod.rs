@@ -19,6 +19,7 @@ mod rate;
 mod target;
 #[cfg(test)]
 mod target_tests;
+pub(crate) mod thread_sql;
 
 pub(crate) use own::{mine, preview};
 pub(crate) use target::comment_target;

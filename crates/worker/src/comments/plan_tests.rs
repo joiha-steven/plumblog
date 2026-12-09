@@ -188,3 +188,52 @@ fn a_browsers_own_comments_seek_the_commenter_index() {
         "comments_commenter",
     );
 }
+
+/// The plan lines of a statement with `n` numbered parameters (`?1`..`?n`), each bound to 1.
+fn plan_numbered(c: &Connection, sql: &str, n: usize) -> Vec<String> {
+    let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    let args = vec![rusqlite::types::Value::Integer(1); n];
+    st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// The threads view's first query walks the status index (never a table scan) and each
+/// "is there an older comment of this thread" check is a seek, not a read of every comment.
+#[test]
+fn the_threads_page_walks_the_status_index_and_each_thread_check_seeks() {
+    let c = db();
+    let lines = plan_numbered(&c, super::thread_sql::THREAD_FIRSTS_SQL, 4);
+    assert!(
+        lines.iter().all(|l| !l.starts_with("SCAN comments")),
+        "table scan in {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("comments_status")),
+        "the page must come from comments_status: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("comments_parent") || l.contains("INTEGER PRIMARY KEY")),
+        "the thread check must seek: {lines:?}"
+    );
+}
+
+/// Reading the threads of a page: only seeks by root id and by `comments_parent`.
+#[test]
+fn the_thread_bodies_come_from_seeks_by_root_and_parent() {
+    let c = db();
+    let lines = plan_numbered(&c, super::thread_sql::THREAD_COMMENTS_SQL, 1);
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.starts_with("SCAN comments") && !l.starts_with("SCAN x")),
+        "table scan in {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("comments_parent")),
+        "{lines:?}"
+    );
+}

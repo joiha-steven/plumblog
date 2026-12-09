@@ -462,6 +462,7 @@ pub enum RouteId {
     CommentList,
     CommentQueue,
     CommentCounts,
+    CommentReply,
     CommentModerate,
     CommentDelete,
     WebhookList,
@@ -760,6 +761,7 @@ const MEDIA_VARIANT: &[Field] = &[
 const MODERATE: Access = Access::Require(Permission::ModerateComments);
 const COMMENT_QUEUE: &[Field] = &[
     query("status", Type::Str),
+    query("view", Type::Str),
     query("cursor", Type::Str),
     query("limit", Type::Int),
 ];
@@ -1273,7 +1275,9 @@ pub const ROUTES: &[Route] = &[
         "comment_page",
     ),
     // The moderation queue: one status (`pending` when absent), oldest first, paged by
-    // (created_at, id); each item names its post's title and public URL.
+    // (created_at, id); each item names its post's title and public URL. `view=threads`: whole
+    // threads (a thread appears on the page of its first comment with that status, root first,
+    // replies after, every status shown, a hidden one as a stub), so a page never splits one.
     route(
         RouteId::CommentQueue,
         Method::Get,
@@ -1292,6 +1296,17 @@ pub const ROUTES: &[Route] = &[
         &[],
         200,
         "comment_counts",
+    ),
+    // The author's answer to an approved comment, stored approved with the Author badge, under
+    // the thread root. It answers on a closed post too: the owner may always reply.
+    route(
+        RouteId::CommentReply,
+        Method::Post,
+        "/api/v1/comments/{id}/reply",
+        MODERATE,
+        &[path("id"), req("body", Type::Str)],
+        201,
+        "comment_queue_item",
     ),
     // `status`: `approved`, `spam` or `trashed`. Approving shows it on the post page at once.
     route(

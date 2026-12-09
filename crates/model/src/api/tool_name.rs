@@ -49,6 +49,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::CommentList => Some("comment_list"),
         RouteId::CommentQueue => Some("comment_queue"),
         RouteId::CommentCounts => Some("comment_counts"),
+        RouteId::CommentReply => Some("comment_reply"),
         RouteId::CommentModerate => Some("comment_moderate"),
         RouteId::CommentDelete => Some("comment_delete"),
         RouteId::WebhookList => Some("webhook_list"),

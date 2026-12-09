@@ -26,9 +26,16 @@ export function tabOf(search: string): Tab {
   return TABS.find((x) => x === s) ?? "pending";
 }
 
+/** How the queue is read: one row per comment, or whole threads (a reply under its parent). */
+export type View = "flat" | "threads";
+
+/** The view in `?view=`; anything else is flat. */
+export const viewOf = (search: string): View => (new URLSearchParams(search).get("view") === "threads" ? "threads" : "flat");
+
 /** The path for one page of a tab; `cursor` is the previous page's `next_cursor`. */
-export function queuePath(tab: Tab, cursor: string | null): string {
+export function queuePath(tab: Tab, cursor: string | null, view: View = "flat"): string {
   const q = new URLSearchParams({ status: tab, limit: String(PAGE) });
+  if (view === "threads") q.set("view", "threads");
   if (cursor !== null) q.set("cursor", cursor);
   return `/api/v1/comments/queue?${q}`;
 }
@@ -54,6 +61,16 @@ export function actionsFor(tab: Tab): readonly Action[] {
     case "trashed":
       return ["approved", "delete"];
   }
+}
+
+/** Where a new reply goes in a threads list: just after the last row of its thread (the end when the thread is not shown). */
+export function replySlot(rows: readonly QueueItem[], reply: QueueItem): number {
+  const root = reply.parent_id ?? reply.id;
+  let at = -1;
+  rows.forEach((c, i) => {
+    if (c.id === root || c.parent_id === root) at = i;
+  });
+  return at < 0 ? rows.length : at + 1;
 }
 
 /** Whether `role` may moderate; the server decides in the end. */
