@@ -49,3 +49,26 @@ impl Theme {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::load;
+    use crate::css;
+
+    /// `build.rs` minifies the sheets; what is served must be what `css::minify` makes of the
+    /// source, so a change to the build step cannot alter the reader's CSS unnoticed.
+    #[test]
+    fn the_build_time_minify_is_the_theme_loaders() {
+        let sources = [
+            ("motion", include_str!("../core-css/motion.css")),
+            ("text", include_str!("../../../typography/sheets/text.css")),
+            (
+                "layout",
+                include_str!("../../../typography/sheets/layout.css"),
+            ),
+        ];
+        for (name, src) in sources {
+            assert_eq!(load(&[name.to_owned()]), css::minify(src), "{name}");
+        }
+    }
+}

@@ -138,7 +138,11 @@ fn unbreakable(cell: &str, nowrap: bool) -> usize {
                     in_code = true;
                 } else if name.starts_with("/code") {
                     in_code = false;
-                    best = best.max(span);
+                    if nowrap {
+                        run += span;
+                    } else {
+                        best = best.max(span);
+                    }
                     span = 0;
                 }
             }
@@ -257,6 +261,12 @@ mod tests {
             "Average response time",
         ]]);
         assert_eq!(wide_tables(&body), body);
+        // A header with a code span counts the span with its words: 8 + 10 + 6 = 24 per cell, 96 in all.
+        let code_head = "<th>Request <code>timeout_ms</code> limit</th>".repeat(4);
+        let code_heads = format!(
+            "<div class=\"table\"><table><thead><tr>{code_head}</tr></thead></table></div>\n"
+        );
+        assert!(wide_tables(&code_heads).contains("table wide"));
         // Korean words stay whole: forty syllables in one word plus another do not wrap.
         let ko = "\u{d55c}".repeat(20);
         assert!(wide_tables(&table(&[&[&ko, &ko]])).contains("table wide"));
