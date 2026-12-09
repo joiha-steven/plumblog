@@ -17,6 +17,10 @@
 {#- Only posts with code pay for the highlighter; without it code is plain, readable text. #}
 <script src="{{ asset("highlight.js") }}" defer></script>
 {%- endif %}
+{%- if post.has_code or post.has_math or 'class="table"' in post.html %}
+{#- Code, tables and formulas wider than the column scroll in their box; only posts with one load this. #}
+<script src="{{ asset("scroll.js") }}" defer></script>
+{%- endif %}
 {%- if 'class="callout"' in post.html %}
 {#- Callout labels come from the locale, so the stylesheet reads them as custom properties;
     css_string quotes them for CSS (HTML escaping would show "&amp;" in a label). #}
