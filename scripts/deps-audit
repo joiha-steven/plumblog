@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# The dependency gate (docs/decisions/2026-12-10-dependency-audit.md).
+#   scripts/deps-audit policy      licenses, bans and sources of the Rust tree (deny.toml)
+#   scripts/deps-audit advisories  known advisories: Rust (RustSec) and npm (tools/, which also
+#                                  pins the wrangler owners deploy with: scripts/build-deploy-branch)
+#   scripts/deps-audit pr          policy, then advisories only when the change since HEAD^1
+#                                  touches a manifest or lockfile (the PR's merge commit in CI)
+#   scripts/deps-audit all         policy and advisories (the nightly run)
+# Exit 1: a finding. Exit 2: the advisory data could not be fetched, so nothing was checked;
+# never a pass.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "deps-audit: FAIL: $1" >&2; exit 1; }
+unchecked() {
+  echo "deps-audit: NOT CHECKED: $1" >&2
+  echo "deps-audit: this is not a pass; rerun the job once the network is back" >&2
+  exit 2
+}
+
+CARGO_DENY_VERSION=0.22.1
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) cd_plat=aarch64-apple-darwin; cd_sha=2afa2d672d2b2ee012835528d0c2acb73693ee973a8dc377db0e09d7d8dee9a2 ;;
+  Linux-x86_64) cd_plat=x86_64-unknown-linux-musl; cd_sha=13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d ;;
+  Linux-aarch64 | Linux-arm64) cd_plat=aarch64-unknown-linux-musl; cd_sha=0bac0838a1653ce693e4602b8634d15ca179edd2198e438af9c35ab1c551d509 ;;
+  *) fail "no pinned cargo-deny for $(uname -s)-$(uname -m); add its sha256 from the cargo-deny release" ;;
+esac
+cd_dir=target/tools/cargo-deny-$CARGO_DENY_VERSION
+deny=$cd_dir/cargo-deny
+
+install_deny() {
+  [ -x "$deny" ] && return 0
+  echo "deps-audit: installing cargo-deny $CARGO_DENY_VERSION (first run only)"
+  mkdir -p "$cd_dir"
+  local name="cargo-deny-$CARGO_DENY_VERSION-$cd_plat" tgz="$cd_dir/cargo-deny.tar.gz"
+  curl -fsSL --retry 3 -o "$tgz" \
+    "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz" \
+    || fail "downloading cargo-deny $CARGO_DENY_VERSION failed (offline?)"
+  local got
+  got=$( (sha256sum "$tgz" 2> /dev/null || shasum -a 256 "$tgz") | cut -d' ' -f1)
+  [ "$got" = "$cd_sha" ] || { rm -f "$tgz"; fail "cargo-deny download sha256 $got != pinned $cd_sha"; }
+  tar -xzf "$tgz" -C "$cd_dir" --strip-components=1 "$name/cargo-deny" || fail "unpacking cargo-deny failed"
+  rm -f "$tgz"
+}
+
+# An ignored advisory with no reason is a silent hole: each entry is one line,
+# { id = "...", reason = "..." }, with a reason that says why it cannot reach a blog.
+ignores_have_reasons() {
+  local bad
+  bad=$(awk '/^ignore *= *\[/{on=1} on && /id *=/ && !/reason *= *"[^"]+"/{print NR": "$0} on && /\]/{on=0}' deny.toml)
+  [ -z "$bad" ] || { echo "$bad" >&2; fail "deny.toml: every ignore entry needs reason = \"why\" on its line"; }
+}
+
+policy() {
+  install_deny
+  ignores_have_reasons
+  echo "deps-audit: licenses, bans, sources (cargo-deny $CARGO_DENY_VERSION)"
+  "$deny" --log-level warn check bans licenses sources || fail "cargo-deny policy check (above)"
+}
+
+advisories() {
+  install_deny
+  ignores_have_reasons
+  echo "deps-audit: Rust advisories (RustSec database)"
+  "$deny" fetch db || unchecked "the RustSec advisory database could not be fetched"
+  "$deny" --log-level warn check advisories || fail "Rust advisories (above): bump the crate, or add an ignore with a reason to deny.toml"
+  echo "deps-audit: npm advisories (tools/package-lock.json, high and critical)"
+  node tools/deps-audit-npm.mjs tools
+}
+
+touches_deps() {
+  local changed
+  changed=$(git diff --name-only HEAD^1 HEAD) || fail "listing the change (needs HEAD^1: fetch-depth 2)"
+  printf '%s\n' "$changed" | grep -Eq '(^|/)(Cargo\.(lock|toml)|package(-lock)?\.json)$|^deny\.toml$|^tools/audit-allow\.json$|^scripts/deps-audit$|^tools/deps-audit-npm\.mjs$'
+}
+
+case "${1:-}" in
+  policy) policy ;;
+  advisories) advisories ;;
+  all) policy && advisories ;;
+  pr)
+    policy
+    if touches_deps; then
+      advisories
+    else
+      echo "deps-audit: advisories skipped: no manifest or lockfile changed (the nightly run checks main)"
+    fi
+    ;;
+  *) fail "usage: scripts/deps-audit policy|advisories|pr|all" ;;
+esac
+echo "deps-audit: ok"
