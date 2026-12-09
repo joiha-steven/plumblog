@@ -9,6 +9,40 @@ for (const r of document.querySelectorAll(".prose :is(msqrt, mroot)")) {
   if (extra > parseFloat(getComputedStyle(r).fontSize) / 5) r.style.marginRight = -extra + "px";
 }
 
+// A code block, table or formula wider than the column scrolls inside its box. Chrome lets the keyboard
+// into such a box on its own; Safari does not, so a box that overflows takes focus itself and
+// is named for the screen reader that lands on it. Rechecked on resize: a phone in portrait
+// may scroll what landscape fits.
+function scrollBoxes(prose) {
+  const d = document;
+  const scrollers = [...prose.querySelectorAll("pre, .table, .math-scroll")];
+  // Regions need names of their own: with two or more of a kind, each one's place is added.
+  const kind = (el) => (el.matches("pre") ? "scrollCode" : el.matches(".table") ? "scrollTable" : "scrollMath");
+  const names = new Map();
+  for (const k of ["scrollCode", "scrollTable", "scrollMath"]) {
+    const all = scrollers.filter((el) => kind(el) === k);
+    all.forEach((el, i) => names.set(el, (prose.dataset[k] || "") + (all.length > 1 ? ` (${i + 1})` : "")));
+  }
+  const fit = (el) => {
+    if (el.scrollWidth > el.clientWidth + 1) {
+      el.tabIndex = 0;
+      el.setAttribute("role", "region");
+      el.setAttribute("aria-label", names.get(el));
+    } else if (el.hasAttribute("role")) {
+      el.removeAttribute("tabindex");
+      el.removeAttribute("role");
+      el.removeAttribute("aria-label");
+    }
+  };
+  if (scrollers.length && "ResizeObserver" in window) {
+    const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
+    scrollers.forEach((el) => ro.observe(el));
+  } else scrollers.forEach(fit);
+  // A late face can make a box start or stop overflowing while the box keeps its own size,
+  // which the observer does not see: check once more when the fonts are in.
+  if (scrollers.length && d.fonts) d.fonts.ready.then(() => scrollers.forEach(fit));
+}
+
 (() => {
   const d = document, root = d.documentElement;
 
@@ -185,29 +219,7 @@ for (const r of document.querySelectorAll(".prose :is(msqrt, mroot)")) {
   const prose = d.querySelector(".prose");
   if (!prose) return;
 
-  // A code block, table or formula wider than the column scrolls inside its box. Chrome lets the keyboard
-  // into such a box on its own; Safari does not, so a box that overflows takes focus itself and
-  // is named for the screen reader that lands on it. Rechecked on resize: a phone in portrait
-  // may scroll what landscape fits.
-  const scrollers = [...prose.querySelectorAll("pre, .table, .math-scroll")];
-  const fit = (el) => {
-    if (el.scrollWidth > el.clientWidth + 1) {
-      el.tabIndex = 0;
-      el.setAttribute("role", "region");
-      el.setAttribute("aria-label", prose.dataset[el.matches("pre") ? "scrollCode" : el.matches(".table") ? "scrollTable" : "scrollMath"] || "");
-    } else if (el.hasAttribute("role")) {
-      el.removeAttribute("tabindex");
-      el.removeAttribute("role");
-      el.removeAttribute("aria-label");
-    }
-  };
-  if (scrollers.length && "ResizeObserver" in window) {
-    const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
-    scrollers.forEach((el) => ro.observe(el));
-  } else scrollers.forEach(fit);
-  // A late face can make a box start or stop overflowing while the box keeps its own size,
-  // which the observer does not see: check once more when the fonts are in.
-  if (scrollers.length && d.fonts) d.fonts.ready.then(() => scrollers.forEach(fit));
+  scrollBoxes(prose);
 
   // Sidenotes: copy each footnote next to its reference. CSS shows it in the margin on wide
   // screens and as a toggle under the sentence on narrow ones; the bottom list stays for print.

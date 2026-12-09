@@ -145,6 +145,15 @@ test("search panel: up to 64rem it covers the search button and nothing below th
   }
   const wide = await at("/alerts", 1280, rects, open);
   assert.ok(wide.top >= wide.head && wide.first >= wide.bottom, `1280: panel ${wide.top}-${wide.bottom}, header ends ${wide.head}, first line ${wide.first}`);
+  // Past 64rem the panel sits over the list's titles, not the dates hanging left of them: the page
+  // behind fades, so no date is left beside the panel without its row (spring audit S6).
+  const fade = () => Number(getComputedStyle(document.querySelector("main")).opacity);
+  for (const width of [1280, 1440]) {
+    assert.equal(await at("/", width, fade), 1, `${width}: the page is not faded while search is closed`);
+    const open_ = await at("/", width, fade, open);
+    assert.ok(open_ <= 0.2, `${width}: the page behind the open panel fades (opacity ${open_})`);
+  }
+  for (const width of [768, 1024]) assert.equal(await at("/", width, fade, open), 1, `${width}: the panel covers only the header, the page stays`);
 });
 
 test("list with images on a phone: the text runs beside the thumb, then under it at full width", async () => {
@@ -207,6 +216,20 @@ test("code with no language: no header row, and no code text under the keys, wra
     }
     if (width === 375) assert.deepEqual(m.wrapShown, [true, true, false], "375: the two long blocks overflow and offer the wrap key");
   }
+});
+
+test("code keys come before their code in Tab order, and each scrolling block has its own name", async () => {
+  const m = await at("/codes", 375, () => {
+    const stops = [...document.querySelectorAll(".prose button:not([hidden]), .prose [tabindex='0']")];
+    return {
+      order: stops.map((e) => (e.matches("pre") ? "pre" : "key")),
+      names: [...document.querySelectorAll(".prose [role=region]")].map((e) => e.getAttribute("aria-label")),
+    };
+  });
+  // Two blocks overflow at 375: wrap and copy keys, then the code, per block; the one-liner only copies.
+  assert.deepEqual(m.order, ["key", "key", "pre", "key", "key", "pre", "key"], "the keys sit before the code they act on");
+  assert.equal(m.names.length, 2, `two scrolling blocks: ${m.names}`);
+  assert.equal(new Set(m.names).size, 2, `each region has its own name: ${m.names}`);
 });
 
 test("line numbers: three lines and up, never copied or selected, a gutter as wide as the last number", async () => {

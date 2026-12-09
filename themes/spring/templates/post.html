@@ -123,7 +123,8 @@
   {%- if comments.more %}
   <p class="comments-empty">{{ t("comments.latest_only", n=comments.items | length) }}</p>
   {%- endif %}
-  {%- else %}
+  {%- elif comments.open %}
+  {#- Closed and empty says "closed" once, below; "no comments yet" over it would cancel itself. #}
   <p class="comments-empty">{{ t("comments.empty") }}</p>
   {%- endif %}
   {#- The form redirects back with ?comment=pending or ?comment=error&code=<code>. The page is

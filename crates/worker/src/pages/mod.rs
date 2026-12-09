@@ -2503,7 +2503,9 @@ impl<S: ReaderSource> Pages<'_, S> {
 
     /// The 404 page in `lang`, suggesting that language's own newest posts (`by_lang`).
     async fn not_found(&self, lang: &str) -> std::result::Result<String, String> {
-        let recent = self
+        // The home order leads with pinned posts, but "recent" means newest by date: read a few
+        // more, sort by date, keep the newest (holds while a site pins at most that many more).
+        let mut recent = self
             .list(
                 if self.settings.one_language() {
                     Filter::Home(&self.settings.lang)
@@ -2511,10 +2513,14 @@ impl<S: ReaderSource> Pages<'_, S> {
                     Filter::NativeHome(lang)
                 },
                 0,
-                NOT_FOUND_SUGGESTIONS,
+                2 * NOT_FOUND_SUGGESTIONS,
             )
             .await
             .map_err(err)?;
+        recent
+            .posts
+            .sort_by_key(|p| std::cmp::Reverse(p.published_at));
+        recent.posts.truncate(NOT_FOUND_SUGGESTIONS);
         let posts = self.render_posts(&recent.posts);
         let refs: Vec<&Post> = posts.iter().collect();
         self.render_in(lang, &Body::NotFound { recent: &refs }, &[])

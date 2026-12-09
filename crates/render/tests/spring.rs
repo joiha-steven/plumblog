@@ -903,6 +903,15 @@ fn comments_section() {
     let closed = show(Some(&c));
     assert!(!closed.contains("<form class=\"comment-form\""));
     assert!(closed.contains("Comments are closed."));
+    // Closed with nothing to show: one line, not "No comments yet." over "Comments are closed."
+    // (the section stays: a form sent from an older cached page lands on #comments to say why).
+    c.items.clear();
+    c.more = false;
+    let empty = show(Some(&c));
+    assert!(empty.contains("Comments are closed."), "{empty}");
+    assert!(!empty.contains("No comments yet."), "{empty}");
+    c.open = true;
+    assert!(show(Some(&c)).contains("No comments yet."));
 }
 
 #[test]
