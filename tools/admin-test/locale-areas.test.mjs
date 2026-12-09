@@ -26,6 +26,7 @@ const areaOf = (key) => (CORE_KEYS.has(key) ? null : (AREA_KEYS.get(key) ?? AREA
 const LOADS = {
   "editor/index.ts": ["editor", "tags"],
   "editor/frame.ts": ["editor"], // the read-only frame drawn while the editor chunk loads
+  "editor/type.ts": [], // the editor type sheet's link: no text
   "editor/sync.ts": ["editor", "tags"],
   "editor/paste-md.ts": ["editor", "tags"],
   "editor/publish.ts": ["editor", "tags"],

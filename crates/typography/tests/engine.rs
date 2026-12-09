@@ -499,7 +499,7 @@ fn every_set_resolves_and_the_profile_lists_its_faces() {
 }
 
 #[test]
-fn token_schema_is_complete_and_the_admin_map_is_fresh() {
+fn token_schema_is_complete() {
     let sheet = std::fs::read_to_string(root().join("typography/sheets/text.css")).unwrap();
     for t in tokens() {
         assert!(
@@ -508,21 +508,11 @@ fn token_schema_is_complete_and_the_admin_map_is_fresh() {
             t.var
         );
     }
-    let want = plumblog_typography::admin_map_ts();
-    let path = root().join("web/admin/src/typography-map.generated.ts");
-    if std::env::var_os("UPDATE_GENERATED").is_some() {
-        std::fs::write(&path, &want).unwrap();
-    }
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
-    assert_eq!(
-        have, want,
-        "stale: run UPDATE_GENERATED=1 cargo test -p plumblog-typography"
-    );
 }
 
 /// The admin's writing column takes the writer set's `@font-face` rules from a generated copy
 /// (`scripts/admin-build` reads it): the engine stays the one source, and a stale copy fails
-/// here, like the admin token map.
+/// here.
 #[test]
 fn the_admin_font_rules_are_the_engines_output() {
     let want = resolve(&decl(WRITER), "en", &[], "{{fonts}}", Scope::All)
@@ -540,5 +530,23 @@ fn the_admin_font_rules_are_the_engines_output() {
     assert_eq!(
         have, want,
         "stale: run UPDATE_GENERATED=1 cargo test -p plumblog-typography"
+    );
+}
+
+#[test]
+fn the_editor_never_gets_a_level0_font_that_could_end_the_rule() {
+    let level0 = |font: &str| {
+        let d = serde_json::json!({"level0": 1, "font": font, "size": [18, 20], "leading": 1.6, "measure": 30});
+        plumblog_typography::Prepared::new(&decl(&d.to_string()), "{{fonts}}")
+            .unwrap()
+            .editor_vars()
+    };
+    let css = level0("a;}body{display:none");
+    assert!(!css.contains("display:none"), "{css}");
+    assert!(css.contains("--ty-lh:1.6"), "{css}");
+    let css = level0("Georgia, 'Source Serif 4', serif");
+    assert!(
+        css.contains("--ty-font:Georgia, 'Source Serif 4', serif"),
+        "{css}"
     );
 }

@@ -94,10 +94,24 @@ struct Fonts {
     faces_css: Option<String>,
     #[serde(default)]
     vars_css: Option<String>,
+    /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
+    #[serde(default)]
+    editor_css: Option<String>,
+    /// The admin ships this set's font files already: the editor CSS leaves the rules out.
+    #[serde(default)]
+    editor_baked: bool,
     #[serde(default)]
     preload: Vec<String>,
     #[serde(default)]
     preload_by_lang: BTreeMap<String, Vec<String>>,
+}
+
+impl Fonts {
+    /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
+    fn editor_sheet(&self, fonts_url: &str) -> String {
+        let (vars, faces) = (self.editor_css.as_deref(), self.faces_css.as_deref());
+        crate::editor_css::for_theme(vars, faces, self.editor_baked, fonts_url)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -130,6 +144,8 @@ pub(crate) struct Shared {
     /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
     /// theme's core sheets in front of it.
     faces_css: String,
+    /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
+    pub(crate) editor_css: String,
     style_css: String,
     /// Minified stylesheet of each style choice, by path.
     styles: BTreeMap<String, String>,
@@ -368,6 +384,7 @@ impl Theme {
             &schema,
             &asset,
         )?;
+        let editor_css = manifest.fonts.editor_sheet(&format!("{assets_url}/fonts"));
         // The engine's variables: after the core sheets (which hold the defaults), before the
         // theme's own rules, which read them.
         style_css.insert_str(0, manifest.fonts.vars_css.as_deref().unwrap_or_default());
@@ -410,6 +427,7 @@ impl Theme {
                 .unwrap_or_else(|| crate::images::DEFAULT_SIZES.to_owned()),
             colors: manifest.colors,
             faces_css,
+            editor_css,
             style_css,
             styles,
             preload: manifest.fonts.preload.iter().map(|p| asset(p)).collect(),

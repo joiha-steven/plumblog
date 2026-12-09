@@ -16,6 +16,7 @@ import { type IconName, icon } from "../icons";
 import { num, t } from "../i18n";
 import type { SiteInfo } from "../langs";
 import { pending as newLang } from "./new-lang";
+import type { Ctx, FrameStart } from "./frame";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
@@ -36,11 +37,11 @@ import { activeZone, atMs, loadSiteZone, localValue } from "../zone-clock";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
-import type { Ctx, FrameStart } from "./frame";
 import { wordCount } from "./goal";
 import { createPreview } from "./preview";
 import { roving } from "./roving";
 import { postOnce } from "../early";
+import { editorTypeReady } from "./type";
 import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
@@ -146,6 +147,7 @@ export async function openDirect(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
+  await editorTypeReady(c.live);
   try {
     await mountEditor({ ...c, post, lang: post ? c.lang : ((await c.site)?.lang ?? c.lang) });
   } catch (e) {
@@ -387,6 +389,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const setSaved = (text: string, quiet = false) => {
     for (const el of [saved, saved2]) {
       el.textContent = text;
+      el.title = text; // the header's slot may cut a long status; the whole of it stays one hover away
       el.classList.toggle("settled", quiet);
     }
   };

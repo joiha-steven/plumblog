@@ -68,6 +68,35 @@ const items = page.locator("nav.side").getByRole("list").first().getByRole("list
 check((await items.count()) >= 7 && (await items.getByRole("link").count()) === (await items.count()), "the rail's nav is a list of named links");
 await page.setViewportSize({ width: 466, height: 700 });
 
+// An in-app open (no page load): the editor asks for the theme's type itself, so it is there too. The
+// sheet is answered by the test (a different measure each time it is asked), standing for a theme switch
+// between two opens: each open must show the sheet of its own time, not the first one. Its own context
+// without the service worker: the admin's worker answers the sheet's request before a test's route can
+// see it (found by running this with a real sheet: the route never fired).
+const routed = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+const rp = await routed.newPage();
+rp.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+let sheets = 0;
+await rp.route("**/admin/editor-type.css*", (route) => {
+  sheets++;
+  return route.fulfill({ contentType: "text/css", body: `:root{--ty-measure:${40 + sheets}ch;}` });
+});
+const measure = () => rp.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ty-measure").trim());
+await rp.goto(`${base}/admin/`);
+await rp.waitForSelector("a.row");
+await rp.locator("a.row").first().click();
+await rp.waitForSelector(".cm-content");
+const first = await measure();
+check(/^4\dch$/.test(first), `the editor opened from the list has the theme's type (${first})`);
+await rp.goBack();
+await rp.waitForSelector("a.row");
+await rp.locator("a.row").first().click();
+await rp.waitForSelector(".cm-content");
+const second = await measure();
+check(/^4\dch$/.test(second) && second !== first, `after a theme switch the next open shows the new type (${first} then ${second})`);
+check((await rp.locator("link[data-editor-type]").count()) === 1, "one theme-type link in the page after two opens");
+await routed.close();
+
 await page.setViewportSize({ width: 390, height: 700 });
 await page.goto(`${base}/admin/posts/1`);
 await page.waitForSelector(".cm-content");

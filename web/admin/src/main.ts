@@ -100,6 +100,7 @@ function editor(route: Route): void {
   const id = route.id;
   // At once, not after the frame chunk. The editor chunk waits for the frame's paint (frame.ts).
   askPost(id);
+  void import("./editor/type").then((m) => m.startEditorType(false, live)).catch(() => undefined);
   const c: Ctx = {
     root,
     api,
@@ -233,6 +234,7 @@ if (isAuth(first)) {
     // text, so the read-only frame paints right after `me`. A new post asks for nothing more.
     // The editor chunk, a new post's too, waits for the frame's first paint (frame.ts openEditor).
     askPost(current().id);
+    void import("./editor/type").then((m) => m.startEditorType(true)).catch(() => undefined);
     void import("./editor/frame").catch(() => undefined);
     void loadArea("editor").catch(() => undefined);
   } else if (first === "posts") prefetch(api, "post", location.search);

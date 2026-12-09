@@ -4,8 +4,14 @@
 .ed-top { background: var(--paper); transition: opacity var(--dur-3) var(--ease); }
 .crumb { display: flex; align-items: center; gap: var(--sp-8); flex: 1; min-width: 0; overflow: hidden; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); /* room for the word count key's focus ring */ white-space: nowrap; font: var(--type-small); color: var(--faint); }
 .ed-mid { display: flex; justify-content: center; }
-.ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); flex: 1; }
-.saved { font: var(--type-meta); color: var(--muted); white-space: nowrap; transition: color var(--dur-3) var(--ease); }
+/* Both sides take a share of the header whatever they hold (min-width 0), the actions a little more for the long status,
+   so the mode switch between them stays where it is while a status comes and goes. */
+.ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); flex: 1.08 1 0; min-width: 0; }
+/* The status takes all the room the header leaves it (flex: 1 on a zero basis), so its box is the same whatever it
+   says and a new status moves nothing. The long ones (not live until Update, still saving, in any language) fit at
+   desktop widths; where the header is tight they end in an ellipsis, with the whole text in the label's title. The
+   phone shows the status on its own line (.phone-status) instead. */
+.saved { font: var(--type-meta); flex: 1 1 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; text-align: end; color: var(--muted); white-space: nowrap; transition: color var(--dur-3) var(--ease); }
 /* Settles to the faint text color, never below 4.5:1 (an opacity fade fell to 2.5:1). */
 .saved.settled { color: var(--faint); }
 /* The word goal popover (index.ts openGoal). */
@@ -18,10 +24,10 @@
 .ed[data-mode="split"] .ed-preview { border-left: 1px solid var(--line); }
 .ed[data-mode="write"] .ed-preview, .ed[data-mode="preview"] .ed-write { display: none; }
 .pane { overflow: auto; min-height: 0; overscroll-behavior: contain; scroll-padding-block: var(--scroll-pad); }
-.col { box-sizing: content-box; max-width: var(--col-w); margin: 0 auto; padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); font-family: var(--read); font-size: var(--read-size); font-weight: var(--read-weight); line-height: var(--lh-read); letter-spacing: var(--w-track); font-feature-settings: "cv05", "cv08"; }
+.col { box-sizing: content-box; max-width: var(--ty-measure); margin: 0 auto; padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); font-family: var(--ty-font); font-size: var(--ty-size); font-weight: var(--read-weight); line-height: var(--ty-lh); letter-spacing: var(--ty-track); font-feature-settings: "cv05", "cv08"; }
 .ed-write .col { padding-block: 0 var(--write-tail); }
 .ed-preview .col { padding-block: var(--sp-40) var(--preview-tail); }
-.title-in { display: block; width: 100%; margin: var(--stack) 0 var(--sp-12); padding: var(--sp-8) 0; border: 0; background: transparent; resize: none; overflow: hidden; outline: none; font: var(--type-write-title); font-family: var(--w-display); letter-spacing: var(--ls-write-title); color: var(--ink-text); }
+.title-in { display: block; width: 100%; margin: var(--stack) 0 var(--sp-12); padding: var(--sp-8) 0; border: 0; background: transparent; resize: none; overflow: hidden; outline: none; font: var(--type-write-title); font-family: var(--ty-head-font); letter-spacing: var(--ls-write-title); color: var(--ink-text); }
 .title-in::placeholder, .cm-placeholder { color: var(--placeholder) !important; }
 /* Focus mode: chrome fades, only the current line stays bright. */
 .ed.focus .ed-top { opacity: 0; }
@@ -37,7 +43,7 @@
 /* CodeMirror glue: transparent, inherits the column's font. */
 .cm-editor { background: transparent; color: var(--ink-text); font-family: inherit; }
 .cm-editor.cm-focused { outline: none; }
-.cm-scroller { font-family: inherit !important; line-height: var(--lh-read); overflow: visible !important; }
+.cm-scroller { font-family: inherit !important; line-height: var(--ty-lh); overflow: visible !important; }
 .cm-content { padding: 0 !important; caret-color: var(--accent); }
 .cm-line { padding: 0 !important; }
 .cm-cursor { border-left: 2px solid var(--accent) !important; }
@@ -72,17 +78,17 @@
   .phone-status { display: flex; }
 }
 /* Writing column: Markdown marks stay visible but dimmed; the text looks as it will publish. */
-.cm-line.cm-h1 { font-family: var(--w-display); font-size: var(--w-h1); line-height: var(--lh-tight); font-weight: var(--fw-title); letter-spacing: var(--w-ls-h1); padding-top: var(--w-space-h1) !important; }
-.cm-line.cm-h2 { font-family: var(--w-display); font-size: var(--w-h2); line-height: var(--lh-snug); font-weight: var(--fw-title); letter-spacing: var(--w-ls-h2); padding-top: var(--w-space-h2) !important; }
-.cm-line.cm-h3 { font-size: var(--w-h3); line-height: var(--lh-ui); font-weight: var(--fw-title); padding-top: var(--w-space-h1) !important; }
+.cm-line.cm-h1 { font-family: var(--ty-head-font); font-size: var(--w-h1); line-height: var(--lh-tight); font-weight: var(--ty-head); letter-spacing: var(--w-ls-h1); padding-top: var(--w-space-h1) !important; }
+.cm-line.cm-h2 { font-family: var(--ty-head-font); font-size: var(--w-h2); line-height: var(--lh-snug); font-weight: var(--ty-head); letter-spacing: var(--ty-h2-track); padding-top: var(--w-space-h2) !important; }
+.cm-line.cm-h3 { font-size: var(--w-h3); line-height: var(--lh-ui); font-weight: var(--ty-head); letter-spacing: var(--ty-h3-track); padding-top: var(--w-space-h1) !important; }
 .cm-line.cm-quote { border-left: 2px solid var(--line-strong); padding-left: var(--w-indent) !important; color: var(--ink-soft); }
 .cm-line.cm-callout { background: var(--code-bg); border-left: 2px solid var(--accent); padding-left: var(--w-indent) !important; }
 /* Wrapped list and quote lines hang under their text (cm.ts hanging): --hang is the prefix's width in steps of --hang-step (1/16 em). */
 .cm-line.cm-hang { --hang-w: calc(var(--hang) * var(--hang-step)); text-indent: calc(-1 * var(--hang-w)); padding-left: var(--hang-w) !important; }
 .cm-line.cm-hang:is(.cm-quote, .cm-callout) { padding-left: calc(var(--w-indent) + var(--hang-w)) !important; }
 .cm-hang-1 { --hang: 1; } .cm-hang-2 { --hang: 2; } .cm-hang-3 { --hang: 3; } .cm-hang-4 { --hang: 4; } .cm-hang-5 { --hang: 5; } .cm-hang-6 { --hang: 6; } .cm-hang-7 { --hang: 7; } .cm-hang-8 { --hang: 8; } .cm-hang-9 { --hang: 9; } .cm-hang-10 { --hang: 10; } .cm-hang-11 { --hang: 11; } .cm-hang-12 { --hang: 12; } .cm-hang-13 { --hang: 13; } .cm-hang-14 { --hang: 14; } .cm-hang-15 { --hang: 15; } .cm-hang-16 { --hang: 16; } .cm-hang-17 { --hang: 17; } .cm-hang-18 { --hang: 18; } .cm-hang-19 { --hang: 19; } .cm-hang-20 { --hang: 20; } .cm-hang-21 { --hang: 21; } .cm-hang-22 { --hang: 22; } .cm-hang-23 { --hang: 23; } .cm-hang-24 { --hang: 24; } .cm-hang-25 { --hang: 25; } .cm-hang-26 { --hang: 26; } .cm-hang-27 { --hang: 27; } .cm-hang-28 { --hang: 28; } .cm-hang-29 { --hang: 29; } .cm-hang-30 { --hang: 30; } .cm-hang-31 { --hang: 31; } .cm-hang-32 { --hang: 32; } .cm-hang-33 { --hang: 33; } .cm-hang-34 { --hang: 34; } .cm-hang-35 { --hang: 35; } .cm-hang-36 { --hang: 36; } .cm-hang-37 { --hang: 37; } .cm-hang-38 { --hang: 38; } .cm-hang-39 { --hang: 39; } .cm-hang-40 { --hang: 40; } .cm-hang-41 { --hang: 41; } .cm-hang-42 { --hang: 42; } .cm-hang-43 { --hang: 43; } .cm-hang-44 { --hang: 44; } .cm-hang-45 { --hang: 45; } .cm-hang-46 { --hang: 46; } .cm-hang-47 { --hang: 47; } .cm-hang-48 { --hang: 48; } .cm-hang-49 { --hang: 49; } .cm-hang-50 { --hang: 50; } .cm-hang-51 { --hang: 51; } .cm-hang-52 { --hang: 52; } .cm-hang-53 { --hang: 53; } .cm-hang-54 { --hang: 54; } .cm-hang-55 { --hang: 55; } .cm-hang-56 { --hang: 56; } .cm-hang-57 { --hang: 57; } .cm-hang-58 { --hang: 58; } .cm-hang-59 { --hang: 59; } .cm-hang-60 { --hang: 60; } .cm-hang-61 { --hang: 61; } .cm-hang-62 { --hang: 62; } .cm-hang-63 { --hang: 63; } .cm-hang-64 { --hang: 64; } .cm-hang-65 { --hang: 65; } .cm-hang-66 { --hang: 66; } .cm-hang-67 { --hang: 67; } .cm-hang-68 { --hang: 68; } .cm-hang-69 { --hang: 69; } .cm-hang-70 { --hang: 70; } .cm-hang-71 { --hang: 71; } .cm-hang-72 { --hang: 72; } .cm-hang-73 { --hang: 73; } .cm-hang-74 { --hang: 74; } .cm-hang-75 { --hang: 75; } .cm-hang-76 { --hang: 76; } .cm-hang-77 { --hang: 77; } .cm-hang-78 { --hang: 78; } .cm-hang-79 { --hang: 79; } .cm-hang-80 { --hang: 80; } .cm-hang-81 { --hang: 81; } .cm-hang-82 { --hang: 82; } .cm-hang-83 { --hang: 83; } .cm-hang-84 { --hang: 84; } .cm-hang-85 { --hang: 85; } .cm-hang-86 { --hang: 86; } .cm-hang-87 { --hang: 87; } .cm-hang-88 { --hang: 88; } .cm-hang-89 { --hang: 89; } .cm-hang-90 { --hang: 90; } .cm-hang-91 { --hang: 91; } .cm-hang-92 { --hang: 92; } .cm-hang-93 { --hang: 93; } .cm-hang-94 { --hang: 94; } .cm-hang-95 { --hang: 95; } .cm-hang-96 { --hang: 96; }
-.cm-line.cm-code, .cm-line.cm-math { font-family: var(--w-mono); font-size: var(--w-code); line-height: var(--lh-code); background: var(--code-bg); padding: 0 var(--w-indent) !important; }
-.cm-line.cm-table { font-family: var(--w-mono); font-size: var(--w-code); }
+.cm-line.cm-code, .cm-line.cm-math { font-family: var(--ty-mono); font-size: var(--w-code); line-height: var(--lh-code); background: var(--code-bg); padding: 0 var(--w-indent) !important; }
+.cm-line.cm-table { font-family: var(--ty-mono); font-size: var(--w-code); }
 .cm-line.cm-code-first { border-radius: var(--r-4) var(--r-4) 0 0; padding-top: var(--w-block-pad) !important; }
 .cm-line.cm-code-last { border-radius: 0 0 var(--r-4) var(--r-4); padding-bottom: var(--w-block-pad) !important; }
 .cm-line.cm-hr { color: var(--mark); }
@@ -95,7 +101,7 @@
 .cm-line:not(.cm-lit) .cm-mk, .cm-line:not(.cm-lit) .cm-url { color: var(--mark-faint) !important; }
 .cm-line:not(.cm-lit) :is(.cm-hl, .cm-searchMatch) :is(.cm-mk, .cm-url) { color: var(--ink-text) !important; }
 .cm-em { font-style: italic; }
-.cm-strong { font-weight: var(--fw-title); }
+.cm-strong { font-weight: var(--ty-strong); }
 .cm-strike { text-decoration: line-through; text-decoration-color: var(--mark); }
 /* Highlight and underline: the flat look of the writer style; the preview draws the theme's. */
 .cm-hl { background: var(--hl-yellow); border-radius: var(--r-4); }
@@ -106,7 +112,7 @@
 .cm-ul { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: var(--sp-4); }
 .cm-link { color: var(--accent); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: var(--sp-4); }
 .cm-url { color: var(--mark); font-size: var(--w-url); }
-.cm-ic { font-family: var(--w-mono); font-size: var(--w-code); background: var(--code-bg); border-radius: var(--r-4); padding: var(--w-chip); }
+.cm-ic { font-family: var(--ty-mono); font-size: var(--w-code); background: var(--code-bg); border-radius: var(--r-4); padding: var(--w-chip); }
 .cm-fnref { color: var(--accent); font-size: var(--w-source); vertical-align: super; line-height: 0; }
 /* Padding, never margin: CodeMirror measures a widget without its margins, and a wrong height
    sends arrow keys and clicks to the wrong line below it. */

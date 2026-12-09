@@ -1,0 +1,8 @@
+# why: css (app.css, gzip): the editor's writing-column type now lives under the engine's --ty-* names with the admin's own values (Inter, 64ch) as defaults, so a theme's sheet can replace them; the eleven --ty-* defaults are what grew, plus the header rules that keep the status box and the mode switch where they are whatever the status says (the label flex: 1 1 0, both header sides min-width 0). Measured 23853 on the merge with main 660ff1f2, +3 margin.
+css 64
+# why: shell (gzip): the route's `import()` of the theme-type chunk (type.ts); the link logic cannot sit in the shell (+336 B there), as its own lazy chunk it costs the shell +27. 27091 vs cap 27065 = +26 on main 660ff1f2, +3 margin.
+shell 30
+# why: frame (gzip, the first round trip, limit 4130): the frame awaits the type chunk before it draws, so the font is in before the first text and the frame does not jump. Measured 4125 on main 660ff1f2 = the cap exactly, no margin (the limit is 4130): any further byte needs a look at the limit.
+frame 33
+# why: editor-load (gzip): the new type chunk with its own gzip header, the css above, the settled-link bookkeeping that keeps a taken-away link from logging a false failure, and pagehide/pageshow so an open the writer left says nothing about its cut sheet. Measured 192013 on main 660ff1f2 (CI printed 191973 on 777e3ce4 before the label and leave changes), +3 margin.
+editor-load 695
