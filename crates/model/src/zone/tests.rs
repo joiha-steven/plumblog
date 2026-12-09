@@ -1,4 +1,4 @@
-use super::{Zone, civil_utc, names, settled_until, settled_year};
+use super::{Zone, civil_utc, live_year, names, settled_until, settled_year};
 
 fn z(name: &str) -> Zone {
     Zone::parse(name).unwrap()
@@ -185,4 +185,13 @@ fn a_year_is_settled_until_dec_29_noon_and_not_a_second_later() {
         assert_eq!(settled_year(end - 1), Some(year));
         assert_eq!(settled_year(end), None);
     }
+}
+
+#[test]
+fn a_stored_year_is_live_only_until_its_end() {
+    let end = settled_until(2026);
+    assert_eq!(live_year(Some(2026), end - 1), Some(2026));
+    assert_eq!(live_year(Some(2026), end), None);
+    assert_eq!(live_year(Some(2020), end), None);
+    assert_eq!(live_year(None, 0), None);
 }

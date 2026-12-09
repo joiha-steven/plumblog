@@ -186,5 +186,12 @@ pub fn settled_until(year: i32) -> i64 {
     rule::days_from_civil(i64::from(year) + 1, 1, 1) * 86_400 - SETTLED_MARGIN_SECS
 }
 
+/// `stored` while it is still the settled year at `secs`, else `None`: the page builder's
+/// guard, so a stale year is never used even when clearing it failed.
+#[must_use]
+pub fn live_year(stored: Option<i32>, secs: i64) -> Option<i32> {
+    stored.filter(|y| secs < settled_until(*y))
+}
+
 #[cfg(test)]
 mod tests;

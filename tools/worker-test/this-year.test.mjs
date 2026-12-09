@@ -73,7 +73,7 @@ describe("turning date_hide_year on before any daily run", () => {
         INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${hash}', 'owner', ${T}, NULL, NULL);`,
     });
     const year = new Date(T).getUTCFullYear();
-    for (const [slug, at] of [["now", T - 3_600_000], ["last-year", Date.UTC(year - 1, 5, 15, 12)]]) {
+    for (const [slug, at] of [["now", T - 3_600_000], ["last-year", Date.UTC(year - 1, 5, 15, 12)], ["in-2020", Date.UTC(2020, 5, 15, 12)]]) {
       await api("POST", "/posts", { lang: "en", slug, status: "published", published_at: at, title: slug, markdown: "Words." });
     }
   });
@@ -108,5 +108,19 @@ describe("turning date_hide_year on before any daily run", () => {
     await api("PUT", "/themes/spring/options/date_hide_year", { value: true });
     const want = settled(Date.now());
     assert.equal(stored(), want === "null" ? "null" : want, "an option save stores the settled year again");
+  });
+
+  test("a stale year is never rendered, even when clearing it fails", async () => {
+    // Last: the failed clear starts the request path's 10 s retry wait (pages::due).
+    // A 2020 post would drop its year under a stored 2020; the clear is made to fail.
+    d1Exec(w.state, "UPDATE settings SET value_json = '2020' WHERE key = 'this_year'");
+    d1Exec(w.state, "CREATE TRIGGER fail_this_year BEFORE UPDATE ON settings WHEN NEW.key = 'this_year' BEGIN SELECT RAISE(ABORT, 'test: write refused'); END");
+    try {
+      const shown = await dates();
+      assert.equal(w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v, "2020", "the clear failed");
+      assert.match(shown["2020"], /2020$/, `the page still shows the year: ${shown["2020"]}`);
+    } finally {
+      d1Exec(w.state, "DROP TRIGGER fail_this_year");
+    }
   });
 });

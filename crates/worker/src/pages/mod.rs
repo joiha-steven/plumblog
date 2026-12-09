@@ -1251,6 +1251,17 @@ fn public_origin(settings: &Settings) -> &str {
     }
 }
 
+/// Seconds since the epoch: the Worker's clock, or the host's in native tests.
+fn now_secs() -> i64 {
+    #[cfg(target_arch = "wasm32")]
+    let ms = worker::Date::now().as_millis();
+    #[cfg(not(target_arch = "wasm32"))]
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    i64::try_from(ms / 1000).unwrap_or(i64::MAX)
+}
+
 /// A Worker log warning. `console_warn!` only exists in wasm, so host tests print to stderr.
 fn warn(line: &str) {
     #[cfg(target_arch = "wasm32")]
@@ -2643,7 +2654,8 @@ fn site(s: &Settings, lang: &str) -> Site {
         footer: s.footer.clone(),
         zone: s.zone,
         day_only: s.anonymous,
-        this_year: s.this_year,
+        // Never a stale year, even when the request that should clear it failed (pages::due).
+        this_year: plumblog_model::zone::live_year(s.this_year, now_secs()),
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
