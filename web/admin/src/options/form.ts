@@ -12,7 +12,9 @@ import { helpPair, labelRow } from "../help";
 import { t } from "../i18n";
 import { hasIcon, icon } from "../icons";
 import { seg } from "../seg";
+import { saveBar } from "../settings-savebar";
 import { limitText } from "../ui";
+import { resetRow } from "./form-reset";
 
 export type Val = unknown;
 
@@ -434,19 +436,19 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
   // An option naming a group the theme did not declare still shows.
   for (const key of new Set(entries.map((e) => e.d.group).filter((k): k is string => k !== null && !known.has(k)))) place(key, null);
 
+  // Save sits in a bar shown only with unsaved edits (as General's); "Reset all" and `note` stay at the end,
+  // after the bar: the last section of the form, so it draws no rule under itself (.sec:last-child).
   const status = h("span", { class: "hint", role: "status" });
+  const note = h("span", { class: "hint", role: "status" });
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
-  const resetAll = h("button", { class: "btn", type: "button" }, t("admin.options.reset_all"));
-  const sure = h("button", { class: "btn danger", type: "button" }, t("admin.options.reset_all_yes"));
-  const keep = h("button", { class: "btn", type: "button" }, t("admin.common.cancel"));
-  const ask = h("div", { class: "btn-row", role: "group", "aria-label": t("admin.options.reset_all") }, h("span", { class: "hint" }, t("admin.options.reset_all_q")), sure, keep);
-  ask.hidden = true;
-  const actions = h("div", { class: "btn-row" }, save, resetAll, status);
+  const bar = saveBar(save, status, () => ({}));
+  const { el: last, resetAll, sure } = resetRow(note, () => resetAllNow());
 
   const dirty = (): Entry[] => entries.filter((e) => !same(e.ctl.get(), base[e.d.key]));
   const idle = (): void => {
-    status.className = "hint";
-    status.textContent = o.offline() ? t("admin.settings.offline") : "";
+    status.className = note.className = "hint";
+    status.textContent = "";
+    note.textContent = o.offline() ? t("admin.settings.offline") : "";
   };
   const refresh = (): void => {
     const off = saving || o.offline();
@@ -458,6 +460,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
       e.reset.disabled = off || home;
       e.back.hidden = home;
     }
+    bar.sync(dirty().length > 0, saving);
   };
 
   const put = (e: Entry, v: Val): Promise<Result<undefined>> => o.api.call<undefined>("PUT", `${o.path}/options/${e.d.key}`, { value: v as Json });
@@ -517,53 +520,50 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
       status.textContent = t("admin.settings.saved");
     }
     refresh();
-    if (!firstBad) o.afterSave?.(status);
+    if (!firstBad) o.afterSave?.(note);
   };
 
   const focus = (e: Entry): void => (e.ctl.group ? e.ctl.node.querySelector<HTMLElement>("input, button, select") : e.ctl.targets[0])?.focus();
 
-  const form = h("form", { class: "opts", novalidate: true, "data-hold": "", "onpb-leaving": (e: Event) => void (dirty().length > 0 && e.preventDefault()) }, ...sections, h("div", { class: "sec save-bar" }, actions, ask));
+  const form = h("form", { class: "opts", novalidate: true, "data-hold": "", "onpb-leaving": (e: Event) => void (dirty().length > 0 && e.preventDefault()) }, ...sections, bar.el, last);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     if (!saving && !o.offline()) void submit();
   });
 
-  resetAll.addEventListener("click", () => {
-    actions.hidden = true;
-    ask.hidden = false;
-    keep.focus();
+  // Discard puts the saved values back in place (no redraw: each control keeps its own state).
+  form.addEventListener("pb-discard", (ev) => {
+    ev.stopPropagation();
+    for (const e of entries) {
+      e.ctl.set(base[e.d.key]);
+      setError(e, undefined);
+    }
+    idle();
+    refresh();
   });
-  const closeAsk = (): void => {
-    ask.hidden = true;
-    actions.hidden = false;
-    resetAll.focus();
-  };
-  keep.addEventListener("click", closeAsk);
-  sure.addEventListener("click", () => {
+
+  async function resetAllNow(): Promise<void> {
     if (saving || o.offline()) return;
-    void (async () => {
-      saving = true;
-      status.className = "hint";
-      status.textContent = t("admin.options.resetting");
-      refresh();
-      const r = await o.api.call<undefined>("DELETE", `${o.path}/options`);
-      saving = false;
-      if (r.ok) {
-        for (const e of entries) {
-          e.ctl.set(e.def);
-          base[e.d.key] = e.ctl.get();
-          setError(e, undefined);
-        }
-        status.textContent = t("admin.options.reset_done");
-        o.afterSave?.(status);
-      } else {
-        status.className = "err";
-        status.textContent = explain(r.error);
+    saving = true;
+    note.className = "hint";
+    note.textContent = t("admin.options.resetting");
+    refresh();
+    const r = await o.api.call<undefined>("DELETE", `${o.path}/options`);
+    saving = false;
+    if (r.ok) {
+      for (const e of entries) {
+        e.ctl.set(e.def);
+        base[e.d.key] = e.ctl.get();
+        setError(e, undefined);
       }
-      closeAsk();
-      refresh();
-    })();
-  });
+      note.textContent = t("admin.options.reset_done");
+      o.afterSave?.(note);
+    } else {
+      note.className = "err";
+      note.textContent = explain(r.error);
+    }
+    refresh();
+  }
 
   // Unsaved edits ask before the page is closed (as General does), and before a link leaves (settings-leave.ts).
   const hold = (ev: Event): void => {
