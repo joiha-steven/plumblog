@@ -92,6 +92,7 @@ writer = "Người viết"
 [admin.me]
 colors = "Sáng / tối"
 language = "Ngôn ngữ quản trị"
+language_apply = "Áp dụng"
 
 [admin.theme]
 light = "Sáng"
@@ -1416,7 +1417,7 @@ served_other = "trang đang phục vụ giao diện {served}, nhưng bản ghi �
 document_too_large = "theme.json sẽ nặng {size} byte; giới hạn là {max} (Worker sẽ không tải nó)"
 
 [cli.plugin]
-about = "Kiểm tra plugin (check)"
+about = "Kiểm tra, đóng gói và cài plugin"
 dir_value = "THƯ MỤC"
 
 [cli.plugin.check]
@@ -1441,6 +1442,34 @@ dir_help = "Thư mục để ghi package.key và minisign.pub (để ngoài thư
 about = "Kiểm tra file zip của gói như blog sẽ làm trước khi cài"
 zip_help = "File zip của gói"
 
+[cli.plugin.install]
+about = "Đưa một gói plugin lên trang mà không cần deploy, rồi dùng phiên bản đó"
+zip_help = "File zip tạo bằng `blog plugin pack` (được kiểm tra trước; có lỗi là dừng cài)"
+no_activate_help = "Chỉ cài; dùng sau bằng `blog plugin use`"
+hosts = "Plugin này tải từ hoặc gửi tới các trang ngoài: {hosts}"
+no_hosts = "Plugin này không khai trang ngoài nào."
+signed = "Đã ký bằng khoá {key}."
+unsigned = "File zip này chưa ký, nên không có gì chứng minh ai làm ra nó. Plugin chạy trên mọi trang của blog: chỉ cài plugin từ người bạn tin."
+not_active = "Plugin chưa được dùng. Dùng nó bằng `blog plugin use {id}@{version}`."
+active = "Đang dùng phiên bản này. Bật plugin trong Cài đặt > Plugin nếu chưa bật."
+err_folder = "{path} là thư mục. Đóng gói trước bằng `blog plugin pack`, rồi cài file zip."
+err_forbidden = "Trang không nhận token này, hoặc token không được quản lý plugin (cần quyền theme.manage và plugin.manage). Dùng token chủ trang tạo bằng `blog token create`."
+
+[cli.plugin.use]
+about = "Dùng một phiên bản plugin đã cài (cũng là cách quay về bản cũ), hoặc thôi dùng một plugin"
+target_help = "Plugin đã cài, dạng id@version (xem `blog plugin installed`)"
+off_help = "Thôi dùng plugin này (ghi id); các phiên bản vẫn được giữ để quay lại"
+off_value = "ID"
+off = "Đã thôi dùng {id}. Dùng lại bằng `blog plugin use`."
+err_target = "\"{target}\" không phải id@version. Viết như ban/plugin-cua-ban@1.2.0."
+err_not_installed = "Phiên bản plugin này chưa được cài trên trang. Xem `blog plugin installed`."
+err_conflict = "Trang không dùng được plugin này: một plugin đang dùng khác trùng tên, hoặc đã dùng đủ 16 plugin. Thôi dùng một plugin bằng `blog plugin use --off <id>` (xem `blog plugin installed`)."
+
+[cli.plugin.installed]
+about = "Liệt kê các plugin đã cài trên trang"
+empty = "Trang chưa cài plugin nào."
+col_id = "Plugin"
+
 [cli.package.kind]
 theme = "giao diện"
 plugin = "plugin"
@@ -1448,6 +1477,8 @@ plugin = "plugin"
 [cli.package.wrong]
 not_theme = "{path} là plugin, không phải giao diện. Hãy dùng `blog plugin pack`."
 not_plugin = "{path} là giao diện, không phải plugin. Hãy dùng `blog theme pack`."
+zip_not_theme = "{path} là gói plugin. Cài nó bằng `blog plugin install`."
+zip_not_plugin = "{path} là gói giao diện. Cài nó bằng `blog theme install`."
 
 [cli.finding]
 error = "lỗi"
@@ -1618,13 +1649,9 @@ api_order = "`api` có min {min} lớn hơn max {max}."
 api_range = "`api` bao từ {min} đến {max} nhưng blog này chạy API {api}."
 update_url_type = "`update_url` phải là chữ, đang là {got}."
 update_url_scheme = "`update_url` phải bắt đầu bằng https://, đang là \"{got}\"."
-update_url_host = "`update_url` không có tên miền: \"{got}\"."
-update_url_port = "`update_url` có cổng không phải số từ 1 đến 65535: \"{got}\"."
-update_url_local = "`update_url` trỏ tới localhost, chỉ máy này truy cập được: \"{got}\"."
-update_url_loopback = "`update_url` trỏ tới địa chỉ loopback (127.x.x.x hoặc ::1): \"{got}\"."
-update_url_private = "`update_url` trỏ tới địa chỉ mạng nội bộ (10.x, 172.16-31.x, 192.168.x, 100.64-127.x hoặc fc00::/7): \"{got}\"."
-update_url_link_local = "`update_url` trỏ tới địa chỉ link-local (169.254.x.x hoặc fe80::/10): \"{got}\"."
-update_url_unspecified = "`update_url` trỏ tới địa chỉ không xác định (0.x.x.x hoặc ::): \"{got}\"."
+update_url_host = "`update_url` không có tên miền dùng được (chỉ nhận tên ASCII thường, IPv4 đầy đủ có dấu chấm hoặc IPv6 trong ngoặc vuông; không có dấu gạch dưới, dấu phần trăm hay dạng rút gọn như 127.1): \"{got}\"."
+update_url_port = "`update_url` dùng cổng khác 443; chỉ được dùng cổng 443 (cổng mặc định của https): \"{got}\"."
+update_url_not_public = "`update_url` trỏ tới địa chỉ hoặc tên không nằm trên internet công cộng (localhost, địa chỉ riêng hoặc dành riêng, tên .internal, hoặc tên không có dấu chấm): \"{got}\"."
 update_url_userinfo = "`update_url` không được chứa tên đăng nhập hay mật khẩu: \"{got}\"."
 update_url_control = "`update_url` không được chứa khoảng trắng hay ký tự điều khiển: \"{got}\"."
 update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
@@ -1649,6 +1676,10 @@ step_check = "6. Kiểm tra token:"
 never_share = "Đừng dán token vào khung chat, issue hay file nào được commit. Nếu lỡ để lộ, hãy đổi mới token (Roll) ở trang API tokens."
 
 [admin.settings]
+leave_title = "Rời đi mà không lưu?"
+leave_body = "Các thay đổi trên trang này chưa được lưu. Rời đi thì chúng sẽ mất."
+leave_stay = "Ở lại"
+leave_go = "Rời đi, không lưu"
 sections = "Các mục cài đặt"
 general = "Chung"
 users = "Thành viên"
@@ -1900,6 +1931,27 @@ err_key = "Bản trước của giao diện này được ký bằng khoá khác
 err_conflict = "Phiên bản này đã được cài với nội dung khác. Nhờ tác giả tăng số phiên bản."
 err_large = "File này lớn hơn 25\u00a0MB, mức tối đa cho một giao diện."
 err_gone = "Phiên bản đó không còn được cài. Tải lại trang để xem danh sách mới."
+# Plugins (Settings > Plugins > Installed): the same block as themes, with its own wording.
+plugin_title = "Tiện ích đã tải lên"
+plugin_upload = "Tải tiện ích lên"
+plugin_hint = "Tải lên file .zip tạo bằng {command}."
+plugin_none = "Chưa có tiện ích nào được tải lên."
+plugin_previous = "Phiên bản trước"
+plugin_now = "{id} {version} đã sẵn sàng. Bật nó bằng công tắc trong danh sách phía trên."
+plugin_stopped = "Đã ngừng dùng {id} {version}. Bấm Dùng lại ở dòng của nó để dùng tiếp."
+plugin_use_again = "Dùng lại"
+plugin_unsigned_q = "Dùng tiện ích chưa ký?"
+plugin_unsigned_hint = "Không có gì chứng minh ai làm ra {id} {version}, và một tiện ích có thể thay đổi mọi trang của blog. Chỉ dùng nếu bạn tin nguồn của nó."
+plugin_err_invalid = "File này không phải gói tiện ích mà blog cài được. Tạo bằng blog plugin pack rồi tải lên lại."
+plugin_err_key = "Bản trước của tiện ích này được ký bằng khoá khác, hoặc bản này chưa ký. Blog không cài để không ai đánh tráo tiện ích dưới tên tác giả. Nếu tác giả thật sự đổi khoá, nhờ họ phát hành dưới một id tiện ích mới."
+plugin_err_conflict = "Một tiện ích khác đang dùng có cùng tên, hoặc đã có 16 tiện ích đang dùng. Hãy ngừng dùng một tiện ích rồi thử lại."
+plugin_err_conflict_upload = "Phiên bản này đã được cài với nội dung khác. Nhờ tác giả tăng số phiên bản."
+plugin_err_large = "File này lớn hơn 25\u00a0MB, mức tối đa cho một tiện ích."
+plugin_err_gone = "Phiên bản đó không còn được cài. Tải lại trang để xem danh sách mới."
+plugin_hosts = "Tiện ích này khai báo là có kết nối tới: {hosts}"
+plugin_hosts_none = "Tiện ích này khai báo là không kết nối tới trang bên ngoài nào."
+other_kind = "Tệp này là tiện ích, không phải giao diện. Nó đã được cài: xem ở Cài đặt > Tiện ích."
+plugin_other_kind = "Tệp này là giao diện, không phải tiện ích. Nó đã được cài: xem ở Cài đặt > Giao diện."
 [admin.status]
 draft = "Bản nháp"
 scheduled = "Đã hẹn giờ"

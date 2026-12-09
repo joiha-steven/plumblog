@@ -109,6 +109,7 @@ writer = "ライター"
 [admin.me]
 colors = "ライト／ダーク"
 language = "管理画面の言語"
+language_apply = "適用"
 
 [admin.theme]
 light = "ライト"
@@ -1442,7 +1443,7 @@ served_other = "サイトはテーマ{served}を配信していますが、デ�
 document_too_large = "theme.jsonが{size}バイトになります。上限は{max}です（Workerが読み込めなくなります）"
 
 [cli.plugin]
-about = "プラグインをチェックします（check）"
+about = "プラグインのチェック、パッケージ化、インストール"
 dir_value = "フォルダー"
 
 [cli.plugin.check]
@@ -1467,6 +1468,34 @@ dir_help = "package.keyとminisign.pubを書き出すフォルダー（プラグ
 about = "パッケージのzipを、ブログがインストール前に行うのと同じ方法でチェックします"
 zip_help = "パッケージのzip"
 
+[cli.plugin.install]
+about = "デプロイせずにプラグインパッケージをサイトに入れ、そのバージョンを有効にします"
+zip_help = "`blog plugin pack` で作った zip(先にチェックし、エラーがあればインストールを止めます)"
+no_activate_help = "インストールだけ行い、あとで `blog plugin use` で有効にします"
+hosts = "次の外部サイトから読み込む、または送信します: {hosts}"
+no_hosts = "外部サイトは宣言していません。"
+signed = "鍵 {key} で署名されています。"
+unsigned = "この zip は署名されていないため、作者を証明するものがありません。プラグインはブログの全ページで動きます。信頼できる人のプラグインだけをインストールしてください。"
+not_active = "まだ有効ではありません。`blog plugin use {id}@{version}` で有効にします。"
+active = "有効になりました。まだオンでなければ、設定 > プラグイン でオンにしてください。"
+err_folder = "{path} はフォルダーです。先に `blog plugin pack` でパッケージ化し、その zip をインストールしてください。"
+err_forbidden = "サイトがこのトークンを受け付けないか、プラグインを管理できません(theme.manage と plugin.manage の権限が必要です)。`blog token create` で作ったオーナーのトークンを使ってください。"
+
+[cli.plugin.use]
+about = "インストール済みのプラグインのバージョンを有効にします(古いバージョンに戻すときも使います)。またはプラグインの使用をやめます"
+target_help = "インストール済みのプラグイン。id@version の形で指定します(`blog plugin installed` を参照)"
+off_help = "このプラグイン(id で指定)の使用をやめます。バージョンはインストールされたまま残るので、戻せます"
+off_value = "ID"
+off = "{id} の使用をやめました。`blog plugin use` で戻せます。"
+err_target = "\"{target}\" は id@version の形ではありません。you/my-plugin@1.2.0 のように書いてください。"
+err_not_installed = "そのバージョンのプラグインはサイトにインストールされていません。`blog plugin installed` を見てください。"
+err_conflict = "有効にできません。同じ名前の別のプラグインが有効になっているか、すでに 16 個のプラグインが有効です。`blog plugin use --off <id>` でどれかの使用をやめてください(`blog plugin installed` を参照)。"
+
+[cli.plugin.installed]
+about = "サイトにインストールされたプラグインを一覧表示します"
+empty = "サイトにはプラグインがインストールされていません。"
+col_id = "プラグイン"
+
 [cli.package.kind]
 theme = "テーマ"
 plugin = "プラグイン"
@@ -1474,6 +1503,8 @@ plugin = "プラグイン"
 [cli.package.wrong]
 not_theme = "{path}はテーマではなくプラグインです。`blog plugin pack`を使ってください。"
 not_plugin = "{path}はプラグインではなくテーマです。`blog theme pack`を使ってください。"
+zip_not_theme = "{path} はプラグインのパッケージです。`blog plugin install` でインストールしてください。"
+zip_not_plugin = "{path} はテーマのパッケージです。`blog theme install` でインストールしてください。"
 
 [cli.finding]
 error = "エラー"
@@ -1644,13 +1675,9 @@ api_order = "`api`のmin {min}がmax {max}より大きくなっています。"
 api_range = "`api`の範囲は{min}〜{max}ですが、このブログはAPI {api}で動いています。"
 update_url_type = "`update_url`はテキストでなければなりませんが、{got}でした。"
 update_url_scheme = "`update_url`が「https://」で始まっていません：「{got}」。"
-update_url_host = "`update_url`にホスト名がありません：「{got}」。"
-update_url_port = "`update_url`のポートが1〜65535の数字ではありません：「{got}」。"
-update_url_local = "`update_url`がlocalhostを指しています。このマシンからしか届きません：「{got}」。"
-update_url_loopback = "`update_url`がループバックアドレス（127.x.x.xまたは::1）を指しています：「{got}」。"
-update_url_private = "`update_url`がプライベートネットワークのアドレス（10.x、172.16-31.x、192.168.x、100.64-127.x、fc00::/7）を指しています：「{got}」。"
-update_url_link_local = "`update_url`がリンクローカルアドレス（169.254.x.xまたはfe80::/10）を指しています：「{got}」。"
-update_url_unspecified = "`update_url`が未指定アドレス（0.x.x.xまたは::）を指しています：「{got}」。"
+update_url_host = "`update_url`に使えるホスト名がありません（半角英数字の名前、ドット区切りのIPv4、または角括弧付きのIPv6。アンダースコア、パーセント記号、127.1のような短縮形は不可）：「{got}」。"
+update_url_port = "`update_url`が443以外のポートを使っています。使えるのは443（httpsの標準ポート）だけです：「{got}」。"
+update_url_not_public = "`update_url`が公開インターネット上にないアドレスか名前（localhost、プライベートや予約済みのアドレス、.internalの名前、ドットのない名前）を指しています：「{got}」。"
 update_url_userinfo = "`update_url`にユーザー名やパスワードを含めることはできません：「{got}」。"
 update_url_control = "`update_url`にスペースや制御文字を含めることはできません：「{got}」。"
 update_url_fragment = "`update_url`に#フラグメントを含めることはできません：「{got}」。"
@@ -1677,6 +1704,10 @@ step_check = "6. 動作を確認します："
 never_share = "トークンをチャット、issue、コミットするファイルに貼り付けないでください。漏えいした場合は、APIトークンのページで再発行してください。"
 
 [admin.settings]
+leave_title = "保存せずに移動しますか？"
+leave_body = "このページの変更はまだ保存されていません。移動すると失われます。"
+leave_stay = "このページに残る"
+leave_go = "保存せずに移動"
 sections = "設定のセクション"
 general = "一般"
 users = "メンバー"
@@ -1944,6 +1975,27 @@ err_key = "このテーマの以前のバージョンは別の鍵で署名され
 err_conflict = "このバージョンは、すでに別の内容でインストールされています。作者に新しいバージョン番号を付けてもらってください。"
 err_large = "このファイルは25\u00a0MBを超えています。テーマの上限は25\u00a0MBです。"
 err_gone = "そのバージョンはもうインストールされていません。ページを再読み込みして、最新の一覧を確認してください。"
+# Plugins (Settings > Plugins > Installed): the same block as themes, with its own wording.
+plugin_title = "アップロードしたプラグイン"
+plugin_upload = "プラグインをアップロード"
+plugin_hint = "{command}で作った.zipをアップロードしてください。"
+plugin_none = "アップロードしたプラグインはまだありません。"
+plugin_previous = "以前のバージョン"
+plugin_now = "{id} {version}の準備ができました。上の一覧のスイッチでオンにしてください。"
+plugin_stopped = "{id} {version}の使用を止めました。元に戻すには、その行の「再び使う」を押してください。"
+plugin_use_again = "再び使う"
+plugin_unsigned_q = "署名のないプラグインを使いますか？"
+plugin_unsigned_hint = "{id} {version}を誰が作ったかを証明するものがなく、プラグインはブログのすべてのページを変えられます。入手元を信頼できる場合だけ使ってください。"
+plugin_err_invalid = "このファイルは、blogがインストールできるプラグインパッケージではありません。blog plugin packで作ってから、もう一度アップロードしてください。"
+plugin_err_key = "このプラグインの以前のバージョンは別の鍵で署名されていたか、このバージョンが署名されていません。作者の名前でプラグインをすり替えられないよう、インストールしませんでした。作者が本当に鍵を変えたのなら、新しいプラグインidで公開してもらってください。"
+plugin_err_conflict = "同じ名前の別のプラグインが使用中か、すでに16個のプラグインが使用中です。どれかの使用を止めてから、もう一度お試しください。"
+plugin_err_conflict_upload = "このバージョンは、すでに別の内容でインストールされています。作者に新しいバージョン番号を付けてもらってください。"
+plugin_err_large = "このファイルは25\u00a0MBを超えています。プラグインの上限は25\u00a0MBです。"
+plugin_err_gone = "そのバージョンはもうインストールされていません。ページを再読み込みして、最新の一覧を確認してください。"
+plugin_hosts = "このプラグインは次のサイトと通信すると申告しています: {hosts}"
+plugin_hosts_none = "このプラグインは外部サイトと通信しないと申告しています。"
+other_kind = "このファイルはテーマではなくプラグインです。インストール済みなので、設定 > プラグインで確認できます。"
+plugin_other_kind = "このファイルはプラグインではなくテーマです。インストール済みなので、設定 > 外観で確認できます。"
 
 [admin.status]
 draft = "下書き"

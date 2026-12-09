@@ -128,7 +128,7 @@ function tagPicker(
 /**
  * While `section` is on the page: the connection can drop or return while the form is open
  * (Save and the message follow it, `online`), and unsaved edits (`dirty`) ask before the page
- * is closed, as the other forms do.
+ * is closed or a link leaves, as the other forms do.
  */
 function watch(section: HTMLElement, online: () => void, dirty: () => boolean): void {
   const link = (): void => {
@@ -146,6 +146,9 @@ function watch(section: HTMLElement, online: () => void, dirty: () => boolean): 
     else if (dirty()) ev.preventDefault();
   };
   addEventListener("beforeunload", hold);
+  // And before an admin link leaves the screen (settings-leave.ts).
+  section.setAttribute("data-hold", "");
+  section.addEventListener("pb-leaving", (ev) => void (dirty() && ev.preventDefault()));
 }
 
 export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean): void {

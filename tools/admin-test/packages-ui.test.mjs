@@ -82,7 +82,7 @@ async function mount(rows = ROWS, answers = {}, { remount = false } = {}) {
   const box = document.createElement("div");
   document.body.append(box);
   // `remount`: as Appearance does (options/index.ts), a switch draws the block afresh, focus passed through.
-  const o = { offline: () => false, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
+  const o = { kind: "theme", offline: () => false, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
   m.mountPackages(box, api, o);
   await settle();
   return { box, calls, changed };

@@ -14,69 +14,13 @@ use worker::{
     console_warn,
 };
 
-/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
-/// (browsers revalidate; the edge keeps it only if the target exists, see `serve`), an hour for a
-/// stored row's 301 and the favicon's 302.
-pub(super) fn redirect_cache_control(short: bool) -> &'static str {
-    if short {
-        "public, max-age=3600"
-    } else {
-        super::cache_policy(200, true).1
-    }
-}
-
-/// Internal URL that names a cached page; never served. The query string is left out so
-/// `?x=1` variants cannot multiply entries. `version_id` (the deployed Worker version) is
-/// there because deploys do not bump the content version: without it every data centre kept
-/// serving the old engine's or theme's pages until content changed. Without the binding (an
-/// older config) the key has no id, so the cache still works. entry.mjs builds the same string.
-pub fn key(
-    origin: &str,
-    version_id: Option<&str>,
-    version: u64,
-    theme_tag: &str,
-    path: &str,
-) -> String {
-    match version_id {
-        Some(id) => format!("{origin}/__page/{id}/v{version}{theme_tag}{path}"),
-        None => format!("{origin}/__page/v{version}{theme_tag}{path}"),
-    }
-}
+pub(super) use plumblog_cache::{INTENDED, etag_matches, redirect_cache_control};
+pub use plumblog_cache::{MAX_STORED_PAGE, key, may_store, seen_key, store_key};
 
 /// [`key`] for the running deployment: its version id and theme tag.
 pub fn key_for(env: &Env, origin: &str, version: u64, tag: &str, path: &str) -> String {
     let id = crate::version_id(env);
     key(origin, id.as_deref(), version, tag, path)
-}
-
-/// Largest page body copied to R2. Reader pages are tens of KiB; one near 1 MiB is far past
-/// the 5,000-word render budget, and every miss would copy it out of wasm and upload it on a
-/// cold isolate's CPU. Bigger pages still go to the Cache API.
-pub const MAX_STORED_PAGE: usize = 1024 * 1024;
-/// R2's key limit, in bytes: a longer key is skipped rather than failing and logging.
-const MAX_R2_KEY: usize = 1024;
-
-/// Name of a rendered page in R2 (bucket `MEDIA`, prefix `pages/`, which backups never copy).
-/// No origin: R2 is global and pages never depend on the request's host. `version_id` (the
-/// deployed Worker version) is there because deploys do not bump the content version, and a
-/// new engine or theme must not serve the old one's pages. entry.mjs builds the same string;
-/// tools/worker-test/r2pages.test.mjs pins the two together.
-pub fn store_key(version_id: &str, version: u64, theme_tag: &str, path: &str) -> String {
-    format!("pages/{version_id}/v{version}{theme_tag}{path}")
-}
-
-/// The marker of version id `id` in R2: written once, when the first page of that id is
-/// stored, so its upload time is when that version first served (the cron keeps the newest
-/// versions by it). `.` sorts before `v`, so it comes first when the id's keys are listed.
-pub fn seen_key(id: &str) -> String {
-    format!("pages/{id}/.seen")
-}
-
-/// Whether a page the Cache API keeps may also go to R2. GET only: a HEAD has no body to
-/// store. No credentials: reader pages ignore them today, and this keeps any page that ever
-/// varies by viewer out of a store shared by every reader.
-pub fn may_store(get: bool, credentials: bool, body_len: usize, key: &str, limit: usize) -> bool {
-    get && !credentials && body_len <= limit && key.len() <= MAX_R2_KEY
 }
 
 /// One page for R2: the bytes and the headers a hit must send.
@@ -92,12 +36,6 @@ pub struct Stored {
     pub path: String,
     pub cf_ray: Option<String>,
 }
-
-/// Header that keeps a stored copy's intended `Cache-Control`. Cloudflare answers Cache API
-/// matches with the zone's Browser Cache TTL in `Cache-Control` (4 h on the demo, so readers
-/// kept stale posts), so a hit restores this value and drops the header. entry.mjs does the
-/// same for the copies and hits it handles.
-pub const INTENDED: &str = "x-plumblog-cache-control";
 
 pub enum Lookup {
     Hit(Response),
@@ -293,67 +231,4 @@ async fn store_failed(env: &Env, s: &Stored, error: &str) {
         console_error!("{m}");
     })
     .await;
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_store_key_has_no_origin_and_carries_the_deployed_version() {
-        assert_eq!(
-            super::store_key("abc-1", 7, "-t0123456789abcdef", "/a"),
-            "pages/abc-1/v7-t0123456789abcdef/a"
-        );
-        assert_ne!(
-            super::store_key("abc-1", 7, "", "/a"),
-            super::store_key("abc-2", 7, "", "/a")
-        );
-    }
-
-    #[test]
-    fn only_anonymous_gets_of_bounded_pages_are_stored() {
-        let key = super::store_key("id", 1, "", "/a");
-        let limit = super::MAX_STORED_PAGE;
-        assert!(super::may_store(true, false, limit, &key, limit));
-        assert!(!super::may_store(false, false, 10, &key, limit), "HEAD");
-        assert!(
-            !super::may_store(true, true, 10, &key, limit),
-            "credentials"
-        );
-        assert!(
-            !super::may_store(true, false, limit + 1, &key, limit),
-            "size"
-        );
-        let long = super::store_key("id", 1, "", &format!("/{}", "a".repeat(1024)));
-        assert!(
-            !super::may_store(true, false, 10, &long, limit),
-            "R2 key limit"
-        );
-    }
-
-    #[test]
-    fn the_theme_is_part_of_the_key() {
-        let k = |tag| super::key("https://b.test", None, 7, tag, "/a");
-        assert_eq!(
-            k(""),
-            "https://b.test/__page/v7/a",
-            "default theme, no version binding: keys unchanged"
-        );
-        assert_ne!(k("-t0123456789abcdef"), k(""));
-        assert_ne!(k("-t0123456789abcdef"), k("-tfedcba9876543210"));
-    }
-
-    #[test]
-    fn the_deployed_version_is_part_of_the_key() {
-        let k = |id| super::key("https://b.test", id, 7, "-t0123456789abcdef", "/a");
-        assert_eq!(
-            k(Some("abc-1")),
-            "https://b.test/__page/abc-1/v7-t0123456789abcdef/a"
-        );
-        assert_ne!(
-            k(Some("abc-1")),
-            k(Some("abc-2")),
-            "a deploy retires the old pages"
-        );
-        assert_ne!(k(Some("abc-1")), k(None));
-    }
 }

@@ -1,0 +1,3 @@
+# why: plugin hosts in the package list (#580, decision 2026-12-09-plugin-hosts-from-document): each plugin row reads `capabilities.hosts` from its R2 document, cached by document key and pooled at 6 reads, and the shared declaredHosts helper. Measured by CI as scripts/check does on be017a89: packages-api.mjs 5,306 B against a cap of 5,200 (+106); packages-check.mjs 2,282 B against 2,270 (+12).
+packages 110
+packages-check 12
