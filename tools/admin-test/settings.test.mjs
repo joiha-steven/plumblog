@@ -1595,7 +1595,7 @@ test("plan: its own Cloudflare block, free with no stored value, the help text o
   assert.equal(sec.querySelector("h3").textContent, "Cloudflare");
   assert.equal(s.$("label[for=set-cloudflare_plan]").textContent, "Cloudflare plan");
   assert.equal(s.$("#set-cloudflare_plan").value, "free");
-  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /^Your Cloudflare account's Workers plan\./);
+  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /^The Workers plan your account is on\./);
   const cells = [...s.$("#set-plan-table").querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
   assert.deepEqual(cells[0], ["Database writes a day", "100,000", "1,600,000"]);
   assert.deepEqual(cells.at(-1), ["Newest posts rendered ahead", "3", "12"]);

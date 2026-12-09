@@ -12,8 +12,6 @@ import type { currentCounts, onNavData } from "./sidenav";
 /** Where the guides live: the repo's `guides/` folder on GitHub (the Worker serves no docs pages). */
 const GUIDES = "https://github.com/joiha-steven/plumblog/blob/main/guides/";
 
-/** Text where `...` marks code (`blog backup`), as the locale files write it for the terminal too. */
-
 /**
  * What a new owner sees first, on the Posts screen: six steps to get going. The first three are
  * done by what the site already holds (a title, a language, a post); the rest cannot be seen from
