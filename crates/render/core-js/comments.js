@@ -58,6 +58,11 @@
     if (id) span.textContent = span.dataset.label.replace("@@", () => name);
     if (li) (li.parentNode.closest(".comment") || li).append(S.compose);
     else S.home.insertBefore(S.compose, S.homeNext);
+    if (S.rearm) S.rearm(); // the widget's token was minted for the old place; ask for a fresh one
+  }
+  // The block goes home before the comment that holds it is removed, so it goes with nothing.
+  function leave(...nodes) {
+    if (nodes.some((n) => n.contains(S.compose))) answer("", "");
   }
   function closeReply() {
     answer("", "");
@@ -143,7 +148,9 @@
     let ol = parent ? parent.querySelector(":scope > .replies") : S.section.querySelector(":scope > .comment-list");
     if (ol) return ol;
     ol = el("ol", parent ? "comment-list replies" : "comment-list");
-    if (parent) parent.append(ol); else S.section.querySelector("h2").after(ol);
+    if (!parent) S.section.querySelector("h2").after(ol);
+    else if (parent.contains(S.compose)) parent.insertBefore(ol, S.compose); // never under the form
+    else parent.append(ol);
     const none = S.section.querySelector(".comments-empty");
     if (!parent && none && none.nextElementSibling !== S.compose) none.hidden = true;
     return ol;
@@ -203,6 +210,7 @@
       return;
     }
     const r = await post(new URLSearchParams({ action: "delete", id: b.dataset.id }));
+    if (r.done) leave(li);
     sayResult(r);
     if (!r.done) return;
     const kids = li.querySelectorAll(":scope > .replies > .comment");
@@ -265,9 +273,10 @@
     forget.addEventListener("submit", async (e) => {
       e.preventDefault();
       const r = await post(new URLSearchParams({ action: "forget" }));
+      const gone = [...S.section.querySelectorAll(".own, .comment.is-mine")];
+      if (r.done) leave(...gone);
       sayResult(r);
-      if (!r.done) return;
-      S.section.querySelectorAll(".own, .comment.is-mine").forEach((n) => n.remove());
+      if (r.done) gone.forEach((n) => n.remove());
     });
   }
 

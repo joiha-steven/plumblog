@@ -328,3 +328,43 @@ test("pressing Edit twice opens one form and focuses it", async () => {
   assert.equal(p.$("#c50 .comment-edit textarea").value, "half typed", "the typed text stays");
   assert.equal(p.document.activeElement, p.$("#c50 .comment-edit textarea"));
 });
+
+test("a reply that arrives late goes before the open form, never under it", async () => {
+  const p = page({ cookie: true, answers: { "GET /comments/mine": { json: { now: Date.now(), comments: [{ id: 60, status: "pending", parent_id: 10, author: "Zed", body: "r", html: "<p>r</p>", edited: false, edit_until: null }] } } } });
+  p.$("#c10 a.reply").click(); // before mine() has answered
+  await settle(p);
+  const compose = p.$("#comment_compose");
+  assert.equal(compose.parentNode, p.$("#c10"));
+  assert.ok(p.$("#c10 > .replies #c60"));
+  assert.equal(p.$("#c10 > .replies").nextElementSibling, compose, "the new list is before the form");
+});
+
+test("deleting the comment that holds the form sends the form home first and announces", async () => {
+  const p = page({ cookie: true, answers: { "GET /comments/mine": { json: { now: Date.now(), comments: [{ id: 7, status: "approved", parent_id: null, author: "Ann", body: "old", html: "<p>old</p>", edited: false, edit_until: Date.now() + 60000 }] } }, "POST /comments": { json: { done: "deleted" } } } });
+  await settle(p);
+  const compose = p.$("#comment_compose"), home = compose.parentNode;
+  p.$("#c7 > .actions a.reply").click();
+  assert.equal(compose.parentNode, p.$("#c7"));
+  const del = p.$("#c7 > .actions button.own[data-act=delete]");
+  del.click(); del.click();
+  await settle(p);
+  assert.equal(p.$("#c7"), null);
+  assert.equal(compose.parentNode, home, "the form was not removed with the comment");
+  assert.ok(p.document.contains(p.$("textarea")));
+  assert.equal(p.$("[name=reply_to]").value, "");
+  assert.equal(p.live().textContent, "Deleted.");
+});
+
+test("forgetting while the form sits under your own comment keeps the form and announces", async () => {
+  const p = page({ cookie: true, answers: { "GET /comments/mine": MINE(), "POST /comments": { json: { done: "forgotten" } } } });
+  await settle(p);
+  const compose = p.$("#comment_compose"), home = compose.parentNode;
+  // the form under your own waiting comment (it has no Reply link, so open it from the one on c7)
+  p.$("#c7 > .actions a.reply").click();
+  p.$("#c50").append(compose); // as if replying to a comment of yours
+  p.$("form.forget").dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
+  await settle(p);
+  assert.equal(p.$("#c50"), null);
+  assert.equal(compose.parentNode, home);
+  assert.equal(p.live().textContent, "Forgotten.");
+});
