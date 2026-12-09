@@ -3266,3 +3266,6 @@ font_at_level1 = "`font` dành cho theme không dùng bộ máy chữ. Khi có `
 level0_unversioned = "`font`, `size`, `leading` và `measure` cần có `level0 = 1` đi kèm, để lõi biết theme theo bản quy ước nào."
 level0_field = "Mức 0 không đọc `{field}`. Mức 0 chỉ nhận `font`, `size`, `leading` và `measure`."
 bad_size = "`size` hoặc `size_ramp` không vẽ được: cỡ và độ rộng phải tăng từ số thứ nhất đến số thứ hai."
+style_not_offered = "`[typography.styles]` có bảng cho `{style}`, không phải lựa chọn của tuỳ chọn nào trong giao diện này. Kiểm tra lại tên tuỳ chọn và giá trị."
+styles_need_engine = "`[typography.styles]` cần `engine = 1` trong `[typography]` của chính giao diện: một kiểu chỉ đổi được những gì bộ máy chữ đặt."
+one_style_option = "Chỉ một tuỳ chọn được mang kiểu chữ riêng. Gom các bảng `[typography.styles.<tuỳ chọn>.<giá trị>]` về một tuỳ chọn."

@@ -6,6 +6,7 @@
 //! [`json_name`] and [`file`], so there is one rule and one converter.
 
 use crate::{plugin, theme};
+use serde::Deserialize;
 
 /// The key a TOML file has at runtime: its path plus `.json`. `None` for any other file.
 #[must_use]
@@ -35,66 +36,140 @@ pub fn file(path: &str, src: &str) -> Result<String, String> {
     Ok(json)
 }
 
-/// What the engine refuses in a theme's `[typography]` table, as its typed error (a locale key
-/// and values), so a caller with a language says it in that language. `None` when the table is
-/// absent or accepted.
-#[must_use]
-pub fn typography_error(src: &str) -> Option<plumblog_typography::Error> {
-    use plumblog_typography::{Declaration, Prepared};
-    let table: toml::Table = toml::from_str(src).ok()?;
-    let decl: Declaration = table.get("typography")?.clone().try_into().ok()?;
-    Prepared::new(&decl, "{{fonts}}").err()
+/// The `[typography]` declarations of a theme: the theme's own (`None` as its key) and one per
+/// `[typography.styles.<option>.<value>]` table, each the theme's table with that table's keys
+/// laid over it (a style names only what differs: its font set, its size, its leading).
+fn declarations(
+    typography: &toml::Value,
+) -> Result<Vec<(Option<String>, plumblog_typography::Declaration)>, String> {
+    use plumblog_typography::Declaration;
+    let mut base = typography
+        .as_table()
+        .ok_or("[typography]: a table is expected")?
+        .clone();
+    let styles = base.remove("styles");
+    let one = |t: toml::Table| {
+        Declaration::deserialize(toml::Value::Table(t)).map_err(|e| format!("[typography]: {e}"))
+    };
+    let mut out = vec![(None, one(base.clone())?)];
+    let Some(styles) = styles else { return Ok(out) };
+    let by_option = styles
+        .as_table()
+        .ok_or("[typography.styles]: a table is expected")?;
+    for (option, values) in by_option {
+        let values = values
+            .as_table()
+            .ok_or(format!("[typography.styles.{option}]: a table is expected"))?;
+        for (value, over) in values {
+            let over = over.as_table().ok_or(format!(
+                "[typography.styles.{option}.{value}]: a table is expected"
+            ))?;
+            let mut merged = base.clone();
+            merged.extend(over.clone());
+            out.push((Some(format!("{option}:{value}")), one(merged)?));
+        }
+    }
+    Ok(out)
 }
 
-/// `theme.toml` as JSON, plus what the typography engine makes of its `[typography]` table
-/// (the font rules, the variable block, the preload lists) under `fonts`: the engine
-/// runs here, at build or push time, and the Worker only reads the result. Font URLs carry the
-/// `{{fonts}}` placeholder, filled in at load like the theme's own `faces.css`. A theme with no
-/// `[typography]`, or at level 0 (no fonts to write), gets nothing.
-///
-/// # Errors
-/// A `[typography]` the engine refuses, with its locale key and values.
-pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
-    use plumblog_typography::{Declaration, Prepared, Scope};
-    let table: toml::Table = toml::from_str(src).map_err(|e| e.to_string())?;
-    let Some(decl) = table.get("typography") else {
-        return Ok(json.to_owned());
+/// Whether `key` (`option:value`) names a choice the theme's `[options.<option>]` offers, so a
+/// style table with a typo cannot sit there unused.
+fn offered(manifest: &toml::Table, key: &str) -> bool {
+    let Some((option, value)) = key.split_once(':') else {
+        return false;
     };
-    let decl: Declaration = decl
-        .clone()
-        .try_into()
-        .map_err(|e| format!("[typography]: {e}"))?;
-    let prepared = Prepared::new(&decl, "{{fonts}}").map_err(|e| {
-        let params: Vec<String> = e
-            .params()
+    manifest
+        .get("options")
+        .and_then(|o| o.get(option))
+        .and_then(|o| o.get("choices"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|c| {
+            c.iter()
+                .any(|c| c.get("value").and_then(toml::Value::as_str) == Some(value))
+        })
+}
+
+/// Everything wrong with a theme's `[typography]` (and its style tables) as typed errors (a
+/// locale key and values), so a caller with a language says each in that language: the shape of
+/// the style tables first, then what the engine refuses in each declaration. Empty when the
+/// table is absent or accepted.
+#[must_use]
+pub fn typography_errors(src: &str) -> Vec<plumblog_typography::Error> {
+    use plumblog_typography::Prepared;
+    let Ok(table) = toml::from_str::<toml::Table>(src) else {
+        return Vec::new();
+    };
+    let Some(Ok(decls)) = table.get("typography").map(declarations) else {
+        return Vec::new();
+    };
+    let mut out = style_shape(&table, &decls);
+    out.extend(
+        decls
             .iter()
-            .map(|(k, v)| format!("{k}={v:?}"))
-            .collect();
-        format!("[typography]: {} {}", e.key().as_str(), params.join(" "))
-    })?;
-    let faces_css = prepared.faces_css(Scope::All);
-    let vars_css = prepared.vars_css();
-    // Level 0 writes nothing. A set with no font files (`system`) still writes its variables,
-    // so the loader can tell "built by a current blog" from "pushed by an older one".
-    if faces_css.is_empty() && vars_css.is_empty() {
-        // Level 0: the reader keeps what the theme styles itself; the editor still gets the
-        // values the theme declared, beside whatever `[fonts]` it wrote.
-        let editor = prepared.editor_vars();
-        if editor.is_empty() {
-            return Ok(json.to_owned());
-        }
-        let mut doc: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        doc["fonts"]["editor_css"] = serde_json::Value::String(editor);
-        return serde_json::to_string(&doc).map_err(|e| e.to_string());
+            .filter_map(|(_, decl)| Prepared::new(decl, "{{fonts}}").err()),
+    );
+    out
+}
+
+/// The first of [`typography_errors`].
+#[must_use]
+pub fn typography_error(src: &str) -> Option<plumblog_typography::Error> {
+    typography_errors(src).into_iter().next()
+}
+
+/// What is wrong with the style tables as a whole: no engine under them, a table for a choice
+/// the theme does not offer, or tables under more than one option (the renderer takes the type
+/// of the first option that carries one, so a second would be silently ignored).
+fn style_shape(
+    manifest: &toml::Table,
+    decls: &[(Option<String>, plumblog_typography::Declaration)],
+) -> Vec<plumblog_typography::Error> {
+    use plumblog_typography::Error;
+    let keys: Vec<&String> = decls.iter().filter_map(|(k, _)| k.as_ref()).collect();
+    if keys.is_empty() {
+        return Vec::new();
     }
-    // Paths under `assets/`, like a hand-written `[fonts] preload`, filled in at load.
+    let mut out = Vec::new();
+    if decls[0].1.engine.is_none() {
+        out.push(Error::StylesNeedEngine);
+    }
+    let options: std::collections::BTreeSet<_> = keys
+        .iter()
+        .filter_map(|k| k.split_once(':').map(|(o, _)| o))
+        .collect();
+    if options.len() > 1 {
+        out.push(Error::OneStyleOption);
+    }
+    out.extend(
+        keys.into_iter()
+            .filter(|k| !offered(manifest, k))
+            .map(|k| Error::StyleNotOffered(k.clone())),
+    );
+    out
+}
+
+/// The engine's refusal as the `[typography]: key params` line a caller reports.
+fn refused(e: &plumblog_typography::Error) -> String {
+    let params: Vec<String> = e
+        .params()
+        .iter()
+        .map(|(k, v)| format!("{k}={v:?}"))
+        .collect();
+    format!("[typography]: {} {}", e.key().as_str(), params.join(" "))
+}
+
+/// A set's preload lists as paths under `assets/`, like a hand-written `[fonts] preload`, filled
+/// in at load: the base list and, for each language, the subsets beyond it.
+fn preload_lists(
+    prepared: &plumblog_typography::Prepared,
+) -> (Vec<String>, serde_json::Map<String, serde_json::Value>) {
     let paths = |urls: Vec<String>| -> Vec<String> {
         urls.into_iter()
             .map(|u| u.replace("{{fonts}}", "assets/fonts"))
             .collect()
     };
     let base = paths(prepared.preload("en", &[]));
-    let by_lang: serde_json::Map<String, serde_json::Value> = prepared
+    let by_lang = prepared
         .languages()
         .into_iter()
         .filter_map(|l| {
@@ -105,7 +180,68 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
             (!extra.is_empty()).then(|| (l, serde_json::json!(extra)))
         })
         .collect();
+    (base, by_lang)
+}
+
+/// `theme.toml` as JSON, plus what the typography engine makes of its `[typography]` table
+/// (the font rules, the variable block, the preload lists) under `fonts`: the engine
+/// runs here, at build or push time, and the Worker only reads the result. Font URLs carry the
+/// `{{fonts}}` placeholder, filled in at load like the theme's own `faces.css`. A theme with no
+/// `[typography]`, or at level 0 (no fonts to write), gets nothing.
+///
+/// A `[typography.styles.<option>.<value>]` table gives that style choice its own type (a font
+/// set, size, leading...): `fonts.by_style["<option>:<value>"] = {faces_css, vars_css, preload,
+/// preload_by_lang}`, which the Worker uses in place of the theme's while that choice is picked.
+/// Its variable block is whole (every token), so it overrides the theme's whatever the theme set.
+///
+/// # Errors
+/// A `[typography]` the engine refuses, with its locale key and values.
+pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
+    use plumblog_typography::{Prepared, Scope};
+    let table: toml::Table = toml::from_str(src).map_err(|e| e.to_string())?;
+    let Some(typography) = table.get("typography") else {
+        return Ok(json.to_owned());
+    };
+    let decls = declarations(typography)?;
+    if let Some(e) = style_shape(&table, &decls).first() {
+        return Err(refused(e));
+    }
+    let (_, decl) = &decls[0];
+    let prepared = Prepared::new(decl, "{{fonts}}").map_err(|e| refused(&e))?;
+    let faces_css = prepared.faces_css(Scope::All);
+    let vars_css = prepared.vars_css();
+    let mut by_style = serde_json::Map::new();
+    for (key, style) in decls
+        .iter()
+        .skip(1)
+        .filter_map(|(k, d)| Some((k.as_ref()?, d)))
+    {
+        let p = Prepared::new(style, "{{fonts}}").map_err(|e| refused(&e))?;
+        let (preload, preload_by_lang) = preload_lists(&p);
+        by_style.insert(
+            key.clone(),
+            serde_json::json!({
+                "faces_css": p.faces_css(Scope::All),
+                "vars_css": p.editor_vars(),
+                "preload": preload,
+                "preload_by_lang": preload_by_lang,
+            }),
+        );
+    }
     let mut doc: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    // Level 0 writes nothing. A set with no font files (`system`) still writes its variables,
+    // so the loader can tell "built by a current blog" from "pushed by an older one".
+    if faces_css.is_empty() && vars_css.is_empty() {
+        // Level 0: the reader keeps what the theme styles itself; the editor still gets the
+        // values the theme declared, beside whatever `[fonts]` it wrote.
+        let editor = prepared.editor_vars();
+        if editor.is_empty() {
+            return Ok(json.to_owned());
+        }
+        doc["fonts"]["editor_css"] = serde_json::Value::String(editor);
+        return serde_json::to_string(&doc).map_err(|e| e.to_string());
+    }
+    let (base, by_lang) = preload_lists(&prepared);
     // Beside what the theme wrote itself in `[fonts]`, which the engine's output replaces.
     doc["fonts"] = serde_json::json!({
         "faces_css": faces_css,
@@ -114,6 +250,7 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         "preload_by_lang": by_lang,
         "editor_css": prepared.editor_vars(),
         "editor_baked": decl.font_set.as_deref() == Some(plumblog_typography::ADMIN_SET),
+        "by_style": by_style,
     });
     serde_json::to_string(&doc).map_err(|e| e.to_string())
 }

@@ -1150,3 +1150,62 @@ fn dev_says_a_refused_typography_in_the_owners_language_not_as_a_raw_key() {
     assert!(!page.contains("typography.error."), "{page}");
     server.join().unwrap();
 }
+
+/// A style that brings its own font set (writer's, over a theme on the system set) needs those
+/// files in `assets/fonts` like the theme's own set does.
+#[test]
+fn a_style_s_font_files_must_exist() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let s = s.replacen("font_set = \"writer\"", "font_set = \"system\"", 1);
+        format!("{s}\n[typography.styles.style.magazine]\nfont_set = \"writer\"\n")
+    });
+    assert!(
+        !findings(&dir)
+            .iter()
+            .any(|x| x.kind.id() == "theme.asset_missing"),
+        "all present"
+    );
+    std::fs::remove_file(dir.join("assets/fonts/inter-latin.woff2")).unwrap();
+    let f = findings(&dir);
+    let gone = f
+        .iter()
+        .find(|x| x.kind.id() == "theme.asset_missing" && x.file == "theme.toml")
+        .unwrap_or_else(|| panic!("{f:#?}"));
+    assert_eq!(gone.level, Level::Error);
+    let shown = gone.render(&en());
+    assert!(shown.contains("inter-latin.woff2"), "{shown}");
+}
+
+/// Both kinds of refusal are listed, each in the owner's language, and none is dropped.
+#[test]
+fn every_style_table_error_is_listed_in_the_owners_language() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        format!(
+            "{s}\n[typography.styles.style.nope]\nfont_set = \"writer\"\n\n[typography.styles.excerpt_words.9]\nfont_set = \"writer\"\n"
+        )
+    });
+    let mut files = DirFiles::read(&dir).unwrap();
+    files.localize_convert_errors(&Text::new("en"));
+    let all: Vec<&str> = files
+        .convert_errors
+        .iter()
+        .filter(|(p, _)| p == "theme.toml")
+        .map(|(_, m)| m.as_str())
+        .collect();
+    assert!(
+        all.iter()
+            .any(|m| m.contains("not a choice of any option") && m.contains("style:nope")),
+        "{all:?}"
+    );
+    assert!(
+        all.iter()
+            .any(|m| m.contains("Only one option can carry style type")),
+        "{all:?}"
+    );
+    assert!(
+        all.iter().all(|m| !m.contains("typography.error.")),
+        "said in words: {all:?}"
+    );
+}
