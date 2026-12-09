@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The admin in WebKit (Safari's engine): serves the admin with its mock API like scripts/admin-dev,
-# runs tools/webkit-smoke.mjs against it, stops what it started. Needs the WebKit build once:
+# runs tools/webkit-smoke.mjs and tools/settings-layout.mjs against it, stops what it started. Needs the WebKit build once:
 # `npx playwright-core install webkit` in tools/ (CI does it; --with-deps adds the system libraries).
 # Not part of scripts/check: it is its own CI job (webkit), since it needs a Worker build and a browser.
 set -euo pipefail
@@ -19,3 +19,4 @@ for _ in $(seq 1 120); do
 done
 grep -q "Ready on" "$log" || { echo "webkit-smoke: the server did not start in 10 minutes:"; tail -20 "$log"; exit 1; }
 node tools/webkit-smoke.mjs "http://localhost:$port"
+node tools/settings-layout.mjs "http://localhost:$port"
