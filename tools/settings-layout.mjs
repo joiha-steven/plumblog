@@ -3,8 +3,9 @@
 //
 //   node tools/settings-layout.mjs http://localhost:8790
 //
-// Why: the rules are numbers (two columns from 1024 px, one below, help text at most 60ch), and the admin's
-// own tests run in Node, which lays nothing out. Each screen named below must keep them.
+// Why: the rules are numbers (two columns only where each can be 320 px, gaps, help text at most 60ch), and the
+// admin's own tests run in Node, which lays nothing out. Each screen named below must keep them, on both sides of
+// every shell switch (phone, tablet, icon rail at 1024, full sidebar at 1100).
 import { webkit } from "playwright-core";
 
 const base = process.argv[2];
@@ -20,16 +21,20 @@ const SCREENS = [
   ["People", "/admin/settings/users", ".usr", ADD],
   ["Redirects", "/admin/settings/redirects", ".rd-path", ADD],
 ];
-/** The column gap of a `.cols` box, --sp-24. */
+const WIDTHS = [375, 768, 1023, 1024, 1100, 1232, 1440];
+/** --sp-24 between the columns, --sp-16 between rows, --half-min the narrowest column. */
 const GAP = 24;
+const ROW_GAP = 16;
+const HALF_MIN = 320;
 
 const failures = [];
 const check = (ok, what) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
   if (!ok) failures.push(what);
 };
+const near = (a, b) => Math.abs(a - b) < 1.5;
 
-/** Every `.cols` box on the page (a section, or a form panel in one): each child's box, whether it is `.half`, and its help text's widths. */
+/** Every `.cols` box on the page (a section, or a form panel in one): its content box, gaps, each child's box, and its help text's widths. */
 const measure = () =>
   [...document.querySelectorAll(".cols")].map((sec) => {
     const cs = getComputedStyle(sec);
@@ -52,42 +57,108 @@ const measure = () =>
         return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), left: b.left, right: b.right, top: b.top, width: b.width };
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
-    return { left, width, ch60, kids, hints, over: document.documentElement.scrollWidth - innerWidth };
+    return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
   });
 
-const near = (a, b) => Math.abs(a - b) < 1.5;
+/** The rules for one screen at one width; `secs` from `measure`. */
+function rules(at, w, secs) {
+  check(secs.length > 0, `${at}: has .cols boxes`);
+  check(secs.every((s) => s.over <= 0), `${at}: no sideways scroll`);
+  check(secs.every((s) => s.kids.every((k) => k.left >= s.left - 1 && k.right <= s.left + s.width + 1)), `${at}: every field stays inside its box`);
+  check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
+  check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
+  for (const s of secs) {
+    const col = (s.width - GAP) / 2;
+    const box = `a ${Math.round(s.width)} px box`;
+    const halves = s.kids.filter((k) => k.half);
+    if (col >= HALF_MIN) {
+      check(halves.every((k) => near(k.width, col)), `${at}, ${box}: each .half is one of two ${Math.round(col)} px columns`);
+      if (halves.length > 1) check(halves.some((a) => halves.some((b) => near(a.top, b.top) && near(b.left - a.right, GAP))), `${at}, ${box}: two fields side by side, ${GAP} px apart`);
+      check(s.kids.filter((k) => !k.half && !k.text).every((k) => near(k.width, s.width)), `${at}, ${box}: every other field spans the row`);
+    } else {
+      check(s.kids.every((k) => near(k.left, s.left) && (k.text || near(k.width, s.width))), `${at}, ${box} (columns would be ${Math.round(col)} px): one column, every field full width`);
+    }
+  }
+  if (w === 1440) check(secs.some((s) => (s.width - GAP) / 2 >= HALF_MIN && s.kids.filter((k) => k.half).length > 1), `${at}: two columns somewhere (not two columns: the layout is missing)`);
+}
+
+async function screens(browser) {
+  for (const [name, path, ready, open] of SCREENS) {
+    for (const w of WIDTHS) {
+      const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+      const at = `${name} at ${w} px`;
+      try {
+        await page.goto(base + path);
+        await page.waitForSelector(ready);
+        if (open) {
+          await page.click(open);
+          const shown = await page.waitForSelector("form", { timeout: 5000 }).then(() => true, () => false);
+          check(shown, `${at}: its form opens`);
+        }
+        rules(at, w, await page.evaluate(measure));
+      } finally {
+        await page.close();
+      }
+    }
+  }
+}
+
+/** The narrowest viewport from 1024 px at which the upload limit sits in one of two columns, or null. */
+async function narrowestTwo(browser) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  try {
+    await page.goto(base + "/admin/settings");
+    await page.waitForSelector("#set-upload_daily_bytes");
+    const paired = () =>
+      page.evaluate(() => {
+        const f = document.querySelector("#set-upload_daily_bytes");
+        const half = f.closest(".half")?.getBoundingClientRect().width ?? 0;
+        return half > 0 && half < f.closest(".cols").getBoundingClientRect().width / 2;
+      });
+    for (let w = 1024; w <= 1440; w++) {
+      await page.setViewportSize({ width: w, height: 900 });
+      if (await paired()) return w;
+    }
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
+/** Today's upload use, every answer (`?usage=` of the mock API; error shows Try again), in the longest languages at
+ * the narrowest two columns: the line must fit the room it holds while loading, so nothing below moves when it arrives. */
+async function usageHold(browser) {
+  const w = await narrowestTwo(browser);
+  check(w !== null, "General: the upload limit pairs at some width from 1024 px");
+  if (w === null) return;
+  for (const lang of ["vi", "es", "en"]) {
+    for (const answer of ["error", "off", "ok"]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+      await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${base}/admin/settings?usage=${answer}`);
+        await page.waitForSelector(answer === "error" ? "#set-upload-usage.act .linkbtn" : "#set-upload-usage:not(.act)");
+        await page.waitForFunction(() => !/\u2026/.test(document.querySelector("#set-upload-usage").textContent));
+        const m = await page.evaluate(() => {
+          const u = document.querySelector("#set-upload-usage");
+          const r = document.createRange();
+          r.selectNodeContents(u);
+          const rects = [...r.getClientRects()];
+          return { held: parseFloat(getComputedStyle(u).minHeight), height: u.getBoundingClientRect().height, lines: new Set(rects.map((x) => Math.round(x.top))).size };
+        });
+        check(m.height <= m.held + 0.5, `General at ${w} px, ${lang}, today's use "${answer}" (${m.lines} lines): fits the ${Math.round(m.held)} px it holds (${Math.round(m.height)} px)`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+}
 
 const browser = await webkit.launch();
 try {
-  for (const [name, path, ready, open] of SCREENS) {
-    for (const [w, h] of [
-      [1440, 900],
-      [375, 812],
-    ]) {
-      const page = await browser.newPage({ viewport: { width: w, height: h } });
-      await page.goto(base + path);
-      await page.waitForSelector(ready);
-      if (open) {
-        await page.click(open);
-        await page.waitForSelector("form.cols");
-      }
-      const secs = await page.evaluate(measure);
-      const at = `${name} at ${w} px`;
-      check(secs.length > 0, `${at}: has .cols boxes`);
-      check(secs.every((s) => s.over <= 0), `${at}: no sideways scroll`);
-      check(secs.every((s) => s.kids.every((k) => k.left >= s.left - 1 && k.right <= s.left + s.width + 1)), `${at}: every field stays inside its section`);
-      check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
-      if (w >= 1024) {
-        const halves = secs.flatMap((s) => s.kids.filter((k) => k.half).map((k) => ({ ...k, col: (s.width - GAP) / 2 })));
-        check(halves.every((k) => near(k.width, k.col)), `${at}: each .half field is one of two columns, ${GAP} px apart`);
-        check(halves.some((a) => halves.some((b) => b !== a && near(a.top, b.top) && b.left > a.right)), `${at}: two fields side by side in a row`);
-        check(secs.every((s) => s.kids.filter((k) => !k.half && !k.text).every((k) => near(k.width, s.width))), `${at}: every other field spans both columns`);
-      } else {
-        check(secs.every((s) => s.kids.every((k) => near(k.left, s.left) && (k.text || near(k.width, s.width)))), `${at}: one column, every field full width`);
-      }
-      await page.close();
-    }
-  }
+  await screens(browser);
+  await usageHold(browser);
 } finally {
   await browser.close();
 }

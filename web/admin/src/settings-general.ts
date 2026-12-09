@@ -108,9 +108,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { help: { text: t("admin.settings.help_site_image"), guide: "site" }, ...(social.choose && { beside: social.choose }), below: social.below }),
       half(field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per, { help: { text: t("admin.settings.help_site_per_page"), guide: "site" } })),
       half(field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: h("div", {}, tzAnon, tzNote) })),
+      commentsField,
       half(capField),
       half(fileMaxField),
-      commentsField,
     ),
     h(
       "section",

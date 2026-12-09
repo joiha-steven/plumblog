@@ -16,7 +16,7 @@ A machine enforces these in `scripts/check`; the rest is reviewed (skill `ui-rev
 | Motion only through the motion tokens (admin, themes, plugins) | `scripts/check-motion` |
 | Size caps on the admin shell, CSS, editor frame, editor load, chunks, auth and encoder | `scripts/admin-build`, `budgets/` |
 | Size cap on spring's inlined CSS (raw bytes, key `theme-css`) | `crates/render/tests/spring.rs` `inlined_css_fits_the_budget`, `budgets/` |
-| Settings screens: two columns from 1024 px, one below, help at 60ch (Admin settings layout) | `tools/settings-layout.mjs` (CI job `webkit`) |
+| Settings screens: two columns only where each is 320 px wide, gaps, help at 60ch (Admin settings layout) | `tools/settings-layout.mjs` (CI job `webkit`) |
 
 ## Principles, reader and admin
 
@@ -60,26 +60,30 @@ Models: Bear and iA Writer for focus; Braun and Dieter Rams (Bauhaus) for the co
 ## Admin settings layout
 
 Every Settings screen follows these rules. **[checked]** marks what `tools/settings-layout.mjs` measures in
-WebKit at 375 and 1440 px on each screen it lists (`scripts/webkit-smoke`, CI job `webkit`); the rest is
-reviewed (skill `ui-review`).
+WebKit at 375, 768, 1023, 1024, 1100, 1232 and 1440 px (both sides of each shell switch) on each screen it
+lists (`scripts/webkit-smoke`, CI job `webkit`); the rest is reviewed (skill `ui-review`).
 
-- One column below 1024 px, two from 1024 px. **[checked]** Why: from 1024 px the content column is 704 px
-  (960 minus the 224 px section list and its 32 px gap), 340 px a column; at 768 px it is 464 px, too narrow.
+- Two columns only where each can be 320 px (`--half-min`), one otherwise, decided by the box's own width,
+  never by the viewport. **[checked]** Why: the sidebar, icon rail and section list change the content
+  column at 1024 and 1100 px (columns of 314 px at 1024, 274 at 1100, 340 from 1232); below 320 a label, a
+  control and two lines of help no longer fit.
 - A box opts in with `.cols` (a `section.sec`, or a form panel inside one); a child pairs only with `.half`,
   every other child spans both columns. **[checked]** Why: the markup states the pairs, so DOM order is
   reading order.
 - `.half`: short inputs (a number, a number with its unit, a code) and selects; a toggle row pairs only with
   another toggle row (beside a select their controls sit at different heights). Full width: text a person
   writes (titles, descriptions, URLs, paths), image pickers, lists, menus, color rows, checkbox groups,
-  headings and notes. Why: a long value cut to 340 px wraps; a short one at 704 px leaves the row empty.
-- Pair only fields that belong together, in reading order (Posts per page with Time zone, the two upload
-  limits). Why: a pair reads as one row.
+  headings and notes. Why: a long value cut to 320 px wraps; a short one at 704 px leaves the row empty.
+- Pair only fields that belong together, without moving a field: the order (and tab order) is the same at
+  every width (Posts per page with Time zone, the two upload limits). Why: a pair reads as one row.
 - Column gap 24 px (`--sp-24`), row gap the section's own 16 px. **[checked]** Why: wider than the row gap,
   so a pair reads as two fields.
-- A `.cols` section takes the whole content column from 1024 px, and ends with 24 px padding, its rule and
+- A `.cols` section takes the whole content column, and ends with 24 px padding, its rule and
   24 px margin (32 + 32 for a plain section). Why: Settings is a long form; the rule still marks the break.
-- In a field: label, hint, help, then the error last. Hints and help are at most 60ch (`--caption-w`), also
+- In a field: label, control, hint, help, error. Hints and help are at most 60ch (`--caption-w`), also
   in a full-width field. **[checked: 60ch]** Why: one reading order; long lines are hard to follow back.
+- A held status line (today's upload use) reserves the room of its longest answer, Try again on its own
+  line, so nothing below moves when it arrives. **[checked: vi, es, en, failed read, narrowest two columns]**
 - A refused value: the message under its field, `aria-invalid` on the control and the `--st-err` border
   (6:1 light, 7.7:1 dark); focus keeps its own ring.
 - Unsaved edits show one sticky Save bar at the bottom (`settings-savebar.ts`). Why: Save stays in reach on

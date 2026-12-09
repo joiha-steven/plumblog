@@ -1,3 +1,3 @@
-# why: the Settings layout rules (docs/design.md, "Admin settings layout"): `.cols`, its two-column grid from 1024 px, `.half`, the tighter section rhythm, the 60ch help measure, and a held hint in a half keeping the phone's three-line room. Measured against main 87a62d20: css 23289 -> 23374 gzip (+85, 10 B left before, 75 needed); editor load 189028 -> 189110 (+82, 15 B left before, 67 needed); shell 26972 -> 26969, no raise. Each +3.
-css 78
-editor-load 70
+# why: the Settings layout rules (docs/design.md, "Admin settings layout"): `.cols` and `.half`, two columns only where each is --half-min wide (the box's own width decides), the tighter section rhythm, the 60ch help measure, and a held status line in a half with the room of its longest answer. Measured against main 87a62d20: css 23289 -> 23438 gzip (+149, 10 B left before, 139 needed); editor load 189028 -> 189173 (+145, 15 B left before, 130 needed); shell no raise. Each +3.
+css 142
+editor-load 133
