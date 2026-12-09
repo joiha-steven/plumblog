@@ -77,6 +77,7 @@ const V1 = pluginDoc("test/badge", "1.0.0", "badge one");
 const V2 = pluginDoc("test/badge", "2.0.0", "badge two");
 const CLOCK = pluginDoc("test/clock", "1.0.0", "clock");
 
+// version-moves: PackagePluginActivate
 test("install v1, use it, use v2, roll back to v1, stop using it: rows, site value and pages move together", async () => {
   const made = await post(V1);
   assert.equal(made.status, 201, made.text);

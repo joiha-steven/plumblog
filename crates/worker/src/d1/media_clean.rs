@@ -6,12 +6,14 @@
 //! The SQL is built as plain text with [`Param`]s, so the host tests run the same statements
 //! on SQLite with the real migrations.
 
+use std::collections::HashMap;
+
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
 use plumblog_store::Media;
 use worker::wasm_bindgen::JsValue;
 
-use super::media::{MEDIA_COLS, ON_PUBLISHED, read_media};
-use super::{D1Store, Stmt, bound, bump_if, flag, int, storage, text};
+use super::media::{MEDIA_COLS, read_media};
+use super::{D1Store, Stmt, bound, flag, int, storage, text};
 use crate::api::body::{Out, object, quote};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
@@ -312,7 +314,7 @@ fn rows_back(name: &'static str, c: &Commit<'_>, cmp: &str) -> Sql {
              sha256 = CASE WHEN EXISTS (SELECT 1 FROM media o WHERE o.uploaded_by = media.uploaded_by \
              AND o.sha256 = {sha} AND o.stripped = {stripped} AND o.id <> media.id) THEN NULL ELSE {sha} END, \
              clean_run = {}, stripped = {stripped} WHERE id IN (SELECT value FROM json_each(?1)) \
-             AND clean_run = ?2 AND {HOLDING} {cmp} ?3",
+             AND clean_run = ?2 AND {HOLDING} {cmp} ?3 RETURNING id",
             old("key"),
             old("bytes"),
             old("variants_json"),
@@ -550,14 +552,6 @@ impl D1Store {
         self.stmt(name, sql, &values)
     }
 
-    /// The reader's pages are cached by content version: one bump, while every row holds the
-    /// run, as a save of a published post bumps (an item may be named by a published post, the
-    /// site icon or an option).
-    fn run_bump(&self, c: &Commit<'_>) -> Result<Stmt> {
-        let values = guard_params(c).iter().map(js).collect::<Result<Vec<_>>>()?;
-        bump_if(self, GUARD, &values)
-    }
-
     /// The rows of the items a commit names, each with its `clean_run`, in one read by primary
     /// key (a batch reads them all in one subrequest).
     pub(crate) async fn media_for_clean(
@@ -589,14 +583,14 @@ impl D1Store {
         for (name, sql, params) in commit_sql(c) {
             stmts.push(self.param_stmt(name, &sql, &params)?);
         }
-        stmts.push(self.run_bump(c)?);
         let results = self.batch("media_clean_commit", stmts).await?;
         if results.len() < c.items.len() {
             return Err(storage("media_clean_commit", "no result for a row update"));
         }
         let mut lost = Vec::new();
         for (it, r) in c.items.iter().zip(&results) {
-            if Self::changes("media_clean_row", r)? != 1 {
+            // One row by id; D1's change count adds rows triggers wrote (migration 0039).
+            if Self::changes("media_clean_row", r)? == 0 {
                 lost.push(it.id);
             }
         }
@@ -605,7 +599,7 @@ impl D1Store {
 
     /// Undoes a committed run ([`undo_sql`]); `false` when its rows no longer held it.
     pub(crate) async fn undo_media_clean(&self, c: &Commit<'_>) -> Result<bool> {
-        let mut stmts = vec![self.run_bump(c)?];
+        let mut stmts = Vec::new();
         for (name, sql, params) in undo_sql(c) {
             stmts.push(self.param_stmt(name, &sql, &params)?);
         }
@@ -613,7 +607,11 @@ impl D1Store {
         let last = results
             .last()
             .ok_or_else(|| storage("media_clean_undo", "no result for the row update"))?;
-        Ok(usize::try_from(Self::changes("media_clean_row_back", last)?) == Ok(c.items.len()))
+        // Rows it moved, by RETURNING: D1's change count adds rows triggers wrote (0039).
+        let moved: Vec<HashMap<String, serde_json::Value>> = last
+            .results()
+            .map_err(|e| storage("media_clean_row_back", &e.to_string()))?;
+        Ok(moved.len() == c.items.len())
     }
 
     /// See [`IN_USE_SQL`].
@@ -719,14 +717,6 @@ impl D1Store {
         new: &str,
         stripped: bool,
     ) -> Result<()> {
-        let bump = bump_if(
-            self,
-            &format!(
-                "EXISTS (SELECT 1 FROM media WHERE id = ?1 AND variants_json = ?2 AND r2_key = ?3) \
-                 AND ({ON_PUBLISHED})"
-            ),
-            &[bound(id.0), text(expected), text(r2_key)],
-        )?;
         let s = self.stmt(
             "replace_media_variants",
             // A row losing its mark drops its hash, as in `replace_media_variants` (d1/media.rs).
@@ -741,8 +731,9 @@ impl D1Store {
                 flag(stripped),
             ],
         )?;
-        let results = self.batch("replace_media_variants", vec![bump, s]).await?;
-        if Self::changes("replace_media_variants", &results[1])? == 1 {
+        let results = self.batch("replace_media_variants", vec![s]).await?;
+        // One row by id; D1's change count adds rows triggers wrote (migration 0039).
+        if Self::changes("replace_media_variants", &results[0])? > 0 {
             return Ok(());
         }
         let now = plumblog_store::MediaStore::get_media(self, id).await?;
@@ -812,7 +803,14 @@ mod tests {
                         Param::Int(n) => Value::Integer(*n),
                     })
                     .collect();
-                c.execute(&sql, params_from_iter(values)).unwrap()
+                if sql.contains(" RETURNING ") {
+                    // Its rows are the rows it changed, as the Worker counts them.
+                    let mut st = c.prepare(&sql).unwrap();
+                    let rows = st.query_map(params_from_iter(values), |_| Ok(())).unwrap();
+                    rows.count()
+                } else {
+                    c.execute(&sql, params_from_iter(values)).unwrap()
+                }
             })
             .collect()
     }

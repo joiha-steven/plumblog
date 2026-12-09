@@ -358,9 +358,12 @@ impl SetupStore for MemoryStore {
             })?;
             s.settings.remove(SETUP_CODE_HASH_KEY);
             s.settings.remove(SETUP_CODE_EXPIRES_KEY);
-            s.settings
-                .entry(ORIGIN_KEY.to_owned())
-                .or_insert_with(|| (origin_json.to_owned(), now));
+            if !s.settings.contains_key(ORIGIN_KEY) {
+                s.settings
+                    .insert(ORIGIN_KEY.to_owned(), (origin_json.to_owned(), now));
+                // Pages build their links on the origin: as D1's settings trigger.
+                s.bump();
+            }
             Ok(id)
         })
     }
@@ -462,8 +465,11 @@ impl SetupStore for MemoryStore {
             for &k in OWNER_RESET_KEYS {
                 s.settings.remove(k);
             }
-            let bump = profile.is_some();
             let u = s.user_mut(id)?;
+            // As D1's users trigger (migration 0039): only what author pages show.
+            let bump = profile.as_ref().is_some_and(|p| {
+                (&p.slug, &p.display_name, &p.bio) != (&u.slug, &u.display_name, &u.bio)
+            });
             if let Some(p) = profile {
                 u.login = p.login;
                 u.slug = p.slug;

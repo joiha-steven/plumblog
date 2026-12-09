@@ -1531,28 +1531,35 @@ pub async fn reader_metadata_versions<S: Store>(db: &S) -> Check {
         db.create_media(super::kit::media("a.jpg", T0)).await,
     )?;
     version_is(db, "create_media", v + 1).await?;
+    // An item on no page: its alt text is in no page either (D1's media trigger, 0039).
     ok("set_media_alt", db.set_media_alt(m, "A cat").await)?;
-    version_is(db, "set_media_alt", v + 2).await?;
+    version_is(db, "set_media_alt, unused", v + 1).await?;
+    let mut cover = super::kit::post(u, "en", "cover", crate::PostStatus::Published);
+    cover.cover_media_id = Some(m);
+    super::kit::save(db, cover).await?;
+    version_is(db, "a published post with it as cover", v + 2).await?;
+    ok("set_media_alt shown", db.set_media_alt(m, "A dog").await)?;
+    version_is(db, "set_media_alt on a cover", v + 3).await?;
     let missing = plumblog_model::MediaId(m.0 + 1000);
     fails(
         "set_media_alt missing",
         db.set_media_alt(missing, "x").await,
         ErrorCode::NotFound,
     )?;
-    version_is(db, "failed set_media_alt", v + 2).await?;
+    version_is(db, "failed set_media_alt", v + 3).await?;
 
     ok("put_redirect", db.put_redirect("/vi/a", "/vi/b", T0).await)?;
-    version_is(db, "put_redirect", v + 3).await?;
+    version_is(db, "put_redirect", v + 4).await?;
     fails(
         "put_redirect to itself",
         db.put_redirect("/vi/c", "/vi/c", T0).await,
         ErrorCode::InvalidInput,
     )?;
-    version_is(db, "failed put_redirect", v + 3).await?;
+    version_is(db, "failed put_redirect", v + 4).await?;
     ok("delete_redirect", db.delete_redirect("/vi/a").await)?;
-    version_is(db, "delete_redirect", v + 4).await?;
+    version_is(db, "delete_redirect", v + 5).await?;
     ok("delete_redirect absent", db.delete_redirect("/vi/a").await)?;
-    version_is(db, "delete_redirect of an absent path", v + 4).await
+    version_is(db, "delete_redirect of an absent path", v + 5).await
 }
 
 /// `get_comment` and the shared moderation function on each store: permission first, one
