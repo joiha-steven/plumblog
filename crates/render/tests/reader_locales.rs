@@ -82,10 +82,10 @@ fn the_build_script_leaves_those_files_out_of_the_wasm() {
 }
 
 #[test]
-fn admin_and_cli_sections_are_stripped_but_the_shell_text_stays() {
+fn admin_cli_and_typography_sections_are_stripped_but_the_shell_text_stays() {
     let out = without_admin_client_text(
-        "[admin]\ntitle = \"t\"\n[admin.editor]\na = \"b\"\n[cli.x]\nc = \"d\"\n[post]\ne = \"f\"\n",
+        "[admin]\ntitle = \"t\"\n[admin.editor]\na = \"b\"\n[cli.x]\nc = \"d\"\n[typography.error]\ng = \"h\"\n[post]\ne = \"f\"\n",
     );
     assert!(out.contains("title") && out.contains("[post]"));
-    assert!(!out.contains("editor") && !out.contains("cli"));
+    assert!(!out.contains("editor") && !out.contains("cli") && !out.contains("typography"));
 }
