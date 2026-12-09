@@ -561,10 +561,30 @@ fn looks_secret(v: &str, entropy: bool) -> bool {
     v.len() >= 20 && token_chars && digit && mixed_case && changes * 2 >= v.len()
 }
 
+/// `user@domain`: the domain is read up to the first character a domain cannot hold, and needs
+/// two or more labels ending in a top-level label of 2+ characters that starts with a letter.
+/// So `ann@example.com/x` and `a@b.co` count, while a package ref (`test/paper@1.1.0#cf3c...`,
+/// `id@2.0.0-beta.1`) does not: a semver after `@` is not a domain.
 fn looks_email(v: &str) -> bool {
-    v.split_once('@').is_some_and(|(user, host)| {
-        !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.')
-    })
+    let Some((user, rest)) = v.split_once('@') else {
+        return false;
+    };
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .unwrap_or(rest.len());
+    let labels: Vec<&str> = rest[..end].split('.').collect();
+    let label_ok = |l: &&str| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-');
+    let semver = labels.len() >= 3
+        && labels[..3]
+            .iter()
+            .all(|l| l.bytes().all(|c| c.is_ascii_digit()));
+    !user.is_empty()
+        && labels.len() >= 2
+        && labels.iter().all(label_ok)
+        && labels
+            .last()
+            .is_some_and(|t| t.len() >= 2 && t.starts_with(|c: char| c.is_ascii_alphabetic()))
+        && !semver
 }
 
 /// Replaces every IPv4 or IPv6 address in `w` (with or without a port, in lists, after
@@ -700,6 +720,35 @@ mod tests {
             "to",
         ] {
             assert!(!secret_name(key), "{key}");
+        }
+    }
+
+    /// Package refs (`theme.changed`, `plugin.changed` subjects) are not emails; real emails are.
+    #[test]
+    fn package_refs_are_not_emails() {
+        for v in [
+            "test/paper@1.1.0#cf3c80cf49f68ee6",
+            "acme/lightbox@1.0.0",
+            "studio/x@2.0.0-beta.1#0123456789abcdef",
+            "plumblog/spring@10.20.30",
+        ] {
+            assert_eq!(subject(v), v, "{v}");
+            assert_eq!(value("package", v), v, "{v}");
+        }
+        for v in [
+            "a@b.co",
+            "x@sub.example.org",
+            "reader@example.com",
+            "ann.lee+blog@mail.example.co.uk",
+            "ann@example.com/x",
+            "a@xn--p1ai.xn--p1ai",
+        ] {
+            assert_eq!(subject(v), REDACTED, "{v}");
+            assert_eq!(
+                value("note", &format!("mail {v} now")),
+                format!("mail {REDACTED} now"),
+                "{v}"
+            );
         }
     }
 
