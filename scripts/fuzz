@@ -69,13 +69,16 @@ for t in "${targets[@]}"; do
   [ ! -d "fuzz/seeds/$t" ] || cp fuzz/seeds/"$t"/* "$corpus/"
   [ "$t" != markdown ] || cp crates/markdown/tests/fixtures/*.md "$corpus/"
   echo "fuzz: $t for $seconds s"
-  log=/dev/stdout
+  run=(cargo "+$FUZZ_NIGHTLY" fuzz run --fuzz-dir fuzz "$t" "$corpus" --
+    -max_total_time="$seconds" -rss_limit_mb=2048 -artifact_prefix="$artifacts/" -print_final_stats=1)
   if $quiet; then
     mkdir -p target/fuzz-logs
     log=target/fuzz-logs/$t.log
+    "${run[@]}" > "$log" 2>&1 && ok=true || ok=false
+  else
+    "${run[@]}" && ok=true || ok=false
   fi
-  if cargo "+$FUZZ_NIGHTLY" fuzz run --fuzz-dir fuzz "$t" "$corpus" -- \
-    -max_total_time="$seconds" -rss_limit_mb=2048 -artifact_prefix="$artifacts/" -print_final_stats=1 > "$log" 2>&1; then
+  if $ok; then
     if $quiet; then
       grep -E '^stat::number_of_executed_units' "$log" | sed "s/^/fuzz: $t /" || echo "fuzz: $t: no run count in its log"
     fi

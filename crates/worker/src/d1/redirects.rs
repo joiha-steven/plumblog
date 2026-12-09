@@ -1,7 +1,7 @@
 use plumblog_model::Result;
 use plumblog_store::{
     MAX_HOPS, Redirect, RedirectHit, RedirectStore, SECTIONS, SettingsStore, default_lang,
-    from_is_live, normalize_from, normalize_to, other_spelling, post_key,
+    from_is_live, normalize_from, normalize_to, other_spelling, post_key, rows_for,
 };
 
 use super::{D1Store, Stmt, bound, int, invalid, text};
@@ -410,17 +410,11 @@ impl D1Store {
             )?);
         }
         if let Some(old) = replaces {
-            // The row as listed too: rows from before every trailing slash was dropped kept one.
-            let listed = normalize_to(old);
-            let old = normalize_from(old);
+            let [a, b] = rows_for(&lang, old);
             stmts.push(self.stmt(
                 "replace_redirect_old",
-                "DELETE FROM redirects WHERE from_path IN (?, ?, ?)",
-                &[
-                    text(&old),
-                    text(&other_spelling(&lang, &old)),
-                    text(&listed),
-                ],
+                "DELETE FROM redirects WHERE from_path IN (?, ?)",
+                &[text(&a), text(&b)],
             )?);
         }
         stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
@@ -506,18 +500,12 @@ impl RedirectStore for D1Store {
 
     async fn delete_redirect(&self, raw: &str) -> Result<()> {
         let lang = site_lang(self).await?;
-        let from = normalize_from(raw);
-        // The row as listed too: rows from before every trailing slash was dropped kept one
-        // (`/old//` was stored as `/old/`), which no request reaches and only this removes.
-        let all = [
-            text(&from),
-            text(&other_spelling(&lang, &from)),
-            text(&normalize_to(raw)),
-        ];
+        // A row an older build stored as `/old/` goes alone (`rows_for`).
+        let [a, b] = rows_for(&lang, raw);
         let del = self.stmt(
             "delete_redirect",
-            "DELETE FROM redirects WHERE from_path IN (?, ?, ?)",
-            &all,
+            "DELETE FROM redirects WHERE from_path IN (?, ?)",
+            &[text(&a), text(&b)],
         )?;
         self.batch("delete_redirect", vec![del]).await.map(drop)
     }

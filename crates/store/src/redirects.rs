@@ -125,6 +125,21 @@ pub fn normalize_from(path: &str) -> String {
     out
 }
 
+/// The two stored keys a delete or an edit of `raw` (a `from` as sent or as the list showed it)
+/// removes: the row and its other spelling. A row an older build stored with a trailing slash
+/// (`/old//` was kept as `/old/`) is its own key: only it goes, never the live `/old` beside it.
+#[must_use]
+pub fn rows_for(default_lang: &str, raw: &str) -> [String; 2] {
+    let listed = normalize_to(raw);
+    let from = normalize_from(raw);
+    if listed == from {
+        let other = other_spelling(default_lang, &from);
+        [from, other]
+    } else {
+        [listed.clone(), listed]
+    }
+}
+
 /// A row's `to_path`: only encoded. A trailing slash or a query is part of the target
 /// (`/vi/`, `/search?q=a/`), so it is never stripped.
 #[must_use]
@@ -202,7 +217,7 @@ pub fn default_lang(value_json: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_lang, normalize_from, normalize_to, other_spelling};
+    use super::{default_lang, normalize_from, normalize_to, other_spelling, rows_for};
 
     /// Found by the `redirects` fuzz target: one slash popped left `/old//` stored as `/old/`,
     /// which no request reaches (`/old/` is a 301 to `/old` before any lookup), so the
@@ -216,6 +231,20 @@ mod tests {
             let once = normalize_from(p);
             assert_eq!(normalize_from(&once), once, "{p:?}");
         }
+    }
+
+    #[test]
+    fn a_stale_listed_row_is_removed_alone() {
+        assert_eq!(rows_for("en", "/x/"), ["/x/".to_owned(), "/x/".to_owned()]);
+        assert_eq!(rows_for("en", "/x"), ["/x".to_owned(), "/en/x".to_owned()]);
+        assert_eq!(
+            rows_for("en", "/en/x"),
+            ["/en/x".to_owned(), "/x".to_owned()]
+        );
+        assert_eq!(
+            rows_for("en", "/b\u{e0}i"),
+            ["/b%C3%A0i".to_owned(), "/en/b%C3%A0i".to_owned()]
+        );
     }
 
     #[test]

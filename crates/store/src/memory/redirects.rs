@@ -3,7 +3,7 @@ use plumblog_model::{Result, UserId};
 use super::{MemoryStore, State, invalid};
 use crate::{
     PostKind, PostStatus, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects,
-    from_is_live, normalize_from, normalize_to, other_spelling, post_key,
+    from_is_live, normalize_from, normalize_to, other_spelling, post_key, rows_for,
 };
 
 impl State {
@@ -182,11 +182,9 @@ impl RedirectStore for MemoryStore {
         self.write(|s| {
             s.refuse_live_from(from)?;
             let lang = s.default_lang();
-            let old = normalize_from(replaces);
-            s.redirects.remove(&other_spelling(&lang, &old));
-            s.redirects.remove(&old);
-            // A row as listed: rows from before every trailing slash was dropped kept one.
-            s.redirects.remove(&normalize_to(replaces));
+            for key in rows_for(&lang, replaces) {
+                s.redirects.remove(&key);
+            }
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())
@@ -214,12 +212,9 @@ impl RedirectStore for MemoryStore {
     async fn delete_redirect(&self, raw: &str) -> Result<()> {
         self.write(|s| {
             let lang = s.default_lang();
-            let from = normalize_from(raw);
-            let a = s.redirects.remove(&other_spelling(&lang, &from));
-            let b = s.redirects.remove(&from);
-            // A row as listed: rows from before every trailing slash was dropped kept one.
-            let c = s.redirects.remove(&normalize_to(raw));
-            if a.is_some() || b.is_some() || c.is_some() {
+            let [a, b] = rows_for(&lang, raw);
+            let (a, b) = (s.redirects.remove(&a), s.redirects.remove(&b));
+            if a.is_some() || b.is_some() {
                 s.bump();
             }
             Ok(())

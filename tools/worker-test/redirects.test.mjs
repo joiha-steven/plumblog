@@ -27,7 +27,7 @@ before(async () => {
         ('/ch1', '/ch2', ${T}), ('/ch2', '/ch3', ${T}),
         ('/h1', '/h2', ${T}), ('/h2', '/h3', ${T}), ('/h3', '/h4', ${T}), ('/h4', '/h5', ${T}), ('/h5', '/h6', ${T}),
         ('/g1', '/g2', ${T}), ('/g2', '/g3', ${T}), ('/g3', '/g4', ${T}), ('/g4', '/g5', ${T}), ('/g5', '/g6', ${T}), ('/g6', '/g7', ${T}),
-        ('/stale/', '/target', ${T}), ('/stale-edit/', '/target', ${T});`,
+        ('/stale/', '/target', ${T}), ('/stale-edit/', '/target', ${T}), ('/keep', '/target', ${T}), ('/keep/', '/target', ${T});`,
   });
 });
 after(async () => {
@@ -122,6 +122,11 @@ test("a row stored with a trailing slash by an older build can be deleted and ed
   const del = await api("DELETE", "/redirects?from=%2Fstale%2F");
   assert.equal(del.status, 204, del.raw);
   assert.ok(!(await listed()).includes("/stale/"), "deleted as listed");
+  // A live /keep beside a stale /keep/: deleting the stale row leaves the live one.
+  assert.equal((await api("DELETE", "/redirects?from=%2Fkeep%2F")).status, 204);
+  const kept = await listed();
+  assert.ok(kept.includes("/keep") && !kept.includes("/keep/"), JSON.stringify(kept));
+  assert.equal((await answer("/keep")).to, "/target", "the live redirect still answers");
   const edit = await api("PUT", "/redirects", { from: "/stale-edit", to: "/target", replaces: "/stale-edit/" });
   assert.ok(edit.status < 300, edit.raw);
   const after = await listed();
