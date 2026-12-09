@@ -45,7 +45,7 @@ export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLE
         }
         sync();
       });
-      const row = h("div", { class: "field" }, h("div", { class: "lab between" }, h("div", { class: "lab" }, h("label", { class: "opt", for: "set-site_comments" }, t("admin.settings.comments"))), box), h("span", { class: "hint", id: "set-site_comments-hint" }, t("admin.settings.comments_hint")), h("span", { class: "hint", id: "set-site_comments-help" }, t("admin.settings.help_site_comments")), err);
+      const row = h("div", { class: "field" }, h("div", { class: "lab between" }, h("div", { class: "lab" }, h("label", { class: "opt", for: "set-site_comments" }, t("admin.settings.comments"))), h("label", { class: "sw-hit", for: "set-site_comments" }, box)), h("span", { class: "hint", id: "set-site_comments-hint" }, t("admin.settings.comments_hint")), h("span", { class: "hint", id: "set-site_comments-help" }, t("admin.settings.help_site_comments")), err);
       // i18n: admin.comments.rule_name.new admin.comments.rule_name.trusted admin.comments.rule_name.replies admin.comments.rule_name.edit admin.comments.rule_name.rate
       const name = (k: (typeof RULES)[number]): string => t(`admin.comments.rule_name.${k}`);
       // i18n: admin.comments.rule.new admin.comments.rule.trusted admin.comments.rule.replies admin.comments.rule.edit admin.comments.rule.rate
