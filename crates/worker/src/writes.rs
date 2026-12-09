@@ -20,6 +20,7 @@ use plumblog_model::plan::{FREE, PAID};
 use crate::api::limit::OPTIONS_PER_WINDOW;
 use plumblog_comments::{
     CHECKS_PER_WINDOW, CHECKS_WINDOW_MS, COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS,
+    PREVIEWS_PER_WINDOW,
 };
 
 /// What limits a write. Each is described once, under the table ([`describe`]).
@@ -34,6 +35,7 @@ enum Guard {
     Reauth,
     ReauthCounted,
     Comment,
+    Preview,
     SessionOnly,
     OncePerToken,
     SessionRenewal,
@@ -53,6 +55,7 @@ const ALL_GUARDS: &[Guard] = &[
     Guard::Reauth,
     Guard::ReauthCounted,
     Guard::Comment,
+    Guard::Preview,
     Guard::SessionOnly,
     Guard::OncePerToken,
     Guard::SessionRenewal,
@@ -148,6 +151,12 @@ const OTHER: &[Write] = &[
         Guard::Comment,
     ),
     w(
+        "POST",
+        "/{slug}/comments/preview, /{lang}/{slug}/comments/preview",
+        "anonymous, same origin",
+        Guard::Preview,
+    ),
+    w(
         "GET",
         "/api/* (any route)",
         "session",
@@ -180,6 +189,7 @@ fn label(g: Guard) -> &'static str {
         Guard::Reauth => "re-auth counters",
         Guard::ReauthCounted => "write counter + re-auth",
         Guard::Comment => "comment gate",
+        Guard::Preview => "preview cap",
         Guard::SessionOnly => "session only",
         Guard::OncePerToken => "once per token",
         Guard::SessionRenewal => "session renewal",
@@ -253,6 +263,11 @@ fn describe(g: Guard) -> String {
              (`comments::CHECKS_PER_WINDOW`, counted in memory so a flood still writes no row), then \
              `comments.rate_limited` before the call",
             COMMENTS_WINDOW_MS / 60_000,
+            CHECKS_WINDOW_MS / 60_000
+        ),
+        Guard::Preview => format!(
+            "writes nothing: same origin, {PREVIEWS_PER_WINDOW} per address per {} minutes per \
+             isolate in memory, then `comments.rate_limited`",
             CHECKS_WINDOW_MS / 60_000
         ),
         Guard::SessionOnly => "a signed-in session writes its own rows; no count, so signing \

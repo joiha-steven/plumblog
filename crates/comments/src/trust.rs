@@ -58,6 +58,23 @@ pub fn clear_cookie() -> String {
     format!("{COOKIE_NAME}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax")
 }
 
+/// The name of the flag cookie: readable by the page's script (no `HttpOnly`), holds no key, only
+/// "this browser has commented", so the script asks for its own comments only then and a reader
+/// who never commented costs no request.
+pub const FLAG_NAME: &str = "__Host-pb_has";
+
+/// `Set-Cookie` value for the flag next to the key.
+#[must_use]
+pub fn flag_cookie() -> String {
+    format!("{FLAG_NAME}=1; Max-Age={COOKIE_MAX_AGE_S}; Path=/; Secure; SameSite=Lax")
+}
+
+/// `Set-Cookie` value that removes the flag.
+#[must_use]
+pub fn clear_flag_cookie() -> String {
+    format!("{FLAG_NAME}=; Max-Age=0; Path=/; Secure; SameSite=Lax")
+}
+
 /// The status a new comment is stored with. A browser never seen is `new`: it waits. A blocked
 /// browser gets `spam`; the caller answers it exactly like a pending one, so a spammer is not
 /// tipped off.

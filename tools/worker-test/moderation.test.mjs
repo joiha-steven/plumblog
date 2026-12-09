@@ -79,9 +79,9 @@ async function submit(name, body) {
 }
 
 test("approve through the API: the queue lists it, then the post page shows it (cache refreshed)", async () => {
-  const id = await submit("Queue Reader", "Waiting **for** review");
+  const id = await submit("Queue Reader", "Parked **for** review");
   const first = await page();
-  assert.ok(!commentsOf(await first.text()).includes("Waiting"), "pending is hidden");
+  assert.ok(!commentsOf(await first.text()).includes("Parked"), "pending is hidden"); // the page now carries a "Waiting for approval" label for the script, so the text here must not be that
   assert.equal((await page()).headers.get("x-plumblog-cache"), "hit");
 
   const counts = await api("GET", "/comments/counts");
@@ -96,7 +96,7 @@ test("approve through the API: the queue lists it, then the post page shows it (
   console.log("queue item:", JSON.stringify(item));
   assert.equal(item.status, "pending");
   assert.equal(item.author_name, "Queue Reader");
-  assert.equal(item.body_html, "<p>Waiting <strong>for</strong> review</p>\n");
+  assert.equal(item.body_html, "<p>Parked <strong>for</strong> review</p>\n");
   assert.equal(item.post_url, `${w.url}${POST}`);
   assert.equal(item.post_status, "published");
   const [post] = sql("SELECT id, title FROM posts WHERE slug = 'first-post'");
@@ -109,7 +109,7 @@ test("approve through the API: the queue lists it, then the post page shows it (
   assert.equal(after.headers.get("x-plumblog-cache"), "miss", "new content version, new key");
   const section = commentsOf(await after.text());
   assert.match(section, new RegExp(`<li class="comment" id="c${id}">`));
-  assert.match(section, /<p>Waiting <strong>for<\/strong> review<\/p>/);
+  assert.match(section, /<p>Parked <strong>for<\/strong> review<\/p>/);
 
   const log = sql(`SELECT actor_id, detail FROM system_log WHERE kind = 'comment.moderated' ORDER BY id DESC LIMIT 1`);
   assert.deepEqual(log, [{ actor_id: 901, detail: `\ncomment\t${id}\npost\t${post.id}\nstatus\tapproved` }]);
