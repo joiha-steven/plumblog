@@ -35,6 +35,17 @@ pub fn file(path: &str, src: &str) -> Result<String, String> {
     Ok(json)
 }
 
+/// What the engine refuses in a theme's `[typography]` table, as its typed error (a locale key
+/// and values), so a caller with a language says it in that language. `None` when the table is
+/// absent or accepted.
+#[must_use]
+pub fn typography_error(src: &str) -> Option<plumblog_typography::Error> {
+    use plumblog_typography::{Declaration, Prepared};
+    let table: toml::Table = toml::from_str(src).ok()?;
+    let decl: Declaration = table.get("typography")?.clone().try_into().ok()?;
+    Prepared::new(&decl, "{{fonts}}").err()
+}
+
 /// `theme.toml` as JSON, plus what the typography engine makes of its `[typography]` table
 /// (the font rules, the variable block, the preload lists) under `fonts`: the engine
 /// runs here, at build or push time, and the Worker only reads the result. Font URLs carry the

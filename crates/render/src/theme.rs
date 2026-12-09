@@ -55,6 +55,10 @@ pub(crate) struct Manifest {
     author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
+    /// Only whether the theme asks for the engine: the engine's output is written into
+    /// `fonts` when the manifest is converted, so a theme pushed by an older `blog` has none.
+    #[serde(default)]
+    typography: Option<EngineAsked>,
     #[serde(default)]
     js: Js,
     /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
@@ -72,6 +76,11 @@ pub(crate) struct Manifest {
     #[serde(default)]
     options: BTreeMap<String, OptionDecl>,
     colors: Colors,
+}
+
+#[derive(Deserialize)]
+struct EngineAsked {
+    engine: Option<u32>,
 }
 
 #[derive(Default, Deserialize)]
@@ -114,6 +123,8 @@ pub(crate) struct Shared {
     schema: Schema,
     slots: Vec<String>,
     pub(crate) core_css: Vec<String>,
+    /// `[typography] engine` is declared but the manifest carries no engine output.
+    pub(crate) engine_output_missing: bool,
     image_sizes: String,
     colors: Colors,
     /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
@@ -389,6 +400,8 @@ impl Theme {
             schema,
             slots: manifest.slots,
             core_css: manifest.core_css,
+            engine_output_missing: manifest.typography.is_some_and(|t| t.engine.is_some())
+                && manifest.fonts.faces_css.is_none(),
             image_sizes: manifest
                 .image_sizes
                 .filter(|s| !s.trim().is_empty())

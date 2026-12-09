@@ -265,6 +265,7 @@ pub(crate) enum LogKind {
     PackageFetchFailed,
     UnknownCoreCss,
     ReaderLocales,
+    EngineOutputMissing,
 }
 
 /// Logs `line` unless a line of `kind` was logged in this isolate; true when it logged.
@@ -424,6 +425,16 @@ pub(crate) fn load_theme_with(
                 "theme.unknown_core_css name={name} asked={} known={}; loaded without them",
                 unknown.join(","),
                 core_css_names().join(",")
+            ),
+        );
+    }
+    if theme.engine_output_missing() {
+        log_once(
+            LogKind::EngineOutputMissing,
+            &format!(
+                "theme.engine_output_missing name={name}; the theme declares [typography] \
+                 engine but carries no font rules, so it renders without them: re-push it \
+                 with a current blog"
             ),
         );
     }

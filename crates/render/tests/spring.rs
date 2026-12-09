@@ -2276,3 +2276,17 @@ fn spring_fonts_come_from_the_engine_and_a_bad_declaration_is_a_typed_problem() 
     let json = plumblog_render::convert::file("theme.toml", &level0).unwrap();
     assert!(!json.contains("faces_css"), "level 0 writes no fonts");
 }
+
+#[test]
+fn a_theme_pushed_by_an_older_blog_is_flagged_for_the_missing_engine_output() {
+    let files = theme_files();
+    let old = Theme::load(
+        &common::runtime_older_blog(files.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/theme/assets",
+    )
+    .unwrap();
+    assert!(old.engine_output_missing());
+    assert!(!load(&files, &BTreeMap::new()).engine_output_missing());
+}

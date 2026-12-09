@@ -1112,3 +1112,18 @@ fn literal_motion_is_an_error_only_for_a_theme_with_the_core_sheet() {
     });
     assert_eq!(only(&dir), Level::Warning);
 }
+
+#[test]
+fn check_says_a_refused_typography_in_the_owners_language_not_as_a_raw_key() {
+    let (_t, dir) = fresh_theme("bad-typography");
+    edit(&dir, "theme.toml", |s| {
+        s.replace("font_set = \"writer\"", "font_set = \"nope\"")
+    });
+    let err = theme::check_theme(&en(), &dir).unwrap_err();
+    let msg = format!("{err:?}");
+    assert!(
+        msg.contains("is not a font set this version ships"),
+        "{msg}"
+    );
+    assert!(!msg.contains("typography.error."), "{msg}");
+}
