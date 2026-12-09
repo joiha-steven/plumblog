@@ -1,0 +1,1 @@
+- A page that fails to render now says "never keep this" to every cache, so an error can never be served again after the fault is fixed.

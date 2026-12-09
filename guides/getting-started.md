@@ -44,7 +44,7 @@ are built into `blog`, so they always match the version you run; read them again
 | Restore the database or media | `restore` |
 | Export the content | `export` |
 | Move to another account or domain; remove a site | `move` |
-| Anything broken or refused | `troubleshoot` |
+| Anything broken or refused; a page that looks stale | `troubleshoot`, `cache` |
 | The owner is locked out | `owner-reset` |
 
 ## Rules
