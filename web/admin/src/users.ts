@@ -310,15 +310,16 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     const form = h(
       "form",
       {
-        class: "acct-panel",
+        class: "acct-panel cols",
         novalidate: true,
         onsubmit: (ev: Event) => {
           ev.preventDefault();
           void go();
         },
       },
-      h("div", { class: "field" }, labelRow(h("div", { class: "label" }, t("admin.users.inv_role")), roleHelp.btn), roles, warn, roleHelp.panel),
-      h("div", { class: "field" }, labelRow(h("label", { for: "inv-exp" }, t("admin.users.inv_expiry")), expHelp.btn), select, expHelp.panel),
+      // Role and expiry pair on wide screens (docs/design.md, "Admin settings layout").
+      h("div", { class: "field half" }, labelRow(h("div", { class: "label" }, t("admin.users.inv_role")), roleHelp.btn), roles, warn, roleHelp.panel),
+      h("div", { class: "field half" }, labelRow(h("label", { for: "inv-exp" }, t("admin.users.inv_expiry")), expHelp.btn), select, expHelp.panel),
       h("div", { class: "btn-row end" }, cancel, submit),
     );
 
@@ -385,8 +386,8 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
 
   o.head.append(addBtn);
   // The invite form and the link it makes open under the heading, next to the button that asked.
-  const peopleSection = h("section", { class: "sec", "aria-labelledby": "usr-h" }, heading, h("p", { class: "hint" }, t("admin.users.intro")), note, alert, addBox, linkBox, list, tail);
-  const inviteSection = h("section", { class: "sec", "aria-labelledby": "inv-h" }, h("h2", { id: "inv-h" }, t("admin.users.inv_title")), h("p", { class: "hint" }, t("admin.users.inv_intro")), invList);
+  const peopleSection = h("section", { class: "sec cols", "aria-labelledby": "usr-h" }, heading, h("p", { class: "hint" }, t("admin.users.intro")), note, alert, addBox, linkBox, list, tail);
+  const inviteSection = h("section", { class: "sec cols", "aria-labelledby": "inv-h" }, h("h2", { id: "inv-h" }, t("admin.users.inv_title")), h("p", { class: "hint" }, t("admin.users.inv_intro")), invList);
   box.replaceChildren(peopleSection);
 
   // The shell redraws other screens on a network change, which drops this one: stop listening then.
