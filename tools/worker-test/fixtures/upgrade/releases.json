@@ -1,6 +1,15 @@
 {
-  "about": "Released versions the upgrade test (upgrade.test.mjs) starts from: the signed release asset plumblog-bundle-v<version>.tar.gz, checked against this sha256 (the release's SHA256SUMS line). After each release, add its line (skill release).",
+  "about": "Released versions upgrade.test.mjs starts from. Each pins the sha256 of its signed release assets (the release's SHA256SUMS lines): the Worker bundle plumblog-bundle-v<version>.tar.gz and the `blog` CLI blog-v<version>-<target>.tar.gz for each target a test runs on. After each release, add its entry (skill release).",
   "releases": [
-    { "version": "0.1.1", "sha256": "361a1cd4fcb30d89a422582321394eacaba87d196765782b5dd573bf347894c5" }
+    {
+      "version": "0.1.1",
+      "bundle": "361a1cd4fcb30d89a422582321394eacaba87d196765782b5dd573bf347894c5",
+      "cli": {
+        "aarch64-apple-darwin": "ca43f6cf00203e807723f7fe7318a18bc77bc08771648b930eea137742929bc5",
+        "x86_64-apple-darwin": "d42b17e840208066e314a7d6e2e3e4c199a2992d83956f2215033784d8409f82",
+        "aarch64-unknown-linux-musl": "51bc9f0773471c826fd0ef2df6cfc30c7bd573f8dfae17589c6f7b3614628a5c",
+        "x86_64-unknown-linux-musl": "f3ba71df15e42b2a04da5c69f09b4339fc18e52786fabc3a6ab5aa5836ff5c38"
+      }
+    }
   ]
 }

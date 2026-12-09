@@ -1,8 +1,8 @@
-// What a site holds, item by item, and the differences between two such snapshots. Upgrade,
-// restore and Cloud drills (upgrade.test.mjs, #650, #651) take one before and one after and
-// require no difference. A snapshot reads the local D1 and R2 files a Worker left in its
-// `--persist-to` dir, plus what readers get over HTTP; every value is plain JSON, keyed by the
-// object (post 3, media 1, r2 media/.../x.jpg), so a report names the object and the field.
+// What a site holds, item by item, and the differences between two such snapshots.
+// upgrade.test.mjs takes one before and one after an upgrade and requires no difference. A
+// snapshot reads the local D1 and R2 files a Worker left in its `--persist-to` dir, plus what
+// readers get over HTTP. Every value is plain JSON, keyed by the object (post 3, media 1,
+// r2 media/.../x.jpg), so a report names the object and the field.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -58,7 +58,13 @@ export const r2BlobPath = (state, key) => r2Objects(state).find((o) => o.key ===
 /** The path a reader opens a post at: the main language at /<slug>, others at /<lang>/<slug>. */
 const postPath = (p, mainLang) => (p.lang === mainLang ? `/${p.slug}` : `/${p.lang}/${p.slug}`);
 
-/** Facts a reader gets from a post page: images (bytes by hash), language links, comments shown. */
+/** Visible text of an HTML fragment: tags dropped, entities of markup and spaces collapsed. */
+const textOf = (html) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;|\s+/g, " ").trim();
+
+/**
+ * Facts a reader gets from a post page: the article text (by hash), images (bytes by hash),
+ * language links, comments shown.
+ */
 async function readPage(url, path, origin) {
   const res = await fetch(url + path, { redirect: "manual" });
   const html = await res.text();
@@ -79,27 +85,45 @@ async function readPage(url, path, origin) {
     if (/rel="alternate"/.test(tag) && lang && href) alternates[lang] = local(href);
   }
   const comments = [...html.matchAll(/<li class="comment[^"]*" id="c(\d+)"/g)].map((m) => Number(m[1]));
-  return { reader_status: 200, images, alternates, comments_shown: comments, html };
+  // The post body as the default theme wraps it (themes/spring/templates/post.html).
+  const prose = /<div class="prose"[^>]*>([\s\S]*?)<\/div>\s*<footer class="post-foot">/.exec(html)?.[1];
+  const text = prose === undefined ? "(no prose block)" : sha256hex(textOf(prose));
+  return { reader_status: 200, article_text_sha256: text, images, alternates, comments_shown: comments };
 }
 
-/** Item links of an RSS/Atom or JSON feed, or a sitemap's <loc>s, relative to the site, in order. */
-async function feedLinks(url, path, origin) {
+/** The first `<tag>` text in an XML fragment, or its `href` for an Atom link. */
+const xmlField = (xml, tag) => new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1] ?? "";
+
+/** A feed's items as { url, title, content }: RSS, Atom or JSON Feed. */
+function feedItems(path, text) {
+  if (path.endsWith(".json")) return JSON.parse(text).items.map((i) => ({ url: i.url, title: i.title ?? "", content: i.content_html ?? i.content_text ?? "" }));
+  if (text.includes("<entry")) {
+    return [...text.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => ({
+      url: (/<link\b[^>]*?href="([^"]+)"/.exec(e)?.[1] ?? "").replaceAll("&amp;", "&"), title: xmlField(e, "title"), content: xmlField(e, "content") || xmlField(e, "summary"),
+    }));
+  }
+  return [...text.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, i]) => ({ url: xmlField(i, "link"), title: xmlField(i, "title"), content: xmlField(i, "content:encoded") || xmlField(i, "description") }));
+}
+
+/**
+ * A feed's item links in order, and per item its title and a hash of its content (as
+ * `item <url>` fields, so a report names the post); a sitemap's <loc>s. Relative to the site.
+ */
+async function readFeed(url, path, origin) {
   const res = await fetch(url + path);
   const text = await res.text();
   if (res.status !== 200) return { reader_status: res.status };
-  const local = (u) => u.replace(origin, "");
-  let links;
-  if (path.endsWith(".json")) links = JSON.parse(text).items.map((i) => local(i.url));
-  else if (path.includes("sitemap")) links = [...text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => local(m[1]));
-  else if (text.includes("<entry")) links = [...text.matchAll(/<entry>[\s\S]*?<link\b[^>]*?href="([^"]+)"/g)].map((m) => local(m[1].replaceAll("&amp;", "&")));
-  else links = [...text.matchAll(/<item>[\s\S]*?<link>([^<]+)<\/link>/g)].map((m) => local(m[1]));
-  return { reader_status: 200, links };
+  const local = (u) => u.replaceAll(origin, "");
+  if (path.includes("sitemap")) return { reader_status: 200, links: [...text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => local(m[1])) };
+  const items = feedItems(path, text);
+  const fields = Object.fromEntries(items.map((i) => [`item ${local(i.url)}`, `${i.title} | ${sha256hex(local(i.content))}`]));
+  return { reader_status: 200, links: items.map((i) => local(i.url)), ...fields };
 }
 
 /**
  * A snapshot of the site a Worker at `url` serves from `state`: { "<object>": { label, ...fields } }.
- * `origin` is the site's origin as stored (absolute links are made relative to it, so a site
- * read back on another host compares equal).
+ * Absolute links are made relative to the stored `origin` setting, so a site read back on another
+ * host compares equal; the origin itself is compared by shape.
  */
 export async function snapshot({ state, url }) {
   const q = (sql) => d1Query(state, sql);
@@ -107,33 +131,41 @@ export async function snapshot({ state, url }) {
   const origin = setting.origin ?? url;
   const mainLang = setting.site_lang ?? "en";
   const out = {};
-  for (const k of OWNER_SETTINGS) out[`setting ${k}`] = { label: "", value: k === "origin" ? "(the site's origin)" : (setting[k] ?? null) };
+  for (const k of OWNER_SETTINGS) out[`setting ${k}`] = { label: "", value: setting[k] ?? null };
+  // Each run serves the site on its own local port: the row must exist and be an origin.
+  const o = setting.origin;
+  out["setting origin"].value = typeof o === "string" && /^https?:\/\/[^/]+$/.test(o) ? "(an http(s) origin)" : (o ?? null);
 
   for (const u of q("SELECT id, login, slug, display_name, role, password_hash, disabled_at FROM users ORDER BY id")) {
     out[`user ${u.id}`] = { label: u.login, login: u.login, slug: u.slug, display_name: u.display_name, role: u.role, password_hash_sha256: u.password_hash ? sha256hex(u.password_hash) : null, disabled: u.disabled_at !== null };
   }
-  for (const m of q("SELECT id, r2_key, mime, bytes, width, height, alt, variants_json FROM media ORDER BY id")) {
+  // R2 keys an item's commit queued for deletion (migration 0029).
+  const trash = q("SELECT key, media_id FROM media_trash ORDER BY key");
+  for (const m of q("SELECT id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, sha256, kind, stripped, clean_run FROM media ORDER BY id")) {
     const variants = JSON.parse(m.variants_json).map((v) => `${v.key} ${v.mime} ${v.width}x${v.height} ${v.bytes}`).sort();
-    out[`media ${m.id}`] = { label: m.r2_key, r2_key: m.r2_key, mime: m.mime, bytes: m.bytes, width: m.width, height: m.height, alt: m.alt, variants };
+    const { id, variants_json: _, ...row } = m;
+    out[`media ${id}`] = { label: m.r2_key, ...row, variants, trash_keys: trash.filter((t) => t.media_id === id).map((t) => t.key) };
   }
   for (const [key, o] of Object.entries(r2Media(state))) out[`r2 ${key}`] = { label: "", ...o };
 
-  const posts = q("SELECT id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, comments_enabled, cover_media_id FROM posts ORDER BY id");
+  const posts = q(`SELECT id, kind, translation_group, lang, slug, status, trashed_from, published_at, author_id, title, markdown, html, toc_json, excerpt,
+    pinned, comments_enabled, cover_media_id, series_id, series_position FROM posts ORDER BY id`);
   const tags = q("SELECT pt.post_id, t.slug FROM post_tags pt JOIN tags t ON t.id = pt.tag_id ORDER BY t.slug");
   for (const p of posts) {
     const path = postPath(p, mainLang);
     const group = posts.filter((g) => g.translation_group === p.translation_group).map((g) => `${g.lang}:${g.id}`).sort();
     const { html: _, images = {}, ...page } = await readPage(url, path, origin);
+    const { id: _id, translation_group: _g, markdown, html, toc_json, ...row } = p;
     out[`post ${p.id}`] = {
-      label: path, kind: p.kind, lang: p.lang, slug: p.slug, status: p.status, published_at: p.published_at, author_id: p.author_id,
-      title: p.title, markdown_sha256: sha256hex(p.markdown), translations: group, comments_enabled: p.comments_enabled, cover_media_id: p.cover_media_id,
+      label: path, ...row, markdown_sha256: sha256hex(markdown), html_sha256: sha256hex(html), toc_sha256: sha256hex(toc_json), translations: group,
       tags: tags.filter((t) => t.post_id === p.id).map((t) => t.slug), url: path, ...page,
       // One field per image, so a report names the image: "image /media/1/x.jpg <sha256> -> <sha256>".
       ...Object.fromEntries(Object.entries(images).map(([src, sha]) => [`image ${src}`, sha])),
     };
   }
-  for (const c of q("SELECT id, post_id, parent_id, author_name, body, status FROM comments ORDER BY id")) {
-    out[`comment ${c.id}`] = { label: c.author_name, post_id: c.post_id, parent_id: c.parent_id, author_name: c.author_name, body_sha256: sha256hex(c.body), status: c.status };
+  for (const c of q("SELECT id, post_id, parent_id, author_name, body, body_html, status, created_at FROM comments ORDER BY id")) {
+    const { id, body, body_html, ...row } = c;
+    out[`comment ${id}`] = { label: c.author_name, ...row, body_sha256: sha256hex(body), body_html_sha256: body_html === null ? null : sha256hex(body_html) };
   }
   for (const r of q("SELECT from_path, to_path FROM redirects ORDER BY from_path")) {
     // Stored with the language (/vi/old); readers of the main language open it without (/old).
@@ -149,11 +181,11 @@ export async function snapshot({ state, url }) {
   }
   const langs = [...new Set([mainLang, ...(setting.multilang === "by_lang" ? (setting.site_languages ?? []) : [])])];
   const feeds = ["/sitemap.xml", ...langs.flatMap((l) => (l === mainLang ? ["/feed.xml", "/feed.json"] : [`/${l}/feed.xml`, `/${l}/feed.json`]))];
-  for (const f of feeds) out[`feed ${f}`] = { label: "", ...(await feedLinks(url, f, origin)) };
+  for (const f of feeds) out[`feed ${f}`] = { label: "", ...(await readFeed(url, f, origin)) };
   return out;
 }
 
-const show = (v) => (typeof v === "string" ? v : JSON.stringify(v));
+const show = (v) => (v === undefined ? "(none)" : typeof v === "string" ? v : JSON.stringify(v));
 
 /**
  * The differences between two snapshots, one line each: "<object> (<label>): <field> <before> -> <after>",

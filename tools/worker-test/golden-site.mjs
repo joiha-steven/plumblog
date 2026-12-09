@@ -1,92 +1,23 @@
-// The golden sample blog (fixtures/upgrade/site.json) and the released Workers it is built with.
-// Used by upgrade.test.mjs; restore and Cloud drills (#650, #651) build the same site and compare
-// it with golden-check.mjs.
-import { spawnSync } from "node:child_process";
-import { createHash, pbkdf2, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// The golden sample blog (fixtures/upgrade/site.json), built through a Worker's own HTTP API
+// on a site `blog setup` made (golden-release.mjs), as its owner and a reader would.
+import { createHash, pbkdf2, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { startWorker, wrangler } from "./harness.mjs";
-
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FIXTURE_DIR = join(ROOT, "tools/worker-test/fixtures/upgrade");
-const REPO = "joiha-steven/plumblog";
 const COOKIE = "__Host-plumblog_session";
 // crates/auth STRETCH_ITERATIONS; the browser stretches the password before it is sent.
 const STRETCH_ITERATIONS = 600_000;
 const pbkdf2Async = promisify(pbkdf2);
 const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
-const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 
-/** The released versions to upgrade from (fixtures/upgrade/releases.json). */
-export const RELEASES = JSON.parse(readFileSync(join(FIXTURE_DIR, "releases.json"), "utf8")).releases;
 /** The sample blog. */
 export const SITE = JSON.parse(readFileSync(join(FIXTURE_DIR, "site.json"), "utf8"));
 const fixtureFile = (rel) => readFileSync(join(FIXTURE_DIR, rel));
-
-/**
- * The signed release bundle of `version`, unpacked: { dir, worker, assets, migrations }.
- * Downloaded once into the cache (CI keeps it with actions/cache, keyed on releases.json) and
- * always checked against the pinned sha256; a failed download or a wrong hash is an error,
- * never a skip.
- */
-export async function releaseBundle({ version, sha256 }) {
-  const name = `plumblog-bundle-v${version}.tar.gz`;
-  const cache = process.env.PLUMBLOG_RELEASE_CACHE ?? join(homedir(), ".cache/plumblog-releases");
-  const archive = join(cache, `${sha256}-${name}`);
-  if (!existsSync(archive)) {
-    const url = `https://github.com/${REPO}/releases/download/v${version}/${name}`;
-    let res;
-    try {
-      res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-    } catch (e) {
-      throw new Error(`could not download the v${version} release bundle from ${url}: ${e.message}`, { cause: e });
-    }
-    if (res.status !== 200) throw new Error(`could not download the v${version} release bundle: HTTP ${res.status} from ${url}`);
-    const bytes = Buffer.from(await res.arrayBuffer());
-    mkdirSync(cache, { recursive: true });
-    const tmp = `${archive}.${process.pid}.tmp`;
-    writeFileSync(tmp, bytes);
-    renameSync(tmp, archive);
-  }
-  const got = sha256hex(readFileSync(archive));
-  if (got !== sha256) {
-    rmSync(archive, { force: true });
-    throw new Error(`v${version} release bundle: sha256 ${got}, releases.json pins ${sha256}; the cached copy was removed`);
-  }
-  // Unpacked per run (a few MB, well under a second): no shared directory for parallel files to race on.
-  const dir = join(ROOT, "target/upgrade", `v${version}-${process.pid}-${randomUUID().slice(0, 8)}`);
-  mkdirSync(dir, { recursive: true });
-  const tar = spawnSync("tar", ["xzf", archive, "-C", dir], { encoding: "utf8" });
-  if (tar.status !== 0) throw new Error(`unpacking ${archive} failed: ${tar.stderr}`);
-  const meta = JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8"));
-  if (meta.version !== version) throw new Error(`${name} says it is version ${meta.version}`);
-  return { version, dir, worker: join(dir, "worker/entry.mjs"), assets: join(dir, "assets"), migrations: join(dir, "migrations"), remove: () => rmSync(dir, { recursive: true, force: true }) };
-}
-
-/** tools/wrangler.dev.toml with the bundle's migrations and its paths made absolute. */
-function bundleConfig(bundle) {
-  const text = readFileSync(join(ROOT, "tools/wrangler.dev.toml"), "utf8")
-    .replace(/^migrations_dir = .*$/m, `migrations_dir = ${JSON.stringify(bundle.migrations)}`)
-    .replace(/^main = .*$/m, `main = ${JSON.stringify(bundle.worker)}`)
-    .replace(/^directory = .*$/m, `directory = ${JSON.stringify(bundle.assets)}`);
-  const file = join(bundle.dir, "wrangler.toml");
-  writeFileSync(file, text);
-  return file;
-}
-
-/**
- * The secrets `blog setup` puts on a site (crates/cli/src/setup.rs new_webhook_key,
- * new_limit_key): 32 random bytes each, as base64 and as hex. Kept across the upgrade, as a
- * deploy keeps a Worker's secrets.
- */
-export function siteSecrets() {
-  return { WEBHOOK_KEY: randomBytes(32).toString("base64"), LIMIT_KEY: randomBytes(32).toString("hex") };
-}
 
 /** A Turnstile stand-in that passes the token "pass" for host 127.0.0.1. */
 export async function turnstileStub() {
@@ -103,33 +34,15 @@ export async function turnstileStub() {
   return { url: `http://127.0.0.1:${server.address().port}/verify`, close: () => server.close() };
 }
 
-/** Vars both Workers run with: the site's secrets and comments through the Turnstile stub. */
-export const siteVars = (secrets, stub) => ({ ...secrets, TURNSTILE_SECRET: "stub-secret", TURNSTILE_VERIFY_URL: stub.url });
-
-const SETUP_CODE = "GOLDN-SAMPL-EBLOG-SETUP";
-const SITE_ID = "golden-site-0001";
-
 /**
- * Starts the released Worker of `bundle` on the D1 and R2 in `state` (a fresh dir), as a site
- * that ran `blog setup`: its migrations, the site id, the origin, the Turnstile site key (with
- * the secret in `vars`; comments need both) and a one-time setup code.
+ * Vars a Worker runs with: the secrets `blog setup` put on the script, and Turnstile's check
+ * sent to the local stub.
  */
-export async function startRelease(bundle, state, vars) {
-  const config = bundleConfig(bundle);
-  wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], config);
-  const T = Date.now();
-  const seedSql = (url) => `INSERT INTO settings (key, value_json, updated_at) VALUES
-    ('site_id', ${sq(JSON.stringify(SITE_ID))}, ${T}),
-    ('origin', ${sq(JSON.stringify(url))}, ${T}),
-    ('turnstile_site_key', '"1x00000000000000000000AA"', ${T}),
-    ('setup_code_hash', ${sq(JSON.stringify(sha256hex(SETUP_CODE)))}, ${T}),
-    ('setup_code_expires_at', '${T + 86_400_000}', ${T});`;
-  return startWorker({ state, config, main: bundle.worker, assets: bundle.assets, vars, seedSql });
-}
+export const siteVars = (secrets, stub) => ({ ...secrets, TURNSTILE_VERIFY_URL: stub.url });
 
 /** The password as the browser sends it: PBKDF2 over the site id and login. */
-export async function stretched(login = SITE.owner.login, password = SITE.owner.password) {
-  const salt = `plumblog:${SITE_ID}:${login.toLowerCase()}`;
+export async function stretched(siteId, login = SITE.owner.login, password = SITE.owner.password) {
+  const salt = `plumblog:${siteId}:${login.toLowerCase()}`;
   return (await pbkdf2Async(password, salt, STRETCH_ITERATIONS, 32, "sha256")).toString("base64url");
 }
 
@@ -167,8 +80,8 @@ export function client(w, cookie = null) {
 }
 
 /** Signs in as the fixture's owner; returns the session token (throws with the reply on failure). */
-export async function signIn(w) {
-  const r = await client(w).call("POST", "/api/auth/login", { body: { login: SITE.owner.login, password: await stretched(), turnstile_token: "pass" } });
+export async function signIn(w, siteId) {
+  const r = await client(w).call("POST", "/api/auth/login", { body: { login: SITE.owner.login, password: await stretched(siteId), turnstile_token: "pass" } });
   if (r.status !== 200 || !r.session) throw new Error(`owner sign-in: HTTP ${r.status} ${r.text.slice(0, 300)}`);
   return r.session;
 }
@@ -193,14 +106,15 @@ async function uploadMedia(api, m) {
 }
 
 /**
- * Builds the sample blog on a freshly started release Worker: the owner (setup code), the
- * settings, media, posts (translation, renamed slug, draft, scheduled) and an approved reader
- * comment. Returns { cookie, ids } with the fixture's refs mapped to ids.
+ * Builds the sample blog on a Worker of a site `blog setup` just made: the owner (with setup's
+ * one-time `code`; `siteId` salts the password), the settings, media, posts (translation,
+ * renamed slug, draft, scheduled) and an approved reader comment. Returns the created items
+ * by fixture ref.
  */
-export async function buildSite(w, { scheduledAt = Date.now() + 86_400_000 } = {}) {
+export async function buildSite(w, { code, siteId, scheduledAt = Date.now() + 86_400_000 }) {
   const { owner } = SITE;
   const setup = await client(w).call("POST", "/api/auth/setup", {
-    body: { code: SETUP_CODE, login: owner.login, slug: owner.slug, display_name: owner.display_name, password: await stretched(), turnstile_token: "pass" },
+    body: { code, login: owner.login, slug: owner.slug, display_name: owner.display_name, password: await stretched(siteId), turnstile_token: "pass" },
   });
   if (setup.status !== 201 || !setup.session) throw new Error(`owner setup: HTTP ${setup.status} ${setup.text.slice(0, 300)}`);
   const api = client(w, setup.session);

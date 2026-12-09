@@ -1,19 +1,28 @@
-# Upgrade golden test from released bundles
+# Upgrade golden test from released versions
 
 Date: 2026-12-10. Issue #649.
 
-No test proved that a real owner's data survives an upgrade item by item. `upgrade.test.mjs` now
-starts from each released version: the signed release bundle (not a rebuild of the tag, so no
-Rust build and the exact bytes owners run), with its sha256 pinned in
-`tools/worker-test/fixtures/upgrade/releases.json` and cached in CI. The bundle builds the sample
-blog `fixtures/upgrade/site.json` through its own HTTP API. The upgrade then does what `blog deploy` does,
-on the same local D1 and R2: it applies this tree's migrations (recorded in `d1_migrations`, as
-the CLI records them) and starts this tree's Worker with the site's same secrets.
+No test proved that a real owner's data survives an upgrade item by item. `upgrade.test.mjs`
+now starts from each released version in `tools/worker-test/fixtures/upgrade/releases.json`. It
+uses the signed release assets (the Worker bundle and the `blog` CLI for the test machine, each
+with its sha256 pinned, cached in CI). Nothing is rebuilt from the tag.
 
-`golden-check.mjs` snapshots storage and reader output, keyed by object, and reports one line per
-differing field. The test fails on any line. It also proves the checker works: in a copy of the
-site, one image is swapped for other bytes of the same size, and the checker must name only
-that image.
+The upgrade runs the real code paths. The release's own `blog setup` makes the site, and this
+tree's own `blog deploy` upgrades it. Deploy runs its export, its migrations with the
+post-migration syncs, generated keys, plan and markers. Both CLIs talk to the CLI tests' fake
+Cloudflare API, served by `crates/cli/examples/fake_cf_serve`, whose D1 database is the SQLite
+file `wrangler dev` serves. The R2 objects the deploy writes through the API are copied into the
+local bucket, and both Workers run with the secrets setup put.
 
-The scheduled post is published by moving its time to now, because workerd has no fake clock.
-A new release joins with one line in `releases.json` (skill `release`).
+Two things differ from Cloudflare:
+- The Worker the deploy uploads goes to the fake. The local Worker serving the site is the same
+  build.
+- The site runs on a local origin, so the checker compares the origin row by shape.
+
+`golden-check.mjs` snapshots storage and reader output, keyed by object, and reports one line
+per differing field. The test proves the checker works with two mutations of a copy of the
+site: an image swapped for bytes of the same size, and a post's stored HTML blanked. Each must
+be named exactly.
+
+workerd has no fake clock, so the scheduled post is published by moving its time to now. A new
+release joins with one entry in `releases.json` (skill `release`).

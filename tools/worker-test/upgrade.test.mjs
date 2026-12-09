@@ -1,64 +1,95 @@
 // A real owner's site survives an upgrade item by item (#649). For each released version in
-// fixtures/upgrade/releases.json: the signed release bundle builds the sample blog
-// (fixtures/upgrade/site.json) through its own API; then the upgrade `blog deploy` makes, on
-// the same local D1 and R2: this tree's migrations recorded in d1_migrations, then this tree's
-// Worker with the site's same secrets. golden-check.mjs compares before and after per object and
-// field. A deploy also moves keys from `generated_keys` into secrets; a `blog setup` site (this
-// one) has its secrets already and no such row, so both Workers get the same WEBHOOK_KEY and
-// LIMIT_KEY, as the deploy keeps them.
+// fixtures/upgrade/releases.json:
+//   1. the release's own `blog setup` makes the site (D1 with its migrations, secrets, settings,
+//      setup code) against the CLI tests' fake Cloudflare API, whose D1 is the local file;
+//   2. the release's Worker serves it, and the sample blog (fixtures/upgrade/site.json) is built
+//      through its HTTP API as an owner and a reader would; snapshot;
+//   3. this tree's `blog deploy` upgrades it: export, migrations, the post-migration syncs,
+//      generated keys, plan and markers, as on Cloudflare; the R2 objects it wrote are copied
+//      into the local bucket;
+//   4. this tree's Worker serves the same D1 and R2 with the secrets setup put; snapshot.
+// golden-check.mjs compares the two per object and field. What differs from Cloudflare: the
+// Worker the deploy uploads goes to the fake (the local one is the same build), and the site is
+// served on a local origin.
 import assert from "node:assert/strict";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
 import { diff, r2BlobPath, r2Media, report, snapshot } from "./golden-check.mjs";
-import { RELEASES, SITE, buildSite, client, releaseBundle, signIn, siteSecrets, siteVars, startRelease, turnstileStub } from "./golden-site.mjs";
-import { d1Exec, d1Query, makeStateDir, startWorker, wrangler } from "./harness.mjs";
+import { RELEASES, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
+import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
 const setOrigin = (url) => `UPDATE settings SET value_json = '${JSON.stringify(url)}' WHERE key = 'origin';`;
+const CRON = `/cdn-cgi/local/scheduled?cron=${encodeURIComponent("*/10 * * * *")}`;
+const head = buildHeadCli();
+
+/** Starts this tree's Worker on a copy of `state` with one change made by `mutate(copyDir)`; returns its snapshot. */
+async function mutated(state, vars, mutate) {
+  const copy = makeStateDir();
+  try {
+    cpSync(state, copy.dir, { recursive: true });
+    mutate(copy.dir);
+    const w = await startWorker({ state: copy.dir, vars, seedSql: setOrigin });
+    try {
+      return await snapshot({ state: copy.dir, url: w.url });
+    } finally {
+      await w.stop();
+    }
+  } finally {
+    copy.remove();
+  }
+}
 
 for (const release of RELEASES) {
   describe(`upgrade from v${release.version}`, () => {
-    let stub, bundle, stateDir, head, site, beforeSnap, afterSnap;
-    const vars = () => siteVars(secrets, stub);
-    const secrets = siteSecrets();
+    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut;
     const workers = [];
 
     before(async () => {
       stub = await turnstileStub();
-      bundle = await releaseBundle(release);
+      rel = await released(release);
       stateDir = makeStateDir();
-      const old = await startRelease(bundle, stateDir.dir, vars());
+      fake = await fakeCloudflare(head.fake, stateDir.dir, rel.bundle);
+      site = setUpSite(rel, fake);
+      secrets = (await fake.dump()).secrets.plumblog;
+      const old = await startRelease(rel, stateDir.dir, siteVars(secrets, stub), setOrigin);
       workers.push(old);
-      site = await buildSite(old);
+      const siteId = JSON.parse(d1Query(stateDir.dir, "SELECT value_json FROM settings WHERE key = 'site_id'")[0].value_json);
+      built = { siteId, ...(await buildSite(old, { code: site.code, siteId })) };
       beforeSnap = await snapshot({ state: stateDir.dir, url: old.url });
       await old.stop({ keepState: true });
-      // The upgrade: this tree's migrations (the ones the release lacks), then this tree's Worker.
-      wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", stateDir.dir]);
-      // A restarted local Worker gets another port; the site's origin moves with it (snapshots
-      // compare links relative to the origin, so this is no difference).
-      head = await startWorker({ state: stateDir.dir, vars: vars(), seedSql: setOrigin });
-      workers.push(head);
-      afterSnap = await snapshot({ state: stateDir.dir, url: head.url });
-      // Both snapshots as JSON, for a person reading what was compared.
-      if (process.env.GOLDEN_DUMP) writeFileSync(process.env.GOLDEN_DUMP, JSON.stringify({ beforeSnap, afterSnap }, null, 1));
+
+      deployOut = deploy(head, site, fake);
+      const deployed = await fake.dump();
+      assert.deepEqual(deployed.secrets.plumblog, secrets, "the deploy keeps the secrets setup put");
+      mirrorR2(deployed.objects, stateDir.dir);
+      worker = await startWorker({ state: stateDir.dir, vars: siteVars(secrets, stub), seedSql: setOrigin });
+      workers.push(worker);
+      afterSnap = await snapshot({ state: stateDir.dir, url: worker.url });
+      // Both snapshots and the CLIs' output as JSON, for a person reading what was compared.
+      if (process.env.GOLDEN_DUMP) writeFileSync(process.env.GOLDEN_DUMP, JSON.stringify({ beforeSnap, afterSnap, setup: site.out, deploy: deployOut }, null, 1));
     });
     after(async () => {
       await Promise.all(workers.map((w) => w.stop()));
+      fake?.close();
       stateDir?.remove();
-      bundle?.remove();
+      rel?.remove();
+      if (site) rmSync(site.dir, { recursive: true, force: true });
       stub?.close();
     });
 
-    const postOf = (ref) => afterSnap[`post ${site.posts[ref].id}`];
+    const postOf = (ref) => afterSnap[`post ${built.posts[ref].id}`];
 
     test("every object and field comes through unchanged", () => {
       const lines = diff(beforeSnap, afterSnap);
       console.log(report(`v${release.version} -> this tree`, beforeSnap, lines));
       assert.deepEqual(lines, []);
       const applied = d1Query(stateDir.dir, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
-      const shipped = readdirSync(bundle.migrations).filter((f) => f.endsWith(".sql"));
-      assert.deepEqual(applied.slice(0, shipped.length), shipped.sort(), "the release's migrations come first");
-      assert.ok(applied.length > shipped.length, "this tree's migrations ran on top");
+      const shipped = readdirSync(rel.bundle.migrations).filter((f) => f.endsWith(".sql")).sort();
+      const mine = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).sort();
+      assert.deepEqual(applied, mine, "setup ran the release's migrations, deploy ran this tree's on top");
+      assert.deepEqual(applied.slice(0, shipped.length), shipped);
     });
 
     test("the draft stays private after the upgrade", async () => {
@@ -69,83 +100,99 @@ for (const release of RELEASES) {
         assert.equal(feed.reader_status, 200, key);
         assert.ok(!feed.links.some((l) => l.includes(draft.slug)), `${key} lists the draft`);
       }
-      const home = await (await fetch(head.url + "/")).text();
+      const home = await (await fetch(worker.url + "/")).text();
       assert.ok(!home.includes(draft.title), "the home page shows the draft's title");
-      const anon = await client(head).call("GET", `/api/v1/posts/${site.posts.draft.id}`);
+      const anon = await client(worker).call("GET", `/api/v1/posts/${built.posts.draft.id}`);
       assert.ok([401, 403, 404].includes(anon.status), `the API gives the draft to anyone: ${anon.status}`);
     });
 
     test("the owner signs in with the password set under the old version", async () => {
-      const cookie = await signIn(head);
-      const me = await client(head, cookie).ok("GET", "/api/auth/me");
+      const cookie = await signIn(worker, built.siteId);
+      const me = await client(worker, cookie).ok("GET", "/api/auth/me");
       assert.equal(me.json.login ?? me.json.user?.login, SITE.owner.login);
     });
 
-    test("readers get the same pages: images, language links, comment, redirect, feeds", () => {
+    test("readers get the same pages: text, images, language links, comment, redirect, feeds", () => {
       const pho = postOf("pho");
       const en = postOf("pho-en");
       const photo = Object.entries(r2Media(stateDir.dir)).find(([k]) => k.endsWith("/bat-pho.jpg"));
       assert.ok(photo, "the photo is in R2");
       for (const p of [pho, en]) {
         assert.equal(p.reader_status, 200, p.url);
+        assert.match(p.article_text_sha256, /^[0-9a-f]{64}$/, `${p.url}: the article text is read`);
         const shown = Object.entries(p).find(([field]) => field.startsWith("image /media/") && field.endsWith("/bat-pho.jpg"));
         assert.ok(shown, `${p.url} shows the photo`);
         assert.equal(shown[1], photo[1].sha256, `${p.url}: the photo's bytes are the stored ones`);
       }
-      assert.deepEqual(pho.alternates.en, en.url, "vi -> en link");
-      assert.deepEqual(en.alternates.vi, pho.url, "en -> vi link");
-      const comment = Object.values(site.comments)[0];
+      assert.equal(pho.alternates.en, en.url, "vi -> en link");
+      assert.equal(en.alternates.vi, pho.url, "en -> vi link");
+      const comment = Object.values(built.comments)[0];
       assert.ok(pho.comments_shown.includes(comment), "the approved comment shows on the post");
       const moved = afterSnap["redirect /vi/pho-ha-noi-cu"];
       assert.equal(moved?.reader["/pho-ha-noi-cu"], "301 /pho-ha-noi", "the old slug redirects to the new one");
-      const published = ["pho", "pho-en"].map(postOf);
-      const feeds = Object.entries(afterSnap).filter(([k]) => /feed \/(\w\w\/)?feed\./.test(k));
-      for (const p of published) {
+      const feeds = Object.entries(afterSnap).filter(([k]) => /^feed \/(\w\w\/)?feed\./.test(k));
+      for (const p of [pho, en]) {
         const listed = feeds.flatMap(([, f]) => f.links).filter((l) => l === p.url);
         assert.equal(listed.length, 2, `${p.url} is in its language's feed.xml and feed.json once each`);
+        for (const [key, f] of feeds.filter(([, f]) => f.links.includes(p.url))) assert.ok(f[`item ${p.url}`]?.startsWith(`${p.title} | `), `${key}: ${f[`item ${p.url}`]}`);
       }
     });
 
-    test("the scheduled post publishes exactly once under the new Worker", async () => {
-      const id = site.posts.later.id;
+    test("the scheduled post publishes exactly once, by the new Worker's cron", async () => {
+      const id = built.posts.later.id;
       assert.equal(postOf("later").status, "scheduled");
       assert.equal(postOf("later").reader_status, 404, "not readable before its time");
       // workerd has no fake clock: the post's time moves to just now instead of the clock to
-      // its time. An UPDATE, so the triggers that track the next due time see it.
+      // its time. An UPDATE, so the triggers that track the next due time see it. No page is
+      // viewed until the cron has run, so the cron is what publishes it.
       d1Exec(stateDir.dir, `UPDATE posts SET published_at = ${Date.now() - 1000} WHERE id = ${id}`);
       const { version } = d1Query(stateDir.dir, `SELECT version FROM posts WHERE id = ${id}`)[0];
-      const cron = `/cdn-cgi/local/scheduled?cron=${encodeURIComponent("*/10 * * * *")}&time=${Date.now()}`;
-      await Promise.all([fetch(head.url + cron), fetch(head.url + "/en/"), fetch(head.url + cron), fetch(head.url + "/")].map(async (r) => (await r).arrayBuffer()));
-      const row = () => d1Query(stateDir.dir, `SELECT status, version FROM posts WHERE id = ${id}`)[0];
-      assert.deepEqual({ ...row() }, { status: "published", version: version + 1 }, "published by one write");
-      await (await fetch(head.url + cron)).arrayBuffer();
+      const row = () => ({ ...d1Query(stateDir.dir, `SELECT status, version FROM posts WHERE id = ${id}`)[0] });
+      const cron = async () => {
+        const res = await fetch(`${worker.url}${CRON}&time=${Date.now()}`);
+        await res.arrayBuffer();
+        return res.status;
+      };
+      assert.deepEqual(await Promise.all([cron(), cron()]), [200, 200], "both cron runs answer 200");
+      assert.deepEqual(row(), { status: "published", version: version + 1 }, "published by one write");
+      assert.equal(await cron(), 200);
       assert.equal(row().version, version + 1, "a later cron run publishes nothing again");
-      const page = await fetch(`${head.url}/en/${SITE.posts.find((p) => p.ref === "later").slug}`);
-      assert.equal(page.status, 200);
-      const feed = await (await fetch(`${head.url}/en/feed.json`)).json();
-      assert.equal(feed.items.filter((i) => i.url.endsWith("/next-week")).length, 1, "in the feed once");
+      const later = SITE.posts.find((p) => p.ref === "later");
+      assert.equal((await fetch(`${worker.url}/en/${later.slug}`)).status, 200);
+      const feed = await (await fetch(`${worker.url}/en/feed.json`)).json();
+      assert.equal(feed.items.filter((i) => i.url.endsWith(`/${later.slug}`)).length, 1, "in the feed once");
     });
 
-    test("the checker flags a swapped image of the same size, and only that image", async () => {
-      // A copy of the upgraded site, one stored image's bytes replaced by others of its size.
-      const copy = makeStateDir();
-      cpSync(stateDir.dir, copy.dir, { recursive: true });
-      const [key] = Object.entries(r2Media(copy.dir)).find(([k]) => k.endsWith("/bat-pho.jpg"));
-      const blob = r2BlobPath(copy.dir, key);
-      assert.ok(blob, `no stored bytes for ${key}`);
-      const bytes = readFileSync(blob);
-      writeFileSync(blob, Buffer.from(bytes.map((b) => b ^ 0xff)));
-      const w = await startWorker({ state: copy.dir, vars: vars(), seedSql: setOrigin });
-      workers.push(w);
-      const clean = await snapshot({ state: stateDir.dir, url: head.url });
-      const swapped = await snapshot({ state: copy.dir, url: w.url });
-      const lines = diff(clean, swapped);
-      console.log(report("swapped image", clean, lines));
-      assert.ok(lines.length > 0, "the swap is found");
-      assert.ok(lines.some((l) => l.startsWith(`r2 ${key}: sha256 `)), "the R2 object is named with its sha256");
-      for (const l of lines) assert.ok(l.includes(key.split("/").pop()), `a line about something else: ${l}`);
-      await w.stop();
-      copy.remove();
+    test("the checker names exactly what a same-size image swap and a blanked post change", async () => {
+      const vars = siteVars(secrets, stub);
+      const clean = await snapshot({ state: stateDir.dir, url: worker.url });
+      // One stored image's bytes replaced by others of its size.
+      const [key, stored] = Object.entries(r2Media(stateDir.dir)).find(([k]) => k.endsWith("/bat-pho.jpg"));
+      const swapped = await mutated(stateDir.dir, vars, (dir) => {
+        const blob = r2BlobPath(dir, key);
+        assert.ok(blob, `no stored bytes for ${key}`);
+        writeFileSync(blob, Buffer.from(readFileSync(blob).map((b) => b ^ 0xff)));
+      });
+      const swapLines = diff(clean, swapped);
+      console.log(report("swapped image", clean, swapLines));
+      assert.ok(Object.keys(r2Media(stateDir.dir)).length >= 3, "the site holds other images that must not be named");
+      const changed = swapped[`r2 ${key}`].sha256;
+      assert.equal(swapped[`r2 ${key}`].size, stored.size, "same size");
+      assert.notEqual(changed, stored.sha256);
+      const src = `/media/${built.media.photo.id}/bat-pho.jpg`;
+      assert.deepEqual(swapLines, [
+        `r2 ${key}: sha256 ${stored.sha256} -> ${changed}`,
+        `post ${built.posts.pho.id} (${postOf("pho").url}): image ${src} ${stored.sha256} -> ${changed}`,
+        `post ${built.posts["pho-en"].id} (${postOf("pho-en").url}): image ${src} ${stored.sha256} -> ${changed}`,
+      ]);
+      // One post's stored HTML blanked.
+      const pid = built.posts["pho-en"].id;
+      const blanked = await mutated(stateDir.dir, vars, (dir) => d1Exec(dir, `UPDATE posts SET html = '' WHERE id = ${pid}`));
+      const blankLines = diff(clean, blanked);
+      console.log(report("blanked post html", clean, blankLines));
+      const url = postOf("pho-en").url;
+      assert.ok(blankLines.some((l) => l.startsWith(`post ${pid} (${url}): html_sha256 `)), "the stored HTML is named");
+      for (const l of blankLines) assert.ok(l.startsWith(`post ${pid} (`) || l.includes(`item ${url} `), `a line about something else: ${l}`);
     });
   });
 }
