@@ -1,0 +1,1 @@
+- Spring can put a frame around post pictures. Turn on "Frame pictures" in the theme settings, then pick the width (1 to 60 pixels) and the color for light and dark. It is off by default, and on a phone the frame never takes more than 4% of the screen width (#501).

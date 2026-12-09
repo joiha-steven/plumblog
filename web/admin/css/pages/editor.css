@@ -22,7 +22,7 @@
 .ed-write .col { padding-block: 0 var(--write-tail); }
 .ed-preview .col { padding-block: var(--sp-40) var(--preview-tail); }
 .title-in { display: block; width: 100%; margin: var(--stack) 0 var(--sp-12); padding: var(--sp-8) 0; border: 0; background: transparent; resize: none; overflow: hidden; outline: none; font: var(--type-write-title); font-family: var(--w-display); letter-spacing: var(--ls-write-title); color: var(--ink-text); }
-.title-in::placeholder, .cm-placeholder { color: var(--mark) !important; }
+.title-in::placeholder, .cm-placeholder { color: var(--placeholder) !important; }
 /* Focus mode: chrome fades, only the current line stays bright. */
 .ed.focus .ed-top { opacity: 0; }
 .ed.focus .ed-top:focus-within { opacity: 1; }
@@ -47,7 +47,7 @@
 .fr-title { white-space: pre-wrap; overflow-wrap: break-word; }
 /* Nothing in the frame can be edited, so nothing in it can be selected either: no selection, no caret. */
 [data-frame] .col { user-select: none; -webkit-user-select: none; }
-.fr-title:empty::before { content: attr(data-placeholder); color: var(--mark); }
+.fr-title:empty::before { content: attr(data-placeholder); color: var(--placeholder); }
 /* Upload card shown in the text while an image is compressed and sent. */
 .cm-upload { padding-block: var(--sp-12); }
 .up { display: grid; gap: var(--sp-12); padding: var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background: var(--field); color: var(--muted); font: var(--type-small); }

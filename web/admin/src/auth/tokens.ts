@@ -14,7 +14,7 @@ import { seg } from "../seg";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
 import { createToken } from "./flows";
 import { reauthForm } from "./reauth";
-import { chars, field, message } from "./screens";
+import { chars, field, message } from "./fields";
 
 const MAX_NAME = 64;
 const DAY = 86_400_000;

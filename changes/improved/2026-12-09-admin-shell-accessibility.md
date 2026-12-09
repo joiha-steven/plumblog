@@ -1,0 +1,1 @@
+- The admin's side menu works better with a screen reader: it reads as a list, the icon-only menu on tablets names every link (and shows the name on hover), and a page still loading or failed to load keeps its title.

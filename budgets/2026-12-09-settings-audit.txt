@@ -1,0 +1,2 @@
+# why: Settings forms (2026-12-09 audit): the Save row of General and of the theme options stays at the bottom of the view (sticky, with the strip above the phone bar filled). Measured with the sections polish: css 22746 -> 22841 (cap 22818); this part is the larger share.
+css 80
