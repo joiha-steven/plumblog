@@ -23,7 +23,7 @@ jobs:
   # then scripts/perf; shards 2 to 7 each build and run a sixth of the Worker test files, balanced
   # on measured time, each held under 75% of the cap (shards.json, rebalance.mjs, #288). Every step runs in exactly one job. Three
   # test shards ran ~570 s against the 600 s cap (2026-12-05); four reached 530 s on main and cut
-  # PR runs at the cap (2026-12-07); six keep each under 75% (five measured 465 s on 2026-12-09, 77%).
+  # PR runs at the cap (2026-12-07); six keep each under 75% (five projected to 465 s, 77%, on 2026-12-09 times; seven measured 304 to 456 s).
   shard:
     name: check shard ${{ matrix.shard }}/7
     runs-on: ubuntu-latest
