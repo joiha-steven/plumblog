@@ -55,7 +55,7 @@
       const answer = (id, name) => {
         reply.value = id;
         bar.hidden = !id;
-        if (id) label.textContent = label.dataset.label.replace("@@", name);
+        if (id) label.textContent = label.dataset.label.replace("@@", () => name);
       };
       section.addEventListener("click", (e) => {
         const a = e.target.closest("a.reply");

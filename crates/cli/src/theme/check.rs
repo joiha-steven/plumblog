@@ -483,6 +483,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     out.extend(missing_asset_findings(files, src, manifest.as_ref()));
     out.extend(fallback_template_findings(files));
     out.extend(super::renamed::check(files.iter()));
+    out.extend(super::comments::check(files.iter()));
     out.extend(render_findings(&theme, files));
     for (path, text) in files.iter() {
         if has_ext(path, "css") && !path.starts_with("assets/") {

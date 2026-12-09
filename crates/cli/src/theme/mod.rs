@@ -2,6 +2,7 @@
 //! Validation is the render crate's own loader, so a folder that passes loads in the Worker.
 
 pub mod check;
+mod comments;
 pub mod contract;
 pub mod contrast;
 pub mod dev;

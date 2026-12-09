@@ -46,7 +46,7 @@ const addressOf = (client) => {
 };
 
 /** One form post: the status, where it went, the key it set, and the Set-Cookie line. */
-async function send(fields, { client = "default", key, slug = POST, token = "pass" } = {}) {
+async function send(fields, { client = "default", key, slug = POST, token = "pass", origin = worker.url, fetchSite } = {}) {
   const body = new URLSearchParams({ ...(token === null ? {} : { "cf-turnstile-response": token }), ...fields }).toString();
   const res = await fetch(`${worker.url}${slug}/comments`, {
     method: "POST",
@@ -54,6 +54,8 @@ async function send(fields, { client = "default", key, slug = POST, token = "pas
     headers: {
       "content-type": "application/x-www-form-urlencoded",
       "cf-connecting-ip": addressOf(client),
+      ...(origin ? { origin } : {}),
+      ...(fetchSite ? { "sec-fetch-site": fetchSite } : {}),
       ...(key ? { cookie: `${COOKIE}=${key}` } : {}),
     },
     body,
@@ -270,7 +272,7 @@ test("edit and delete need no Turnstile token, but the address limiter still cou
   for (let i = 0; i < 7; i++) seen.push((await send({ action: "edit", id: String(c.id), body: `e${i}` }, { client: "nw-flood", key, token: null })).to);
   assert.equal(seen.filter((t) => t === to("edited")).length, 5);
   assert.deepEqual(seen.slice(5), [error("comments.rate_limited"), error("comments.rate_limited")]);
-  // A wrong key is still refused, and costs the same limiter.
+  // A wrong key is refused before the limiter: it writes nothing.
   assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-5", key: "b".repeat(64), token: null })).to, error("auth.forbidden"));
   assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-6", key, token: null })).to, to("deleted"));
 });
@@ -304,4 +306,74 @@ test("the post page shows a thread: replies nest under their root, a reply to a 
   const gone = await send({ action: "forget" }, { client: "forgetter", token: null });
   assert.equal(gone.to, to("forgotten"));
   assert.match(gone.setCookie, /Max-Age=0/);
+});
+
+const limiterRows = () => sql("SELECT count(*) AS n FROM login_failures")[0].n;
+
+test("a flood of junk keys on edit and delete writes no limiter row", async () => {
+  const { key } = await trusted("junk-owner");
+  await send({ name: "Ann", body: "mine" }, { client: "junk-owner", key });
+  const c = last();
+  const before = limiterRows();
+  for (let i = 0; i < 12; i++) {
+    const action = i % 2 ? "delete" : "edit";
+    const r = await send({ action, id: String(c.id), body: "x" }, { client: "junk-flood", key: `${i}`.repeat(64).slice(0, 64), token: null });
+    assert.equal(r.to, error("auth.forbidden"), action);
+  }
+  assert.equal(limiterRows(), before, "junk keys wrote 0 limiter rows");
+  assert.equal(row(c.id).body, "mine");
+  assert.equal(row(c.id).status, "approved");
+});
+
+test("without a token, another browser's real key, a closed window and a locked edit are each refused and change nothing", async () => {
+  const { key } = await trusted("tokenless");
+  await send({ name: "Ann", body: "original" }, { client: "tokenless", key });
+  const c = last();
+  const other = await trusted("tokenless-other", "Bob");
+  const same = () => row(c.id);
+  const unchanged = () => {
+    assert.equal(same().body, "original");
+    assert.equal(same().status, "approved");
+    assert.equal(same().edited_at, null);
+  };
+  for (const action of ["edit", "delete"]) {
+    assert.equal((await send({ action, id: String(c.id), body: "x" }, { client: `tl-a-${action}`, key: other.key, token: null })).to, error("auth.forbidden"), `other browser ${action}`);
+    unchanged();
+  }
+  sql(`UPDATE comments SET edit_locked = 1 WHERE id = ${c.id}`);
+  for (const action of ["edit", "delete"]) {
+    assert.equal((await send({ action, id: String(c.id), body: "x" }, { client: `tl-b-${action}`, key, token: null })).to, error("comments.closed"), `locked ${action}`);
+    unchanged();
+  }
+  sql(`UPDATE comments SET edit_locked = 0, created_at = ${Date.now() - WINDOW_MS - 60_000} WHERE id = ${c.id}`);
+  for (const action of ["edit", "delete"]) {
+    assert.equal((await send({ action, id: String(c.id), body: "x" }, { client: `tl-c-${action}`, key, token: null })).to, error("comments.closed"), `after the window ${action}`);
+    unchanged();
+  }
+});
+
+test("edit, delete and forget from another origin are refused and change nothing", async () => {
+  const { key } = await trusted("csrf");
+  await send({ name: "Ann", body: "keep me" }, { client: "csrf", key });
+  const c = last();
+  const before = sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0];
+  const attempts = [
+    { origin: "https://evil.example" },
+    { origin: "https://sub." + new URL(worker.url).host },
+    { origin: null, fetchSite: "cross-site" },
+    { origin: null, fetchSite: "same-site" },
+    { origin: null },
+  ];
+  let n = 0;
+  for (const how of attempts) for (const action of ["edit", "delete", "forget"]) {
+    const r = await send({ action, id: String(c.id), body: "hijacked" }, { client: `csrf-${n++}`, key, token: null, ...how });
+    assert.equal(r.to, error("auth.forbidden"), `${action} ${JSON.stringify(how)}`);
+    assert.equal(r.setCookie, null, "the cookie is not dropped");
+  }
+  assert.equal(row(c.id).body, "keep me");
+  assert.equal(row(c.id).status, "approved");
+  assert.deepEqual(sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0], before);
+  // The same request from this site, either way the browser marks it, goes through.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "fine" }, { client: "csrf-ok-1", key, token: null })).to, to("edited"));
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "fine too" }, { client: "csrf-ok-2", key, token: null, origin: null, fetchSite: "same-origin" })).to, to("edited"));
 });

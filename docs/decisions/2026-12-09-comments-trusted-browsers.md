@@ -34,9 +34,13 @@ one level deep, and an author may fix or take back a comment for 15 minutes.
   route table is unchanged and a new comment or reply passes Turnstile and the per-address gate.
   Edit and delete (C3a) carry no Turnstile token: the key is an HttpOnly `__Host-` SameSite cookie
   bound to that browser's own comments, so a bot gains nothing it did not already pass
-  Turnstile for, and the widget would only add friction and weight to a small form. They stay
-  behind the same per-address limiter as posts (every attempt counts; a wrong key costs a D1 read
-  like a post does). Forget only clears the cookie, behind no check at all.
+  Turnstile for, and the widget would only add friction and weight to a small form. Because
+  `SameSite=Lax` still sends the cookie from a sibling subdomain, all three also refuse unless
+  `Origin` is the site's origin (or, with no `Origin`, `Sec-Fetch-Site: same-origin`). Edit and
+  delete first check, with two reads and no write, that the key is a browser that wrote that
+  comment, and only then pass the per-address limiter: a junk key is a cheap refusal and never
+  writes a limiter row (review of C3a: with no token in front, counting it let a flood fill the
+  table). Forget only clears the cookie, behind no Turnstile.
 - **Schema.** Migration 0041 adds `commenters` and five columns on `comments`
   (`commenter_id`, `author_user_id`, `reply_to_id`, `edited_at`, `edit_locked`), nothing backfilled. Each new
   foreign key has a partial index (`WHERE col IS NOT NULL`): a parent delete finds children by
