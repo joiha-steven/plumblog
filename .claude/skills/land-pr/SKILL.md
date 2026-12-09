@@ -6,11 +6,11 @@ description: Get a plumblog change from a branch to merged on main under branch 
 # Land a PR
 
 `main` is protected:
-- the status `check` is required, and it applies to admins too;
+- the statuses `check` and `fresh` are required, and they apply to admins too;
 - force-push and deletion are blocked;
 - direct pushes are rejected.
 
-Everything lands through a PR whose `check` is green. The main session merges. Never use
+Everything lands through a PR whose `check` and `fresh` are green. The main session merges. Never use
 `--no-verify`, `push -f`/`--force-with-lease`, `rebase` on a pushed branch, or a bare `git stash`.
 
 ## 1. Branch
@@ -65,6 +65,7 @@ Don't poll CI: Auto-fix and the main session watch it.
 - A new push cancels the PR's older run, so only the latest commit's run counts.
 - A rerun re-tests its run's old merge commit, not today's main (#498 and #501 broke main that
   way): rerun only if main has not moved since; else merge main and push.
+- `fresh` (required too) re-runs the text rules on the PR merged with main's tip as main moves: red = merge main.
 - Logs: `gh run view <run-id> --job <job-id> --log`. Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
 
 A failure unrelated to the change (a flaky test also seen on main): rerun only the failed jobs with
@@ -80,10 +81,6 @@ git fetch -q origin && git merge origin/main
 git add <resolved files> && git commit --no-edit   # the hook runs the fast check
 git push
 ```
-
-Decisions are one file each in `docs/decisions/`, so they do not conflict. A branch from before
-that split that still adds a `- YYYY-MM-DD ...` line to ARCHITECTURE's Decision log: move the line
-into its own `docs/decisions/YYYY-MM-DD-<slug>.md` (text unchanged); `scripts/check` refuses it.
 
 For a conflict in code, resolve it by reading both sides. If tests change meaning, say so on the PR.
 
@@ -103,10 +100,13 @@ not a speed gate.
 
    Never raise the cap without the timing table in the PR.
 
-## 6b. admin-build or check says a size cap is exceeded
+## 6b. Size caps: never guess the number
 
-Do not edit the base number: add one file in `budgets/` (format: docs/ARCHITECTURE.md, Budgets).
-After merging main in, re-measure only your own growth; the file never conflicts.
+A cap failure prints the line to add, e.g. `add the line 'guides-js 825'` (growth + 3). Put it in
+this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line; never edit the base.
+- Use CI's number from a run on a merge with current main: a local build or an older main
+  measures other bytes (#572 re-measured three times).
+- Main moved and CI fails it again: merge main, push, add the newly printed amount to that line.
 
 ## 7. After merge: clean up
 
