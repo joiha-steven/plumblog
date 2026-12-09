@@ -147,6 +147,16 @@ const FRAGILE = themeJson("paper", (f) => ({
   "templates/post.html": f["templates/post.html"].replace("<h1>{{ post.title }}</h1>", "<h1>{{ post.nope.deeper }}</h1>"),
 }));
 
+/** A theme that tries to loosen the reader's security headers from its templates: `<meta http-equiv>` can only
+    add a policy in the browser, and the Worker must never read one into a header (docs/ARCHITECTURE.md, Reader site). */
+const LOOSE_META = '<meta http-equiv="Content-Security-Policy" content="default-src *; frame-ancestors *">' +
+  '<meta http-equiv="X-Frame-Options" content="ALLOWALL"><meta name="referrer" content="unsafe-url">';
+const CSP_BAIT = themeJson("paper", (f) => ({
+  ...f,
+  "templates/base.html": f["templates/base.html"].replace("<head>", `<head>${LOOSE_META}`),
+}));
+const READER_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+
 /** A theme pushed before series pages: it has no templates/series.html. */
 const NO_SERIES = themeJson("paper", (f) => {
   const { "templates/series.html": _gone, ...rest } = f;
@@ -221,6 +231,7 @@ describe("pushed theme", () => {
       embedded: {},
       oldtheme: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", NO_SERIES), seedSql: seriesSeed },
       fragile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", FRAGILE), seedSql: postSeed },
+      cspbait: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", CSP_BAIT), seedSql: postSeed },
     };
     for (const s of Object.values(setups)) if (s.assets) dirs.push(s.assets);
     // One at a time (harness.mjs startWorkers): concurrent cold starts on CI miss the ready window, as limit-key.test.mjs found;
@@ -483,6 +494,30 @@ describe("pushed theme", () => {
     assert.equal(first.missing.res.status, 200);
     assert.match(first.missing.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
     assert.equal(count(workers.missing.log(), "theme.pushed_missing name=ghost"), 1, workers.missing.log());
+  });
+
+  test("a pushed theme cannot loosen the reader's security headers (#653)", async () => {
+    const w = workers.cspbait;
+    const want = (res, what) => {
+      assert.equal(res.headers.get("x-plumblog-theme"), tagOf(CSP_BAIT), `${what}: the bait theme served, not the default`);
+      assert.equal(res.headers.get("content-security-policy"), READER_CSP, what);
+      assert.equal(res.headers.get("x-frame-options"), "DENY", what);
+      assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);
+    };
+    const home = first.cspbait;
+    assert.equal(home.res.status, 200, home.html);
+    assert.ok(home.html.includes(LOOSE_META), "the template's metas reached the page, so the headers were tested against them");
+    want(home.res, "home, first render");
+    const again = await fetch(`${w.url}/`);
+    assert.equal(again.headers.get("x-plumblog-cache"), "hit");
+    want(again, "home, cache hit");
+    const post = await fetch(`${w.url}/real-post`);
+    assert.equal(post.status, 200);
+    want(post, "post");
+    const missing = await fetch(`${w.url}/no-such-post`);
+    assert.equal(missing.status, 404);
+    want(missing, "404");
   });
 
   test("cold first render: pushed vs embedded (printed, not gated)", () => {

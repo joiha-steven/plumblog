@@ -1,0 +1,48 @@
+# Fuzz targets (docs/decisions/2026-12-10-fuzz-targets.md). A workspace of its own, outside the
+# root one: libFuzzer needs a nightly compiler and sanitizer flags, and nothing here may reach the
+# shipped wasm or the root Cargo.lock. The one accepted exception to "dependencies only in the
+# workspace Cargo.toml" (AGENTS.md).
+[package]
+name = "plumblog-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+# why: the libFuzzer runtime and its `fuzz_target!` entry, what cargo-fuzz builds against;
+# its `arbitrary` re-export shapes structured inputs. Writing a fuzzer is not an option.
+libfuzzer-sys = "=0.4.13"
+plumblog-markdown = { path = "../crates/markdown" }
+plumblog-comments = { path = "../crates/comments" }
+plumblog-store = { path = "../crates/store" }
+
+[[bin]]
+name = "markdown"
+path = "fuzz_targets/markdown.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "comments"
+path = "fuzz_targets/comments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redirects"
+path = "fuzz_targets/redirects.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

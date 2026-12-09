@@ -1,0 +1,47 @@
+# cargo-deny: the Rust dependency gate (scripts/deps-audit, docs/decisions/2026-12-10-dependency-audit.md).
+# licenses, bans and sources run on every PR; advisories on a PR that changes a lockfile or
+# manifest, and nightly on main (.github/workflows/audit-nightly.yml).
+
+[graph]
+all-features = true
+
+[advisories]
+# Every entry is a table with `reason` (scripts/deps-audit refuses a bare id or an empty reason):
+# what the advisory is, why it cannot reach a blog, and what removes the entry. So is every
+# entry of [bans] skip, skip-tree and deny, and of [licenses] exceptions.
+ignore = []
+# A yanked crate in the lockfile is a release its author pulled; treat it like an advisory.
+yanked = "deny"
+
+[licenses]
+# Only the licenses the tree needs today (each removed and the check rerun on 2026-12-10), all
+# compatible with the AGPL-3.0-only the crates ship under. A crate offering a choice ("MIT OR
+# Apache-2.0") needs one of them here. A new license is added in the PR that brings it, said in
+# its description.
+allow = [
+  "AGPL-3.0-only",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The workspace crates are published nowhere: their own license field is checked like any other.
+ignore = false
+
+[bans]
+# A `*` version requirement takes whatever is newest, unreviewed.
+wildcards = "deny"
+# Path dependencies inside the workspace have no version; they are ours.
+allow-wildcard-paths = true
+# Two versions of one crate is a size cost, not a risk: reported, never a failure.
+multiple-versions = "warn"
+
+[sources]
+# crates.io only: a git or other registry dependency bypasses the advisory database.
+unknown-registry = "deny"
+unknown-git = "deny"
