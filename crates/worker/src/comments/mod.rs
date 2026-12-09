@@ -8,6 +8,8 @@
 //! `<post>?comment=pending#comments`. Every refusal is a 303 to
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
+#[cfg(test)]
+mod plan_tests;
 mod rate;
 mod target;
 #[cfg(test)]

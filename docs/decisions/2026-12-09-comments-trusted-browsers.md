@@ -36,7 +36,7 @@ one level deep, and an author may fix or take back a comment for 15 minutes.
 - **Schema.** Migration 0041 adds `commenters` and five columns on `comments`
   (`commenter_id`, `author_user_id`, `reply_to_id`, `edited_at`, `edit_locked`), nothing backfilled. Each new
   foreign key has a partial index (`WHERE col IS NOT NULL`): a parent delete finds children by
-  index (pinned by `crates/comments/tests/plan.rs`), and a reader without a key writes no extra
+  index (pinned by `crates/worker/src/comments/plan_tests.rs`), and a reader without a key writes no extra
   index row. The `version_comments_update` trigger is recreated to watch the columns a reader can
   see. Migration drill numbers are in the PR.
 - **Restore found a latent bug.** `blog restore` dropped tables in name order; with the first

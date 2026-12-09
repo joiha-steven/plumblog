@@ -11,8 +11,6 @@ plumblog-markdown.workspace = true
 
 [dev-dependencies]
 unicode-properties.workspace = true
-# the migration plan tests run real SQLite
-rusqlite.workspace = true
 
 [lints]
 workspace = true
