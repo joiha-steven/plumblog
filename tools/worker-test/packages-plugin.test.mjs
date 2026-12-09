@@ -120,7 +120,11 @@ test("install v1, use it, use v2, roll back to v1, stop using it: rows, site val
   assert.equal((await use({ id: "test/badge", version: "1.0.0" })).status, 200);
   assert.deepEqual(site(), before);
 
-  assert.equal((await use({ id: "test/clock", off: true })).status, 200);
+  const stop = await use({ id: "test/clock", off: true });
+  assert.equal(stop.status, 200);
+  const listed = (body) => body.packages.filter((p) => p.kind === "plugin").map((p) => [`${p.id}@${p.version}`, p.status, p.stopped ?? false]);
+  // The list says which row a stop left, so the admin offers it as Use again; others carry no flag.
+  assert.deepEqual(listed(stop.json), [["test/badge@2.0.0", "previous", false], ["test/badge@1.0.0", "active", false], ["test/clock@1.0.0", "installed", true]]);
   // Stopped, not previous: it has no older version to roll back to (0040).
   assert.deepEqual(w.query("SELECT status, stopped FROM packages WHERE id = 'test/clock'").map((r) => ({ ...r })), [{ status: "installed", stopped: 1 }]);
   assert.deepEqual(site().pp, ref(V1));

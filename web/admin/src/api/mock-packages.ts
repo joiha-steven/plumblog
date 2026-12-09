@@ -25,6 +25,7 @@ interface Row {
   status: "active" | "previous" | "installed";
   installed_at: number;
   signed: boolean;
+  stopped?: boolean;
   hosts?: string[];
 }
 
@@ -129,12 +130,19 @@ export function packagesMock(params: URLSearchParams) {
       if (rows.some((r) => r.kind === "plugin" && r.status === "active" && r.id !== id && name(r.id) === name(to.id))) return fail("store.conflict", 409);
       if (to.status === "active") return list<T>();
     }
-    const had = rows.some((r) => mine(r) && r.status === "active");
+    // As the server (0040): a stop marks the active row stopped and keeps the previous one; the next use makes the version
+    // that ran last (active, or the stopped one) previous, and the old previous gives way to it.
+    if (body?.["off"] === true) {
+      rows = rows.map((r) => (r === to ? { ...r, status: "installed", stopped: true } : r));
+      return list<T>();
+    }
+    const last = rows.some((r) => mine(r) && (r.status === "active" || (r.stopped === true && r !== to)));
     rows = rows.map((r) => {
       if (!mine(r)) return r;
-      if (r === to) return { ...r, status: body?.["off"] === true ? "previous" : "active" };
-      if (r.status === "active") return { ...r, status: "previous" };
-      if (r.status === "previous" && had) return { ...r, status: "installed" };
+      const { stopped: _, ...rest } = r;
+      if (r === to) return { ...rest, status: "active" };
+      if (r.status === "active" || r.stopped === true) return { ...rest, status: "previous" };
+      if (r.status === "previous" && last) return { ...rest, status: "installed" };
       return r;
     });
     return list<T>();
