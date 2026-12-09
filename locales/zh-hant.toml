@@ -2942,6 +2942,7 @@ comment_created = "收到留言"
 comment_moderated = "已審核留言"
 media_missing_sizes = "缺少尺寸的圖片"
 api_limit_refused = "已達上限"
+package_file_missing = "佈景主題或外掛程式檔案遺失"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

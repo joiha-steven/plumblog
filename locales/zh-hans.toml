@@ -2942,6 +2942,7 @@ comment_created = "收到评论"
 comment_moderated = "评论已审核"
 media_missing_sizes = "缺少尺寸的图片"
 api_limit_refused = "已达限额"
+package_file_missing = "主题或插件文件缺失"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

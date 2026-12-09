@@ -245,6 +245,25 @@ test("the active theme's file gone from R2: pages 200 in that theme, only that f
   }
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
   assert.ok(w.log().includes(`theme.package_file_missing doc=packages/theme/test/paper/1.1.0-${h16(docB)}.json path=marker.css`), "the missing file is logged");
+  // The owner sees it in the system log: one row however often it is asked for, in this isolate or a new one.
+  const missing = () => w.query("SELECT detail FROM system_log WHERE kind = 'package.file_missing'").map((r) => r.detail);
+  const want = [`test/paper 1.1.0\nkind\ttheme\nhash\t${h16(docB)}\npath\tmarker.css`];
+  for (let i = 0; i < 50 && missing().length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(missing(), want);
+  assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
+  await w.stop({ keepState: true });
+  w = await startWorker({ state: w.state });
+  assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(missing(), want, "still one row");
+  // Only a listed file whose blob is gone is logged: an unlisted path or a made-up version is a plain 404.
+  assert.equal((await fetch(assetUrl(docB, "not-listed.css"))).status, 404);
+  assert.equal((await fetch(`${w.url}/_pkg/theme/test/paper/9.9.9-${"0".repeat(16)}/marker.css`)).status, 404);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(missing(), want, "unlisted files and unknown versions write nothing");
+  const log = await call("GET", "/log?kind=package.file_missing");
+  assert.equal(log.status, 200, log.text);
+  assert.deepEqual(log.json.entries.map((e) => [e.kind, e.level, e.subject, e.fields]), [["package.file_missing", "warning", "test/paper 1.1.0", [{ key: "kind", value: "theme" }, { key: "hash", value: h16(docB) }, { key: "path", value: "marker.css" }]]]);
   assert.equal((await putBlob(MARKER_CSS)).status, 204, "uploading it again restores it");
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 200);
 });
