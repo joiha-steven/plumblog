@@ -108,11 +108,13 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         if (r.decls.options.length === 0) return one(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
         const path = `/api/v1/themes/${enc(r.decls.name)}`;
         const wait = loadingRows(3);
-        one(wait);
+        // The menus join below the form once it is drawn: put under its loading rows, they would jump down when the taller form replaced them (CLS).
+        panel.append(wait);
         // The form chunk, or one it loads (extra.ts), may be gone: the panel says so, the list stays.
         void form
           .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
-          .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)));
+          .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)))
+          .finally(() => panel.append(menuBox));
       };
       // The hidden tab's chunks and reads wait for the theme list's paint (#229), loading rows
       // standing in for a tap before then; a link to this tab fills it at once.
