@@ -433,13 +433,14 @@ export async function startWorkers(configs) {
   return started;
 }
 
-export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, main = join(OUT, "entry.mjs"), unbind = [] } = {}) {
+export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, main = join(OUT, "entry.mjs"), unbind = [], config: given = CONFIG } = {}) {
   // `main`: a test-only module wrapping the build's entry.mjs (stats.test.mjs fakes bindings there).
+  // `config`: another wrangler config (golden-release.mjs serves a release bundle's Worker and assets).
   // `unbind`: binding names to leave out, as a deploy without them (e.g. ["STATS"]).
   // `state`: the dir a previous worker left (stop({ keepState: true })): same D1 and cache, new isolate.
   const entry = { state: state ?? mkdtempSync(join(RUN_DIR, "plumblog-wrangler-")), pgid: null, pgidFile: null, portLock: null, keepState: false };
   live.add(entry);
-  let config = CONFIG;
+  let config = given;
   if (unbind.length > 0) writeFileSync((config = join(entry.state, "wrangler.toml")), configWithout(unbind));
   const common = ["--config", config, "--persist-to", entry.state];
   const who = basename(process.argv[1] ?? "worker-test");
