@@ -248,7 +248,7 @@ test("a site with no users sends /admin/signin to /admin/setup, in a real browse
   }
 });
 
-test("a draft previews as the published page, with no script for the frame to block", async () => {
+test("a draft previews as the published page, theme scripts included, in an opaque sandbox", async () => {
   const body = "## Ch\u01b0\u01a1ng m\u1ed9t\n\nC\u00f3 $x^2$ v\u00e0 <b>raw</b>.\n\n```rust\nfn main() {}\n```\n";
   const res = await fetch(`${worker.url}/__preview`, {
     method: "POST",
@@ -258,15 +258,15 @@ test("a draft previews as the published page, with no script for the frame to bl
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("x-robots-tag"), "noindex");
   assert.match(res.headers.get("server-timing"), /^render;dur=\d+$/);
-  // No script even opened on its own; framed only by the admin.
-  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-same-origin; script-src 'none'; frame-ancestors 'self'");
+  // Opaque origin even opened on its own (scripts run, with no cookie or storage); framed only by the admin.
+  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-scripts; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'self'");
   // The JS entry's X-Frame-Options DENY would override that 'self' and blank the editor's frame.
   assert.equal(res.headers.get("x-frame-options"), null);
   const html = await res.text();
   assert.match(html, /B\u00e0i &lt;m\u1edbi&gt;/);
   assert.match(html, /<math/);
   assert.doesNotMatch(html, /<b>raw/);
-  assert.doesNotMatch(html, /<script/i);
+  assert.match(html, /<script/i, "the theme's scripts and the channel script stay");
 });
 
 test("the editor's preview frame shows the draft in a real browser, nothing refused", async () => {
@@ -286,7 +286,7 @@ test("the editor's preview frame shows the draft in a real browser, nothing refu
     await page.evaluate(() => {
       const frame = document.createElement("iframe");
       frame.name = "pv";
-      frame.setAttribute("sandbox", "allow-same-origin");
+      frame.setAttribute("sandbox", "allow-scripts");
       document.body.append(frame);
       const form = document.createElement("form");
       form.method = "post";

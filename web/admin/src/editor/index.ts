@@ -38,7 +38,7 @@ import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
 import { wordCount } from "./goal";
-import { previewProblem } from "./preview";
+import { createPreview } from "./preview";
 import { roving } from "./roving";
 import { editorTypeReady, postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
@@ -316,7 +316,27 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       h("div", { class: "phone-status" }, h("span", {}, stLabel, " \u00b7 ", saved2), wc2.el),
     ),
   );
-  const previewPane = h("div", { class: "pane ed-preview" });
+  // The Worker renders the draft with the site's theme into a sandboxed frame (preview.ts).
+  // The unsaved text is posted, so the preview never waits for a save.
+  const pv = createPreview({
+    user: o.user,
+    url: () => o.api.previewUrl,
+    offline: () => o.offline(),
+    fallbackFocus: () => modes.querySelector<HTMLElement>('[aria-pressed="true"]'),
+    fields: () => ({
+      title: titleIn.value,
+      body: view.state.doc.toString(),
+      lang,
+      id: pub.id === undefined ? "" : String(pub.id),
+      excerpt: fields.excerpt,
+      tags: fields.tags.join(","),
+      series_id: fields.series_id === null ? "" : String(fields.series_id),
+      cover_media_id: fields.cover_media_id === null ? "" : String(fields.cover_media_id),
+    }),
+  });
+  const previewPane = pv.pane;
+  const preview = pv.request;
+
   const edBody = h("main", { class: "ed-body" }, write, previewPane); // the landmark the writing sits in
   const root = h(
     "div",
@@ -355,103 +375,6 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     mode = m;
     drawModes();
     if (m !== "write") preview();
-  };
-
-  // The Worker renders the draft with the site's theme into a sandboxed frame: the preview is
-  // the published page, and no theme code ever runs in the admin itself. No scripts in the
-  // frame: the page is complete as rendered (math, code), so same-origin is safe to grant and
-  // lets the theme's fonts load (an opaque origin fails their CORS check).
-  // Each preview loads into a fresh frame, swapped in once loaded: a frame's first load
-  // replaces its blank page instead of adding to the history, so Back still leaves the editor.
-  // The unsaved text is posted, so the preview never waits for a save.
-  let frame: HTMLIFrameElement | undefined;
-  /** The frame still loading; a newer preview removes it, which cancels its request. */
-  let pending: HTMLIFrameElement | undefined;
-  let frames = 0;
-  const field = (name: string) => h("input", { type: "hidden", name });
-  const fTitle = field("title");
-  const fBody = field("body");
-  const fLang = field("lang");
-  // The post's settings, so the preview shows its excerpt, tags, series, cover, author and date.
-  const fId = field("id");
-  const fExcerpt = field("excerpt");
-  const fTags = field("tags");
-  const fSeries = field("series_id");
-  const fCover = field("cover_media_id");
-  const form = h("form", { method: "post", class: "sr", "aria-hidden": "true" }, fTitle, fBody, fLang, fId, fExcerpt, fTags, fSeries, fCover);
-  /** Focus in the note about to go (its Try again): moved to `to`, never dropped to the page. */
-  const keepFocus = (to: HTMLElement) => {
-    if (previewPane.querySelector(":scope > .empty")?.contains(document.activeElement)) to.focus();
-  };
-  const pvNote = (k: "offline" | "error") =>
-    h(
-      "div",
-      { class: "empty full", role: k === "error" ? "alert" : "status" },
-      icon(k === "offline" ? "offline" : "eye"),
-      h("strong", {}, k === "offline" ? t("admin.editor.preview_offline_title") : t("admin.editor.preview_error_title")),
-      h("span", {}, k === "offline" ? t("admin.editor.preview_offline_hint") : t("admin.editor.preview_error_hint")),
-      k === "error" ? h("button", { type: "button", class: "btn", onclick: () => preview() }, t("admin.state.retry")) : null,
-    );
-  const showNote = (k: "offline" | "error") => {
-    pending?.remove();
-    pending = undefined;
-    frame?.remove();
-    frame = undefined;
-    const focused = previewPane.querySelector(":scope > .empty")?.contains(document.activeElement) ?? false;
-    const n = pvNote(k);
-    // The form stays in the pane, so the next preview posts without rebuilding it.
-    previewPane.replaceChildren(form, n);
-    // Try again pressed and failed again: focus goes to the new note's button (the offline note
-    // has none: the pressed mode button), never to the page.
-    if (focused) (n.querySelector("button") ?? modes.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
-  };
-  const loadPreview = () => {
-    pending?.remove();
-    const next = h("iframe", { class: "pv-frame", name: `pb-preview-${++frames}`, title: t("admin.editor.preview_label"), sandbox: "allow-same-origin" });
-    pending = next;
-    next.hidden = true;
-    const loaded = () => {
-      // Chrome fires a load for the frame's first blank page as it is appended: not the answer.
-      if (pending !== next || next.contentDocument?.URL === "about:blank") return;
-      next.removeEventListener("load", loaded);
-      pending = undefined;
-      const problem = previewProblem(next);
-      if (problem !== undefined) {
-        console.warn(`preview failed: ${problem}`);
-        showNote(o.offline() ? "offline" : "error");
-        return;
-      }
-      // Same origin (no scripts in it), so the reading position carries over.
-      const y = frame?.contentWindow?.scrollY ?? 0;
-      frame?.remove();
-      frame = next;
-      next.hidden = false;
-      keepFocus(next);
-      for (const n of previewPane.querySelectorAll(":scope > .empty")) n.remove();
-      next.contentWindow?.scrollTo(0, y);
-    };
-    next.addEventListener("load", loaded);
-    if (!form.isConnected || (frame && !frame.isConnected)) previewPane.replaceChildren(...(frame ? [frame] : []), form);
-    previewPane.append(next);
-    form.target = next.name;
-    form.submit();
-  };
-  let previewTimer: ReturnType<typeof setTimeout> | undefined;
-  const preview = () => {
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => {
-      if (o.offline()) return showNote("offline");
-      form.action = o.api.previewUrl;
-      fTitle.value = titleIn.value;
-      fBody.value = view.state.doc.toString();
-      fLang.value = lang;
-      fId.value = pub.id === undefined ? "" : String(pub.id);
-      fExcerpt.value = fields.excerpt;
-      fTags.value = fields.tags.join(",");
-      fSeries.value = fields.series_id === null ? "" : String(fields.series_id);
-      fCover.value = fields.cover_media_id === null ? "" : String(fields.cover_media_id);
-      loadPreview();
-    }, 350);
   };
 
   /* ---------- saving ---------- */
@@ -1492,6 +1415,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       hideBubble();
       closeSlash();
       outline?.destroy();
+      pv.dispose();
       obs.disconnect();
     }
   }).observe(o.root, { childList: true });

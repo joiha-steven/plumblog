@@ -188,13 +188,10 @@ fn a_preview_is_the_post_page_with_the_site_theme_and_options() {
         "stored theme options apply"
     );
     assert!(
-        !html.to_ascii_lowercase().contains("<script"),
-        "the preview frame runs no theme code"
+        html.contains("spring.js"),
+        "the theme's own script stays: the opaque-origin frame runs it as a reader's page does"
     );
-    assert!(
-        html.contains("</html>"),
-        "nothing after the last script is lost"
-    );
+    assert!(html.contains("</html>"), "the page is whole");
 }
 
 fn draft(title: &str, markdown: &str, excerpt: &str) -> super::Draft {

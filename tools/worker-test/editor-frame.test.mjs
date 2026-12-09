@@ -689,7 +689,7 @@ test("POST /api/preview renders an unsaved draft with the theme, never cached or
   assert.match(res.headers.get("content-type"), /^text\/html/);
   assert.match(res.headers.get("cache-control"), /no-store/);
   assert.equal(res.headers.get("x-robots-tag"), "noindex");
-  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-same-origin; script-src 'none'; frame-ancestors 'self'");
+  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-scripts; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'self'", "opaque origin: scripts, never the site's origin");
   assert.equal(res.headers.get("x-frame-options"), null, "DENY would blank the editor's frame");
   assert.match(res.headers.get("server-timing"), /^render;dur=\d+$/);
   const html = await res.text();
@@ -699,7 +699,8 @@ test("POST /api/preview renders an unsaved draft with the theme, never cached or
   assert.doesNotMatch(html, /<b>raw/, "raw HTML stays text");
   assert.match(html, /href="\/theme\/[^"]+"/, "the theme's files");
   assert.match(html, /<html[^>]* lang="vi"/);
-  assert.doesNotMatch(html, /<script/i);
+  assert.match(html, /spring\.js/, "the theme's script stays: it runs in the opaque-origin frame");
+  assert.doesNotMatch(html, /plumblog-preview-channel|var N=/, "no channel without a nonce");
   // Nothing was saved: the draft exists only in the request.
   const list = await (await fetch(w.url + "/api/v1/posts?per_page=100", { headers: { cookie: `__Host-plumblog_session=${session}` } })).json();
   assert.ok(!JSON.stringify(list).includes("Ch\u01b0\u01a1ng m\u1ed9t"));
@@ -784,7 +785,7 @@ async function openEditor(slug, width = 1440) {
   await held.page.locator(".cm-content .cm-line").first().waitFor();
   return held;
 }
-const previewText = (page) => page.frameLocator(".ed-preview iframe.pv-frame:not([hidden])").locator("body");
+const previewText = (page) => page.frameLocator(".ed-preview iframe.pv-frame:not([data-wait])").locator("body");
 const modeButton = (page, m) => page.locator(".seg button", { hasText: tx(`admin.editor.mode.${m}`) });
 
 test("Preview shows the unsaved text as the published page, and the newest edit wins", async () => {
@@ -819,7 +820,7 @@ test("Preview shows the unsaved text as the published page, and the newest edit 
     await previewText(page).getByText("not saved yet. One. Two.").first().waitFor();
     // One frame shown. Another may be loading: a save that lands while Preview is open asks
     // for a fresh preview (CI run 47000653691 caught one), which is the editor's own behaviour.
-    assert.equal(await page.locator(".ed-preview iframe.pv-frame:not([hidden])").count(), 1, "one frame shown");
+    assert.equal(await page.locator(".ed-preview iframe.pv-frame:not([data-wait])").count(), 1, "one frame shown");
     await page.waitForTimeout(3000);
     assert.ok(await previewText(page).getByText("One. Two.").first().isVisible(), "the stale answer never replaces the newest");
   } finally {
@@ -837,10 +838,10 @@ test("Preview says so plainly when the render fails, and Try again brings it bac
     const alert = page.locator(".ed-preview [role=alert]");
     await alert.waitFor();
     assert.match(await alert.innerText(), new RegExp(tx("admin.editor.preview_error_title")));
-    assert.ok(warned.some((t) => /preview failed: application\/json/.test(t)), warned.join("\n"));
+    assert.ok(warned.some((t) => /preview failed: the frame never said ready/.test(t)), warned.join("\n"));
     // Try again that fails again: focus stays on the new note's button, never the page.
     await page.route("**/api/preview", (route) => route.fulfill({ status: 502, contentType: "text/html", body: "<!doctype html><title>502</title><h1>Bad gateway</h1>" }));
-    const again = page.waitForEvent("console", (m) => /preview failed: text\/html: Bad gateway/.test(m.text()));
+    const again = page.waitForEvent("console", (m) => /preview failed: the frame never said ready/.test(m.text()));
     await alert.getByRole("button", { name: tx("admin.state.retry") }).click();
     await again;
     await page.locator(".ed-preview [role=alert]").waitFor();
@@ -869,4 +870,299 @@ test("Preview offline keeps its offline note, with no request sent", async () =>
   } finally {
     await context.close();
   }
+});
+
+// --- The exact preview: devices, colors, theme scripts, the message channel (decision 2026-12-09-exact-preview) ---
+const frameHtml = (page) => page.frameLocator(".ed-preview iframe.pv-frame:not([data-wait])").locator("html");
+const until = async (fn, what) => {
+  for (let i = 0; i < 100; i++) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.fail(what);
+};
+/** Serves the real preview with `extra` before </body>, as a theme script would be. */
+const withScript = (page, extra) =>
+  page.route("**/api/preview", async (route) => {
+    const res = await route.fetch();
+    const headers = { ...res.headers() };
+    delete headers["content-length"];
+    await route.fulfill({ status: res.status(), headers, body: (await res.text()).replace("</body>", `${extra}</body>`) });
+  });
+
+test("Preview: the frame is as wide as the device and scaled into the pane, and the choice is remembered", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await modeButton(page, "split").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    const pane = () => page.evaluate(() => ({ frame: document.querySelector(".pv-frame:not([data-wait])").offsetWidth, shown: document.querySelector(".pv-frame:not([data-wait])").getBoundingClientRect().width, stage: document.querySelector(".pv-stage").clientWidth }));
+    const key = (n) => page.locator(".pv-bar button", { hasText: tx(`admin.editor.preview_${n}`) });
+    let g = await pane();
+    assert.equal(g.frame, 1440, "desktop is the default: laid out at 1440");
+    assert.ok(g.shown <= g.stage + 1 && g.shown > g.stage * 0.9, `scaled to fill the pane: ${JSON.stringify(g)}`);
+    assert.equal(await key("desktop").getAttribute("aria-pressed"), "true");
+    await key("phone").click();
+    g = await pane();
+    assert.equal(g.frame, 390);
+    assert.equal(g.shown, 390, "a phone fits the pane, so it is not scaled");
+    assert.equal(await frameHtml(page).evaluate(() => innerWidth), 390, "the page itself lays out at 390");
+    await key("tablet").click();
+    assert.equal((await pane()).frame, 768);
+    await key("phone").click();
+    await key("phone").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), tx("admin.editor.preview_tablet"), "the keys are reachable with Tab");
+    // Remembered for this user: a reload shows the phone again.
+    await page.reload();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    await modeButton(page, "split").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    assert.equal((await pane()).frame, 390);
+    assert.equal(await key("phone").getAttribute("aria-pressed"), "true");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: the light and dark switch is the page's own, applied live and to the next frame", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await modeButton(page, "split").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    const key = (n) => page.locator(".pv-bar button", { hasText: tx(`admin.editor.preview_${n}`) });
+    await key("dark").click();
+    await until(async () => (await frameHtml(page).getAttribute("data-theme")) === "dark", "the page turns dark");
+    assert.equal(await frameHtml(page).evaluate(() => getComputedStyle(document.body).colorScheme), "dark");
+    await key("light").click();
+    await until(async () => (await frameHtml(page).getAttribute("data-theme")) === "light", "and light again");
+    // A new frame starts in the chosen scheme, before it is shown.
+    await key("dark").click();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Newer.");
+    await previewText(page).getByText("Newer.").first().waitFor();
+    assert.equal(await frameHtml(page).getAttribute("data-theme"), "dark");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview runs the theme's scripts with an opaque origin: no cookie, no reach into the admin", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await withScript(page, `<script>const d = document.documentElement.dataset; d.origin = String(self.origin);
+      try { document.cookie; d.cookie = "read"; } catch (e) { d.cookie = "blocked"; }
+      try { parent.document.title; d.parent = "read"; } catch (e) { d.parent = "blocked"; }
+      try { localStorage.length; d.store = "read"; } catch (e) { d.store = "blocked"; }
+      fetch("/api/v1/me", { mode: "no-cors", credentials: "include" }).catch(() => {});
+      fetch("/api/v1/posts", { method: "POST", mode: "no-cors", credentials: "include", headers: { "content-type": "text/plain" }, body: "{}" }).catch(() => {});</script>`);
+    const sent = [];
+    page.on("request", async (r) => {
+      if (!/\/api\/v1\/(me|posts)$/.test(r.url()) || r.frame() === page.mainFrame()) return;
+      const headers = await r.allHeaders();
+      sent.push({ m: r.method(), url: r.url(), headers, body: r.postData(), cookie: headers.cookie ?? null });
+    });
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    const d = await frameHtml(page).evaluate((el) => ({ ...el.dataset }));
+    assert.equal(d.origin, "null", `an opaque origin (sandbox attribute: ${await page.locator(".pv-frame:not([data-wait])").getAttribute("sandbox")})`);
+    assert.deepEqual([d.cookie, d.parent, d.store], ["blocked", "blocked", "blocked"]);
+    assert.equal(await page.locator(".pv-warn").isVisible(), false, "no script failed");
+    // The theme's script cannot act as the signed-in owner: the requests it makes carry no session.
+    await until(async () => sent.length >= 2, "the script's two requests went out");
+    assert.deepEqual(sent.map((x) => x.cookie), [null, null], `no session cookie rides along: ${JSON.stringify(sent)}`);
+    // Chrome blocks the frame from reading the answers (CORS, and for `no-cors` ORB), so Playwright sees them fail. What
+    // the API says to the frame's own requests is therefore asked by replaying exactly the headers the frame sent.
+    const skip = new Set(["host", "content-length", "connection", "accept-encoding"]);
+    const replies = [];
+    for (const x of sent) {
+      const headers = Object.fromEntries(Object.entries(x.headers).filter(([k]) => !skip.has(k.toLowerCase()) && !k.startsWith(":")));
+      replies.push((await fetch(x.url, { method: x.m, headers, body: x.body ?? undefined })).status);
+    }
+    assert.deepEqual(replies.map((c) => c === 401 || c === 403), [true, true], `refused as anonymous: ${replies}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: the page cannot send the draft elsewhere (connect-src is enforced, a same-origin call is not blocked)", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await withScript(page, `<script>const d = document.documentElement.dataset; d.v = "";
+      document.addEventListener("securitypolicyviolation", (e) => { d.v += e.violatedDirective + ";"; });
+      fetch("https://elsewhere.example/x", { mode: "no-cors" }).catch(() => {});
+      fetch("/healthz").catch(() => {});</script>`);
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    await until(async () => /connect-src/.test((await frameHtml(page).getAttribute("data-v")) ?? ""), "the cross-origin fetch is blocked");
+    await page.waitForTimeout(300);
+    const v = (await frameHtml(page).getAttribute("data-v")).split(";").filter(Boolean);
+    assert.equal(v.filter((x) => x === "connect-src").length, 1, `only the cross-origin fetch is blocked, not /healthz: ${v}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a failing theme script is said once and the page still shows", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    const warned = [];
+    page.on("console", (m) => m.type() === "warning" && warned.push(m.text()));
+    await withScript(page, "<script>notDefinedAnywhere();</script>");
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    await page.locator(".pv-warn").waitFor({ state: "visible" });
+    assert.equal(await page.locator(".pv-warn").innerText(), tx("admin.editor.preview_script_error"));
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "not the failed-preview note: the page is fine");
+    assert.ok(warned.some((t) => /a script of the theme failed/.test(t)), warned.join("\n"));
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview believes only its own frame: forged messages change nothing", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    // The real nonce, from the admin window itself: wrong origin (not "null") and wrong source.
+    const nonce = await page.locator(".ed-preview form input[name=nonce]").first().inputValue();
+    assert.match(nonce, /^[0-9a-f]{32}$/);
+    await page.evaluate((n) => window.postMessage({ pb: "preview", n, k: "script-error", m: "forged" }, "*"), nonce);
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".pv-warn").isVisible(), false, "the admin window is not the frame");
+    // The real nonce from another opaque-origin frame (origin "null" is right, the source is not).
+    await page.evaluate(() => {
+      window.__seen = [];
+      addEventListener("message", (e) => window.__seen.push({ origin: e.origin, k: e.data?.k, from: e.source === window ? "admin" : "frame" }));
+    });
+    await page.route("**/api/preview", async (route) => {
+      const res = await route.fetch();
+      const headers = { ...res.headers() };
+      delete headers["content-length"];
+      const body = await res.text();
+      await route.fulfill({ status: res.status(), headers, body: body.includes("OTHERFRAME") ? body.replace("</body>", "<script>notDefinedAnywhere();</script></body>") : body });
+    });
+    await page.evaluate((n) => {
+      const f = document.createElement("iframe");
+      f.name = "other";
+      f.setAttribute("sandbox", "allow-scripts");
+      f.hidden = true;
+      document.body.append(f);
+      const form = document.createElement("form");
+      form.method = "post";
+      form.action = "/api/preview";
+      form.target = "other";
+      for (const [k, v] of Object.entries({ title: "OTHERFRAME", body: "x", nonce: n })) {
+        const i = document.createElement("input");
+        i.name = k;
+        i.value = v;
+        form.append(i);
+      }
+      document.body.append(form);
+      form.submit();
+    }, nonce);
+    await until(async () => (await page.frames().find((f) => f !== page.mainFrame() && f.name() === "other")?.evaluate(() => document.title).catch(() => ""))?.includes("OTHERFRAME"), "the other frame rendered");
+    // Positive control: the other frame's script did run, and its message (right nonce, origin "null") did reach the admin window.
+    await until(async () => (await page.evaluate(() => window.__seen)).some((m) => m.k === "script-error" && m.origin === "null"), "the other frame's script-error reached the admin window");
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".pv-warn").isVisible(), false, "and was rejected: it is not the preview's frame");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a scheme chosen after a frame said ready and before it is shown is the scheme it commits", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await modeButton(page, "split").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    // The new page answers `applied` only once its fonts are in: hold them back, so there is a window
+    // between `ready` (it has taken `init` and its scheme) and the swap.
+    await page.route("**/*.woff2", async (route) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      await route.continue().catch(() => {});
+    });
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Racing.");
+    const pendingTheme = () => page.frameLocator(".ed-preview iframe.pv-frame[data-wait]").locator("html").getAttribute("data-theme", { timeout: 200 }).catch(() => null);
+    await until(async () => (await pendingTheme()) === "light", "the new frame took its init (light)");
+    await page.locator(".pv-bar button", { hasText: tx("admin.editor.preview_dark") }).click();
+    await previewText(page).getByText("Racing.").first().waitFor();
+    await until(async () => (await frameHtml(page).getAttribute("data-theme")) === "dark", "the shown frame is dark");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a slow good render (3 s) is not called failed", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await page.route("**/api/preview", async (route) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      await route.continue().catch(() => {});
+    });
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor({ timeout: 15_000 });
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "three seconds is slow, not broken");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a request that outlives the bound is called failed, and its answer, when it comes, still wins", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    let release;
+    const gate = new Promise((r) => (release = r));
+    let held = 0;
+    await page.route("**/api/preview", async (route) => {
+      held++;
+      await gate;
+      await route.continue().catch(() => {});
+    });
+    await page.clock.install();
+    await modeButton(page, "preview").click();
+    await page.clock.fastForward(500);
+    await until(async () => held === 1, "the request is held");
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "not failed at once");
+    await page.clock.fastForward(29_000);
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "still waiting at 29 s");
+    await page.clock.fastForward(2_000);
+    await page.locator(".ed-preview [role=alert]").waitFor();
+    // The same frame answers after all: it is shown, and the note goes.
+    release();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "the late answer clears the note");
+    assert.equal(await page.locator(".pv-warn").isVisible(), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a theme script that needs browser storage gets its own notice", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await withScript(page, "<script>localStorage.setItem('x', '1');</script>");
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    await page.locator(".pv-warn").waitFor({ state: "visible" });
+    assert.equal(await page.locator(".pv-warn").innerText(), tx("admin.editor.preview_storage_blocked"));
+  } finally {
+    await context.close();
+  }
+});
+
+test("POST /api/preview: a nonce is echoed into the page's channel, and a bad one is 400", async () => {
+  const nonce = "0123456789abcdef0123456789abcdef";
+  const html = await (await previewPost({ title: "T", body: "B", nonce })).text();
+  assert.match(html, /var N="0123456789abcdef0123456789abcdef"/);
+  assert.ok(html.indexOf("plumblog-preview") < html.indexOf("var N="), "after the mark, first in the head");
+  assert.ok(html.indexOf("var N=") < html.indexOf("spring.js"), "before any script of the theme");
+  const bad = await previewPost({ title: "T", body: "B", nonce: 'x"</script><script>alert(1)' });
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).field, "nonce");
+  const asset = await fetch(w.url + /href="(\/theme\/[^"]+)"/.exec(html)[1]);
+  assert.equal(asset.headers.get("access-control-allow-origin"), "*", "the theme's files pass the opaque frame's CORS check");
 });

@@ -209,6 +209,24 @@ describe("the demo role", () => {
   });
 });
 
+describe("the editor preview", () => {
+  test("a demo session previews a draft, channel and all: it stores nothing, so it is not a write", async () => {
+    const row = on.query("SELECT value_json FROM settings WHERE key = 'origin'")[0];
+    const before = counts(on);
+    const res = await fetch(on.url + "/api/preview", {
+      method: "POST",
+      headers: { origin: row ? JSON.parse(row.value_json) : on.url, cookie: `${COOKIE}=${SESSIONS.demo}`, "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "203.0.113.9" },
+      body: new URLSearchParams({ title: "Try", body: "Typed by a visitor.", nonce: "0123456789abcdef0123456789abcdef" }).toString(),
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-security-policy"), /^sandbox allow-scripts;/);
+    const html = await res.text();
+    assert.match(html, /Typed by a visitor\./);
+    assert.match(html, /var N="0123456789abcdef0123456789abcdef"/);
+    assert.deepEqual(counts(on), before);
+  });
+});
+
 describe("the published sign-in", () => {
   test("params carry the demo login and password while the flag and the password are both set", async () => {
     const r = await call(on, "GET", "/api/auth/params");

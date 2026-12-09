@@ -116,9 +116,19 @@
 .cm-img img { width: 100%; aspect-ratio: var(--w-pic-ratio); object-fit: contain; background: var(--well); border-radius: var(--r-4); display: block; }
 .cm-img .cm-cap { font-size: var(--w-caption); color: var(--ink-soft); text-align: center; }
 .cm-img .cm-cap.miss { color: var(--st-sched); }
-/* Preview: the Worker's page for the draft, in a sandboxed frame. */
-.pv-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--paper); }
-.ed-preview { overflow: hidden; }
+/* Preview: the Worker's page for the draft, in a sandboxed frame (editor/preview.ts). The frame
+   is as wide as the device chosen (--pv-w) and scaled down (--pv-s) to fit the pane, so the
+   page lays out and sets its type as on that device. */
+.ed-preview { overflow: hidden; display: flex; flex-direction: column; }
+.pv-bar { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-8) var(--sp-16); padding: var(--sp-8) var(--sp-12); border-bottom: 1px solid var(--line); }
+.pv-warn { flex: none; margin: 0; padding: var(--sp-8) var(--sp-16); background: var(--well); color: var(--st-sched); font: var(--type-small); text-align: center; }
+.pv-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; justify-content: center; background: var(--well); }
+.pv-note { flex: 1; display: flex; min-width: 0; }
+.pv-view { position: relative; flex: none; height: 100%; width: calc(var(--pv-w) * var(--pv-s)); background: var(--paper); }
+/* Behind a note the view is still laid out, so the next frame loads its fonts before it shows. */
+.pv-view[hidden] { display: block; position: absolute; inset-block-start: 0; visibility: hidden; pointer-events: none; }
+.pv-frame[data-wait] { visibility: hidden; pointer-events: none; }
+.pv-frame { display: block; position: absolute; inset-block-start: 0; inset-inline-start: 0; width: var(--pv-w); height: calc(100% / var(--pv-s)); border: 0; background: var(--paper); transform: scale(var(--pv-s)); transform-origin: 0 0; }
 
 /* Picture popover: loading tiles keep the size of the pictures, so nothing jumps. */
 .lib-ph { width: var(--thumb-w); height: var(--thumb-h); border-radius: var(--r-10); background: var(--field); }

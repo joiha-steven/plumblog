@@ -894,6 +894,7 @@ fn comment_without_stored_html_is_rendered_from_markdown() {
             body_html: body_html.map(str::to_owned),
             status: CommentStatus::Approved,
             created_at: at,
+            links: plumblog_store::CommentRefs::default(),
         }))
         .unwrap()
     };
@@ -932,6 +933,7 @@ fn form_needs_the_switches_and_turnstile_and_approved_comments_stay() {
         body_html: Some("<p>kept</p>\n".into()),
         status: CommentStatus::Approved,
         created_at: 1,
+        links: plumblog_store::CommentRefs::default(),
     }))
     .unwrap();
     let mut shown = run(SampleSource::get().post("en", "first-post"))
@@ -997,6 +999,7 @@ fn closed_post_without_comments_gets_no_section() {
         body_html: Some("<p>kept</p>\n".into()),
         status: CommentStatus::Approved,
         created_at: 1,
+        links: plumblog_store::CommentRefs::default(),
     }))
     .unwrap();
     let kept = read(&db, &shown).expect("approved comments stay readable");
