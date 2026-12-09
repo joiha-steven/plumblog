@@ -41,6 +41,10 @@ pub struct ThreadsPage {
 /// [`ThreadsPage::truncated`].
 pub const THREAD_REPLIES_MAX: usize = 100;
 
+/// The most pending comments one "trust" or "block" press moves; the rest stay pending and the
+/// answer says how many.
+pub const BROWSER_BULK_MAX: u32 = 500;
+
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait CommentStore {
@@ -105,6 +109,15 @@ pub trait CommentStore {
     /// `NotFound`. A comment of a blocked browser is stored as spam by the caller; this only
     /// changes the row.
     async fn set_commenter_status(&self, id: CommenterId, status: CommenterStatus) -> Result<()>;
+    /// `NotFound`.
+    async fn commenter(&self, id: CommenterId) -> Result<Commenter>;
+    /// How many comments of this browser are pending, counted up to `BROWSER_BULK_MAX + 1` (so
+    /// "more than a bulk move takes" is visible). Reads that browser's rows only.
+    async fn count_pending_of(&self, id: CommenterId) -> Result<u32>;
+    /// Moves up to `limit` of this browser's PENDING comments to `to` (spam or approved), oldest
+    /// first, and no other row; returns how many moved. Approving locks the edit window like
+    /// `set_comment_status`; bumps the content version when it approves any.
+    async fn move_pending_of(&self, id: CommenterId, to: CommentStatus, limit: u32) -> Result<u32>;
     /// Makes a `new` browser `trusted`; any other status is left alone. Not an error when the
     /// browser is already trusted or blocked, or gone.
     async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()>;
@@ -476,6 +489,67 @@ pub async fn delete_own<S: CommentStore>(
     own_comment(store, key_hash, post, id, now_ms).await?;
     // Guarded in the write: a moderator may approve between the read above and this.
     store.trash_comment_if_open(id).await
+}
+
+/// What `set_browser_status` did: the browser as it is now, how many pending comments moved with
+/// it, and how many are still pending.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserChange {
+    pub commenter: Commenter,
+    pub moved: u32,
+    pub pending: u32,
+}
+
+/// Trusts, blocks or resets one browser (`commenter`), and with `bulk` also moves its pending
+/// comments: blocked sends them to spam, trusted approves them (`new` has nothing to move, so
+/// `bulk` is refused there). Only that browser's pending rows are touched, at most
+/// `BROWSER_BULK_MAX` per call. Records one `commenter.moderated` event with ids and counts.
+///
+/// # Errors
+/// `auth.forbidden` without the permission, `input.invalid` for `bulk` on a reset, `store.not_found`
+/// for an unknown browser, or a store failure.
+#[allow(clippy::too_many_arguments)]
+pub async fn set_browser_status<S: CommentStore + LogSink>(
+    store: &S,
+    scope: &Scope,
+    actor: Option<Actor>,
+    id: CommenterId,
+    status: CommenterStatus,
+    bulk: bool,
+    now_ms: u64,
+    report: impl FnOnce(&str),
+) -> Result<BrowserChange> {
+    allowed(actor.map(|a| a.role), Permission::ModerateComments)?;
+    let to = match (bulk, status) {
+        (false, _) => None,
+        (true, CommenterStatus::Blocked) => Some(CommentStatus::Spam),
+        (true, CommenterStatus::Trusted) => Some(CommentStatus::Approved),
+        (true, CommenterStatus::New) => {
+            return Err(plumblog_model::Error::new(
+                plumblog_model::ErrorCode::InvalidInput,
+                "a reset has no pending comments to move",
+            ));
+        }
+    };
+    store.commenter(id).await?;
+    store.set_commenter_status(id, status).await?;
+    let moved = match to {
+        Some(to) => store.move_pending_of(id, to, BROWSER_BULK_MAX).await?,
+        None => 0,
+    };
+    let pending = store.count_pending_of(id).await?;
+    let event = scope
+        .event(EventKind::CommenterModerated, now_ms)
+        .actor(actor.map(|a| a.id))
+        .field("commenter", &id.0.to_string())
+        .field("status", status.as_str())
+        .field("moved", &moved.to_string());
+    record(store, event, report).await;
+    Ok(BrowserChange {
+        commenter: store.commenter(id).await?,
+        moved,
+        pending,
+    })
 }
 
 /// Approves, spams, trashes or deletes a comment, then records one `comment.moderated`

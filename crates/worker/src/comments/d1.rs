@@ -1,14 +1,15 @@
 use plumblog_model::{CommentId, PostId, Result, UserId};
 use plumblog_store::{
-    Comment, CommentCounts, CommentRefs, CommentStatus, CommentStore, Commenter, CommenterId,
-    CommenterStatus, NewComment, NewCommenter, PostStatus, QueuedComment, THREAD_REPLIES_MAX,
-    ThreadsPage,
+    BROWSER_BULK_MAX, Comment, CommentCounts, CommentRefs, CommentStatus, CommentStore, Commenter,
+    CommenterId, CommenterStatus, NewComment, NewCommenter, PostStatus, QueuedComment,
+    THREAD_REPLIES_MAX, ThreadsPage,
 };
 use worker::wasm_bindgen::JsValue;
 
 use super::{
     D1Store, Failure, Row, bound, guard, int, invalid, not_found, opt_int, opt_text, text,
 };
+use crate::comments::browser_sql::{COUNT_PENDING_OF_SQL, MOVE_PENDING_OF_SQL};
 use crate::comments::thread_sql::{THREAD_COMMENTS_SQL, THREAD_FIRSTS_SQL};
 
 pub(super) const COMMENT_COLS: &str = "id, post_id, parent_id, author_name, body, body_html, \
@@ -438,6 +439,49 @@ impl CommentStore for D1Store {
             return Err(not_found("commenter", id.0));
         }
         Ok(())
+    }
+
+    async fn commenter(&self, id: CommenterId) -> Result<Commenter> {
+        let s = self.stmt(
+            "commenter",
+            "SELECT id, key_hash, name, status, created_at FROM commenters WHERE id = ?",
+            &[bound(id.0)],
+        )?;
+        let Some(mut r) = self.row(s).await? else {
+            return Err(not_found("commenter", id.0));
+        };
+        Ok(Commenter {
+            id: CommenterId(r.int()?),
+            key_hash: r.text()?,
+            name: r.text()?,
+            status: r.code("commenter status", CommenterStatus::parse)?,
+            created_at: r.int()?,
+        })
+    }
+
+    async fn count_pending_of(&self, id: CommenterId) -> Result<u32> {
+        // A subquery with a LIMIT, so a flood of one browser's rows is counted only up to the cap.
+        let s = self.stmt(
+            "count_pending_of",
+            COUNT_PENDING_OF_SQL,
+            &[bound(id.0), int(i64::from(BROWSER_BULK_MAX) + 1)?],
+        )?;
+        let n = match self.row(s).await? {
+            Some(mut r) => r.int()?,
+            None => 0,
+        };
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    async fn move_pending_of(&self, id: CommenterId, to: CommentStatus, limit: u32) -> Result<u32> {
+        // Only this browser's pending rows, oldest first, by id so the update seeks the primary key.
+        let up = self.stmt(
+            "move_pending_of",
+            MOVE_PENDING_OF_SQL,
+            &[text(to.as_str()), bound(id.0), int(i64::from(limit))?],
+        )?;
+        let moved = self.rows(up).await?.len();
+        Ok(u32::try_from(moved).unwrap_or(u32::MAX))
     }
 
     async fn trust_commenter_if_new(&self, id: CommenterId) -> Result<()> {

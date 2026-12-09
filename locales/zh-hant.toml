@@ -356,6 +356,43 @@ err_reply = "沒有成功。你的回覆仍然保留。"
 err_reply_forbidden = "你不能回覆此留言。"
 err_reply_target = "目前無法回覆此留言。"
 reply_opened = "已開啟回覆框"
+settings_err = "沒有儲存成功，請重試。"
+rules_title = "留言如何處理"
+browser = "瀏覽器"
+browser_named = "信任或封鎖 {name} 的瀏覽器"
+browser_title = "該留言者的瀏覽器"
+err_browser = "沒有成功，請重試。"
+browser_bulk = "同時套用於其 {n} 則待審留言（信任時核准，封鎖時標為垃圾）"
+browser_moved = "已處理 {n} 則待審留言。"
+
+[admin.comments.browser_state]
+new = "新瀏覽器：其留言等待你核准。"
+trusted = "已信任：其留言會立即顯示。"
+blocked = "已封鎖：其留言會當作垃圾保留，且不會通知對方。"
+
+[admin.comments.browser_act]
+trusted = "信任"
+blocked = "封鎖"
+new = "重設"
+
+[admin.comments.browser_done]
+trusted = "已信任。"
+blocked = "已封鎖。"
+new = "已恢復為新。"
+
+[admin.comments.rule_name]
+new = "新瀏覽器"
+trusted = "受信任的瀏覽器"
+replies = "回覆"
+edit = "編輯"
+rate = "限制"
+
+[admin.comments.rule]
+new = "尚未獲准的瀏覽器所發的留言會等待你審核。"
+trusted = "其留言一旦獲准，該瀏覽器之後會直接發布；你也可以在留言上信任或封鎖它。"
+replies = "一層：回覆只針對頂層留言，你的回覆帶有作者標記。"
+edit = "留言者發布後 15 分鐘內可編輯或刪除。"
+rate = "同一位址 10 分鐘內最多 5 則留言。"
 
 [admin.comments.tab]
 pending = "待審核"
@@ -1834,6 +1871,8 @@ anonymity_off_title = "要關閉匿名模式嗎？"
 anonymity_off_text = "已刪除的資料不會復原。登入會重新記錄，你也可以設定時區。"
 anonymity_off_yes = "關閉"
 comments = "留言"
+comments_intro = "為整個網站開啟或關閉留言，並查看留言的處理方式。"
+comments_link = "留言設定已移到 設定 > 留言。"
 comments_hint = "關閉後，每篇文章都會隱藏留言表單。"
 help_site_comments = "也不再接受新留言。已核准的留言仍會顯示，你也還是可以審核。每篇文章也有自己的開關。"
 save = "儲存變更"
@@ -3020,6 +3059,7 @@ webhook_delivery = "Webhook 傳送"
 error = "錯誤"
 comment_created = "收到留言"
 comment_moderated = "已審核留言"
+commenter_moderated = "已管理一個瀏覽器"
 media_missing_sizes = "缺少尺寸的圖片"
 api_limit_refused = "已達上限"
 package_file_missing = "佈景主題或外掛程式檔案遺失"

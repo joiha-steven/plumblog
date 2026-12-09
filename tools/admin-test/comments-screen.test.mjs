@@ -54,7 +54,7 @@ const settle = async () => {
 const row = (id, name, html = "<p>hi</p>", status = "pending") => ({ id, post_id: 1, post_title: "Post", post_url: "/post/", post_status: "published", author_name: name, body_html: html, status, created_at: 1_700_000_000_000 + id });
 
 /** `answer(method, path)` may return a result or a promise of one; the default is success. */
-function setup({ rows = [row(1, "Mia"), row(2, "Noor")], threadRows = null, counts = null, offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
+function setup({ rows = [row(1, "Mia"), row(2, "Noor")], threadRows = null, commenter = { ok: true, value: { id: 7, status: "new", created_at: 1, pending: 3, bulk_max: 500 } }, counts = null, offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   document.querySelector(".toast")?.remove();
   history.replaceState(null, "", "/admin/comments");
@@ -68,6 +68,7 @@ function setup({ rows = [row(1, "Mia"), row(2, "Noor")], threadRows = null, coun
       // Only the first count answers: after that the local move is what shows, so a wrong move cannot hide behind a refresh.
       if (method === "GET" && path === "/api/v1/comments/counts" && ++countCalls > 1) return new Promise(() => undefined);
       if (method === "GET" && path === "/api/v1/comments/counts") return { ok: true, value: counts ?? { pending: state.pending, approved: state.approved, spam: 0, trashed: 0, cap: 1000 } };
+      if (method === "GET" && path.startsWith("/api/v1/commenters/")) return commenter;
       if (method === "GET" && path.includes("view=threads")) return { ok: true, value: { comments: threadRows ?? [], next_cursor: null } };
       if (method === "GET") return { ok: true, value: { comments: path.includes("status=pending") ? rows : [], next_cursor: null } };
       return answer(method, path, body);
@@ -314,4 +315,66 @@ test("approving a hidden stub asks the server again: the row comes back with its
   assert.equal(row.querySelector(".cmt-who").textContent, "Bot Real");
   assert.equal(row.querySelector(".cmt-body").textContent, "text Bot Real");
   assert.equal(row.classList.contains("cmt-stub"), false);
+});
+
+const withBrowser = (id, name, extra = {}) => ({ ...row(id, name), commenter_id: 7, ...extra });
+const pop = () => document.querySelector(".confirm");
+
+test("the Browser key is only on rows that have a browser, and the question shows the server's count and state", async () => {
+  const s = await ready({ rows: [withBrowser(1, "Mia"), row(2, "Old")] });
+  assert.equal(act(s.box, "Old", "browser"), null, "an old comment has no browser");
+  act(s.box, "Mia", "browser").click();
+  await settle();
+  assert.ok(pop(), "the question is open");
+  assert.equal(pop().querySelector("strong").textContent, en["admin.comments.browser_title"]);
+  assert.equal(pop().querySelector(".hint").textContent, en["admin.comments.browser_state.new"]);
+  assert.equal(pop().querySelector("label.opt span").textContent, en["admin.comments.browser_bulk"].replace("{n}", "3"));
+  assert.deepEqual([...pop().querySelectorAll("[data-to]")].map((b) => b.dataset.to), ["trusted", "blocked"]);
+  assert.equal(s.writes().length, 0, "nothing is changed by opening it");
+});
+
+test("a count past what one press moves reads 500+, and no waiting comments means no tick", async () => {
+  let s = await ready({ rows: [withBrowser(1, "Mia")], commenter: { ok: true, value: { id: 7, status: "trusted", created_at: 1, pending: 501, bulk_max: 500 } } });
+  act(s.box, "Mia", "browser").click();
+  await settle();
+  assert.match(pop().querySelector("label.opt span").textContent, /500\+/);
+  assert.deepEqual([...pop().querySelectorAll("[data-to]")].map((b) => b.dataset.to), ["blocked", "new"]);
+  pop().querySelector(".btn:not([data-to])").click();
+  s = await ready({ rows: [withBrowser(1, "Mia")], commenter: { ok: true, value: { id: 7, status: "blocked", created_at: 1, pending: 0, bulk_max: 500 } } });
+  act(s.box, "Mia", "browser").click();
+  await settle();
+  assert.equal(pop().querySelector("label.opt"), null, "nothing waits: no tick");
+});
+
+test("Block without the tick sends bulk false; with the tick bulk true; the queue is read again and the toast says how many moved", async () => {
+  for (const [tick, bulk] of [[false, false], [true, true]]) {
+    const s = await ready({ rows: [withBrowser(1, "Mia")], answer: () => ({ ok: true, value: { id: 7, status: "blocked", moved: tick ? 3 : 0, pending: 0, bulk_max: 500 } }) });
+    act(s.box, "Mia", "browser").click();
+    await settle();
+    if (tick) pop().querySelector("input.cb").click();
+    const before = s.calls.filter((c) => c.method === "GET" && c.path.includes("/queue")).length;
+    pop().querySelector("[data-to=blocked]").click();
+    await settle();
+    assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/commenters/7/status", body: { status: "blocked", bulk } }]);
+    assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.includes("/queue")).length, before + 1, "the queue is read again");
+    assert.equal(toast(), tick ? `${en["admin.comments.browser_done.blocked"]} ${en["admin.comments.browser_moved"].replace("{n}", "3")}` : en["admin.comments.browser_done.blocked"]);
+    assert.equal(pop(), null, "the question is closed");
+  }
+});
+
+test("a failed change says why, keeps the question open and gives the keys back; an unreadable browser says so", async () => {
+  const s = await ready({ rows: [withBrowser(1, "Mia")], answer: () => ({ ok: false, error: { code: "internal", status: 500 } }) });
+  act(s.box, "Mia", "browser").click();
+  await settle();
+  pop().querySelector("[data-to=trusted]").click();
+  await settle();
+  assert.equal(toast(), en["admin.comments.err_browser"]);
+  assert.ok(pop(), "still open");
+  assert.equal(pop().querySelector("[data-to=trusted]").disabled, false);
+  pop().querySelector(".btn:not([data-to])").click();
+  const t = await ready({ rows: [withBrowser(1, "Mia")], commenter: { ok: false, error: { code: "store.not_found", status: 404 } } });
+  act(t.box, "Mia", "browser").click();
+  await settle();
+  assert.equal(pop(), null);
+  assert.equal(toast(), en["admin.comments.err_browser"]);
 });

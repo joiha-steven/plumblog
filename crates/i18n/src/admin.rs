@@ -112,6 +112,8 @@ mod build {
     pub const AREA_KEYS: &[(&str, &str)] = &[
         ("admin.settings.general", "settings"),
         ("admin.settings.users", "settings"),
+        ("admin.settings.comments", "settings"),
+        ("admin.settings.comments_intro", "settings"),
         ("admin.settings.appearance", "settings"),
         ("admin.settings.plugins", "settings"),
         ("admin.settings.sections", "settings"),

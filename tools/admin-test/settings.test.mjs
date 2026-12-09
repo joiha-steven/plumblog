@@ -78,7 +78,7 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", section = undefined, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
@@ -137,7 +137,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
   };
   const box = document.createElement("div");
   document.body.append(box);
-  mod.mountSettings(box, api, { role, offline: () => offline });
+  mod.mountSettings(box, api, { role, offline: () => offline, section, head: document.createElement("div") });
   await tick();
   await tick();
   // Today's use is read once the form's largest paint is reported (the stub above reports it at once).
@@ -330,56 +330,74 @@ test("the section list is reusable: another screen can draw it with its own entr
   assert.equal(m.settingsNav("writer", "general").querySelectorAll("a").length, 0, "owners only");
 });
 
-// --- the site Comments switch (site_comments) ---
+// --- the site Comments switch (site_comments), in Settings > Comments ---
 
 const flip = (s) => {
   const sw = s.$("#set-site_comments");
   sw.checked = !sw.checked;
   sw.dispatchEvent(new win.Event("change", { bubbles: true }));
 };
+const mountComments = (o = {}) => mount({ ...o, section: "comments" });
 
-test("the Comments switch is on when unset and off when stored false", async () => {
-  const on = await mount();
+test("General no longer holds the Comments switch; it links to the Comments section, which the nav lists", async () => {
+  const g = await mount();
+  assert.equal(g.$("#set-site_comments"), null);
+  const link = g.$("form a[href='/admin/settings/comments']");
+  assert.ok(link, "a link from General");
+  assert.equal(link.textContent, en["admin.settings.comments_link"]);
+  assert.ok([...g.box.querySelectorAll(".settings > nav a")].some((a) => a.getAttribute("href") === "/admin/settings/comments"), "the section is in the list");
+  const c = await mountComments();
+  assert.equal(c.$("a[aria-current=page]").getAttribute("href"), "/admin/settings/comments", "the link lands on the section");
+});
+
+test("the Comments switch is on when unset and off when stored false, with the same text", async () => {
+  const on = await mountComments();
   const sw = on.$("#set-site_comments");
   assert.equal(sw.getAttribute("role"), "switch");
   assert.equal(sw.checked, true, "unset reads as on, as the Worker does");
   assert.equal(on.$("label[for=set-site_comments]").textContent, "Comments");
   assert.match(on.$("#set-site_comments-hint").textContent, /hides the comment form on every post/);
-  assert.equal(on.save().disabled, true);
-  const off = await mount({ settings: { ...STORED, site_comments: false } });
+  const off = await mountComments({ settings: { ...STORED, site_comments: false } });
   assert.equal(off.$("#set-site_comments").checked, false);
 });
 
-test("flipping the Comments switch saves a boolean, and flipping back needs no save", async () => {
-  const s = await mount();
+test("flipping the Comments switch saves a boolean to the same key at once, and back", async () => {
+  const s = await mountComments();
   flip(s);
-  assert.equal(s.save().disabled, false);
-  await s.submit();
+  await tick();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_comments", body: { value: false } }]);
-  assert.equal(s.save().disabled, true, "saved value is the new baseline");
   flip(s);
-  await s.submit();
+  await tick();
   assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/settings/site_comments", body: { value: true } });
-  const t = await mount();
-  flip(t);
-  flip(t);
-  assert.equal(t.save().disabled, true);
 });
 
-test("offline turns the Comments switch off along with Save", async () => {
-  const s = await mount({ offline: true });
-  assert.equal(s.$("#set-site_comments").disabled, true);
-  s.go(false);
+test("a refused save puts the switch back", async () => {
+  const s = await mountComments({ fail: { site_comments: { code: "internal", status: 500 } } });
+  flip(s);
+  await tick();
+  assert.equal(s.$("#set-site_comments").checked, true, "back to the saved value");
   assert.equal(s.$("#set-site_comments").disabled, false);
 });
 
-test("a refused Comments write shows a message on the switch and keeps it unsaved", async () => {
-  const s = await mount({ fail: { site_comments: { code: "auth.forbidden", status: 403 } } });
+test("the how-it-works rows are text, not fields", async () => {
+  const s = await mountComments();
+  const rows = [...s.box.querySelectorAll("dl.kv dt")].map((d) => d.textContent);
+  assert.deepEqual(rows, ["New browsers", "Trusted browsers", "Replies", "Editing", "Limit"]);
+  assert.equal(s.box.querySelectorAll("dl.kv input, dl.kv select, dl.kv textarea").length, 0);
+});
+
+test("offline turns the Comments switch off", async () => {
+  const s = await mountComments({ offline: true });
+  assert.equal(s.$("#set-site_comments").disabled, true);
+});
+
+test("a refused Comments write shows a message on the switch and puts it back", async () => {
+  const s = await mountComments({ fail: { site_comments: { code: "auth.forbidden", status: 403 } } });
   flip(s);
-  await s.submit();
+  await tick();
   assert.equal(s.$("#set-site_comments").getAttribute("aria-invalid"), "true");
   assert.match(s.$("#set-site_comments-err").textContent, /Only the owner/);
-  assert.equal(s.save().disabled, false);
+  assert.equal(s.$("#set-site_comments").checked, true, "back to the saved value");
 });
 
 // --- Site icon and social image (settings-image.ts) ---
@@ -1745,7 +1763,7 @@ test("help: every control on General is described, and no help repeats its hint"
   // A footer line says all it needs in its hint: no "?". The time zone and the two switches keep one short line
   // and put the rest behind their "?" (the owner asked for short lines under fields, 2026-12-09).
   assert.equal(s.$("#set-site_footer-help-btn"), null);
-  for (const id of ["set-site_timezone", "set-site_comments", "set-anonymity"]) assert.ok(s.$(`#${id}-help-btn`), id);
+  for (const id of ["set-site_timezone", "set-anonymity"]) assert.ok(s.$(`#${id}-help-btn`), id);
 });
 
 test("help: the \"?\" opens and closes its text, Escape closes it and keeps the focus on the button, Read more goes to the guide", async () => {
@@ -1820,16 +1838,13 @@ test("the save bar shows only while there are edits; Discard restores the saved 
   const s = await mount();
   const bar = () => s.$(".save-bar");
   assert.equal(bar().hidden, true, "clean: hidden");
-  const saved = () => ({ title: s.$("#set-site_title").value, zone: s.$("#set-site_timezone").value, comments: s.$("#set-site_comments").checked, icon: s.$("#set-site_icon").value });
+  const saved = () => ({ title: s.$("#set-site_title").value, zone: s.$("#set-site_timezone").value, icon: s.$("#set-site_icon").value });
   const before = saved();
   s.type("site_title", "Changed");
   assert.equal(bar().hidden, false, "dirty: shown");
   assert.notEqual(win.document.activeElement, s.save(), "appearing does not take focus");
-  // A select, a checkbox and an image field change too: Discard puts every kind back.
+  // A select and an image field change too: Discard puts every kind back.
   s.type("site_timezone", [...s.$("#set-site_timezone").options].map((o) => o.value).find((v) => v !== before.zone));
-  const box = s.$("#set-site_comments");
-  box.checked = !box.checked;
-  box.dispatchEvent(new win.Event("change", { bubbles: true }));
   s.type("site_icon", "/media/9/icon.png");
   assert.notDeepEqual(saved(), before);
   const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");

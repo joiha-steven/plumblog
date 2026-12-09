@@ -40,6 +40,8 @@ stable_codes! {
         CommentCreated => "comment.created",
         // Someone approved, spammed, trashed or deleted a comment.
         CommentModerated => "comment.moderated",
+        // The owner or a writer trusted, blocked or reset a browser (a commenter); ids and status only.
+        CommenterModerated => "commenter.moderated",
         // A published or scheduled post was saved with media that has no resized copies; the
         // detail lists the media ids. The save itself went through.
         MediaMissingSizes => "media.missing_sizes",
@@ -114,7 +116,8 @@ impl EventKind {
             | Self::ScheduledJob
             | Self::WebhookDelivery
             | Self::CommentCreated
-            | Self::CommentModerated => Severity::Info,
+            | Self::CommentModerated
+            | Self::CommenterModerated => Severity::Info,
             Self::SignInFailed
             | Self::SignInLocked
             | Self::GlobalCap
@@ -379,6 +382,7 @@ mod tests {
                 (EventKind::Error, "error"),
                 (EventKind::CommentCreated, "comment.created"),
                 (EventKind::CommentModerated, "comment.moderated"),
+                (EventKind::CommenterModerated, "commenter.moderated"),
                 (EventKind::MediaMissingSizes, "media.missing_sizes"),
                 (EventKind::LimitRefused, "api.limit_refused"),
                 (EventKind::PackageFileMissing, "package.file_missing"),

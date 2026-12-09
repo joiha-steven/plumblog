@@ -30,6 +30,20 @@ export function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptio
   load();
 }
 
+/** Comments: the site switch and how comments work, a chunk of its own. */
+export function commentsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    const top = secHeader(t("admin.settings.comments"), t("admin.settings.comments_intro"));
+    top.classList.add("cols");
+    content.replaceChildren(top, loadingRows(2));
+    Promise.all([import("./settings-comments"), loadArea("general"), loadArea("comments")]).then(
+      ([m]) => m.mountCommentsSettings(content, api, top, o.offline),
+      (e: unknown) => content.replaceChildren(chunkFailed("settings comments", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
 /** Update: a chunk of its own too (the one-click self-update). */
 export function updateSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {

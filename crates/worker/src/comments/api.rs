@@ -6,9 +6,10 @@
 use plumblog_auth::base64url;
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, ErrorCode, Result};
-use plumblog_store::comment::moderate;
+use plumblog_store::comment::{moderate, set_browser_status};
 use plumblog_store::{
-    Actor, CommentStatus, CommentStore, Moderation, PostStatus, PostStore, QueuedComment,
+    Actor, BROWSER_BULK_MAX, CommentStatus, CommentStore, CommenterId, CommenterStatus, Moderation,
+    PostStatus, PostStore, QueuedComment,
 };
 use plumblog_syslog::Scope;
 
@@ -77,6 +78,10 @@ fn item_json(q: &QueuedComment, url: Option<String>, hidden: bool, thread_more: 
         ("body_html", Out::Str(html)),
         ("status", Out::Str(c.status.as_str().to_owned())),
         ("created_at", Out::Int(c.created_at)),
+        (
+            "commenter_id",
+            c.links.commenter_id.map_or(Out::Null, |i| Out::Int(i.0)),
+        ),
         (
             "parent_id",
             c.parent_id.map_or(Out::Null, |i| Out::Int(i.0)),
@@ -248,6 +253,71 @@ pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         comment: c,
     };
     Ok(Reply::json(201, item_json(&q, url, false, false)))
+}
+
+/// `GET /api/v1/commenters/{id}`: the browser's trust state and how many of its comments wait.
+pub async fn commenter(ctx: &Ctx, _p: &Principal, input: &Input) -> Result<Reply> {
+    let id = CommenterId(input.id());
+    let c = ctx.store.commenter(id).await?;
+    let pending = ctx.store.count_pending_of(id).await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("id", Out::Int(c.id.0)),
+            ("status", Out::Str(c.status.as_str().to_owned())),
+            ("created_at", Out::Int(c.created_at)),
+            ("pending", Out::Int(i64::from(pending))),
+            ("bulk_max", Out::Int(i64::from(BROWSER_BULK_MAX))),
+        ]),
+    ))
+}
+
+/// `PUT /api/v1/commenters/{id}/status` `{status, bulk?}`: 200. Trusts, blocks or resets one
+/// browser; `bulk` also moves that browser's pending comments (and no other row).
+pub async fn set_commenter(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let status = CommenterStatus::parse(input.str("status").unwrap_or_default())
+        .ok_or_else(|| invalid("status", "new, trusted or blocked"))?;
+    let user = p.user()?;
+    let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
+    let now = u64::try_from(ctx.now).unwrap_or(0);
+    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let actor = Actor {
+        id: user.id,
+        role: user.role,
+    };
+    let done = set_browser_status(
+        &ctx.store,
+        &scope,
+        Some(actor),
+        CommenterId(input.id()),
+        status,
+        input.bool("bulk").unwrap_or(false),
+        now,
+        report,
+    )
+    .await
+    .inspect_err(|e| {
+        if e.code != ErrorCode::NotFound {
+            worker::console_error!(
+                "[{}] commenter.set_status {} failed: {e}",
+                ctx.request_id.as_str(),
+                input.id()
+            );
+        }
+    })?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("id", Out::Int(done.commenter.id.0)),
+            (
+                "status",
+                Out::Str(done.commenter.status.as_str().to_owned()),
+            ),
+            ("moved", Out::Int(i64::from(done.moved))),
+            ("pending", Out::Int(i64::from(done.pending))),
+            ("bulk_max", Out::Int(i64::from(BROWSER_BULK_MAX))),
+        ]),
+    ))
 }
 
 /// `PUT /api/v1/comments/{id}/status` `{status}`: 204.

@@ -356,6 +356,43 @@ err_reply = "没有成功。你的回复仍然保留。"
 err_reply_forbidden = "你不能回复此评论。"
 err_reply_target = "目前无法回复此评论。"
 reply_opened = "已打开回复框"
+settings_err = "没有保存成功，请重试。"
+rules_title = "评论如何处理"
+browser = "浏览器"
+browser_named = "信任或屏蔽 {name} 的浏览器"
+browser_title = "该评论者的浏览器"
+err_browser = "没有成功，请重试。"
+browser_bulk = "同时应用于其 {n} 条待审评论（信任时批准，屏蔽时标为垃圾）"
+browser_moved = "已处理 {n} 条待审评论。"
+
+[admin.comments.browser_state]
+new = "新浏览器：其评论等待你批准。"
+trusted = "已信任：其评论会立即显示。"
+blocked = "已屏蔽：其评论作为垃圾保留，且不会通知对方。"
+
+[admin.comments.browser_act]
+trusted = "信任"
+blocked = "屏蔽"
+new = "重置"
+
+[admin.comments.browser_done]
+trusted = "已信任。"
+blocked = "已屏蔽。"
+new = "已恢复为新。"
+
+[admin.comments.rule_name]
+new = "新浏览器"
+trusted = "受信任的浏览器"
+replies = "回复"
+edit = "编辑"
+rate = "限制"
+
+[admin.comments.rule]
+new = "尚未获批的浏览器发出的评论会等待你审核。"
+trusted = "其评论一旦获批，该浏览器之后会直接发布；你也可以在评论上信任或屏蔽它。"
+replies = "一层：回复只针对顶层评论，你的回复带有作者标记。"
+edit = "评论者发布后 15 分钟内可编辑或删除。"
+rate = "同一地址 10 分钟内最多 5 条评论。"
 
 [admin.comments.tab]
 pending = "待审核"
@@ -1834,6 +1871,8 @@ anonymity_off_title = "关闭匿名模式？"
 anonymity_off_text = "已删除的内容不会恢复。之后会重新记录登录，你也可以设置时区。"
 anonymity_off_yes = "关闭"
 comments = "评论"
+comments_intro = "为整个站点开启或关闭评论，并查看评论的处理方式。"
+comments_link = "评论设置已移到 设置 > 评论。"
 comments_hint = "关闭后，所有文章都会隐藏评论表单。"
 help_site_comments = "新评论也会被拒绝。已批准的评论仍然可见，你也仍可管理它们。每篇文章也有自己的开关。"
 save = "保存更改"
@@ -3020,6 +3059,7 @@ webhook_delivery = "Webhook 投递"
 error = "错误"
 comment_created = "收到评论"
 comment_moderated = "评论已审核"
+commenter_moderated = "已管理一个浏览器"
 media_missing_sizes = "缺少尺寸的图片"
 api_limit_refused = "已达限额"
 package_file_missing = "主题或插件文件缺失"

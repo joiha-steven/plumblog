@@ -161,6 +161,13 @@ export const COMMENT_STATUSES = [
 ] as const;
 export type CommentStatus = (typeof COMMENT_STATUSES)[number];
 
+export const COMMENTER_STATUSES = [
+  "new",
+  "trusted",
+  "blocked",
+] as const;
+export type CommenterStatus = (typeof COMMENTER_STATUSES)[number];
+
 export const WEBHOOK_EVENTS = [
   "post.published",
   "post.updated",
@@ -238,6 +245,7 @@ export const LOG_KINDS = [
   "error",
   "comment.created",
   "comment.moderated",
+  "commenter.moderated",
   "media.missing_sizes",
   "api.limit_refused",
   "package.file_missing",
@@ -368,6 +376,7 @@ export interface CommentQueueItem {
   body_html: string;
   status: CommentStatus;
   created_at: number;
+  commenter_id: number | null;
   parent_id: number | null;
   reply_to_id: number | null;
   author: boolean;
@@ -378,6 +387,20 @@ export interface CommentQueueItem {
 export interface CommentQueuePage {
   comments: CommentQueueItem[];
   next_cursor: string | null;
+}
+export interface Commenter {
+  id: number;
+  status: CommenterStatus;
+  created_at: number;
+  pending: number;
+  bulk_max: number;
+}
+export interface CommenterChange {
+  id: number;
+  status: CommenterStatus;
+  moved: number;
+  pending: number;
+  bulk_max: number;
 }
 export interface CommentCounts {
   pending: number;
@@ -966,6 +989,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "body_html": "string",
     "status": "code:COMMENT_STATUSES",
     "created_at": "integer",
+    "commenter_id": "integer|null",
     "parent_id": "integer|null",
     "reply_to_id": "integer|null",
     "author": "boolean",
@@ -976,6 +1000,20 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "comment_queue_page": {
     "comments": "shape:comment_queue_item[]",
     "next_cursor": "string|null",
+  },
+  "commenter": {
+    "id": "integer",
+    "status": "code:COMMENTER_STATUSES",
+    "created_at": "integer",
+    "pending": "integer",
+    "bulk_max": "integer",
+  },
+  "commenter_change": {
+    "id": "integer",
+    "status": "code:COMMENTER_STATUSES",
+    "moved": "integer",
+    "pending": "integer",
+    "bulk_max": "integer",
   },
   "comment_counts": {
     "pending": "integer",
