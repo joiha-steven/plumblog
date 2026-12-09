@@ -2,6 +2,7 @@
 // fake Api, in a stand-in DOM: filters, paging, the short pages "All" has to fill, failures,
 // the URL, and the strip of drafts kept on this device.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -475,6 +476,15 @@ test("past four languages the rest sit behind +N, a list of links", async () => 
   assert.deepEqual([...lc.querySelectorAll("a.lc")].map((c) => c.getAttribute("lang")), ["vi", "en", "fr", "de"]);
   const more = lc.querySelector("button.lc.more");
   assert.equal(more.textContent, "admin.langs.n", "the count is a locale key with {n}");
+  // WCAG 2.5.3 (axe label-content-name-mismatch): the spoken name starts with the visible "+N",
+  // in every locale (the name's text begins with the count key's text).
+  assert.equal(more.getAttribute("aria-label"), "admin.langs.more_names");
+  for (const f of readdirSync(new URL("../../locales/", import.meta.url)).filter((x) => x.endsWith(".toml"))) {
+    const toml = readFileSync(new URL(`../../locales/${f}`, import.meta.url), "utf8");
+    const langs = toml.slice(toml.indexOf("[admin.langs]"));
+    const val = (k) => new RegExp(`^${k} = "(.*)"$`, "m").exec(langs)?.[1];
+    assert.ok(val("more_names").startsWith(`${val("n")} `), `${f}: more_names starts with n`);
+  }
   more.click();
   const items = [...document.querySelectorAll(".pop a.lc-item")];
   assert.deepEqual(items.map((a) => a.getAttribute("href")), ["/admin/posts/24", "/admin/posts/25", "/admin/posts/26"]);
@@ -829,4 +839,46 @@ test("phones: a search key opens the field across the header; Escape closes it a
   } finally {
     globalThis.matchMedia = before;
   }
+});
+
+test("the +N key's spoken name carries the real count, in the English text", async () => {
+  const en = { "admin.langs.n": "+{n}", "admin.langs.more_names": "+{n} other languages: {names}" };
+  lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: en, fallback: en }));
+  try {
+    const langs = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant"].map((l) => [l, "draft"]);
+    const el = mount(fakeApi([page([grouped(40, langs)])]));
+    await wait();
+    const more = el.querySelector(".row-lc button.lc.more");
+    // Four chips on a wide screen, two on a phone (an earlier test may leave the phone query on).
+    const rest = langs.length - el.querySelectorAll(".row-lc a.lc").length;
+    assert.ok(rest >= 3, `${rest} behind +N`);
+    assert.equal(more.textContent, `+${rest}`);
+    const name = more.getAttribute("aria-label");
+    assert.ok(name.startsWith(`+${rest} other languages: `), name);
+    assert.ok(!name.includes("{n}") && !name.includes("{names}"), name);
+  } finally {
+    lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, async () => ({ messages: {}, fallback: {} }));
+  }
+});
+
+test("the open phone search hides the page title only below 600px: a resize past it, or a search in the address on a wide screen, keeps the title shown", () => {
+  const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // Each top-level rule with the media query it sits in ("" at the top level).
+  const rules = [];
+  for (let i = 0, depth = 0, start = 0, media = ""; i < css.length; i++) {
+    if (css[i] === "{") {
+      const head = css.slice(start, i).trim();
+      if (depth === 0 && head.startsWith("@media")) media = head;
+      else rules.push({ media: depth === 0 ? "" : media, sel: head });
+      depth++;
+      start = i + 1;
+    } else if (css[i] === "}") {
+      depth--;
+      if (depth === 0) media = "";
+      start = i + 1;
+    } else if (css[i] === ";" && depth === 0) start = i + 1;
+  }
+  const hiders = rules.filter((r) => r.sel.split(",").some((s) => /\.q-open\b/.test(s) && /\bh1\b/.test(s) && !/:not\([^)]*h1/.test(s)));
+  assert.ok(hiders.length > 0, "the rule that hides the title while the phone search is open still exists");
+  for (const r of hiders) assert.equal(r.media, "@media (max-width: 599px)", `"${r.sel}" must sit in the phone query, or the title stays hidden once the screen is wider`);
 });

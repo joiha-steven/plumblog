@@ -1,0 +1,1 @@
+- Settings opens faster on phones: General, Plugins and Update now paint their first screen without waiting for parts you have not opened yet.

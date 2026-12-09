@@ -1,0 +1,2 @@
+# why: Settings sections (2026-12-09 audit): an uploaded theme's long id wraps instead of hiding its version, and the empty "more" rows of People and the closed Redirects form take no room. Measured with the forms part: css 22746 -> 22841 (cap 22818); this part is the smaller share.
+css 40

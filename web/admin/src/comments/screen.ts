@@ -152,7 +152,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     btn.onclick = () => {
       const cancel = h("button", { type: "button", class: "btn", onclick: () => closePop() }, t("admin.common.cancel"));
       const yes = h("button", { type: "button", class: "btn danger", onclick: () => (closePop(false), void run(c, a, btn)) }, t("admin.comments.delete_yes"));
-      openPop(btn, h("div", { class: "confirm" }, h("h3", {}, t("admin.comments.delete_q")), h("p", { class: "hint" }, t("admin.comments.delete_hint")), h("div", { class: "btn-row end" }, cancel, yes)), t("admin.comments.delete_q"));
+      openPop(btn, h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.comments.delete_q")), h("p", { class: "hint" }, t("admin.comments.delete_hint"))), h("div", { class: "btn-row end" }, cancel, yes)), t("admin.comments.delete_q"));
     };
     return btn;
   }

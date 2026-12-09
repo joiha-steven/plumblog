@@ -246,3 +246,45 @@ test("the asset path never loads the admin code", () => {
   const api = readFileSync(resolve(ROOT, "crates/worker/js/packages-api.mjs"), "utf8");
   assert.match(api, /^import \{[^}]*\} from "\.\/packages\.mjs";$/m);
 });
+
+test("remove: a failed file delete keeps the row removed, is logged, and an older leftover goes on a later remove", async () => {
+  const b = { DB: fakeD1(), MEDIA: fakeR2() };
+  const [css, css3] = [Buffer.from("x{}"), Buffer.from("y{}")];
+  for (const c of [css, css3]) assert.equal((await putBlob(b, c)).status, 204);
+  const docs = [doc("1.0.0", { assets: { "x.css": sha(css) } }), doc("2.0.0", { text: "b{}" }), doc("3.0.0", { assets: { "y.css": sha(css3) } })];
+  for (const d of docs) assert.equal((await install(b, d)).status, 201);
+  assert.equal((await call(b, "activate", { json: { id: "test/paper", version: "2.0.0" } })).status, 200);
+  const blobKey = (c) => `packages/blobs/${sha(c)}`;
+  const del = b.MEDIA.delete;
+  b.MEDIA.delete = async (k) => {
+    if ([k].flat().some((x) => x.startsWith("packages/blobs/"))) throw new Error("R2 down");
+    return del(k);
+  };
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (s) => warned.push(String(s));
+  const rm = (v) => call(b, "remove", { params: { kind: "theme", author: "test", name: "paper", version: v } });
+  try {
+    const r = await rm("1.0.0");
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json.packages.map((p) => p.version).sort(), ["2.0.0", "3.0.0"], "the row stays removed");
+    assert.deepEqual(r.log[0].fields, [["action", "remove"], ["left", "files"]], "the system log says files may be left");
+    assert.ok(warned.some((s) => s.startsWith("package.blob_orphan") && s.includes(sha(css))), warned.join("\n"));
+    assert.ok(b.MEDIA.objects.has(blobKey(css)), "the file is still there");
+
+    // Later: R2 is back and the leftover is over an hour old; the next remove takes it with its own.
+    b.MEDIA.delete = del;
+    const list = b.MEDIA.list;
+    b.MEDIA.list = async (o) => {
+      const r = await list(o);
+      return { ...r, objects: r.objects.map((x) => ({ ...x, uploaded: new Date(0) })) };
+    };
+    const r2 = await rm("3.0.0");
+    assert.equal(r2.status, 200, JSON.stringify(r2.json));
+    assert.deepEqual(r2.log[0].fields, [["action", "remove"]]);
+    assert.ok(!b.MEDIA.objects.has(blobKey(css)), "the earlier leftover is deleted");
+    assert.ok(!b.MEDIA.objects.has(blobKey(css3)), "and this version's own file");
+  } finally {
+    console.warn = warn;
+  }
+});

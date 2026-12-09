@@ -72,7 +72,8 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
     const err = h("span", { class: "err", role: "alert" });
     err.hidden = true;
-    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-labelledby": `pkn-${p.name}` });
+    // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
+    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name });
     const me = { sw, busy: false, p };
     switches.push(me);
     const paint = (): void => {
@@ -170,7 +171,12 @@ function pluginSettings(api: Api, plugins: PluginInfo[], offline: () => boolean)
       if (panel.getAttribute("aria-label") === label(name)) panel.replaceChildren(node);
     })).catch(fail);
   };
-  show(first);
+  // The tab is hidden on load: its chunks and reads wait for the first paint, off the LCP path.
+  // A pick made before then wins (it sets the label first).
+  panel.replaceChildren(loadingRows(3));
+  afterPaint(() => {
+    if (!panel.hasAttribute("aria-label")) show(first);
+  });
   if (names.length === 1) return [panel];
   const picker = seg(t("admin.options.plugin_pick"), names, first, (n) => title.get(n) ?? n, show);
   // One key per bundled plugin: more than a phone row holds, so they wrap (components.css `.seg.wrap`).
