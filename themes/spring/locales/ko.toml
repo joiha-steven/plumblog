@@ -42,6 +42,9 @@ wrap_code = "긴 줄 바꿈"
 scroll_code = "코드, 옆으로 스크롤"
 scroll_table = "표, 옆으로 스크롤"
 scroll_math = "수식, 옆으로 스크롤"
+scroll_code_n = "코드 {n}, 옆으로 스크롤"
+scroll_table_n = "표 {n}, 옆으로 스크롤"
+scroll_math_n = "수식 {n}, 옆으로 스크롤"
 # {n} is filled in by the sidenote script, per note.
 show_note = "주석 {n} 보기"
 # reader: author

@@ -161,10 +161,7 @@ async function pairsAt(browser, w) {
 /** Today's upload use, every answer (`?usage=` of the mock API; error shows Try again), in the longest languages at
  * the narrowest two columns and in one column at 1100 px: the line must fit the room it holds while loading, so
  * nothing below moves when it arrives. In a half the room is four lines and Try again is on a line of its own. */
-async function usageHold(browser) {
-  const w2 = await narrowestTwo(browser);
-  check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
-  if (w2 === null) return;
+async function usageHold(browser, w2) {
   // Odd widths just above the switch: layout units are fractional there.
   for (const w of [w2 + 1, w2 + 3]) await pairsAt(browser, w);
   for (const [w, lang] of [w2, 1100].flatMap((w) => ["vi", "es", "en"].map((l) => [w, l]))) {
@@ -194,10 +191,44 @@ async function usageHold(browser) {
   }
 }
 
+/** The line under a field whose details sit behind its "?" stays one line, at the narrowest half and on a phone, in
+ * the longest languages (docs/design.md, "Admin settings layout": one short line, the rest in the help). */
+const SHORT = [
+  ["/admin/settings", null, ["site_icon", "site_image", "site_timezone", "site_comments", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan", "anonymity"].map((k) => `#set-${k}-hint`)],
+  ["/admin/settings/redirects", ADD, ["#rd-from-hint"]],
+];
+async function shortHints(browser, w2) {
+  for (const [w, lang] of [w2, 375].flatMap((w) => ["en", "vi", "es", "ja", "ko", "zh-hans", "zh-hant"].map((l) => [w, l]))) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
+    const page = await ctx.newPage();
+    try {
+      for (const [path, open, ids] of SHORT) {
+        const at = `${path} at ${w} px, ${lang}`;
+        if (!(await ready(() => page.goto(base + path, WAIT).then(() => (open ? page.click(open, WAIT) : null)).then(() => page.waitForSelector(ids[0], WAIT)), at))) continue;
+        const lines = await page.evaluate((ids) => ids.map((id) => {
+          const el = document.querySelector(id);
+          if (!el) return [id, 0];
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          return [id, Math.round(el.getBoundingClientRect().height / lh)];
+        }), ids);
+        for (const [id, n] of lines) check(n === 1, `${at}: ${id} is one line (${n})`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
 const browser = await webkit.launch();
 try {
   await screens(browser);
-  await usageHold(browser);
+  const w2 = await narrowestTwo(browser);
+  check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
+  if (w2 !== null) {
+    await usageHold(browser, w2);
+    await shortHints(browser, w2);
+  }
 } finally {
   await browser.close();
 }

@@ -33,3 +33,8 @@ export function append(el: Node, children: readonly Child[]): void {
     else append(el, c);
   }
 }
+
+/** Text where `...` marks code, as the locale files write it for the terminal too: the marked parts become <code>. */
+export function rich(text: string): (HTMLElement | string)[] {
+  return text.split("`").map((p, i) => (i % 2 ? h("code", {}, p) : p)).filter((p) => p !== "");
+}

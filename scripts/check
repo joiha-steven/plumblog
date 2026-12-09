@@ -47,12 +47,12 @@ GUIDES_JS_GZIP_BUDGET_BYTES=42000 # base; growth goes in budgets/ (key guides-js
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
-WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024))
+WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024)) # base; growth goes in budgets/ (key wasm-raw)
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
-# cap_ok <key> <size> <cap> <what>: fails with the exact budgets/ line to add (scripts/budget --over).
-cap_ok() { [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 gzip $2 > budget $3 (line to add above)"; }; }
+# cap_ok <key> <size> <cap> <what> [unit]: fails with the exact budgets/ line to add (scripts/budget --over).
+cap_ok() { [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
 
 mode=full
 crates=""
@@ -213,8 +213,9 @@ cap_txt=$(scripts/budget --show wasm-gzip "$WASM_GZIP_BUDGET_BYTES") || fail "si
 echo "check: worker.wasm gzip = $size bytes (budget $cap_txt; deployed form, after wasm-opt)"
 cap_ok wasm-gzip "$size" "${cap_txt%% *}" "worker wasm"
 raw=$(wc -c < "$WASM_FILE" | tr -d ' ')
-echo "check: worker.wasm raw = $raw bytes (budget $WASM_RAW_BUDGET_BYTES)"
-[ "$raw" -le "$WASM_RAW_BUDGET_BYTES" ] || fail "worker wasm raw $raw > budget $WASM_RAW_BUDGET_BYTES"
+raw_cap_txt=$(scripts/budget --show wasm-raw "$WASM_RAW_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: worker.wasm raw = $raw bytes (budget $raw_cap_txt)"
+cap_ok wasm-raw "$raw" "${raw_cap_txt%% *}" "worker wasm" raw
 # The JS entry is what every fresh isolate parses before the wasm loads: keep it tiny.
 scripts/worker-entry target/worker-release || fail "worker entry (above)"
 # Shipped with its comments stripped (scripts/worker-entry): it must still parse.
@@ -304,7 +305,7 @@ markdown pulldown-latex         # LaTeX to MathML at save time
 i18n     toml                   # feature `toml` only: locale files are written in TOML, converted to JSON off the Worker
 i18n     serde_json             # the runtime reads locale files as JSON
 store unicode-normalization  # in-memory search folds diacritics like FTS5 unicode61
-store unicode-properties     # tests only: checks the comment-name invisible table against Unicode
+comments unicode-properties  # tests only: checks the comment-name invisible table against Unicode
 webhook serde_json            # payload JSON
 release  serde                  # typed update pack index
 release  serde_json             # the update pack index is JSON
@@ -542,6 +543,11 @@ if [ -n "${CI:-}" ] && ! git merge-base HEAD refs/remotes/origin/main > /dev/nul
 fi
 scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
+
+# After the code-length step, which fetches origin/main: the boundary check reads its copy there.
+step "comments boundary: comment SQL and rules only in the comment module"
+scripts/check-comments-boundary-test || fail "comments boundary tests (above)"
+scripts/check-comments-boundary || fail "comments boundary (see scripts/check-comments-boundary for why)"
 
 step "vi locales: one tone-mark placement (mark on the second vowel of oa, oe, uy)"
 scripts/check-vi-accents || fail "vi tone marks (run scripts/check-vi-accents)"

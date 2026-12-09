@@ -1,0 +1,6 @@
+# why: spring audit fixes (#608): the rule that fades the page behind the open search panel on wide screens, +86 B raw. Spring + demo-bar measured 48225 against the cap 48142 (+83) on a merge with main 9d101296; 86 is +83 plus the 3 B margin.
+theme-css 86
+# why: the Spring files bundled in the Worker (post.html's conditional scroll.js load and data-* labels, the new locale keys, the fade rule) and the 404 newest-first pick. CI measured worker.wasm gzip 1644911 against the cap 1644437 (+474, the cap already counting this file's earlier 133) on a merge with main 625e21bf; 610 is 133 + 474 + the 3 B margin. The pick is a selection loop because slice::sort_by_key on posts alone cost 1,437 B gzip (local A/B build).
+wasm-gzip 610
+# why: the same growth, raw: the embedded Spring text (post.html, style.css, en and vi locales, comments included) and the 404 newest-first pick (336 B). CI measured worker.wasm raw 4194718 against the cap 4194304 (+414) on a merge with main e60eb0f3; 417 is +414 plus the 3 B margin.
+wasm-raw 417

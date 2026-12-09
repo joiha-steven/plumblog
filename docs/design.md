@@ -82,6 +82,9 @@ narrowest two-column width plus 1 and 3 px, on each screen it lists (`scripts/we
   so a pair reads as two fields.
 - A `.cols` section takes the whole content column, and ends with 24 px padding, its rule and
   24 px margin (32 + 32 for a plain section). Why: Settings is a long form; the rule still marks the break.
+- Under a field, one short line (the first point); defaults, ranges and side effects go in its "?" help, which
+  is said with the control. **[checked: the moved lines are one line in all 7 languages, at the narrowest half
+  and at 375]** Why: a long form scans by its labels; paragraphs under every field hide them.
 - In a field: label, control, hint, help, error. Hints and help are at most 60ch (`--caption-w`), also
   in a full-width field. **[checked: 60ch]** Why: one reading order; long lines are hard to follow back.
 - A held status line (today's upload use) reserves the room of its longest answer (in a two-column half: four

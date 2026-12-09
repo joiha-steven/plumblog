@@ -41,6 +41,9 @@ wrap_code = "Ngắt dòng dài"
 scroll_code = "Đoạn code, cuộn ngang"
 scroll_table = "Bảng, cuộn ngang"
 scroll_math = "Công thức, cuộn ngang"
+scroll_code_n = "Đoạn code {n}, cuộn ngang"
+scroll_table_n = "Bảng {n}, cuộn ngang"
+scroll_math_n = "Công thức {n}, cuộn ngang"
 show_note = "Xem chú thích {n}"
 # reader: author
 # A no-break space keeps the label whole when the byline wraps.
