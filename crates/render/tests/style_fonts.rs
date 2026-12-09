@@ -140,6 +140,11 @@ fn the_converter_writes_a_whole_block_for_each_style() {
         .find(|(p, _)| p == "theme.toml")
         .unwrap()
         .1;
+    // Spring itself now declares Book's: take it out to see a theme that names none.
+    let plain = plain.replace(
+        "[typography.styles.style.book]\nfont_set = \"book\"",
+        "[unused]\nfont_set = \"book\"",
+    );
     let json = plumblog_i18n::toml_to_json(&plain).unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&plumblog_render::convert::with_typography(&plain, &json).unwrap())
@@ -180,9 +185,10 @@ fn a_style_table_the_engine_refuses_is_an_error() {
             .find(|(p, _)| p == "theme.toml")
             .unwrap()
             .1;
+        let t = t.replace("[typography.styles.style.book]", "[unused]");
         format!("{t}\n{extra}\n")
     };
-    let unknown = src("[typography.styles.style.book]\nfont_set = \"nope\"\n");
+    let unknown = src("[typography.styles.style.magazine]\nfont_set = \"nope\"\n");
     assert!(plumblog_render::convert::typography_error(&unknown).is_some());
     let json = plumblog_i18n::toml_to_json(&unknown).unwrap();
     assert!(plumblog_render::convert::with_typography(&unknown, &json).is_err());

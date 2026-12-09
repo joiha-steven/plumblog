@@ -29,6 +29,13 @@ image_sizes = "(min-width: 42rem) 38rem, calc(100vw - 2rem)"
 engine = 1
 font_set = "writer"
 
+# A style choice with its own type: only what differs from the table above. Book is a serif page.
+[typography.styles.style.book]
+font_set = "book"
+size = [18, 20]
+leading = 1.65
+measure = 30
+
 [js]
 # Theme toggle, sidenotes, copy-code button. Deferred; every page works fully without it.
 files = ["assets/spring.js"]
@@ -56,7 +63,7 @@ default = "writer"
 # Drafts stay out of the admin and the shipped CSS until they meet the writer standard.
 choices = [
   { value = "writer", label = "options.style_writer", css = "styles/writer.css" },
-  { value = "book", label = "options.style_book", css = "styles/book.css", draft = true },
+  { value = "book", label = "options.style_book", css = "styles/book.css" },
   { value = "magazine", label = "options.style_magazine", css = "styles/magazine.css", draft = true },
 ]
 

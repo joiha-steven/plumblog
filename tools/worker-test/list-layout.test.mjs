@@ -571,8 +571,8 @@ test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1
 // menu shares its line and its last text ends where the column ends, like the header icons and the older/newer row
 // (#357), its links at their natural width with one equal gap between the texts. Labels differ in length (en, vi), so
 // equal gaps prove the links do not sit in fixed-width cells. Under 640px the menu takes its own line under the credit,
-// its first text on the start edge, and nothing overflows. Writer is the only style an owner can pick (book and
-// magazine are drafts, the option refuses them), so the drafts are pinned by their sheets: neither may style the
+// its first text on the start edge, and nothing overflows. Writer and Book are the styles an owner can pick (magazine is a draft, the option refuses it,
+// so its sheet is pinned: it may not style the
 // footer, or they would move it.
 test("writer: the footer row holds the credit and the menu, equal gaps, column edges, no overflow on phones", async () => {
   await api("PUT", "/themes/spring/options/style", { value: "writer" });
@@ -631,9 +631,20 @@ test("writer: the footer row holds the credit and the menu, equal gaps, column e
   }
 });
 
-for (const draft of ["book", "magazine"]) {
+for (const draft of ["magazine"]) {
   test(`${draft} (draft): its sheet leaves the footer alone`, () => {
     const css = readFileSync(new URL(`../../themes/spring/styles/${draft}.css`, import.meta.url), "utf8");
     assert.doesNotMatch(css, /site-foot|foot-links/);
   });
 }
+
+// Book is offered, so the footer row above holds for it too: its sheet may set the footer's type (small caps, a
+// face) but never its layout, or the credit and the menu would leave the column's edges.
+test("book: its sheet sets the footer's type only, never its layout", () => {
+  const css = readFileSync(new URL("../../themes/spring/styles/book.css", import.meta.url), "utf8");
+  const rules = [...css.matchAll(/([^{}]*(?:site-foot|foot-links|foot-credit)[^{}]*)\{([^}]*)\}/g)];
+  assert.ok(rules.length > 0, "it types the footer");
+  for (const [, sel, body] of rules) {
+    assert.doesNotMatch(body, /(^|[;\s])(display|flex[-\w]*|justify-[\w-]+|align-[\w-]+|gap|margin[\w-]*|padding[\w-]*|width|order|text-align|position)\s*:/, `${sel.trim()} moves the footer`);
+  }
+});

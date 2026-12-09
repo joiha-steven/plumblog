@@ -35,6 +35,17 @@ fn theme_files() -> Vec<(String, String)> {
     out
 }
 
+/// The theme's manifest without its per-style type tables, for tests that remove the engine.
+fn without_style_types(t: &str) -> String {
+    match (
+        t.find("\n# A style choice with its own type"),
+        t.find("\n[js]"),
+    ) {
+        (Some(a), Some(b)) if a < b => format!("{}{}", &t[..a], &t[b..]),
+        _ => t.to_owned(),
+    }
+}
+
 fn load(files: &[(String, String)], chosen: &BTreeMap<String, serde_json::Value>) -> Theme {
     let theme = Theme::load(
         &runtime(files.iter().map(|(a, b)| (a, b))),
@@ -514,6 +525,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("theme.toml.json", manifest),
         ("style.css", style),
         ("styles/writer.css", ""),
+        ("styles/book.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -543,6 +555,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("theme.toml.json", manifest),
         ("style.css", style),
         ("styles/writer.css", ""),
+        ("styles/book.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -656,6 +669,7 @@ fn post_flags_reach_templates() {
         ("theme.toml.json", default.read("theme.toml.json").unwrap()),
         ("style.css", ""),
         ("styles/writer.css", ""),
+        ("styles/book.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -2463,6 +2477,7 @@ fn spring_fonts_come_from_the_engine_and_a_bad_declaration_is_a_typed_problem() 
         .find(|(p, _)| p == "theme.toml")
         .map(|(_, t)| t.clone())
         .unwrap();
+    let source = without_style_types(&source);
     let bad = source.replace("font_set = \"writer\"", "font_set = \"nope\"");
     let err = plumblog_render::convert::file("theme.toml", &bad).unwrap_err();
     assert!(err.contains("typography.error.unknown_set"), "{err}");
@@ -2520,7 +2535,7 @@ fn the_editor_takes_its_type_from_the_themes_declaration() {
             .into_iter()
             .map(|(p, t)| {
                 if p == "theme.toml" {
-                    (p, edit(&t))
+                    (p, edit(&without_style_types(&t)))
                 } else {
                     (p, t)
                 }
