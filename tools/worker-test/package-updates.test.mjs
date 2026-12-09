@@ -99,7 +99,7 @@ test("a newer offer is cached as the update; older, equal and out-of-range ones 
     update: { version: "1.1.0", url: "https://themes.example.com/paper/1.1.0.zip", sha256: "b".repeat(64), size: 4096, changelog: "Notes for 1.1.0." },
     error: null,
   });
-  const log = s.w.log();
+  const log = await s.w.waitLog("package_updates checked=1 updates=1");
   for (const line of ["version=0.9.0 why=not_newer", "version=1.0.0 why=not_newer", "version=1.2.0 why=api", "offer=#4 why=shape"]) assert.ok(log.includes(`package_updates skip id=test/paper ${line}`), line);
   assert.ok(log.includes("package_updates checked=1 updates=1"));
   {
@@ -126,7 +126,7 @@ test("a second daily run the same day fetches nothing and keeps the cache", asyn
   await s.check(0);
   assert.equal(s.pub.hits.length, 1, "no second request");
   assert.deepEqual(s.cached(), before);
-  assert.ok(s.w.log().includes("package_updates skipped day"));
+  await s.w.waitLog("package_updates skipped day");
   {
     const w = s.w;
     assertWithinBudget(jobRuns(w, "package_updates.daily"), "package_updates.daily");
@@ -165,7 +165,7 @@ test("a redirect to a refused host is not followed; one to a good host is", asyn
   await s.check(4);
   assert.equal(s.entry().error, "url_not_public");
   assert.equal(s.pub.hits.length, seen + 1, "only the first address was fetched");
-  assert.ok(s.w.log().includes("package_updates failed id=test/paper why=url_not_public"));
+  await s.w.waitLog("package_updates failed id=test/paper why=url_not_public");
 
   s.pub.routes["/paper/index.json"] = (_req, res) => res.writeHead(301, { location: "https://cdn.example.org/moved/index.json" }).end();
   s.pub.routes["/moved/index.json"] = json(index(offer("1.4.0")));
@@ -240,7 +240,7 @@ test("with anonymity on, nothing is fetched and the day is not marked", async ()
     assert.equal(anon.pub.hits.length, 0);
     assert.equal(anon.cached(), null);
     assert.equal(r2Row(anon.w, "_plumblog/package-updates/day.json"), undefined);
-    assert.ok(anon.w.log().includes("package_updates skipped anonymity"));
+    await anon.w.waitLog("package_updates skipped anonymity");
     {
       const w = anon.w;
       assertWithinBudget(jobRuns(w, "package_updates.daily"), "package_updates.daily");
