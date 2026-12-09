@@ -78,13 +78,18 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
     // Settings' own areas (`general`) load first now and are not what the test is about.
     if (areaFails > 0 && area === "editor") {
       areaFails--;
+      throw new Error(`area ${area} did not load`);
+    }
+    // `generalFails`: that many loads of General's own text fail first.
+    if (generalFails > 0 && area === "general") {
+      generalFails--;
       throw new Error(`area ${area} did not load`);
     }
     return { messages: {}, fallback: {} };
@@ -1295,6 +1300,8 @@ test("the time zone: a browser that reports an old alias is offered the canonica
     const s = await mount();
     const btn = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
     assert.equal(btn.textContent, "Use Ho Chi Minh (UTC+7)");
+    // The note, written before the paint, keeps the device's own name: rewriting it could move the form.
+    assert.match(btn.previousElementSibling.textContent, /your device's time zone, Saigon \(UTC\+7\)\.$/);
     btn.click();
     assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh", "what the Worker will store");
     await s.submit();
@@ -1973,4 +1980,38 @@ test("the time zone list fills after the first paint; the stored zone shows and 
   assert.equal(tz.options.length, 5, "the whole list");
   assert.equal(tz.value, "Asia/Ho_Chi_Minh");
   assert.equal(s.$(".save-bar").hidden, true, "filling the list is not an edit");
+});
+
+/** The retry screen of a General that could not load, and no part of the form under it. */
+async function retryScreen(s) {
+  for (let i = 0; i < 40 && !s.box.querySelector("[role=alert] button"); i++) await tick();
+  const retry = [...s.box.querySelectorAll("[role=alert] button")].find((b) => b.textContent === "Try again");
+  assert.ok(retry, "Try again is offered");
+  assert.equal(s.$("#set-site_title"), null, "no half form");
+  assert.equal(s.$(".save-bar"), null);
+  return retry;
+}
+
+test("General's text fails once: the retry screen with no half form, then Try again draws the whole form", async () => {
+  await quiet(async (log) => {
+    const s = await mount({ generalFails: 1, offline: true });
+    const retry = await retryScreen(s);
+    assert.ok(log.some((l) => /failed to load/.test(l)), "logged for the next agent");
+    retry.dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !s.$("#set-site_title"); i++) await tick();
+    for (const id of ["#set-site_title", "#set-site_timezone", "#set-site_icon", "#set-site_lang", "#set-upload-usage"]) assert.ok(s.$(id), `${id} is drawn`);
+  });
+});
+
+test("General's second chunk gone once: the retry screen with no half form, then Try again draws the whole form", async () => {
+  const more = await chunkGone("settings-general-more");
+  await quiet(async (log) => {
+    const s = await mount({ mod: more.mod, offline: true });
+    const retry = await retryScreen(s);
+    assert.ok(log.some((l) => /failed to load/.test(l)), "logged for the next agent");
+    more.show();
+    retry.dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !s.$("#set-site_title"); i++) await tick();
+    for (const id of ["#set-site_title", "#set-site_timezone", "#set-site_icon", "#set-site_lang", "#set-upload-usage"]) assert.ok(s.$(id), `${id} is drawn`);
+  });
 });

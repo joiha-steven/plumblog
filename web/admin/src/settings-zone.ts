@@ -34,21 +34,19 @@ export function zoneField(stored: string): { tz: HTMLSelectElement; tzNote: HTML
   });
   // Stacked: the text across the whole field and the button under it, never squeezed beside it.
   const tzNote = h("div", { class: "tzhint" }, text, use);
-  const say = (zone: string): void => {
-    text.textContent = t("admin.settings.timezone_unset_note", { zone: zoneNice(zone) });
-    use.textContent = t("admin.settings.timezone_use", { zone: zoneNice(zone) });
-  };
-  say(mine);
+  // The note names this device's zone (an alias such as "Saigon" included) and is written once,
+  // before the paint: rewritten after it, a longer name could wrap and move the form (CLS).
+  // Only the button, whose room is kept unseen, learns the Worker's name for the zone.
+  text.textContent = t("admin.settings.timezone_unset_note", { zone: zoneNice(mine) });
+  use.textContent = t("admin.settings.timezone_use", { zone: zoneNice(mine) });
   use.style.visibility = "hidden";
   const show = (zone: string): void => {
     here = zone;
-    say(zone);
+    use.textContent = t("admin.settings.timezone_use", { zone: zoneNice(zone) });
     use.style.visibility = "";
   };
-  const none = (): void => {
-    text.textContent = t("admin.settings.timezone_unset_note", { zone: zoneCity(mine) });
-    use.remove();
-  };
+  // A zone the Worker cannot name: nothing to offer (rare; the button's room goes).
+  const none = (): void => use.remove();
   const fill = (names: readonly string[], alias: Alias): void => {
     // Only the Worker's own list is offered, plus a stored name that is not in it.
     const all = [...new Set([...names, ...(stored ? [stored] : [])])];
