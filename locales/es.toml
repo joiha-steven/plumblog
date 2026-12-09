@@ -2995,6 +2995,7 @@ comment_moderated = "Comentario moderado"
 media_missing_sizes = "Imágenes sin tamaños"
 api_limit_refused = "Límite alcanzado"
 package_file_missing = "Falta un archivo de tema o plugin"
+theme_engine_output_missing = "Faltan las fuentes del tema: súbelo de nuevo con un blog actual"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

@@ -21,6 +21,7 @@ mod reader_locales;
 mod stats;
 mod subrequests;
 mod test_hooks;
+mod theme_log;
 mod theme_package;
 mod theme_runtime;
 mod webcrypto;

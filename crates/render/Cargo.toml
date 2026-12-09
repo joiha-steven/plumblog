@@ -8,13 +8,16 @@ publish.workspace = true
 [features]
 # TOML -> JSON conversion for `blog` and the Worker's build script (`convert`). Off for the
 # Worker: it loads JSON only, so the TOML parser stays out of the wasm.
-toml = ["dep:toml", "plumblog-i18n/toml"]
+toml = ["dep:toml", "plumblog-i18n/toml", "dep:plumblog-typography"]
 
 [dependencies]
 plumblog-model.workspace = true
 plumblog-markdown.workspace = true
 plumblog-comments.workspace = true
 plumblog-i18n.workspace = true
+# The theme's `[typography]` is turned into CSS and preload data when `theme.toml` is converted
+# (feature `toml`, off for the Worker: the engine and its data never reach the wasm).
+plumblog-typography = { workspace = true, optional = true }
 minijinja.workspace = true
 toml = { workspace = true, optional = true }
 serde.workspace = true

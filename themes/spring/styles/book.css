@@ -10,7 +10,7 @@
 .feature a:hover .feature-title, .entry:hover .entry-title { color: var(--c-accent); }
 .excerpt { margin: .35em 0 0; color: var(--c-text-2); line-height: 1.6; }
 .year { margin-bottom: 2.5em; }
-.year-label { display: flex; align-items: center; gap: .9em; margin: 0 0 1.25em; font: var(--w-head) .9em/1 var(--display); color: var(--c-text-2); font-feature-settings: "tnum"; }
+.year-label { display: flex; align-items: center; gap: .9em; margin: 0 0 1.25em; font: var(--w-head) .9em/1 var(--ty-head-font); color: var(--c-text-2); font-feature-settings: "tnum"; }
 .year-label::after { content: ""; flex: 1; height: 1px; background: var(--c-rule); }
 .posts { list-style: none; padding: 0; margin: 0; display: grid; gap: 2em; }
 /* Phones: thumbnail beside the title only, excerpt full width. Wider: thumbnail beside it all. */
@@ -68,7 +68,7 @@ hr::before { content: "*  *  *"; white-space: pre; color: var(--c-text-2); }
 .year-label::after { display: none; }
 .posts { gap: 1.6em; }
 .entry { display: grid; grid-template-columns: 1fr auto; column-gap: .5em; align-items: baseline; }
-.entry-title { font: 500 1.05em/1.4 var(--font); letter-spacing: -.005em; display: flex; gap: .5em; align-items: baseline; }
+.entry-title { font: 500 1.05em/1.4 var(--ty-font); letter-spacing: -.005em; display: flex; gap: .5em; align-items: baseline; }
 .entry-title::after { content: ""; flex: 1; min-width: 2em; border-bottom: 1px dotted var(--c-text-2); transform: translateY(-.3em); }
 .entry .meta { grid-column: 2; grid-row: 1; margin: 0; }
 .entry .meta span:not(.lang-badge) { display: none; }

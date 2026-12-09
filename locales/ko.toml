@@ -2995,6 +2995,7 @@ comment_moderated = "댓글 관리"
 media_missing_sizes = "크기 정보가 없는 이미지"
 api_limit_refused = "한도 도달"
 package_file_missing = "테마 또는 플러그인 파일 없음"
+theme_engine_output_missing = "테마 글꼴 없음: 최신 blog로 테마를 다시 푸시하세요"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

@@ -2997,6 +2997,7 @@ comment_moderated = "Comment moderated"
 media_missing_sizes = "Images without sizes"
 api_limit_refused = "Limit reached"
 package_file_missing = "Theme or plugin file missing"
+theme_engine_output_missing = "Theme fonts missing: push the theme again with a current blog"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

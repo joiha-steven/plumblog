@@ -2995,6 +2995,7 @@ comment_moderated = "已審核留言"
 media_missing_sizes = "缺少尺寸的圖片"
 api_limit_refused = "已達上限"
 package_file_missing = "佈景主題或外掛程式檔案遺失"
+theme_engine_output_missing = "佈景主題字型遺失：請用最新的 blog 重新推送佈景主題"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

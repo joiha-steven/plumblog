@@ -17,16 +17,6 @@ fn go(d: &str, lang: &str) -> plumblog_typography::Resolved {
     resolve(&decl(d), lang, &[], "B", Scope::All).unwrap()
 }
 
-/// What the theme loader does to `faces.css` today: drop comments and line breaks, fill the URL.
-fn minified_faces(base: &str) -> String {
-    let text =
-        std::fs::read_to_string(root().join("themes/spring/assets/fonts/faces.css")).unwrap();
-    text.lines()
-        .filter(|l| !l.starts_with("/*"))
-        .collect::<String>()
-        .replace("{{fonts}}", base)
-}
-
 /// The body size in px at a viewport width, read from a CSS value the way a browser would:
 /// `Nrem` or `clamp(Arem, calc(Brem + Cvw), Drem)`, with or without `calc` and spaces.
 fn css_px(css: &str, width: f64) -> f64 {
@@ -63,56 +53,78 @@ fn emitted(vars: &str, name: &str) -> Option<String> {
 }
 
 #[test]
-fn writer_reproduces_springs_font_faces_byte_for_byte() {
-    let ours = go(WRITER, "en").faces_css;
-    let theirs = minified_faces("B");
-    // Spring's hand file ends with the one fallback face; the engine now also writes the mono one.
-    let (real, fallback) = theirs
-        .split_once("@font-face{font-family:Inter-fallback")
-        .unwrap();
-    assert!(ours.starts_with(real), "the real faces differ");
-    assert!(ours.contains(&format!("@font-face{{font-family:Inter-fallback{fallback}")));
-    assert!(ours.contains("@font-face{font-family:Inter-Display-fallback;src:local(\"Arial\"),local(\"Liberation Sans\")"));
-    assert!(ours.contains("@font-face{font-family:JetBrains-Mono-fallback;src:local(\"Courier New\"),local(\"Liberation Mono\")"));
+fn faces_are_the_files_of_the_set_then_each_families_fallback() {
+    let css = go(WRITER, "en").faces_css;
+    let rules: Vec<&str> = css.split("@font-face{").skip(1).collect();
+    // 18 files (inter 5 subsets, italic 5, display 3, mono 5), then three fallbacks.
+    assert_eq!(rules.len(), 18 + 3);
+    for r in &rules[..18] {
+        assert!(
+            r.contains("src:url(\"B/") && r.contains("format(\"woff2\")"),
+            "{r}"
+        );
+    }
+    assert!(
+        rules[18].starts_with(
+            "font-family:Inter-fallback;src:local(\"Arial\"),local(\"Liberation Sans\")"
+        )
+    );
+    assert!(rules[19].starts_with("font-family:Inter-Display-fallback;"));
+    assert!(rules[20].starts_with(
+        "font-family:JetBrains-Mono-fallback;src:local(\"Courier New\"),local(\"Liberation Mono\")"
+    ));
+    // The preloaded faces swap; the rest are optional.
+    assert!(rules[0].contains("inter-latin.woff2") && rules[0].contains("font-display:swap"));
+    assert!(
+        css.contains("inter-latin-ext.woff2\") format(\"woff2\");")
+            || rules
+                .iter()
+                .any(|r| r.contains("inter-latin-ext") && r.contains("font-display:optional"))
+    );
+}
+
+/// The rule, written a second way from the set's own data: the preloaded latin faces, then the
+/// preloaded faces of the subsets the language needs.
+fn expected_preload(lang: &str) -> Vec<String> {
+    let json: serde_json::Value =
+        serde_json::from_str(plumblog_typography::set_json("writer").unwrap()).unwrap();
+    let files = json["generated"]["file"].as_array().unwrap();
+    let wanted: Vec<String> = json["scripts"]["by_lang"][lang]
+        .as_array()
+        .map(|a| a.iter().map(|v| v.as_str().unwrap().to_owned()).collect())
+        .unwrap_or_default();
+    let pick = |keep: &dyn Fn(&str) -> bool| -> Vec<String> {
+        files
+            .iter()
+            .filter(|f| f["preload"] == true && keep(f["subset"].as_str().unwrap()))
+            .map(|f| format!("B/{}", f["name"].as_str().unwrap()))
+            .collect()
+    };
+    let mut out = pick(&|s| s == "latin");
+    out.extend(pick(&|s| wanted.iter().any(|w| w == s)));
+    out
 }
 
 #[test]
-fn preloads_equal_what_spring_lists_by_hand_for_every_language() {
-    // The rule is derived from the set's data; until the Spring move deletes its hand lists, they
-    // are the reference the rule must reproduce, language by language.
-    let manifest: toml::Table = std::fs::read_to_string(root().join("themes/spring/theme.toml"))
-        .unwrap()
-        .parse()
-        .unwrap();
-    let fonts = manifest["fonts"].as_table().unwrap();
-    let url = |p: &toml::Value| {
-        format!(
-            "B/{}",
-            p.as_str().unwrap().trim_start_matches("assets/fonts/")
-        )
-    };
-    let base: Vec<String> = fonts["preload"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(url)
-        .collect();
-    let by_lang = fonts["preload_by_lang"].as_table().unwrap();
+fn preloads_follow_the_rule_for_every_language() {
     for lang in [
-        "en", "es", "ja", "zh-TW", "vi", "vi-VN", "ru", "uk", "bg", "sr", "el",
+        "en", "es", "ja", "ar", "vi", "vi-VN", "ru", "uk", "bg", "sr", "el",
     ] {
-        let mut want = base.clone();
         let key = plumblog_typography::normalize_lang(lang);
-        for p in by_lang
-            .get(&key)
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-        {
-            want.push(url(p));
-        }
-        assert_eq!(go(WRITER, lang).preload, want, "{lang}");
+        assert_eq!(go(WRITER, lang).preload, expected_preload(&key), "{lang}");
     }
+    // What a theme preloads today, spelled out: three latin faces, plus the language's own.
+    assert_eq!(go(WRITER, "en").preload.len(), 3);
+    assert_eq!(go(WRITER, "vi").preload.len(), 6);
+    assert_eq!(
+        go(WRITER, "ru").preload,
+        [
+            "B/inter-latin.woff2",
+            "B/inter-display-latin.woff2",
+            "B/mono-latin.woff2",
+            "B/inter-cyrillic.woff2"
+        ]
+    );
     // A list that also shows Vietnamese titles preloads Vietnamese once, after the page's own.
     let r = resolve(&decl(WRITER), "ru", &["vi", "vi-VN"], "B", Scope::All).unwrap();
     assert_eq!(r.preload.len(), 3 + 1 + 3);
@@ -130,55 +142,71 @@ fn writer_variable_block_holds_only_what_the_set_changes() {
     assert!(r.findings.is_empty(), "{:?}", r.findings);
 }
 
-/// The text stack a rule gives a language: the value of `--ty-font` in the rule whose
-/// selector list has `:lang(<lang>)`.
-fn lang_stack(vars: &str, lang: &str) -> String {
+/// The stack a rule gives a language for a variable (`--ty-font` or `--ty-head-font`): the value
+/// in the rule whose selector list has `:lang(<lang>)`.
+fn lang_stack(vars: &str, lang: &str, var: &str) -> String {
     let rule = vars
         .split('}')
         .find(|r| r.contains(&format!(":lang({lang})")))
         .unwrap_or_else(|| panic!("no rule for {lang}: {vars}"));
-    rule.split("--ty-font:")
+    let after = rule
+        .split(&format!("{var}:"))
         .nth(1)
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_owned()
+        .unwrap_or_else(|| panic!("no {var} for {lang}"));
+    after.split(';').next().unwrap().to_owned()
 }
 
 #[test]
-fn scripts_without_a_subset_get_their_system_fonts_in_the_stacks() {
+fn scripts_without_a_subset_get_their_system_fonts_in_both_stacks() {
+    // An element that carries its own `lang` re-reads the variables (inheritance alone would
+    // leave it the body's stack); inside a heading it takes the heading stack.
+    let vars = go(WRITER, "en").vars_css;
+    assert!(vars.contains("[lang]:lang(ja)"), "{vars}");
+    assert!(vars.contains("{font-family:var(--ty-head-font)}"), "{vars}");
     for set in ["writer", "system"] {
         let r = go(&format!(r#"{{"engine":1,"font_set":"{set}"}}"#), "en");
         for (lang, first) in [
             ("ja", "\"Hiragino Sans\""),
             ("ko", "\"Apple SD Gothic Neo\""),
             ("ar", "\"Geeza Pro\""),
+            ("he", "\"Arial Hebrew\""),
+            ("hi", "\"Kohinoor Devanagari\""),
+            ("th", "\"Thonburi\""),
             ("zh-TW", "\"PingFang TC\""),
             ("zh-CN", "\"PingFang SC\""),
         ] {
-            let stack = lang_stack(&r.vars_css, lang);
-            let items: Vec<&str> = stack.split(',').map(str::trim).collect();
-            let sys = items
-                .iter()
-                .position(|i| *i == first)
-                .unwrap_or_else(|| panic!("{set} {lang}: {stack}"));
-            // Before every generic family and every metric-fallback face: a local Arial has
-            // Arabic and Hebrew glyphs and would shadow the script's own font.
-            for later in ["Inter-fallback", "system-ui", "sans-serif"] {
-                if let Some(at) = items.iter().position(|i| *i == later) {
-                    assert!(sys < at, "{set} {lang}: {later} comes first in {stack}");
+            for var in ["--ty-font", "--ty-head-font"] {
+                let stack = lang_stack(&r.vars_css, lang, var);
+                let items: Vec<&str> = stack.split(',').map(str::trim).collect();
+                let sys = items
+                    .iter()
+                    .position(|i| *i == first)
+                    .unwrap_or_else(|| panic!("{set} {lang} {var}: {stack}"));
+                // Before every generic family; the fallback faces come first and are limited
+                // to the set's own characters, so they cannot shadow the script's font.
+                for later in ["system-ui", "sans-serif"] {
+                    if let Some(at) = items.iter().position(|i| *i == later) {
+                        assert!(
+                            sys < at,
+                            "{set} {lang} {var}: {later} comes first in {stack}"
+                        );
+                    }
                 }
-            }
-            if set == "writer" {
-                // After the set's web font, so Latin letters stay in it.
-                assert!(
-                    stack.starts_with(&format!("Inter, {first}")),
-                    "{lang}: {stack}"
-                );
-            } else {
-                // The system set has no web font: the script's fonts start the stack.
-                assert!(stack.starts_with(first), "{set} {lang}: {stack}");
+                if set == "writer" {
+                    // After the web font and its fallback, so Latin letters stay in them.
+                    let web = if var == "--ty-font" {
+                        "Inter, Inter-fallback, "
+                    } else {
+                        "\"Inter Display\", Inter-Display-fallback, Inter, Inter-fallback, "
+                    };
+                    assert!(
+                        stack.starts_with(&format!("{web}{first}")),
+                        "{lang} {var}: {stack}"
+                    );
+                } else {
+                    // No web font: the script's fonts start the stack.
+                    assert!(stack.starts_with(first), "{set} {lang} {var}: {stack}");
+                }
             }
         }
         // Traditional comes after Simplified: `zh-TW` matches both `:lang(zh)` and its own rule.
@@ -187,6 +215,38 @@ fn scripts_without_a_subset_get_their_system_fonts_in_the_stacks() {
     }
     // Latin languages add nothing: no rule for English.
     assert!(!go(WRITER, "en").vars_css.contains(":lang(en)"));
+}
+
+/// Whether a `unicode-range` value (`U+0000-00FF,U+0131,...`) covers a code point.
+fn covers(ranges: &str, cp: u32) -> bool {
+    ranges.split(',').any(|r| {
+        let r = r.trim().trim_start_matches("U+");
+        let (lo, hi) = r.split_once('-').unwrap_or((r, r));
+        u32::from_str_radix(lo, 16).unwrap() <= cp && cp <= u32::from_str_radix(hi, 16).unwrap()
+    })
+}
+
+#[test]
+fn fallback_faces_are_limited_to_what_the_set_carries() {
+    // A local Arial has Arabic, Hebrew and more: unrestricted it would shadow the script's own
+    // system font (and let Latin letters shift to a CJK font while Inter loads).
+    let css = go(WRITER, "en").faces_css;
+    let fallbacks: Vec<&str> = css
+        .split("@font-face{")
+        .filter(|r| r.contains("-fallback"))
+        .collect();
+    assert_eq!(fallbacks.len(), 3);
+    for f in fallbacks {
+        let ranges = f
+            .split("unicode-range:")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches('}');
+        assert!(covers(ranges, 'a' as u32) && covers(ranges, 0x1EA0), "{f}");
+        for outside in [0x0600, 0x0590, 0x3042, 0x4E00, 0xAC00, 0x0E01] {
+            assert!(!covers(ranges, outside), "{f} covers U+{outside:04X}");
+        }
+    }
 }
 
 #[test]
@@ -332,6 +392,21 @@ fn level_zero_declares_four_values_and_gets_no_css() {
     assert_eq!(bare.findings.len(), 1);
     assert_eq!(bare.findings[0].code, FindingCode::Level0Undeclared);
     assert!(bare.findings[0].params.is_empty());
+    // `level0` alone: the theme did write `[typography]`, so each missing value is named, not
+    // "undeclared".
+    let alone = go(r#"{"level0":1}"#, "en");
+    let fields: Vec<_> = alone
+        .findings
+        .iter()
+        .map(|f| f.params["field"].as_str())
+        .collect();
+    assert_eq!(fields, ["font", "size", "leading", "measure"]);
+    assert!(
+        alone
+            .findings
+            .iter()
+            .all(|f| f.code == FindingCode::Level0Incomplete)
+    );
     let some = go(r#"{"level0":1,"size":[18,20]}"#, "en");
     let fields: Vec<_> = some
         .findings
@@ -436,6 +511,29 @@ fn token_schema_is_complete_and_the_admin_map_is_fresh() {
     let want = plumblog_typography::admin_map_ts();
     let path = root().join("web/admin/src/typography-map.generated.ts");
     if std::env::var_os("UPDATE_GENERATED").is_some() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(
+        have, want,
+        "stale: run UPDATE_GENERATED=1 cargo test -p plumblog-typography"
+    );
+}
+
+/// The admin's writing column takes the writer set's `@font-face` rules from a generated copy
+/// (`scripts/admin-build` reads it): the engine stays the one source, and a stale copy fails
+/// here, like the admin token map.
+#[test]
+fn the_admin_font_rules_are_the_engines_output() {
+    let want = resolve(&decl(WRITER), "en", &[], "{{fonts}}", Scope::All)
+        .unwrap()
+        .faces_css;
+    let want = format!(
+        "/* GENERATED by crates/typography (UPDATE_GENERATED=1 cargo test -p plumblog-typography). */\n{want}\n"
+    );
+    let path = root().join("typography/generated/writer-faces.css");
+    if std::env::var_os("UPDATE_GENERATED").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &want).unwrap();
     }
     let have = std::fs::read_to_string(&path).unwrap_or_default();

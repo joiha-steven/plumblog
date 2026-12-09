@@ -50,6 +50,24 @@ impl DirFiles {
         Ok(out)
     }
 
+    /// A refused `[typography]` said in the owner's language: the conversion reported it as a
+    /// locale key with its values, which is for logs.
+    pub fn localize_convert_errors(&mut self, text: &crate::text::Text) {
+        let Some((_, src)) = self.entries.iter().find(|(p, _)| p == "theme.toml") else {
+            return;
+        };
+        let Some(e) = convert::typography_error(src) else {
+            return;
+        };
+        let params: Vec<(&str, String)> = e.params();
+        let said = format!("[typography]: {}", text.t(e.key(), &params));
+        for (path, msg) in &mut self.convert_errors {
+            if path == "theme.toml" {
+                msg.clone_from(&said);
+            }
+        }
+    }
+
     fn convert(&mut self) {
         for (path, text) in &self.entries {
             let Some(name) = convert::json_name(path).filter(|_| !path.starts_with("assets/"))

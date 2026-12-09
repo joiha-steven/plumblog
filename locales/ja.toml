@@ -2995,6 +2995,7 @@ comment_moderated = "コメントを審査しました"
 media_missing_sizes = "サイズのない画像"
 api_limit_refused = "上限に達しました"
 package_file_missing = "テーマまたはプラグインのファイルがありません"
+theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
