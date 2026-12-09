@@ -7,7 +7,7 @@ one change from burning D1 Free's 100,000 rows a day. Issue #618 asked for a sim
 (a) refuse above N posts, or (b) run the change from the CLI in batches.
 
 Measured on 2026-12-09 with the fixture of `tools/worker-test/lang-guard-sizes.test.mjs` on the old
-build (wrangler dev, local D1; the test prints bound and billed for each size, e.g. 72,504 against
+build, CI run 48282038039 (wrangler dev, local D1; the test prints bound and billed for each size, e.g. 72,504 against
 61,469 at 8,500 posts = 1.18x, 17,179 against 14,508 at 2,000 = 1.18x; one translation group per post, 3 tags each, every 3rd post in a series; rows are the `rows_written`
 the Worker logs for the settings save, which counts index entries):
 
