@@ -1,2 +1,2 @@
-# why: the editable footer menu (index items, the second menu's read and labels, the S1 presence re-read). CI on 713c1f60 (main 651c33b6 merged) measured worker.wasm gzip 1641341 against the cap 1640274 (+1067; main measures 1639132, so +2209 here); 1070 is +1067 plus the 3 B margin.
-wasm-gzip 1070
+# why: the editable footer menu (index items, the second menu's read and labels, the S1 presence re-read). CI on 713c1f60 measured worker.wasm gzip 1641341 against 1640274 (+1067, +3 margin = 1070); after merging main 87a62d20, CI on b0bc0d74 measured 1644301 against 1644244 and printed `wasm-gzip 60` (+57, +3 margin): 1070 + 60 = 1130.
+wasm-gzip 1130
