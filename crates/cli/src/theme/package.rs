@@ -305,7 +305,7 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
             .unwrap_or_default()
     };
     let hosts = strings(m.get("capabilities").and_then(|c| c.get("hosts")));
-    if let Err(detail) = check_hosts(&hosts) {
+    if let Err(problem) = check_hosts(&hosts) {
         out.push(
             Finding::new(
                 Level::Error,
@@ -314,7 +314,7 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
                 line_of(src, "capabilities"),
             )
             .what(key!("cli.finding.package.host_invalid"))
-            .arg("detail", detail),
+            .problem(problem),
         );
     }
     for (path, host) in undeclared_hosts(files, &hosts) {

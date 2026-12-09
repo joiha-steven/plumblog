@@ -260,7 +260,8 @@ describe("pushed theme", () => {
     assert.equal(first.badapi.res.headers.get("x-plumblog-theme"), null, "no theme tag on the default");
     const log = workers.badapi.log();
     assert.equal(count(log, "theme.pushed_invalid name=paper"), 1, log);
-    assert.match(log, /this blog's API is 1/, log);
+    // The log carries the problem's code and values (decision 2026-12-09-package-problems-typed).
+    assert.match(log, /api\.out_of_range file=\\?"theme\.toml\\?" min=\\?"\d+\\?" max=\\?"\d+\\?" api=\\?"1\\?"/, log);
   });
 
   test("theme.json at the cap loads; over it the default renders and it is logged (cold wall time printed)", async () => {

@@ -1205,6 +1205,41 @@ reason_empty = "the file is empty"
 reason_format = "the content is not a blog lock"
 reason_io = "the file could not be read"
 
+[cli.problem]
+# Why a theme or plugin does not load or cannot be packed: the {detail} of the findings and
+# of plugin.pack.err_problems. {host}, {path}, {file}, {name}, {slot} and {tag} are raw names.
+host_too_long = 'The host "{host}" is longer than 253 characters.'
+host_not_bare = 'The host "{host}" must be a bare lowercase name (letters, digits, - and dots: no scheme, path, port, wildcard or credentials).'
+host_no_dot = 'The host "{host}" needs at least one dot, like api.example.com.'
+host_bad_label = 'The host "{host}" has an empty part, or a part that starts or ends with -.'
+host_looks_like_ip = 'The host "{host}" looks like an IP address; use a domain name.'
+host_twice = 'The host "{host}" is listed twice.'
+hosts_too_many = "capabilities.hosts lists {count} hosts; at most {max} are allowed."
+needs_bindings = "It needs Worker bindings ({bindings}), which means server code; ship it bundled."
+host_undeclared = "{path}: names the host {host}, which is not in [capabilities] hosts of plugin.toml."
+name_bundled = 'The name "{name}" belongs to a bundled plugin; choose another name.'
+file_missing = "{path} is missing."
+api_malformed = "{file}: api must have min and max, whole numbers from 1; got {got}."
+api_bad_range = "{file}: api min {min} and max {max} must be from 1, with min not above max."
+api_out_of_range = "{file}: this package runs on API {min} to {max}; this blog's API is {api}."
+colors_differ = "theme.toml: [colors.light] and [colors.dark] must define the same keys."
+slot_unknown = '{file}: unknown slot "{slot}"; known slots: {known}.'
+slot_twice = 'plugin.toml: the slot "{slot}" is listed twice.'
+slot_not_known = 'slot("{slot}") is not a slot; known slots: {known}.'
+slot_not_declared = 'slot("{slot}") is not declared; add it to `slots` in theme.toml (declared: {declared}).'
+value_marker_missing = "{path} has no {marker} to fill in."
+plugin_name_invalid = "Plugin names are lowercase letters, digits and -, starting with a letter."
+plugin_name_mismatch = 'plugin.toml: the name "{name}" must match the folder name.'
+requires_invalid = 'plugin.toml: requires "{name}" is not a Worker binding name (A-Z, 0-9, _, starting with a letter).'
+requires_twice = 'plugin.toml: requires "{name}" is listed twice.'
+file_foreign = "{path}: not part of a plugin (plugin.toml, README.md, partials/, assets/, locales/)."
+partial_no_slot = "{path}: no slot of that name in plugin.toml."
+tag_forbidden = "{path}: {tag} is not allowed; a partial only fills its slot."
+filter_unsafe = "{path}: the {filter} filter is not allowed; partial output is always escaped."
+path_outside = 'plugin.toml: "{path}" must be a path inside the folder.'
+asset_not_in_assets = 'plugin.toml: "{path}" must be in assets/.'
+detail = "{detail}"
+
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
 # update.signature_invalid, release.reply_invalid and release.cache_unwritable.
@@ -1901,6 +1936,7 @@ err_min = "Enter a number of {min} or more."
 err_max = "Enter a number of {max} or less."
 err_step = "Use steps of {step}, counting from {from}."
 err_color = "Use a color code such as #8a2d6f."
+err_color_mode = "{which}: use a color code such as #8a2d6f."
 err_image = "Enter a whole picture number, or leave it empty."
 plugins_hint = "Turn plugins on or off under Installed. Their options are under Options."
 tab_installed = "Installed"

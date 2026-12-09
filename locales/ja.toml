@@ -1204,6 +1204,41 @@ reason_empty = "ファイルが空です"
 reason_format = "内容がブログのロックではありません"
 reason_io = "ファイルを読み取れませんでした"
 
+[cli.problem]
+# Why a theme or plugin does not load or cannot be packed: the {detail} of the findings and
+# of plugin.pack.err_problems. {host}, {path}, {file}, {name}, {slot} and {tag} are raw names.
+host_too_long = 'ホスト "{host}" が253文字を超えています。'
+host_not_bare = 'ホスト "{host}" は小文字だけの素の名前にしてください（英字・数字・- とドット。スキーム、パス、ポート、ワイルドカード、認証情報は不可）。'
+host_no_dot = 'ホスト "{host}" には api.example.com のようにドットが1つ以上必要です。'
+host_bad_label = 'ホスト "{host}" に空の部分、または - で始まる・終わる部分があります。'
+host_looks_like_ip = 'ホスト "{host}" はIPアドレスのように見えます。ドメイン名を使ってください。'
+host_twice = 'ホスト "{host}" が2回書かれています。'
+hosts_too_many = "capabilities.hosts に {count} 件のホストがあります。上限は {max} 件です。"
+needs_bindings = "Worker バインディング（{bindings}）が必要です。これはサーバー側のコードを意味するため、同梱の形で提供してください。"
+host_undeclared = "{path}：ホスト {host} が出てきますが、plugin.toml の [capabilities] hosts にありません。"
+name_bundled = '名前 "{name}" は同梱プラグインのものです。別の名前にしてください。'
+file_missing = "{path} がありません。"
+api_malformed = "{file}：api には1以上の整数の min と max が必要です（現在：{got}）。"
+api_bad_range = "{file}：api の min {min} と max {max} は1以上で、min が max を超えてはいけません。"
+api_out_of_range = "{file}：このパッケージはAPI {min}〜{max} で動作します。このブログのAPIは {api} です。"
+colors_differ = "theme.toml：[colors.light] と [colors.dark] には同じキーを定義してください。"
+slot_unknown = '{file}：スロット "{slot}" はありません。使えるスロット：{known}。'
+slot_twice = 'plugin.toml：スロット "{slot}" が2回書かれています。'
+slot_not_known = 'slot("{slot}") はスロットではありません。使えるスロット：{known}。'
+slot_not_declared = 'slot("{slot}") が宣言されていません。theme.toml の `slots` に追加してください（宣言済み：{declared}）。'
+value_marker_missing = "{path} に値を入れる {marker} がありません。"
+plugin_name_invalid = "プラグイン名は小文字の英字・数字・- で、英字から始めてください。"
+plugin_name_mismatch = 'plugin.toml：名前 "{name}" はフォルダ名と一致させてください。'
+requires_invalid = 'plugin.toml：requires "{name}" は Worker バインディング名ではありません（A-Z、0-9、_ で、英字から始まる名前）。'
+requires_twice = 'plugin.toml：requires "{name}" が2回書かれています。'
+file_foreign = "{path}：プラグインの一部ではありません（plugin.toml、README.md、partials/、assets/、locales/ のみ）。"
+partial_no_slot = "{path}：plugin.toml にその名前のスロットがありません。"
+tag_forbidden = "{path}：{tag} は使えません。partial は自分のスロットを埋めるだけです。"
+filter_unsafe = "{path}：{filter} フィルターは使えません。partial の出力は常にエスケープされます。"
+path_outside = 'plugin.toml："{path}" はフォルダ内のパスにしてください。'
+asset_not_in_assets = 'plugin.toml："{path}" は assets/ の中に置いてください。'
+detail = "{detail}"
+
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
 # update.signature_invalid, release.reply_invalid and release.cache_unwritable.
@@ -1900,6 +1935,7 @@ err_min = "{min}以上の数値を入力してください。"
 err_max = "{max}以下の数値を入力してください。"
 err_step = "{from}を起点に、{step}刻みで指定してください。"
 err_color = "#8a2d6fのようなカラーコードを入力してください。"
+err_color_mode = "{which}：#8a2d6fのようなカラーコードを入力してください。"
 err_image = "画像の番号を整数で入力してください。空にすることもできます。"
 plugins_hint = "プラグインのオン・オフは「インストール済み」で切り替えます。オプションは「オプション」にあります。"
 tab_installed = "インストール済み"

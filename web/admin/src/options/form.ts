@@ -24,6 +24,8 @@ export interface Control {
   targets: HTMLElement[];
   /** The control is a group of inputs, so the label names the group instead of one input. */
   group: boolean;
+  /** A group's inputs that hold a bad value: they, not the group, carry aria-invalid. */
+  bad?(): HTMLElement[];
   /** Nothing to choose (one offered choice): shown as text, with no reset. */
   fixed?: boolean;
   get(): Val;
@@ -271,6 +273,7 @@ const color: Make = (_d, id, def, changed) => {
     node,
     targets: [node],
     group: true,
+    bad: () => hexes.filter((_, i) => !HEX.test(value(i))),
     get: () => ({ light: value(0), dark: value(1) }),
     set: (v) => {
       const o = (v ?? {}) as Record<string, string>;
@@ -313,7 +316,10 @@ function problem(d: OptionDeclaration, v: Val): string | undefined {
     }
   } else if (d.type === "color") {
     const c = v as Record<string, string>;
-    if (!MODES.every((m) => HEX.test(c[m] ?? ""))) return t("admin.options.err_color");
+    const bad = MODES.filter((m) => !HEX.test(c[m] ?? ""));
+    // The message sits under both rows, so with one bad code it names the row.
+    if (bad.length === 2) return t("admin.options.err_color");
+    if (bad[0]) return t("admin.options.err_color_mode", { which: bad[0] === "light" ? t("admin.options.mode_light") : t("admin.options.mode_dark") });
   }
   return undefined;
 }
@@ -347,6 +353,32 @@ interface Entry {
   /** The "Default: x" line with its Reset, hidden while the value is the default. */
   back: HTMLElement;
   def: Val;
+}
+
+/** Shows or clears a field's message and marks what it is about for assistive tech. */
+function setError(e: Entry, msg: string | undefined): void {
+  e.err.hidden = msg === undefined;
+  e.err.textContent = msg ?? "";
+  const ids = e.ctl.targets[0]?.getAttribute("aria-describedby")?.split(" ").filter((x) => x !== e.err.id) ?? [];
+  for (const el of e.ctl.targets) {
+    if (msg === undefined || e.ctl.bad) el.removeAttribute("aria-invalid");
+    else el.setAttribute("aria-invalid", "true");
+    el.setAttribute("aria-describedby", (msg === undefined ? ids : [...ids, e.err.id]).join(" "));
+  }
+  // A group marks the inputs that failed; a server error names no input, so then every one.
+  if (e.ctl.bad) {
+    const parts = [...e.ctl.node.querySelectorAll<HTMLElement>("input.input")];
+    const bad = msg === undefined ? [] : e.ctl.bad().length > 0 ? e.ctl.bad() : parts;
+    for (const el of parts) {
+      if (bad.includes(el)) {
+        el.setAttribute("aria-invalid", "true");
+        el.setAttribute("aria-describedby", e.err.id);
+      } else {
+        el.removeAttribute("aria-invalid");
+        el.removeAttribute("aria-describedby");
+      }
+    }
+  }
 }
 
 /** Awaits the lazy controls first, so no field ever renders half. */
@@ -407,16 +439,6 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     return { entry, node };
   };
 
-  const setError = (e: Entry, msg: string | undefined): void => {
-    e.err.hidden = msg === undefined;
-    e.err.textContent = msg ?? "";
-    const ids = e.ctl.targets[0]?.getAttribute("aria-describedby")?.split(" ").filter((x) => x !== e.err.id) ?? [];
-    for (const el of e.ctl.targets) {
-      if (msg === undefined) el.removeAttribute("aria-invalid");
-      else el.setAttribute("aria-invalid", "true");
-      el.setAttribute("aria-describedby", (msg === undefined ? ids : [...ids, e.err.id]).join(" "));
-    }
-  };
 
   // Groups in declared order; options keep the order the API gives; one without a group comes first.
   const sections: HTMLElement[] = [];
@@ -525,7 +547,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     if (!firstBad) o.afterSave?.(note);
   };
 
-  const focus = (e: Entry): void => (e.ctl.group ? e.ctl.node.querySelector<HTMLElement>("input, button, select") : e.ctl.targets[0])?.focus();
+  const focus = (e: Entry): void => (e.ctl.bad?.()[0] ?? (e.ctl.group ? e.ctl.node.querySelector<HTMLElement>("input, button, select") : e.ctl.targets[0]))?.focus();
 
   const form = h("form", { class: "opts", novalidate: true, "data-hold": "", "onpb-leaving": (e: Event) => void (dirty().length > 0 && e.preventDefault()) }, ...sections, bar.el, last);
   form.addEventListener("submit", (ev) => {
