@@ -171,7 +171,7 @@ function entryList(api: Api, f: Filters, clear: () => void): HTMLElement {
       if (key !== day) {
         day = key;
         rows = h("ul", { class: "log-rows" });
-        days.append(h("section", { class: "log-day" }, h("h2", { class: "cap log-day-h" }, dayTitle(e.at)), rows));
+        days.append(h("section", { class: "log-day" }, h("h3", { class: "cap log-day-h" }, dayTitle(e.at)), rows));
       }
       const li = item(e);
       rows.append(li);
@@ -312,6 +312,8 @@ export function mountSyslog({ find, body, api, nav }: Mount): void {
   });
 
   sync();
-  body.replaceChildren(h("div", { class: "settings" }, nav, h("div", { class: "settings-main" }, h("div", { class: "filters inset wrap" }, level, kind, range), results)));
+  // Titled like every other Settings section; the day headings sit under it.
+  const top = h("section", { class: "sec log-sec", "aria-labelledby": "log-h" }, h("h2", { id: "log-h" }, t("admin.syslog.title")), h("div", { class: "filters inset wrap" }, level, kind, range), results);
+  body.replaceChildren(h("div", { class: "settings" }, nav, h("div", { class: "settings-main" }, top)));
   results.replaceChildren(entryList(api, filters, clear));
 }

@@ -98,13 +98,14 @@ test("Save does not move when today's use arrives: any answer, English and Vietn
         });
         try {
           const line = page.locator("#set-upload-usage");
-          const save = page.locator("form button[type=submit]");
+          // Save sits in a bar shown only with an edit (round 2); the last field stands for everything below the line.
+          const below = page.locator("form .field").last();
           assert.equal(await line.innerText(), tx(lang, "admin.settings.upload_usage_loading"), "says it is loading, in its room");
-          const before = (await save.boundingBox()).y;
+          const before = (await below.boundingBox()).y;
           release();
           await page.waitForFunction((t) => document.querySelector("#set-upload-usage").textContent !== t, tx(lang, "admin.settings.upload_usage_loading"));
-          const after = (await save.boundingBox()).y;
-          assert.equal(after, before, `${width} px, ${lang}, ${kind}: Save moved by ${after - before} px ("${await line.innerText()}")`);
+          const after = (await below.boundingBox()).y;
+          assert.equal(after, before, `${width} px, ${lang}, ${kind}: the form below moved by ${after - before} px ("${await line.innerText()}")`);
           assert.deepEqual(problems, []);
         } finally {
           await context.close();

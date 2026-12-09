@@ -56,14 +56,15 @@ export function fakeR2(page = 2) {
     async get(k) {
       this.gets.push(k);
       const o = objects.get(k);
-      return o ? { size: o.bytes.length, text: async () => o.bytes.toString(), body: new Blob([o.bytes]).stream() } : null;
+      return o ? { size: o.bytes.length, text: async () => o.bytes.toString(), arrayBuffer: async () => new Uint8Array(o.bytes).buffer, body: new Blob([o.bytes]).stream() } : null;
     },
     put: async (k, bytes, opts) => {
       puts++;
       objects.set(k, { bytes: Buffer.from(bytes), type: opts?.httpMetadata?.contentType });
     },
+    // R2 takes one key or a list of up to 1,000.
     delete: async (k) => {
-      objects.delete(k);
+      for (const x of [k].flat()) objects.delete(x);
     },
     list: async ({ prefix, cursor }) => {
       const keys = [...objects.keys()].filter((k) => k.startsWith(prefix)).sort();
@@ -76,8 +77,8 @@ export function fakeR2(page = 2) {
 
 // What crates/worker/src/lazy_js.rs `answer` makes of a module's answer: the route's success
 // status, or the error code's status (crates/worker/src/api/mod.rs) with `field` and `extra`.
-export const OK = { list: 200, blob_put: 204, theme_post: 201, zip_post: 201, activate: 200, plugin_activate: 200 };
-export const STATUS = { "input.invalid": 400, "package.invalid": 400, "store.not_found": 404, "store.conflict": 409, "package.incomplete": 409, "package.key_changed": 409, "api.body_too_large": 413, "store.failed": 500, internal: 500 };
+export const OK = { list: 200, blob_put: 204, theme_post: 201, zip_post: 201, activate: 200, plugin_activate: 200, remove: 200 };
+export const STATUS = { "input.invalid": 400, "package.invalid": 400, "store.not_found": 404, "store.conflict": 409, "package.incomplete": 409, "package.key_changed": 409, "package.in_use": 409, "api.body_too_large": 413, "store.failed": 500, internal: 500 };
 export const call = async (b, route, extra = {}, body) => {
   const out = await handle({ route, params: {}, ...extra }, b, body);
   assert.equal(typeof out, "object");

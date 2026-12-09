@@ -184,7 +184,7 @@ function deleteBlock(ctx: Ctx, m: MediaItem): HTMLElement {
   const ask = (): void => {
     const cancel = h("button", { type: "button", class: "btn", onclick: () => closePop() }, t("admin.media.cancel"));
     const yes = h("button", { type: "button", class: "btn danger", onclick: () => ((yes.disabled = true), closePop(false), void remove()) }, t("admin.media.delete_yes"));
-    openPop(del, h("div", { class: "confirm" }, h("h3", {}, t("admin.media.delete_q")), h("p", { class: "hint" }, t("admin.media.delete_hint")), h("div", { class: "btn-row end" }, cancel, yes)), t("admin.media.delete_q"));
+    openPop(del, h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.media.delete_q")), h("p", { class: "hint" }, t("admin.media.delete_hint"))), h("div", { class: "btn-row end" }, cancel, yes)), t("admin.media.delete_q"));
   };
   const remove = async (): Promise<void> => {
     // The button is about to go dead and the popover is closed: keep focus in the card (Esc still works).

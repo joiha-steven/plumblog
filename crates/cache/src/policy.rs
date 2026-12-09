@@ -67,7 +67,7 @@ pub fn redirect_cache_control(short: bool) -> &'static str {
 /// The `ETag` of the pages of one content version, theme, engine build and deployed Worker
 /// version (`deploy_id`: none when the binding is missing): the same inputs mean the same bytes,
 /// so browsers may revalidate. The deploy id is in it because a deploy changes templates and the
-/// `?v=` asset stamps with no content edit: a browser holding the old page must get the new one
+/// asset stamps in the theme's paths with no content edit: a browser holding the old page must get the new one
 /// (the cache keys carry the id for the same reason). Weak (`W/`): Cloudflare drops a strong `ETag`
 /// from any HTML it rewrites and weakens it on compression, but keeps a weak one; the match is
 /// weak either way.

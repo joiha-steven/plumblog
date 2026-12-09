@@ -8,7 +8,7 @@
 // The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
-import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, packageRef, plainObject } from "./packages.mjs";
+import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, declaredHosts, packageInvalid, sha256 } from "./packages-check.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed";
@@ -43,17 +43,22 @@ const PLUGIN_SET = `UPDATE site SET plugin_packages = ${PLUGIN_REFS}, content_ve
 // ?1 id, ?2 version: that row exists and is not active, no other active plugin has its name
 // (the part after the slash), and the active set has room for it.
 const PLUGIN_FITS = `EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND status <> 'active') AND NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1 AND substr(id, instr(id, '/')) = substr(?1, instr(?1, '/'))) AND (SELECT count(*) FROM packages WHERE kind = 'plugin' AND status = 'active' AND id <> ?1) < ${MAX_ACTIVE_PLUGINS}`;
-// The same order as ACTIVATE, within one plugin id; the last takes no binding.
+// The version that ran last, other than ?2: the active row, or the row a stop left (0040).
+const PLUGIN_LAST = "EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND (status = 'active' OR (stopped = 1 AND version <> ?2)))";
+// The same order as ACTIVATE, within one plugin id; the last takes no binding. The version that
+// ran last becomes `previous` (the old previous gives way to it), so a roll-back goes to it even
+// after a stop; with none, the previous row stays.
 const PLUGIN_ACTIVATE = [
-  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND ${PLUGIN_LAST} AND ${PLUGIN_FITS}`,
   `UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active' AND ${PLUGIN_FITS}`,
-  `UPDATE packages SET status = 'active' WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'previous', stopped = 0 WHERE kind = 'plugin' AND id = ?1 AND stopped = 1 AND version <> ?2 AND ${PLUGIN_FITS}`,
+  `UPDATE packages SET status = 'active', stopped = 0 WHERE kind = 'plugin' AND id = ?1 AND version = ?2 AND ${PLUGIN_FITS}`,
   PLUGIN_SET,
 ];
-// Stop using a plugin: its active row becomes `previous` (activate it again to roll back).
+// Stop using a plugin: its active row becomes installed and marked stopped (the next activation
+// makes it `previous`); the previous row stays. A repeat stop matches no row.
 const PLUGIN_OFF = [
-  "UPDATE packages SET status = 'installed' WHERE kind = 'plugin' AND id = ?1 AND status = 'previous' AND EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' AND id = ?1 AND status = 'active')",
-  "UPDATE packages SET status = 'previous' WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
+  "UPDATE packages SET status = 'installed', stopped = 1 WHERE kind = 'plugin' AND id = ?1 AND status = 'active'",
   PLUGIN_SET,
 ];
 
@@ -325,6 +330,15 @@ async function installChecked({ DB, MEDIA }, bytes, signer, doc) {
   // A failed install of the same content may have deleted the document before this row
   // committed: put it back.
   await ensure();
+  // A Remove beside this install may have swept a file it shares (its sweep read the rows before
+  // this one committed): take the row back and ask for the files again, as before the insert.
+  const swept = await missingBlobs(MEDIA, want);
+  if (swept.length) {
+    await d1("insert_package", () => DB.prepare(`${REMOVE} AND hash = ?4`).bind(kind, id, version, hash).run());
+    const note = await forget();
+    console.warn(`package.install_undone package=${ref.value} missing=${swept.join(",")}${note}`);
+    throw new Fail("package.incomplete", `${swept.length} file(s) were removed while installing; upload them again`, undefined, { missing: swept });
+  }
   const row = await packageRow(DB, kind, id, version);
   if (!row) throw storage("package", "row missing after insert");
   return { body: rowJson(row), logs: logged("install", ref.value, kind) };
@@ -419,6 +433,186 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
   return { body: await listJson(DB, MEDIA), logs: logged("activate", r.value, "plugin") };
 }
 
+// --- Remove -------------------------------------------------------------------------------
+
+// Only an installed row (never active or previous): a concurrent activation that moved it makes
+// this a no-op, and of two concurrent removes only one deletes.
+const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed'";
+// A file stored this long ago and named by no document is an orphan: an install in progress
+// uploads its files before its document exists.
+const ORPHAN_AGE_MS = 60 * 60 * 1000;
+// The files each document names, by document key (the key carries the content hash, so an entry
+// never goes stale; only successes are kept).
+const BLOBS_CACHE = new Map();
+
+const inUse = (what, status) => new Fail("package.in_use", `${what} is ${status === "active" ? "in use" : "the rollback version"}; switch away from it first`);
+const blobsIn = (text) => {
+  const doc = JSON.parse(text);
+  if (!plainObject(doc)) throw new Error("the document is not an object");
+  return plainObject(doc.assets) ? [...new Set(Object.values(doc.assets).filter(isSha256))] : [];
+};
+
+async function documentBlobs(MEDIA, docKey) {
+  const hit = BLOBS_CACHE.get(docKey);
+  if (hit) return hit;
+  const obj = await MEDIA.get(docKey);
+  if (!obj) throw new Error("the document is not in storage");
+  const shas = blobsIn(await obj.text());
+  BLOBS_CACHE.set(docKey, shas);
+  return shas;
+}
+
+/** The files each remaining document names, by package; `why` instead when one cannot be read. */
+async function namedBlobs(DB, MEDIA) {
+  const rows = await listRows(DB);
+  if (rows.length >= MAX_ROWS) return { why: `${MAX_ROWS} or more packages; not all were read` };
+  const named = new Map();
+  let why;
+  await pooled(rows, MAX_CONCURRENT_READS, async (r) => {
+    const ref = packageRef(r.kind, r.id, r.version, r.hash);
+    try {
+      if (!ref) throw new Error("bad package reference");
+      named.set(ref.value, await documentBlobs(MEDIA, ref.docKey));
+    } catch (e) {
+      why ??= `${r.kind} ${r.id}@${r.version} unreadable: ${e?.message ?? e}`;
+    }
+  });
+  return why ? { why } : { named };
+}
+const usedIn = (named) => new Set([...named.values()].flat());
+
+/** Stored files not in `used`, uploaded over ORPHAN_AGE_MS ago, within MAX_LIST_PAGES pages. */
+async function oldOrphans(MEDIA, used) {
+  const out = [];
+  const before = Date.now() - ORPHAN_AGE_MS;
+  let cursor;
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const r = await MEDIA.list(cursor === undefined ? { prefix: BLOBS } : { prefix: BLOBS, cursor });
+    for (const o of r.objects) {
+      const sha = o.key.slice(BLOBS.length);
+      if (!used.has(sha) && new Date(o.uploaded).getTime() < before) out.push(sha);
+    }
+    if (!(r.truncated && r.cursor)) break;
+    cursor = r.cursor;
+  }
+  return out;
+}
+
+/**
+ * Deletes `candidates` (the removed version's files) and older orphans (left by an earlier failure
+ * or an install that never finished) that no remaining document names. Nothing is deleted when a
+ * remaining document cannot be read. Never throws: the row is gone already. Answers `left`
+ * ("files" when some may be left) and `broken` (installed packages that lost a file to the race).
+ */
+async function sweepBlobs(DB, MEDIA, candidates) {
+  let left = candidates;
+  try {
+    const first = await namedBlobs(DB, MEDIA);
+    if (first.why) {
+      console.warn(`package.blob_kept reason=${first.why}; no file was deleted`);
+      return { left: "files", broken: [] };
+    }
+    const orphans = await oldOrphans(MEDIA, usedIn(first.named)).catch((e) => {
+      console.warn(`package.blob_kept reason=listing files failed: ${e?.message ?? e}; older orphans wait for a later remove`);
+      return [];
+    });
+    if (!candidates.length && !orphans.length) return { left: "", broken: [] };
+    // Installs that committed while the documents and files were read: their files are spared.
+    // This narrows the race to this read and the delete below (docs/decisions/2026-12-09-package-remove.md).
+    const late = await namedBlobs(DB, MEDIA);
+    if (late.why) {
+      console.warn(`package.blob_kept reason=${late.why}; no file was deleted`);
+      return { left: "files", broken: [] };
+    }
+    const used = usedIn(late.named);
+    const doomed = [...new Set([...candidates, ...orphans])].filter((s) => !used.has(s));
+    left = doomed;
+    // R2 deletes at most 1,000 keys per call.
+    for (let i = 0; i < doomed.length; i += 1000) {
+      await MEDIA.delete(doomed.slice(i, i + 1000).map((s) => BLOBS + s));
+      left = doomed.slice(i + 1000);
+    }
+    const broken = doomed.length ? await warnMissing(DB, MEDIA, late.named, new Set(doomed)).catch((e) => {
+      console.warn(`package.blob_missing check failed: ${e?.message ?? e}; the files were deleted`);
+      return [];
+    }) : [];
+    return { left: "", broken };
+  } catch (e) {
+    console.warn(`package.blob_orphan hashes=${left.join(",") || "none"} detail=${e?.message ?? e}; a later remove deletes what it can prove unused`);
+    return { left: "files", broken: [] };
+  }
+}
+
+/** Installs that committed after the last read and name a deleted file: logged and returned for the system log. */
+async function warnMissing(DB, MEDIA, seen, gone) {
+  const now = await namedBlobs(DB, MEDIA);
+  const broken = [];
+  for (const [pkg, shas] of now.named ?? []) {
+    const hit = seen.has(pkg) ? [] : shas.filter((s) => gone.has(s));
+    if (!hit.length) continue;
+    console.warn(`package.blob_missing package=${pkg} hashes=${hit.join(",")}; install its zip again`);
+    broken.push(pkg);
+  }
+  return broken;
+}
+
+/** Deletes the removed row's document; puts it back if an install of that content committed since. */
+async function dropDocument(DB, MEDIA, row, ref, bytes) {
+  try {
+    await MEDIA.delete(ref.docKey);
+  } catch (e) {
+    console.warn(`package.document_left key=${ref.docKey} detail=${e?.message ?? e}; the row is removed`);
+    return "document";
+  }
+  // A row that cannot be read counts as naming it: a stray document costs less than a missing one.
+  const named = await packageRow(DB, row.kind, row.id, row.version).then((r) => r?.hash === row.hash, () => true);
+  if (named && bytes) await MEDIA.put(ref.docKey, bytes, { httpMetadata: { contentType: "application/json" } }).catch((e) => console.warn(`package.document_missing key=${ref.docKey} detail=${e?.message ?? e}`));
+  return "";
+}
+
+/** The files the removed document names, or null (logged) when it cannot be read. */
+function removedBlobs(ref, bytes) {
+  try {
+    if (!bytes) throw new Error("the document is not in storage");
+    return blobsIn(new TextDecoder().decode(bytes));
+  } catch (e) {
+    console.warn(`package.blob_kept key=${ref.docKey} detail=${e?.message ?? e}; its files go once a later remove finds them over an hour old`);
+    return null;
+  }
+}
+
+/** `DELETE .../{themes|plugins}/{author}/{name}/{version}`: an installed version, its document and its unused files. */
+async function remove({ params: p }, { DB, MEDIA }) {
+  const kind = kindIn(p?.kind);
+  const [id, version] = [`${p?.author}/${p?.name}`, p?.version];
+  if (!packageId(id)) throw invalid("id", "<author>/<name>, each 1-40 of a-z, 0-9 and -");
+  if (!isVersion(version)) throw invalid("version", "a semver version");
+  const what = `${kind} ${id}@${version}`;
+  const row = await packageRow(DB, kind, id, version);
+  if (!row) throw new Fail("store.not_found", `${what} is not installed`);
+  if (row.status !== "installed") throw inUse(what, row.status);
+  const ref = packageRef(kind, row.id, row.version, row.hash);
+  if (!ref) throw storage("package", `bad row ${id}@${version}`);
+  // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
+  const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
+  const del = await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
+  if (del.meta.changes !== 1) {
+    const now = await packageRow(DB, kind, id, version);
+    if (!now) throw new Fail("store.not_found", `${what} is not installed`);
+    if (now.status !== "installed") throw inUse(what, now.status);
+    throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
+  }
+  HOSTS_CACHE.delete(ref.docKey);
+  BLOBS_CACHE.delete(ref.docKey);
+  const candidates = removedBlobs(ref, bytes);
+  const swept = await sweepBlobs(DB, MEDIA, candidates ?? []);
+  const left = [await dropDocument(DB, MEDIA, row, ref, bytes), candidates ? swept.left : "files"].filter(Boolean);
+  const fields = [["action", "remove"], ...(left.length ? [["left", left.join(",")]] : [])];
+  // Said in the system log too: the owner installs these zips again.
+  if (swept.broken.length) fields.push(["reinstall", swept.broken.join(",")]);
+  return { body: await listJson(DB, MEDIA), logs: [{ kind: `${kind}.changed`, subject: ref.value, fields }] };
+}
+
 const ROUTES = {
   list: async (_input, { DB, MEDIA }) => ({ body: await listJson(DB, MEDIA) }),
   blob_put: blobPut,
@@ -427,6 +621,7 @@ const ROUTES = {
   zip_post: zipPost,
   activate,
   plugin_activate: pluginActivate,
+  remove,
 };
 
 /**

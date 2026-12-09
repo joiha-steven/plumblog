@@ -129,7 +129,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
   const list = h("div", {});
   const addBox = h("div", { class: "wh-add" });
   // The label folds away on phones like "New post"'s, so the name is on the button too.
-  const addBtn = h("button", { class: "btn primary", type: "button", "aria-expanded": "false", "aria-label": t("admin.webhooks.add"), onclick: () => openAdd() }, icon("plus"), h("span", { class: "new-label" }, t("admin.webhooks.add")));
+  const addBtn = h("button", { class: "btn primary", type: "button", "aria-expanded": "false", "aria-label": t("admin.webhooks.add"), onclick: () => openAdd() }, icon("plus"), h("span", {}, t("admin.webhooks.add")));
   /** Shown once the list has loaded: a failed list offers Try again, not a form. */
   let listed = false;
 
