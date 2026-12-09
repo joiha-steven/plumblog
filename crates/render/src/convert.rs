@@ -72,6 +72,23 @@ fn declarations(
     Ok(out)
 }
 
+/// Whether `key` (`option:value`) names a choice the theme's `[options.<option>]` offers, so a
+/// style table with a typo cannot sit there unused.
+fn offered(manifest: &toml::Table, key: &str) -> bool {
+    let Some((option, value)) = key.split_once(':') else {
+        return false;
+    };
+    manifest
+        .get("options")
+        .and_then(|o| o.get(option))
+        .and_then(|o| o.get("choices"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|c| {
+            c.iter()
+                .any(|c| c.get("value").and_then(toml::Value::as_str) == Some(value))
+        })
+}
+
 /// What the engine refuses in a theme's `[typography]` table (or in one of its styles'), as its
 /// typed error (a locale key and values), so a caller with a language says it in that language.
 /// `None` when the table is absent or accepted.
@@ -140,6 +157,13 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         return Ok(json.to_owned());
     };
     let decls = declarations(typography)?;
+    for (key, _) in decls.iter().filter_map(|(k, d)| Some((k.as_ref()?, d))) {
+        if !offered(&table, key) {
+            return Err(format!(
+                "[typography.styles]: {key} is not a choice of an option of this theme"
+            ));
+        }
+    }
     let (_, decl) = &decls[0];
     let prepared = Prepared::new(decl, "{{fonts}}").map_err(|e| refused(&e))?;
     let faces_css = prepared.faces_css(Scope::All);

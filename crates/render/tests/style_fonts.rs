@@ -190,3 +190,38 @@ fn a_style_table_the_engine_refuses_is_an_error() {
     let json = plumblog_i18n::toml_to_json(&not_a_table).unwrap();
     assert!(plumblog_render::convert::with_typography(&not_a_table, &json).is_err());
 }
+
+#[test]
+fn each_style_preloads_only_its_own_fonts() {
+    // Magazine is a draft (not pickable), so the test offers it.
+    let both: Vec<_> = spring_with("[typography.styles.style.magazine]\nfont_set = \"system\"\n")
+        .into_iter()
+        .map(|(p, t)| (p, t.replace(", draft = true", "")))
+        .collect();
+    let writer = home(&both, "writer");
+    let magazine = home(&both, "magazine");
+    assert!(
+        writer.contains("as=\"font\"") && writer.contains("font-family:Inter"),
+        "writer keeps the theme's set"
+    );
+    assert!(
+        !magazine.contains("as=\"font\"") && !magazine.contains("font-family:Inter"),
+        "the style that names a system set preloads and loads no font file"
+    );
+}
+
+#[test]
+fn a_style_table_for_a_choice_the_theme_does_not_offer_is_refused() {
+    let t = theme_files()
+        .into_iter()
+        .find(|(p, _)| p == "theme.toml")
+        .unwrap()
+        .1;
+    let typo = format!("{t}\n[typography.styles.style.nope]\nfont_set = \"system\"\n");
+    let json = plumblog_i18n::toml_to_json(&typo).unwrap();
+    let err = plumblog_render::convert::with_typography(&typo, &json).unwrap_err();
+    assert!(err.contains("style:nope"), "{err}");
+    let other = format!("{t}\n[typography.styles.layout.wide]\nfont_set = \"system\"\n");
+    let json = plumblog_i18n::toml_to_json(&other).unwrap();
+    assert!(plumblog_render::convert::with_typography(&other, &json).is_err());
+}
