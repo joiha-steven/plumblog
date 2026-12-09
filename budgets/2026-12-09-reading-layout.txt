@@ -1,4 +1,4 @@
 # why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured 49,616 B by crates/render/tests/extensions.rs on a merge with main 639a1ea2 (cap 48,142 before this file)
 theme-css 1477
-# why: render/body.rs page-build marking of wide code and tables, the image hint, the layout sheet source (2.3 KB raw in rodata) and the specimen seed route; twiggy diff vs main on the same machine: Theme::body_data +25 KB and render_reporting_with -18.5 KB (the pipeline inlined), rodata +3.6 KB; local gzip +3,697 B after trimming comments and inline(never) on the helpers; CI number to be set from the check's line
-wasm-gzip 3200
+# why: render/body.rs page-build marking of wide code and tables, the image hint, the layout sheet source (2.3 KB raw in rodata) and the specimen seed route; twiggy diff vs main on the same machine: Theme::body_data +25 KB and render_reporting_with -18.5 KB (the pipeline inlined), rodata +3.6 KB; local gzip +3,697 B after trimming comments and inline(never) on the helpers; CI measured 1,648,176 on a merge with main 37459250 (cap before this file 1,644,304), so +3,872 B
+wasm-gzip 3875
