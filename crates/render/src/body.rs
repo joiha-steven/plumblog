@@ -49,6 +49,11 @@ fn columns(c: char) -> usize {
     if wide { 2 } else { 1 }
 }
 
+/// A Hangul syllable: Korean is kept whole at a word, not broken per letter.
+fn hangul(c: char) -> bool {
+    matches!(u32::from(c), 0xAC00..=0xD7A3)
+}
+
 /// The text of a code block's inner HTML: tags dropped, the four escapes the renderer writes undone.
 /// One pass with no `replace` chain, which costs the wasm more than the rule is worth.
 #[inline(never)] // one copy in the wasm, not one per caller
@@ -116,10 +121,12 @@ fn wide_code(html: &str) -> String {
 const WIDE_TABLE_COLUMNS: usize = 5;
 
 /// Width of the longest piece of a cell that cannot wrap: a word, or a whole inline code span.
-/// East Asian letters break anywhere, so each counts as its own piece. A single pass over the
-/// cell's HTML: tags and the tail of an `&...;` escape add nothing.
+/// East Asian letters break anywhere, so each counts as its own piece (Hangul does not: Spring
+/// keeps Korean words whole). With `nowrap`, a header cell (Spring never wraps `th`), the whole
+/// text is one piece. A single pass over the cell's HTML: tags and the tail of an `&...;` escape
+/// add nothing.
 #[inline(never)] // one copy in the wasm, not one per caller
-fn unbreakable(cell: &str) -> usize {
+fn unbreakable(cell: &str, nowrap: bool) -> usize {
     let (mut best, mut run, mut span) = (0, 0, 0);
     let (mut tag, mut in_tag, mut in_code, mut in_escape) = (0, false, false, false);
     for (i, c) in cell.char_indices() {
@@ -142,11 +149,11 @@ fn unbreakable(cell: &str) -> usize {
         } else if in_code {
             span += columns(c);
             in_escape = c == '&';
-        } else if c.is_ascii_whitespace() || columns(c) == 2 {
+        } else if !nowrap && (c.is_ascii_whitespace() || (columns(c) == 2 && !hangul(c))) {
             best = best.max(run).max(columns(c) * (columns(c) - 1));
             run = 0;
         } else {
-            run += 1;
+            run += columns(c);
             in_escape = c == '&';
         }
     }
@@ -179,7 +186,7 @@ fn wide_tables(html: &str) -> String {
                 if widest.len() <= i {
                     widest.push(0);
                 }
-                widest[i] = widest[i].max(unbreakable(cell));
+                widest[i] = widest[i].max(unbreakable(cell, cell.contains("<th")));
             }
         }
         let wide = many || widest.iter().sum::<usize>() > WIDE_COLUMNS;
@@ -238,6 +245,21 @@ mod tests {
         assert!(wide_tables(&table(&[&[&code, "x"]])).contains("table wide"));
         let short = table(&[&["<code>a b</code>", "x"]]);
         assert_eq!(wide_tables(&short), short);
+        // Header cells never wrap: four long headers add up, however short the body is.
+        let head = "<th>Average response time</th>".repeat(4);
+        let heads =
+            format!("<div class=\"table\"><table><thead><tr>{head}</tr></thead></table></div>\n");
+        assert!(wide_tables(&heads).contains("table wide"));
+        let body = table(&[&[
+            "Average response time",
+            "Average response time",
+            "Average response time",
+            "Average response time",
+        ]]);
+        assert_eq!(wide_tables(&body), body);
+        // Korean words stay whole: forty syllables in one word plus another do not wrap.
+        let ko = "\u{d55c}".repeat(20);
+        assert!(wide_tables(&table(&[&[&ko, &ko]])).contains("table wide"));
     }
 
     #[test]

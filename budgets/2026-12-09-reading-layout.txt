@@ -1,7 +1,9 @@
 # why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured 49,616 B by crates/render/tests/extensions.rs on a merge with main 639a1ea2 (cap 48,142 before this file)
 theme-css 1477
-# why: render/body.rs page-build marking of wide code and tables, the image hint, the layout sheet source (2.3 KB raw in rodata) and the specimen seed route; twiggy diff vs main on the same machine: Theme::body_data +25 KB and render_reporting_with -18.5 KB (the pipeline inlined), rodata +3.6 KB; local gzip +3,697 B after trimming comments and inline(never) on the helpers; CI measured 1,648,176 on a merge with main 37459250 (cap before this file 1,644,304), so +3,872 B
+# why: wasm growth vs main by twiggy: code +6.5 KB (wide code and table marking in render/body.rs inlined into Theme::body_data, the image hint), rodata +3.6 KB (the layout sheet, now minified at build time by crates/render/build.rs); the specimen is contract-tests only and not in the release build; CI measured 1,648,176 on a merge with main 37459250, before the build-time minify
 wasm-gzip 3875
 
-# why: same growth as wasm-gzip (page-build marking in render/body.rs, image hint, layout sheet source, specimen seed route); measured 4202067 by CI on a merge with main e60eb0f3 (cap before this file 4,194,304)
+# why: same growth as wasm-gzip (code +6.5 KB, rodata +3.6 KB, no specimen in the release build); CI measured 4,202,067 on a merge with main e60eb0f3 (cap before this file 4,194,304), before the build-time minify
 wasm-raw 7766
+# why: the layout sheet keeps its why-comments again (minified at build time, so the wasm does not carry them); 3,334 B raw vs base 3,250
+typography-sheet-layout 87
