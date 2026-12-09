@@ -1,0 +1,1 @@
+- Webhooks, Update and the system log now use the same Settings layout as General: they take the full width of the settings column on a wide screen, with the same tighter spacing between sections.
