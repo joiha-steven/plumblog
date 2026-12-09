@@ -1,0 +1,1 @@
+- `blog media clean` now does all of its work from your computer through Cloudflare, so the site itself carries less code. It no longer makes a temporary token, and a batch that fails halfway is put back before the run ends.

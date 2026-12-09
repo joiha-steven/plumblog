@@ -370,22 +370,6 @@ pub struct Client {
     r2_part: u64,
 }
 
-impl Client {
-    /// The same client again (agent, base, token, account), for a thread that must outlive a
-    /// borrow: the Ctrl-C handler of `blog media clean` revokes its token with it.
-    pub(crate) fn duplicate(&self) -> Option<Self> {
-        Some(Self {
-            agent: self.agent.clone(),
-            base: self.base.clone(),
-            token: ApiToken::new(self.token.expose()).ok()?,
-            account_id: self.account_id.clone(),
-            retry_delay: self.retry_delay,
-            r2_put_max: self.r2_put_max,
-            r2_part: self.r2_part,
-        })
-    }
-}
-
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")

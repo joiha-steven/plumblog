@@ -359,3 +359,76 @@ test("on: a retry of bytes with nothing to strip, first stored while off, dedupe
   assert.notEqual(file(row.r2_key), file(rowOf(off.json.id).r2_key));
   assert.equal((await setAnon(false)).status, 204);
 });
+
+test("the stripped marker: 1 only for files stripped while the mode is on; a size added while off resets it", async () => {
+  const photo = fixture("photo.jpg");
+  const webp = fixture("photo.webp");
+  const avif = fixture("photo.avif");
+  const strippedOf = (id) => w.query(`SELECT stripped FROM media WHERE id = ${id}`)[0].stripped;
+  const upload = async () => {
+    const up = await call("POST", "/api/v1/media?" + new URLSearchParams({ name: "marker.jpg", mime: "image/jpeg", width: 64, height: 48 }), { raw: photo });
+    assert.equal(up.status, 201, up.text);
+    return up.json.id;
+  };
+  const size = async (id, raw, mime) => {
+    const q = new URLSearchParams({ mime, width: 64, height: 48, sha256: sha(raw) });
+    const v = await call("POST", `/api/v1/media/${id}/variants?${q}`, { raw });
+    assert.equal(v.status, 201, v.text);
+  };
+  assert.equal((await setAnon(false)).status, 204);
+  const off = await upload();
+  assert.equal(strippedOf(off), 0, "an upload while off is not marked");
+  assert.equal((await setAnon(true)).status, 204);
+  await size(off, webp, "image/webp");
+  assert.equal(strippedOf(off), 0, "a size stripped while on does not clean the original");
+  const on = await upload();
+  assert.equal(strippedOf(on), 1, "an upload while on is marked in its insert");
+  await size(on, webp, "image/webp");
+  assert.equal(strippedOf(on), 1, "a size added while on keeps the mark");
+  assert.equal((await setAnon(false)).status, 204);
+  await size(on, avif, "image/avif");
+  assert.equal(strippedOf(on), 0, "a size added while off resets the mark");
+});
+
+// `blog media clean` (the CLI) works from this count; it replaces the old media-clean status route.
+test("GET /api/v1/media/uncleaned: 409 while the mode is off, owner only, counts old images only", async () => {
+  const left = () => call("GET", "/api/v1/media/uncleaned");
+  const upload = (name, fix, mime) => call("POST", "/api/v1/media?" + new URLSearchParams({ name, mime, width: 64, height: 48 }), { raw: fixture(fix) });
+  assert.equal((await setAnon(false)).status, 204);
+  const off = await left();
+  assert.equal(off.status, 409, off.text);
+  assert.deepEqual(off.json, { error: "media.anonymity_off" });
+  // A name of 16 hex characters looks like an upload made under the mode, but the mark decides.
+  assert.equal((await upload("0123456789abcdef.jpg", "photo.jpg", "image/jpeg")).status, 201);
+  assert.equal((await upload("fedcba9876543210.png", "plain.png", "image/png")).status, 201);
+  assert.equal((await setAnon(true)).status, 204);
+  const writer = await call("GET", "/api/v1/media/uncleaned", { auth: "writer" });
+  assert.equal(writer.status, 403, writer.text);
+  const before = await left();
+  assert.equal(before.status, 200, before.text);
+  assert.deepEqual(Object.keys(before.json), ["left"]);
+  assert.equal(before.json.left, w.query("SELECT COUNT(*) AS n FROM media WHERE stripped = 0 AND kind = 'picture'")[0].n);
+  assert.ok(before.json.left >= 2, "both old images count");
+  assert.equal((await upload("IMG_9 Olga.jpg", "photo.jpg", "image/jpeg")).status, 201);
+  assert.equal((await left()).json.left, before.json.left, "an upload made while on is already clean");
+  assert.equal((await setAnon(false)).status, 204);
+});
+
+// A token minted by an older `blog media clean` (migration 0030's scope) may still be in the table:
+// it parses, but no route accepts it.
+test("a media_clean token row reaches nothing, and the admin cannot mint one", async () => {
+  const token = `plb_${randomBytes(32).toString("base64url")}`;
+  w.exec(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (1, 'old clean', '${sha(token)}', 'media_clean', ${T})`);
+  const as = (path) => fetch(`${w.url}${path}`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal((await setAnon(true)).status, 204);
+  for (const path of ["/api/v1/media/uncleaned", "/api/v1/posts", "/api/v1/media", "/api/v1/me"]) {
+    const r = await as(path);
+    assert.equal(r.status, 403, path);
+    assert.equal((await r.json()).error, "auth.forbidden", path);
+  }
+  assert.equal((await setAnon(false)).status, 204);
+  const tokens = w.query("SELECT COUNT(*) AS n FROM api_tokens")[0].n;
+  const mint = await call("POST", "/api/auth/tokens", { body: { name: "x", scope: "media_clean" } });
+  assert.equal(mint.status, 400, mint.text);
+  assert.equal(w.query("SELECT COUNT(*) AS n FROM api_tokens")[0].n, tokens);
+});

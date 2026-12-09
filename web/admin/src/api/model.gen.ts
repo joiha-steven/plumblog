@@ -395,37 +395,8 @@ export interface MediaUpload {
   media: number | null;
   expires_at: number;
 }
-export interface MediaCleanStage {
-  clean: boolean;
-  key: string | null;
-  bytes: number | null;
-  sha256: string | null;
-  etag: string | null;
-  stem: string | null;
-}
-export interface MediaCleanCommit {
-  old_keys_left: string[];
-  d1_rows_read: number;
-  d1_rows_written: number;
-}
-export interface MediaCleanDiscard {
-  deleted: string[];
-  in_use: string[];
-  young: string[];
-  failed: string[];
-}
-export interface MediaCleanTrash {
-  deleted: string[];
-  failed: string[];
-  more: boolean;
-  young: string[];
-}
-export interface MediaCleanStatus {
+export interface MediaUncleaned {
   left: number;
-  objects_left: number;
-  rows_per_batch: number | null;
-  trash_queued: number;
-  files_kept: number;
 }
 export interface Webhook {
   id: number;
@@ -1016,37 +987,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "media": "integer|null",
     "expires_at": "integer",
   },
-  "media_clean_stage": {
-    "clean": "boolean",
-    "key": "string|null",
-    "bytes": "integer|null",
-    "sha256": "string|null",
-    "etag": "string|null",
-    "stem": "string|null",
-  },
-  "media_clean_commit": {
-    "old_keys_left": "string[]",
-    "d1_rows_read": "integer",
-    "d1_rows_written": "integer",
-  },
-  "media_clean_discard": {
-    "deleted": "string[]",
-    "in_use": "string[]",
-    "young": "string[]",
-    "failed": "string[]",
-  },
-  "media_clean_trash": {
-    "deleted": "string[]",
-    "failed": "string[]",
-    "more": "boolean",
-    "young": "string[]",
-  },
-  "media_clean_status": {
+  "media_uncleaned": {
     "left": "integer",
-    "objects_left": "integer",
-    "rows_per_batch": "integer|null",
-    "trash_queued": "integer",
-    "files_kept": "integer",
   },
   "webhook": {
     "id": "integer",

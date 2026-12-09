@@ -510,9 +510,9 @@ impl Role {
 stable_codes! {
     /// What an API token may do, stored in `api_tokens.scope`. Ordered `MediaClean < Read <
     /// Writer < Owner` ([`TokenScope::rank`]), so the effective scope is a plain `min`.
-    /// `MediaClean` is the one-hour token `blog media clean` mints for itself: it reaches only
-    /// the media-clean routes ([`crate::api::MEDIA_CLEAN_ROUTES`]), of an owner, and nothing
-    /// else, not even a read (docs/decisions/2026-12-06-clean-existing-media.md).
+    /// `MediaClean` is the one-hour token older `blog media clean` runs minted for themselves.
+    /// The routes it reached are gone, so it reaches nothing, not even a read; the code stays so
+    /// rows minted earlier still parse (migration 0030's CHECK names it).
     pub enum TokenScope {
         Read => "read",
         Writer => "writer",
@@ -569,7 +569,7 @@ impl TokenScope {
 
     /// `Read` holds no permission at all (every [`Permission`] is a write or an owner
     /// action); `Writer` and `Owner` hold exactly what the role of the same name holds.
-    /// `MediaClean` holds none either: its routes check it by name, nothing else accepts it.
+    /// `MediaClean` holds none either, and no route accepts it.
     #[must_use]
     pub fn can(self, permission: Permission) -> bool {
         match self {

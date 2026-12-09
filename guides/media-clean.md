@@ -13,7 +13,7 @@ blog media clean --yes
 blog media clean --login <owner> --yes
 ```
 
-`--login` names the owner the run's token belongs to; it is needed only when the site has several owners.
+`--login` names the owner the run's log entries name; it is needed only when the site has several owners.
 
 Without `--yes` it prints an estimate and stops. Show the estimate to the owner first.
 
@@ -30,8 +30,8 @@ owner. With `--yes` each is copied to `backups/`, then deleted.
 3. With `--yes`, backs up the site to `backups/` and checks every file it will touch. A
    mismatch stops the run before any change.
 4. Cleans in batches, printing the rows D1 counted for each. Each image gets a new file with a new name, and every post, revision,
-   comment and setting that names the old file is rewritten to the new one. A batch lands
-   whole or not at all.
+   comment and setting that names the old file is rewritten to the new one. A batch that stops
+   partway is put back before the run ends.
 5. Waits about 2 minutes, then deletes the old files. Old files are never deleted sooner.
 6. Removes spare copies left by an interrupted run.
 
@@ -43,14 +43,10 @@ days. Cleaned copies also count against the daily upload cap.
 
 ## Stopping and resuming
 
-At a daily limit the run stops and says what is left and when the limit resets. Ctrl-C and a lost
-connection are safe: run it again and it picks up where it stopped.
-
-## The token
-
-The run makes its own one-hour token, good only for the cleanup routes, and revokes it when it
-ends, even on Ctrl-C. If it says revoking failed, run `blog token revoke <id> --yes` with the id
-it printed.
+At a daily limit the run stops and says what is left and when the limit resets. A lost
+connection is safe: run it again and it picks up where it stopped. Ctrl-C while a batch is being
+written can leave that batch half done, so stop between batch lines. If the run says a batch could
+not be put back, restore the backup it took (`blog restore`), then run it again.
 
 ## What it cannot do
 
