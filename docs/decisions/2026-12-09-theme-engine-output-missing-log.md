@@ -17,4 +17,4 @@ the row, an unfixed theme is logged again.
 (a set with no font files, such as `system`, has variables and no faces); level 0 writes nothing
 and declares no `engine`, so neither is flagged.
 
-**Later (step 2).** The row is written after the answer (`ctx.wait_until`), so a cold isolate on a flagged theme does not wait on D1. The detail carries the document's hash beside the version, so a theme with no version logs again after a fix and a re-break.
+**Later (step 2).** The row is written after the answer: the code that finds the flagged theme queues the write and the entry point with a `Context` (a request, or a cron run) hands it to `wait_until` (`theme_log::take`), so a cold isolate does not wait on D1 and no write depends on another request's context. The detail carries the package's bare content hash (the theme's `hash`, not the `-t` cache tag) beside the version, so a theme with no version logs again after a fix and a re-break.

@@ -32,9 +32,16 @@ mod writes;
 use worker::{Context, Env, Request, Response, Result, ScheduleContext, ScheduledEvent, event};
 
 #[event(fetch)]
-async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
-    let ctx = std::rc::Rc::new(ctx);
-    theme_log::keep_ctx(&ctx);
+async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
+    let res = handle(req, env, &ctx).await;
+    // Log rows queued while answering finish after the answer, whoever's request ends first.
+    for write in theme_log::take() {
+        ctx.wait_until(write);
+    }
+    res
+}
+
+async fn handle(mut req: Request, env: Env, ctx: &Context) -> Result<Response> {
     // Test builds only: /__contract empties the database, so it never exists in a release build.
     #[cfg(feature = "contract-tests")]
     if let Some(res) = contract::instance(&req, &env) {
@@ -45,7 +52,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         return Ok(res);
     }
     #[cfg(feature = "contract-tests")]
-    if let Some(res) = webhooks::test_routes::handle(&req, &env, &ctx).await? {
+    if let Some(res) = webhooks::test_routes::handle(&req, &env, ctx).await? {
         return Ok(res);
     }
     #[cfg(feature = "contract-tests")]
@@ -73,7 +80,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
                 return Ok(resp);
             }
             theme_runtime::prepare(&env).await;
-            pages::serve(&req, &env, &ctx).await
+            pages::serve(&req, &env, ctx).await
         }
         _ => Ok(Response::empty()?.with_status(405)),
     }
@@ -104,6 +111,9 @@ pub(crate) fn version_id(env: &Env) -> Option<String> {
 
 /// The one cron trigger, every 10 minutes; `jobs::run` picks the jobs by scheduled time.
 #[event(scheduled)]
-async fn scheduled(event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+async fn scheduled(event: ScheduledEvent, env: Env, ctx: ScheduleContext) {
     jobs::run(&env, event.schedule()).await;
+    for write in theme_log::take() {
+        ctx.wait_until(write);
+    }
 }

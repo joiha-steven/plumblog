@@ -182,10 +182,6 @@ cp "$fonts"/*.woff2 "$fonts"/license-*.txt "$out/fonts/" || fail "copying $fonts
 faces=typography/generated/writer-faces.css # the typography engine's rules for the writer set
 sed -e 's#{{fonts}}#fonts#g' -e 's#font-display:swap#font-display:optional#g' "$faces" >> "$out/app.css" \
   || fail "reading $faces"
-# The core's type defaults (`--ty-*`), which the editor reads; the theme's own values come in a
-# <style> after this sheet (crates/worker/src/admin.rs) and win.
-sed -e '/^\/\*/d' typography/generated/core-root.css >> "$out/app.css" \
-  || fail "reading typography/generated/core-root.css"
 if grep -q 'font-display:swap' "$out/app.css"; then
   fail "a font face still swaps late ($faces changed form?)"
 fi

@@ -69,3 +69,31 @@ export function startThemes(api: Api): void {
 export const REDIRECTS_FIRST = "/api/v1/redirects?limit=50";
 /** A tag or series list's first page, started at boot the same way. */
 export const taxaFirst = (kind: "tags" | "series"): string => `/api/v1/${kind}?limit=50`;
+
+/**
+ * The active theme's type for the editor: the Worker's /admin/editor-type.css (variables and
+ * font rules rebuilt from checked values), put in one `<style>` after the admin's own sheet, whose
+ * defaults it replaces. Asked at every open (`no-cache`: a 304 when nothing changed), so a theme
+ * switch shows the next time the editor opens and in-app navigation needs no page load.
+ * Any failure leaves the editor in the admin's own type, with a line in the console.
+ */
+const ID = "editor-type";
+
+export async function loadEditorType(nonce: string): Promise<void> {
+  try {
+    const res = await fetch("/admin/editor-type.css", { cache: "no-cache", credentials: "same-origin", signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const css = await res.text();
+    let el = document.getElementById(ID);
+    if (!css) return el?.remove();
+    if (!el) {
+      el = document.createElement("style");
+      el.id = ID;
+      el.setAttribute("nonce", nonce);
+      document.head.append(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+  } catch (e) {
+    console.error("editor: the theme's type did not load; the editor keeps the admin's own", e);
+  }
+}

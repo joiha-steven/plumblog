@@ -118,7 +118,10 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     if is_file(&path)
         && !matches!(
             path.as_str(),
-            "/admin/manifest.webmanifest" | "/admin/icon.svg" | "/admin/icon-maskable.svg"
+            "/admin/manifest.webmanifest"
+                | "/admin/icon.svg"
+                | "/admin/icon-maskable.svg"
+                | EDITOR_TYPE
         )
     {
         let h = Headers::new();
@@ -129,6 +132,9 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
                 .with_status(404)
                 .with_headers(h),
         );
+    }
+    if path == EDITOR_TYPE {
+        return editor_type(req, env).await;
     }
     let nonce = match nonce() {
         Ok(n) => n,
@@ -149,23 +155,10 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
         "/admin/icon-maskable.svg" => {
             (plum_icon(BRAND_PLATE, true), "image/svg+xml; charset=utf-8")
         }
-        _ => {
-            let type_css = if uses_faces(&path) && path.starts_with("/admin/posts/") {
-                editor_type(env).await
-            } else {
-                String::new()
-            };
-            (
-                shell(
-                    &lang,
-                    &site.title,
-                    &nonce,
-                    ADMIN_PRELOAD,
-                    (uses_faces(&path), &type_css),
-                ),
-                "text/html; charset=utf-8",
-            )
-        }
+        _ => (
+            shell(&lang, &site.title, &nonce, ADMIN_PRELOAD, uses_faces(&path)),
+            "text/html; charset=utf-8",
+        ),
     };
     let h = Headers::new();
     h.set("content-type", content_type)?;
@@ -177,6 +170,41 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     h.set("referrer-policy", "same-origin")?;
     h.set("x-robots-tag", "noindex")?;
     Ok(Response::ok(body)?.with_headers(h))
+}
+
+/// The editor's type sheet (the active theme's typography; empty for a theme with none).
+const EDITOR_TYPE: &str = "/admin/editor-type.css";
+
+/// The editor loads this when it opens, so a theme switch shows at the next open and in-app
+/// navigation needs no page load. The sheet is rebuilt from checked values only
+/// (`Theme::editor_css`); `no-cache` plus an `ETag` of its bytes makes each open a cheap 304.
+async fn editor_type(req: &Request, env: &Env) -> Result<Response> {
+    let css = match env.d1("DB") {
+        Ok(d1) => {
+            crate::theme_package::prepare(env, &D1Store::new(d1)).await;
+            crate::theme_runtime::current()
+                .map(|t| t.editor_css().to_owned())
+                .unwrap_or_default()
+        }
+        Err(e) => {
+            worker::console_error!("admin: D1 binding DB for the editor's type: {e}");
+            String::new()
+        }
+    };
+    // FNV-1a of the bytes: a name for this exact sheet, not a secret.
+    let hash = css.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let etag = format!("W/\"{hash:016x}\"");
+    let h = Headers::new();
+    h.set("etag", &etag)?;
+    h.set("cache-control", "private, no-cache")?;
+    h.set("x-robots-tag", "noindex")?;
+    if plumblog_cache::etag_matches(req.headers().get("if-none-match")?.as_deref(), &etag) {
+        return Ok(Response::empty()?.with_status(304).with_headers(h));
+    }
+    h.set("content-type", "text/css; charset=utf-8")?;
+    Ok(Response::ok(css)?.with_headers(h))
 }
 
 /// iOS reads no manifest and no SVG for its home screen. A static asset (scripts/assemble-assets).
@@ -266,13 +294,7 @@ fn text(lang: &str, key: Key, site: &str) -> String {
 /// screens, the pages that use the reading face) depend on the route. `chunks` are the
 /// entry's static imports (scripts/admin-build): named here, the browser fetches them beside
 /// app.js instead of after it. Every page needs them all, signed in or not.
-fn shell(
-    lang: &str,
-    site: &str,
-    nonce: &str,
-    chunks: &[&str],
-    (faces, type_css): (bool, &str),
-) -> String {
+fn shell(lang: &str, site: &str, nonce: &str, chunks: &[&str], faces: bool) -> String {
     // `<` escaped so the JSON cannot close its script element.
     let boot = boot_json(lang, site, nonce).replace('<', "\\u003c");
     format!(
@@ -285,12 +307,11 @@ fn shell(
 <link rel=\"manifest\" href=\"/admin/manifest.webmanifest\">\n\
 <link rel=\"icon\" href=\"/admin/icon.svg\" type=\"image/svg+xml\">\n\
 <link rel=\"apple-touch-icon\" href=\"{TOUCH_ICON}\">\n\
-<link rel=\"stylesheet\" href=\"/admin/app.css\">\n{type_style}\
+<link rel=\"stylesheet\" href=\"/admin/app.css\">\n\
 <script type=\"module\" src=\"/admin/app.js\"></script>\n\
 <link rel=\"modulepreload\" href=\"/admin/i18n/{lang}.js\">\n\
 {chunks}{fonts}<script id=\"boot\" type=\"application/json\">{boot}</script>\n\
 </head>\n<body>\n<div id=\"app\"></div>\n<noscript>{noscript}</noscript>\n</body>\n</html>\n",
-        type_style = type_style(type_css, nonce),
         chunks = chunk_preloads(chunks),
         fonts = if faces {
             font_preloads(lang)
@@ -300,27 +321,6 @@ fn shell(
         title = escape(&text(lang, keys::ADMIN_TITLE, site)),
         noscript = escape(&text(lang, keys::ADMIN_NOSCRIPT, site)),
     )
-}
-
-/// The editor's type, from the active theme's typography (`Theme::editor_css`), as the one
-/// `<style>` the CSP allows. It is the engine's output (font rules and variables), never a
-/// theme's own CSS; a value that could close the element is not used.
-fn type_style(css: &str, nonce: &str) -> String {
-    if css.is_empty() || css.contains('<') {
-        return String::new();
-    }
-    format!("<style nonce=\"{nonce}\">{css}</style>\n")
-}
-
-/// The active theme's editor type; empty without `[typography]` (the core defaults then).
-async fn editor_type(env: &Env) -> String {
-    let Ok(d1) = env.d1("DB") else {
-        return String::new();
-    };
-    crate::theme_package::prepare(env, &D1Store::new(d1)).await;
-    crate::theme_runtime::current()
-        .map(|t| t.editor_css().to_owned())
-        .unwrap_or_default()
 }
 
 fn chunk_preloads(chunks: &[&str]) -> String {
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn the_shell_is_one_page_whose_json_cannot_break_out() {
-        let html = shell("vi", "</script><b>\"x\"", "n0", &[], (true, ""));
+        let html = shell("vi", "</script><b>\"x\"", "n0", &[], true);
         assert!(html.starts_with("<!doctype html>\n<html lang=\"vi\""));
         assert!(
             !html.contains("</script><b>"),
@@ -474,29 +474,13 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_type_is_one_nonced_style_after_the_app_sheet() {
-        let css = ":root{--ty-font:Georgia, serif}";
-        let html = shell("en", "S", "n0", &[], (true, css));
-        let style = format!("<style nonce=\"n0\">{css}</style>");
-        let (app, at) = (
-            html.find("/admin/app.css").unwrap(),
-            html.find(&style).unwrap(),
-        );
-        assert!(app < at, "after app.css, so it wins over the core defaults");
-        assert_eq!(html.matches("<style").count(), 1);
-        // Nothing that could close the element, and nothing when there is nothing.
-        assert!(!shell("en", "S", "n0", &[], (true, "a</style><b>")).contains("<style"));
-        assert!(!shell("en", "S", "n0", &[], (true, "")).contains("<style"));
-    }
-
-    #[test]
     fn the_shell_preloads_the_chunks_it_is_given() {
         let html = shell(
             "en",
             "S",
             "n0",
             &["/admin/chunks/a-1.js", "/admin/chunks/b-2.js"],
-            (false, ""),
+            false,
         );
         assert!(html.contains("<link rel=\"modulepreload\" href=\"/admin/chunks/a-1.js\">\n"));
         assert!(html.contains("<link rel=\"modulepreload\" href=\"/admin/chunks/b-2.js\">\n"));
@@ -515,15 +499,15 @@ mod tests {
                 "<link rel=\"preload\" href=\"/admin/fonts/{f}.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>"
             )
         };
-        let en = shell("en", "S", "n0", &[], (true, ""));
+        let en = shell("en", "S", "n0", &[], true);
         assert!(en.contains(&link("inter-latin")) && en.contains(&link("inter-display-latin")));
         assert!(!en.contains("vietnamese"));
-        let vi = shell("vi", "S", "n0", &[], (true, ""));
+        let vi = shell("vi", "S", "n0", &[], true);
         assert!(
             vi.contains(&link("inter-vietnamese"))
                 && vi.contains(&link("inter-display-vietnamese"))
         );
-        assert!(!shell("en", "S", "n0", &[], (false, "")).contains("fonts/"));
+        assert!(!shell("en", "S", "n0", &[], false).contains("fonts/"));
     }
 
     #[test]
@@ -586,7 +570,7 @@ mod tests {
             "{\"lang\":\"vi\",\"langs\":[\"en\",\"vi\"],\"site\":\"S\",\"nonce\":\"n0\"}"
         );
         assert!(
-            shell("vi", "S", "n0", &[], (true, ""))
+            shell("vi", "S", "n0", &[], true)
                 .contains("<link rel=\"modulepreload\" href=\"/admin/i18n/vi.js\">")
         );
     }

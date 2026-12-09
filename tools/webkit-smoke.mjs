@@ -68,6 +68,14 @@ const items = page.locator("nav.side").getByRole("list").first().getByRole("list
 check((await items.count()) >= 7 && (await items.getByRole("link").count()) === (await items.count()), "the rail's nav is a list of named links");
 await page.setViewportSize({ width: 466, height: 700 });
 
+// An in-app open (no page load): the editor asks for the theme's type itself, so it is there too.
+await page.locator("a.row").first().click();
+await page.waitForSelector(".cm-content");
+check(
+  await page.evaluate(() => !!document.getElementById("editor-type") && getComputedStyle(document.documentElement).getPropertyValue("--ty-measure").trim() !== "64ch"),
+  "the editor opened from the list has the theme's type",
+);
+
 await page.setViewportSize({ width: 390, height: 700 });
 await page.goto(`${base}/admin/posts/1`);
 await page.waitForSelector(".cm-content");

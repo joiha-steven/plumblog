@@ -107,29 +107,29 @@ impl Prepared {
         Ok(prepared)
     }
 
-    /// The variables the admin editor reads: [`Self::vars_css`], or at level 0 the declared
-    /// values (which the reader never gets from the engine).
+    /// Every variable the admin editor reads, with the per-script `:lang()` rules of a set;
+    /// empty at level 0 with nothing declared. Whole, not a difference from the core: the
+    /// editor's own defaults are not the core's.
     #[must_use]
     pub fn editor_vars(&self) -> String {
-        if self.set.is_some() {
-            self.vars_css.clone()
-        } else {
-            // The admin puts this in its page: a font stack that could end the rule (a level 0
-            // theme writes it as free text) is not used there.
-            let mut profile = self.profile.clone();
-            let core = core_profile();
-            let safe = |f: &str| {
-                f.chars()
-                    .all(|c| c.is_alphanumeric() || " ,'\"._-".contains(c))
-            };
-            if !safe(&profile.families.text) {
-                profile.families.text.clone_from(&core.families.text);
-            }
-            if !safe(&profile.families.head) {
-                profile.families.head.clone_from(&core.families.head);
-            }
-            let css = vars::vars_css(&profile, &core);
-            if css == ":root{}" { String::new() } else { css }
+        let mut profile = self.profile.clone();
+        let core = core_profile();
+        // A level 0 theme writes its font as free text; the Worker rebuilds the editor's sheet
+        // from checked values only (render's editor_css), and this keeps an odd stack out early.
+        let safe = |f: &str| {
+            f.chars()
+                .all(|c| c.is_alphanumeric() || " ,'\"._-".contains(c))
+        };
+        if !safe(&profile.families.text) {
+            profile.families.text.clone_from(&core.families.text);
+        }
+        if !safe(&profile.families.head) {
+            profile.families.head.clone_from(&core.families.head);
+        }
+        match &self.set {
+            Some(set) => format!("{}{}", vars::vars_all(&profile), vars::script_css(set)),
+            None if vars::vars_css(&profile, &core) == ":root{}" => String::new(),
+            None => vars::vars_all(&profile),
         }
     }
 

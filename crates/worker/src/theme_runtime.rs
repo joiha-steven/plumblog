@@ -614,7 +614,13 @@ pub async fn prepare(env: &Env) {
                 });
             SLOTS.settle(choice);
             if let Some((n, v, h)) = unbuilt {
-                crate::theme_log::engine_output_missing(env, &n, v.as_deref(), &h);
+                // The cache tag is `-t<hash>`: the log names the bare content hash.
+                crate::theme_log::engine_output_missing(
+                    env,
+                    &n,
+                    v.as_deref(),
+                    h.trim_start_matches("-t"),
+                );
             }
         }
         Err(e) => {

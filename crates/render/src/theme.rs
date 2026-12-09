@@ -94,8 +94,8 @@ struct Fonts {
     faces_css: Option<String>,
     #[serde(default)]
     vars_css: Option<String>,
-    /// What the admin's editor needs when `vars_css` is not there to give it (level 0, which
-    /// writes no reader CSS): the declared values as variables.
+    /// The variables (all of them, script rules included) the admin's editor reads, whatever the
+    /// level: the reader's own CSS stays as it was.
     #[serde(default)]
     editor_css: Option<String>,
     /// The editor already has this set's font files (the admin ships the writer set): its CSS
@@ -1399,15 +1399,16 @@ fn add_templates(
     Ok(())
 }
 
-/// The type the admin editor takes from the theme: the engine's rules and variables (the rules
-/// left out when the admin has the set's files), or the variables of a level 0 declaration.
+/// The type the admin editor takes from the theme: the declared values as variables (and the
+/// font rules, unless the admin already has the set's files), rebuilt by `editor_css::sanitize`
+/// so that nothing of the manifest reaches the admin as CSS. Empty for a theme with no
+/// `[typography]` or one converted by an older `blog`: the editor keeps the admin's own type.
 fn editor_css(fonts: &Fonts, faces_css: &str) -> String {
-    match (&fonts.editor_css, &fonts.vars_css) {
-        (Some(css), _) => css.clone(),
-        (None, Some(vars)) if fonts.editor_baked => vars.clone(),
-        (None, Some(vars)) => format!("{faces_css}{vars}"),
-        (None, None) => String::new(),
-    }
+    let Some(vars) = &fonts.editor_css else {
+        return String::new();
+    };
+    let faces = if fonts.editor_baked { "" } else { faces_css };
+    crate::editor_css::sanitize(&format!("{faces}{vars}"))
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped

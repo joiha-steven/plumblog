@@ -16,6 +16,7 @@ import { type IconName, icon } from "../icons";
 import { num, t } from "../i18n";
 import type { SiteInfo } from "../langs";
 import { pending as newLang } from "./new-lang";
+import type { Ctx, FrameStart } from "./frame";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
@@ -36,11 +37,10 @@ import { activeZone, atMs, loadSiteZone, localValue } from "../zone-clock";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
-import type { Ctx, FrameStart } from "./frame";
 import { wordCount } from "./goal";
 import { previewProblem } from "./preview";
 import { roving } from "./roving";
-import { postOnce } from "../early";
+import { loadEditorType, postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
@@ -139,6 +139,7 @@ const newTab = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16
 
 /** The editor without its frame (main.ts: the frame chunk failed or did not come): frame.ts `openEditor` less the frame. */
 export async function openDirect(c: Ctx): Promise<void> {
+  const typed = loadEditorType(c.nonce);
   let post: Post | undefined;
   if (c.id !== undefined) {
     const r = await postOnce(c.api, c.id);
@@ -146,6 +147,7 @@ export async function openDirect(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
+  await typed;
   try {
     await mountEditor({ ...c, post, lang: post ? c.lang : ((await c.site)?.lang ?? c.lang) });
   } catch (e) {
