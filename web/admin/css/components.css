@@ -576,6 +576,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   :is(section, form).cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-24); }
   .sec.cols { max-width: none; }
   .cols > :not(.half) { grid-column: 1 / -1; }
+  /* A half is about as narrow as a phone column (340 px), so a held line keeps the phone's room. */
+  .cols > .half .hint.hold { min-height: var(--hint-hold-narrow); }
 }
 /* Code field (options/code.ts): the textarea's text is transparent over a <pre> with the same box and
    font, so the colored copy shows through and the caret, selection and undo stay the textarea's. */
