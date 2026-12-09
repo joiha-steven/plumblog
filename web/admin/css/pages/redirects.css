@@ -1,2 +1,4 @@
 /* Settings > Redirects: the shared list rows; both paths are mono (the row's text styles ellipsize them). */
 .rd-path { font: var(--type-mono); }
+/* The add form sits above the list; while closed it takes no row (and no gap). */
+.rd-add:empty { display: none; }

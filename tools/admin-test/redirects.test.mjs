@@ -58,15 +58,17 @@ async function mount() {
   document.body.replaceChildren();
   const api = { call: async () => ({ ok: true, value: { redirects: [{ from: "/old", to: "/new", created_at: Date.UTC(2026, 0, 2) }], next_cursor: null } }) };
   const box = document.createElement("div");
-  document.body.append(box);
-  m.mountRedirects(box, api, { offline: () => false });
+  // The create action sits in the page header (#574), as in People and Webhooks.
+  const head = document.createElement("div");
+  document.body.append(head, box);
+  m.mountRedirects(box, api, { offline: () => false, head });
   await settle();
   return box;
 }
 
 test("help: the add form's two addresses are described and the help does not repeat the hint", async () => {
   const box = await mount();
-  [...box.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false").click();
+  [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false").click(); // Add, in the header
   await settle();
   const form = box.querySelector("form");
   assert.ok(form, "the add form opened");
@@ -81,7 +83,7 @@ test("help: the add form's two addresses are described and the help does not rep
 
 test("add form: an Enter that belongs to an input method does not save", async () => {
   const box = await mount();
-  [...box.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false").click();
+  [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false").click(); // Add, in the header
   await settle();
   const input = box.querySelector("#rd-from");
   let saves = 0;

@@ -438,7 +438,8 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
 
 // Only an installed row (never active or previous): a concurrent activation that moved it makes
 // this a no-op, and of two concurrent removes only one deletes.
-const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed'";
+// Not the stopped plugin version either (0040): it is what Use again brings back.
+const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 0";
 // A file stored this long ago and named by no document is an orphan: an install in progress
 // uploads its files before its document exists.
 const ORPHAN_AGE_MS = 60 * 60 * 1000;
@@ -446,7 +447,8 @@ const ORPHAN_AGE_MS = 60 * 60 * 1000;
 // never goes stale; only successes are kept).
 const BLOBS_CACHE = new Map();
 
-const inUse = (what, status) => new Fail("package.in_use", `${what} is ${status === "active" ? "in use" : "the rollback version"}; switch away from it first`);
+const inUse = (what, row) => new Fail("package.in_use", `${what} is ${row.status === "active" ? "in use" : row.status === "previous" ? "the rollback version" : "the stopped version, kept to use again"}; switch away from it first`);
+const held = (row) => row.status !== "installed" || row.stopped === 1;
 const blobsIn = (text) => {
   const doc = JSON.parse(text);
   if (!plainObject(doc)) throw new Error("the document is not an object");
@@ -591,7 +593,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
   const what = `${kind} ${id}@${version}`;
   const row = await packageRow(DB, kind, id, version);
   if (!row) throw new Fail("store.not_found", `${what} is not installed`);
-  if (row.status !== "installed") throw inUse(what, row.status);
+  if (held(row)) throw inUse(what, row);
   const ref = packageRef(kind, row.id, row.version, row.hash);
   if (!ref) throw storage("package", `bad row ${id}@${version}`);
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
@@ -600,7 +602,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
     if (!now) throw new Fail("store.not_found", `${what} is not installed`);
-    if (now.status !== "installed") throw inUse(what, now.status);
+    if (held(now)) throw inUse(what, now);
     throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
   }
   HOSTS_CACHE.delete(ref.docKey);

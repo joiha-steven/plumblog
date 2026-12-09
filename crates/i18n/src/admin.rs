@@ -44,7 +44,8 @@ mod build {
         ("admin.options.", "options"),
         // Appearance's uploaded themes, loaded with their chunk after the first paint.
         ("admin.packages.", "packages"),
-        ("admin.settings.", "settings"),
+        // Settings > General: the big form; every other section loads `settings`, the small core list below.
+        ("admin.settings.", "general"),
         ("admin.comments.", "comments"),
         ("admin.install.", "install"),
         // One chunk draws tags and series.
@@ -73,6 +74,7 @@ mod build {
         "account",
         "options",
         "settings",
+        "general",
         "comments",
         "install",
         "taxonomy",
@@ -108,6 +110,26 @@ mod build {
     /// every section loads the `settings` area. Also the `error.*` keys the admin draws, each in
     /// the area of the screen that draws it; `locale-areas.test.mjs` fails on one not listed.
     pub const AREA_KEYS: &[(&str, &str)] = &[
+        ("admin.settings.general", "settings"),
+        ("admin.settings.users", "settings"),
+        ("admin.settings.appearance", "settings"),
+        ("admin.settings.plugins", "settings"),
+        ("admin.settings.sections", "settings"),
+        ("admin.settings.icons_cross_origin", "settings"),
+        ("admin.settings.icons_failed", "settings"),
+        ("admin.settings.save", "settings"),
+        ("admin.settings.saving", "settings"),
+        ("admin.settings.saved", "settings"),
+        ("admin.settings.not_saved", "settings"),
+        ("admin.settings.offline", "settings"),
+        ("admin.settings.err_forbidden", "settings"),
+        ("admin.settings.err_invalid", "settings"),
+        ("admin.settings.err_network", "settings"),
+        ("admin.settings.err_other", "settings"),
+        ("admin.settings.leave_stay", "settings"),
+        ("admin.settings.leave_go", "settings"),
+        ("admin.settings.leave_body", "settings"),
+        ("admin.settings.leave_title", "settings"),
         ("admin.webhooks.title", "settings"),
         ("admin.redirects.title", "settings"),
         ("admin.update.title", "settings"),
@@ -350,7 +372,11 @@ mod tests {
             assert!(ADMIN_AREAS.contains(a), "{a} has no file");
         }
         for a in ADMIN_AREAS {
-            assert!(AREA_PREFIXES.iter().any(|(_, x)| x == a), "{a} unused");
+            assert!(
+                AREA_PREFIXES.iter().any(|(_, x)| x == a)
+                    || super::AREA_KEYS.iter().any(|(_, x)| x == a),
+                "{a} unused"
+            );
         }
     }
 

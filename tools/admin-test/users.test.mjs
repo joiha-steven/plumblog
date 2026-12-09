@@ -128,100 +128,134 @@ const choose = (select, v) => {
   select.value = v;
   select.dispatchEvent(new win.Event("change", { bubbles: true }));
 };
+const more = (box, login) => $(row(box, login), "[data-act=more]");
+/** Opens the actions menu of a person and clicks one item (by its text). */
+const act = (box, login, text) => {
+  more(box, login).click();
+  btn(document.querySelector(".pop"), text).click();
+};
+/** Changes a role through the menu: Change role, pick, Save. */
+const chooseRole = (box, login, v) => {
+  act(box, login, T("change_role"));
+  const select = $(document.querySelector(".pop"), "select");
+  select.value = v;
+  btn(document.querySelector(".pop"), T("role_save")).click();
+};
 const ready = async (o) => {
   const s = setup(o);
   await settle();
   return s;
 };
 
-test("lists people with login, role, state and joined date; the signed-in one is marked you", async () => {
+test("lists people with login, role badge, disabled badge and joined date; the signed-in one is marked you", async () => {
   const { box } = await ready();
   assert.equal(box.querySelectorAll(".usr").length, 3);
   const lan = row(box, "lan");
   assert.match($(lan, ".pk-name").textContent, /Lan Nguy\u1ec5n/);
-  assert.match($(lan, ".pk-name").textContent, new RegExp(T("you")));
-  assert.equal($(row(box, "minh"), ".pk-name").textContent.includes(T("you")), false);
-  assert.equal($(lan, "select").value, "owner");
-  assert.equal($(row(box, "minh"), "select").value, "writer");
-  assert.match(row(box, "bao").textContent, new RegExp(T("state_disabled")));
-  assert.match(row(box, "minh").textContent, new RegExp(T("state_active")));
+  assert.deepEqual([...lan.querySelectorAll(".usr-badges .usr-tag")].map((e) => e.textContent), [T("role_owner"), T("you")]);
+  assert.equal($(row(box, "minh"), ".usr-badges").textContent, T("role_writer"));
+  assert.equal($(row(box, "bao"), ".usr-badges").textContent, T("role_writer") + T("state_disabled"));
   assert.match(lan.textContent, /2026/);
-  assert.ok(btn(row(box, "bao"), T("enable")) && btn(row(box, "minh"), T("disable")));
-  assert.equal($(lan, "select").getAttribute("aria-label"), T("role_of", { name: "Lan Nguy\u1ec5n" }));
+  for (const login of ["minh", "bao"]) {
+    const r = row(box, login);
+    assert.equal(r.querySelectorAll("button, select").length, 1, "one actions button, nothing else");
+    assert.equal($(r, "button").getAttribute("aria-label"), T("actions_for", { name: $(r, ".pk-name").textContent }));
+  }
+});
+
+test("the menu holds Change role, Disable (Enable when disabled) and Delete, Delete last", async () => {
+  const { box } = await ready();
+  more(box, "minh").click();
+  const items = () => [...document.querySelectorAll(".pop .menu-item")].map((b) => b.textContent);
+  assert.deepEqual(items(), [T("change_role"), T("disable"), T("delete")]);
+  assert.ok(document.querySelector(".pop .menu-item:last-child").classList.contains("usr-del"));
+  m.closePop(false);
+  more(box, "bao").click();
+  assert.deepEqual(items(), [T("change_role"), T("enable"), T("delete")]);
+});
+
+test("keyboard: the menu opens on the button, arrows move between items, Escape closes and focus returns", async () => {
+  const { box } = await ready();
+  const b = more(box, "minh");
+  b.click();
+  assert.equal(b.getAttribute("aria-expanded"), "true");
+  const items = [...document.querySelectorAll(".pop .menu-item")];
+  assert.equal(document.activeElement, items[0]);
+  items[0].dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  assert.equal(document.activeElement, items[1]);
+  items[1].dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  assert.equal(document.activeElement, items[0]);
+  document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(document.querySelector(".pop"), null);
+  assert.equal(document.activeElement, b);
+  assert.equal(b.getAttribute("aria-expanded"), "false");
 });
 
 test("a role change sends PUT and updates the row; promoting leaves invites alone", async () => {
   const s = await ready();
-  choose($(row(s.box, "minh"), "select"), "owner");
+  chooseRole(s.box, "minh", "owner");
   await settle();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/2/role", body: { role: "owner" } }]);
-  assert.equal($(row(s.box, "minh"), "select").value, "owner");
+  assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_owner"));
+  assert.equal(document.querySelector(".pop"), null, "the menu closed");
+  assert.equal(document.activeElement, more(s.box, "minh"), "focus is back on the button");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/invites").length, 1);
 });
 
 test("demoting an owner reloads the invites list (the server drops their unused invites)", async () => {
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const s = await ready({ users });
-  choose($(row(s.box, "minh"), "select"), "writer");
+  chooseRole(s.box, "minh", "writer");
   await settle();
   assert.equal(s.writes()[0].path, "/api/v1/users/2/role");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/invites").length, 2);
 });
 
-test("row structure the People CSS depends on: the role picker is a key, the meta is login, state, joined", async () => {
+test("row structure the People CSS depends on: the meta is login, joined; badges and the button are in the row", async () => {
   const { box } = await ready();
-  const lan = row(box, "lan");
-  assert.ok($(lan, ".usr-act select").classList.contains("key"), "the picker looks like the buttons beside it");
-  const meta = [...$(lan, ".pk-meta").children];
-  assert.equal(meta.length, 3, "three direct items, each a nowrap unit with its own separator");
+  const minh = row(box, "minh");
+  const meta = [...$(minh, ".pk-meta").children];
+  assert.equal(meta.length, 2, "two direct items, each a nowrap unit with its own separator");
   assert.ok(meta[0].classList.contains("usr-login"), "the login item may wrap (a login can be 64 characters)");
-  assert.ok($(lan, ".pk-name .usr-tag"), "the you badge is inside the name line");
+  assert.equal($(minh, "[data-act=more]").parentElement, minh, "the button is a direct child: an inline question lands under the row");
 });
 
-test("your own row: role, Disable and Delete are off with a hint saying why, and stay off online", async () => {
+test("your own row: the role and You pills and the hint, no button or select at all", async () => {
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const s = await ready({ users });
   const lan = row(s.box, "lan");
-  const own = [$(lan, "select"), btn(lan, T("disable")), btn(lan, T("delete"))];
-  assert.ok(own.every((c) => c.disabled));
-  const hint = $(lan, ".usr-self");
-  assert.equal(hint.textContent, T("self_hint"));
-  assert.ok(own.every((c) => c.getAttribute("aria-describedby").split(" ").includes(hint.id)), "each control names the reason");
+  assert.equal(lan.querySelectorAll("button, select").length, 0);
+  assert.deepEqual([...lan.querySelectorAll(".usr-badges .usr-tag")].map((e) => e.textContent), [T("role_owner"), T("you")]);
+  assert.equal($(lan, ".usr-self").textContent, T("self_hint"));
   assert.equal($(row(s.box, "minh"), ".usr-self"), null);
-  assert.ok([$(row(s.box, "minh"), "select"), btn(row(s.box, "minh"), T("delete"))].every((c) => !c.disabled));
   s.go(true);
   s.go(false);
-  assert.ok(own.every((c) => c.disabled), "back online, your own row stays off");
-  // Even a change event that reaches the select sends nothing.
-  choose($(lan, "select"), "writer");
-  await settle();
-  assert.equal(s.writes().length, 0);
-  assert.equal(pop(), null);
+  assert.equal(lan.querySelectorAll("button, select").length, 0, "still none after the network came back");
 });
 
 test("disable asks first and names the person; then sends PUT and the row turns disabled", async () => {
   const s = await ready();
-  btn(row(s.box, "minh"), T("disable")).click();
+  act(s.box, "minh", T("disable"));
   assert.match(pop().textContent, new RegExp("Minh Tr\u1ea7n"));
   assert.equal(s.writes().length, 0);
   btn(pop(), T("disable_submit")).click();
   await settle();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/2/disabled", body: { disabled: true } }]);
-  assert.match(row(s.box, "minh").textContent, new RegExp(T("state_disabled")));
+  assert.match($(row(s.box, "minh"), ".usr-badges").textContent, new RegExp(T("state_disabled")));
   assert.equal(pop(), null);
 });
 
 test("enabling needs no confirm", async () => {
   const s = await ready();
-  btn(row(s.box, "bao"), T("enable")).click();
+  act(s.box, "bao", T("enable"));
   await settle();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/3/disabled", body: { disabled: false } }]);
-  assert.match(row(s.box, "bao").textContent, new RegExp(T("state_active")));
+  assert.equal($(row(s.box, "bao"), ".usr-badges").textContent, T("role_writer"), "the Disabled badge is gone");
 });
 
 test("delete asks first, sends DELETE and removes the row", async () => {
   const s = await ready();
-  btn(row(s.box, "minh"), T("delete")).click();
+  act(s.box, "minh", T("delete"));
   assert.match(pop().textContent, new RegExp("Minh Tr\u1ea7n"));
   assert.equal(s.writes().length, 0);
   btn(pop(), T("delete_submit")).click();
@@ -233,7 +267,7 @@ test("delete asks first, sends DELETE and removes the row", async () => {
 
 test("cancelling the confirm sends nothing", async () => {
   const s = await ready();
-  btn(row(s.box, "minh"), T("delete")).click();
+  act(s.box, "minh", T("delete"));
   btn(pop(), en["admin.common.cancel"]).click();
   await settle();
   assert.equal(s.writes().length, 0);
@@ -245,12 +279,12 @@ test("the last owner refusal is said in plain words and the row is unchanged", a
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const refuse = { "PUT /api/v1/users/2/role": { code: "user.last_owner", status: 409 }, "DELETE /api/v1/users/2": { code: "user.last_owner", status: 409 } };
   const s = await ready({ users, refuse });
-  choose($(row(s.box, "minh"), "select"), "writer");
+  chooseRole(s.box, "minh", "writer");
   await settle();
   const alert = $(s.box, "[role=alert]");
   assert.equal(alert.textContent, T("err_last_owner"));
-  assert.equal($(row(s.box, "minh"), "select").value, "owner");
-  btn(row(s.box, "minh"), T("delete")).click();
+  assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_owner"), "the row is unchanged");
+  act(s.box, "minh", T("delete"));
   btn(pop(), T("delete_submit")).click();
   await settle();
   assert.equal(alert.textContent, T("err_last_owner"));
@@ -260,7 +294,7 @@ test("the last owner refusal is said in plain words and the row is unchanged", a
 
 test("deleting someone who still has posts says so, and keeps the row", async () => {
   const s = await ready({ refuse: { "DELETE /api/v1/users/2": { code: "store.conflict", status: 409 } } });
-  btn(row(s.box, "minh"), T("delete")).click();
+  act(s.box, "minh", T("delete"));
   btn(pop(), T("delete_submit")).click();
   await settle();
   assert.equal($(s.box, "[role=alert]").textContent, T("err_has_posts"));
@@ -269,7 +303,7 @@ test("deleting someone who still has posts says so, and keeps the row", async ()
 
 test("a person who is already gone: 404 says so and reloads the list", async () => {
   const s = await ready({ refuse: { "PUT /api/v1/users/2/disabled": { code: "user.not_found", status: 404 } } });
-  btn(row(s.box, "minh"), T("disable")).click();
+  act(s.box, "minh", T("disable"));
   btn(pop(), T("disable_submit")).click();
   await settle();
   assert.equal($(s.box, "[role=alert]").textContent, T("err_gone"));
@@ -278,11 +312,11 @@ test("a person who is already gone: 404 says so and reloads the list", async () 
 
 test("403 and a lost connection get their own messages", async () => {
   const s = await ready({ refuse: { "PUT /api/v1/users/2/role": { code: "auth.forbidden", status: 403 }, "DELETE /api/v1/users/2": { code: "network", status: 0 } } });
-  choose($(row(s.box, "minh"), "select"), "owner");
+  chooseRole(s.box, "minh", "owner");
   await settle();
   assert.equal($(s.box, "[role=alert]").textContent, T("err_forbidden"));
-  assert.equal($(row(s.box, "minh"), "select").value, "writer");
-  btn(row(s.box, "minh"), T("delete")).click();
+  assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_writer"));
+  act(s.box, "minh", T("delete"));
   btn(pop(), T("delete_submit")).click();
   await settle();
   assert.equal($(s.box, "[role=alert]").textContent, T("err_network"));
@@ -290,18 +324,18 @@ test("403 and a lost connection get their own messages", async () => {
 
 test("while a change is in flight the buttons are off; the confirm button says it is busy", async () => {
   const s = await ready({ hold: true });
-  btn(row(s.box, "minh"), T("delete")).click();
+  act(s.box, "minh", T("delete"));
   const go = btn(pop(), T("delete_submit"));
   go.click();
   await settle();
   assert.equal(go.disabled, true);
   assert.equal(go.textContent, T("delete_busy"));
-  assert.equal(btn(row(s.box, "minh"), T("disable")).disabled, true);
+  assert.equal(more(s.box, "bao").disabled, true);
   go.click();
   assert.equal(s.writes().length, 1, "a second click sends nothing");
   s.release();
   await settle();
-  assert.equal(btn(row(s.box, "bao"), T("enable")).disabled, false);
+  assert.equal(more(s.box, "bao").disabled, false);
 });
 
 test("an invite is created with the role and an expiry in UTC ms; the link shows once", async () => {
@@ -412,8 +446,8 @@ test("a failed load shows a retry that loads again", async () => {
 
 test("offline: the list stays, every action is off with the reason shown, and it follows the network", async () => {
   const s = await ready({ offline: true });
-  const acts = () => [...s.box.querySelectorAll(".usr select:not([data-self]), .usr button:not([data-self]), .inv button")].concat(btn(s.head, T("inv_add")) ?? []);
-  assert.ok(acts().length >= 8);
+  const acts = () => [...s.box.querySelectorAll(".usr button, .inv button")].concat(btn(s.head, T("inv_add")) ?? []);
+  assert.ok(acts().length >= 4);
   assert.ok(acts().every((b) => b.disabled));
   const shown = () => [...s.box.querySelectorAll("p")].some((p) => !p.hidden && p.textContent === T("offline"));
   assert.equal(shown(), true);
@@ -477,7 +511,7 @@ test("a confirmed delete whose call throws closes the question instead of leavin
   console.error = () => undefined;
   try {
     const s = await ready({ boom: { "DELETE /api/v1/users/2": true } });
-    btn(row(s.box, "minh"), T("delete")).click();
+    act(s.box, "minh", T("delete"));
     await settle();
     btn(pop(), T("delete_submit")).click();
     await settle();
@@ -486,4 +520,15 @@ test("a confirmed delete whose call throws closes the question instead of leavin
   } finally {
     console.error = errs;
   }
+});
+
+test("Change role: Cancel sends nothing; keeping the same role sends nothing", async () => {
+  const s = await ready();
+  act(s.box, "minh", T("change_role"));
+  btn(document.querySelector(".pop"), en["admin.common.cancel"]).click();
+  assert.equal(document.querySelector(".pop"), null);
+  chooseRole(s.box, "minh", "writer");
+  await settle();
+  assert.equal(s.writes().length, 0);
+  assert.equal(document.activeElement, more(s.box, "minh"), "focus back on the actions button");
 });

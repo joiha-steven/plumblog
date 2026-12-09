@@ -86,7 +86,7 @@ function mount(kind, api) {
   document.body.replaceChildren();
   const box = document.createElement("div");
   document.body.append(box);
-  if (kind === "redirects") m.mountRedirects(box, api, { offline: () => !online });
+  if (kind === "redirects") m.mountRedirects(box, api, { offline: () => !online, head: document.body.appendChild(document.createElement("div")) });
   else m.mountTaxonomy(box, kind, api);
   return box;
 }
@@ -259,7 +259,7 @@ test("fold matches Vietnamese without marks, d-stroke as d", () => {
 const REDIRECTS = [{ from: "/old", to: "/new", created_at: Date.UTC(2026, 0, 1) }];
 const redirectsApi = (put, del = ok(undefined)) => fakeApi({ "GET /api/v1/redirects": ok({ redirects: REDIRECTS, next_cursor: null }), "PUT /api/v1/redirects": put, "DELETE /api/v1/redirects": del });
 const addRedirect = async (box, from, to) => {
-  box.querySelector(".rd-add > button").click();
+  document.querySelector("[data-act=add]").click();
   document.querySelector("#rd-from").value = from;
   document.querySelector("#rd-to").value = to;
   box.querySelector(".rd-add form").requestSubmit();
@@ -369,4 +369,23 @@ test("redirects: a 51st folder rule says the site has the most it can have", asy
   await settle();
   await addRedirect(box, "/over/*", "/");
   assert.equal(box.querySelector(".rd-add [role=alert]").textContent, en["admin.redirects.err_limit"]);
+});
+
+test("redirects: Add over a changed row edit keeps the edit and says so; an unchanged one gives way", async () => {
+  const box = mount("redirects", redirectsApi(ok(undefined)));
+  await settle();
+  await menuItem(box, 0, 0);
+  const add = document.querySelector("[data-act=add]");
+  assert.equal(add.getAttribute("aria-expanded"), "false", "a row edit is not Add's form");
+  document.querySelector("#rd-to").value = "/kept";
+  add.click();
+  assert.equal(document.querySelector("#rd-to")?.value, "/kept", "the edit survives");
+  const msg = box.querySelector(".rd-add [role=alert]");
+  assert.equal(msg.textContent, en["admin.redirects.finish_first"]);
+  assert.equal(document.activeElement, msg);
+  assert.equal(add.getAttribute("aria-expanded"), "false");
+  document.querySelector("#rd-to").value = "/new";
+  add.click();
+  assert.equal(document.querySelector("#rd-from").value, "", "nothing changed: Add opens its own form");
+  assert.equal(add.getAttribute("aria-expanded"), "true");
 });
