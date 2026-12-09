@@ -15,10 +15,11 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
+  merge_group:
 
 # A newer push to main supersedes the sweep for the older one; each PR's own run likewise.
 concurrency:
-  group: fresh-${{ github.event.pull_request.number || 'main' }}
+  group: fresh-${{ github.event.pull_request.number || github.event.merge_group.head_ref || 'main' }}
   cancel-in-progress: true
 
 permissions:
@@ -27,6 +28,15 @@ permissions:
   statuses: write
 
 jobs:
+  # The merge queue's commit has no PR head to post a status on, and `check` runs every text rule on
+  # that exact tree (shard 1 is all of scripts/check), so here `fresh` only has to exist and pass.
+  fresh-queue:
+    name: fresh
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "the queue's merge commit is checked whole by the check workflow"
   fresh:
     # Fork PRs: never run their code here (see the top).
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository

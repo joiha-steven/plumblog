@@ -44,7 +44,10 @@ and guess.
   equals `git rev-parse <merge>^{tree}` (a clean merge, nothing edited in it).
 - Approve:
   `gh pr merge <n> --auto --merge --match-head-commit <full sha>`
-  Tell the session "approved at <sha>, push nothing".
+  Tell the session "approved at <sha>, push nothing". With the merge queue on (`gh api repos/joiha-steven/plumblog/rulesets`
+  lists it) this enters the queue once `check` is green, and the main-moved step above is skipped: the queue
+  tests the tree that lands. Strict protection without a queue: if the PR goes BEHIND, the session runs
+  `gh pr update-branch <n>` and you re-approve its new head (the merge-only rule above applies).
 
 ## 5. CI red after approval
 
@@ -52,6 +55,10 @@ Read the failed job (`gh run view <id> --log-failed | grep -E 'not ok|aborted|FA
 - A cap hit or a known flake with no failing assertion: `gh run rerun <id> --failed`, and track
   it in its issue (skill `land-pr`, sections 4 and 6).
 - A real failure: back to the session. Never rerun until green without a reason.
+
+A PR the queue ejects (`gh run list --event merge_group`): read the failed run first. Its own test: back
+to the session. Another PR's test or a clash of two PRs: send the one that merged last-but-one the fix, hold the
+rest, and open a "main red" PR at once if main itself is red. A flake: rerun the failed jobs, say so.
 
 ## 6. After merge
 

@@ -636,6 +636,8 @@ The editor chunk is near its line (110.7 of 110 KB after part C): new editor fea
 
 The embedded default theme and the renderer (for `blog theme check | dev`) made the `blog` binary about 1.8 MB larger; the Worker wasm is within its budget (`scripts/check` prints the figure). The Worker links `serde_json` already but not `toml`, `toml_parser` or `toml_datetime`: `scripts/check` fails if `cargo tree -p plumblog-worker --target wasm32-unknown-unknown -e normal` lists any of them, and the `toml` features are enabled only by `blog`, the Worker's build script and tests.
 
+Merging: `main` requires `check` and `fresh`. Two PRs green alone can still break main together, so the exact tree that lands must pass `check`: a merge queue (`merge_group` runs `check` and `fresh`, `docs/decisions/2026-12-09-merge-queue.md`), or, where a queue is unavailable (user-owned repos), "require branches to be up to date".
+
 ## Release
 
 Owners never need Rust or Node: they download `blog`, and `blog` downloads the rest. Names and formats are fixed by `scripts/package-release` and `.github/workflows/release.yml`; the CLI side is `crates/cli/src/release/`.

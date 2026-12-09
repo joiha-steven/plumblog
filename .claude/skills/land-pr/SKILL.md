@@ -7,8 +7,7 @@ description: Get a plumblog change from a branch to merged on main under branch 
 
 `main` is protected:
 - the statuses `check` and `fresh` are required, and they apply to admins too;
-- force-push and deletion are blocked;
-- direct pushes are rejected.
+- force-push, deletion and direct pushes are blocked.
 
 Everything lands through a PR whose `check` and `fresh` are green. The main session merges. Never use
 `--no-verify`, `push -f`/`--force-with-lease`, `rebase` on a pushed branch, or a bare `git stash`.
@@ -62,15 +61,17 @@ Don't poll CI: Auto-fix and the main session watch it.
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
 | `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
 
-- A new push cancels the PR's older run, so only the latest commit's run counts.
-- A rerun re-tests its run's old merge commit, not today's main (#498 and #501 broke main that
-  way): rerun only if main has not moved since; else merge main and push.
+- A new push cancels the PR's older run.
+- A rerun re-tests its run's old merge commit (#498, #501): rerun only if main has not moved; else merge main and push.
 - `fresh` (required too) re-runs the text rules on the PR merged with main's tip as main moves: red = merge main.
-- Logs: `gh run view <run-id> --job <job-id> --log`. Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
+- Merge queue (when its ruleset exists, docs/decisions/2026-12-09-merge-queue.md): once `check` is green,
+  `gh pr merge --auto` queues the PR and the queue re-runs `check` on it plus the PRs ahead; no merging main
+  (conflicts aside). A rejected PR leaves the queue: read `gh run list --event merge_group`, fix, push; the PM
+  re-approves. A failure in another PR's test is a clash: tell the PM. Strict, no queue: `gh pr update-branch <n>`.
+- Logs: `gh run view <run-id> --job <job-id> --log`; each shard ends its timing table in a totals line (`grep "worker-test:"`).
 
-A failure unrelated to the change (a flaky test also seen on main): rerun only the failed jobs with
-`gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake.
-Never rerun until it is green without saying so.
+A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on
+the PR, and open or update an issue for the flake. Never rerun until green without saying so.
 
 ## 5. Merge conflict
 
@@ -99,7 +100,6 @@ not a speed gate.
    - speed the slow files up (issue #168).
 
    Never raise the cap without the timing table in the PR.
-
 ## 6b. Size caps: never guess the number
 
 A cap failure prints the line to add, e.g. `add the line 'guides-js 825'` (growth + 3). Put it in
