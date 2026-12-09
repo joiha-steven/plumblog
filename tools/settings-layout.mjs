@@ -24,6 +24,10 @@ const SCREENS = [
   ["Webhooks", "/admin/settings/webhooks", "#wh-h", ADD, false],
   ["Update", "/admin/settings/update", "#upd-h", null, false],
   ["System log", "/admin/settings/log", ".log-item", null, false],
+  ["Appearance", "/admin/settings/appearance", "#th-p-installed .pk-list", null, false],
+  ["Appearance options", "/admin/settings/appearance?tab=options", "#app-excerpt_words", null, true],
+  ["Plugins", "/admin/settings/plugins", ".pk-list", null, false],
+  ["Plugin options", "/admin/settings/plugins?tab=options", "#pk-p-options form", null, false],
 ];
 const WIDTHS = [375, 768, 1023, 1024, 1100, 1232, 1440];
 /** --sp-24 between the columns, --sp-16 between rows, --half-min the narrowest column. */
@@ -50,7 +54,8 @@ const WAIT = { timeout: 10_000 };
 
 /** Every `.cols` box on the page (a section, or a form panel in one): its content box, gaps, each child's box, and its help text's widths. */
 const measure = () =>
-  [...document.querySelectorAll(".cols")].map((sec) => {
+  // A box in a hidden tab panel has no layout to measure.
+  [...document.querySelectorAll(".cols")].filter((sec) => sec.getClientRects().length > 0).map((sec) => {
     const cs = getComputedStyle(sec);
     const r = sec.getBoundingClientRect();
     const px = (k) => parseFloat(cs[k]);
@@ -71,10 +76,17 @@ const measure = () =>
         // The system log's filter row bleeds to the screen edge below 768 px on purpose, so it can scroll
         // (components.css, `.filters.inset`); from 768 up it is an ordinary field.
         const bleed = innerWidth < 768 && k.matches(".filters.inset");
-        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
+        // Text and the tab bar (Appearance, Plugins) are as wide as their content, not the row.
+        return { half: k.classList.contains("half"), solo: k.classList.contains("lone"), text: k.matches('.hint, .grp-help, .seg[role="tablist"]'), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
-    return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
+    const shown = (x) => x.getClientRects().length > 0;
+    // A field, a segmented control or one of its buttons whose content is wider than its own box: a seg's buttons
+    // shrink, so nowrap text in a half spills out of each button rather than out of the seg.
+    const spill = [...sec.querySelectorAll(".field, .seg, .seg button")].filter((x) => shown(x) && x.scrollWidth > x.clientWidth + 1).map((x) => x.id || x.querySelector("[id]")?.id || x.className);
+    // The right edge of each switch in a field (`.field`: a list row's switch is not one) drawn in this box, not in a nested one.
+    const switches = [...sec.querySelectorAll(".field input[role=switch]")].filter((x) => shown(x) && x.closest(".cols") === sec).map((x) => x.getBoundingClientRect().right);
+    return { left, width, ch60, kids, hints, spill, switches, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };
   });
 
 /** The rules for one screen at one width; `secs` from `measure`. */
@@ -85,6 +97,22 @@ function rules(at, w, secs, pairs = true) {
   // The one bleed reaches the screen edge and no further: it takes the gutter, not more.
   check(secs.every((s) => s.kids.every((k) => !k.bleed || (k.left >= -0.5 && k.right <= w + 0.5))), `${at}: the filter row bleeds to the screen edge only`);
   check(secs.every((s) => s.hints.every((x) => x <= s.ch60 + 1)), `${at}: help text at most 60ch wide`);
+  const spill = secs.flatMap((s) => s.spill);
+  check(spill.length === 0, `${at}: no field's content is wider than its box${spill.length ? ` (${spill.join(", ")})` : ""}`);
+  // Switches stand in one line per column: each goes with its nearest column edge, and those of one column share
+  // their right edge within 1 px (a phone insets them a little from the edge, all alike).
+  const off = secs.flatMap((s) => {
+    const col = (s.width - GAP) / 2;
+    const edges = col >= HALF_MIN ? [s.left + col, s.left + s.width] : [s.left + s.width];
+    return edges.flatMap((e) => {
+      const mine = s.switches.filter((r) => edges.every((o) => Math.abs(r - e) <= Math.abs(r - o)));
+      // One line per column, and that line at the column's edge: 0 to 6 px in (a phone insets every switch by 4).
+      const apart = mine.length && Math.max(...mine) - Math.min(...mine) > 1;
+      const away = mine.some((r) => e - r < -0.5 || e - r > 6);
+      return apart || away ? [`${mine.map(Math.round).join(", ")} at ${Math.round(e)}`] : [];
+    });
+  });
+  check(off.length === 0, `${at}: switches stand in one line at their column's right edge${off.length ? ` (${off.join("; ")})` : ""}`);
   check(secs.every((s) => s.rowGap === ROW_GAP && s.colGap === GAP), `${at}: rows ${ROW_GAP} px apart, columns ${GAP} px apart`);
   for (const s of secs) {
     const col = (s.width - GAP) / 2;
@@ -92,6 +120,7 @@ function rules(at, w, secs, pairs = true) {
     const halves = s.kids.filter((k) => k.half);
     if (col >= HALF_MIN) {
       check(halves.every((k) => near(k.width, col)), `${at}, ${box}: each .half is one of two ${Math.round(col)} px columns`);
+      check(halves.every((k) => !k.solo || near(k.left, s.left)), `${at}, ${box}: an odd toggle keeps the left column`);
       if (halves.length > 1) check(halves.some((a) => halves.some((b) => near(a.top, b.top) && near(b.left - a.right, GAP))), `${at}, ${box}: two fields side by side, ${GAP} px apart`);
       check(s.kids.filter((k) => !k.half && !k.text && !k.bleed).every((k) => near(k.width, s.width)), `${at}, ${box}: every other field spans the row`);
     } else {
@@ -220,9 +249,34 @@ async function shortHints(browser, w2) {
   }
 }
 
+/** Appearance's options in Spanish, the longest labels a theme ships: every rule, and segs wrap rather than clip. */
+async function longLabels(browser) {
+  for (const w of [375, 768, 1232]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    await ctx.addCookies([{ name: "pb_lang", value: "es", url: base }]);
+    const page = await ctx.newPage();
+    const at = `Appearance options at ${w} px, es`;
+    try {
+      if (!(await ready(() => page.goto(base + "/admin/settings/appearance?tab=options", WAIT).then(() => page.waitForSelector("#app-excerpt_words", WAIT)), at))) continue;
+      rules(at, w, await page.evaluate(measure), true);
+      // A theme may name a choice at length: a 60-character label, wider than a phone's track, wraps inside its key.
+      const found = await page.evaluate(() => {
+        const key = document.querySelector("#app-list_layout button:last-child");
+        if (key) key.textContent = "Cuadr\u00edcula de tarjetas peque\u00f1as con portada, fecha y extracto";
+        return key !== null;
+      });
+      check(found, `${at}: Spring's post list choice is there to take a 60-character label`);
+      rules(`${at}, a 60-character label`, w, await page.evaluate(measure), true);
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
 const browser = await webkit.launch();
 try {
   await screens(browser);
+  await longLabels(browser);
   const w2 = await narrowestTwo(browser);
   check(w2 !== null, "General: the upload limit pairs at some width from 1024 px");
   if (w2 !== null) {

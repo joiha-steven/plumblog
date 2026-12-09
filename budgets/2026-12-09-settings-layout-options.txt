@@ -1,0 +1,3 @@
+# why: theme choices that wrap (.seg.flow), an odd toggle in the left half (.lone), auto-fill and the --r-seg-row token. CI on 647731cf (merge with main dc3a1588) measured app.css 23789 against main cap 23723 (+66) and editor load 191318 against 191257 (+61). Each +3.
+css 69
+editor-load 64
