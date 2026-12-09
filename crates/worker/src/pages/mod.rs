@@ -239,50 +239,20 @@ async fn configured(
     Ok((theme, complete))
 }
 
-/// A cacheable search page. No validator, so browsers refetch as before. The key holds the
-/// content version, so a day only bounds how long the edge keeps queries nobody repeats.
-const SEARCH_CACHE_CONTROL: &str = "public, max-age=0, must-revalidate, s-maxage=86400";
-
-/// `(etag and edge copy allowed, cache-control)` for a rendered page.
-fn cache_policy(status: u16, cacheable: bool) -> (bool, &'static str) {
-    if status == 200 && cacheable {
-        // max-age=0: browsers revalidate (cheap 304); s-maxage: the edge copy lives until
-        // the content version changes the key.
-        (
-            true,
-            "public, max-age=0, must-revalidate, s-maxage=31536000",
-        )
-    } else {
-        // 404s: random URLs must not fill the cache. Not cacheable: a page built after a
-        // failed store read would otherwise stay wrong until the next content write.
-        (false, "no-store")
-    }
-}
-
-/// The icon and the manifest are re-requested by browsers far more often than they change, and
-/// a revalidation costs a content-version read: they stay fresh for 5 minutes, so an icon or
-/// title change shows within that time. The edge copy and the `ETag` are as for pages.
-const FILE_CACHE_CONTROL: &str = "public, max-age=300, s-maxage=31536000";
+pub(crate) use plumblog_cache::{CROSSED_ICON_CACHE, SEARCH_CACHE_CONTROL};
+#[cfg(test)]
+use plumblog_cache::{FILE_CACHE_CONTROL, cache_policy};
 
 /// [`cache_policy`], with the longer browser freshness of the icon and the manifest.
 fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'static str) {
-    let (store, control) = cache_policy(status, cacheable);
     let file =
         content_type == docs::SVG || content_type == docs::MANIFEST || content_type == docs::PNG;
-    (
-        store,
-        if store && file {
-            FILE_CACHE_CONTROL
-        } else {
-            control
-        },
-    )
+    plumblog_cache::policy_for(file, status, cacheable)
 }
 
-/// Same content version, theme and engine build means the same bytes, so browsers may
-/// revalidate.
+/// The `ETag` of this engine build's pages of one content version and theme.
 fn etag(version: u64, tag: &str) -> String {
-    format!("\"{version}{tag}-{VERSION}\"")
+    plumblog_cache::etag(version, tag, VERSION)
 }
 
 /// `resp`, or the 304 for it when the request named the current `ETag` and `resp` is a 200.
@@ -468,10 +438,6 @@ pub fn icon_png_key(size: u16) -> String {
 
 /// The R2 object metadata naming the inputs hash a stored PNG icon was drawn from.
 pub const ICON_HASH_META: &str = "hash";
-
-/// Browser freshness of a PNG icon whose object carries other inputs than its row: short, so the
-/// redraw the next Settings visit makes shows within a minute.
-const CROSSED_ICON_CACHE: &str = "public, max-age=60";
 
 thread_local! {
     /// Keys already warned about in this isolate: a crossed icon is requested on every page
