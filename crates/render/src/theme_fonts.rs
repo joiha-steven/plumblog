@@ -27,28 +27,10 @@ pub(crate) struct Fonts {
     #[serde(default)]
     pub(crate) preload_by_lang: BTreeMap<String, Vec<String>>,
     /// A style choice's own type, by `option:value` (`[typography.styles.<option>.<value>]`).
+    /// Each entry is a whole `Fonts` of its own (faces, a whole variable block, preloads), so
+    /// the Worker has one set of readers for the theme's type and a style's.
     #[serde(default)]
-    by_style: BTreeMap<String, ForStyle>,
-}
-
-/// One style choice's engine output, as written: a whole variable block, so it overrides the
-/// theme's whatever the theme set.
-#[derive(Deserialize)]
-struct ForStyle {
-    faces_css: String,
-    vars_css: String,
-    #[serde(default)]
-    preload: Vec<String>,
-    #[serde(default)]
-    preload_by_lang: BTreeMap<String, Vec<String>>,
-}
-
-/// A style choice's type as the renderer uses it, font URLs filled in.
-pub(crate) struct StyleFonts {
-    pub(crate) faces_css: String,
-    pub(crate) vars_css: String,
-    pub(crate) preload: Vec<String>,
-    pub(crate) preload_by_lang: BTreeMap<String, Vec<String>>,
+    by_style: BTreeMap<String, Fonts>,
 }
 
 impl Fonts {
@@ -60,16 +42,17 @@ impl Fonts {
     }
 
     /// Each style choice's type, `{{fonts}}` and asset paths turned into URLs by `asset`.
-    pub(crate) fn for_styles(
-        &self,
-        asset: &dyn Fn(&str) -> String,
-    ) -> BTreeMap<String, StyleFonts> {
+    pub(crate) fn for_styles(&self, asset: &dyn Fn(&str) -> String) -> BTreeMap<String, Fonts> {
         let urls = |v: &[String]| v.iter().map(|p| asset(p)).collect::<Vec<_>>();
+        let fonts_url = asset("assets/fonts");
         self.by_style
             .iter()
             .map(|(key, f)| {
-                let fonts = StyleFonts {
-                    faces_css: f.faces_css.replace("{{fonts}}", &asset("assets/fonts")),
+                let fonts = Fonts {
+                    faces_css: f
+                        .faces_css
+                        .as_ref()
+                        .map(|c| c.replace("{{fonts}}", &fonts_url)),
                     vars_css: f.vars_css.clone(),
                     preload: urls(&f.preload),
                     preload_by_lang: f
@@ -77,9 +60,20 @@ impl Fonts {
                         .iter()
                         .map(|(l, v)| (l.clone(), urls(v)))
                         .collect(),
+                    ..Fonts::default()
                 };
                 (key.clone(), fonts)
             })
             .collect()
     }
+}
+
+/// The font rules to inline: the picked style's own, else the theme's.
+pub(crate) fn faces_of<'a>(own: Option<&'a Fonts>, theme: &'a str) -> &'a str {
+    own.and_then(|f| f.faces_css.as_deref()).unwrap_or(theme)
+}
+
+/// The picked style's whole variable block (after the theme's), or nothing.
+pub(crate) fn vars_of(own: Option<&Fonts>) -> &str {
+    own.and_then(|f| f.vars_css.as_deref()).unwrap_or_default()
 }
