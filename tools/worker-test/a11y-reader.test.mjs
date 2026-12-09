@@ -23,6 +23,8 @@ function offeredStyles(toml) {
   return [...block.matchAll(/\{\s*value = "([^"]+)"[^}]*\}/g)].filter((m) => !/draft\s*=\s*true/.test(m[0])).map((m) => m[1]);
 }
 const STYLES = offeredStyles(readFileSync(new URL("../../themes/spring/theme.toml", import.meta.url), "utf8"));
+// A parse that finds no style would scan nothing and pass.
+assert.ok(STYLES.includes("writer"), `styles read from theme.toml: ${STYLES}`);
 
 let worker, browser, pages, g;
 const api = async (method, path, body) => {
@@ -102,11 +104,23 @@ for (const style of STYLES) {
   });
 }
 
-test("canary: axe is live, an image without alt is found", async () => {
+test("canary: axe is live, also inside a sandboxed frame, and the gate fails on what it finds", async () => {
   const page = await browser.newPage();
+  const img = '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
   try {
-    await page.setContent('<!doctype html><html lang="en"><title>t</title><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></main>');
+    await page.setContent(`<!doctype html><html lang="en"><title>t</title><main>${img}</main>`);
     assert.ok((await scan(page, "canary", "x")).rows.some((v) => v.rule === "image-alt" && v.impact === "critical"));
+    // The editor preview's shape: a sandboxed frame (opaque origin) the parent's axe cannot look into.
+    const doc = (inner) => `<!doctype html><html lang="en"><title>t</title><main>${inner}</main>`;
+    await page.route("http://canary.test/**", (r) => r.fulfill({ contentType: "text/html", body: r.request().url().endsWith("/inner") ? doc(img) : doc('<iframe title="p" sandbox="allow-scripts" src="/inner"></iframe>') }));
+    await page.goto("http://canary.test/");
+    await page.frameLocator("iframe").locator("img").waitFor({ state: "attached" });
+    const found = await scan(page, "canary-frame", "x");
+    assert.equal(found.frames, 1);
+    assert.ok(found.rows.some((v) => v.rule === "image-alt" && v.where.includes("frame")), "the violation inside the frame is found");
+    const canary = gate("reader", []);
+    canary.add(found);
+    assert.equal(canary.judge().ok, false, "the gate fails on it");
     // The specimen post really carries what the scan is meant to cover.
     await page.goto(`${worker.url}/specimen`);
     for (const sel of ["pre, .code", "table", "blockquote", "img", ".comments li, #comments"]) assert.ok((await page.locator(sel).count()) > 0, sel);

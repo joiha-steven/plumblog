@@ -34,6 +34,10 @@ test("an allowed violation passes; an entry that matches nothing fails", () => {
   stale.add(res(row()));
   assert.equal(stale.judge().ok, false);
   assert.match(stale.judge().stale[0], /image-alt/);
+  // An entry excuses its own impact only: the same rule turning critical fails.
+  const worse = gate("reader", [good]);
+  worse.add(res(row({ impact: "critical" })));
+  assert.equal(worse.judge().ok, false);
   // Another scope's entries are not this run's to judge.
   assert.equal(gate("admin", [good]).judge().ok, true);
 });
@@ -43,4 +47,11 @@ test("a page where axe judged no node fails, and the page count is exposed", () 
   g.add({ ...res(), checked: 0 });
   assert.equal(g.judge().ok, false);
   assert.equal(g.pages(), 1);
+});
+
+test("a frame axe could not scan fails the gate", () => {
+  const g = gate("reader", []);
+  g.add({ ...res(), problems: ["editor | frame pb-preview-1"] });
+  assert.equal(g.judge().ok, false);
+  assert.match(g.judge().failures[0], /pb-preview-1/);
 });

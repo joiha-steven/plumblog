@@ -1,5 +1,5 @@
 // The accessibility gate's shared half (issue #654): runs axe-core on a page in the browser, applies
-// the allow file, and prints what did not gate. a11y-reader.test.mjs and a11y-admin.test.mjs use it.
+// the allow file (an entry names the impact it excuses, so a worse one still fails), and prints what did not gate. a11y-reader.test.mjs and a11y-admin.test.mjs use it.
 //
 // Gate: any serious or critical violation not in tools/a11y-allow.json fails. An allow entry that no
 // longer matches anything also fails, so the list only shrinks. Moderate and minor violations never
@@ -35,26 +35,42 @@ export function loadAllow() {
 
 /**
  * One scan of `page`, named `where` ("home | writer | dark | 375"); `name` is the page's own name
- * (what an allow entry's `page` matches, or "*"). axe goes into every frame first, so a same-page
- * iframe (the editor's sandboxed preview) is scanned too. Returns `{ rows, checked, frames }`:
- * the violations as plain rows, how many nodes axe judged (zero means it saw nothing), and how
- * many frames it was injected into.
+ * (what an allow entry's `page` matches, or "*"). Returns `{ rows, checked, frames }`: the violations
+ * as plain rows, how many nodes axe judged (passes, violations and incomplete; zero means it saw
+ * nothing), and how many child frames were scanned.
+ *
+ * axe runs inside each frame on its own, never through the parent: a sandboxed frame (the editor's
+ * preview: `allow-scripts` without `allow-same-origin`) has an opaque origin, so the parent's
+ * postMessage to it is dropped and axe reports `frame-tested` incomplete instead of looking inside.
+ * A frame axe cannot be put into fails the scan, so a frame is never skipped unseen.
  */
 export async function scan(page, name, where) {
+  const rows = [];
+  let checked = 0;
   let frames = 0;
+  const problems = [];
   for (const f of page.frames()) {
-    if (f === page.mainFrame()) await f.addScriptTag({ path: AXE });
-    else if (await f.addScriptTag({ path: AXE }).then(() => true, () => false)) frames++;
+    const main = f === page.mainFrame();
+    const label = main ? where : `${where} | frame ${f.name() || f.url().slice(0, 60)}`;
+    if (!(await f.addScriptTag({ path: AXE }).then(() => true, () => false))) {
+      problems.push(label);
+      continue;
+    }
+    const found = await f.evaluate(async () => {
+      // Each frame is judged here, so the parent's own "frame-tested" note about it is no finding.
+      const r = await globalThis.axe.run(document, { resultTypes: ["violations", "passes", "incomplete"], rules: { "frame-tested": { enabled: false } } });
+      const flat = (n) => n.target.map((t) => [t].flat().join(" ")).join(" >> ");
+      return {
+        checked: [...r.passes, ...r.violations, ...r.incomplete].reduce((t, v) => t + v.nodes.length, 0),
+        rows: r.violations.map((v) => ({ rule: v.id, impact: v.impact, help: v.help, targets: v.nodes.map(flat) })),
+      };
+    });
+    if (!main) frames++;
+    if (!(found.checked > 0)) problems.push(label);
+    checked += found.checked;
+    rows.push(...found.rows.map((v) => ({ ...v, name, where: label })));
   }
-  const found = await page.evaluate(async () => {
-    const r = await globalThis.axe.run(document, { resultTypes: ["violations", "passes"] });
-    const flat = (n) => n.target.map((t) => [t].flat().join(" ")).join(" >> ");
-    return {
-      checked: [...r.passes, ...r.violations].reduce((t, v) => t + v.nodes.length, 0),
-      rows: r.violations.map((v) => ({ rule: v.id, impact: v.impact, help: v.help, targets: v.nodes.map(flat) })),
-    };
-  });
-  return { checked: found.checked, frames, rows: found.rows.map((v) => ({ ...v, name, where })), name, where };
+  return { checked, frames, rows, name, where, problems };
 }
 
 /** Collects scans and judges them at the end. */
@@ -65,9 +81,10 @@ export function gate(scope, allow = loadAllow()) {
   const soft = new Map();
   let pages = 0;
   return {
-    add({ rows, checked, name, where }) {
+    add({ rows, checked, name, where, problems = [] }) {
       pages++;
       if (!(checked > 0)) failures.push(`${name} (${where}): axe judged no node, the page was not really scanned`);
+      for (const p of problems) failures.push(`${name} (${p}): axe could not run here or judged no node: a page or frame was not really scanned`);
       for (const v of rows) {
         if (!GATING.has(v.impact)) {
           const s = soft.get(v.rule) ?? { impact: v.impact, help: v.help, where: new Set() };
@@ -75,7 +92,7 @@ export function gate(scope, allow = loadAllow()) {
           soft.set(v.rule, s);
           continue;
         }
-        const hit = mine.find((e) => e.rule === v.rule && (e.page === "*" || e.page === v.name));
+        const hit = mine.find((e) => e.rule === v.rule && e.impact === v.impact && (e.page === "*" || e.page === v.name));
         if (hit) used.add(hit);
         else failures.push(`${v.impact} ${v.rule} on ${v.name} (${v.where}): ${v.help}\n      ${v.targets.slice(0, 3).join("\n      ")}`);
       }

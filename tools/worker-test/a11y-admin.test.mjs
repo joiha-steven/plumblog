@@ -135,7 +135,7 @@ for (const scheme of SCHEMES) {
       await page.locator("iframe.pv-frame").waitFor({ timeout: 15_000 });
       await page.waitForLoadState("networkidle");
       const shot = await scan(page, "editor-preview", `${scheme} | ${page.viewportSize().width}`);
-      assert.ok(shot.frames > 0, "axe reached the preview frame");
+      assert.ok(shot.frames > 0 && shot.checked > 0, "axe judged the preview frame");
       g.add(shot);
     } finally {
       await c.close();
