@@ -14,10 +14,15 @@ Cloudflare API, served by `crates/cli/examples/fake_cf_serve`, whose D1 database
 file `wrangler dev` serves. The R2 objects the deploy writes through the API are copied into the
 local bucket, and both Workers run with the secrets setup put.
 
-Two things differ from Cloudflare:
-- The Worker the deploy uploads goes to the fake. The local Worker serving the site is the same
-  build.
-- The site runs on a local origin, so the checker compares the origin row by shape.
+What still differs from production:
+- The Worker that serves the site is this tree's test build under `wrangler dev`. The Worker the
+  deploy uploads goes to the fake.
+- The deploy's smoke check goes to the fake, as in the CLI's deploy tests.
+- The site is served on a local origin, so the `origin` row is pointed at the local URL and
+  compared by shape.
+
+The CLI asset for the test machine must be pinned in `releases.json`. If it is missing, the
+test fails. It never builds the old CLI from source.
 
 `golden-check.mjs` snapshots storage and reader output, keyed by object, and reports one line
 per differing field. The test proves the checker works with two mutations of a copy of the

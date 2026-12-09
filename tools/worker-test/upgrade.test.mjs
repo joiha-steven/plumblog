@@ -68,7 +68,7 @@ for (const release of RELEASES) {
       workers.push(worker);
       afterSnap = await snapshot({ state: stateDir.dir, url: worker.url });
       // Both snapshots and the CLIs' output as JSON, for a person reading what was compared.
-      if (process.env.GOLDEN_DUMP) writeFileSync(process.env.GOLDEN_DUMP, JSON.stringify({ beforeSnap, afterSnap, setup: site.out, deploy: deployOut }, null, 1));
+      if (process.env.GOLDEN_DUMP) writeFileSync(process.env.GOLDEN_DUMP, JSON.stringify({ beforeSnap, afterSnap, setup: site.out, deploy: deployOut, r2: Object.keys(deployed.objects) }, null, 1));
     });
     after(async () => {
       await Promise.all(workers.map((w) => w.stop()));

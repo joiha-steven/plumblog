@@ -157,7 +157,7 @@
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
-  "upgrade.test.mjs": 35
+  "upgrade.test.mjs": 37.2
  },
  "shards": {
   "1": [],
