@@ -1,33 +1,32 @@
 //! Size budgets per sheet and per set. The base stays here; growth goes in
 //! `budgets/<date>-<slug>.txt` as `typography-sheet-<name> <bytes>` or
-//! `typography-set-<name> <bytes>` with its reason (`scripts/budget` validates those files).
+//! `typography-set-<name> <bytes>` with its reason (`scripts/budget` reads and validates them; this test calls it).
 //! Reader CSS has its own 15 KB budget; these make each part's growth visible in review.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Base plus every `<key>` line under `budgets/`, read as `scripts/budget` reads them.
+/// The effective cap, from the one parser: `scripts/budget <key> <base>` (base plus every
+/// `budgets/` line for the key).
 fn cap(key: &str, base: i64) -> usize {
-    let mut cap = base;
-    for e in std::fs::read_dir(root().join("budgets")).unwrap() {
-        let path = e.unwrap().path();
-        if path.extension().is_none_or(|x| x != "txt") {
-            continue;
-        }
-        for line in std::fs::read_to_string(&path).unwrap().lines() {
-            let mut words = line.split_whitespace();
-            if words.next() == Some(key) {
-                let n = words.next().unwrap_or_default();
-                cap += n
-                    .parse::<i64>()
-                    .unwrap_or_else(|_| panic!("{}: '{n}' is not a number", path.display()));
-            }
-        }
-    }
-    usize::try_from(cap).unwrap()
+    let out = Command::new(root().join("scripts/budget"))
+        .args([key, &base.to_string()])
+        .output()
+        .expect("run scripts/budget");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .expect("a number")
 }
 
 fn check(key: &str, base: i64, size: usize) {

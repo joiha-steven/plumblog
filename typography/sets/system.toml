@@ -24,5 +24,3 @@ head = 650
 [scripts]
 covers = ["latin", "vietnamese", "latin-ext", "cyrillic", "greek"]
 
-[preload]
-base = []

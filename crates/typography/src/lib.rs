@@ -1,64 +1,33 @@
 //! The typography engine: one code path from a theme's declaration and a page language to
 //! the CSS variable block, the `@font-face` rules with the preload list, a profile (plain data
 //! for the admin editor) and the readability-floor findings. No I/O: the data is embedded from
-//! `typography/` at build time. Design: docs/ARCHITECTURE.md, "Typography engine".
+//! `typography/` at build time. No user-facing text either: errors and findings are locale keys
+//! and values. Design: docs/ARCHITECTURE.md, "Typography engine".
 
+mod core;
 mod declaration;
+mod error;
 mod faces;
 mod floor;
+mod lang;
 mod profile;
 mod set;
+mod size;
 mod tokens;
+mod vars;
 
-pub use declaration::{Declaration, ENGINE_VERSION};
+pub use core::core_profile;
+pub use declaration::{Declaration, ENGINE_VERSION, LEVEL0_VERSION};
+pub use error::Error;
 pub use faces::Scope;
-pub use floor::{Finding, measure_chars};
+pub use floor::{Finding, FindingCode, MIN_BODY_PX, measure_chars};
+pub use lang::normalize_lang;
 pub use profile::{Families, Profile, ProfileFace, Track, Weights};
 pub use set::{Metrics, set_json, set_label, set_names};
+pub use size::Ramp;
 pub use tokens::{Token, admin_map_ts, tokens};
 
-use std::fmt::{self, Write as _};
-
-/// What the core `text` sheet uses when nothing overrides it (`typography/sheets/text.css`);
-/// the variable block leaves out a value equal to it, so a set that agrees adds no bytes.
-const CORE_SIZE_PX: [f64; 2] = [17.0, 19.0];
-const CORE_LEADING: f64 = 1.7;
-const CORE_MEASURE_EM: f64 = 32.0;
-const CORE_TRACK: &str = "0em";
-const CORE_STRONG: u32 = 600;
-const CORE_HEAD: u32 = 650;
-const CORE_MONO: &str = "ui-monospace, Menlo, Consolas, monospace";
-const CORE_FONT: &str = "system-ui, sans-serif";
-/// The viewports the two `size` values belong to.
-const VIEW_MIN: f64 = 375.0;
-const VIEW_MAX: f64 = 1440.0;
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Error {
-    /// `font_set` names a set this core does not ship.
-    UnknownSet(String),
-    /// `engine` is newer than [`ENGINE_VERSION`].
-    UnsupportedEngine(u32),
-    /// The engine is on but `font_set` is missing.
-    NoSet,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownSet(s) => write!(f, "font set {s:?} is not shipped by this core"),
-            Self::UnsupportedEngine(v) => {
-                write!(
-                    f,
-                    "typography engine {v} is newer than this core's {ENGINE_VERSION}"
-                )
-            }
-            Self::NoSet => f.write_str("`engine` is set but `font_set` is not"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
+use lang::{Coverage, coverage};
 
 /// Everything the engine makes for one theme and page language.
 #[derive(Debug)]
@@ -76,12 +45,13 @@ pub struct Resolved {
 
 /// Resolve a declaration.
 ///
-/// `lang` is the page language; `also` the languages the page shows text in besides it (a list
-/// that carries other languages' titles). `fonts_base` is the public URL of the set's font
-/// folder, without a trailing slash.
+/// `lang` is the page language and `also` the languages the page shows text in besides it (a
+/// list that carries other languages' titles); tags are normalised ([`normalize_lang`]).
+/// `fonts_base` is the public URL of the set's font folder, without a trailing slash.
 ///
 /// # Errors
-/// An unknown set, a newer engine than this core, or an engine with no set.
+/// A declaration [`Declaration::validate`] refuses, an unknown set, or a size that cannot be
+/// drawn.
 pub fn resolve(
     decl: &Declaration,
     lang: &str,
@@ -89,60 +59,151 @@ pub fn resolve(
     fonts_base: &str,
     scope: Scope<'_>,
 ) -> Result<Resolved, Error> {
-    match decl.engine {
-        None => Ok(level0(decl, lang)),
-        Some(v) if v > ENGINE_VERSION => Err(Error::UnsupportedEngine(v)),
-        Some(_) => with_set(decl, lang, also, fonts_base, scope),
+    decl.validate()?;
+    let lang = normalize_lang(lang);
+    let mut langs = vec![lang.clone()];
+    for l in also.iter().map(|l| normalize_lang(l)) {
+        if !langs.contains(&l) {
+            langs.push(l);
+        }
     }
+    let mut profile = core_profile();
+    apply_overrides(&mut profile, decl)?;
+    if decl.engine.is_none() {
+        return Ok(level0(decl, profile, &lang));
+    }
+    let name = decl.font_set.as_deref().ok_or(Error::NoSet)?;
+    let set = set::load(name).ok_or_else(|| Error::UnknownSet(name.to_owned()))?;
+    profile.level = 1;
+    profile.font_set = Some(name.to_owned());
+    profile.families = Families {
+        text: set.stack.text.clone(),
+        head: set.stack.display.clone(),
+        mono: set.stack.mono.clone(),
+    };
+    profile.track = Track {
+        body: decl
+            .track
+            .clone()
+            .unwrap_or_else(|| set.tokens.track.clone()),
+        h2: decl
+            .h2_track
+            .clone()
+            .unwrap_or_else(|| set.tokens.h2_track.clone()),
+        h3: decl
+            .h3_track
+            .clone()
+            .unwrap_or_else(|| set.tokens.h3_track.clone()),
+    };
+    profile.weights = Weights {
+        strong: decl.strong.unwrap_or(set.tokens.strong),
+        head: decl.head.unwrap_or(set.tokens.head),
+    };
+    profile.faces = set
+        .generated
+        .files
+        .iter()
+        .map(|f| ProfileFace {
+            family: f.family.clone(),
+            style: f.style.clone(),
+            weight: f.weight.clone(),
+            file: f.name.clone(),
+            ranges: f.ranges.clone(),
+        })
+        .collect();
+    profile.metrics = set
+        .generated
+        .families
+        .iter()
+        .map(|f| (f.name.clone(), f.metrics()))
+        .collect();
+    profile.script_fonts = set.scripts.system.clone();
+
+    let missing_subset = match coverage(&set, &lang) {
+        Coverage::Subsets(need) => need.into_iter().find(|s| !set.scripts.covers.contains(s)),
+        Coverage::System | Coverage::Latin => None,
+    };
+    let text_family = set.stack.text_family.as_deref();
+    let text = set
+        .generated
+        .families
+        .iter()
+        .find(|f| Some(f.name.as_str()) == text_family);
+    let no_fallback = match (set.generated.files.is_empty(), text, text_family) {
+        (true, _, _) => None,
+        (false, Some(f), _) if f.fallback.is_some() => None,
+        (false, _, family) => Some(family.unwrap_or("text")),
+    };
+    let findings = floor::check(
+        &profile,
+        &floor::Facts {
+            rec: &set.recommend,
+            lang: &lang,
+            missing_subset: missing_subset.as_deref(),
+            no_fallback,
+            avg_width: text.map(|f| f.avg_width),
+        },
+    );
+    Ok(Resolved {
+        vars_css: vars::vars_css(&profile, &core_profile()),
+        faces_css: faces::faces_css(&set, fonts_base, scope),
+        preload: faces::preload(&set, fonts_base, &langs),
+        profile,
+        findings,
+    })
 }
 
-fn level0(decl: &Declaration, lang: &str) -> Resolved {
-    let font = decl.font.clone().unwrap_or_else(|| CORE_FONT.to_owned());
-    let profile = Profile {
-        level: 0,
-        font_set: None,
-        families: Families {
-            text: font.clone(),
-            head: font,
-            mono: CORE_MONO.to_owned(),
-        },
-        size_px: decl.size.unwrap_or(CORE_SIZE_PX),
-        leading: decl.leading.unwrap_or(CORE_LEADING),
-        measure_em: decl.measure.unwrap_or(CORE_MEASURE_EM),
-        track: Track {
-            body: CORE_TRACK.to_owned(),
-            h2: CORE_TRACK.to_owned(),
-            h3: CORE_TRACK.to_owned(),
-        },
-        weights: Weights {
-            strong: CORE_STRONG,
-            head: CORE_HEAD,
-        },
-        faces: Vec::new(),
-        metrics: None,
+/// The values both levels read: size, ramp, leading, measure, and the level 0 font.
+fn apply_overrides(p: &mut Profile, d: &Declaration) -> Result<(), Error> {
+    let [min_px, max_px] = d.size.unwrap_or([p.size.min_px, p.size.max_px]);
+    let [min_at, max_at] = d.size_ramp.unwrap_or([p.size.min_at, p.size.max_at]);
+    let ramp = Ramp {
+        min_px,
+        max_px,
+        min_at,
+        max_at,
     };
+    if !ramp.is_valid() {
+        return Err(Error::BadSize);
+    }
+    p.size = ramp;
+    p.leading = d.leading.unwrap_or(p.leading);
+    p.measure_em = d.measure.unwrap_or(p.measure_em);
+    if let Some(font) = &d.font {
+        p.families.text.clone_from(font);
+        p.families.head.clone_from(font);
+    }
+    Ok(())
+}
+
+fn level0(d: &Declaration, profile: Profile, lang: &str) -> Resolved {
     let rec = set::Recommend {
         size_px: [16.0, 21.0],
         leading: [1.5, 1.9],
         measure_chars: [45.0, 80.0],
     };
-    let mut findings = floor::check(&profile, &rec, &[], lang, false, false, false);
+    let mut findings = floor::check(
+        &profile,
+        &floor::Facts {
+            rec: &rec,
+            lang,
+            missing_subset: None,
+            no_fallback: None,
+            avg_width: None,
+        },
+    );
     let missing: Vec<&str> = [
-        ("font", decl.font.is_none()),
-        ("size", decl.size.is_none()),
-        ("leading", decl.leading.is_none()),
-        ("measure", decl.measure.is_none()),
+        ("font", d.font.is_none()),
+        ("size", d.size.is_none()),
+        ("leading", d.leading.is_none()),
+        ("measure", d.measure.is_none()),
     ]
     .iter()
     .filter(|(_, m)| *m)
     .map(|(n, _)| *n)
     .collect();
     if !missing.is_empty() {
-        findings.push(Finding {
-            code: "level0_incomplete",
-            detail: format!("not declared: {}", missing.join(", ")),
-            fix: "declare font, size, leading and measure under [typography] so the editor matches the theme",
-        });
+        findings.push(floor::level0_incomplete(&missing));
     }
     Resolved {
         vars_css: String::new(),
@@ -151,129 +212,4 @@ fn level0(decl: &Declaration, lang: &str) -> Resolved {
         profile,
         findings,
     }
-}
-
-fn with_set(
-    decl: &Declaration,
-    lang: &str,
-    also: &[&str],
-    fonts_base: &str,
-    scope: Scope<'_>,
-) -> Result<Resolved, Error> {
-    let name = decl.font_set.as_deref().ok_or(Error::NoSet)?;
-    let set = set::load(name).ok_or_else(|| Error::UnknownSet(name.to_owned()))?;
-    let track = |own: &Option<String>, set: &str| own.clone().unwrap_or_else(|| set.to_owned());
-    let profile = Profile {
-        level: 1,
-        font_set: Some(name.to_owned()),
-        families: Families {
-            text: set.stack.text.clone(),
-            head: set.stack.display.clone(),
-            mono: set.stack.mono.clone(),
-        },
-        size_px: decl.size.unwrap_or(CORE_SIZE_PX),
-        leading: decl.leading.unwrap_or(CORE_LEADING),
-        measure_em: decl.measure.unwrap_or(CORE_MEASURE_EM),
-        track: Track {
-            body: track(&decl.track, &set.tokens.track),
-            h2: track(&decl.h2_track, &set.tokens.h2_track),
-            h3: track(&decl.h3_track, &set.tokens.h3_track),
-        },
-        weights: Weights {
-            strong: decl.strong.unwrap_or(set.tokens.strong),
-            head: decl.head.unwrap_or(set.tokens.head),
-        },
-        faces: set
-            .generated
-            .files
-            .iter()
-            .map(|f| ProfileFace {
-                family: f.family.clone(),
-                style: f.style.clone(),
-                weight: f.weight.clone(),
-                file: f.name.clone(),
-                ranges: f.ranges.clone(),
-            })
-            .collect(),
-        metrics: set.generated.metrics.clone(),
-    };
-    let needs_vi = lang == "vi" || also.contains(&"vi");
-    let findings = floor::check(
-        &profile,
-        &set.recommend,
-        &set.scripts.covers,
-        lang,
-        needs_vi,
-        set.generated.fallback.is_some(),
-        !set.generated.files.is_empty(),
-    );
-    Ok(Resolved {
-        vars_css: vars_css(&profile),
-        faces_css: faces::faces_css(&set, fonts_base, scope),
-        preload: faces::preload(&set, fonts_base, lang, also),
-        profile,
-        findings,
-    })
-}
-
-/// Trailing zeros dropped: the reader inlines this under a hard byte cap.
-fn num(v: f64) -> String {
-    let s = format!("{v:.4}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-/// The fluid body size: `min` px at a 375 px viewport, `max` px at 1440 px, clamped between.
-fn size_value(size: [f64; 2]) -> String {
-    let [lo, hi] = size;
-    if (hi - lo).abs() < f64::EPSILON {
-        return format!("{}rem", num(lo / 16.0));
-    }
-    let slope = (hi - lo) / (VIEW_MAX - VIEW_MIN) * 100.0;
-    let base = lo - slope * VIEW_MIN / 100.0;
-    format!(
-        "clamp({}rem,calc({}rem + {}vw),{}rem)",
-        num(lo / 16.0),
-        num(base / 16.0),
-        num(slope),
-        num(hi / 16.0)
-    )
-}
-
-fn vars_css(p: &Profile) -> String {
-    let mut v = String::new();
-    let mut put = |name: &str, value: &str| {
-        // Writing to a String cannot fail.
-        let _ = write!(v, "{name}:{value};");
-    };
-    put("--ty-font", &p.families.text);
-    put("--ty-head-font", &p.families.head);
-    put("--ty-mono", &p.families.mono);
-    if p.size_px != CORE_SIZE_PX {
-        put("--ty-size", &size_value(p.size_px));
-    }
-    if (p.leading - CORE_LEADING).abs() > f64::EPSILON {
-        put("--ty-lh", &num(p.leading));
-    }
-    if (p.measure_em - CORE_MEASURE_EM).abs() > f64::EPSILON {
-        put(
-            "--ty-measure",
-            &format!("calc({} * var(--ty-size))", num(p.measure_em)),
-        );
-    }
-    for (name, value) in [
-        ("--ty-track", &p.track.body),
-        ("--ty-h2-track", &p.track.h2),
-        ("--ty-h3-track", &p.track.h3),
-    ] {
-        if value != CORE_TRACK {
-            put(name, value);
-        }
-    }
-    if p.weights.strong != CORE_STRONG {
-        put("--ty-strong", &p.weights.strong.to_string());
-    }
-    if p.weights.head != CORE_HEAD {
-        put("--ty-head", &p.weights.head.to_string());
-    }
-    format!(":root{{{v}}}")
 }

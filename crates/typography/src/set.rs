@@ -1,6 +1,7 @@
 //! A font set as data: what `typography/sets/<name>.toml` (hand-written) and
 //! `<name>.gen.toml` (written by `scripts/subset-fonts`) say, read from the JSON that
-//! `build.rs` made of them.
+//! `build.rs` made of them. Every struct refuses unknown keys, so a typo in a set is an error
+//! the tests report, never a value that silently does nothing.
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -8,18 +9,72 @@ use std::collections::BTreeMap;
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Set {
     pub(crate) label: String,
+    // The next four are read by scripts/subset-fonts, not by the engine.
+    #[serde(default)]
+    #[allow(dead_code)]
+    license_note: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    install: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    source: Vec<serde_json::Value>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    subset: Vec<serde_json::Value>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    features: serde_json::Value,
+    #[serde(default)]
+    #[allow(dead_code)]
+    build: Vec<Build>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    fallback: Vec<FallbackDef>,
     pub(crate) recommend: Recommend,
     pub(crate) stack: Stack,
     pub(crate) tokens: SetTokens,
     pub(crate) scripts: Scripts,
-    pub(crate) preload: Preload,
     #[serde(default)]
     pub(crate) generated: Generated,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct Build {
+    source: String,
+    file: String,
+    family: String,
+    style: String,
+    stem: String,
+    axes: serde_json::Value,
+    features: String,
+    #[serde(default)]
+    subsets: Option<Vec<String>>,
+    #[serde(default)]
+    metrics: bool,
+    /// Subsets of this build the reader preloads (a face a page's first paint needs).
+    #[serde(default)]
+    preload: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct FallbackDef {
+    name: String,
+    family: String,
+    local: Vec<String>,
+    source: String,
+    file: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Recommend {
     pub(crate) size_px: [f64; 2],
     pub(crate) leading: [f64; 2],
@@ -27,15 +82,17 @@ pub(crate) struct Recommend {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Stack {
     pub(crate) text: String,
     pub(crate) display: String,
     pub(crate) mono: String,
-    #[serde(default)]
-    pub(crate) fallback_family: Option<String>,
+    /// The family whose measured width estimates the measure in characters.
+    pub(crate) text_family: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SetTokens {
     pub(crate) track: String,
     pub(crate) h2_track: String,
@@ -44,33 +101,33 @@ pub(crate) struct SetTokens {
     pub(crate) head: u32,
 }
 
+/// What the set covers. `by_lang` names the subsets a language needs; a language it does not
+/// list but `system` does is set in the reader's own fonts for that script; any other language
+/// is Latin (latin and latin-ext).
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Scripts {
     pub(crate) covers: Vec<String>,
     #[serde(default)]
     pub(crate) by_lang: BTreeMap<String, Vec<String>>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Preload {
+    /// Language -> font families to put after the set's web fonts (CJK and other scripts no
+    /// subset carries).
     #[serde(default)]
-    pub(crate) base: Vec<String>,
-    #[serde(default)]
-    pub(crate) by_lang: BTreeMap<String, Vec<String>>,
+    pub(crate) system: BTreeMap<String, String>,
 }
 
 /// Written by `scripts/subset-fonts`; absent for a set with no files.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Generated {
     #[serde(default, rename = "file")]
     pub(crate) files: Vec<GenFile>,
-    #[serde(default)]
-    pub(crate) metrics: Option<Metrics>,
-    #[serde(default)]
-    pub(crate) fallback: Option<GenFallback>,
+    #[serde(default, rename = "family")]
+    pub(crate) families: Vec<GenFamily>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct GenFile {
     pub(crate) name: String,
     pub(crate) family: String,
@@ -78,9 +135,37 @@ pub(crate) struct GenFile {
     pub(crate) weight: String,
     pub(crate) subset: String,
     pub(crate) ranges: String,
+    /// A face a page's first paint needs: preloaded, and `swap` instead of `optional`.
+    pub(crate) preload: bool,
 }
 
-/// Measured on the set's text face (font units; `avg_width` in em).
+/// A measured family: its metrics, and the metric-matched local fallback face when the set
+/// defines one. Fallback numbers are percentages, ready for CSS.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GenFamily {
+    pub(crate) name: String,
+    pub(crate) units_per_em: u32,
+    pub(crate) ascent: i32,
+    pub(crate) descent: i32,
+    pub(crate) line_gap: i32,
+    pub(crate) x_height: i32,
+    pub(crate) avg_width: f64,
+    #[serde(default)]
+    pub(crate) fallback: Option<String>,
+    #[serde(default)]
+    pub(crate) local: Vec<String>,
+    #[serde(default)]
+    pub(crate) size_adjust: Option<String>,
+    #[serde(default)]
+    pub(crate) ascent_override: Option<String>,
+    #[serde(default)]
+    pub(crate) descent_override: Option<String>,
+    #[serde(default)]
+    pub(crate) line_gap_override: Option<String>,
+}
+
+/// Measured on a family's text face (font units; `avg_width` in em).
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 pub struct Metrics {
     pub units_per_em: u32,
@@ -91,14 +176,17 @@ pub struct Metrics {
     pub avg_width: f64,
 }
 
-/// The metric-matched local fallback face; the strings are percentages, ready for CSS.
-#[derive(Debug, Deserialize)]
-pub(crate) struct GenFallback {
-    pub(crate) local: Vec<String>,
-    pub(crate) size_adjust: String,
-    pub(crate) ascent_override: String,
-    pub(crate) descent_override: String,
-    pub(crate) line_gap_override: String,
+impl GenFamily {
+    pub(crate) fn metrics(&self) -> Metrics {
+        Metrics {
+            units_per_em: self.units_per_em,
+            ascent: self.ascent,
+            descent: self.descent,
+            line_gap: self.line_gap,
+            x_height: self.x_height,
+            avg_width: self.avg_width,
+        }
+    }
 }
 
 /// The names of the sets this core ships.
@@ -107,10 +195,14 @@ pub fn set_names() -> Vec<&'static str> {
     SETS.iter().map(|(n, _)| *n).collect()
 }
 
+pub(crate) fn parse(json: &str) -> Result<Set, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
 pub(crate) fn load(name: &str) -> Option<Set> {
     let (_, json) = SETS.iter().find(|(n, _)| *n == name)?;
     // Embedded at build time from files the repo's tests parse: a failure here is a bug.
-    Some(serde_json::from_str(json).unwrap_or_else(|e| panic!("font set {name}: {e}")))
+    Some(parse(json).unwrap_or_else(|e| panic!("font set {name}: {e}")))
 }
 
 /// The display name of a set, for the admin's picker.
@@ -124,4 +216,36 @@ pub fn set_label(name: &str) -> Option<String> {
 #[must_use]
 pub fn set_json(name: &str) -> Option<&'static str> {
     SETS.iter().find(|(n, _)| *n == name).map(|(_, j)| *j)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shipped_set_parses_strictly() {
+        for (name, json) in SETS {
+            parse(json).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    #[test]
+    fn a_typo_in_a_set_is_an_error() {
+        let (_, json) = SETS[0];
+        let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
+        v["recommend"]["leadng"] = 1.into();
+        assert!(
+            parse(&v.to_string())
+                .unwrap_err()
+                .to_string()
+                .contains("leadng")
+        );
+        let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
+        v["labell"] = "x".into();
+        assert!(parse(&v.to_string()).is_err());
+        let (_, json) = SETS.iter().find(|(n, _)| *n == "writer").unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(json).unwrap();
+        v["generated"]["file"][0]["subsett"] = "x".into();
+        assert!(parse(&v.to_string()).is_err());
+    }
 }

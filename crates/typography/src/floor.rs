@@ -1,28 +1,93 @@
 //! The readability floor: warnings, never refusals. Only the data and the computation live
-//! here; `blog theme check` prints them in a later change.
+//! here; `blog theme check` prints them in a later change. A finding is a code and named
+//! values; its words are locale keys (`typography.finding.<code>.what` and `.fix`).
 
 use crate::profile::Profile;
 use crate::set::Recommend;
+use crate::size::num;
+use plumblog_i18n::{Key, key};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
-/// A finding is a warning with a fix. `code` is a stable id (a locale key suffix); `detail`
-/// carries the numbers the message shows.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Finding {
-    pub code: &'static str,
-    pub detail: String,
-    pub fix: &'static str,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingCode {
+    SizeOutOfRange,
+    LeadingOutOfRange,
+    MeasureOutOfRange,
+    /// The set has no subset for the page language.
+    NoScript,
+    /// The set ships a text face with no metric-matched fallback.
+    NoMetricFallback,
+    /// A level 0 theme without its four values.
+    Level0Incomplete,
 }
 
-fn f(code: &'static str, detail: String, fix: &'static str) -> Finding {
-    Finding { code, detail, fix }
+impl FindingCode {
+    /// The stable id agents and tests match on.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::SizeOutOfRange => "size_out_of_range",
+            Self::LeadingOutOfRange => "leading_out_of_range",
+            Self::MeasureOutOfRange => "measure_out_of_range",
+            Self::NoScript => "no_script",
+            Self::NoMetricFallback => "no_metric_fallback",
+            Self::Level0Incomplete => "level0_incomplete",
+        }
+    }
+
+    /// `(what is wrong, how to fix it)`.
+    #[must_use]
+    pub fn keys(self) -> (Key, Key) {
+        match self {
+            Self::SizeOutOfRange => (
+                key!("typography.finding.size_out_of_range.what"),
+                key!("typography.finding.size_out_of_range.fix"),
+            ),
+            Self::LeadingOutOfRange => (
+                key!("typography.finding.leading_out_of_range.what"),
+                key!("typography.finding.leading_out_of_range.fix"),
+            ),
+            Self::MeasureOutOfRange => (
+                key!("typography.finding.measure_out_of_range.what"),
+                key!("typography.finding.measure_out_of_range.fix"),
+            ),
+            Self::NoScript => (
+                key!("typography.finding.no_script.what"),
+                key!("typography.finding.no_script.fix"),
+            ),
+            Self::NoMetricFallback => (
+                key!("typography.finding.no_metric_fallback.what"),
+                key!("typography.finding.no_metric_fallback.fix"),
+            ),
+            Self::Level0Incomplete => (
+                key!("typography.finding.level0_incomplete.what"),
+                key!("typography.finding.level0_incomplete.fix"),
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Finding {
+    pub code: FindingCode,
+    /// The `{placeholders}` of both messages and their values.
+    pub params: BTreeMap<&'static str, String>,
+}
+
+fn finding(code: FindingCode, params: &[(&'static str, String)]) -> Finding {
+    Finding {
+        code,
+        params: params.iter().cloned().collect(),
+    }
 }
 
 /// Average glyph width in em when a set has no measurement (a system stack): Latin text in
 /// most sans fonts sits near this.
 const DEFAULT_AVG_WIDTH: f64 = 0.5;
 /// Below this a phone reader squints, whatever the font.
-const MIN_BODY_PX: f64 = 16.0;
+pub const MIN_BODY_PX: f64 = 16.0;
 
 /// Characters per line a column of `measure_em` holds, from the set's average glyph width.
 #[must_use]
@@ -30,63 +95,75 @@ pub fn measure_chars(measure_em: f64, avg_width: Option<f64>) -> f64 {
     measure_em / avg_width.unwrap_or(DEFAULT_AVG_WIDTH)
 }
 
-pub(crate) fn check(
-    profile: &Profile,
-    rec: &Recommend,
-    covers: &[String],
-    lang: &str,
-    needs_vi: bool,
-    has_fallback: bool,
-    has_files: bool,
-) -> Vec<Finding> {
+/// What the floor needs besides the profile.
+pub(crate) struct Facts<'a> {
+    pub(crate) rec: &'a Recommend,
+    pub(crate) lang: &'a str,
+    /// A subset the page language needs that the set does not carry.
+    pub(crate) missing_subset: Option<&'a str>,
+    /// The text family, when the set ships it without a metric-matched fallback.
+    pub(crate) no_fallback: Option<&'a str>,
+    pub(crate) avg_width: Option<f64>,
+}
+
+pub(crate) fn check(profile: &Profile, facts: &Facts<'_>) -> Vec<Finding> {
+    let rec = facts.rec;
     let mut out = Vec::new();
-    if profile.size_px[0] < MIN_BODY_PX.max(rec.size_px[0]) || profile.size_px[1] > rec.size_px[1] {
-        out.push(f(
-            "size_out_of_range",
-            format!(
-                "{}-{} px; recommended {}-{} px, never under {MIN_BODY_PX} px",
-                profile.size_px[0], profile.size_px[1], rec.size_px[0], rec.size_px[1]
-            ),
-            "raise `size` to at least 16 px on a phone and keep it under the recommended top",
+    let (lo, hi) = (profile.size.min_px, profile.size.max_px);
+    if lo < MIN_BODY_PX.max(rec.size_px[0]) || hi > rec.size_px[1] {
+        out.push(finding(
+            FindingCode::SizeOutOfRange,
+            &[
+                ("min", num(lo)),
+                ("max", num(hi)),
+                ("rec_min", num(rec.size_px[0])),
+                ("rec_max", num(rec.size_px[1])),
+                ("floor", num(MIN_BODY_PX)),
+            ],
         ));
     }
     if profile.leading < rec.leading[0] || profile.leading > rec.leading[1] {
-        out.push(f(
-            "leading_out_of_range",
-            format!(
-                "{}; recommended {}-{}",
-                profile.leading, rec.leading[0], rec.leading[1]
-            ),
-            "set `leading` inside the recommended range (stacked Vietnamese marks need room)",
+        out.push(finding(
+            FindingCode::LeadingOutOfRange,
+            &[
+                ("value", num(profile.leading)),
+                ("rec_min", num(rec.leading[0])),
+                ("rec_max", num(rec.leading[1])),
+            ],
         ));
     }
-    let chars = measure_chars(
-        profile.measure_em,
-        profile.metrics.as_ref().map(|m| m.avg_width),
-    );
+    let chars = measure_chars(profile.measure_em, facts.avg_width);
     if chars < rec.measure_chars[0] || chars > rec.measure_chars[1] {
-        out.push(f(
-            "measure_out_of_range",
-            format!(
-                "about {chars:.0} characters; recommended {}-{}",
-                rec.measure_chars[0], rec.measure_chars[1]
-            ),
-            "set `measure` so a line holds 45-80 characters",
+        out.push(finding(
+            FindingCode::MeasureOutOfRange,
+            &[
+                ("chars", format!("{chars:.0}")),
+                ("rec_min", num(rec.measure_chars[0])),
+                ("rec_max", num(rec.measure_chars[1])),
+            ],
         ));
     }
-    if needs_vi && !covers.iter().any(|c| c == "vietnamese") {
-        out.push(f(
-            "no_vietnamese",
-            format!("the font set has no Vietnamese subset (page language {lang})"),
-            "choose a font set that covers Vietnamese",
+    if let Some(subset) = facts.missing_subset {
+        out.push(finding(
+            FindingCode::NoScript,
+            &[
+                ("lang", facts.lang.to_owned()),
+                ("subset", subset.to_owned()),
+            ],
         ));
     }
-    if has_files && !has_fallback {
-        out.push(f(
-            "no_metric_fallback",
-            "the set ships fonts but no metric-matched fallback".to_owned(),
-            "rebuild the set with scripts/subset-fonts so text does not jump when the font loads",
+    if let Some(family) = facts.no_fallback {
+        out.push(finding(
+            FindingCode::NoMetricFallback,
+            &[("family", family.to_owned())],
         ));
     }
     out
+}
+
+pub(crate) fn level0_incomplete(missing: &[&str]) -> Finding {
+    finding(
+        FindingCode::Level0Incomplete,
+        &[("missing", missing.join(", "))],
+    )
 }

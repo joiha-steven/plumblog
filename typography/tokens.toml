@@ -3,8 +3,8 @@
 # column takes it as. crates/typography generates web/admin/src/typography-map.generated.ts
 # from this file (a test fails when the copy is stale); nothing else lists these names.
 #
-# kind: font (a font-family stack), length (px or a CSS length), number (unitless), em (a length
-# in em), weight (100-900). `source` says where the value comes from: the font set, a theme
+# kind: font (a font-family stack), ramp (the fluid body size), measure (a column width in body
+# sizes), number (unitless), em (a length in em), weight (100-900). `source` says where the value comes from: the font set, a theme
 # override, or the text sheet's own default.
 
 [[token]]
@@ -30,8 +30,8 @@ admin = "--w-mono"
 
 [[token]]
 var = "--ty-size"
-profile = "size_px"
-kind = "length"
+profile = "size"
+kind = "ramp"
 source = "override"
 admin = "--w-size"
 
@@ -45,7 +45,7 @@ admin = "--w-lh"
 [[token]]
 var = "--ty-measure"
 profile = "measure_em"
-kind = "length"
+kind = "measure"
 source = "override"
 admin = "--w-measure"
 

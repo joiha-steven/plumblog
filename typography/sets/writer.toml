@@ -17,10 +17,9 @@ measure_chars = [45, 80]
 [stack]
 text = 'Inter, Inter-fallback, system-ui, sans-serif'
 display = '"Inter Display", Inter, Inter-fallback, system-ui, sans-serif'
-mono = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace'
-# The family whose metrics the fallback face imitates, and the fallback's own family name.
-fallback_for = "Inter"
-fallback_family = "Inter-fallback"
+mono = '"JetBrains Mono", JetBrains-Mono-fallback, ui-monospace, Menlo, Consolas, monospace'
+# The family whose measured average glyph width estimates the measure in characters.
+text_family = "Inter"
 
 # Values the set gives the --ty-* tokens; the core text sheet's defaults stand for the rest.
 [tokens]
@@ -30,7 +29,8 @@ h3_track = "-.012em"
 strong = 600
 head = 650          # matches the static Inter Display cut
 
-# Subset names this set covers, for the Vietnamese-coverage finding and subsets_for().
+# Subset names this set carries. A page language needs the subsets `by_lang` names; the engine
+# warns when it names one the set does not carry.
 [scripts]
 covers = ["latin", "vietnamese", "latin-ext", "cyrillic", "greek"]
 # Page language -> subsets it needs beyond latin. Unlisted languages get latin and latin-ext.
@@ -42,17 +42,17 @@ bg = ["cyrillic"]
 sr = ["cyrillic"]
 el = ["greek"]
 
-# Files preloaded on every page, and the subsets added for the page language. Names are
-# woff2 file names from writer.gen.toml; a preloaded face swaps, the others are optional.
-[preload]
-base = ["inter-latin.woff2", "inter-display-latin.woff2", "mono-latin.woff2"]
-[preload.by_lang]
-vi = ["inter-vietnamese.woff2", "inter-display-vietnamese.woff2", "mono-vietnamese.woff2"]
-ru = ["inter-cyrillic.woff2"]
-uk = ["inter-cyrillic.woff2"]
-bg = ["inter-cyrillic.woff2"]
-sr = ["inter-cyrillic.woff2"]
-el = ["inter-greek.woff2"]
+# Scripts no subset carries are set in the reader's own fonts: these families go after the
+# set's web fonts. Languages listed in neither table are Latin (latin, then latin-ext).
+[scripts.system]
+ja = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans CJK JP"'
+ko = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"'
+zh-hans = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"'
+zh-hant = '"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC"'
+ar = '"Geeza Pro", "Segoe UI", "Noto Naskh Arabic"'
+he = '"Arial Hebrew", "Segoe UI", "Noto Sans Hebrew"'
+hi = '"Kohinoor Devanagari", "Nirmala UI", "Noto Sans Devanagari"'
+th = '"Thonburi", "Leelawadee UI", "Noto Sans Thai"'
 
 # Release zips are pinned by sha256; the script downloads into a cache outside the repo.
 [[source]]
@@ -68,6 +68,15 @@ url = "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBr
 sha256 = "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
 license = "OFL.txt"
 license_out = "license-jetbrains-mono.txt"
+
+# Measured only, never shipped: Liberation Sans and Mono are metric-compatible with Arial and
+# Courier New, so the numbers match what a reader's own Arial gives, and they can be measured
+# on any machine (Linux CI included), not only where Arial is installed.
+[[source]]
+name = "liberation"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+measure_only = true
 
 # Order matters: a code point goes to the first subset that claims it, so subsets never overlap
 # and a Vietnamese page fetches latin + vietnamese only, never latin-ext as well.
@@ -96,7 +105,9 @@ mono = ["ccmp", "locl", "mark", "mkmk"]
 # One variable-font instance per build. Axes: a number pins the axis, [min, max] keeps a range.
 # Display is Inter's display optical size, titles only, Latin scripts: other scripts fall back
 # to the text cut in the same stack. Italic is one static weight: half the size. `metrics = true`
-# marks the face whose numbers describe the set (fallback sizing, measure estimates).
+# measures the family (fallback sizing, measure estimates). `preload` lists the subsets of this
+# build a page's first paint needs: they are preloaded (for the subsets of the page language) and
+# `swap`; every other face is `optional`.
 [[build]]
 source = "inter"
 file = "InterVariable.ttf"
@@ -106,6 +117,7 @@ stem = "inter"
 axes = { opsz = 14, wght = [400, 700] }
 features = "text"
 metrics = true
+preload = ["latin", "vietnamese", "cyrillic", "greek"]
 
 [[build]]
 source = "inter"
@@ -125,6 +137,7 @@ stem = "inter-display"
 axes = { opsz = 32, wght = 650 }
 features = "text"
 subsets = ["latin", "vietnamese", "latin-ext"]
+preload = ["latin", "vietnamese"]
 
 [[build]]
 source = "jbmono"
@@ -134,10 +147,23 @@ style = "normal"
 stem = "mono"
 axes = { wght = 400 }
 features = "mono"
+metrics = true
+preload = ["latin", "vietnamese"]
 
-# Fallback: the first installed font of this list is metric-matched to the set's text face, so a
-# page that paints before the face arrives does not jump. `measure` is the file the script
-# measures on the maintainer's machine; the numbers land in writer.gen.toml.
-[fallback]
+# Metric-matched fallbacks: for a measured family, the first installed font of `local` is sized
+# to it, so a page that paints before the face arrives does not jump. The numbers come from the
+# measured family and `file` (in `source`); they land in writer.gen.toml. The name is the family
+# the stacks above use. Inter Display needs none: its stack falls to Inter and Inter-fallback.
+[[fallback]]
+name = "Inter-fallback"
+family = "Inter"
 local = ["Arial", "Liberation Sans"]
-measure = "/System/Library/Fonts/Supplemental/Arial.ttf"
+source = "liberation"
+file = "LiberationSans-Regular.ttf"
+
+[[fallback]]
+name = "JetBrains-Mono-fallback"
+family = "JetBrains Mono"
+local = ["Courier New", "Liberation Mono"]
+source = "liberation"
+file = "LiberationMono-Regular.ttf"

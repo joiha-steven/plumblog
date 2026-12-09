@@ -2,15 +2,17 @@
 //! theme check. Serialises to JSON; the admin applies it to the writing column.
 
 use crate::set::Metrics;
+use crate::size::Ramp;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Profile {
     pub level: u8,
     pub font_set: Option<String>,
     pub families: Families,
-    /// Body size in px at a 375 px and at a 1440 px viewport.
-    pub size_px: [f64; 2],
+    /// The body size ramp; `size.px_at(width)` is what the reader gets at a viewport width.
+    pub size: Ramp,
     pub leading: f64,
     /// Column width in body-size units.
     pub measure_em: f64,
@@ -18,7 +20,11 @@ pub struct Profile {
     pub weights: Weights,
     /// Every face of the set (files relative to its fonts folder), so the editor can load them.
     pub faces: Vec<ProfileFace>,
-    pub metrics: Option<Metrics>,
+    /// Measured metrics by family name (the families the set measures).
+    pub metrics: BTreeMap<String, Metrics>,
+    /// Language -> the reader's own font families for scripts the set has no subset for (put
+    /// them after the set's web fonts).
+    pub script_fonts: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -3136,3 +3136,41 @@ err_cannot_cancel = "Không huỷ được lần cập nhật này nữa, vì n�
 err_cannot_rollback = "Chưa có gì để quay lại: phiên bản mới chưa được cài."
 err_rollback_first = "Hãy quay lại bản cũ hoặc xoá lần cập nhật bị lỗi trước."
 token_rollback_first = "Lúc này chưa đổi được token. Hãy quay lại bản cũ trước. Nếu đã quay lại rồi, hãy đổi sau khi lần cập nhật kế tiếp xong."
+
+# The typography engine: refused declarations and readability warnings (crates/typography).
+
+[typography.finding.size_out_of_range]
+what = "Chữ thân bài cỡ {min}\u00A0px đến {max}\u00A0px. Người đọc thoải mái với {rec_min}\u00A0px đến {rec_max}\u00A0px, và không bao giờ dưới {floor}\u00A0px."
+fix = "Đặt `size` trong `[typography]` vào khoảng khuyến nghị, và trên điện thoại tối thiểu {floor}\u00A0px."
+
+[typography.finding.leading_out_of_range]
+what = "Giãn dòng là {value}; chữ dễ đọc nhất trong khoảng {rec_min} đến {rec_max}."
+fix = "Đặt `leading` trong khoảng đó. Dấu tiếng Việt chồng lên nhau cần chỗ."
+
+[typography.finding.measure_out_of_range]
+what = "Một dòng chứa khoảng {chars} ký tự; dễ đọc nhất là {rec_min} đến {rec_max}."
+fix = "Đặt `measure` để một dòng chứa {rec_min} đến {rec_max} ký tự."
+
+[typography.finding.no_script]
+what = "Bộ chữ không có phần `{subset}` cho ngôn ngữ trang `{lang}`."
+fix = "Chọn bộ chữ có `{subset}`; nếu không, phần chữ đó sẽ dùng phông có sẵn của người đọc."
+
+[typography.finding.no_metric_fallback]
+what = "Bộ chữ gửi kèm {family} nhưng không có phông dự phòng khớp số đo."
+fix = "Dựng lại bộ chữ bằng `scripts/subset-fonts`, để chữ không nhảy khi phông tải xong."
+
+[typography.finding.level0_incomplete]
+what = "Theme chưa khai báo: {missing}."
+fix = "Khai báo `font`, `size`, `leading` và `measure` trong `[typography]` cùng `level0 = 1`, để trình soạn khớp với theme."
+
+[typography.error]
+unknown_set = "`font_set = \"{set}\"` không phải bộ chữ có trong phiên bản này."
+unsupported_engine = "Theme cần bộ máy chữ phiên bản {version}; bản này chạy tới {newest}. Hãy cập nhật lõi, hoặc hạ `engine` xuống."
+unsupported_level0 = "`level0 = {version}` không phải phiên bản lõi này biết. Dùng `level0 = 1`."
+bad_engine = "`engine = 0` không hợp lệ. Theme không dùng bộ máy chữ thì dùng `level0 = 1`; còn lại bắt đầu từ `engine = 1`."
+no_set = "Đã bật `engine` nhưng thiếu `font_set`. Hãy chọn một bộ chữ, ví dụ `writer` hoặc `system`."
+set_without_engine = "`font_set` phải đi cùng `engine = 1`."
+both_levels = "Trong `[typography]` chỉ dùng `engine` hoặc `level0`, không dùng cả hai."
+font_at_level1 = "`font` dành cho theme không dùng bộ máy chữ. Khi có `engine`, bộ chữ chọn phông: hãy bỏ `font`."
+level0_field = "Mức 0 không đọc `{field}`. Mức 0 chỉ nhận `font`, `size`, `leading` và `measure`."
+bad_size = "`size` hoặc `size_ramp` không vẽ được: cỡ và độ rộng phải tăng từ số thứ nhất đến số thứ hai."

@@ -9,10 +9,8 @@ build = "build.rs"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-
-# Tests only: parse themes/spring/theme.toml to prove the engine reproduces its font preloads.
-[dev-dependencies]
-toml.workspace = true
+# Locale keys for errors and findings (`key!`); the engine writes no text of its own.
+plumblog-i18n.workspace = true
 
 # Font sets and the token schema are TOML in typography/; the build script turns them into JSON
 # so the crate (and the Worker wasm) links no TOML parser. Build-time only, host side.
