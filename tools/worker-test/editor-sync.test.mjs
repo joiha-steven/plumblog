@@ -71,6 +71,8 @@ test("a new post is saved to the server, then updated, and a concurrent change a
   const problems = [];
   page.on("response", (r) => r.status() === 404 && problems.push(`404 ${r.url()}`));
   page.on("pageerror", (e) => problems.push(`page error: ${e}`));
+  let sheetCuts = 0;
+  page.on("requestfailed", (r) => /\/admin\/editor-type\.css/.test(r.url()) && sheetCuts++);
   page.on("console", (m) => {
     const text = m.text();
     // The stale save below answers 409 on purpose; Chrome logs it by itself.
@@ -178,9 +180,13 @@ test("a new post is saved to the server, then updated, and a concurrent change a
     assert.equal(slow.length, 1, "exactly one post");
     assert.equal(slow[0].markdown, "Alpha. Beta.");
     assert.equal(new URL(page.url()).pathname, `/admin/posts/${slow[0].id}`);
-    // The blip also cuts the theme's type sheet the redrawn editor asks for: Chrome logs that as a plain
-    // ERR_FAILED (no URL), and the editor says so itself and keeps the admin's own type.
-    problems.splice(before6, problems.length - before6, ...problems.slice(before6).filter((x) => !/ERR_INTERNET_DISCONNECTED|no response|^console: Failed to load resource: net::ERR_FAILED$|the theme's type did not load/.test(x)));
+    problems.splice(before6, problems.length - before6, ...problems.slice(before6).filter((x) => !/ERR_INTERNET_DISCONNECTED|no response/.test(x)));
+    // A request for the theme's type sheet can fail on the way (the blip above, a page left mid-load). The
+    // editor says so itself, naming the sheet, and Chrome logs a plain ERR_FAILED with no URL: allowed
+    // once per sheet request the page saw fail, and no more, so any other failed request still fails here.
+    let cuts = sheetCuts;
+    const left = problems.filter((x) => !/^console: editor: the theme's type did not load \(.*\/admin\/editor-type\.css /.test(x) && !(x === "console: Failed to load resource: net::ERR_FAILED" && cuts-- > 0));
+    problems.splice(0, problems.length, ...left);
 
     assert.deepEqual(problems, []);
   } finally {

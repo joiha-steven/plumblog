@@ -474,9 +474,12 @@ const shiftObserver = () => {
   window.__shifts = [];
   // What moved and when, so a failure on a runner says which element and from where to where.
   window.__shiftInfo = [];
+  // Without the save status's own label, which changes its words (and so its width) as the post syncs.
+  window.__textShifts = [];
   new PerformanceObserver((l) => {
     for (const e of l.getEntries()) {
       window.__shifts.push(e.value);
+      if (!(e.sources ?? []).every((x) => x.node?.className === "saved")) window.__textShifts.push(e.value);
       const box = (r) => `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
       window.__shiftInfo.push(`${Math.round(e.startTime)}ms ${e.value.toFixed(4)}: ` + (e.sources ?? []).map((x) => `${x.node?.nodeName}.${x.node?.className} ${box(x.previousRect)} -> ${box(x.currentRect)}`).join("; "));
     }
@@ -557,6 +560,30 @@ for (const kind of ["post", "new"]) {
     }
   });
 }
+
+test("a slow theme type sheet moves nothing: the frame waits for it, the handover shifts nothing", async () => {
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `slow-sheet-${T}`, title: "Server title", markdown: "Server body.\n\nSecond paragraph." });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const { context, page, release } = await heldPage(1440);
+  try {
+    let answered = 0;
+    await context.route("**/admin/editor-type.css*", async (route) => {
+      await new Promise((ok) => setTimeout(ok, 600));
+      answered++;
+      await route.continue();
+    });
+    await page.addInitScript(shiftObserver);
+    await page.goto(at(`/admin/posts/${r.json.id}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    assert.equal(answered, 1, "the frame was drawn only once the sheet was in");
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    assert.deepEqual(await page.evaluate(() => window.__textShifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
+  } finally {
+    await context.close();
+  }
+});
 
 test("the frame's click is not carried when the editor opens other text than the frame showed", async () => {
   const user = await userId();
