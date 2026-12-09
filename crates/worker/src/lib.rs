@@ -59,6 +59,21 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     {
         return comments::handle(&mut req, &env, lang.as_deref(), &slug).await;
     }
+    // The comments script's two routes: this browser's own comments, and a Markdown preview.
+    if let Some(sub) = path
+        .strip_suffix("/mine")
+        .map(|p| (p, true))
+        .or_else(|| path.strip_suffix("/preview").map(|p| (p, false)))
+        && let Some((lang, slug)) = pages::routes::comment_form(sub.0)
+    {
+        match (req.method().as_ref(), sub.1) {
+            ("GET", true) => return comments::mine(&req, &env, lang.as_deref(), &slug).await,
+            ("POST", false) => {
+                return comments::preview(&mut req, &env, lang.as_deref(), &slug).await;
+            }
+            _ => {}
+        }
+    }
     // A new non-GET route here (or a GET that writes) goes in writes::OTHER (docs table).
     match (req.method().as_ref(), path.as_str()) {
         ("GET", "/healthz") => healthz(&env),

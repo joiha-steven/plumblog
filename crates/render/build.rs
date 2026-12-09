@@ -22,4 +22,23 @@ fn main() {
             .unwrap_or_else(|e| panic!("write {name}.css: {e}"));
     }
     println!("cargo:rerun-if-changed=src/css.rs");
+    // Core scripts: no comment lines and no indentation (there is no JS minifier here; the
+    // newlines stay, so no statement ever joins another).
+    let name = "comments";
+    let path = format!("core-js/{name}.js");
+    println!("cargo:rerun-if-changed={path}");
+    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+    let mut lean = src
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    lean.push('\n');
+    assert!(
+        !lean.contains("</script"),
+        "{path} must not hold a closing script tag"
+    );
+    std::fs::write(out.join(format!("{name}.js")), lean)
+        .unwrap_or_else(|e| panic!("write {name}.js: {e}"));
 }

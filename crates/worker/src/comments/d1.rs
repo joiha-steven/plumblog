@@ -169,6 +169,20 @@ impl CommentStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_comment).collect()
     }
 
+    // 1 query, by the partial `comments_commenter` index (plan_tests).
+    async fn own_comments(&self, post: PostId, commenter: CommenterId) -> Result<Vec<Comment>> {
+        let s = self.stmt(
+            "own_comments",
+            &format!(
+                "SELECT {COMMENT_COLS} FROM comments WHERE commenter_id = ?1 AND post_id = ?2 \
+                 AND status IN ('pending', 'approved') ORDER BY created_at, id LIMIT {}",
+                plumblog_store::comment::OWN_MAX
+            ),
+            &[bound(commenter.0), bound(post.0)],
+        )?;
+        self.rows(s).await?.iter_mut().map(read_comment).collect()
+    }
+
     // 1 query: the post is joined, so the queue's links need no second read.
     async fn list_comments_by_status(
         &self,

@@ -1,4 +1,4 @@
-// spring theme: light/dark toggle, search panel, comment form helpers (result line, reply link, Turnstile) and sidenotes (code-block keys live in highlight.js, scroll boxes in scroll.js, each loaded only by posts that need it). Every page works fully without this file.
+// spring theme: light/dark toggle, search panel and sidenotes (code-block keys live in highlight.js, scroll boxes in scroll.js, each loaded only by posts that need it). Every page works fully without this file.
 
 (() => {
   const d = document, root = d.documentElement;
@@ -11,81 +11,6 @@
     root.dataset.theme = next;
     try { localStorage.setItem("theme", next); } catch (e) { /* private mode: choice lasts this page only */ }
   });
-
-  // Comment form result: the post redirects back with ?comment=pending or
-  // ?comment=error&code=<code>. The page is the cached one, so the line is shown here, as text,
-  // from the template's whitelist (unknown codes get the generic error); then the URL is cleaned.
-  const section = d.getElementById("comments"), notices = d.getElementById("comment_notices");
-  const params = new URLSearchParams(location.search), result = params.get("comment");
-  if (section && notices && params.has("comment")) {
-    const pick = (code) => [...notices.content.children].find((e) => e.dataset.code === code);
-    const code = params.get("code") || "";
-    // A success word has no dot and an error code always has one, so a crafted link cannot show
-    // a success line for an error or the other way round.
-    const line = result !== "error" && !result.includes(".") ? pick(result)
-      : result === "error" ? (code.includes(".") && pick(code)) || pick("error") : null;
-    if (line) {
-      const p = d.createElement("p");
-      p.className = "notice is-" + result;
-      p.setAttribute("role", "status");
-      p.textContent = line.textContent;
-      const f = section.querySelector(".comment-form");
-      if (f) f.before(p); else section.append(p);
-    }
-    params.delete("comment");
-    params.delete("code");
-    const q = params.toString();
-    try { history.replaceState(history.state, "", location.pathname + (q ? "?" + q : "") + location.hash); } catch (e) { /* URL stays as it is */ }
-  }
-
-  // Comments: Turnstile loads only when the reader starts writing, so reading costs no third-party
-  // bytes. The draft is kept in sessionStorage so a failed send never loses the text.
-  const form = d.querySelector(".comment-form");
-  if (form) {
-    const body = form.querySelector("textarea"), key = "draft:" + form.action;
-    const store = (fn) => { try { return fn(sessionStorage); } catch (e) { return null; } };
-    if (result === "pending" || result === "posted") store((s) => s.removeItem(key));
-    else if (body && !body.value) body.value = store((s) => s.getItem(key)) || "";
-    if (body) body.addEventListener("input", () => store((s) => s.setItem(key, body.value)));
-    // Reply: a link under a comment sets the hidden reply_to and says whom the answer is for.
-    // The answer is a thread's second level whatever it answers; core files the rest.
-    const reply = form.querySelector('[name="reply_to"]'), bar = form.querySelector(".replying");
-    if (reply && bar && section) {
-      const label = bar.querySelector("[data-label]");
-      const answer = (id, name) => {
-        reply.value = id;
-        bar.hidden = !id;
-        if (id) label.textContent = label.dataset.label.replace("@@", () => name);
-      };
-      section.addEventListener("click", (e) => {
-        const a = e.target.closest("a.reply");
-        if (a) { answer(a.dataset.reply, a.dataset.author); if (body) body.focus({ preventScroll: true }); }
-      });
-      bar.querySelector("button").addEventListener("click", () => answer("", ""));
-    }
-    const sitekey = form.dataset.turnstile;
-    let started = false;
-    if (sitekey) form.addEventListener("focusin", () => {
-      if (started) return;
-      started = true;
-      const fail = (err) => {
-        console.error("comments: Turnstile failed to load", err);
-        const p = d.createElement("p");
-        p.className = "notice is-error";
-        p.setAttribute("role", "alert");
-        p.textContent = form.dataset.checkFailed || "";
-        form.prepend(p);
-      };
-      window.plumTurnstile = () => {
-        try { window.turnstile.render(form.querySelector(".turnstile"), { sitekey, size: "flexible" }); } catch (e) { fail(e); }
-      };
-      const s = d.createElement("script");
-      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=plumTurnstile";
-      s.async = true;
-      s.onerror = fail;
-      d.head.append(s);
-    });
-  }
 
   // Menu: details/summary opens and closes it without JS; here it also closes on a click outside
   // or Esc (focus back on the button), and opening it closes the search panel.

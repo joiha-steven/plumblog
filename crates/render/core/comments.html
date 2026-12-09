@@ -54,7 +54,23 @@
     <p data-code="auth.forbidden">{{ t("comments.error_forbidden") }}</p>
   </template>
   {%- if comments.open %}
-  <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" data-check-failed="{{ t("comments.check_failed") }}" id="comment_form">
+  {#- The script's words, as text: its labels for your own comments, edit, delete and preview. #}
+  <template id="comment_labels">
+    <p data-code="waiting">{{ t("comments.waiting") }}</p>
+    <p data-code="edited">{{ t("comments.edited") }}</p>
+    <p data-code="edit">{{ t("comments.edit") }}</p>
+    <p data-code="delete">{{ t("comments.delete") }}</p>
+    <p data-code="delete_confirm">{{ t("comments.delete_confirm") }}</p>
+    <p data-code="save">{{ t("comments.save") }}</p>
+    <p data-code="cancel">{{ t("comments.cancel") }}</p>
+    <p data-code="preview">{{ t("comments.preview") }}</p>
+    <p data-code="preview_hide">{{ t("comments.preview_hide") }}</p>
+    <p data-code="preview_empty">{{ t("comments.preview_empty") }}</p>
+    <p data-code="body">{{ t("comments.body") }}</p>
+  </template>
+  {#- One status line for every result: announced to screen readers, shown by the script. #}
+  <div class="notice" id="comment_live" role="status" aria-live="polite" hidden></div>
+  <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" id="comment_form">
     <input type="hidden" name="reply_to" value="">
     <p class="replying" hidden><span data-label="{{ t("comments.replying_to", name="@@") }}"></span> <button class="link" type="button">{{ t("comments.cancel_reply") }}</button></p>
     <p class="form-row">
@@ -68,10 +84,13 @@
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
     {#- The hint sits above the reserved box, so the box reads as the form's own space. #}
     <p class="hint">{{ t("comments.moderated") }}</p>
+    {#- Preview: the server's own Markdown; both parts are hidden until the script shows them. #}
+    <div class="comment-draft" hidden aria-live="polite"><div class="comment-body" dir="auto"></div></div>
     <div class="turnstile"></div>
     <p class="hint nojs">{{ t("comments.needs_js") }}</p>
     <p class="form-foot">
       <button class="btn" type="submit">{{ t("comments.submit") }}</button>
+      <button class="link" type="button" data-act="preview" hidden>{{ t("comments.preview") }}</button>
     </p>
   </form>
   {#- Plain POST, no script and no check: it only drops this browser's cookie. #}
@@ -79,6 +98,8 @@
     <input type="hidden" name="action" value="forget">
     <p class="hint">{{ t("comments.remembered") }} <button class="link" type="submit">{{ t("comments.forget") }}</button></p>
   </form>
+  {#- Only a post that takes comments carries the script; a closed one carries nothing. #}
+  <script>{{ core_js("comments") }}</script>
   {%- else %}
   <p class="comments-empty">{{ t("comments.closed") }}</p>
   {%- endif %}

@@ -12,6 +12,7 @@
 
 #[cfg(test)]
 mod origin_tests;
+mod own;
 #[cfg(test)]
 mod plan_tests;
 mod rate;
@@ -19,6 +20,7 @@ mod target;
 #[cfg(test)]
 mod target_tests;
 
+pub(crate) use own::{mine, preview};
 pub(crate) use target::comment_target;
 
 use crate::api::{Ctx, limit, site};
@@ -276,7 +278,17 @@ pub async fn handle(
     // Test builds log this request's D1 calls, so a worker-test can hold a refused post to 0.
     #[cfg(feature = "contract-tests")]
     let calls_before = crate::subrequests::total();
+    // The comments script asks for JSON (it cannot read a redirect); a plain form gets the 303.
+    let json = req
+        .headers()
+        .get("accept")
+        .ok()
+        .flatten()
+        .is_some_and(|a| a.contains("application/json"));
     let res = match accept(req, env, &store, &scope, lang, slug).await {
+        Accept::Stored(done, cookie) if json => answer(Ok(done.word()), cookie.as_deref()),
+        Accept::Refused(e) if json => answer(Err(e.code), None),
+        Accept::RefusedKeyed(e, cookie) if json => answer(Err(e.code), Some(&cookie)),
         Accept::Stored(done, cookie) => redirect(&post_url, Ok(done.word()), cookie.as_deref()),
         Accept::NoPost => {
             // A form for something that is not a public post (stale page, a static page).
@@ -644,6 +656,48 @@ async fn read_form(req: &mut Request) -> CoreResult<Form> {
     Ok(form)
 }
 
+/// The JSON answer to a form sent with `Accept: application/json`: the same word or code a
+/// redirect would carry in its URL, and the same cookies.
+fn answer(
+    outcome: std::result::Result<&'static str, ErrorCode>,
+    set_cookie: Option<&str>,
+) -> Result<Response> {
+    let (status, body) = match outcome {
+        Ok(word) => (200, serde_json::json!({ "done": word })),
+        Err(code) => {
+            let status = match code {
+                ErrorCode::CommentRateLimited => 429,
+                ErrorCode::Forbidden => 403,
+                ErrorCode::CommentsUnavailable => 503,
+                _ => 400,
+            };
+            (status, serde_json::json!({ "code": code.as_str() }))
+        }
+    };
+    let mut res = Response::from_json(&body)?.with_status(status);
+    let h = res.headers_mut();
+    h.set("cache-control", "no-store")?;
+    h.set("x-content-type-options", "nosniff")?;
+    append_cookies(&mut res, set_cookie)?;
+    Ok(res)
+}
+
+/// The key cookie as given, and next to it the flag cookie the script reads: set with a key,
+/// cleared with the clearing of the key.
+fn append_cookies(res: &mut Response, set_cookie: Option<&str>) -> Result<()> {
+    let Some(cookie) = set_cookie else {
+        return Ok(());
+    };
+    let h = res.headers_mut();
+    h.append("set-cookie", cookie)?;
+    let flag = if cookie.contains("Max-Age=0") {
+        trust::clear_flag_cookie()
+    } else {
+        trust::flag_cookie()
+    };
+    h.append("set-cookie", &flag)
+}
+
 /// 303 to the post: `?comment=<word>` ([`Done::word`]), or `?comment=error&code=<code>`. Only fixed strings
 /// go into the URL.
 fn redirect(
@@ -662,7 +716,7 @@ fn redirect(
     let mut res = Response::empty()?.with_status(303);
     res.headers_mut()
         .set("location", worker::Url::parse(&to)?.as_str())?;
-    res.headers_mut().append("set-cookie", cookie)?;
+    append_cookies(&mut res, Some(cookie))?;
     Ok(res)
 }
 

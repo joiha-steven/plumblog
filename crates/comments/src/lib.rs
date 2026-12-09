@@ -13,7 +13,7 @@ mod view;
 
 pub use gate::{
     CHECKS_PER_WINDOW, CHECKS_WINDOW_MS, COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, CheckCounts,
-    MAX_TOKEN_LEN, token_well_shaped,
+    MAX_TOKEN_LEN, PREVIEWS_PER_WINDOW, token_well_shaped,
 };
 pub use model::{
     COUNT_CAP, Comment, CommentCounts, CommentRefs, CommentStatus, Commenter, CommenterId,

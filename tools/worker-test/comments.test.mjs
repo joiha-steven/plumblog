@@ -187,7 +187,9 @@ test("?comment= pages are the cached page: same bytes, same cache headers", asyn
   // The theme JS reads these lines; the page itself carries no notice.
   assert.match(commentsOf(want), /<template id="comment_notices">/);
   assert.match(commentsOf(want), /<p data-code="comments.rate_limited">Too many comments/);
-  assert.ok(!/class="notice/.test(commentsOf(want)));
+  // The live region is empty and hidden: no result line is baked into the page.
+  assert.ok(!/class="notice is-/.test(commentsOf(want)));
+  assert.match(commentsOf(want), /<div class="notice" id="comment_live" role="status" aria-live="polite" hidden><\/div>/);
 });
 
 test("a post lists the newest 100 approved comments, oldest first, with a note", async () => {

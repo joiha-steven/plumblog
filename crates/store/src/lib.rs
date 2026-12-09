@@ -43,8 +43,9 @@ pub use comments::{
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{
-        BODY_MAX, LINKS_MAX, NAME_MAX, Posted, SETTING_ENABLED, check, delete_own, edit_own,
-        is_open, is_own, moderate, set_site_enabled, site_enabled, submit, submit_as,
+        BODY_MAX, LINKS_MAX, NAME_MAX, OWN_MAX, Posted, SETTING_ENABLED, check, delete_own,
+        edit_own, is_open, is_own, moderate, own_on_post, preview_html, set_site_enabled,
+        site_enabled, submit, submit_as,
     };
 }
 pub use folder_redirects::{

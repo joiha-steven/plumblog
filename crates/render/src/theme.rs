@@ -1566,6 +1566,7 @@ fn add_functions(
         Value::from_safe_string(css_string(s))
     });
     crate::asset::add(env, assets_url);
+    crate::core_js::add(env);
     env.add_function(
         "slot",
         move |state: &State, name: &str| -> Result<Value, minijinja::Error> {

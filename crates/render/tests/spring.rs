@@ -908,7 +908,9 @@ fn comments_section() {
     assert!(html.contains("<p>hi</p>"));
     assert!(html.contains("action=\"/x/comments\" method=\"post\""));
     assert!(html.contains("class=\"hint nojs\""));
-    assert!(!html.contains("class=\"notice"));
+    // No result line in the cached page: the live region is empty and hidden until the script fills it.
+    assert!(!html.contains("class=\"notice is-"));
+    assert!(html.contains("<div class=\"notice\" id=\"comment_live\" role=\"status\" aria-live=\"polite\" hidden></div>"));
     assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
@@ -1031,12 +1033,86 @@ fn comment_threads() {
             "{word}"
         );
     }
-    // Closed: the thread stays readable, with no reply links, no form and no forget.
+    // Closed: the thread stays readable, with no reply links, no form, no forget and no script.
     c.open = false;
     let closed = show(&c);
+    assert!(
+        !closed.contains("(() => {"),
+        "a closed post carries no script"
+    );
     assert!(closed.contains("id=\"c3\""));
     assert!(!closed.contains("class=\"reply\""));
     assert!(!closed.contains("class=\"forget\""));
+}
+
+/// The comments script (C3b): inlined once, only with the form, with every hook it reads in the
+/// partial (tools/theme-test/comments.test.mjs mirrors this markup); a closed post carries none.
+#[test]
+fn comment_script_hooks() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let p = post("x", "X", 0, false);
+    let mut c = Comments {
+        open: true,
+        items: Vec::new(),
+        count: 0,
+        action_url: "/x/comments".into(),
+        turnstile_key: String::new(),
+        max_length: 5000,
+        name_max_length: 60,
+        max_links: 30,
+        more: false,
+    };
+    let show = |c: &Comments| {
+        let body = Body::Post {
+            post: &p,
+            prev: None,
+            next: None,
+            comments: Some(c),
+        };
+        theme.render(&site(), &page("en"), &body).unwrap()
+    };
+    let html = show(&c);
+    let at = html.find("(() => {").expect("the script is inlined");
+    assert_eq!(html.matches("(() => {").count(), 1, "one inline script");
+    let end = html[at..].find("</script>").expect("it closes");
+    assert!(
+        !html[at..at + end].contains("</"),
+        "no tag can end it early"
+    );
+    let hooks = [
+        "<template id=\"comment_labels\">",
+        "<template id=\"comment_notices\">",
+        "<div class=\"notice\" id=\"comment_live\" role=\"status\" aria-live=\"polite\" hidden>",
+        "<div class=\"comment-draft\" hidden aria-live=\"polite\">",
+        "data-act=\"preview\" hidden>",
+    ];
+    for hook in hooks {
+        assert!(html.contains(hook), "{hook}");
+    }
+    let labels = [
+        "waiting",
+        "edited",
+        "edit",
+        "delete",
+        "delete_confirm",
+        "save",
+        "cancel",
+        "preview",
+        "preview_hide",
+        "preview_empty",
+        "body",
+    ];
+    for code in labels {
+        assert!(
+            html.contains(&format!("<p data-code=\"{code}\">")),
+            "label {code}"
+        );
+    }
+    c.open = false;
+    assert!(
+        !show(&c).contains("(() => {"),
+        "a closed post carries no script"
+    );
 }
 
 #[test]
