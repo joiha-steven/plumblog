@@ -61,6 +61,25 @@ pub fn document_assets(manifest: &str) -> Vec<String> {
     out
 }
 
+/// The two fields of an install document read before its kind is known: `id` (the package id)
+/// and `kind` (absent for a theme). The rest of the document is skipped unparsed, so the install
+/// check then parses it once, as its kind.
+#[derive(Debug, Default, Deserialize)]
+pub struct DocumentHead {
+    pub id: Option<String>,
+    pub kind: Option<String>,
+}
+
+impl DocumentHead {
+    /// Reads `id` and `kind` of an install document.
+    ///
+    /// # Errors
+    /// Not a JSON object, or either field not a string.
+    pub fn parse(json: &str) -> Result<Self, String> {
+        serde_json::from_str(json).map_err(|e| format!("document: {e}"))
+    }
+}
+
 impl PushedPlugin {
     /// What `hash` is the SHA-256 of: the encoding of [`crate::PushedTheme::hash_input`] under
     /// its own version line, so no hash names the same content as a theme and as a plugin.
@@ -143,7 +162,7 @@ impl ThemeFiles for PushedPlugin {
 
 #[cfg(test)]
 mod tests {
-    use super::{PushedPlugin, document_assets};
+    use super::{DocumentHead, PushedPlugin, document_assets};
     use crate::{Plugin, PushedTheme, THEME_API};
     use serde_json::{Value, json};
 
@@ -253,5 +272,18 @@ mod tests {
         assert_ne!(p.hash_input(), t.hash_input());
         // The bytes after the version line agree: one encoding, two namespaces.
         assert_eq!(p.hash_input()[18..], t.hash_input()[17..]);
+    }
+
+    #[test]
+    fn document_head_reads_id_and_kind_only() {
+        let h = DocumentHead::parse(r#"{"id":"a/b","kind":"plugin","files":{"x":"y"}}"#).unwrap();
+        assert_eq!(
+            (h.id.as_deref(), h.kind.as_deref()),
+            (Some("a/b"), Some("plugin"))
+        );
+        let theme = DocumentHead::parse(r#"{"name":"b"}"#).unwrap();
+        assert_eq!((theme.id, theme.kind), (None, None));
+        assert!(DocumentHead::parse("[1]").is_err());
+        assert!(DocumentHead::parse(r#"{"id":7}"#).is_err());
     }
 }

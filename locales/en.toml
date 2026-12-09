@@ -109,6 +109,7 @@ writer = "Writer"
 [admin.me]
 colors = "Light & dark"
 language = "Admin language"
+language_apply = "Apply"
 
 [admin.theme]
 light = "Light"
@@ -1442,7 +1443,7 @@ served_other = "the site serves theme {served}, but the deploy record names {rec
 document_too_large = "theme.json would be {size} bytes; the limit is {max} (the Worker would not load it)"
 
 [cli.plugin]
-about = "Check plugins (check)"
+about = "Check, pack and install plugins"
 dir_value = "FOLDER"
 
 [cli.plugin.check]
@@ -1467,6 +1468,34 @@ dir_help = "The folder to write package.key and minisign.pub in (keep it outside
 about = "Check a package zip the way a blog will before installing it"
 zip_help = "The package zip"
 
+[cli.plugin.install]
+about = "Put a plugin package on the site with no deploy, then make that version the active one"
+zip_help = "A zip made by `blog plugin pack` (checked first; any error stops the install)"
+no_activate_help = "Install only; make it active later with `blog plugin use`"
+hosts = "It loads from or sends to these outside sites: {hosts}"
+no_hosts = "It declares no outside sites."
+signed = "Signed with key {key}."
+unsigned = "This zip isn't signed, so nothing proves who made it. A plugin runs on every page of your blog: only install plugins from people you trust."
+not_active = "It is not active yet. Make it active with `blog plugin use {id}@{version}`."
+active = "Now active. Turn it on in Settings > Plugins if it isn't on yet."
+err_folder = "{path} is a folder. Pack it first with `blog plugin pack`, then install the zip."
+err_forbidden = "The site did not accept this token, or it cannot manage plugins (it needs the theme.manage and plugin.manage permissions). Use an owner token from `blog token create`."
+
+[cli.plugin.use]
+about = "Make an installed plugin version the active one (also how you go back to an older one), or stop using a plugin"
+target_help = "The installed plugin, as id@version (see `blog plugin installed`)"
+off_help = "Stop using this plugin (give its id); its versions stay installed so you can go back"
+off_value = "ID"
+off = "Stopped using {id}. Go back to it with `blog plugin use`."
+err_target = "\"{target}\" is not id@version. Write it like you/my-plugin@1.2.0."
+err_not_installed = "That plugin version is not installed on the site. See `blog plugin installed`."
+err_conflict = "The site can't make it active: another active plugin has the same name, or 16 plugins are active already. Stop using one with `blog plugin use --off <id>` (see `blog plugin installed`)."
+
+[cli.plugin.installed]
+about = "List the plugins installed on the site"
+empty = "No plugin is installed on the site."
+col_id = "Plugin"
+
 [cli.package.kind]
 theme = "theme"
 plugin = "plugin"
@@ -1474,6 +1503,8 @@ plugin = "plugin"
 [cli.package.wrong]
 not_theme = "{path} is a plugin, not a theme. Use `blog plugin pack`."
 not_plugin = "{path} is a theme, not a plugin. Use `blog theme pack`."
+zip_not_theme = "{path} is a plugin package. Install it with `blog plugin install`."
+zip_not_plugin = "{path} is a theme package. Install it with `blog theme install`."
 
 [cli.finding]
 error = "error"
@@ -1644,13 +1675,9 @@ api_order = "`api` min {min} is above max {max}."
 api_range = "`api` covers {min} to {max} but this blog runs API {api}."
 update_url_type = "`update_url` must be text, got {got}."
 update_url_scheme = "`update_url` must start with https://, got \"{got}\"."
-update_url_host = "`update_url` has no host name: \"{got}\"."
-update_url_port = "`update_url` has a port that is not a number from 1 to 65535: \"{got}\"."
-update_url_local = "`update_url` points at localhost, which only this machine can reach: \"{got}\"."
-update_url_loopback = "`update_url` points at a loopback address (127.x.x.x or ::1): \"{got}\"."
-update_url_private = "`update_url` points at a private network address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7): \"{got}\"."
-update_url_link_local = "`update_url` points at a link-local address (169.254.x.x or fe80::/10): \"{got}\"."
-update_url_unspecified = "`update_url` points at an unspecified address (0.x.x.x or ::): \"{got}\"."
+update_url_host = "`update_url` has no usable host name (a plain ASCII name or a full dotted IPv4 or bracketed IPv6 address; no underscores, percent signs or short forms like 127.1): \"{got}\"."
+update_url_port = "`update_url` uses a port other than 443; only port 443 (the default for https) is allowed: \"{got}\"."
+update_url_not_public = "`update_url` points at an address or name that is not on the public internet (localhost, a private or reserved address, a .internal name, or a name with no dot): \"{got}\"."
 update_url_userinfo = "`update_url` must not contain a user name or password: \"{got}\"."
 update_url_control = "`update_url` must not contain spaces or control characters: \"{got}\"."
 update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."

@@ -577,3 +577,205 @@ fn a_changed_key_gets_a_plain_message() {
     );
     assert_eq!(f.shape(), ["POST zip"], "nothing after the refusal");
 }
+
+// --- Plugin packages (#456 step D part 2) -------------------------------------------------------
+
+mod plugins {
+    use super::{Answer, Failure, Fake, Temp, en, env, packed, setup};
+    use plumblog_cli::package::pack::{KeygenArgs, PackArgs, keygen_to, pack_as};
+    use plumblog_cli::theme::plugin::{InstallArgs, UseArgs, install_to, installed_to, use_to};
+    use plumblog_model::package_store::PackageKind;
+    use std::path::{Path, PathBuf};
+
+    const ROW: &str = r#"{"kind":"plugin","id":"test-author/hello","version":"0.1.0","hash":"h","status":"installed","installed_at":1"#;
+
+    /// The `hello` fixture plugin packed into a zip in the site folder, signed unless `signed`
+    /// is false.
+    fn plugin_zip(t: &Temp, signed: bool) -> PathBuf {
+        let dir = t.0.join("hello");
+        let from = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/render/tests/fixtures/plugins/hello");
+        copy(&from, &dir);
+        let mut out = Vec::new();
+        let key = signed.then(|| {
+            let keys = t.0.join("pkeys");
+            std::fs::create_dir_all(&keys).unwrap();
+            keygen_to(&en(), &KeygenArgs { dir: keys.clone() }, &mut out).unwrap();
+            keys.join("package.key")
+        });
+        let a = PackArgs {
+            dir,
+            key,
+            out: t.0.clone(),
+        };
+        pack_as(&en(), PackageKind::Plugin, &a, &mut out).unwrap()
+    }
+
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            if e.path().is_dir() {
+                copy(&e.path(), &to.join(e.file_name()));
+            } else {
+                std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+    }
+
+    /// The zip install's answer for a plugin (`signed` and the declared hosts), then 200s.
+    fn answer(signed: bool, hosts: &'static str) -> Answer {
+        Box::new(move |_, c| match c.method.as_str() {
+            "POST" => (
+                201,
+                format!(r#"{ROW},"signed":{signed},"hosts":{hosts},"slots":["footer","head"]}}"#),
+            ),
+            "PUT" => (200, r#"{"packages":[]}"#.to_string()),
+            _ => (
+                200,
+                format!(
+                    r#"{{"packages":[{ROW}}},{}]}}"#,
+                    r#"{"kind":"theme","id":"x/y","version":"1.0.0","hash":"h","status":"active","installed_at":1}"#
+                ),
+            ),
+        })
+    }
+
+    fn install(t: &Temp, f: &Fake, zip: &Path, no_activate: bool) -> (Result<(), Failure>, String) {
+        let mut out = Vec::new();
+        let a = InstallArgs {
+            zip: zip.to_path_buf(),
+            no_activate,
+        };
+        let r = install_to(&en(), &t.0, &env(&f.base), &a, &mut out);
+        (r, String::from_utf8(out).unwrap())
+    }
+
+    fn body(f: &Fake, i: usize) -> serde_json::Value {
+        serde_json::from_slice(&f.calls()[i].body).unwrap()
+    }
+
+    #[test]
+    fn a_plugin_zip_installs_says_its_hosts_and_signer_then_becomes_active() {
+        let f = Fake::start(answer(true, r#"["cdn.example.org"]"#));
+        let (t, _) = setup(&f.base);
+        let zip = plugin_zip(&t, true);
+        let (r, out) = install(&t, &f, &zip, false);
+        r.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(f.shape(), ["POST zip", "PUT plugins/active"]);
+        assert_eq!(f.calls()[0].body, std::fs::read(&zip).unwrap());
+        assert_eq!(
+            body(&f, 1),
+            serde_json::json!({"id": "test-author/hello", "version": "0.1.0"})
+        );
+        for want in [
+            "Installed test-author/hello 0.1.0",
+            "cdn.example.org",
+            "Signed with key",
+            "Now active",
+        ] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
+    }
+
+    #[test]
+    fn an_unsigned_plugin_warns_and_no_activate_stops_after_the_install() {
+        let f = Fake::start(answer(false, "[]"));
+        let (t, _) = setup(&f.base);
+        let (r, out) = install(&t, &f, &plugin_zip(&t, false), true);
+        r.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(f.shape(), ["POST zip"]);
+        for want in [
+            "isn't signed",
+            "only install plugins",
+            "no outside sites",
+            "blog plugin use test-author/hello@0.1.0",
+        ] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
+    }
+
+    #[test]
+    fn the_wrong_kind_or_a_folder_sends_nothing() {
+        let f = Fake::start(answer(true, "[]"));
+        let (t, theme_dir) = setup(&f.base);
+        let theme_zip = packed(&t, &theme_dir, true);
+        let (r, _) = install(&t, &f, &theme_zip, false);
+        assert!(r.unwrap_err().message.contains("is a theme package"));
+        let (r, _) = install(&t, &f, &theme_dir, false);
+        assert!(r.unwrap_err().message.contains("is a folder"));
+        // And a plugin zip given to `blog theme install`.
+        let (r, _) = super::install(&t.0, &env(&f.base), &plugin_zip(&t, true), false);
+        assert!(r.unwrap_err().message.contains("is a plugin package"));
+        assert!(f.calls().is_empty(), "no call at all");
+    }
+
+    fn run_use(
+        f: &Fake,
+        t: &Temp,
+        target: Option<&str>,
+        off: Option<&str>,
+    ) -> (Result<(), Failure>, String) {
+        let mut out = Vec::new();
+        let a = UseArgs {
+            target: target.map(str::to_string),
+            off: off.map(str::to_string),
+        };
+        let r = use_to(&en(), &t.0, &env(&f.base), &a, &mut out);
+        (r, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn use_activates_a_version_or_stops_a_plugin() {
+        let f = Fake::start(answer(true, "[]"));
+        let (t, _) = setup(&f.base);
+        run_use(&f, &t, Some("me/badge@2.0.0"), None).0.unwrap();
+        let (r, out) = run_use(&f, &t, None, Some("me/badge"));
+        r.unwrap();
+        assert!(out.contains("Stopped using me/badge"), "{out}");
+        assert_eq!(f.shape(), ["PUT plugins/active", "PUT plugins/active"]);
+        assert_eq!(
+            body(&f, 0),
+            serde_json::json!({"id": "me/badge", "version": "2.0.0"})
+        );
+        assert_eq!(
+            body(&f, 1),
+            serde_json::json!({"id": "me/badge", "off": true})
+        );
+        let (r, _) = run_use(&f, &t, Some("me-badge"), None);
+        assert!(r.unwrap_err().message.contains("is not id@version"));
+        assert_eq!(f.calls().len(), 2, "a bad target sends nothing");
+    }
+
+    #[test]
+    fn use_refusals_say_what_to_do() {
+        for (status, want) in [
+            (409, "same name"),
+            (404, "not installed"),
+            (403, "plugin.manage"),
+        ] {
+            let f = Fake::start(Box::new(move |_, _| {
+                (status, r#"{"error":"x"}"#.to_string())
+            }));
+            let (t, _) = setup(&f.base);
+            let (r, _) = run_use(&f, &t, Some("me/badge@2.0.0"), None);
+            let e = r.unwrap_err();
+            assert!(e.message.contains(want), "{status}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn installed_lists_only_plugins() {
+        let f = Fake::start(answer(true, "[]"));
+        let (t, _) = setup(&f.base);
+        let mut out = Vec::new();
+        installed_to(&en(), &t.0, &env(&f.base), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].starts_with("Plugin"), "{out}");
+        assert!(
+            lines[1].contains("test-author/hello") && !out.contains("x/y"),
+            "{out}"
+        );
+    }
+}
