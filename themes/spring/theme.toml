@@ -159,6 +159,31 @@ label = "options.show_author"
 help = "options.show_author_help"
 default = true # the byline on a post; JSON-LD still names the author for search engines
 
+[options.date_style]
+type = "choice"
+group = "reading"
+label = "options.date_style"
+help = "options.date_style_help"
+# Every date the reader sees (lists, posts, related posts, comments), from the [date] patterns of
+# the page's language (render/src/date.rs). Each label carries the example its choice renders.
+# The writer list's date column follows the style: date-full.css widens it, date-short.css narrows it.
+default = "medium"
+choices = [
+  { value = "full", label = "options.date_style_full", css = "styles/date-full.css" },
+  { value = "medium", label = "options.date_style_medium" },
+  { value = "short", label = "options.date_style_short", css = "styles/date-short.css" },
+]
+
+[options.date_hide_year]
+type = "toggle"
+group = "reading"
+label = "options.date_hide_year"
+help = "options.date_hide_year_help"
+# A date in the site's current year drops it (the [date] *_no_year patterns). The current year is
+# the stored `this_year` the daily job writes, never the render clock, so cached pages stay
+# right; it is unset for a few days around New Year (docs/decisions/2026-12-09-date-style.md).
+default = false
+
 [options.frame]
 type = "toggle"
 group = "look"

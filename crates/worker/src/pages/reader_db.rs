@@ -128,8 +128,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
             |n| n.clamp(1, MAX_PER_PAGE),
         )
     });
-    // Anonymity mode runs the site on UTC even if a zone row survived (the switch and the
-    // daily sweep delete it).
+    // Anonymity mode runs the site on UTC even if a zone row survived (the switch, sweep drop it).
     let anonymous = plumblog_store::anonymity::on_in(rows);
     let zone = text(SITE_TIMEZONE_KEY)
         .filter(|_| !anonymous)
@@ -143,6 +142,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         });
     Settings {
         anonymous,
+        this_year: raw(plumblog_model::api::THIS_YEAR_SETTING).and_then(|v| v.trim().parse().ok()),
         plan: plumblog_model::plan::Plan::from_value_json(raw(plumblog_model::plan::PLAN_SETTING)),
         title: text(SITE_TITLE_KEY)
             .filter(|t| !t.trim().is_empty())

@@ -164,5 +164,34 @@ pub fn civil_utc(secs: i64) -> (i32, u32, u32) {
     )
 }
 
+/// How far from New Year (UTC) a moment must be for [`settled_year`] to name its year.
+pub const SETTLED_MARGIN_SECS: i64 = 60 * 3600;
+
+/// The year every reader on Earth is in at `secs` and for [`SETTLED_MARGIN_SECS`] on either
+/// side; `None` within that margin of a New Year (UTC). Readers' zones span UTC-12 to UTC+14,
+/// so a date shown without its year is never read in another year: the daily run (03:10 UTC,
+/// which stores this as [`crate::api::THIS_YEAR_SETTING`]) clears it on Dec 30, and a missed
+/// run still leaves the Dec 31 one before the first reader's New Year (10:00 UTC, UTC+14).
+#[must_use]
+pub fn settled_year(secs: i64) -> Option<i32> {
+    let before = civil_utc(secs.saturating_sub(SETTLED_MARGIN_SECS)).0;
+    (before == civil_utc(secs.saturating_add(SETTLED_MARGIN_SECS)).0).then_some(before)
+}
+
+/// The first second (since the epoch) at which `year` is no longer [`settled_year`]: the next
+/// New Year (UTC) less [`SETTLED_MARGIN_SECS`], Dec 29 12:00 UTC. A stored year is stale from
+/// then on whatever wrote it, so a site whose daily run stopped can tell without the run.
+#[must_use]
+pub fn settled_until(year: i32) -> i64 {
+    rule::days_from_civil(i64::from(year) + 1, 1, 1) * 86_400 - SETTLED_MARGIN_SECS
+}
+
+/// `stored` while it is still the settled year at `secs`, else `None`: the page builder's
+/// guard, so a stale year is never used even when clearing it failed.
+#[must_use]
+pub fn live_year(stored: Option<i32>, secs: i64) -> Option<i32> {
+    stored.filter(|y| secs < settled_until(*y))
+}
+
 #[cfg(test)]
 mod tests;

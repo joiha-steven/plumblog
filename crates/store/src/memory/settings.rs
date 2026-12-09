@@ -81,6 +81,16 @@ impl SettingsStore for MemoryStore {
             if old.is_none_or(|(v, _)| v != value_json) {
                 s.bump();
             }
+            // As D1's put_option batch: the settled year rides along, written only when it
+            // differs from the stored one (the settings trigger then bumps the version).
+            if let Some(year) = plumblog_model::zone::settled_year(now / 1000) {
+                let year = year.to_string();
+                let key = plumblog_model::api::THIS_YEAR_SETTING;
+                if s.settings.get(key).is_none_or(|(v, _)| *v != year) {
+                    s.settings.insert(key.to_owned(), (year, now));
+                    s.bump();
+                }
+            }
             Ok(())
         })
     }

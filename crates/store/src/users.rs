@@ -98,6 +98,9 @@ pub struct SiteHead {
     /// `site.next_due_at`: when the earliest scheduled post is due (ms), `None` for none. Kept
     /// by triggers (migration 0039), so a page learns it from the row it reads anyway.
     pub next_due_at: Option<i64>,
+    /// The `this_year` setting, read in the same query: a year stored past
+    /// `plumblog_model::zone::settled_until` is cleared by the first request that sees it.
+    pub this_year: Option<i32>,
 }
 
 #[allow(async_fn_in_trait)]

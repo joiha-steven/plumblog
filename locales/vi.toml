@@ -1577,6 +1577,10 @@ fix = "Đổi tên có gạch dưới, ví dụ \"{text}\" -> \"my_{text}\" (và
 what = "Khoá chữ `{key}` không có nội dung ở ngôn ngữ {lang}, cũng không có bản tiếng Anh."
 fix = "Thêm khoá vào locales/en.toml và các tệp ngôn ngữ khác của giao diện."
 
+[cli.finding.theme_renamed_key]
+what = "Khoá chữ `{old}` không còn được đọc: nó đã đổi tên thành `{new}`, nên chữ của theme mặc định hiện ra thay cho chữ của bạn."
+fix = "Đổi `{old}` thành `{new}` trong mọi file ngôn ngữ mà theme mang theo."
+
 [cli.finding.theme_page_problem]
 what = "Một trang bị thiếu phần: {detail}"
 fix = "Sửa phần mà thông báo nêu."

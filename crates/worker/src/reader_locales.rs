@@ -71,7 +71,8 @@ pub fn embedded_lang(lang: &str) -> bool {
 /// Whether pages in any of `languages` cannot be cached yet: the theme lacks the asset's text
 /// (not in, or a pushed theme built before it came) and one of them is not embedded.
 pub fn waits_for(languages: &[String]) -> bool {
-    waits_for_in(crate::theme_runtime::choose().ready, languages)
+    // Only readiness matters here, which no year changes.
+    waits_for_in(crate::theme_runtime::choose("").ready, languages)
 }
 
 /// Why a site in `languages` waits ([`waits_for`]), as one plain log line.

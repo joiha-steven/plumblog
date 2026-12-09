@@ -4,10 +4,19 @@
 
 use plumblog_i18n::{Key, key};
 
-/// A post date: `{month} {day}, {year}`.
-pub const DATE_SHORT: Key = key!("date.short");
+/// A post date in the medium style (`date::DateStyle`), the default: `{month} {day}, {year}`.
+/// The short style is ISO (`2026-04-18`) in every language, so it has no pattern.
+pub const DATE_MEDIUM: Key = key!("date.medium");
 
-/// Short month names, January first, filled into [`DATE_SHORT`].
+/// The full style, `{month}` one of [`MONTHS_LONG`]: `April 18, 2026`.
+pub const DATE_FULL: Key = key!("date.full");
+
+/// Full and medium without the year, for a date in the site's current year (`date_hide_year`);
+/// short drops it to `04-18`.
+pub const DATE_FULL_NO_YEAR: Key = key!("date.full_no_year");
+pub const DATE_MEDIUM_NO_YEAR: Key = key!("date.medium_no_year");
+
+/// Short month names, January first, filled into [`DATE_MEDIUM`].
 pub const MONTHS: [Key; 12] = [
     key!("date.month_1"),
     key!("date.month_2"),
@@ -21,6 +30,22 @@ pub const MONTHS: [Key; 12] = [
     key!("date.month_10"),
     key!("date.month_11"),
     key!("date.month_12"),
+];
+
+/// Month names spelled out, January first, filled into [`DATE_FULL`].
+pub const MONTHS_LONG: [Key; 12] = [
+    key!("date.month_long_1"),
+    key!("date.month_long_2"),
+    key!("date.month_long_3"),
+    key!("date.month_long_4"),
+    key!("date.month_long_5"),
+    key!("date.month_long_6"),
+    key!("date.month_long_7"),
+    key!("date.month_long_8"),
+    key!("date.month_long_9"),
+    key!("date.month_long_10"),
+    key!("date.month_long_11"),
+    key!("date.month_long_12"),
 ];
 
 /// Visible title of a tag page; also its JSON-LD and Open Graph name.
