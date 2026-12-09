@@ -1608,6 +1608,10 @@ fix = "Add the key to locales/en.toml, and to the other language files the theme
 what = "Text key `{old}` is no longer read: it was renamed to `{new}`, so the default theme's text shows instead of yours."
 fix = "Rename `{old}` to `{new}` in every language file the theme ships."
 
+[cli.finding.theme_comments_replies]
+what = "A template loops `comments.items` but nothing reads `replies`. `items` now holds root comments only, so every reply is dropped from the page."
+fix = "Loop over `c.replies` inside each comment, or include `core/comments.html` instead of your own loop."
+
 [cli.finding.theme_page_problem]
 what = "A page was left incomplete: {detail}"
 fix = "Fix the part the message names."

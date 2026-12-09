@@ -34,3 +34,6 @@ mod gate_tests;
 
 #[cfg(test)]
 mod trust_tests;
+
+#[cfg(test)]
+mod view_tests;

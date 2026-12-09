@@ -1581,6 +1581,10 @@ fix = "Thêm khoá vào locales/en.toml và các tệp ngôn ngữ khác của g
 what = "Khoá chữ `{old}` không còn được đọc: nó đã đổi tên thành `{new}`, nên chữ của theme mặc định hiện ra thay cho chữ của bạn."
 fix = "Đổi `{old}` thành `{new}` trong mọi file ngôn ngữ mà theme mang theo."
 
+[cli.finding.theme_comments_replies]
+what = "Một mẫu trang lặp qua `comments.items` nhưng không đâu đọc `replies`. `items` giờ chỉ chứa bình luận gốc, nên mọi trả lời biến mất khỏi trang."
+fix = "Lặp qua `c.replies` bên trong từng bình luận, hoặc include `core/comments.html` thay cho vòng lặp tự viết."
+
 [cli.finding.theme_page_problem]
 what = "Một trang bị thiếu phần: {detail}"
 fix = "Sửa phần mà thông báo nêu."

@@ -296,6 +296,7 @@ pub use plumblog_comments::{CommentItem, Comments};
 pub(crate) struct CommentsData<'a> {
     pub open: bool,
     pub items: Vec<CommentItemData<'a>>,
+    pub count: usize,
     pub action_url: &'a str,
     pub turnstile_key: &'a str,
     pub max_length: usize,
@@ -312,6 +313,9 @@ pub(crate) struct CommentItemData<'a> {
     pub date_iso: String,
     pub date_display: String,
     pub html: &'a str,
+    pub edited: bool,
+    pub reply_to: &'a str,
+    pub replies: Vec<CommentItemData<'a>>,
 }
 
 /// One post row (`entry.html`).

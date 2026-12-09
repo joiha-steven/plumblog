@@ -93,6 +93,17 @@ error_links = "連結太多了，一則留言最多只能有 {n} 個連結。"
 error_form = "無法讀取表單內容，請再試一次。"
 error_check = "垃圾留言檢查未通過，請再試一次，你輸入的內容還在。"
 error_rate = "你的連線在短時間內送出太多留言，請等幾分鐘後再試。"
+reply = "回覆"
+replying_to = "回覆 {name}"
+cancel_reply = "取消"
+edited = "已編輯"
+remembered = "你的第一則留言通過審核後，這個瀏覽器會被記住，之後的留言將立即顯示。"
+forget = "忘記這個瀏覽器"
+notice_posted = "謝謝，你的留言已發布。"
+notice_edited = "留言已修改。"
+notice_deleted = "留言已刪除。"
+notice_forgotten = "已忘記這個瀏覽器，你的下一則留言將再次等待審核。"
+error_forbidden = "只能在寫下留言的瀏覽器中修改留言。"
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the

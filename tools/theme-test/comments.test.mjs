@@ -12,11 +12,17 @@ const SRC = readFileSync(new URL("../../themes/spring/assets/spring.js", import.
 const SECTION = `<section class="comments" id="comments">
   <template id="comment_notices">
     <p data-code="pending">Thanks. Pending.</p>
+    <p data-code="posted">Posted.</p>
+    <p data-code="forgotten">Forgotten.</p>
+    <p data-code="auth.forbidden">Not yours.</p>
     <p data-code="error">Generic error.</p>
     <p data-code="comments.too_many_links">Too many links.</p>
     <p data-code="comments.rate_limited">Too many comments.</p>
   </template>
+  <ol class="comment-list"><li class="comment" id="c7"><p class="actions"><a class="reply" href="#comment_form" data-reply="7" data-author="Ann">Reply</a></p></li></ol>
   <form class="comment-form" action="https://blog.test/post/comments" method="post" data-turnstile="">
+    <input type="hidden" name="reply_to" value="">
+    <p class="replying" hidden><span data-label="Replying to @@"></span> <button type="button">Cancel</button></p>
     <textarea name="body"></textarea>
   </form>
 </section>`;
@@ -69,4 +75,28 @@ test("no comment parameter: no notice, URL untouched", () => {
   const { window, text } = page("?x=1");
   assert.deepEqual(text, []);
   assert.equal(window.location.href, "https://blog.test/post?x=1#comments");
+});
+
+test("every success word shows its own line, an error code needs a dot", () => {
+  assert.deepEqual(page("?comment=posted").text, ["Posted."]);
+  assert.deepEqual(page("?comment=forgotten").text, ["Forgotten."]);
+  assert.deepEqual(page("?comment=error&code=auth.forbidden").text, ["Not yours."]);
+  // A success word given as the code, or a code given as the result, shows nothing it should not.
+  assert.deepEqual(page("?comment=error&code=posted").text, ["Generic error."]);
+  assert.deepEqual(page("?comment=auth.forbidden").text, []);
+  assert.equal(page("?comment=posted").window.sessionStorage.getItem("draft:https://blog.test/post/comments"), null, "a posted comment drops its draft");
+});
+
+test("a reply link sets the hidden target and names who it answers; cancel clears it", () => {
+  const { window } = page("");
+  const d = window.document, form = d.querySelector(".comment-form");
+  const bar = form.querySelector(".replying"), target = form.querySelector("[name=reply_to]");
+  assert.equal(bar.hidden, true);
+  d.querySelector("a.reply").dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  assert.equal(target.value, "7");
+  assert.equal(bar.hidden, false);
+  assert.equal(bar.querySelector("span").textContent, "Replying to Ann");
+  bar.querySelector("button").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  assert.equal(target.value, "");
+  assert.equal(bar.hidden, true);
 });
