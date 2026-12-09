@@ -1,0 +1,2 @@
+# why: one line in secure() adds `Access-Control-Allow-Origin: *` to a GET/HEAD search answer for an `Origin: null` request, so Spring's live search works in the editor's sandboxed preview (#635); measured 4983 on this PR's head (my local gzip -9 of the stripped entry matched CI's 4962 on the previous head exactly), +3 margin; CI's number on the final head is checked in the PR
+entry 68

@@ -1,5 +1,5 @@
 {
- "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three",
+ "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659)",
  "times_s": {
   "admin-comments.test.mjs": 29.2,
   "cron-failure.test.mjs": 8.2,
@@ -112,6 +112,7 @@
   "plan-profile.test.mjs": 23.8,
   "plugin-marker.test.mjs": 75.1,
   "preview-parity.test.mjs": 60,
+  "preview-search-cors.test.mjs": 14.3,
   "post-excerpt.test.mjs": 24.7,
   "post-files.test.mjs": 24.5,
   "r2cron-budget.test.mjs": 104.8,
@@ -304,6 +305,7 @@
    "multilang-off-reader.test.mjs",
    "package-updates.test.mjs",
    "plan-profile.test.mjs",
+   "preview-search-cors.test.mjs",
    "r2cron-budget.test.mjs",
    "reader.test.mjs",
    "stats.test.mjs",
