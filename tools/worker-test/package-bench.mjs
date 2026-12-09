@@ -15,12 +15,13 @@ import { packageZip } from "./package-zip.mjs";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-/** D1 as the Worker sees it, over node:sqlite with migrations 0033 and 0036. */
+/** D1 as the Worker sees it, over node:sqlite with migrations 0033, 0036 and 0040. */
 export function fakeD1() {
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE site (id INTEGER PRIMARY KEY, content_version INTEGER NOT NULL DEFAULT 0); INSERT INTO site (id) VALUES (1);");
   db.exec(readFileSync(resolve(ROOT, "migrations/0033_packages.sql"), "utf8"));
   db.exec(readFileSync(resolve(ROOT, "migrations/0036_package_keys.sql"), "utf8"));
+  db.exec(readFileSync(resolve(ROOT, "migrations/0040_package_stopped.sql"), "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     all: async () => ({ results: db.prepare(sql).all(...args) }),
