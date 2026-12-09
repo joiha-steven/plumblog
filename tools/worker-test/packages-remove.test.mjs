@@ -36,8 +36,8 @@ function hashOf(head, files, assets) {
 
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 let springFiles;
-/** The spring theme as `test/paper` at `version`, with no listed files. */
-function themeDoc(version) {
+/** The spring theme as `test/paper` at `version`, listing `assets` (path to bytes; none by default). */
+function themeDoc(version, assets = {}) {
   if (!springFiles) {
     springFiles = {};
     for (const p of walk(SPRING).sort()) {
@@ -49,7 +49,8 @@ function themeDoc(version) {
   }
   const files = { ...springFiles };
   files["theme.toml.json"] = JSON.stringify({ ...JSON.parse(files["theme.toml.json"]), name: "paper", id: "test/paper", version });
-  return { id: "test/paper", api: 2, name: "paper", version, hash: hashOf("plumblog-theme", files, {}), files };
+  const shas = Object.fromEntries(Object.entries(assets).map(([p, x]) => [p, sha(x)]));
+  return { id: "test/paper", api: 2, name: "paper", version, hash: hashOf("plumblog-theme", files, shas), files, assets: shas };
 }
 
 /** A plugin `id` at `version` listing `assets` (path to bytes): the document and its file bytes. */
@@ -96,6 +97,7 @@ const installTheme = async (doc) => {
   const r = await call("POST", "/packages/themes", { raw: Buffer.from(JSON.stringify(doc)) });
   assert.equal(r.status, 201, r.text);
 };
+const putBlob = (bytes) => call("PUT", `/packages/blobs/${sha(bytes)}`, { raw: Buffer.from(bytes) });
 const remove = (kind, id, version, token) => call("DELETE", `/packages/${kind}s/${id}/${version}`, { token });
 const use = (id, version) => call("PUT", "/packages/plugins/active", { body: { id, version } });
 const off = (id) => call("PUT", "/packages/plugins/active", { body: { id, off: true } });
@@ -259,4 +261,17 @@ test("a remove and an install sharing its file at once: a file is kept, refused 
       assert.match(detail, new RegExp(`reinstall[^\\n]*test/new@1\\.0\\.${i}`), "a lost file is said in the system log");
     }
   }
+});
+
+test("a theme and a plugin sharing a file: removing one keeps it, removing both deletes it", async () => {
+  const shared = "shared across kinds";
+  assert.equal((await putBlob(shared)).status, 204);
+  const theme = themeDoc("5.0.0", { "x.png": shared });
+  await installTheme(theme);
+  const p = plugin("test/kinds", "1.0.0", { "x.png": shared });
+  await installPlugin(p);
+  assert.equal((await remove("theme", "test/paper", "5.0.0")).status, 200);
+  assert.ok(has(blob(shared)), "the plugin still names it");
+  assert.equal((await remove("plugin", "test/kinds", "1.0.0")).status, 200);
+  assert.ok(!has(blob(shared)), "no document names it now");
 });
