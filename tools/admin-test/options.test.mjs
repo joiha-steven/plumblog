@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings/appearance" });
-for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame", "ResizeObserver"]) {
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "Event", "CustomEvent", "addEventListener", "removeEventListener", "requestAnimationFrame", "ResizeObserver"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -281,13 +281,20 @@ test("Appearance: only changed keys are sent, with typed values", async () => {
   s.box.querySelectorAll("#app-links input")[1].value = "second";
   s.box.querySelectorAll("#app-links input")[1].dispatchEvent(new win.Event("input", { bubbles: true }));
   assert.equal(s.save().disabled, false);
+  // The document is shared by every test: only the toasts this save adds count.
+  // A new toast replaces the old one: compare the elements, not the count.
+  const toastsBefore = new Set(document.querySelectorAll(".toast"));
   await s.submit();
   const w = s.writes();
   const sent = Object.fromEntries(w.map((c) => [c.path.split("/").pop(), c.body.value]));
   assert.deepEqual(sent, { accent: { light: "#112233", dark: "#e2a3d2" }, dense: false, links: ["x", "second"], logo: 7, size: 35, style: "b", title: "Hi there" });
   assert.ok(w.every((c) => c.method === "PUT" && c.path.startsWith("/api/v1/themes/spring/options/")));
   assert.equal(typeof w.find((c) => c.path.endsWith("/size")).body.value, "number");
-  assert.match(s.$("form [role=status]").textContent, /Saved/);
+  // Nothing left unsaved: the Save bar goes, and its confirmation outlives it as one toast.
+  assert.equal(s.$("form .save-bar").hidden, true);
+  await settle();
+  const toasts = [...document.querySelectorAll(".toast")].filter((x) => !toastsBefore.has(x));
+  assert.deepEqual(toasts.map((x) => x.textContent), ["Saved."], "exactly one new toast, and it says Saved");
   assert.equal(s.save().disabled, true, "saved: nothing left to send");
   await s.submit();
   assert.equal(s.writes().length, 7, "a second save sends nothing");
@@ -325,7 +332,7 @@ test("Appearance: a server error lands on its field, the other keys still save",
   assert.equal(s.$("#app-title").getAttribute("aria-invalid"), "true");
   assert.match(s.$("#app-title").getAttribute("aria-describedby"), /app-title-err/);
   assert.equal(s.$("#app-dense-err").hidden, true);
-  assert.match(s.$("form [role=status]").textContent, /not saved/);
+  assert.match(s.$("form .save-bar [role=status]").textContent, /not saved/);
   assert.equal(s.save().disabled, false, "the failed key can be sent again");
 });
 
@@ -360,20 +367,20 @@ test("Appearance: reset all asks first, then deletes every stored option", async
   assert.deepEqual(s.writes().map((c) => [c.method, c.path]), [["DELETE", "/api/v1/themes/spring/options"]]);
   assert.equal(s.$("#app-size").value, "55");
   assert.equal(s.$("#app-title").value, "Hello");
-  assert.match(s.$("form [role=status]").textContent, /back to its default/);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /back to its default/);
 });
 
 test("Appearance: offline turns Save off with a message, and back on when the network returns", async () => {
   const s = await mount("appearance", { offline: true });
-  assert.match(s.$("form [role=status]").textContent, /offline/i);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /offline/i);
   s.type("#app-title", "x");
   assert.equal(s.save().disabled, true);
   s.go(false);
-  assert.equal(s.$("form [role=status]").textContent, "");
+  assert.equal(s.$("form .reset-row [role=status]").textContent, "");
   assert.equal(s.save().disabled, false);
   s.go(true);
   assert.equal(s.save().disabled, true);
-  assert.match(s.$("form [role=status]").textContent, /offline/i);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /offline/i);
 });
 
 test("Appearance: a list takes up to max_items and drops blank lines", async () => {
@@ -597,13 +604,13 @@ test("Appearance: the color control on a failed save, offline and without permis
   s.type("#app-accent-light", "#123456");
   await s.submit();
   assert.equal(s.$("#app-accent-err").hidden, false);
-  assert.match(s.$("form [role=status]").textContent, /not saved/);
+  assert.match(s.$("form .save-bar [role=status]").textContent, /not saved/);
 
   s = await mount("appearance", { offline: true, stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
   s.click(swatches(s, "light").theme);
   assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "offline, the swatches still work on the page");
   assert.equal(s.save().disabled, true);
-  assert.match(s.$("form [role=status]").textContent, /offline/i);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /offline/i);
 });
 
 test("Appearance: one offered choice is shown as text, with nothing to pick or reset", async () => {
@@ -1382,4 +1389,119 @@ test("Appearance: unsaved theme options hold a settings link and ask before leav
   assert.equal(document.querySelector(".confirm strong").textContent, en["admin.settings.leave_title"]);
   assert.equal(s.$("#app-size").value, "35", "the edit is still there");
   assert.equal(win.location.pathname, "/admin/settings/appearance");
+});
+
+// The Save bar of General (settings-savebar.ts), on the option forms: only with edits, Reset all stays.
+test("Appearance: the Save bar shows only while there are edits; Discard puts the saved values back", async () => {
+  const s = await mount("appearance", { stored: { size: 20 } });
+  const bar = () => s.$("form .save-bar");
+  const resetAll = () => [...s.box.querySelectorAll("form button")].find((b) => b.textContent === "Reset all to defaults");
+  assert.equal(bar().hidden, true, "clean: hidden");
+  assert.ok(resetAll() && !resetAll().closest(".save-bar"), "Reset all is not in the bar");
+  assert.equal(resetAll().disabled, false, "and works without an edit");
+  const values = () => ({ size: s.$("#app-size").value, title: s.$("#app-title").value, dense: s.$("#app-dense").checked, style: s.$("#app-style [aria-pressed=true]")?.textContent });
+  const before = values();
+  s.type("#app-size", "35");
+  assert.equal(bar().hidden, false, "dirty: shown");
+  assert.notEqual(win.document.activeElement, s.save(), "appearing does not take focus");
+  s.type("#app-size", "20");
+  assert.equal(bar().hidden, true, "the edit undone: hidden again");
+  // A number, a text, a toggle and a choice: Discard puts every kind back.
+  s.type("#app-size", "41");
+  s.type("#app-title", "Changed");
+  s.flip("#app-dense");
+  s.click(s.$("#app-style").querySelectorAll("button")[1]);
+  assert.notDeepEqual(values(), before);
+  s.type("#app-size", "x"); // a bad value: its error goes with Discard too
+  await s.submit();
+  assert.equal(s.$("#app-size-err").hidden, false);
+  const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
+  discard.focus();
+  discard.click();
+  await tick();
+  assert.deepEqual(values(), before);
+  assert.equal(s.$("#app-size-err").hidden, true);
+  assert.equal(s.$("#app-size").getAttribute("aria-invalid"), null);
+  assert.equal(bar().hidden, true, "clean again: hidden");
+  assert.equal(win.document.activeElement, s.$("form h4.grp"), "focus moves to the form's first heading, not to <body>");
+  assert.equal(s.writes().length, 0, "Discard sends nothing");
+  // A clean form lets a link go; an edited one holds it.
+  assert.equal(s.$("form").dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), true);
+  s.type("#app-size", "36");
+  assert.equal(s.$("form").dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), false);
+});
+
+test("Appearance: a save that fails keeps the bar with its message; offline shows by Reset all", async () => {
+  const s = await mount("appearance", { fail: { "PUT /api/v1/themes/spring/options/size": { code: "network", status: 0 } } });
+  s.type("#app-size", "35");
+  s.save().focus();
+  await s.submit();
+  assert.equal(s.$("form .save-bar").hidden, false, "still unsaved: the bar stays");
+  assert.match(s.$("form .save-bar [role=status]").textContent, /not saved/);
+  s.go(true);
+  const note = [...s.box.querySelectorAll("form [role=status]")].find((x) => !x.closest(".save-bar"));
+  assert.match(note.textContent, /offline/i, "offline is said by Reset all, where it shows without edits too");
+  assert.equal(s.save().disabled, true);
+  s.go(false);
+  assert.equal(note.textContent, "");
+});
+
+test("Appearance: a clean form's Reset all says its result by the button; the bar stays hidden", async () => {
+  const s = await mount("appearance", { stored: { size: 20 } });
+  s.click([...s.box.querySelectorAll("form button")].find((b) => b.textContent === "Reset all to defaults"));
+  s.click(s.$("[role=group][aria-label='Reset all to defaults']").querySelector("button.danger"));
+  await settle();
+  const note = [...s.box.querySelectorAll("form [role=status]")].find((x) => !x.closest(".save-bar"));
+  assert.match(note.textContent, /back to its default/);
+  assert.equal(s.$("form .save-bar").hidden, true, "nothing unsaved after a reset");
+});
+
+test("Appearance: a reset of a clean form never shows the Save bar, not even while it is sent", async () => {
+  const s = await mount("appearance", { stored: { size: 20 }, hold: true });
+  const bar = s.$("form .save-bar");
+  s.click([...s.box.querySelectorAll("form button")].find((b) => b.textContent === "Reset all to defaults"));
+  s.click(s.$("[role=group][aria-label='Reset all to defaults']").querySelector("button.danger"));
+  await tick();
+  assert.deepEqual(s.writes().map((c) => c.method), ["DELETE"], "the DELETE is on its way");
+  assert.equal(bar.hidden, true, "Reset all: no empty bar while the DELETE runs");
+  s.release();
+  await settle();
+  assert.equal(bar.hidden, true);
+  // A per-field reset (the field's own Reset) is a write too: still no bar.
+  const t = await mount("appearance", { stored: { size: 20 }, hold: true });
+  t.click(t.$("#app-size").closest(".field").querySelector(".btn-row button"));
+  await tick();
+  assert.deepEqual(t.writes().map((c) => [c.method, c.path.split("/").pop()]), [["PUT", "size"]]);
+  assert.equal(t.$("form .save-bar").hidden, true, "a field's Reset: no bar while it is sent");
+  t.release();
+  await settle();
+  assert.equal(t.$("form .save-bar").hidden, true);
+});
+
+test("Appearance: the connection dropping while the bar shows says so in the bar, beside Save", async () => {
+  const s = await mount("appearance");
+  s.type("#app-size", "35");
+  const line = s.$("form .save-bar [role=status]");
+  assert.equal(line.textContent, "");
+  s.go(true);
+  assert.match(line.textContent, /offline/i, "the reason is in the bar, not only by Reset all");
+  assert.equal(s.save().disabled, true);
+  s.go(false);
+  assert.equal(line.textContent, "");
+  assert.equal(s.save().disabled, false);
+});
+
+test("Appearance: an invalid color code is stopped before Save sends, with the message on its field", async () => {
+  const s = await mount("appearance");
+  s.type("#app-accent-light", "Edited");
+  assert.equal(s.$("form .save-bar").hidden, false, "an edit, even a bad one, shows the bar");
+  await s.submit();
+  assert.equal(s.writes().length, 0, "nothing reaches the server");
+  assert.equal(s.$("#app-accent-err").hidden, false);
+  assert.match(s.$("#app-accent-err").textContent, /Use a color code such as/);
+  // The color control's group carries the error (both codes are one value), and focus goes into it.
+  assert.equal(s.$("#app-accent").getAttribute("aria-invalid"), "true");
+  assert.match(s.$("#app-accent").getAttribute("aria-describedby"), /app-accent-err/);
+  assert.ok(s.$("#app-accent").contains(win.document.activeElement), "focus lands in the color control");
+  assert.equal(s.$("form .save-bar").hidden, false, "still unsaved: the bar stays");
 });

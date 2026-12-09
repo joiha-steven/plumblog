@@ -120,6 +120,8 @@ mod build {
         ("admin.settings.save", "settings"),
         ("admin.settings.saving", "settings"),
         ("admin.settings.saved", "settings"),
+        // The option forms (Appearance, Plugins) share General's Save bar.
+        ("admin.settings.discard", "settings"),
         ("admin.settings.not_saved", "settings"),
         ("admin.settings.offline", "settings"),
         ("admin.settings.err_forbidden", "settings"),

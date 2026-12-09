@@ -1,5 +1,5 @@
 /**
- * General's Save row: a bar stuck to the bottom of the view that exists only while there are
+ * The Save row of General and the option forms (Appearance, Plugins): a bar stuck to the bottom of the view that exists only while there are
  * unsaved edits (hidden otherwise, so it is out of the tab order). It never takes focus when it
  * appears. Discard sends the saved values up (`pb-discard`); `followDiscard` on the box draws the form again.
  */
@@ -47,7 +47,9 @@ export function saveBar(save: HTMLElement, status: HTMLElement, saved: () => Rec
       // The bar goes with the last edit: the confirmation outlives it as a toast.
       if (!edits && !busy && !el.hidden && status.textContent === t("admin.settings.saved")) toast(status.textContent);
       // Hiding the bar under the keyboard's focus would drop it to <body>: it moves to the form's first heading instead.
-      const head = !edits && !busy && el.contains(document.activeElement) ? el.closest("form")?.querySelector<HTMLElement>("h2") : null;
+      // An option form has no h2 (its headings are h3/h4, or none): its first heading, else the form itself.
+      const form = !edits && !busy && el.contains(document.activeElement) ? el.closest("form") : null;
+      const head = form ? (form.querySelector<HTMLElement>("h2") ?? form.querySelector<HTMLElement>("h3, h4") ?? form) : null;
       if (head) {
         head.tabIndex = -1;
         head.focus({ preventScroll: true });
