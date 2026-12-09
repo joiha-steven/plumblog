@@ -71,29 +71,34 @@ export const REDIRECTS_FIRST = "/api/v1/redirects?limit=50";
 export const taxaFirst = (kind: "tags" | "series"): string => `/api/v1/${kind}?limit=50`;
 
 /**
- * The active theme's type for the editor: the Worker's /admin/editor-type.css (variables and
- * font rules rebuilt from checked values), put in one `<style>` after the admin's own sheet, whose
- * defaults it replaces. Asked at every open (`no-cache`: a 304 when nothing changed), so a theme
- * switch shows the next time the editor opens and in-app navigation needs no page load.
- * Any failure leaves the editor in the admin's own type, with a line in the console.
+ * The active theme's type for the editor: the Worker's /admin/editor-type.css (variables and font
+ * rules rebuilt from checked values) as a stylesheet after the admin's own, whose defaults it
+ * replaces. Started at the route (main.ts) and awaited by the frame, so it runs beside the post
+ * and adds no wait of its own. A new link at every open, its URL new too: a theme switch shows the
+ * next time the editor opens, and in-app navigation needs no page load. A failure or a slow answer (3 s)
+ * leaves the editor in the admin's own type, or in the last theme's.
  */
-const ID = "editor-type";
+let typeLoad: Promise<void> | undefined;
+let typeAt = 0;
 
-export async function loadEditorType(nonce: string): Promise<void> {
-  try {
-    const res = await fetch("/admin/editor-type.css", { cache: "no-cache", credentials: "same-origin", signal: AbortSignal.timeout(3000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const css = await res.text();
-    let el = document.getElementById(ID);
-    if (!css) return el?.remove();
-    if (!el) {
-      el = document.createElement("style");
-      el.id = ID;
-      el.setAttribute("nonce", nonce);
-      document.head.append(el);
-    }
-    if (el.textContent !== css) el.textContent = css;
-  } catch (e) {
-    console.error("editor: the theme's type did not load; the editor keeps the admin's own", e);
-  }
+export function startEditorType(): void {
+  // The boot's start and the route's, a moment apart, are one.
+  if (Date.now() - typeAt < 2000) return;
+  typeAt = Date.now();
+  const old = document.querySelector("link[data-editor-type]");
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.setAttribute("data-editor-type", "");
+  link.href = `/admin/editor-type.css?${typeAt}`;
+  typeLoad = new Promise<void>((done) => {
+    link.onload = () => (old?.remove(), done());
+    link.onerror = () => (link.remove(), done());
+    setTimeout(done, 3000);
+    document.head.append(link);
+  });
 }
+
+export const editorTypeReady = (): Promise<void> => {
+  if (!typeLoad) startEditorType();
+  return typeLoad as Promise<void>;
+};

@@ -378,7 +378,7 @@ impl Theme {
             &schema,
             &asset,
         )?;
-        let editor_css = editor_css(&manifest.fonts, &faces_css);
+        let editor_css = editor_css(&manifest.fonts, &format!("{assets_url}/fonts"));
         // The engine's variables: after the core sheets (which hold the defaults), before the
         // theme's own rules, which read them.
         style_css.insert_str(0, manifest.fonts.vars_css.as_deref().unwrap_or_default());
@@ -1400,14 +1400,18 @@ fn add_templates(
 
 /// The type the admin editor takes from the theme: the declared values as variables (and the
 /// font rules, unless the admin already has the set's files), rebuilt by `editor_css::sanitize`
-/// so that nothing of the manifest reaches the admin as CSS. Empty for a theme with no
-/// `[typography]` or one converted by an older `blog`: the editor keeps the admin's own type.
-fn editor_css(fonts: &Fonts, faces_css: &str) -> String {
+/// so that nothing of the manifest reaches the admin as CSS. Only the manifest's own inline
+/// engine output is read: never a file of the theme. Empty for a theme with no `[typography]`
+/// or one converted by an older `blog`: the editor keeps the admin's own type.
+fn editor_css(fonts: &Fonts, fonts_url: &str) -> String {
     let Some(vars) = &fonts.editor_css else {
         return String::new();
     };
-    let faces = if fonts.editor_baked { "" } else { faces_css };
-    crate::editor_css::sanitize(&format!("{faces}{vars}"))
+    let faces = match (&fonts.faces_css, fonts.editor_baked) {
+        (Some(css), false) => css.replace("{{fonts}}", fonts_url),
+        _ => String::new(),
+    };
+    crate::editor_css::sanitize(&format!("{faces}{vars}"), &format!("{fonts_url}/"))
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped

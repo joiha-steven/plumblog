@@ -68,13 +68,27 @@ const items = page.locator("nav.side").getByRole("list").first().getByRole("list
 check((await items.count()) >= 7 && (await items.getByRole("link").count()) === (await items.count()), "the rail's nav is a list of named links");
 await page.setViewportSize({ width: 466, height: 700 });
 
-// An in-app open (no page load): the editor asks for the theme's type itself, so it is there too.
+// An in-app open (no page load): the editor asks for the theme's type itself, so it is there too. The
+// sheet is answered by the test (a different measure each time it is asked), standing for a theme switch
+// between two opens: each open must show the sheet of its own time, not the first one.
+let sheets = 0;
+await page.route("**/admin/editor-type.css*", (route) => {
+  sheets++;
+  return route.fulfill({ contentType: "text/css", body: `:root{--ty-measure:${40 + sheets}ch;}` });
+});
+const measure = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ty-measure").trim());
 await page.locator("a.row").first().click();
 await page.waitForSelector(".cm-content");
-check(
-  await page.evaluate(() => !!document.getElementById("editor-type") && getComputedStyle(document.documentElement).getPropertyValue("--ty-measure").trim() !== "64ch"),
-  "the editor opened from the list has the theme's type",
-);
+const first = await measure();
+check(/^4\dch$/.test(first), `the editor opened from the list has the theme's type (${first})`);
+await page.goBack();
+await page.waitForSelector("a.row");
+await page.waitForTimeout(2200); // the boot's and the route's starts are one only within 2 s
+await page.locator("a.row").first().click();
+await page.waitForSelector(".cm-content");
+const second = await measure();
+check(/^4\dch$/.test(second) && second !== first, `after a theme switch the next open shows the new type (${first} then ${second})`);
+await page.unroute("**/admin/editor-type.css*");
 
 await page.setViewportSize({ width: 390, height: 700 });
 await page.goto(`${base}/admin/posts/1`);

@@ -9,8 +9,18 @@
 
 use std::fmt::Write as _;
 
-/// The sheet's allowed content, or an empty string when none of `css` is allowed.
-pub(crate) fn sanitize(css: &str) -> String {
+/// The largest sheet read at all (the engine's own is under 10 KB), and the most selectors in a
+/// `:lang()` list.
+const MAX_INPUT: usize = 64 * 1024;
+const MAX_LANGS: usize = 64;
+
+/// The sheet's allowed content, or an empty string when none of `css` is allowed. `fonts` is
+/// the folder (with its trailing `/`) the theme's own font files are served from: a font URL
+/// outside it is not used, so a theme cannot make the admin request anything else.
+pub(crate) fn sanitize(css: &str, fonts: &str) -> String {
+    if css.len() > MAX_INPUT {
+        return String::new();
+    }
     let mut out = String::new();
     let mut rest = css.trim_start();
     while !rest.is_empty() {
@@ -27,7 +37,7 @@ pub(crate) fn sanitize(css: &str) -> String {
         }
         let head = head.trim();
         if head == "@font-face" {
-            if let Some(rule) = font_face(body) {
+            if let Some(rule) = font_face(body, fonts) {
                 out.push_str(&rule);
             }
         } else if let Some(sel) = selector(head)
@@ -55,7 +65,8 @@ fn selector(s: &str) -> Option<String> {
                     && t.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
             })
     };
-    (!items.is_empty() && items.iter().all(tag)).then(|| items.join(","))
+    (!items.is_empty() && items.len() <= MAX_LANGS && items.iter().all(tag))
+        .then(|| items.join(","))
 }
 
 fn decls(body: &str) -> impl Iterator<Item = (&str, &str)> {
@@ -115,7 +126,7 @@ fn length(s: &str, max: f64) -> bool {
         || s.len() > 120
         || !s
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " .+*/(),-".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || " .+*(),-".contains(c))
     {
         return false;
     }
@@ -157,10 +168,9 @@ fn length(s: &str, max: f64) -> bool {
     depth == 0 && flush(&mut run, &mut kind)
 }
 
-/// A same-origin path to a woff2 file: no scheme, no host, no `..`.
-fn font_path(p: &str) -> bool {
-    p.starts_with('/')
-        && !p.starts_with("//")
+/// A woff2 file in the theme's own font folder `fonts`: no scheme, no host, no `..`.
+fn font_path(p: &str, fonts: &str) -> bool {
+    p.starts_with(fonts)
         && !p.contains("..")
         && p.rsplit('.').next() == Some("woff2")
         && p.len() <= 200
@@ -179,12 +189,12 @@ fn name(v: &str) -> bool {
 }
 
 /// `url("/path.woff2") format("woff2")` and `local("Name")`, comma separated.
-fn src(v: &str) -> bool {
+fn src(v: &str, fonts: &str) -> bool {
     v.split(',').map(str::trim).all(|item| {
         if let Some(r) = item.strip_prefix("url(\"")
             && let Some((path, tail)) = r.split_once("\")")
         {
-            return font_path(path) && matches!(tail.trim(), "" | "format(\"woff2\")");
+            return font_path(path, fonts) && matches!(tail.trim(), "" | "format(\"woff2\")");
         }
         item.strip_prefix("local(")
             .and_then(|r| r.strip_suffix(')'))
@@ -217,13 +227,13 @@ fn weight(v: &str) -> bool {
 
 /// One `@font-face` rule with only the checked descriptors; `font-display` is always `optional`
 /// in the editor (a late face is skipped, never swapped in under the writer's cursor).
-fn font_face(body: &str) -> Option<String> {
+fn font_face(body: &str, fonts: &str) -> Option<String> {
     let (mut family, mut source) = (false, false);
     let mut out = String::from("@font-face{");
     for (n, v) in decls(body) {
         let ok = match n {
             "font-family" => name(v),
-            "src" => src(v),
+            "src" => src(v, fonts),
             "font-style" => matches!(v, "normal" | "italic" | "oblique"),
             "font-weight" => weight(v),
             "unicode-range" => unicode_range(v),
@@ -246,7 +256,12 @@ fn font_face(body: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize;
+    use super::{MAX_LANGS, sanitize as clean};
+
+    const FONTS: &str = "/assets/f/";
+    fn sanitize(css: &str) -> String {
+        clean(css, FONTS)
+    }
 
     #[test]
     fn what_the_engine_writes_passes() {
@@ -282,6 +297,11 @@ mod tests {
             "@font-face{font-family:a;src:url(\"https://evil.test/x.woff2\")}",
             "@font-face{font-family:a;src:url(\"/../x.woff2\")}",
             "@font-face{font-family:a;src:url(\"/x.svg\")}",
+            "@font-face{font-family:a;src:url(\"/api/v1/x.woff2\")}",
+            "@font-face{font-family:a;src:url(\"/assets/other/x.woff2\")}",
+            "@font-face{font-family:a;src:url(\"/assets/f/../../api/x.woff2\")}",
+            ":root{--ty-size:1rem/*;--ty-strong:700}body{display:none}:root{--ty-lh:2;--ty-head:700 */}",
+            ":root{--ty-size:calc(1rem /* x */);--ty-strong:700}",
         ] {
             let got = sanitize(bad);
             for s in [
@@ -315,6 +335,32 @@ mod tests {
         // A value that would end the rule early leaves nothing after it to read.
         let got = sanitize(":root{--ty-font:\"Inter\" , \"a\\\"};--ty-strong:700;}");
         assert_eq!(got, "", "{got}");
+    }
+
+    #[test]
+    fn a_comment_cannot_open_or_close_in_a_value() {
+        for v in ["1rem/*", "*/1rem", "calc(1rem/2)", "1rem /* x */"] {
+            let got = sanitize(&format!(":root{{--ty-size:{v};--ty-strong:700;}}"));
+            assert_eq!(got, ":root{--ty-strong:700;}", "{v} -> {got}");
+        }
+    }
+
+    #[test]
+    fn a_lang_list_has_a_length_limit() {
+        let list = |n: usize| {
+            (0..n)
+                .map(|i| format!(":lang(a{})", "b".repeat(i % 3)))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        assert!(!sanitize(&format!("{}{{--ty-font:Inter;}}", list(MAX_LANGS))).is_empty());
+        assert_eq!(
+            sanitize(&format!("{}{{--ty-font:Inter;}}", list(MAX_LANGS + 1))),
+            ""
+        );
+        assert_eq!(sanitize(&" ".repeat(70_000)), "");
+        let big = format!(":root{{--ty-font:Inter;}}{}", " ".repeat(70_000));
+        assert_eq!(sanitize(&big), "");
     }
 
     #[test]

@@ -40,7 +40,7 @@ import type { Sync } from "./sync";
 import { wordCount } from "./goal";
 import { previewProblem } from "./preview";
 import { roving } from "./roving";
-import { loadEditorType, postOnce } from "../early";
+import { editorTypeReady, postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
@@ -139,7 +139,6 @@ const newTab = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16
 
 /** The editor without its frame (main.ts: the frame chunk failed or did not come): frame.ts `openEditor` less the frame. */
 export async function openDirect(c: Ctx): Promise<void> {
-  const typed = loadEditorType(c.nonce);
   let post: Post | undefined;
   if (c.id !== undefined) {
     const r = await postOnce(c.api, c.id);
@@ -147,7 +146,7 @@ export async function openDirect(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
-  await typed;
+  await editorTypeReady();
   try {
     await mountEditor({ ...c, post, lang: post ? c.lang : ((await c.site)?.lang ?? c.lang) });
   } catch (e) {

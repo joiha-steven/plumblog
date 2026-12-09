@@ -10,7 +10,7 @@ import { canModerate } from "./comments/logic";
 import { clearAppBadge, refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
-import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
+import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startEditorType, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -100,6 +100,7 @@ function editor(route: Route): void {
   const id = route.id;
   // At once, not after the frame chunk. The editor chunk waits for the frame's paint (frame.ts).
   askPost(id);
+  startEditorType();
   const c: Ctx = {
     root,
     api,
@@ -233,6 +234,7 @@ if (isAuth(first)) {
     // text, so the read-only frame paints right after `me`. A new post asks for nothing more.
     // The editor chunk, a new post's too, waits for the frame's first paint (frame.ts openEditor).
     askPost(current().id);
+    startEditorType();
     void import("./editor/frame").catch(() => undefined);
     void loadArea("editor").catch(() => undefined);
   } else if (first === "posts") prefetch(api, "post", location.search);

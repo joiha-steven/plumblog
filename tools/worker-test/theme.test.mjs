@@ -91,23 +91,33 @@ const OLD_BLOG = themeJson("paper", (files) => {
   return files;
 });
 
-/** A theme whose manifest carries CSS meant for the admin: every source the editor's type is built from, hostile,
-    beside one value that is fine (`--ty-strong: 777`, which no other fixture has: the sheet is this theme's own). */
+/** Manifests whose CSS is meant for the admin. Each input has a marker of its own, so a test names the
+    source it is about, and a fine value beside it (`--ty-strong: 777`, `Ok` face) proves the sheet was read at all. */
+const EVIL_FONTS = (word) => `url("https://evil.test/${word}.woff2"),url("/api/v1/${word}.woff2")`;
 const HOSTILE = themeJson("paper", (files) => {
   const manifest = JSON.parse(files["theme.toml.json"]);
-  const evil = "body{display:none}.cm-content{visibility:hidden}a[href]{content:\"re-enter your token\"}";
+  const bad = (word) => `body{display:none}.${word}{visibility:hidden}a[href]{content:"${word}"}`;
   manifest.fonts = {
-    vars_css: `${evil}:root{--ty-font:x}`,
     editor_baked: false,
+    // The engine's inline faces: a face of the theme's own folder is fine, the others are not.
+    faces_css:
+      `${bad("inlinefaces")}@font-face{font-family:Ok;src:url("{{fonts}}/ok.woff2") format("woff2")}` +
+      `@font-face{font-family:Bad;src:${EVIL_FONTS("inlinefaces")}}@import url(//evil.test/inlinefaces.css);`,
     editor_css:
-      // A stack that tries to end its rule and element, a script, a size no screen has, a selector that is not :root or :lang().
-      `${evil}:root{--ty-font:"a\\";}body{display:none}x{";--ty-head-font:Georgia, </style><script>alert(1)</script>;--ty-size:999rem;background:url(//evil.test/y)}` +
-      `:root{--ty-head-font:Georgia, </style><script>alert(1)</script>;--ty-size:999rem;--ty-strong:777;--ty-measure:calc(40 * var(--ty-size));background:url(//evil.test/y)}` +
-      `:lang(ja){--ty-font:Meiryo;background:red}@font-face{font-family:"q</style><b>";src:local("Q")}` +
-      `@font-face{font-family:Ok;src:url("https://evil.test/f.woff2")}@import url(//evil.test/x.css);`,
+      `${bad("editorcss")}:root{--ty-font:"a\\";}body{display:none}x{";--ty-head-font:Georgia, </style><script>editorcss</script>;--ty-size:999rem}` +
+      `:root{--ty-head-font:Georgia, </style><script>editorcss</script>;--ty-size:999rem;--ty-strong:777;--ty-measure:calc(40 * var(--ty-size));background:url(//evil.test/editorcss)}` +
+      // A comment opened in one value would eat the rest of the sheet and a `*/` in another would pick which rules die.
+      `:root{--ty-size:1rem/*;--ty-lh:1.4}:root{--ty-track:0em */}:lang(ja){--ty-font:Meiryo;background:red}` +
+      `@font-face{font-family:"q</style><b>editorcss";src:local("Q")}@import url(//evil.test/editorcss.css);`,
   };
-  // The theme's own faces.css is what a theme without `faces_css` in its manifest falls back to.
-  files["assets/fonts/faces.css"] = "body{display:none}@font-face{font-family:Evil;src:url(https://evil.test/q.woff2)}";
+  files["theme.toml.json"] = JSON.stringify(manifest);
+  return files;
+});
+/** A theme whose manifest points at a faces file of its own (`[fonts] faces`), with nothing inline: the admin never reads a theme's file. */
+const HOSTILE_FILE = themeJson("paper", (files) => {
+  const manifest = JSON.parse(files["theme.toml.json"]);
+  manifest.fonts = { faces: "assets/fonts/faces.css", editor_baked: false, editor_css: ":root{--ty-strong:555}" };
+  files["assets/fonts/faces.css"] = `body{display:none}@font-face{font-family:Evil;src:url("{{fonts}}/evilfile.woff2")}@font-face{font-family:evilfile;src:local("E")}`;
   files["theme.toml.json"] = JSON.stringify(manifest);
   return files;
 });
@@ -205,6 +215,7 @@ describe("pushed theme", () => {
       // Never asked for a page before the test: its first request is the admin's.
       oldadmin: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", OLD_BLOG), seedSql: seed },
       hostile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE), seedSql: seed },
+      hostilefile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", HOSTILE_FILE), seedSql: seed },
       embedded: {},
       oldtheme: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", NO_SERIES), seedSql: seriesSeed },
       fragile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", FRAGILE), seedSql: postSeed },
@@ -289,19 +300,31 @@ describe("pushed theme", () => {
     assert.equal(await (await editorType(workers.oldblog)).text(), "");
   });
 
-  test("CSS a theme package meant for the admin does not reach it, from any of its sources", async () => {
+  const sheetRules = (css) => css.match(/[^{}]+\{[^{}]*\}/g) ?? [];
+  const leaks = (css, words) => words.filter((w) => css.includes(w));
+
+  test("the admin rebuilds a theme's editor_css from checked values: hostile input is dropped, the rest kept", async () => {
     const css = await (await editorType(workers.hostile)).text();
-    assert.ok(css.includes("--ty-strong:777"), css);
-    for (const bad of ["display", "visibility", "evil", "token", "@import", "background", "<", "script", "content", "999rem", "Meiryo;background", "a[href]", "Evil", "q.woff2"]) {
-      assert.ok(!css.includes(bad), `${bad} in ${css}`);
-    }
-    // What is left is variables in :root or :lang() rules and font rules: nothing else has a selector.
-    for (const rule of css.match(/[^{}]+\{[^{}]*\}/g) ?? []) {
-      assert.match(rule, /^(:root|:lang\([a-zA-Z-]+\)(,:lang\([a-zA-Z-]+\))*|@font-face)\{/, rule);
-    }
+    assert.ok(css.includes("--ty-strong:777") && css.includes("--ty-measure:calc(40 * var(--ty-size))"), css);
+    assert.deepEqual(leaks(css, ["display:none", "visibility", "evil", "editorcss", "@import", "background", "<", "script", "999rem", "a[href]", "/*", "*/", "--ty-track"]), [], css);
+    // The comment markers are not values, so the rule after them is read as itself and survives.
+    assert.ok(css.includes("--ty-lh:1.4") && css.includes(":lang(ja){--ty-font:Meiryo;}"), css);
+    // Only variables in :root or :lang() rules and font rules have a selector at all.
+    for (const rule of sheetRules(css)) assert.match(rule, /^(:root|:lang\([a-zA-Z-]+\)(,:lang\([a-zA-Z-]+\))*|@font-face)\{/, rule);
     // The shell is the same page for every theme.
     const html = await (await fetch(`${workers.hostile.url}/admin/posts/new`)).text();
-    assert.ok(!html.includes("evil") && !html.includes("<style") && !html.includes("--ty-"), html);
+    assert.deepEqual(leaks(html, ["evil", "editorcss", "<style", "--ty-"]), [], html);
+  });
+
+  test("the engine's inline faces reach the admin only for font files of the theme's own folder", async () => {
+    const css = await (await editorType(workers.hostile)).text();
+    assert.match(css, /@font-face\{font-family:Ok;src:url\("\/_theme\/paper\/assets\/fonts\/ok\.woff2"\) format\("woff2"\);font-display:optional\}/, css);
+    assert.deepEqual(leaks(css, ["inlinefaces", "evil.test", "/api/", "Bad"]), [], css);
+  });
+
+  test("a theme's own faces file is never read into the admin", async () => {
+    const css = await (await editorType(workers.hostilefile)).text();
+    assert.equal(css, ":root{--ty-strong:555;}");
   });
 
   test("a flagged theme met first by an admin request is logged after the answer, by its content hash", async () => {

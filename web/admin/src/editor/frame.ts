@@ -16,7 +16,7 @@
 
 import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
-import { loadEditorType, postOnce } from "../early";
+import { editorTypeReady, postOnce } from "../early";
 import { type IconName, icon } from "../icons";
 import { loadArea, num, t } from "../i18n";
 import { HREF } from "../router";
@@ -45,7 +45,6 @@ export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
 export async function openEditor(c: Ctx): Promise<void> {
   // Asked first and in parallel with the post and the font: it adds no time.
   const local = readLocal(c.user, c.id);
-  const typed = loadEditorType(c.nonce);
   let post: Post | undefined;
   if (c.id !== undefined) {
     const r = await postOnce(c.api, c.id);
@@ -59,7 +58,7 @@ export async function openEditor(c: Ctx): Promise<void> {
   // a second at most. Already in (a post, usually): no wait.
   // The first family only: load() of the whole list rejects at once when any face in it fails,
   // and Inter-fallback (local Arial or Liberation Sans) fails where neither is installed (some Linux).
-  await typed;
+  await editorTypeReady();
   const face = getComputedStyle(document.documentElement).getPropertyValue("--ty-font").split(",")[0];
   await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
   if (!c.live()) return;
