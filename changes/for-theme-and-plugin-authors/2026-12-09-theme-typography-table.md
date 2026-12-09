@@ -1,0 +1,1 @@
+- A theme can declare `[typography]` in `theme.toml` (`engine = 1` and a `font_set`) and drop its own `[fonts]` table and `faces.css`: the core then writes the font rules, the preload list and the per-script system fonts. `blog theme check` expects the set's font files in `assets/fonts`.

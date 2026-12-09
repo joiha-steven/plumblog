@@ -1,7 +1,4 @@
 /* System log: entries under day headings; each is a button that opens its detail in place. */
-/* The log sits in Settings' content column, which already has the page gutter; its section takes the column's full width
-   (not the form measure), so the filters stay on one line and the rows keep their three columns. */
-.log-sec { max-width: none; }
 .log-days { display: grid; gap: var(--sp-16); padding: 0 0 var(--sp-16); }
 .log-day-h { padding-bottom: var(--sp-6); color: var(--muted); }
 .log-rows { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }

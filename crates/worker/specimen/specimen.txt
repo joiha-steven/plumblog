@@ -1,0 +1,138 @@
+title: Setting type for the screen
+date: 2024-01-01
+lang: en
+tags: specimen
+excerpt: One post that uses every element the reader can draw, so a change to the type or the layout can be judged on all of them at once.
+
+A page is read before it is looked at. Good type gets out of the way, so the reader keeps the thread of the *argument* and forgets the font. This post is the test bench: it has **strong** words, ~~struck-out~~ words, ==a highlight==, =={green}a green one==, ++an underline++, a [link to a page](https://example.com/notes), and `inline code` such as `line-height: 1.7`. A footnote sits at the end of this sentence.[^measure]
+
+# A first-level heading inside the text
+## Why the measure matters
+Lines of about sixty-six characters let the eye return to the next line without hunting for it. Shorter lines chop the sentence up; longer ones lose the reader on the way back. The width of the column is the single number that does most for comfort, and it should come from the type size, not from the screen.
+
+A second paragraph follows, because spacing between paragraphs is half of what a layout does. It is long enough to wrap on a phone, and it carries a word with a Vietnamese-style stack of marks, "Việt", and a quotation mark pair: “like this”, and ‘this’.
+
+### What a heading must do
+A third-level heading has less room above it than a second-level one, and the text under it should sit close.
+
+#### A small heading
+Fourth-level headings are rare, but they have to be there when a long guide needs them.
+
+> A book is a machine to think with.
+>
+> The page is the part of the machine that touches the reader.
+
+The quote above has two paragraphs. A plain quote is quiet: a rule on the left and the same text size.
+
+> [!NOTE]
+> A note adds context the reader may skip. It can hold `code` and a [link](https://example.com).
+
+> [!TIP]
+> A tip saves time. Keep it to one idea.
+
+> [!IMPORTANT]
+> An important box holds the one fact the reader must not miss.
+
+> [!WARNING]
+> A warning tells the reader what may go wrong, and why.
+
+> [!CAUTION]
+> A caution is for the step that cannot be undone.
+
+## Lists
+- Plain items, one line each
+- An item that is long enough to wrap onto a second line on a narrow screen, so the hanging indent can be checked
+  - A nested item
+  - Another nested item, with *emphasis*
+    - And a third level
+- The last plain item
+
+1. First, set the width of the column.
+2. Then set the size and the line height.
+   1. The size comes before the height.
+   2. The height is counted in lines.
+3. Last, look at the page at three widths.
+
+- [x] Measure under seventy characters
+- [x] Body text at sixteen pixels or more
+- [ ] Check the page in dark mode
+  - [ ] And with the largest system font
+
+## A wide table
+The table below has seven columns, more than the text column can hold.[^room]
+
+| Style | Size | Line height | Measure | Weight | Tracking | Notes |
+|:--|--:|:-:|--:|--:|--:|:--|
+| Writer | 17–19 px | 1.7 | 66 ch | 400 | 0 | Text first, like a writing app |
+| Book | 18–20 px | 1.65 | 60 ch | 400 | 0.005 em | Serif, warm paper |
+| Magazine | 17–19 px | 1.6 | 70 ch | 400 | 0 | Display titles, wider column |
+
+## A small table
+A short table stays in the column, even right after a long note.[^short]
+
+| Item | Value |
+|:--|--:|
+| Line height | 1.7 |
+| Measure | 66 ch |
+
+| Term | Meaning |
+|:--|:--|
+| Measure | The number of characters on a line, which sets how far the eye travels before it has to find the next line. Too short and the text feels choppy, too long and readers lose their place. |
+
+## Code
+A block with no language has no header:
+
+```
+plain text in a block
+no language, no colors
+```
+
+And one with a language, with a line long enough to need the room beside the column:
+
+```rust
+fn column_width(font_size: f32, characters: f32) -> f32 {
+    // About 66 characters is a comfortable line; the width follows the type size, not the screen.
+    let long_line = "a long line of code that is wider than the text column and has to scroll or use the margin";
+    font_size * characters * 0.5 + long_line.len() as f32 * 0.0
+}
+```
+
+## Math
+A formula can sit in a sentence, like $E = mc^2$ or $x_{n+1} = x_n - \frac{f(x_n)}{f'(x_n)}$, without pushing its line apart. A larger one stands alone:
+
+$$
+\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}
+$$
+
+A very long one has to scroll in its own box instead of widening the page:
+
+$$
+S = a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{11} + a_{12} + a_{13} + a_{14} + a_{15} + a_{16}
+$$
+
+## Pictures
+A picture in the text column, with a caption:
+
+![A plum-coloured gradient with two soft shapes](/specimen/figure.svg "Figure 1. A picture the width of the text column.")
+
+A wide picture uses some of the room beside the column:
+
+![A wide plum-coloured band with soft shapes](/specimen/wide.svg#wide "Figure 2. A wide picture, a little wider than the text.")
+
+A full-width picture runs from one edge of the screen to the other:
+
+![A very wide plum-coloured band](/specimen/full.svg#full "Figure 3. A full-width picture.")
+
+## A video
+https://www.youtube.com/watch?v=dQw4w9WgXcQ
+
+## A long word
+Some words do not fit a phone: Pneumonoultramicroscopicsilicovolcanoconiosis, and an address that never breaks, https://example.com/a/very/long/path/that/keeps/going/and/going/until/it/is/longer/than/any/phone/screen/could/ever/hold. They must wrap inside the column, not push the page sideways.
+
+## Footnotes
+The two notes below are tied to the text above.[^second]
+
+[^measure]: The measure is the width of a line of text, counted in characters.
+[^second]: A second note, longer than the first, so that a margin note or a bottom note has more than one line to show, and the way it wraps can be seen.
+[^room]: This note sits in the margin beside the sentence on a wide screen, right where the table below wants to spread out, so the two must not run into each other. It is long on purpose, to fill several lines of the margin.
+[^short]: This note is long on purpose. It sits in the margin beside the sentence and runs well past it, to show that a table which fits the column is not pushed down to wait for it. Only a table that really reaches into the margin has to start below a note, and this one does not.

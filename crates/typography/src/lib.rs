@@ -23,8 +23,9 @@ pub use faces::Scope;
 pub use floor::{Finding, FindingCode, MIN_BODY_PX, measure_chars};
 pub use lang::normalize_lang;
 pub use profile::{Families, Profile, ProfileFace, Track, Weights};
-pub use set::{Metrics, set_json, set_label, set_names};
+pub use set::{Metrics, set_files, set_json, set_label, set_names};
 pub use size::Ramp;
+
 pub use tokens::{Token, admin_map_ts, tokens};
 
 use lang::{Coverage, coverage};
@@ -43,7 +44,8 @@ pub struct Resolved {
     pub findings: Vec<Finding>,
 }
 
-/// Resolve a declaration.
+/// Resolve a declaration once for a page; see [`Prepared`] to do the set-up once and answer
+/// many pages (the Worker does).
 ///
 /// `lang` is the page language and `also` the languages the page shows text in besides it (a
 /// list that carries other languages' titles); tags are normalised ([`normalize_lang`]).
@@ -59,21 +61,136 @@ pub fn resolve(
     fonts_base: &str,
     scope: Scope<'_>,
 ) -> Result<Resolved, Error> {
-    decl.validate()?;
-    let lang = normalize_lang(lang);
-    let mut langs = vec![lang.clone()];
+    Ok(Prepared::new(decl, fonts_base)?.resolve(lang, also, scope))
+}
+
+/// A declaration checked and resolved once: the set parsed, the profile and the variable block
+/// built. What changes per page (preload, findings) is answered from it without parsing again.
+#[derive(Debug)]
+pub struct Prepared {
+    decl: Declaration,
+    fonts_base: String,
+    set: Option<set::Set>,
+    profile: Profile,
+    vars_css: String,
+}
+
+impl Prepared {
+    /// # Errors
+    /// A declaration [`Declaration::validate`] refuses, an unknown set, or a size that cannot
+    /// be drawn.
+    pub fn new(decl: &Declaration, fonts_base: &str) -> Result<Self, Error> {
+        decl.validate()?;
+        let mut profile = core_profile();
+        apply_overrides(&mut profile, decl)?;
+        let mut prepared = Self {
+            decl: decl.clone(),
+            fonts_base: fonts_base.to_owned(),
+            set: None,
+            profile,
+            vars_css: String::new(),
+        };
+        if decl.engine.is_some() {
+            let name = decl.font_set.as_deref().ok_or(Error::NoSet)?;
+            let set = set::load(name).ok_or_else(|| Error::UnknownSet(name.to_owned()))?;
+            apply_set(&mut prepared.profile, decl, name, &set);
+            prepared.vars_css = format!(
+                "{}{}",
+                vars::vars_css(&prepared.profile, &core_profile()),
+                vars::script_css(&set)
+            );
+            prepared.set = Some(set);
+        }
+        Ok(prepared)
+    }
+
+    /// The `:root{...}` block and the per-script `:lang()` rules; empty at level 0. Goes after
+    /// the core sheets and before the theme's own CSS.
+    #[must_use]
+    pub fn vars_css(&self) -> &str {
+        &self.vars_css
+    }
+
+    #[must_use]
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    /// The `@font-face` rules; empty at level 0.
+    #[must_use]
+    pub fn faces_css(&self, scope: Scope<'_>) -> String {
+        self.set.as_ref().map_or_else(String::new, |s| {
+            faces::faces_css(s, &self.fonts_base, scope)
+        })
+    }
+
+    /// The languages the set preloads extra subsets for (`by_lang`), normalised.
+    #[must_use]
+    pub fn languages(&self) -> Vec<String> {
+        self.set
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.scripts.by_lang.keys().cloned().collect())
+    }
+
+    /// Font URLs to preload for a page in `lang`, also showing text in `also`.
+    #[must_use]
+    pub fn preload(&self, lang: &str, also: &[&str]) -> Vec<String> {
+        self.set.as_ref().map_or_else(Vec::new, |s| {
+            faces::preload(s, &self.fonts_base, &langs_of(lang, also))
+        })
+    }
+
+    /// Everything for one page.
+    #[must_use]
+    pub fn resolve(&self, lang: &str, also: &[&str], scope: Scope<'_>) -> Resolved {
+        let lang = normalize_lang(lang);
+        let Some(set) = &self.set else {
+            return level0(&self.decl, self.profile.clone(), &lang);
+        };
+        let missing_subset = match coverage(set, &lang) {
+            Coverage::Subsets(need) => need.into_iter().find(|s| !set.scripts.covers.contains(s)),
+            Coverage::System | Coverage::Latin => None,
+        };
+        let text_family = set.stack.text_family.as_deref();
+        let text = set
+            .generated
+            .families
+            .iter()
+            .find(|f| Some(f.name.as_str()) == text_family);
+        let no_fallback = floor::families_without_fallback(set);
+        let findings = floor::check(
+            &self.profile,
+            &floor::Facts {
+                rec: &set.recommend,
+                lang: &lang,
+                missing_subset: missing_subset.as_deref(),
+                no_fallback: &no_fallback,
+                avg_width: text.map(|f| f.avg_width),
+            },
+        );
+        Resolved {
+            vars_css: self.vars_css.clone(),
+            faces_css: self.faces_css(scope),
+            preload: self.preload(&lang, also),
+            profile: self.profile.clone(),
+            findings,
+        }
+    }
+}
+
+/// The page language first, then the others a page shows, each once, normalised.
+fn langs_of(lang: &str, also: &[&str]) -> Vec<String> {
+    let mut langs = vec![normalize_lang(lang)];
     for l in also.iter().map(|l| normalize_lang(l)) {
         if !langs.contains(&l) {
             langs.push(l);
         }
     }
-    let mut profile = core_profile();
-    apply_overrides(&mut profile, decl)?;
-    if decl.engine.is_none() {
-        return Ok(level0(decl, profile, &lang));
-    }
-    let name = decl.font_set.as_deref().ok_or(Error::NoSet)?;
-    let set = set::load(name).ok_or_else(|| Error::UnknownSet(name.to_owned()))?;
+    langs
+}
+
+/// What a font set gives the profile: families, tracking, weights, faces, metrics.
+fn apply_set(profile: &mut Profile, decl: &Declaration, name: &str, set: &set::Set) {
     profile.level = 1;
     profile.font_set = Some(name.to_owned());
     profile.families = Families {
@@ -81,19 +198,11 @@ pub fn resolve(
         head: set.stack.display.clone(),
         mono: set.stack.mono.clone(),
     };
+    let pick = |own: &Option<String>, set: &str| own.clone().unwrap_or_else(|| set.to_owned());
     profile.track = Track {
-        body: decl
-            .track
-            .clone()
-            .unwrap_or_else(|| set.tokens.track.clone()),
-        h2: decl
-            .h2_track
-            .clone()
-            .unwrap_or_else(|| set.tokens.h2_track.clone()),
-        h3: decl
-            .h3_track
-            .clone()
-            .unwrap_or_else(|| set.tokens.h3_track.clone()),
+        body: pick(&decl.track, &set.tokens.track),
+        h2: pick(&decl.h2_track, &set.tokens.h2_track),
+        h3: pick(&decl.h3_track, &set.tokens.h3_track),
     };
     profile.weights = Weights {
         strong: decl.strong.unwrap_or(set.tokens.strong),
@@ -118,39 +227,6 @@ pub fn resolve(
         .map(|f| (f.name.clone(), f.metrics()))
         .collect();
     profile.script_fonts = set.scripts.system.clone();
-
-    let missing_subset = match coverage(&set, &lang) {
-        Coverage::Subsets(need) => need.into_iter().find(|s| !set.scripts.covers.contains(s)),
-        Coverage::System | Coverage::Latin => None,
-    };
-    let text_family = set.stack.text_family.as_deref();
-    let text = set
-        .generated
-        .families
-        .iter()
-        .find(|f| Some(f.name.as_str()) == text_family);
-    let no_fallback = floor::families_without_fallback(&set);
-    let findings = floor::check(
-        &profile,
-        &floor::Facts {
-            rec: &set.recommend,
-            lang: &lang,
-            missing_subset: missing_subset.as_deref(),
-            no_fallback: &no_fallback,
-            avg_width: text.map(|f| f.avg_width),
-        },
-    );
-    Ok(Resolved {
-        vars_css: format!(
-            "{}{}",
-            vars::vars_css(&profile, &core_profile()),
-            vars::script_css(&set)
-        ),
-        faces_css: faces::faces_css(&set, fonts_base, scope),
-        preload: faces::preload(&set, fonts_base, &langs),
-        profile,
-        findings,
-    })
 }
 
 /// The values both levels read: size, ramp, leading, measure, and the level 0 font.
@@ -203,7 +279,10 @@ fn level0(d: &Declaration, profile: Profile, lang: &str) -> Resolved {
     .map(|(n, _)| *n)
     .collect();
     if !missing.is_empty() {
-        findings.extend(floor::level0_incomplete(&missing, missing.len() < 4));
+        findings.extend(floor::level0_incomplete(
+            &missing,
+            missing.len() < 4 || d.level0.is_some(),
+        ));
     }
     Resolved {
         vars_css: String::new(),

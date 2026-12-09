@@ -44,9 +44,6 @@ export interface ApiError {
   estimated_rows?: number;
   limit_rows?: number;
   left_rows?: number;
-  /** 429 `settings.languages_over_save` (with `estimated_rows`, `limit_rows` too): the database rows the change's one rebuild would read, and the most one save may (a `multilang` flip has its own, lower write limit). */
-  estimated_reads?: number;
-  limit_reads?: number;
   /** 409 `store.conflict` at `slug` while multiple languages is off: the post that has the address. */
   post_id?: number;
   /** 409 `settings.multilang_slug_clash`: pairs of post ids that would share an address. */

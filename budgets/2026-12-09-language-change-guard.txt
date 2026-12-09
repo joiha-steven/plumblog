@@ -1,0 +1,2 @@
+# why: the language-change guard keeps `settings.languages_over_save` as a retired error code (old system-log rows carry it), so the shell's generated error-code list and syslog label stay while the admin's text for it is removed; built here, shell 27034 against 27026 on current main (+8 B), the same on CI (measured 27034 by CI on a merge with main 8e1a1ce5's parent chain, run for 8e1a1ce5).
+shell 10

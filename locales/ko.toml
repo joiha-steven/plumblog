@@ -1872,12 +1872,6 @@ err_languages_over_d1 = "저장하지 않았어요. 사이트 언어를 바꾸�
 err_languages_over_d1_never = "저장하지 않았어요. 사이트 언어를 바꾸면 글 목록을 다시 만들어야 해서 데이터베이스에 약 {rows}회 쓰는데, Cloudflare 요금제가 하루에 허용하는 {limit}회보다 많아요. Free 요금제라면 먼저 사이트를 Workers Paid로 옮겨 주세요."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "저장하지 않았어요. 사이트 언어를 바꾸면 글 목록을 다시 만들어야 해서 데이터베이스에 약 {rows}회 쓰는데, 이 토큰이나 계정은 하루 {limit}회 중 오늘 {left}회만 남았어요. {time}(00:00 UTC) 이후에 다시 시도하거나, 소유자로 로그인해서 바꿔 주세요."
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "저장하지 않았어요. 사이트 언어를 바꾸면 글 목록을 한 번에 다시 만들어야 해서 데이터베이스 읽기 약 {reads}회와 쓰기 약 {rows}회가 필요한데, 한 번 저장할 때 쓸 수 있는 양({limit_reads}회 읽기, {limit_rows}회 쓰기)을 넘어요. 이 양은 Cloudflare Free 요금제의 하루 허용량 중 일부예요. 언어를 하나씩 다시 추가해서 저장할 때마다 다시 만드는 양을 줄여 보세요. 언어 하나만 추가해도 거부된다면 plumblog 이슈에 도움을 요청해 주세요."
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "켜지 못했어요. 글이 너무 많아서 한 번 저장으로는 켤 수 없어요. 바뀐 것은 없어요. 꼭 필요하다면 plumblog 이슈에 도움을 요청해 주세요."
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1886,8 +1880,6 @@ err_multilang_off_over_d1 = "아직 켜져 있어요. 바뀐 것은 없어요. �
 err_multilang_off_over_d1_never = "아직 켜져 있어요. 바뀐 것은 없어요. 끄려면 글 목록을 다시 만들어야 해서 데이터베이스에 약 {rows}회 쓰는데, Cloudflare 요금제가 하루에 허용하는 {limit}회보다 많아요. Free 요금제라면 먼저 사이트를 Workers Paid로 옮겨 주세요."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "아직 켜져 있어요. 바뀐 것은 없어요. 끄려면 글 목록을 다시 만들어야 해서 데이터베이스에 약 {rows}회 쓰는데, 이 토큰이나 계정은 하루 {limit}회 중 오늘 {left}회만 남았어요. {time}(00:00 UTC) 이후에 다시 시도하거나, 소유자로 로그인해서 바꿔 주세요."
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "아직 켜져 있어요. 바뀐 것은 없어요. 글이 너무 많아서 한 번 저장으로는 끌 수 없어요. 꼭 필요하다면 plumblog 이슈에 도움을 요청해 주세요."
 err_anonymity_on = "저장하지 않았어요. 익명 모드가 켜져 있는 동안은 시간대를 설정할 수 없어요."
 err_anonymity_unfinished = "익명 모드는 켜졌지만 이전 데이터를 지우는 작업이 끝나지 않았어요. 하루 안에 저절로 끝나요."
 err_anonymity_unknown = "익명 모드가 켜졌는지 확인하지 못했어요. 페이지를 새로 고쳐 확인해 주세요."
@@ -2999,6 +2991,7 @@ comment_moderated = "댓글 관리"
 media_missing_sizes = "크기 정보가 없는 이미지"
 api_limit_refused = "한도 도달"
 package_file_missing = "테마 또는 플러그인 파일 없음"
+theme_engine_output_missing = "테마 글꼴 없음: 최신 blog로 테마를 다시 푸시하세요"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

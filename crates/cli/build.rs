@@ -105,7 +105,8 @@ fn embed_theme() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
     let theme = root.join("themes/spring");
     let sample = root.join("crates/worker/sample");
-    for dir in [&theme, &sample] {
+    let specimen = root.join("crates/worker/specimen");
+    for dir in [&theme, &sample, &specimen] {
         println!("cargo:rerun-if-changed={}", dir.display());
     }
     let mut out = String::from("pub const THEME_FILES: &[(&str, &[u8])] = &[\n");
@@ -139,6 +140,39 @@ fn embed_theme() {
         writeln!(
             out,
             "    ({name:?}, include_str!({:?})),",
+            abs.to_str().unwrap()
+        )
+        .unwrap();
+    }
+    out.push_str("];\n");
+    // The specimen post (one file per language) and its pictures, for `blog theme dev`.
+    out.push_str("pub const SPECIMEN_FILES: &[(&str, &str)] = &[\n");
+    let mut files = Vec::new();
+    walk(&specimen, &mut files);
+    files.sort();
+    for p in files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "txt"))
+    {
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        let abs = p.canonicalize().unwrap();
+        writeln!(
+            out,
+            "    ({name:?}, include_str!({:?})),",
+            abs.to_str().unwrap()
+        )
+        .unwrap();
+    }
+    out.push_str("];\npub const SPECIMEN_PICTURES: &[(&str, &[u8])] = &[\n");
+    for p in files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "svg"))
+    {
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        let abs = p.canonicalize().unwrap();
+        writeln!(
+            out,
+            "    ({name:?}, include_bytes!({:?})),",
             abs.to_str().unwrap()
         )
         .unwrap();

@@ -622,7 +622,21 @@ pub async fn prepare(env: &Env) {
                     worker::Date::now().as_millis().saturating_sub(fetched_at)
                 ));
             }
+            // A theme an older `blog` pushed has no font rules: tell the owner (once per
+            // theme version, in the system log).
+            let unbuilt = choice
+                .as_ref()
+                .filter(|p| p.theme.engine_output_missing())
+                .map(|p| {
+                    (
+                        p.theme.name().to_owned(),
+                        p.theme.version().map(str::to_owned),
+                    )
+                });
             SLOTS.settle(choice);
+            if let Some((n, v)) = unbuilt {
+                crate::theme_log::engine_output_missing(env, &n, v.as_deref()).await;
+            }
         }
         Err(e) => {
             log_once(

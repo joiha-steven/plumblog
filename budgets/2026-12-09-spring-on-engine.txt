@@ -1,0 +1,8 @@
+# why: Spring takes its fonts from the typography engine: the font-face rules now carry the matched fallback faces for Inter, Inter Display and JetBrains Mono (+unicode-range) and the per-script system-font rules, and its hand-kept font file and token lines are gone; measured locally 53926 (Spring + demo-bar, the largest of the three option sets the test measures) against the cap 48142; CI has not printed a number for this key (the test passes at 5748), so this is the local figure
+theme-css 5748
+# why: the admin's writing column takes its font rules from the engine: the two extra fallback faces (display, mono) and the unicode-range on the fallbacks, +79 B gzip; CI measured 23549 against the cap 23547 (+2) on a merge with main e60eb0f3 (+3 margin over the 82 first set locally)
+css 87
+# why: the editor's load counts the admin stylesheet, which grew with the engine's font rules (+79 B gzip, see css above); CI measured 189283 against the cap 189200 (+83) on a merge with main e60eb0f3
+editor-load 97
+# why: the admin's log-kind list gained `theme.engine_output_missing` (model list, filter group, label key): +19 B gzip in the shell, +11 B more in the editor load; measured locally on a merge with main 68b1a8c1 (shell 27046 vs cap 27027, editor load 189360 vs cap 189349 with the lines above)
+shell 19

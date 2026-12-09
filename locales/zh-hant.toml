@@ -1872,12 +1872,6 @@ err_languages_over_d1 = "沒有儲存任何內容。變更網站語言會重建�
 err_languages_over_d1_never = "沒有儲存任何內容。變更網站語言會重建文章列表，約需 {rows} 次資料庫寫入，超過你的 Cloudflare 方案一整天允許的 {limit} 次。在免費方案下，請先把網站升級到 Workers Paid。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "沒有儲存任何內容。變更網站語言會重建文章列表，約需 {rows} 次資料庫寫入，而這個權杖或帳號今天的 {limit} 次額度只剩 {left} 次。請在 {time}（UTC 00:00）之後再試，或以擁有者身分登入後進行變更。"
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "沒有儲存任何內容。變更網站語言會一次重建文章列表：約需 {reads} 次資料庫讀取和 {rows} 次寫入，超過單次儲存的上限（{limit_reads} 次讀取、{limit_rows} 次寫入，這是 Cloudflare 免費方案每日額度的一部分）。請一次加回一種語言，讓每次儲存重建的內容少一些。如果只加一種語言仍被拒絕，請到 plumblog 的議題頁尋求協助。"
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "無法開啟：網站的文章太多，無法在一次儲存中開啟。沒有任何變更。如果你需要開啟，請到 plumblog 的議題頁尋求協助。"
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1886,8 +1880,6 @@ err_multilang_off_over_d1 = "仍為開啟：沒有任何變更。關閉它會重
 err_multilang_off_over_d1_never = "仍為開啟：沒有任何變更。關閉它會重建你的文章列表，約需 {rows} 次資料庫寫入，超過你的 Cloudflare 方案一整天允許的 {limit} 次。在免費方案下，請先把網站升級到 Workers Paid。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "仍為開啟：沒有任何變更。關閉它會重建你的文章列表，約需 {rows} 次資料庫寫入，而這個權杖或帳號今天的 {limit} 次額度只剩 {left} 次。請在 {time}（UTC 00:00）之後再試，或以擁有者身分登入後進行。"
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "仍為開啟：沒有任何變更。網站的文章太多，無法在一次儲存中關閉。如果你需要關閉，請到 plumblog 的議題頁尋求協助。"
 err_anonymity_on = "未儲存：匿名模式開啟時，無法設定時區。"
 err_anonymity_unfinished = "匿名模式已開啟，但舊資料尚未清除完畢。它會在一天內自行完成。"
 err_anonymity_unknown = "我們無法確認匿名模式是否已開啟。請重新載入頁面查看。"
@@ -2999,6 +2991,7 @@ comment_moderated = "已審核留言"
 media_missing_sizes = "缺少尺寸的圖片"
 api_limit_refused = "已達上限"
 package_file_missing = "佈景主題或外掛程式檔案遺失"
+theme_engine_output_missing = "佈景主題字型遺失：請用最新的 blog 重新推送佈景主題"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

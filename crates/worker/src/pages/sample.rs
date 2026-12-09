@@ -83,6 +83,14 @@ impl SampleSource {
         })
     }
 
+    /// The specimen post in every language (`crates/worker/specimen/`), tied as translations. It
+    /// is no part of the sample site: `/__seed?specimen=1` adds it, so no other test counts it.
+    pub fn specimen() -> Vec<StoredPost> {
+        let mut posts: Vec<StoredPost> = SPECIMEN_POSTS.iter().map(to_post).collect();
+        link_translations(&mut posts);
+        posts
+    }
+
     /// Any set of posts in the sample order (tests build sites the samples do not cover).
     pub fn from_posts(mut posts: Vec<StoredPost>) -> Self {
         posts.sort_by(|a, b| {

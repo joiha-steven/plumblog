@@ -162,6 +162,9 @@ family = "Inter"
 local = ["Arial", "Liberation Sans"]
 source = "liberation"
 file = "LiberationSans-Regular.ttf"
+# Arrows, math operators, technical marks, shapes, misc symbols and dingbats: Inter has the
+# glyphs, its subsets leave them out, and the page's chrome prints them (the "Older posts" arrow).
+symbols = "U+2190-21FF,U+2200-22FF,U+2300-23FF,U+25A0-25FF,U+2600-27BF"
 
 [[fallback]]
 name = "Inter-Display-fallback"

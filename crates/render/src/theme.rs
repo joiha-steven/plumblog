@@ -11,7 +11,8 @@ use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
-use crate::{PageKind, SLOTS, css, seo};
+use crate::theme_css::{VALUE, load_css};
+use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
 use plumblog_i18n::{Catalog, Key, MissingKeys};
@@ -54,6 +55,10 @@ pub(crate) struct Manifest {
     author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
+    /// Only whether the theme asks for the engine: the engine's output is written into
+    /// `fonts` when the manifest is converted, so a theme pushed by an older `blog` has none.
+    #[serde(default)]
+    typography: Option<EngineAsked>,
     #[serde(default)]
     js: Js,
     /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
@@ -73,9 +78,22 @@ pub(crate) struct Manifest {
     colors: Colors,
 }
 
+#[derive(Deserialize)]
+struct EngineAsked {
+    engine: Option<u32>,
+}
+
 #[derive(Default, Deserialize)]
 struct Fonts {
     faces: Option<String>,
+    /// The typography engine's output for the theme's `[typography]`, written into the JSON
+    /// when `theme.toml` was converted (`crate::convert`): the Worker never runs the engine.
+    /// The font rules (`{{fonts}}` for the URLs) and the variable block; the engine also fills
+    /// `preload` and `preload_by_lang` here.
+    #[serde(default)]
+    faces_css: Option<String>,
+    #[serde(default)]
+    vars_css: Option<String>,
     #[serde(default)]
     preload: Vec<String>,
     #[serde(default)]
@@ -105,6 +123,8 @@ pub(crate) struct Shared {
     schema: Schema,
     slots: Vec<String>,
     pub(crate) core_css: Vec<String>,
+    /// `[typography] engine` is declared but the manifest carries no engine output.
+    pub(crate) engine_output_missing: bool,
     image_sizes: String,
     colors: Colors,
     /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
@@ -339,8 +359,18 @@ impl Theme {
             path.strip_prefix("assets/")
                 .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
-        let (faces_css, mut style_css, styles) =
-            load_css(theme, manifest.fonts.faces.as_deref(), &schema, &asset)?;
+        let (faces_css, mut style_css, styles) = load_css(
+            theme,
+            (
+                manifest.fonts.faces.as_deref(),
+                manifest.fonts.faces_css.as_deref(),
+            ),
+            &schema,
+            &asset,
+        )?;
+        // The engine's variables: after the core sheets (which hold the defaults), before the
+        // theme's own rules, which read them.
+        style_css.insert_str(0, manifest.fonts.vars_css.as_deref().unwrap_or_default());
         // In front, so the theme's own rules and tokens win.
         style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
@@ -370,6 +400,8 @@ impl Theme {
             schema,
             slots: manifest.slots,
             core_css: manifest.core_css,
+            engine_output_missing: manifest.typography.is_some_and(|t| t.engine.is_some())
+                && manifest.fonts.vars_css.is_none(),
             image_sizes: manifest
                 .image_sizes
                 .filter(|s| !s.trim().is_empty())
@@ -1352,56 +1384,6 @@ fn add_templates(
         env.add_template_owned(name.to_owned(), src.to_owned())?;
     }
     Ok(())
-}
-
-/// What a number option's `css` and `sizes` use for the number.
-const VALUE: &str = crate::options::VALUE_PLACEHOLDER;
-
-/// Minified `faces.css` (font URLs filled in), `style.css` and each offered style's sheet.
-fn load_css(
-    theme: &dyn ThemeFiles,
-    faces: Option<&str>,
-    schema: &Schema,
-    asset: &dyn Fn(&str) -> String,
-) -> Result<(String, String, BTreeMap<String, String>), ThemeError> {
-    let read = |path: &str| {
-        theme.read(path).ok_or_else(|| {
-            ThemeError::new(Problem::new(ProblemKind::FileMissing, &[("path", path)]))
-        })
-    };
-    let faces_css = match faces {
-        Some(faces) => {
-            let dir = faces.rsplit_once('/').map_or("", |(d, _)| d);
-            css::minify(&read(faces)?.replace("{{fonts}}", &asset(dir)))
-        }
-        None => String::new(),
-    };
-    let style_css = css::minify(read("style.css")?);
-    let mut styles = BTreeMap::new();
-    for decl in schema.decls.values() {
-        // Drafts are never chosen (a stored draft falls back), so their files may not
-        // exist yet.
-        for path in decl
-            .choices
-            .iter()
-            .filter(|c| !c.draft)
-            .filter_map(|c| c.css.as_deref())
-        {
-            styles.insert(path.to_owned(), css::minify_keeping(VALUE, read(path)?));
-        }
-        if let Some(path) = &decl.css {
-            let sheet = read(path)?;
-            if decl.kind == FieldType::Number && !sheet.contains(VALUE) {
-                return Err(ThemeError::new(Problem::new(
-                    ProblemKind::ValueMarkerMissing,
-                    &[("path", path), ("marker", VALUE)],
-                )));
-            }
-            styles.insert(path.clone(), css::minify_keeping(VALUE, sheet));
-        }
-    }
-
-    Ok((faces_css, style_css, styles))
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped

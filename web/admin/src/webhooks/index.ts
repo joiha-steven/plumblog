@@ -525,7 +525,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
 
   o.head.append(addBtn);
   // The form opens under the heading, next to the button that asked, above the list it adds to.
-  const section = h("section", { class: "sec", "aria-labelledby": "wh-h" }, h("h2", { id: "wh-h" }, t("admin.webhooks.title")), h("p", { class: "hint" }, t("admin.webhooks.intro")), note, alert, addBox, secretBox, list);
+  const section = h("section", { class: "sec cols", "aria-labelledby": "wh-h" }, h("h2", { id: "wh-h" }, t("admin.webhooks.title")), h("p", { class: "hint" }, t("admin.webhooks.intro")), note, alert, addBox, secretBox, list);
   box.replaceChildren(section);
 
   // The connection can drop or return while the page is open; stop listening once the section is gone.

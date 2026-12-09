@@ -134,7 +134,7 @@ const fn goes_live(s: PostStatus) -> bool {
 /// While off a slug is one address for the whole site: refuses a live save of `probe` at a slug
 /// another group's live post or page has, in any language (409 `store.conflict` at `slug`, with
 /// that post's id as `post_id`). 1 query, bounded by the site's languages
-/// (`d1::lang_budget::POST_SLUG_CLASH`).
+/// (`d1::lang_guard::POST_SLUG_CLASH`).
 async fn refuse_slug_clash(ctx: &Ctx, probe: SlugProbe<'_>) -> Result<()> {
     let (other, read) = ctx.store.post_slug_clash(probe).await?;
     let Some(other) = other else {

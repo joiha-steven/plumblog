@@ -1,0 +1,523 @@
+//! The reads and the reservation behind the site-language guard (`api::v1::lang_guard`): a few
+//! settings, the listing counters of the languages involved, the write counters of the day,
+//! and the slug checks. It reads one index entry per published post (the site's post count, an
+//! asked language's own count) and the tag links of a language being added, about 4 reads per
+//! post: 60,000 on a 15,000-post site, 1.2% of the Free day's 5,000,000, never the post rows
+//! themselves or the listing rows the change would rebuild. Each read reports D1's `rows_read`, so the caller can
+//! log what the check cost.
+
+use plumblog_model::{ClashPost, Error, ErrorCode, Result};
+use serde_json::Value;
+
+use crate::pages::reader_db::DEFAULT_LANG;
+use crate::pages::routes::RESERVED;
+
+use super::{D1Store, Stmt, bound, guard, map_error, storage, text};
+
+/// The counters of the languages bound as a JSON array (?1), one row per language with any.
+/// c2/c3: listing and tag rows; c4..c6 the counter rows by kind; c7 the published posts built
+/// posts in every language, listed or not (site-wide: a language dropped earlier still has its
+/// posts, and turning multilang off gives each of their groups a fallback row); c8 those of the
+/// asked languages not built yet (a seek of each on `posts_home`); c11 their tag links (an added
+/// language's tags per post); c12 the language's own published posts (a seek of it); c9 whether the language is frozen with every change since in `listing_dirty`
+/// (migration 0022), c10 the groups in that set (site-wide).
+const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
+               SUM(CASE WHEN kind = 'home' THEN entries ELSE 0 END) AS c2, \
+               SUM(CASE WHEN kind = 'tag' THEN entries ELSE 0 END) AS c3, \
+               SUM(kind = 'author') AS c4, SUM(kind = 'series') AS c5, SUM(kind = 'tag') AS c6, \
+               (SELECT COUNT(*) FROM posts INDEXED BY posts_by_date \
+                 WHERE status = 'published' AND kind = 'post') AS c7, \
+               (SELECT COUNT(*) FROM posts INDEXED BY posts_home \
+                 WHERE status = 'published' AND kind = 'post' AND lang IN \
+                 (SELECT value FROM json_each(?1) WHERE value NOT IN \
+                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c8, \
+               lang IN (SELECT lang FROM listing_frozen_tracked) AS c9, \
+               (SELECT COUNT(*) FROM listing_dirty WHERE grp > 0) AS c10, \
+               (SELECT COUNT(*) FROM posts p INDEXED BY posts_home \
+                 JOIN post_tags pt ON pt.post_id = p.id \
+                 WHERE p.status = 'published' AND p.kind = 'post' AND p.lang IN \
+                 (SELECT value FROM json_each(?1) WHERE value NOT IN \
+                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c11, \
+               (SELECT COUNT(*) FROM posts INDEXED BY posts_home \
+                 WHERE status = 'published' AND kind = 'post' AND lang = listing_counts.lang) AS c12 \
+             FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
+               AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
+
+/// Most clashing pairs one answer lists: enough to act on, small enough to send.
+pub const MAX_CLASHES: usize = 50;
+
+/// Pairs of live (published or scheduled) posts or pages that share a slug while off, smaller id
+/// first, whatever their languages and whichever of a group's versions is served: a version is
+/// served at `/<slug>` as soon as the group's others are taken down, and nothing checks then
+/// ([`POST_SLUG_CLASH`] is the same rule for one save). A group's own post and page may share
+/// one. Every live post once by index, then each slug looked up in an automatic index of that
+/// set: linear in the live posts (about one read each).
+const SLUG_CLASHES: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS slug, \
+                 p.translation_group AS g, p.kind AS k FROM posts p INDEXED BY posts_listing \
+               WHERE p.status IN ('published', 'scheduled') AND p.kind IN ('post', 'page')) \
+             SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
+               ON b.slug = a.slug AND b.id > a.id AND NOT (a.g = b.g AND a.k = b.k) \
+             ORDER BY a.id, b.id LIMIT ?1";
+
+/// [`D1Store::reserved_slug_post`]'s statement for `n` words (`?1`..`?n`): the languages are
+/// walked on `posts_lang_slug` as in [`POST_SLUG_CLASH`], each seeked at (lang, word).
+fn reserved_sql(n: usize) -> String {
+    let values = (1..=n)
+        .map(|i| format!("(?{i})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "WITH RECURSIVE langs(l) AS ( \
+           SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug) \
+           UNION ALL SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug \
+             WHERE lang > langs.l) FROM langs WHERE langs.l IS NOT NULL), \
+         w(s) AS (VALUES {values}) \
+         SELECT o.id AS c0 FROM langs CROSS JOIN w CROSS JOIN posts o INDEXED BY posts_lang_slug \
+           ON o.lang = langs.l AND o.slug = w.s \
+         WHERE o.status IN ('published', 'scheduled') \
+           AND o.kind IN ('post', 'page') ORDER BY o.id LIMIT 1"
+    )
+}
+
+/// The id, title, slug and language of posts by primary key (one `?` per id, [`clash_posts`]).
+const CLASH_POSTS: &str = "SELECT id AS c0, title AS c1, slug AS c2, lang AS c3 FROM posts \
+               WHERE id IN ({}) ORDER BY id";
+
+/// The post or page another post would share `/?1` with while multilang is off: any live
+/// (published or scheduled) post or page with slug ?1 outside the saved post's own group and
+/// kind (?3, ?4; the saved post has id ?2, 0 for a new one), a translation too. A translation is
+/// not served at `/<slug>` now, but trashing or unpublishing its group's main makes it the
+/// group's post there, and nothing checks at that moment: so no live post of another group may
+/// share its slug, whichever of the two is saved first. Scheduled posts count as live so that the
+/// check when one is scheduled is enough (the cron publishes it with no check).
+/// [`SLUG_CLASHES`] and [`SLUG_CLASHES_FROM_POSTS`] list the pairs that do share one now.
+/// `posts` has no index on `slug` alone, so the languages are walked on `posts_lang_slug` (one
+/// seek each, a skip scan) and each seeked at (lang, ?1): about two rows per language in the
+/// site, whatever the number of posts.
+const POST_SLUG_CLASH: &str = "WITH RECURSIVE langs(l) AS ( \
+               SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug) \
+               UNION ALL SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug \
+                 WHERE lang > langs.l) FROM langs WHERE langs.l IS NOT NULL) \
+             SELECT o.id AS c0 FROM langs CROSS JOIN posts o INDEXED BY posts_lang_slug \
+               ON o.lang = langs.l AND o.slug = ?1 \
+             WHERE o.id <> ?2 AND o.status IN ('published', 'scheduled') \
+               AND o.kind IN ('post', 'page') AND NOT (o.translation_group = ?3 AND o.kind = ?4) \
+             ORDER BY o.id LIMIT 1";
+
+/// The stored `multilang` is `by_lang` (as the listing triggers read it; anything else is off).
+const MULTILANG_ON: &str = "(SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') \
+               END FROM settings WHERE key = 'multilang') IS 'by_lang'";
+
+/// The 409 for a live save of `slug` that another group's post `other` already holds while off.
+/// Shared by the API's early check and the store's answer when [`D1Store::slug_free_guard`] fires.
+pub(crate) fn slug_clash_error(slug: &str, other: i64) -> Error {
+    Error::new(
+        ErrorCode::Conflict,
+        format!(
+            "slug {slug:?}: multilingual is off, so post {other} is already served at this address"
+        ),
+    )
+    .at("slug")
+    .with_number("post_id", other)
+}
+
+/// A live post or page at a slug the router owns (`RESERVED`, the JSON array `?2`).
+const RESERVED_LIVE: &str = "WITH RECURSIVE langs(l) AS ( \
+               SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug) \
+               UNION ALL SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug \
+                 WHERE lang > langs.l) FROM langs WHERE langs.l IS NOT NULL) \
+             SELECT 1 FROM langs CROSS JOIN json_each(?2) w CROSS JOIN posts o \
+               INDEXED BY posts_lang_slug ON o.lang = langs.l AND o.slug = w.value \
+             WHERE o.status IN ('published', 'scheduled') AND o.kind IN ('post', 'page')";
+
+/// `RESERVED` as the JSON array the guards bind.
+fn reserved_json() -> worker::wasm_bindgen::JsValue {
+    text(&serde_json::to_string(RESERVED).unwrap_or_else(|_| "[]".to_owned()))
+}
+
+/// A post as it will be saved, for [`D1Store::post_slug_clash`].
+#[derive(Clone, Copy, Debug)]
+pub struct SlugProbe<'a> {
+    /// 0 for a post not created yet (it gets the largest id).
+    pub id: i64,
+    /// Its translation group; 0 for a new post of its own group.
+    pub group: i64,
+    pub kind: &'a str,
+    pub slug: &'a str,
+}
+
+/// Listing counters of one language (`listing_counts`, migration 0019).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LangCounters {
+    /// Whether the language has its home row.
+    pub built: bool,
+    /// `listing` rows: entries of the home row (one per translation group with a listed post).
+    pub listed: i64,
+    /// `tag_listing` rows (entries of the tag rows).
+    pub tag_rows: i64,
+    /// Counter rows by kind.
+    pub authors: i64,
+    pub series: i64,
+    pub tags: i64,
+    /// Site-wide, the same in every language's row: the published posts in every language,
+    /// listed or not.
+    pub site_posts: i64,
+    /// Site-wide: the published posts of the asked languages not built yet (part of
+    /// `site_posts`): an added language's rows, since `by_lang` keeps no fallback (0028).
+    pub unbuilt_posts: i64,
+    /// The language's own published posts (so a site's posts outside the main language are
+    /// `site_posts` less the main language's).
+    pub own_posts: i64,
+    /// Site-wide: the tag links of those posts.
+    pub unbuilt_tag_links: i64,
+    /// Kept as it was while multilang is off, and every change since is in `listing_dirty`
+    /// (migration 0022): listed again, only the set's groups are rebuilt.
+    pub tracked: bool,
+    /// Site-wide, the same in every row: the groups in `listing_dirty`.
+    pub dirty_groups: i64,
+}
+
+/// Today's write counters (`rate_counts`, migration 0018).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayUsage {
+    /// `day_rows` of every caller counted today: the part of the day's D1 writes the Worker
+    /// saw (the owner's own session, reader comments, cron and sign-in are not in it).
+    pub spent: i64,
+    /// The caller's own `day_rows` today; `None` when its row is not on today (its count
+    /// failed, or it never wrote).
+    pub caller: Option<i64>,
+}
+
+impl D1Store {
+    /// 1 query: `value_json` of `keys` that exist.
+    pub(crate) async fn budget_settings(
+        &self,
+        keys: &[&str],
+    ) -> Result<(Vec<(String, String)>, u64)> {
+        let list = Value::from(keys.to_vec()).to_string();
+        let s = self.stmt(
+            "lang_budget_settings",
+            "SELECT key AS c0, value_json AS c1 FROM settings \
+             WHERE key IN (SELECT value FROM json_each(?1))",
+            &[text(&list)],
+        )?;
+        let (rows, read) = self.read_counted(s).await?;
+        let pairs = rows
+            .iter()
+            .filter_map(|r| Some((str_at(r, 0)?, str_at(r, 1)?)))
+            .collect();
+        Ok((pairs, read))
+    }
+
+    /// 1 query: the listing counters of `langs`, by primary key range (kind, lang), so it reads
+    /// one row per counter of those languages (tags, authors and series in use), whatever the
+    /// number of posts.
+    pub(crate) async fn lang_counters(
+        &self,
+        langs: &[String],
+    ) -> Result<(Vec<(String, LangCounters)>, u64)> {
+        let list = Value::from(langs.to_vec()).to_string();
+        let s = self.stmt("lang_budget_counters", COUNTERS, &[text(&list)])?;
+        let (rows, read) = self.read_counted(s).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let lang = str_at(r, 0).ok_or_else(|| storage("lang_budget_counters", "no lang"))?;
+            let n = |i: usize| int_at(r, i);
+            out.push((
+                lang,
+                LangCounters {
+                    built: n(1) > 0,
+                    listed: n(2),
+                    tag_rows: n(3),
+                    authors: n(4),
+                    series: n(5),
+                    tags: n(6),
+                    site_posts: n(7),
+                    unbuilt_posts: n(8),
+                    unbuilt_tag_links: n(11),
+                    own_posts: n(12),
+                    tracked: n(9) > 0,
+                    dirty_groups: n(10),
+                },
+            ));
+        }
+        Ok((out, read))
+    }
+
+    /// 1 query: up to [`MAX_CLASHES`] pairs of live posts that share a slug ([`SLUG_CLASHES`]),
+    /// with the rows it read.
+    pub(crate) async fn slug_clashes(&self) -> Result<(Vec<[i64; 2]>, u64)> {
+        let max = i64::try_from(MAX_CLASHES).unwrap_or(i64::MAX);
+        let s = self.stmt("lang_budget_slug_clashes", SLUG_CLASHES, &[bound(max)])?;
+        let (rows, read) = self.read_counted(s).await?;
+        Ok((
+            rows.iter().map(|r| [int_at(r, 0), int_at(r, 1)]).collect(),
+            read,
+        ))
+    }
+
+    /// 1 query: the smallest id of a live (published or scheduled) post or page, in any language,
+    /// whose slug is one of `words` (the router's reserved ones), with the rows it read. Off serves such a post at `/<slug>` when it stands alone in its group, where the
+    /// router answers first, so turning off while one exists would lose it. The languages are
+    /// walked as in [`POST_SLUG_CLASH`], each seeked at (lang, word).
+    pub(crate) async fn reserved_slug_post(&self, words: &[&str]) -> Result<(Option<i64>, u64)> {
+        let sql = reserved_sql(words.len());
+        let params: Vec<_> = words.iter().map(|w| text(w)).collect();
+        let s = self.stmt("lang_budget_reserved_slug", &sql, &params)?;
+        let (rows, read) = self.read_counted(s).await?;
+        Ok((rows.first().map(|r| int_at(r, 0)), read))
+    }
+
+    /// 1 query by primary key ([`CLASH_POSTS`]): the posts in `pairs` (at most [`MAX_CLASHES`]
+    /// pairs, so at most twice as many ids), each once, smaller id first, with the rows it read.
+    pub(crate) async fn clash_posts(&self, pairs: &[[i64; 2]]) -> Result<(Vec<ClashPost>, u64)> {
+        let ids = clash_ids(pairs);
+        if ids.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let sql = clash_posts_sql(ids.len());
+        let params: Vec<_> = ids.iter().map(|id| bound(*id)).collect();
+        let s = self.stmt("lang_budget_clash_posts", &sql, &params)?;
+        let (rows, read) = self.read_counted(s).await?;
+        let posts = rows
+            .iter()
+            .map(|r| ClashPost {
+                id: int_at(r, 0),
+                title: str_at(r, 1).unwrap_or_default(),
+                slug: str_at(r, 2).unwrap_or_default(),
+                lang: str_at(r, 3).unwrap_or_default(),
+            })
+            .collect();
+        Ok((posts, read))
+    }
+
+    /// A batch statement that aborts the batch unless multilang is on or `probe`'s live save
+    /// is not at a router-owned slug and shares none with another group
+    /// ([`POST_SLUG_CLASH`]). The API checks before the write for a good answer; this is the
+    /// check that cannot be raced: the batch is one transaction, so of two saves of one slug
+    /// exactly one sees the other.
+    pub(crate) fn slug_free_guard(&self, p: SlugProbe<'_>) -> Result<Stmt> {
+        let cond = format!(
+            "{MULTILANG_ON} OR (?1 NOT IN (SELECT value FROM json_each(?5)) \
+             AND NOT EXISTS ({POST_SLUG_CLASH}))"
+        );
+        guard(
+            self,
+            "slug_free",
+            &cond,
+            &[
+                text(p.slug),
+                bound(p.id),
+                bound(p.group),
+                text(p.kind),
+                reserved_json(),
+            ],
+        )
+    }
+
+    /// First statement of the batch that writes (`value`) or deletes (`None`) `key`, for the
+    /// settings that decide which posts off serves at `/<slug>`; `None` for other keys. Aborts
+    /// the batch when the write would leave the site off with two live posts at a slug
+    /// ([`SLUG_CLASHES`], one pair is enough) or one at a router-owned slug. Whether the write
+    /// changes anything is decided here, inside the batch, against the stored value: `multilang`
+    /// is checked only when it leaves `by_lang`, `site_lang` only when it changes while off, so
+    /// saving the same value again never fails on an old clash, and a write that another
+    /// request made stale is judged on what is stored when it commits. Closes the race with a
+    /// save that goes live between the API's check and the write; [`Self::slug_free_guard`] is
+    /// the other side of it.
+    pub(crate) fn slugs_free_guard(&self, key: &str, value: Option<&str>) -> Result<Option<Stmt>> {
+        let free = format!("NOT EXISTS ({SLUG_CLASHES}) AND NOT EXISTS ({RESERVED_LIVE})");
+        let cond = match key {
+            "multilang" => format!(
+                "NOT ({MULTILANG_ON}) OR (SELECT CASE WHEN json_valid(?3) THEN \
+                 json_extract(?3, '$') END) IS 'by_lang' OR ({free})"
+            ),
+            // The main language as the reader parses it: unset is the default, so saving the
+            // default over an unset `site_lang` changes nothing (as `slug_check` decides).
+            "site_lang" => format!(
+                "{MULTILANG_ON} OR COALESCE((SELECT CASE WHEN json_valid(value_json) THEN \
+                 json_extract(value_json, '$') END FROM settings WHERE key = 'site_lang'), \
+                 '{DEFAULT_LANG}') IS COALESCE(CASE WHEN json_valid(?3) THEN json_extract(?3, '$') \
+                 END, '{DEFAULT_LANG}') OR ({free})"
+            ),
+            _ => return Ok(None),
+        };
+        let value = value.map_or(worker::wasm_bindgen::JsValue::NULL, text);
+        guard(
+            self,
+            "slugs_free",
+            &cond,
+            &[bound(1), reserved_json(), value],
+        )
+        .map(Some)
+    }
+
+    /// After a guard fired: why `probe`'s save is refused while multilang is off (a router-owned
+    /// slug: 400; another group's post at the slug: 409 naming it), or `None` when the guard
+    /// that fired was another one (a version, a group). Logged, since the API's own check did
+    /// not see it: another request got there between its check and the write. 1 to 2 queries.
+    pub(crate) async fn slug_refusal(&self, p: SlugProbe<'_>) -> Result<Option<Error>> {
+        if RESERVED.contains(&p.slug) {
+            let off = self.stmt(
+                "slug_off",
+                &format!("SELECT 1 AS c0 WHERE NOT ({MULTILANG_ON})"),
+                &[],
+            )?;
+            if self.row(off).await?.is_some() {
+                worker::console_log!(
+                    "post write refused by its guard: post {} ({}) at router-owned /{}",
+                    p.id,
+                    p.kind,
+                    p.slug
+                );
+                return Ok(Some(
+                    Error::new(
+                        ErrorCode::InvalidInput,
+                        "slug: reserved: the site uses this address for something else",
+                    )
+                    .at("slug"),
+                ));
+            }
+        }
+        let Some(other) = self.slug_clash_if_off(p).await? else {
+            return Ok(None);
+        };
+        worker::console_log!(
+            "post write refused by its guard: post {} ({}) would share /{} with post {other}",
+            p.id,
+            p.kind,
+            p.slug
+        );
+        Ok(Some(slug_clash_error(p.slug, other)))
+    }
+
+    /// After [`Self::slug_free_guard`] fired: the post that holds `probe`'s slug now while
+    /// multilang is off, else `None` (the guard that fired was another one). 1 query.
+    pub(crate) async fn slug_clash_if_off(&self, p: SlugProbe<'_>) -> Result<Option<i64>> {
+        let sql = format!("SELECT c0 FROM ({POST_SLUG_CLASH}) WHERE NOT ({MULTILANG_ON})");
+        let s = self.stmt(
+            "slug_clash_if_off",
+            &sql,
+            &[text(p.slug), bound(p.id), bound(p.group), text(p.kind)],
+        )?;
+        let (rows, _) = self.read_counted(s).await?;
+        Ok(rows.first().map(|r| int_at(r, 0)))
+    }
+
+    /// 1 query ([`POST_SLUG_CLASH`]): the id of a listed post or page `probe` would share
+    /// `/<slug>` with while multilang is off, with the rows it read.
+    pub(crate) async fn post_slug_clash(&self, p: SlugProbe<'_>) -> Result<(Option<i64>, u64)> {
+        let s = self.stmt(
+            "post_slug_clash",
+            POST_SLUG_CLASH,
+            &[text(p.slug), bound(p.id), bound(p.group), text(p.kind)],
+        )?;
+        let (rows, read) = self.read_counted(s).await?;
+        Ok((rows.first().map(|r| int_at(r, 0)), read))
+    }
+
+    /// 1 query: what the write counters hold for UTC day `day` (every caller, and `key`'s).
+    pub(crate) async fn day_usage(&self, key: &str, day: i64) -> Result<(DayUsage, u64)> {
+        let s = self.stmt(
+            "lang_budget_usage",
+            "SELECT (SELECT COALESCE(SUM(day_rows), 0) FROM rate_counts WHERE day = ?1) AS c0, \
+               (SELECT day_rows FROM rate_counts WHERE key = ?2 AND day = ?1) AS c1",
+            &[bound(day), text(key)],
+        )?;
+        let (rows, read) = self.read_counted(s).await?;
+        let r = rows
+            .first()
+            .ok_or_else(|| storage("lang_budget_usage", "no row"))?;
+        let usage = DayUsage {
+            spent: int_at(r, 0),
+            caller: at(r, 1).map(|_| int_at(r, 1)),
+        };
+        Ok((usage, read))
+    }
+
+    /// 1 statement, atomic: adds `rows` to `key`'s day `day` only while that stays within `cap`,
+    /// so two language changes at once cannot both pass on the same rows left. False when it
+    /// would not fit (or the row is not on that day); writes nothing then.
+    pub(crate) async fn reserve_day_rows(
+        &self,
+        key: &str,
+        day: i64,
+        rows: i64,
+        cap: i64,
+    ) -> Result<bool> {
+        let s = self.stmt(
+            "lang_budget_reserve",
+            "UPDATE rate_counts SET day_rows = day_rows + ?3 \
+             WHERE key = ?1 AND day = ?2 AND day_rows + ?3 <= ?4",
+            &[text(key), bound(day), bound(rows), bound(cap)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("lang_budget_reserve", &r)? > 0)
+    }
+
+    /// A read through `all()`, whose meta carries `rows_read` (`raw()` drops it). Rows come back
+    /// as objects; every query here names its columns `c0`, `c1`, ... in SELECT order, put back
+    /// in that order by number (the map sorts its keys as text: `c10` before `c2`).
+    async fn read_counted(&self, s: Stmt) -> Result<(Vec<Vec<Value>>, u64)> {
+        self.faked(s.name, false)?;
+        crate::subrequests::count();
+        let r = s.inner.all().await.map_err(|e| map_error(s.name, &e))?;
+        let read = r
+            .meta()
+            .ok()
+            .flatten()
+            .and_then(|m| m.rows_read)
+            .unwrap_or_default() as u64;
+        let rows = r
+            .results::<serde_json::Map<String, Value>>()
+            .map_err(|e| storage(s.name, &format!("{e:?}")))?;
+        Ok((rows.into_iter().map(in_select_order).collect(), read))
+    }
+}
+
+/// A row's values by column number (`c0`, `c1`, ..., `c10`), whatever order the map keeps.
+fn in_select_order(row: serde_json::Map<String, Value>) -> Vec<Value> {
+    let mut cols: Vec<(String, Value)> = row.into_iter().collect();
+    cols.sort_by_key(|(k, _)| {
+        k.get(1..)
+            .and_then(|n| n.parse::<usize>().ok())
+            .unwrap_or(usize::MAX)
+    });
+    cols.into_iter().map(|(_, v)| v).collect()
+}
+
+/// The distinct post ids in `pairs`, smallest first.
+fn clash_ids(pairs: &[[i64; 2]]) -> Vec<i64> {
+    let mut ids: Vec<i64> = pairs.iter().flatten().copied().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// [`CLASH_POSTS`] with `n` placeholders.
+fn clash_posts_sql(n: usize) -> String {
+    let marks = vec!["?"; n].join(",");
+    CLASH_POSTS.replace("{}", &marks)
+}
+
+fn at(r: &[Value], i: usize) -> Option<&Value> {
+    r.get(i).filter(|v| !v.is_null())
+}
+
+fn str_at(r: &[Value], i: usize) -> Option<String> {
+    at(r, i).and_then(Value::as_str).map(str::to_owned)
+}
+
+/// An integer column; D1 hands numbers over as JS numbers, which may arrive as floats.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "counts and day rows stay far below 2^53"
+)]
+fn int_at(r: &[Value], i: usize) -> i64 {
+    at(r, i)
+        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests;
