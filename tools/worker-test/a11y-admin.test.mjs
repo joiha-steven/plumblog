@@ -4,6 +4,7 @@
 // Zero serious or critical violations; tools/a11y-allow.json holds exceptions (a11y-lib.mjs).
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { quietRoutes, startWorker } from "./harness.mjs";
@@ -14,6 +15,18 @@ const DAY = 86_400_000;
 const T = Date.now();
 const WIDTHS = [375, 1440];
 const SCHEMES = ["light", "dark"];
+const en = (() => {
+  const out = {};
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const m = /^\[(.+)\]$/.exec(line);
+    if (m) section = m[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) out[`${section}.${kv[1]}`] = kv[2];
+  }
+  return out;
+})();
+const tx = (key) => (assert.ok(en[key], `locale key ${key}`), en[key]);
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const OWNER = randomBytes(32).toString("base64url");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -93,14 +106,14 @@ const context = async (w, scheme, signedIn) => {
   return c;
 };
 
-/** Opens `path` once, waits for `ready`, then scans at every width. */
+/** Loads `path` afresh at each width (the phone layout is chosen by script at render), waits for `ready`, scans. */
 async function visit(page, w, name, path, ready, scheme) {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(at(w, path));
-  await page.locator(ready).first().waitFor({ timeout: 15_000 });
-  await page.waitForLoadState("networkidle");
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
+    const res = await page.goto(at(w, path));
+    assert.equal(res.status(), 200, `${path} answered ${res.status()}`);
+    await page.locator(ready).first().waitFor({ timeout: 15_000 });
+    await page.waitForLoadState("networkidle");
     g.add(await scan(page, name, `${scheme} | ${width}`));
   }
 }
@@ -111,15 +124,19 @@ for (const scheme of SCHEMES) {
     const page = await c.newPage();
     try {
       for (const [name, path, ready] of SCREENS) await visit(page, full, name, path, ready, scheme);
-      // The editor on a real post, reached from the list as a writer reaches it.
+      // The editor on a real post, reached from the list as a writer reaches it, then loaded afresh at each width.
       await page.goto(at(full, "/admin/"));
       await page.locator("a.row").first().click();
       await page.locator(".cm-content").waitFor({ timeout: 15_000 });
+      const editor = new URL(page.url()).pathname;
+      await visit(page, full, "editor", editor, ".cm-content", scheme);
+      // Its preview: the theme's page in a sandboxed frame; axe goes into that frame too (a11y-lib.mjs).
+      await page.locator("button", { hasText: new RegExp(`^${tx("admin.editor.mode.preview")}$`) }).first().click();
+      await page.locator("iframe.pv-frame").waitFor({ timeout: 15_000 });
       await page.waitForLoadState("networkidle");
-      for (const width of WIDTHS) {
-        await page.setViewportSize({ width, height: 900 });
-        g.add(await scan(page, "editor", `${scheme} | ${width}`));
-      }
+      const shot = await scan(page, "editor-preview", `${scheme} | ${page.viewportSize().width}`);
+      assert.ok(shot.frames > 0, "axe reached the preview frame");
+      g.add(shot);
     } finally {
       await c.close();
     }
@@ -131,13 +148,7 @@ for (const scheme of SCHEMES) {
     const empty = await context(bare, scheme, true);
     const emptyPage = await empty.newPage();
     try {
-      await outPage.goto(at(full, "/admin/"));
-      await outPage.locator("form input").first().waitFor({ timeout: 15_000 });
-      await outPage.waitForLoadState("networkidle");
-      for (const width of WIDTHS) {
-        await outPage.setViewportSize({ width, height: 900 });
-        g.add(await scan(outPage, "sign-in", `${scheme} | ${width}`));
-      }
+      await visit(outPage, full, "sign-in", "/admin/", "form input", scheme);
       await visit(emptyPage, bare, "posts-empty", "/admin/", ".side", scheme);
       await visit(emptyPage, bare, "comments-empty", "/admin/comments", ".side", scheme);
     } finally {
@@ -148,5 +159,6 @@ for (const scheme of SCHEMES) {
 }
 
 test("the gate: no serious or critical violation outside the allow file", () => {
-  assertGate(g, assert);
+  // Per scheme: SCREENS + editor + sign-in + two empty screens at each width, plus one preview scan.
+  assertGate(g, assert, SCHEMES.length * (WIDTHS.length * (SCREENS.length + 4) + 1));
 });

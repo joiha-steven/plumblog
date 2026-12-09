@@ -56,13 +56,13 @@ before(async () => {
      UPDATE site SET content_version = content_version + 1;`,
   );
   pages = [
-    ["home", "/"],
-    ["post", "/specimen"],
-    ["tag", `/tag/${tag.slug}`],
-    ["series", "/series/orchard"],
-    ["search", "/search?q=plum"],
-    ["404", "/no-such-page"],
-    ["archive-year", `/archive/${year.y}`],
+    ["home", "/", 200],
+    ["post", "/specimen", 200],
+    ["tag", `/tag/${tag.slug}`, 200],
+    ["series", "/series/orchard", 200],
+    ["search", "/search?q=plum", 200],
+    ["404", "/no-such-page", 404],
+    ["archive-year", `/archive/${year.y}`, 200],
   ];
   browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
   g = gate("reader");
@@ -86,10 +86,12 @@ for (const style of STYLES) {
       await context.route((u) => !["127.0.0.1", "localhost"].includes(u.hostname), (r) => r.abort());
       const page = await context.newPage();
       try {
-        for (const [name, path] of pages) {
-          await page.goto(`${worker.url}${path}`, { waitUntil: "load" });
-          for (const width of WIDTHS) {
-            await page.setViewportSize({ width, height: 900 });
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 900 });
+          for (const [name, path, status] of pages) {
+            // Loaded again at each width: markup a script picks at render time is the one scanned.
+            const res = await page.goto(`${worker.url}${path}`, { waitUntil: "load" });
+            assert.equal(res.status(), status, `${path} answered ${res.status()}: a broken page is not a clean one`);
             g.add(await scan(page, name, `${style} | ${scheme} | ${width}`));
           }
         }
@@ -104,7 +106,7 @@ test("canary: axe is live, an image without alt is found", async () => {
   const page = await browser.newPage();
   try {
     await page.setContent('<!doctype html><html lang="en"><title>t</title><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></main>');
-    assert.ok((await scan(page, "canary", "x")).some((v) => v.rule === "image-alt" && v.impact === "critical"));
+    assert.ok((await scan(page, "canary", "x")).rows.some((v) => v.rule === "image-alt" && v.impact === "critical"));
     // The specimen post really carries what the scan is meant to cover.
     await page.goto(`${worker.url}/specimen`);
     for (const sel of ["pre, .code", "table", "blockquote", "img", ".comments li, #comments"]) assert.ok((await page.locator(sel).count()) > 0, sel);
@@ -114,5 +116,5 @@ test("canary: axe is live, an image without alt is found", async () => {
 });
 
 test("the gate: no serious or critical violation outside the allow file", () => {
-  assertGate(g, assert);
+  assertGate(g, assert, STYLES.length * SCHEMES.length * WIDTHS.length * pages.length);
 });

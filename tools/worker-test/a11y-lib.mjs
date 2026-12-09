@@ -19,6 +19,8 @@ export function allowProblems(list) {
     const at = `entry ${i} (${e.scope}/${e.page}/${e.rule})`;
     if (!SCOPES.has(e.scope)) out.push(`${at}: scope must be one of ${[...SCOPES].join(", ")}`);
     for (const k of ["page", "rule"]) if (typeof e[k] !== "string" || !e[k]) out.push(`${at}: ${k} is missing`);
+    // Only these impacts gate, so an entry for a moderate or minor rule could never match.
+    if (!GATING.has(e.impact)) out.push(`${at}: impact must be serious or critical (other impacts never gate)`);
     if (typeof e.why !== "string" || e.why.trim().length < 20) out.push(`${at}: why is missing or too short (say what is wrong and what removes the entry)`);
   });
   return out;
@@ -33,15 +35,26 @@ export function loadAllow() {
 
 /**
  * One scan of `page`, named `where` ("home | writer | dark | 375"); `name` is the page's own name
- * (what an allow entry's `page` matches, or "*"). Returns violations as plain rows.
+ * (what an allow entry's `page` matches, or "*"). axe goes into every frame first, so a same-page
+ * iframe (the editor's sandboxed preview) is scanned too. Returns `{ rows, checked, frames }`:
+ * the violations as plain rows, how many nodes axe judged (zero means it saw nothing), and how
+ * many frames it was injected into.
  */
 export async function scan(page, name, where) {
-  await page.addScriptTag({ path: AXE });
+  let frames = 0;
+  for (const f of page.frames()) {
+    if (f === page.mainFrame()) await f.addScriptTag({ path: AXE });
+    else if (await f.addScriptTag({ path: AXE }).then(() => true, () => false)) frames++;
+  }
   const found = await page.evaluate(async () => {
-    const r = await globalThis.axe.run(document, { resultTypes: ["violations"] });
-    return r.violations.map((v) => ({ rule: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(" ")) }));
+    const r = await globalThis.axe.run(document, { resultTypes: ["violations", "passes"] });
+    const flat = (n) => n.target.map((t) => [t].flat().join(" ")).join(" >> ");
+    return {
+      checked: [...r.passes, ...r.violations].reduce((t, v) => t + v.nodes.length, 0),
+      rows: r.violations.map((v) => ({ rule: v.id, impact: v.impact, help: v.help, targets: v.nodes.map(flat) })),
+    };
   });
-  return found.map((v) => ({ ...v, name, where }));
+  return { checked: found.checked, frames, rows: found.rows.map((v) => ({ ...v, name, where })), name, where };
 }
 
 /** Collects scans and judges them at the end. */
@@ -52,8 +65,9 @@ export function gate(scope, allow = loadAllow()) {
   const soft = new Map();
   let pages = 0;
   return {
-    add(rows) {
+    add({ rows, checked, name, where }) {
       pages++;
+      if (!(checked > 0)) failures.push(`${name} (${where}): axe judged no node, the page was not really scanned`);
       for (const v of rows) {
         if (!GATING.has(v.impact)) {
           const s = soft.get(v.rule) ?? { impact: v.impact, help: v.help, where: new Set() };
@@ -66,6 +80,7 @@ export function gate(scope, allow = loadAllow()) {
         else failures.push(`${v.impact} ${v.rule} on ${v.name} (${v.where}): ${v.help}\n      ${v.targets.slice(0, 3).join("\n      ")}`);
       }
     },
+    pages: () => pages,
     /** The report text and whether the gate passes. */
     judge() {
       const stale = mine.filter((e) => !used.has(e)).map((e) => `allow entry ${e.page}/${e.rule} matches nothing now: remove it (${e.why})`);
@@ -77,8 +92,9 @@ export function gate(scope, allow = loadAllow()) {
 }
 
 /** Fails with every problem at once, after printing the report. */
-export function assertGate(g, assert) {
+export function assertGate(g, assert, expectedPages) {
   const r = g.judge();
   console.log(r.text);
+  assert.equal(g.pages(), expectedPages, "every planned page was scanned (a skipped test or loop would pass the gate unseen)");
   assert.deepEqual([...r.failures, ...r.stale], [], "accessibility gate (tools/a11y-allow.json holds the exceptions, each with a why)");
 }

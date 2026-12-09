@@ -1,4 +1,4 @@
 {
-  "why": "Exceptions to the accessibility gate (tools/worker-test/a11y-lib.mjs). Each entry: scope (reader|admin), page (a page name or *), rule (an axe rule id), why (what is wrong and what removes the entry). An entry that matches nothing fails the gate, so this list only shrinks. scripts/check-a11y-allow refuses an entry without a why.",
+  "why": "Exceptions to the accessibility gate (tools/worker-test/a11y-lib.mjs). Each entry: scope (reader|admin), page (a page name or *), rule (an axe rule id), impact (serious|critical: other impacts never gate), why (what is wrong and what removes the entry). An entry that matches nothing fails the gate, so this list only shrinks. scripts/check-a11y-allow refuses an entry without a why.",
   "allow": []
 }
