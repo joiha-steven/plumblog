@@ -112,6 +112,10 @@ fn pack_refuses_what_a_blog_would() {
     let theme = tmp.0.join("spring");
     let spring = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring");
     copy_dir(&spring, &theme);
+    // Each member costs about 96 bytes of theme.json, so 500 of them cross the document limit
+    // whenever the theme's own text is large. This test is about the member rule only: shrink the
+    // sheets in the copy (Spring's real size has its own test below).
+    shrink_css(&theme);
     for i in 0..package::MAX_MEMBERS {
         std::fs::write(theme.join(format!("assets/extra-{i}.txt")), format!("{i}")).unwrap();
     }
@@ -129,6 +133,38 @@ fn pack_refuses_what_a_blog_would() {
         .filter(|f| f.path().extension().is_some_and(|x| x == "zip"))
         .count();
     assert_eq!(zips, 0);
+}
+
+/// Shrinks every `.css` file under `dir` to a stub, so the copy's text stays small.
+fn shrink_css(dir: &std::path::Path) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = e.path();
+        if e.file_type().unwrap().is_dir() {
+            shrink_css(&path);
+        } else if path.extension().is_some_and(|x| x == "css") {
+            // A style file needs its `{value}` slot to load.
+            std::fs::write(&path, "/* {value} */").unwrap();
+        }
+    }
+}
+
+/// The bundled theme's `theme.json` stays under the Worker's limit, measured as `blog theme
+/// check` measures it (text files as JSON plus 96 bytes per asset), and says how close it is.
+#[test]
+fn spring_document_stays_under_the_limit() {
+    use plumblog_cli::theme::files::DirFiles;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring");
+    let files = DirFiles::read(&dir).unwrap();
+    let size = plumblog_cli::theme::check::document_size(&files);
+    let max = plumblog_render::pushed::MAX_DOCUMENT;
+    println!(
+        "spring theme.json: {size} bytes of {max} ({} left)",
+        max.saturating_sub(size)
+    );
+    assert!(
+        size <= max,
+        "spring's theme.json is {size} bytes, over the {max} limit"
+    );
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
