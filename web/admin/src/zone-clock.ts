@@ -92,8 +92,15 @@ export const offsetText = (ms: number, zone = activeZone()): string => {
 /** The place part of an IANA name as people say it: "Asia/Ho_Chi_Minh" is "Ho Chi Minh". */
 export const zoneCity = (id: string): string => (id.split("/").pop() ?? id).replaceAll("_", " ");
 
-/** A zone as people read it, with its offset at `ms`: "Ho Chi Minh (UTC+7)"; the city alone when this browser cannot format the zone. */
-export const zoneNice = (id: string, ms = Date.now()): string => (formatter(id) ? `${zoneCity(id)} (${offsetText(ms, id)})` : zoneCity(id));
+/**
+ * A zone as people read it, with its offset at `ms`: "Ho Chi Minh (UTC+7)". The name alone when it
+ * already is that offset ("UTC", not "UTC (UTC)"), or when this browser cannot format the zone.
+ */
+export const zoneNice = (id: string, ms = Date.now()): string => {
+  const city = zoneCity(id);
+  const off = formatter(id) ? offsetText(ms, id) : city;
+  return off === city ? city : `${city} (${off})`;
+};
 
 /** The zone in use named at the instant `ms`: "Ho Chi Minh (UTC+7)". */
 export const zoneLabel = (ms: number): string => zoneNice(activeZone(), ms);

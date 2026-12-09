@@ -63,7 +63,7 @@ test("the zone list is served and the setting takes only names from it", async (
   assert.ok(names.includes("Asia/Ho_Chi_Minh") && names.includes("UTC") && names.length > 300);
   assert.deepEqual(names, [...names].sort());
   assert.ok(!names.includes("Asia/Saigon"), "an alias is accepted, not offered");
-  // `?resolve=` names the canonical zone of an alias (what a browser that reports an old name is offered).
+  // `?resolve=` names the canonical zone of an alias, for clients holding an old name (the admin uses its generated table).
   assert.equal((await api("GET", "/api/v1/timezones?resolve=Asia%2FSaigon")).json.resolved, "Asia/Ho_Chi_Minh");
   assert.equal((await api("GET", "/api/v1/timezones?resolve=Asia%2FHo_Chi_Minh")).json.resolved, "Asia/Ho_Chi_Minh");
   assert.equal((await api("GET", "/api/v1/timezones?resolve=Mars%2FBase")).json.resolved, null);

@@ -1,0 +1,1 @@
+- Settings > General names your device's time zone the same way in the note, its button and the list (Ho Chi Minh, not Saigon), and says UTC once instead of "UTC (UTC)". The admin no longer sends your device's zone to the blog to look up its name.

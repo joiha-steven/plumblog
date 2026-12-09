@@ -9,6 +9,10 @@ fn admin_types_match_the_rust_types() {
         "media-types.gen.ts",
         &plumblog_model::ts::admin_media_types(),
     );
+    same(
+        "zone-aliases.gen.ts",
+        &plumblog_model::ts::admin_zone_aliases(),
+    );
 }
 
 fn same(file: &str, want: &str) {
