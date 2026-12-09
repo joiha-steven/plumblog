@@ -411,7 +411,7 @@ function functions(src) {
  */
 function inReturnType(h) {
   const t = h.replace(/\s+/g, " ").trim();
-  return /\bfunction\b[^=]*\)\s*:[^={]*$/.test(t) || /^(?:(?:async|static|public|private|protected|get|set)\s+)*#?[\w$]+\s*(?:<[^>]*>)?\s*\([^()]*\)\s*:[^={]*$/.test(t);
+  return /\bfunction\b[^=]*\)\s*:[^={]*$/.test(t) || /^(?:(?:async|static|public|private|protected|get|set)\s+)*#?[\w$]+\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\s*\([^()]*\)\s*:[^={]*$/.test(t);
 }
 
 /** The function name a block's header gives, or null when the block is not a function body. */
@@ -444,7 +444,7 @@ function methodName(h) {
     .slice(lastTopComma(h) + 1)
     .trim()
     .replace(/^(?:@[\w$.]+(?:\((?:[^()]|\([^()]*\))*\))?\s*)+/, "");
-  const m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly|declare)\s+)*\*?\s*#?([\w$]+|\[[^\]]*\]|"\s*"|'\s*')\s*(?:<[^>]*>)?\s*\([^]*\)\s*(?::.*)?$/.exec(tail);
+  const m = /^(?:(?:public|private|protected|static|async|get|set|override|readonly|declare)\s+)*\*?\s*#?([\w$]+|\[[^\]]*\]|"\s*"|'\s*')\s*(?:<(?:[^<>]|<[^<>]*>)*>)?\s*\([^]*\)\s*(?::.*)?$/.exec(tail);
   if (!m || CONTROL.has(m[1])) return null;
   if (/^["']/.test(m[1])) return STRING_NAME;
   return m[1].replace(/\s+/g, "");

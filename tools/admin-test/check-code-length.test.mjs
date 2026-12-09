@@ -301,6 +301,9 @@ test("functions: a return type that is a function type is not an arrow", () => {
   assert.deepEqual(found(`export async function g(): Promise<() => void> {\n${b}\n}${after}`), ["g:12", "next:12"]);
   assert.deepEqual(found(`const p = {\n  get<T>(): () => T {\n${b}\n  },\n};${after}`), ["get:12", "next:12"], "a generic method");
   assert.deepEqual(found(`class C {\n  #get(): () => void {\n${b}\n  }\n}${after}`), ["get:12", "next:12"], "a private method");
+  assert.deepEqual(found(`const n = {\n  get<T extends A<B>>(): () => T {\n${b}\n  },\n};${after}`), ["get:12", "next:12"], "a nested generic, function return type");
+  assert.deepEqual(found(`class D {\n  run<T extends Map<K, V>>(x: T) {\n${b}\n  }\n}${after}`), ["run:12", "next:12"], "a nested generic method is counted");
+  // Known gap: generics nested two levels deep (`<T extends A<B<C>>>`) are not read as a method head.
   // A ternary that ends in an arrow is still an arrow.
   assert.deepEqual(found(`const h = ok ? f(a) : () => {\n${b}\n};`), ["h:12"]);
 });
