@@ -6,8 +6,35 @@ import { h } from "./dom";
 import { helpPair, labelRow, type Help } from "./help";
 import { t } from "./i18n";
 import { closePop } from "./ui";
-import { type ImageParts, type Key, type PlanInfo, type Values, clashLine, rich } from "./settings-general-text";
-import * as tx from "./settings-general-text";
+import {
+  type ImageParts,
+  type Key,
+  type PlanInfo,
+  type Values,
+  anonPlanNote,
+  BY_LANG,
+  clashLine,
+  explain,
+  FILE_MAX_MB,
+  FILE_MIN_MB,
+  fileMaxOk,
+  FREE_LIMITS_URL,
+  GIB,
+  gibOk,
+  langName,
+  loadUsage,
+  MAX_GIB,
+  MAX_PER_PAGE,
+  MIB,
+  OFF,
+  perPageOk,
+  PRICING_URL,
+  rich,
+} from "./settings-general-text";
+
+// A plain object, not `import * as`: a namespace pulls esbuild's export helper into a chunk of its
+// own that the editor frame then imports too (over its one-window budget).
+const tx = { anonPlanNote, BY_LANG, explain, FILE_MAX_MB, FILE_MIN_MB, fileMaxOk, FREE_LIMITS_URL, GIB, gibOk, langName, loadUsage, MAX_GIB, MAX_PER_PAGE, MIB, OFF, perPageOk, PRICING_URL, rich };
 
 export type Tx = typeof tx;
 
