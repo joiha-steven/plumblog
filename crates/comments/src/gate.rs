@@ -34,6 +34,9 @@ pub const CHECKS_PER_WINDOW: u32 = 20;
 /// each, so far above what a person writing needs. No token and no D1 (a preview stores
 /// nothing); the cost it bounds is the render.
 pub const PREVIEWS_PER_WINDOW: u32 = 60;
+/// Own-comment lookups (`/comments/mine`) one address may make per window in one isolate: one
+/// per page view of a post it commented on, plus one per send. Checked before D1.
+pub const MINE_PER_WINDOW: u32 = 120;
 /// The window of [`CHECKS_PER_WINDOW`]: as long as the comment window.
 pub const CHECKS_WINDOW_MS: i64 = COMMENTS_WINDOW_MS;
 /// Addresses the counter remembers; past it, ended windows go first, then everything (a

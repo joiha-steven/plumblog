@@ -29,7 +29,7 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
     <p data-code="cancel">Cancel</p><p data-code="preview">Preview</p><p data-code="preview_hide">Hide preview</p>
     <p data-code="preview_empty">Nothing to preview yet.</p><p data-code="body">Comment</p>
   </template>
-  <div class="notice" id="comment_live" role="status" aria-live="polite" hidden></div>
+  <div class="comment-live" id="comment_live" role="status" aria-live="polite"></div>
   <form class="comment-form" action="${BASE}/comments" method="post" data-turnstile="" id="comment_form">
     <input type="hidden" name="reply_to" value="">
     <p class="replying" hidden><span data-label="Replying to @@"></span> <button class="link" type="button">Cancel reply</button></p>
@@ -70,9 +70,8 @@ const MINE = (over = {}) => ({ json: { now: Date.now(), comments: [{ id: 50, sta
 test("a result word shows one announced line and cleans the URL; the draft goes on success", () => {
   const p = page({ search: "?comment=pending&x=1", draft: "old draft" });
   assert.equal(p.live().textContent, "Thanks. Pending.");
-  assert.equal(p.live().hidden, false);
   assert.equal(p.live().className, "notice is-pending");
-  assert.equal(p.live().getAttribute("role"), "status");
+  assert.equal(p.live().getAttribute("role"), "status", "the region keeps one fixed role");
   assert.equal(p.window.location.href, `${BASE}?x=1#comments`);
   assert.equal(p.window.sessionStorage.getItem(`draft:${BASE}/comments`), null);
 });
@@ -80,14 +79,14 @@ test("a result word shows one announced line and cleans the URL; the draft goes 
 test("a known code shows its line as an alert and keeps the draft; crafted codes get the generic error as text", () => {
   const p = page({ search: "?comment=error&code=comments.too_many_links", draft: "keep" });
   assert.equal(p.live().textContent, "Too many links.");
-  assert.equal(p.live().getAttribute("role"), "alert");
+  assert.equal(p.live().className, "notice is-error");
   assert.equal(p.$("textarea").value, "keep");
   for (const code of ["nope", "pending", "comments.nope", "<img src=x onerror=alert(1)>", ""]) {
     const q = page({ search: `?comment=error&code=${encodeURIComponent(code)}` });
     assert.equal(q.live().textContent, "Generic error.", code);
     assert.equal(q.$("#comments img"), null);
   }
-  assert.equal(page({ search: "?comment=%3Cb%3Ex" }).live().hidden, true, "an unknown word shows nothing");
+  assert.equal(page({ search: "?comment=%3Cb%3Ex" }).live().textContent, "", "an unknown word shows nothing");
 });
 
 test("Reply moves the form under that comment, names whom it answers, focuses the text; Cancel and Esc put it back", () => {
@@ -134,7 +133,7 @@ test("a refused send shows the code's line, keeps the text and the form", async 
   p.$("form.comment-form").dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
   await settle(p);
   assert.equal(p.live().textContent, "Too many comments.");
-  assert.equal(p.live().getAttribute("role"), "alert");
+  assert.equal(p.live().className, "notice is-error");
   assert.equal(p.$("textarea").value, "keep me");
   assert.equal(p.$("button[type=submit]").disabled, false);
 });
@@ -259,4 +258,37 @@ test("the script is inert without the form or without fetch", () => {
     w.document, { fetch: () => {} }, w.location, w.history, w.sessionStorage, () => {}, w.URLSearchParams, w.FormData, w.setTimeout.bind(w), w.clearTimeout.bind(w), console,
   );
   assert.equal(w.document.querySelector("#comment_live"), null);
+});
+
+test("the live region is in the tree from the start, empty, with a fixed role (so the first line is announced)", () => {
+  const p = page();
+  assert.equal(p.live().hidden, false);
+  assert.equal(p.live().textContent, "");
+  assert.equal(p.live().getAttribute("role"), "status");
+  assert.equal(p.live().getAttribute("aria-live"), "polite");
+});
+
+test("after Save, focus goes to the new Edit button, not to the page", async () => {
+  const p = page({ cookie: true, answers: { "GET /comments/mine": MINE(), "POST /comments": { json: { done: "edited" } } } });
+  await settle(p);
+  p.$("#c50 button.own").click();
+  p.$("#c50 .comment-edit textarea").value = "changed";
+  p.$("#c50 .comment-edit").dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
+  await settle(p);
+  const now = p.$("#c50 button.own[data-act=edit]");
+  assert.ok(now);
+  assert.equal(p.document.activeElement, now);
+});
+
+test("pressing Edit twice opens one form and focuses it", async () => {
+  const p = page({ cookie: true, answers: { "GET /comments/mine": MINE() } });
+  await settle(p);
+  const edit = p.$("#c50 button.own[data-act=edit]");
+  edit.click();
+  p.$("#c50 .comment-edit textarea").value = "half typed";
+  p.$("#c50 .comment-body").focus();
+  edit.click();
+  assert.equal(p.document.querySelectorAll("#c50 .comment-edit").length, 1);
+  assert.equal(p.$("#c50 .comment-edit textarea").value, "half typed", "the typed text stays");
+  assert.equal(p.document.activeElement, p.$("#c50 .comment-edit textarea"));
 });

@@ -189,7 +189,7 @@ test("?comment= pages are the cached page: same bytes, same cache headers", asyn
   assert.match(commentsOf(want), /<p data-code="comments.rate_limited">Too many comments/);
   // The live region is empty and hidden: no result line is baked into the page.
   assert.ok(!/class="notice is-/.test(commentsOf(want)));
-  assert.match(commentsOf(want), /<div class="notice" id="comment_live" role="status" aria-live="polite" hidden><\/div>/);
+  assert.match(commentsOf(want), /<div class="comment-live" id="comment_live" role="status" aria-live="polite"><\/div>/);
 });
 
 test("a post lists the newest 100 approved comments, oldest first, with a note", async () => {

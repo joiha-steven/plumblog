@@ -69,7 +69,7 @@
     <p data-code="body">{{ t("comments.body") }}</p>
   </template>
   {#- One status line for every result: announced to screen readers, shown by the script. #}
-  <div class="notice" id="comment_live" role="status" aria-live="polite" hidden></div>
+  <div class="comment-live" id="comment_live" role="status" aria-live="polite"></div>
   <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" id="comment_form">
     <input type="hidden" name="reply_to" value="">
     <p class="replying" hidden><span data-label="{{ t("comments.replying_to", name="@@") }}"></span> <button class="link" type="button">{{ t("comments.cancel_reply") }}</button></p>

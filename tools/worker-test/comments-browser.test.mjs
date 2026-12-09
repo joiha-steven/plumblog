@@ -104,7 +104,8 @@ test("a browser with its key is recognised: no new key, no second commenter row"
   const before = sql("SELECT count(*) AS n FROM commenters")[0].n;
   const b = await send({ name: "Dee", body: "two" }, { client: "twice", key: a.key });
   assert.equal(b.to, to("pending"));
-  assert.equal(b.setCookie, null, "a known browser is not given another key");
+  assert.equal(b.key, a.key, "a known browser gets the same key back, not another one");
+  assert.match(b.setCookie, /__Host-pb_has=1/, "and the flag the script reads");
   assert.equal(sql("SELECT count(*) AS n FROM commenters")[0].n, before);
 });
 
@@ -226,7 +227,7 @@ test("a refused post leaves no commenter row, and the browser still gets its key
   // The retry carries that key and is the same browser: still one row for it, and only now.
   const again = await send({ name: "Lost", body: "fixed" }, { client: "orphan2", key: r.key });
   assert.equal(again.to, to("pending"));
-  assert.equal(again.setCookie, null);
+  assert.equal(again.key, r.key);
   assert.equal(rows().b, before.b + 1);
 });
 

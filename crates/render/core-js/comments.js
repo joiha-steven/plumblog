@@ -1,154 +1,171 @@
 // plumblog comments: reply under a comment, preview, your own comments (waiting, edit, delete),
-// forget, and the result line. Everything also works through the plain forms with this script off.
-(() => {
-  const d = document, section = d.getElementById("comments"), form = section && section.querySelector(".comment-form");
-  const labels = d.getElementById("comment_labels"), notices = d.getElementById("comment_notices"), live = d.getElementById("comment_live");
-  if (!form || !labels || !notices || !live || !window.fetch) return;
+// forget, and the result line. It only improves the plain forms: with this script off, a comment
+// is sent and a browser forgotten by the forms alone (edit, delete, preview and your waiting
+// comment on the page need the script).
+// Small functions in one block (strict mode keeps them local), each well under the length limit;
+// `S` holds the page's elements, set once by `start`.
+"use strict";
+{
+  const S = {};
   const find = (t, k) => [...t.content.children].find((e) => e.dataset.code === k);
-  const L = (k) => (find(labels, k) || {}).textContent || "";
-  const el = (tag, cls, text) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-  const body = form.querySelector("textarea"), reply = form.querySelector('[name="reply_to"]'), bar = form.querySelector(".replying");
-  const send = async (params, path = "") => {
+  const L = (k) => (find(S.labels, k) || {}).textContent || "";
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const store = (fn) => { try { return fn(sessionStorage); } catch (e) { return null; } };
+
+  async function post(params, path = "") {
     try {
-      const r = await fetch(form.action + path, { method: "POST", headers: { accept: "application/json" }, body: params, credentials: "same-origin" });
+      const r = await fetch(S.form.action + path, { method: "POST", headers: { accept: "application/json" }, body: params, credentials: "same-origin" });
       return await r.json();
     } catch (e) { console.error("comments: request failed", e); return { code: "error" }; }
-  };
-  // One status line, announced to screen readers; a success word has no dot, an error code has one.
-  const say = (word, ok) => {
-    const t = find(notices, word) || find(notices, "error");
-    live.hidden = false;
-    live.className = "notice is-" + (ok ? word : "error");
-    live.setAttribute("role", ok ? "status" : "alert");
-    live.textContent = t.textContent;
-  };
-  const say2 = (r) => (r.done ? say(r.done, true) : say(r.code && r.code.includes(".") ? r.code : "error", false));
+  }
+
+  // One status line in a region that is always on the page (so the first line is announced).
+  function say(word, ok) {
+    const t = find(S.notices, word) || find(S.notices, "error");
+    S.live.className = "notice is-" + (ok ? word : "error");
+    S.live.textContent = t.textContent;
+  }
+  const sayResult = (r) => (r.done ? say(r.done, true) : say(r.code && r.code.includes(".") ? r.code : "error", false));
 
   // The page redirects here with ?comment=<word> (or error and a code) when the form ran without script.
-  const params = new URLSearchParams(location.search), result = params.get("comment");
-  if (result) {
+  function readResult() {
+    const params = new URLSearchParams(location.search), result = params.get("comment");
+    if (!result) return "";
     const code = params.get("code") || "";
-    if (result === "error") say(code.includes(".") && find(notices, code) ? code : "error", false);
-    else if (!result.includes(".") && find(notices, result)) say(result, true);
+    if (result === "error") say(code.includes(".") && find(S.notices, code) ? code : "error", false);
+    else if (!result.includes(".") && find(S.notices, result)) say(result, true);
     params.delete("comment"); params.delete("code");
     const q = params.toString();
     try { history.replaceState(history.state, "", location.pathname + (q ? "?" + q : "") + location.hash); } catch (e) { /* the URL stays */ }
+    return result;
   }
 
   // Draft: kept in sessionStorage so a failed send never loses the text.
-  const key = "draft:" + form.action, store = (fn) => { try { return fn(sessionStorage); } catch (e) { return null; } };
-  if (result === "pending" || result === "posted") store((s) => s.removeItem(key));
-  else if (!body.value) body.value = store((s) => s.getItem(key)) || "";
-  body.addEventListener("input", () => store((s) => s.setItem(key, body.value)));
+  function keepDraft(result) {
+    S.key = "draft:" + S.form.action;
+    if (result === "pending" || result === "posted") store((s) => s.removeItem(S.key));
+    else if (!S.body.value) S.body.value = store((s) => s.getItem(S.key)) || "";
+    S.body.addEventListener("input", () => store((s) => s.setItem(S.key, S.body.value)));
+  }
 
   // Reply: the form moves under the comment it answers; Cancel (or Esc) puts it back.
-  const home = form.parentNode, homeNext = form.nextSibling;
-  let opener = null;
-  const answer = (id, name, anchor) => {
-    reply.value = id;
-    bar.hidden = !id;
-    const span = bar.querySelector("[data-label]");
+  function answer(id, name, anchor) {
+    S.reply.value = id;
+    S.bar.hidden = !id;
+    const span = S.bar.querySelector("[data-label]");
     if (id) span.textContent = span.dataset.label.replace("@@", () => name);
-    if (anchor) anchor.after(form); else home.insertBefore(form, homeNext);
-  };
-  const close = () => { answer("", ""); if (opener) opener.focus(); opener = null; };
-  section.addEventListener("click", (e) => {
-    const a = e.target.closest("a.reply");
-    if (!a) return;
-    e.preventDefault();
-    opener = a;
-    answer(a.dataset.reply, a.dataset.author, a.closest(".actions"));
-    body.focus();
-  });
-  bar.querySelector("button").addEventListener("click", close);
-  form.addEventListener("keydown", (e) => { if (e.key === "Escape" && reply.value) close(); });
+    if (anchor) anchor.after(S.form); else S.home.insertBefore(S.form, S.homeNext);
+  }
+  function closeReply() {
+    answer("", "");
+    if (S.opener) S.opener.focus();
+    S.opener = null;
+  }
+  function startReply() {
+    S.home = S.form.parentNode; S.homeNext = S.form.nextSibling; S.opener = null;
+    S.section.addEventListener("click", (e) => {
+      const a = e.target.closest("a.reply");
+      if (!a) return;
+      e.preventDefault();
+      S.opener = a;
+      answer(a.dataset.reply, a.dataset.author, a.closest(".actions"));
+      S.body.focus();
+    });
+    S.bar.querySelector("button").addEventListener("click", closeReply);
+    S.form.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.reply.value) closeReply(); });
+  }
 
   // Preview: the server's own Markdown, so it shows what will be posted.
-  const pv = form.querySelector(".comment-draft"), pvBtn = form.querySelector("[data-act=preview]");
-  if (pv && pvBtn) {
-    pvBtn.hidden = false;
-    pvBtn.addEventListener("click", async () => {
-      if (!pv.hidden) { pv.hidden = true; pvBtn.textContent = L("preview"); return; }
+  function startPreview() {
+    const pv = S.form.querySelector(".comment-draft"), btn = S.form.querySelector("[data-act=preview]");
+    if (!pv || !btn) return;
+    S.pv = pv;
+    btn.hidden = false;
+    const hide = () => { pv.hidden = true; btn.textContent = L("preview"); };
+    btn.addEventListener("click", async () => {
+      if (!pv.hidden) return hide();
       const out = pv.querySelector(".comment-body");
-      const r = await send(new URLSearchParams({ body: body.value }), "/preview");
-      if (r.html) { out.innerHTML = r.html; } else out.textContent = r.code === "comments.body_invalid" ? L("preview_empty") : find(notices, r.code) ? find(notices, r.code).textContent : find(notices, "error").textContent;
+      const r = await post(new URLSearchParams({ body: S.body.value }), "/preview");
+      if (r.html) out.innerHTML = r.html;
+      else out.textContent = r.code === "comments.body_invalid" ? L("preview_empty") : (find(S.notices, r.code) || find(S.notices, "error")).textContent;
       pv.hidden = false;
-      pvBtn.textContent = L("preview_hide");
+      btn.textContent = L("preview_hide");
     });
-    body.addEventListener("input", () => { pv.hidden = true; pvBtn.textContent = L("preview"); });
+    S.body.addEventListener("input", hide);
   }
 
   // Turnstile loads on first focus, so reading costs no third-party bytes; it is reset after each send.
-  const sitekey = form.dataset.turnstile;
-  let widget, started = false;
-  const rearm = () => { try { if (widget !== undefined) window.turnstile.reset(widget); } catch (e) { /* a fresh token comes on the next try */ } };
-  if (sitekey) form.addEventListener("focusin", () => {
-    if (started) return;
-    started = true;
-    const fail = (err) => { console.error("comments: Turnstile failed to load", err); say("comments.check_failed", false); };
-    window.plumTurnstile = () => {
-      try { widget = window.turnstile.render(form.querySelector(".turnstile"), { sitekey, size: "flexible" }); } catch (e) { fail(e); }
-    };
-    const s = d.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=plumTurnstile";
-    s.async = true;
-    s.onerror = fail;
-    d.head.append(s);
-  });
+  function startTurnstile() {
+    const sitekey = S.form.dataset.turnstile;
+    let started = false;
+    S.rearm = () => { try { if (S.widget !== undefined) window.turnstile.reset(S.widget); } catch (e) { /* a fresh token comes on the next try */ } };
+    if (!sitekey) return;
+    S.form.addEventListener("focusin", () => {
+      if (started) return;
+      started = true;
+      const fail = (err) => { console.error("comments: Turnstile failed to load", err); say("comments.check_failed", false); };
+      window.plumTurnstile = () => {
+        try { S.widget = window.turnstile.render(S.form.querySelector(".turnstile"), { sitekey, size: "flexible" }); } catch (e) { fail(e); }
+      };
+      const s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=plumTurnstile";
+      s.async = true;
+      s.onerror = fail;
+      document.head.append(s);
+    });
+  }
 
   // Send without leaving the page, then show the browser's own comments in place.
-  const submit = form.querySelector("[type=submit]");
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    submit.disabled = true;
-    const r = await send(new URLSearchParams(new FormData(form)));
-    submit.disabled = false;
-    say2(r);
-    rearm();
-    if (!r.done) return;
-    body.value = "";
-    store((s) => s.removeItem(key));
-    if (pv) pv.hidden = true;
-    const to = opener;
-    close();
-    if (to) to.focus();
-    mine();
-  });
+  function startSend() {
+    const submit = S.form.querySelector("[type=submit]");
+    S.form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      const r = await post(new URLSearchParams(new FormData(S.form)));
+      submit.disabled = false;
+      sayResult(r);
+      S.rearm();
+      if (!r.done) return;
+      S.body.value = "";
+      store((s) => s.removeItem(S.key));
+      if (S.pv) S.pv.hidden = true;
+      closeReply();
+      mine();
+    });
+  }
 
   // Your own comments (the browser holds a key): waiting ones appear, editable ones get Edit and Delete.
-  const tools = new Map();
-  const cookie = () => d.cookie.includes("__Host-pb_has=1");
-  const listFor = (parent) => {
-    let ol = parent ? parent.querySelector(":scope > .replies") : section.querySelector(":scope > .comment-list");
-    if (!ol) {
-      ol = el("ol", parent ? "comment-list replies" : "comment-list");
-      if (parent) parent.append(ol); else section.querySelector("h2").after(ol);
-      const none = section.querySelector(".comments-empty");
-      if (!parent && none && none.nextElementSibling !== form) none.hidden = true;
-    }
+  const hasFlag = () => document.cookie.includes("__Host-pb_has=1");
+  function listFor(parent) {
+    let ol = parent ? parent.querySelector(":scope > .replies") : S.section.querySelector(":scope > .comment-list");
+    if (ol) return ol;
+    ol = el("ol", parent ? "comment-list replies" : "comment-list");
+    if (parent) parent.append(ol); else S.section.querySelector("h2").after(ol);
+    const none = S.section.querySelector(".comments-empty");
+    if (!parent && none && none.nextElementSibling !== S.form) none.hidden = true;
     return ol;
-  };
-  const build = (c) => {
+  }
+  function build(c) {
     const li = el("li", "comment is-mine" + (c.parent_id ? " is-reply" : ""));
     li.id = "c" + c.id;
-    const meta = el("p", "meta"), who = el("b", "", c.author);
+    li.tabIndex = -1;
+    const meta = el("p", "meta"), who = el("b", "", c.author), box = el("div", "comment-body");
     who.dir = "auto";
+    box.dir = "auto";
     meta.append(who);
-    li.append(meta, el("div", "comment-body"), el("p", "actions"));
-    li.querySelector(".comment-body").dir = "auto";
-    const root = c.parent_id && d.getElementById("c" + c.parent_id);
-    listFor(root).append(li);
+    li.append(meta, box, el("p", "actions"));
+    listFor(c.parent_id && document.getElementById("c" + c.parent_id)).append(li);
     return li;
-  };
-  const place = (c, li, deadline) => {
-    const meta = li.querySelector(".meta"), box = li.querySelector(".comment-body"), acts = li.querySelector(".actions");
-    box.innerHTML = c.html;
-    let w = meta.querySelector(".is-waiting");
-    if (c.status === "pending" && !w) meta.append(el("span", "badge is-waiting", L("waiting")));
-    else if (c.status !== "pending" && w) w.remove();
+  }
+  function place(c, li, deadline) {
+    const meta = li.querySelector(".meta"), acts = li.querySelector(".actions");
+    li.querySelector(".comment-body").innerHTML = c.html;
+    const waiting = meta.querySelector(".is-waiting");
+    if (c.status === "pending" && !waiting) meta.append(el("span", "badge is-waiting", L("waiting")));
+    else if (c.status !== "pending" && waiting) waiting.remove();
     if (c.edited && !meta.querySelector(".edited")) meta.append(el("span", "edited", L("edited")));
     acts.querySelectorAll(".own").forEach((n) => n.remove());
-    clearTimeout(tools.get(c.id));
+    clearTimeout(S.tools.get(c.id));
     if (!deadline || deadline <= Date.now()) return;
     for (const act of ["edit", "delete"]) {
       const b = el("button", "link own", L(act));
@@ -157,75 +174,115 @@
       b.dataset.id = c.id;
       acts.append(" ", b);
     }
-    tools.set(c.id, setTimeout(() => acts.querySelectorAll(".own").forEach((n) => n.remove()), deadline - Date.now()));
+    S.tools.set(c.id, setTimeout(() => acts.querySelectorAll(".own").forEach((n) => n.remove()), deadline - Date.now()));
     li.dataset.body = c.body;
-  };
+  }
   async function mine() {
-    if (!cookie()) return;
+    if (!hasFlag()) return;
     let r;
-    try { const res = await fetch(form.action + "/mine", { credentials: "same-origin", headers: { accept: "application/json" } }); if (res.status !== 200) return; r = await res.json(); } catch (e) { console.error("comments: own comments failed", e); return; }
+    try {
+      const res = await fetch(S.form.action + "/mine", { credentials: "same-origin", headers: { accept: "application/json" } });
+      if (res.status !== 200) return;
+      r = await res.json();
+    } catch (e) { console.error("comments: own comments failed", e); return; }
     for (const c of r.comments) {
-      const li = d.getElementById("c" + c.id) || build(c);
-      place(c, li, c.edit_until && Date.now() + (c.edit_until - r.now));
+      place(c, document.getElementById("c" + c.id) || build(c), c.edit_until && Date.now() + (c.edit_until - r.now));
     }
   }
-  const settle = (li) => { // a deleted comment leaves its replies standing
+
+  // Delete: a second press confirms; the comment goes, its replies stay, focus goes to the heading.
+  async function remove(b, li) {
+    if (!b.dataset.armed) {
+      b.dataset.armed = "1";
+      b.textContent = L("delete_confirm");
+      b.addEventListener("blur", () => { delete b.dataset.armed; b.textContent = L("delete"); }, { once: true });
+      return;
+    }
+    const r = await post(new URLSearchParams({ action: "delete", id: b.dataset.id }));
+    sayResult(r);
+    if (!r.done) return;
     const kids = li.querySelectorAll(":scope > .replies > .comment");
     if (kids.length) li.after(...kids);
     li.remove();
-    const h = section.querySelector("h2");
+    const h = S.section.querySelector("h2");
     h.tabIndex = -1;
     h.focus();
-  };
-  section.addEventListener("click", async (e) => {
-    const b = e.target.closest("button.own");
-    if (!b) return;
-    const li = b.closest(".comment"), id = b.dataset.id;
-    if (b.dataset.act === "delete") {
-      if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = L("delete_confirm"); b.addEventListener("blur", () => { delete b.dataset.armed; b.textContent = L("delete"); }, { once: true }); return; }
-      const r = await send(new URLSearchParams({ action: "delete", id }));
-      say2(r);
-      if (r.done) settle(li);
-      return;
-    }
-    // Edit: the text turns into a small form in place.
-    const box = li.querySelector(".comment-body"), f = el("form", "comment-edit"), t = el("textarea", "field");
+  }
+
+  // Edit: the text turns into a small form in place; one at a time per comment.
+  function edit(b, li) {
+    const open = li.querySelector(".comment-edit");
+    if (open) { open.querySelector("textarea").focus(); return; }
+    const id = b.dataset.id, box = li.querySelector(".comment-body"), f = el("form", "comment-edit"), t = el("textarea", "field");
     t.value = li.dataset.body || "";
     t.rows = 5;
     t.setAttribute("aria-label", L("body"));
-    t.maxLength = body.maxLength;
-    const save = el("button", "btn", L("save")), cancel = el("button", "link", L("cancel"));
+    t.maxLength = S.body.maxLength;
+    const save = el("button", "btn", L("save")), cancel = el("button", "link", L("cancel")), foot = el("p", "form-foot");
     save.type = "submit";
     cancel.type = "button";
-    f.append(t, el("p", "form-foot")); f.lastChild.append(save, " ", cancel);
+    foot.append(save, " ", cancel);
+    f.append(t, foot);
     box.hidden = true;
     box.after(f);
     t.focus();
-    const done = () => { f.remove(); box.hidden = false; b.focus(); };
-    cancel.addEventListener("click", done);
-    f.addEventListener("keydown", (k) => { if (k.key === "Escape") done(); });
+    const close = () => { f.remove(); box.hidden = false; };
+    cancel.addEventListener("click", () => { close(); b.focus(); });
+    f.addEventListener("keydown", (k) => { if (k.key === "Escape") { close(); b.focus(); } });
     f.addEventListener("submit", async (s) => {
       s.preventDefault();
       save.disabled = true;
-      const r = await send(new URLSearchParams({ action: "edit", id, body: t.value }));
+      const r = await post(new URLSearchParams({ action: "edit", id, body: t.value }));
       save.disabled = false;
-      say2(r);
-      if (!r.done) { if (r.code === "comments.closed") done(); return; }
-      done();
-      await mine();
+      sayResult(r);
+      if (!r.done && r.code !== "comments.closed") return;
+      close();
+      // mine() rebuilds the buttons, so focus goes to the new Edit (or the comment) afterwards.
+      if (r.done) await mine();
+      (li.querySelector("button.own[data-act=edit]") || li).focus();
     });
-  });
+  }
+  function startOwnTools() {
+    S.tools = new Map();
+    S.section.addEventListener("click", (e) => {
+      const b = e.target.closest("button.own");
+      if (!b) return;
+      if (b.dataset.act === "delete") remove(b, b.closest(".comment"));
+      else edit(b, b.closest(".comment"));
+    });
+  }
 
   // Forget this browser: the cookie goes, so its waiting comments and tools go from view.
-  const forget = section.querySelector(".forget");
-  if (forget) forget.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const r = await send(new URLSearchParams({ action: "forget" }));
-    say2(r);
-    if (!r.done) return;
-    section.querySelectorAll(".own").forEach((n) => n.remove());
-    section.querySelectorAll(".comment.is-mine").forEach((n) => n.remove());
-  });
+  function startForget() {
+    const forget = S.section.querySelector(".forget");
+    if (!forget) return;
+    forget.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await post(new URLSearchParams({ action: "forget" }));
+      sayResult(r);
+      if (!r.done) return;
+      S.section.querySelectorAll(".own, .comment.is-mine").forEach((n) => n.remove());
+    });
+  }
 
-  mine();
-})();
+  function start() {
+    S.section = document.getElementById("comments");
+    S.form = S.section && S.section.querySelector(".comment-form");
+    S.labels = document.getElementById("comment_labels");
+    S.notices = document.getElementById("comment_notices");
+    S.live = document.getElementById("comment_live");
+    if (!S.form || !S.labels || !S.notices || !S.live || !window.fetch) return;
+    S.body = S.form.querySelector("textarea");
+    S.reply = S.form.querySelector('[name="reply_to"]');
+    S.bar = S.form.querySelector(".replying");
+    keepDraft(readResult());
+    startReply();
+    startPreview();
+    startTurnstile();
+    startSend();
+    startOwnTools();
+    startForget();
+    mine();
+  }
+  start();
+}

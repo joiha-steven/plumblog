@@ -198,10 +198,35 @@ test("GET preview and POST mine are not routes", async () => {
 
 test("only a post that takes comments carries the script; a closed post carries none and an open one exactly one", async () => {
   const open = await (await fetch(`${worker.url}${POST}`)).text();
-  assert.equal(open.match(/<script>\(\(\)/g)?.length, 1, "one inline script");
-  assert.match(open, /<div class="notice" id="comment_live"/);
+  assert.equal(open.match(/<script>"use strict";/g)?.length, 1, "one inline script");
+  assert.match(open, /<div class="comment-live" id="comment_live"/);
   sql("UPDATE posts SET comments_enabled = 0 WHERE slug = 'first-post'; UPDATE site SET content_version = content_version + 1");
   const closed = await (await fetch(`${worker.url}${POST}`)).text();
   sql("UPDATE posts SET comments_enabled = 1 WHERE slug = 'first-post'; UPDATE site SET content_version = content_version + 1");
   assert.ok(!closed.includes("plumTurnstile") && !closed.includes("comment_live") && !closed.includes("/comments/mine"), "nothing loaded on a closed post");
+});
+
+test("a browser that already holds a key gets the flag cookie (and its key again) with its next answer", async () => {
+  const first = await post({ name: "Old", body: "from before the flag existed" }, { client: "flag-1" });
+  const key = keyOf(first);
+  assert.ok(key);
+  const again = await post({ name: "Old", body: "a second one" }, { client: "flag-1", key });
+  assert.equal(again.status, 200);
+  assert.equal(keyOf(again), key, "the same key, with a fresh life");
+  assert.match(again.setCookie.join("\n"), /__Host-pb_has=1; .*Secure/);
+  const edit = await post({ action: "edit", id: sql(`SELECT id FROM comments WHERE body = 'a second one'`)[0].id, body: "edited" }, { client: "flag-1", key });
+  assert.deepEqual(edit.body, { done: "edited" });
+  assert.match(edit.setCookie.join("\n"), /__Host-pb_has=1/);
+  const forget = await post({ action: "forget" }, { client: "flag-1", key });
+  assert.match(forget.setCookie.join("\n"), /__Host-pb_has=; Max-Age=0/, "forget clears the flag with the key");
+});
+
+test("mine: an address is capped before D1 (120 per window), another address is unaffected", async () => {
+  const ask = (ip) => fetch(`${worker.url}${POST}/comments/mine`, { headers: { cookie: `${COOKIE}=${"ab".repeat(32)}`, "cf-connecting-ip": ip } });
+  let last;
+  for (let i = 0; i < 121; i++) last = await ask("10.9.9.9");
+  assert.equal(last.status, 429);
+  assert.deepEqual(await last.json(), { code: "comments.rate_limited" });
+  assert.equal(last.headers.get("cache-control"), "no-store");
+  assert.equal((await ask("10.9.9.10")).status, 204);
 });

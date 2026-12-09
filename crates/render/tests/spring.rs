@@ -910,7 +910,7 @@ fn comments_section() {
     assert!(html.contains("class=\"hint nojs\""));
     // No result line in the cached page: the live region is empty and hidden until the script fills it.
     assert!(!html.contains("class=\"notice is-"));
-    assert!(html.contains("<div class=\"notice\" id=\"comment_live\" role=\"status\" aria-live=\"polite\" hidden></div>"));
+    assert!(html.contains("<div class=\"comment-live\" id=\"comment_live\" role=\"status\" aria-live=\"polite\"></div>"));
     assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
@@ -1037,7 +1037,7 @@ fn comment_threads() {
     c.open = false;
     let closed = show(&c);
     assert!(
-        !closed.contains("(() => {"),
+        !closed.contains("\"use strict\";"),
         "a closed post carries no script"
     );
     assert!(closed.contains("id=\"c3\""));
@@ -1072,8 +1072,12 @@ fn comment_script_hooks() {
         theme.render(&site(), &page("en"), &body).unwrap()
     };
     let html = show(&c);
-    let at = html.find("(() => {").expect("the script is inlined");
-    assert_eq!(html.matches("(() => {").count(), 1, "one inline script");
+    let at = html.find("\"use strict\";").expect("the script is inlined");
+    assert_eq!(
+        html.matches("\"use strict\";").count(),
+        1,
+        "one inline script"
+    );
     let end = html[at..].find("</script>").expect("it closes");
     assert!(
         !html[at..at + end].contains("</"),
@@ -1082,7 +1086,7 @@ fn comment_script_hooks() {
     let hooks = [
         "<template id=\"comment_labels\">",
         "<template id=\"comment_notices\">",
-        "<div class=\"notice\" id=\"comment_live\" role=\"status\" aria-live=\"polite\" hidden>",
+        "<div class=\"comment-live\" id=\"comment_live\" role=\"status\" aria-live=\"polite\">",
         "<div class=\"comment-draft\" hidden aria-live=\"polite\">",
         "data-act=\"preview\" hidden>",
     ];
@@ -1110,7 +1114,7 @@ fn comment_script_hooks() {
     }
     c.open = false;
     assert!(
-        !show(&c).contains("(() => {"),
+        !show(&c).contains("\"use strict\";"),
         "a closed post carries no script"
     );
 }
