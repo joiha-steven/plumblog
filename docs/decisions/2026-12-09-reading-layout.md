@@ -23,5 +23,6 @@ word on notches. A second theme would have to redo all of it, and the editor has
   renderer writes. It lives in `crates/worker/specimen/`, apart from the sample site, so no list,
   feed or count in an older test changes: `blog theme dev` serves it, test builds seed it on
   request. Shots, `do-giao-dien` runs and the parity check all read the same page.
+- The sheet lives in `typography/sheets/layout.css`, beside `text`, with its own budget key `typography-sheet-layout`.
 - Cost: 1.5 KB raw of CSS for every page of a theme that opts in; Spring's inlined CSS grew by
   +1.4 KB net (its dead phone rule for `figure.wide` is gone).

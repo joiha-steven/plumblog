@@ -1,13 +1,16 @@
 //! Reader stylesheets that ship with the core, for the themes that name them in `core_css`
-//! (theme.toml). A new sheet is one file in `core-css/` and one row in [`SHEETS`].
+//! (theme.toml). A new sheet is one file in `core-css/` (`text` lives in `typography/sheets/`) and one row in [`SHEETS`].
 
 use crate::css;
 use crate::theme::Theme;
 
 const SHEETS: &[(&str, &str)] = &[
     ("motion", include_str!("../core-css/motion.css")),
-    ("text", include_str!("../core-css/text.css")),
-    ("layout", include_str!("../core-css/layout.css")),
+    ("text", include_str!("../../../typography/sheets/text.css")),
+    (
+        "layout",
+        include_str!("../../../typography/sheets/layout.css"),
+    ),
 ];
 
 /// The named sheets, minified, in the order asked; a name listed twice is inlined once. A

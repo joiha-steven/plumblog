@@ -293,6 +293,9 @@ markdown unicode-normalization  # NFC before heading ids (pure Rust, no I/O)
 model unicode-normalization  # NFD before the tag sort key, so composed and decomposed names sort alike (pure Rust, no I/O)
 model unicode-properties     # General_Category for the slug rule: letters and digits of any script (pure Rust, no I/O; +20 KB wasm gzip)
 render   minijinja              # theme templates (pure Rust, no I/O)
+typography toml              # build script only (sets, the token schema and the text sheet to JSON); never in the Worker wasm
+typography serde_json         # the sets are embedded as JSON
+typography serde              # typed sets, declaration and profile
 render   toml                   # feature `toml` only: TOML -> JSON for blog and the Worker build script, never in the wasm
 render   serde                  # typed theme manifest and template data
 render   serde_json             # stored option values are JSON
