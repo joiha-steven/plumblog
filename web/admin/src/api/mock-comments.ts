@@ -92,7 +92,7 @@ export function commentsMock(params: URLSearchParams) {
   };
 
   return async function call<T>(method: Method, path: string, body?: JsonBody): Promise<Result<T> | undefined> {
-    const m = /^\/api\/v1\/comments\/(queue|counts|(\d+)(?:\/(status))?)(?:\?(.*))?$/.exec(path);
+    const m = /^\/api\/v1\/comments\/(queue|counts|setup|(\d+)(?:\/(status))?)(?:\?(.*))?$/.exec(path);
     if (!m) return undefined;
     await wait();
     if (mode === "error") return fail("internal", 500);
@@ -100,6 +100,7 @@ export function commentsMock(params: URLSearchParams) {
     if (flag === "forbidden") return fail("auth.forbidden", 403);
     const ok = (value: unknown): Result<T> => ({ ok: true, value: value as T });
     if (m[1] === "counts" && method === "GET") return ok(counts());
+    if (m[1] === "setup" && method === "GET") return ok({ turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 });
     if (m[1] === "queue" && method === "GET") {
       if (flag === "error") return fail("internal", 500);
       const q = new URLSearchParams(m[4] ?? "");
