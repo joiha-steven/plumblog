@@ -10,8 +10,8 @@ use plumblog_model::zone::{Zone, names};
 const TABLE: &str = "src/zone/table.rs";
 
 /// Names that stay accepted but are never offered: legacy spellings and the fixed or
-/// duplicate names the tz database keeps for old software. Each resolves to the zone
-/// with identical data that is offered.
+/// duplicate names the tz database keeps for old software. Each resolves to the zone it
+/// links to when that is offered, else to an offered zone with identical data.
 #[expect(clippy::too_many_lines, reason = "one flat list of names")]
 fn deprecated(n: &str) -> bool {
     const PREFIXES: [&str; 6] = ["US/", "Canada/", "Brazil/", "Chile/", "Mexico/", "SystemV/"];
@@ -129,6 +129,12 @@ fn footer(data: &[u8]) -> String {
     String::from_utf8_lossy(&body[start..]).trim().to_owned()
 }
 
+/// The zone a legacy name links to in the tz database (its `backward` file), as jiff names it.
+fn link_target(n: &str) -> Option<String> {
+    let tz = jiff::tz::TimeZone::get(n).ok()?;
+    tz.primary_iana_name().map(str::to_owned)
+}
+
 fn generate() -> String {
     let mut all: Vec<&str> = jiff_tzdb::available().collect();
     all.sort_unstable();
@@ -139,7 +145,7 @@ fn generate() -> String {
         groups.entry(data.to_vec()).or_default().push(n);
     }
     let mut zones: BTreeMap<&str, String> = BTreeMap::new();
-    let mut aliases: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut same_data: BTreeMap<&str, &str> = BTreeMap::new();
     for (data, names) in &groups {
         let rule = footer(data);
         assert!(!rule.is_empty(), "no rule in the data of {names:?}");
@@ -159,12 +165,23 @@ fn generate() -> String {
             if offered.contains(n) && *n != "Etc/UTC" {
                 zones.insert(n, rule.clone());
             } else {
-                aliases.insert(n, target);
+                same_data.insert(n, target);
             }
         }
     }
     zones.insert("UTC", "UTC0".to_owned());
-    aliases.remove("UTC");
+    same_data.remove("UTC");
+    // An alias stands for its own place: the tz database's link target as jiff names it
+    // (`Pacific/Truk` is `Pacific/Chuuk`, `America/Montreal` is `America/Toronto`). The first
+    // offered name with the same data is only the fallback, since it may be another city
+    // (`Pacific/Truk` shares its data with `Antarctica/DumontDUrville`).
+    let aliases: BTreeMap<&str, String> = same_data
+        .into_iter()
+        .map(|(n, fallback)| {
+            let own = link_target(n).filter(|t| t != n && zones.contains_key(t.as_str()));
+            (n, own.unwrap_or_else(|| fallback.to_owned()))
+        })
+        .collect();
     let rules: BTreeSet<&String> = zones.values().collect();
     let rules: Vec<&String> = rules.into_iter().collect();
     let index = |r: &String| rules.iter().position(|x| *x == r).unwrap();
@@ -321,4 +338,34 @@ fn aliases_resolve_to_offered_zones() {
     assert_eq!(Zone::parse("Etc/UTC").unwrap().name(), "UTC");
     assert!(Zone::parse("Mars/Base").is_none());
     assert!(Zone::parse("").is_none());
+}
+
+#[test]
+fn every_alias_names_its_own_place_when_offered() {
+    let offered: BTreeSet<&str> = names().collect();
+    for alias in jiff_tzdb::available() {
+        if offered.contains(alias) || alias == "UTC" {
+            continue;
+        }
+        let Some(z) = Zone::parse(alias) else {
+            continue;
+        };
+        if let Some(own) = link_target(alias).filter(|t| offered.contains(t.as_str())) {
+            assert_eq!(z.name(), own, "{alias} links to {own}");
+        }
+    }
+    for (alias, own) in [
+        ("Pacific/Truk", "Pacific/Chuuk"),
+        ("Pacific/Ponape", "Pacific/Pohnpei"),
+        ("Africa/Asmera", "Africa/Asmara"),
+        ("America/Montreal", "America/Toronto"),
+        ("Europe/Belfast", "Europe/London"),
+        ("Australia/Tasmania", "Australia/Hobart"),
+        ("Asia/Ulan_Bator", "Asia/Ulaanbaatar"),
+        ("Pacific/Samoa", "Pacific/Pago_Pago"),
+        ("Africa/Timbuktu", "Africa/Bamako"),
+        ("Asia/Saigon", "Asia/Ho_Chi_Minh"),
+    ] {
+        assert_eq!(Zone::parse(alias).map(Zone::name), Some(own), "{alias}");
+    }
 }

@@ -1,0 +1,1 @@
+- An old time zone name such as Pacific/Truk or America/Montreal is now stored as its own city (Pacific/Chuuk, America/Toronto), not as another city on the same clock. A site that saved one of these keeps the old city until the setting is saved again.
