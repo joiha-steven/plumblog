@@ -24,6 +24,10 @@ const SCREENS = [
   ["Webhooks", "/admin/settings/webhooks", "#wh-h", ADD, false],
   ["Update", "/admin/settings/update", "#upd-h", null, false],
   ["System log", "/admin/settings/log", ".log-item", null, false],
+  ["Appearance", "/admin/settings/appearance", "#th-p-installed .pk-list", null, false],
+  ["Appearance options", "/admin/settings/appearance?tab=options", "#app-excerpt_words", null, true],
+  ["Plugins", "/admin/settings/plugins", ".pk-list", null, false],
+  ["Plugin options", "/admin/settings/plugins?tab=options", "#pk-p-options form", null, false],
 ];
 const WIDTHS = [375, 768, 1023, 1024, 1100, 1232, 1440];
 /** --sp-24 between the columns, --sp-16 between rows, --half-min the narrowest column. */
@@ -50,7 +54,8 @@ const WAIT = { timeout: 10_000 };
 
 /** Every `.cols` box on the page (a section, or a form panel in one): its content box, gaps, each child's box, and its help text's widths. */
 const measure = () =>
-  [...document.querySelectorAll(".cols")].map((sec) => {
+  // A box in a hidden tab panel has no layout to measure.
+  [...document.querySelectorAll(".cols")].filter((sec) => sec.getClientRects().length > 0).map((sec) => {
     const cs = getComputedStyle(sec);
     const r = sec.getBoundingClientRect();
     const px = (k) => parseFloat(cs[k]);
@@ -71,7 +76,8 @@ const measure = () =>
         // The system log's filter row bleeds to the screen edge below 768 px on purpose, so it can scroll
         // (components.css, `.filters.inset`); from 768 up it is an ordinary field.
         const bleed = innerWidth < 768 && k.matches(".filters.inset");
-        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help"), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
+        // Text and a segmented control (Appearance's tabs) are as wide as their content, not the row.
+        return { half: k.classList.contains("half"), text: k.matches(".hint, .grp-help, .seg"), bleed, left: b.left, right: b.right, top: b.top, width: b.width };
       });
     const hints = [...sec.querySelectorAll(".hint, .grp-help")].filter((x) => x.getClientRects().length > 0).map((x) => x.getBoundingClientRect().width);
     return { left, width, ch60, kids, hints, rowGap: px("rowGap"), colGap: px("columnGap"), over: document.documentElement.scrollWidth - innerWidth };

@@ -268,6 +268,18 @@ test("Appearance: groups are sections with headings, in the declared order; help
   assert.match(s.$("#app-dense-def").textContent, /Default: On/);
 });
 
+test("Appearance: neighbours of one kind pair up two by two in declared order; an odd one and text, colors span the row", async () => {
+  const c = { choices: choices("x", "y"), default: "x" };
+  const types = [["style", "choice", c], ["width", "number", { default: 1 }], ["accent", "color", { default: { light: "#000000", dark: "#ffffff" } }], ["list", "choice", c], ["index", "choice", c], ["a", "toggle", { default: false }], ["b", "toggle", { default: false }], ["c", "toggle", { default: false }], ["credit", "short_text", { default: "" }]];
+  const s = await mount("appearance", { decls: DECLS("spring", types.map(([k, t, x]) => opt(k, t, x))) });
+  const half = (k) => s.$(`#app-${k}`).closest(".field").classList.contains("half");
+  assert.deepEqual(types.map(([k]) => [k, half(k)]), [["style", true], ["width", true], ["accent", false], ["list", true], ["index", true], ["a", true], ["b", true], ["c", false], ["credit", false]]);
+  assert.ok(s.$("#app-style").closest("section").classList.contains("cols"), "the group is a .cols box");
+  const field = (k) => s.$(`#app-${k}`).closest(".field");
+  assert.equal(field("style").nextElementSibling, field("width"), "no field moves");
+  assert.equal(field("width").nextElementSibling, field("accent"));
+});
+
 test("Appearance: only changed keys are sent, with typed values", async () => {
   const s = await mount("appearance", { stored: { size: 20 } });
   assert.equal(s.$("#app-size").value, "20");

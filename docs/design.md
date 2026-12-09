@@ -68,8 +68,8 @@ narrowest two-column width plus 1 and 3 px, on each screen it lists (`scripts/we
   never by the viewport. **[checked]** Why: the sidebar, icon rail and section list change the content
   column at 1024 and 1100 px (columns of 314 px at 1024, 274 at 1100, 340 from 1232); below 320 a label, a
   control and two lines of help no longer fit.
-- A box opts in with `.cols` (a `section.sec`, a form panel inside one, or a `header.sec` drawn before its
-  section loads, so both have one width); a child pairs only with `.half`,
+- A box opts in with `.cols` (a `section.sec`, a form panel inside one, a `div.sec` wrapping a form's
+  sections, or a `header.sec` drawn before its section loads, so both have one width); a child pairs only with `.half`,
   every other child spans both columns. **[checked]** Why: the markup states the pairs, so DOM order is
   reading order.
 - `.half`: short inputs (a number, a number with its unit, a code) and selects; a toggle row pairs only with

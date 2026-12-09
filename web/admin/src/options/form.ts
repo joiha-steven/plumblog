@@ -391,6 +391,24 @@ export async function optionsForm(o: FormOptions): Promise<HTMLFormElement> {
   return buildForm(o, { ...MAKE, long_text: long, ...more });
 }
 
+/** What can share a row (docs/design.md, "Admin settings layout"): a number or a choice with another, a toggle
+ * with another toggle; text, colors, images and lists take the full row. */
+const PAIRS: Record<string, string> = { number: "short", choice: "short", toggle: "toggle" };
+
+/** Marks neighbours of one kind as `.half`, two by two in declared order; an odd one out spans the row, so no
+ * field moves and no half row is left empty. */
+function paired(nodes: HTMLElement[], types: string[]): HTMLElement[] {
+  for (let i = 0; i + 1 < nodes.length; i++) {
+    const kind = PAIRS[types[i] ?? ""];
+    const [a, b] = [nodes[i], nodes[i + 1]];
+    if (kind === undefined || PAIRS[types[i + 1] ?? ""] !== kind || !a || !b) continue;
+    a.classList.add("half");
+    b.classList.add("half");
+    i++;
+  }
+  return nodes;
+}
+
 function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement {
   const base: Record<string, Val> = {};
   const entries: Entry[] = [];
@@ -449,7 +467,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     if (mine.length === 0) return;
     // A group's help is read before its fields (a warning, say), so it sits under the heading.
     const note = help ? h("p", { class: "grp-help" }, help) : null;
-    sections.push(h("section", { class: "sec", "aria-labelledby": heading?.id ?? null }, heading, note, ...mine.map((b) => b.node)));
+    sections.push(h("section", { class: "sec cols", "aria-labelledby": heading?.id ?? null }, heading, note, ...paired(mine.map((b) => b.node), mine.map((b) => b.entry.d.type))));
   };
   place(null, null);
   const known = new Set(o.decls.groups.map((g) => g.key));

@@ -572,7 +572,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
    row. Sections are tighter than plain ones; help text keeps a readable measure at any width. */
 .sec.cols { max-width: none; padding-bottom: var(--sp-24); margin-bottom: var(--sp-24); }
 /* The element name outweighs a page's own one-column rule for its panel, which comes later. */
-:is(header, section, form).cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
+:is(header, section, form, div).cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
 .cols > :not(.half) { grid-column: 1 / -1; }
 .cols :is(.hint, .grp-help) { max-width: var(--caption-w); }
 /* A held line in a half (today's upload use) gets the room of its longest answer at --half-min, only while the
