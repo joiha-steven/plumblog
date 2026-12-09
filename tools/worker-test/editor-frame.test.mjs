@@ -985,6 +985,24 @@ test("Preview runs the theme's scripts with an opaque origin: no cookie, no reac
   }
 });
 
+test("Preview: the page cannot send the draft elsewhere (connect-src is enforced, a same-origin call is not blocked)", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await withScript(page, `<script>const d = document.documentElement.dataset; d.v = "";
+      document.addEventListener("securitypolicyviolation", (e) => { d.v += e.violatedDirective + ";"; });
+      fetch("https://elsewhere.example/x", { mode: "no-cors" }).catch(() => {});
+      fetch("/healthz").catch(() => {});</script>`);
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    await until(async () => /connect-src/.test((await frameHtml(page).getAttribute("data-v")) ?? ""), "the cross-origin fetch is blocked");
+    await page.waitForTimeout(300);
+    const v = (await frameHtml(page).getAttribute("data-v")).split(";").filter(Boolean);
+    assert.equal(v.filter((x) => x === "connect-src").length, 1, `only the cross-origin fetch is blocked, not /healthz: ${v}`);
+  } finally {
+    await context.close();
+  }
+});
+
 test("Preview: a failing theme script is said once and the page still shows", async () => {
   const { context, page } = await openEditor("preview", 1440);
   try {
