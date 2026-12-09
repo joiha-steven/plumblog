@@ -81,11 +81,11 @@
       <label for="c_body">{{ t("comments.body") }}</label>
       <textarea class="field" id="c_body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
     </p>
+    {#- Preview, right under the text it shows: the server's own Markdown; both parts are hidden until the script shows them. #}
+    <div class="comment-draft" hidden aria-live="polite"><div class="comment-body" dir="auto"></div></div>
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
     {#- The hint sits above the reserved box, so the box reads as the form's own space. #}
     <p class="hint">{{ t("comments.moderated") }}</p>
-    {#- Preview: the server's own Markdown; both parts are hidden until the script shows them. #}
-    <div class="comment-draft" hidden aria-live="polite"><div class="comment-body" dir="auto"></div></div>
     <div class="turnstile"></div>
     <p class="hint nojs">{{ t("comments.needs_js") }}</p>
     <p class="form-foot">

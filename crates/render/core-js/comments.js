@@ -172,7 +172,8 @@
       b.type = "button";
       b.dataset.act = act;
       b.dataset.id = c.id;
-      acts.append(" ", b);
+      if (acts.lastChild) acts.append(" ");
+      acts.append(b);
     }
     S.tools.set(c.id, setTimeout(() => acts.querySelectorAll(".own").forEach((n) => n.remove()), deadline - Date.now()));
     li.dataset.body = c.body;
@@ -237,8 +238,10 @@
       sayResult(r);
       if (!r.done && r.code !== "comments.closed") return;
       close();
-      // mine() rebuilds the buttons, so focus goes to the new Edit (or the comment) afterwards.
-      if (r.done) await mine();
+      // mine() rebuilds the buttons (an expired edit loses its Edit), so focus goes to the new
+      // Edit, or to the comment itself when there is none.
+      await mine();
+      li.tabIndex = -1;
       (li.querySelector("button.own[data-act=edit]") || li).focus();
     });
   }

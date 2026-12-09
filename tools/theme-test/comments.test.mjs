@@ -207,14 +207,29 @@ test("Delete needs a second press; then the comment goes, its replies stay, focu
   assert.equal(p.document.activeElement, p.$("#comments_title"));
 });
 
-test("a refused edit past the window closes the form and says why", async () => {
-  const p = page({ cookie: true, answers: { "GET /comments/mine": MINE(), "POST /comments": { status: 400, json: { code: "comments.closed" } } } });
+test("an edit refused past the window drops the stale Edit, focuses the comment and says why", async () => {
+  let mines = 0;
+  const p = page({ cookie: true, answers: {
+    "GET /comments/mine": () => (++mines === 1 ? MINE() : MINE({ edit_until: null })),
+    "POST /comments": { status: 400, json: { code: "comments.closed" } },
+  } });
   await settle(p);
   p.$("#c50 button.own").click();
   p.$("#c50 .comment-edit").dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
   await settle(p);
   assert.equal(p.live().textContent, "Edit window over.");
   assert.equal(p.$("#c50 .comment-edit"), null);
+  assert.equal(p.$("#c50 button.own"), null, "the stale Edit and Delete are gone");
+  assert.equal(p.document.activeElement, p.$("#c50"));
+});
+
+test("every action row starts flush: the first thing in it is a control, never a space", async () => {
+  const p = page({ cookie: true, answers: { "GET /comments/mine": MINE() } });
+  await settle(p);
+  const acts = p.$("#c50 .actions");
+  assert.equal(acts.firstChild.nodeType, 1, "no leading text node");
+  assert.equal(acts.firstElementChild.dataset.act, "edit");
+  assert.equal(acts.textContent.trim(), acts.textContent.replace(/^\s+/, ""));
 });
 
 test("Preview shows the server's HTML, says so when there is nothing, and hides when the text changes", async () => {
