@@ -46,14 +46,16 @@ const addressOf = (client) => {
 };
 
 /** One form post: the status, where it went, the key it set, and the Set-Cookie line. */
-async function send(fields, { client = "default", key, slug = POST } = {}) {
-  const body = new URLSearchParams({ "cf-turnstile-response": "pass", ...fields }).toString();
+async function send(fields, { client = "default", key, slug = POST, token = "pass", origin = worker.url, fetchSite } = {}) {
+  const body = new URLSearchParams({ ...(token === null ? {} : { "cf-turnstile-response": token }), ...fields }).toString();
   const res = await fetch(`${worker.url}${slug}/comments`, {
     method: "POST",
     redirect: "manual",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
       "cf-connecting-ip": addressOf(client),
+      ...(origin ? { origin } : {}),
+      ...(fetchSite ? { "sec-fetch-site": fetchSite } : {}),
       ...(key ? { cookie: `${COOKIE}=${key}` } : {}),
     },
     body,
@@ -251,4 +253,137 @@ test("a thread whose root is no longer shown takes no replies", async () => {
   const r = await send({ name: "Ann", body: "answering into the void", reply_to: String(reply.id) }, { client: "rootless-2", key });
   assert.equal(r.to, error("comments.form_invalid"));
   assert.equal(last().id, reply.id, "nothing was stored");
+});
+
+test("edit and delete need no Turnstile token, but the address limiter still counts them", async () => {
+  const { key } = await trusted("no-widget");
+  await send({ name: "Ann", body: "first draft" }, { client: "no-widget", key });
+  const c = last();
+  // No token field at all, and a token no browser could send: both are fine for the author.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "second draft" }, { client: "nw-1", key, token: null })).to, to("edited"));
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "third draft" }, { client: "nw-2", key, token: "x" })).to, to("edited"));
+  assert.equal(row(c.id).body, "third draft");
+  // A new comment and a reply still need the token.
+  assert.equal((await send({ name: "Ann", body: "no token" }, { client: "nw-3", key, token: null })).to, error("comments.check_failed"));
+  // Forgetting a browser never needed one.
+  assert.equal((await send({ action: "forget" }, { client: "nw-4", token: null })).to, to("forgotten"));
+  // The limiter is the post limiter: the sixth attempt from one address is refused.
+  const seen = [];
+  for (let i = 0; i < 7; i++) seen.push((await send({ action: "edit", id: String(c.id), body: `e${i}` }, { client: "nw-flood", key, token: null })).to);
+  assert.equal(seen.filter((t) => t === to("edited")).length, 5);
+  assert.deepEqual(seen.slice(5), [error("comments.rate_limited"), error("comments.rate_limited")]);
+  // A wrong key is refused before the limiter: it writes nothing.
+  assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-5", key: "b".repeat(64), token: null })).to, error("auth.forbidden"));
+  assert.equal((await send({ action: "delete", id: String(c.id) }, { client: "nw-6", key, token: null })).to, to("deleted"));
+});
+
+test("the post page shows a thread: replies nest under their root, a reply to a reply names who it answers", async () => {
+  const { key, first } = await trusted("threader", "Thea");
+  await send({ name: "Thea", body: "to the root", reply_to: String(first.id) }, { client: "threader", key });
+  const one = last();
+  await send({ name: "Thea", body: "to the reply", reply_to: String(one.id) }, { client: "threader", key });
+  const two = last();
+  // The owner's reply: the Author badge comes from author_user_id.
+  sql(`UPDATE comments SET author_user_id = (SELECT id FROM users LIMIT 1), edited_at = ${Date.now()} WHERE id = ${one.id}`);
+  sql("UPDATE site SET content_version = content_version + 1");
+  const html = await (await fetch(`${worker.url}${POST}`)).text();
+  // From this thread's root on: earlier tests left other threads on the page.
+  const section = html.slice(html.indexOf(`id="c${first.id}"`));
+  const at = (needle) => {
+    const i = section.indexOf(needle);
+    assert.ok(i >= 0, `${needle} is on the page`);
+    return i;
+  };
+  assert.ok(at('class="comment-list replies"') < at(`id="c${one.id}"`));
+  assert.ok(at(`id="c${one.id}"`) < at(`id="c${two.id}"`));
+  assert.match(section, new RegExp(`<li class="comment is-owner is-reply" id="c${one.id}">`));
+  assert.match(section, /<span class="badge">Author<\/span>/);
+  assert.equal((section.match(/class="edited"/g) ?? []).length, 1);
+  assert.match(section, /<p class="reply-to" dir="auto">@Thea<\/p>/, "a reply to a reply names its target");
+  assert.equal((section.match(/class="reply" href="#comment_form"/g) ?? []).length >= 3, true);
+  assert.match(section, /<form class="forget" action="\/first-post\/comments" method="post">/);
+  // The forget form works with no script and no token, and clears the cookie.
+  const gone = await send({ action: "forget" }, { client: "forgetter", token: null });
+  assert.equal(gone.to, to("forgotten"));
+  assert.match(gone.setCookie, /Max-Age=0/);
+});
+
+const limiterRows = () => sql("SELECT count(*) AS n FROM login_failures")[0].n;
+
+test("a flood of junk keys on edit and delete writes no limiter row", async () => {
+  const { key } = await trusted("junk-owner");
+  await send({ name: "Ann", body: "mine" }, { client: "junk-owner", key });
+  const c = last();
+  const before = limiterRows();
+  for (let i = 0; i < 12; i++) {
+    const action = i % 2 ? "delete" : "edit";
+    const r = await send({ action, id: String(c.id), body: "x" }, { client: "junk-flood", key: `${i}`.repeat(64).slice(0, 64), token: null });
+    assert.equal(r.to, error("auth.forbidden"), action);
+  }
+  assert.equal(limiterRows(), before, "junk keys wrote 0 limiter rows");
+  assert.equal(row(c.id).body, "mine");
+  assert.equal(row(c.id).status, "approved");
+});
+
+test("without a token, another browser's real key, a closed window and a locked edit are each refused and change nothing", async () => {
+  const { key } = await trusted("tokenless");
+  await send({ name: "Ann", body: "original" }, { client: "tokenless", key });
+  const c = last();
+  const other = await trusted("tokenless-other", "Bob");
+  const same = () => row(c.id);
+  const unchanged = () => {
+    assert.equal(same().body, "original");
+    assert.equal(same().status, "approved");
+    assert.equal(same().edited_at, null);
+  };
+  for (const action of ["edit", "delete"]) {
+    assert.equal((await send({ action, id: String(c.id), body: "x" }, { client: `tl-a-${action}`, key: other.key, token: null })).to, error("auth.forbidden"), `other browser ${action}`);
+    unchanged();
+  }
+  sql(`UPDATE comments SET edit_locked = 1 WHERE id = ${c.id}`);
+  for (const action of ["edit", "delete"]) {
+    assert.equal((await send({ action, id: String(c.id), body: "x" }, { client: `tl-b-${action}`, key, token: null })).to, error("comments.closed"), `locked ${action}`);
+    unchanged();
+  }
+  sql(`UPDATE comments SET edit_locked = 0, created_at = ${Date.now() - WINDOW_MS - 60_000} WHERE id = ${c.id}`);
+  for (const action of ["edit", "delete"]) {
+    assert.equal((await send({ action, id: String(c.id), body: "x" }, { client: `tl-c-${action}`, key, token: null })).to, error("comments.closed"), `after the window ${action}`);
+    unchanged();
+  }
+});
+
+test("edit, delete and forget from another origin are refused and change nothing", async () => {
+  const { key } = await trusted("csrf");
+  await send({ name: "Ann", body: "keep me" }, { client: "csrf", key });
+  const c = last();
+  const before = sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0];
+  const attempts = [
+    { origin: "https://evil.example" },
+    { origin: "https://sub." + new URL(worker.url).host },
+    // Exact match only: another port, the other scheme, a look-alike that starts with the origin.
+    { origin: worker.url.replace(/:\d+$/, (m) => `:${Number(m.slice(1)) + 1}`) },
+    // (The scheme is pinned in crates/worker/src/comments/origin_tests.rs: the dev proxy rewrites it here.)
+    { origin: `${worker.url}.evil.example` },
+    // `null` alone, or with a weaker Sec-Fetch-Site, is no proof.
+    { origin: "null" },
+    { origin: "null", fetchSite: "same-site" },
+    { origin: "https://evil.example", fetchSite: "same-origin" },
+    { origin: null, fetchSite: "cross-site" },
+    { origin: null, fetchSite: "same-site" },
+    { origin: null },
+  ];
+  let n = 0;
+  for (const how of attempts) for (const action of ["edit", "delete", "forget"]) {
+    const r = await send({ action, id: String(c.id), body: "hijacked" }, { client: `csrf-${n++}`, key, token: null, ...how });
+    assert.equal(r.to, error("auth.forbidden"), `${action} ${JSON.stringify(how)}`);
+    assert.equal(r.setCookie, null, "the cookie is not dropped");
+  }
+  assert.equal(row(c.id).body, "keep me");
+  assert.equal(row(c.id).status, "approved");
+  assert.deepEqual(sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0], before);
+  // The same request from this site, either way the browser marks it, goes through.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "fine" }, { client: "csrf-ok-1", key, token: null })).to, to("edited"));
+  // A page sent with no-referrer posts `Origin: null`; with same-origin that is the reader.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "no referrer" }, { client: "csrf-ok-3", key, token: null, origin: "null", fetchSite: "same-origin" })).to, to("edited"));
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "fine too" }, { client: "csrf-ok-2", key, token: null, origin: null, fetchSite: "same-origin" })).to, to("edited"));
 });

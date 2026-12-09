@@ -331,7 +331,7 @@ fn theme_fixtures() -> Vec<Fixture> {
             });
         }),
         (Kind::ThemeCoreCss, Target::Theme, |d| {
-            edit(d, "theme.toml", |s| s.replace("\"layout\"]", "\"nope\"]"));
+            edit(d, "theme.toml", |s| s.replace("\"comments\"]", "\"nope\"]"));
         }),
         (Kind::ThemeMotion, Target::Theme, |d| {
             edit(d, "style.css", |s| {
@@ -507,13 +507,23 @@ fn plugin_and_package_fixtures() -> Vec<Fixture> {
 
 /// Locale files: a key the default theme renamed, still set under its old name.
 fn locale_fixtures() -> Vec<Fixture> {
-    vec![(Kind::ThemeRenamedKey, Target::Theme, |d| {
-        std::fs::write(
-            d.join("locales/fr.toml"),
-            "[date]\nshort = \"{day} {month} {year}\"\n",
-        )
-        .unwrap();
-    })]
+    vec![
+        (Kind::ThemeRenamedKey, Target::Theme, |d| {
+            std::fs::write(
+                d.join("locales/fr.toml"),
+                "[date]\nshort = \"{day} {month} {year}\"\n",
+            )
+            .unwrap();
+        }),
+        // Roots only since C3a: a loop over `items` with no `replies` anywhere drops replies.
+        (Kind::ThemeCommentsReplies, Target::Theme, |d| {
+            std::fs::write(
+                d.join("templates/post.html"),
+                "<h1>{{ post.title }}</h1>{{ post.html }}\n{% if comments %}{% for c in comments.items %}<p>{{ c.html }}</p>{% endfor %}{% endif %}",
+            )
+            .unwrap();
+        }),
+    ]
 }
 
 #[test]

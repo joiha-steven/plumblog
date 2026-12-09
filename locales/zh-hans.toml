@@ -1607,6 +1607,10 @@ fix = "请把这个键添加到 locales/en.toml，以及主题提供的其他语
 what = "文本键 `{old}` 已不再读取：它已改名为 `{new}`，因此显示的是默认主题的文字，而不是你的。"
 fix = "在主题附带的每个语言文件中，把 `{old}` 改为 `{new}`。"
 
+[cli.finding.theme_comments_replies]
+what = "模板遍历了 `comments.items`，但没有任何地方读取 `replies`。`items` 现在只包含根评论，所以所有回复都会从页面上消失。"
+fix = "在每条评论里遍历 `c.replies`，或者用 include `core/comments.html` 代替自己写的循环。"
+
 [cli.finding.theme_page_problem]
 what = "有一个页面没有渲染完整：{detail}"
 fix = "请修复提示中指出的部分。"

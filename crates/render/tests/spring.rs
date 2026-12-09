@@ -889,7 +889,11 @@ fn comments_section() {
             owner: false,
             created_at: 1_772_668_800,
             html: "<p>hi</p>\n".into(),
+            edited: false,
+            reply_to: String::new(),
+            replies: Vec::new(),
         }],
+        count: 1,
         action_url: "/x/comments".into(),
         turnstile_key: String::new(),
         max_length: 5000,
@@ -930,6 +934,109 @@ fn comments_section() {
     assert!(!empty.contains("No comments yet."), "{empty}");
     c.open = true;
     assert!(show(Some(&c)).contains("No comments yet."));
+}
+
+/// Threads: replies nest one level under their root, the Author badge and the edited mark show,
+/// a reply to a reply names who it answers, and every comment has a reply link while the form
+/// has the hidden target and the plain forget form. A closed section has none of these links.
+#[test]
+fn comment_threads() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let p = post("x", "X", 0, false);
+    let show = |c: &Comments| {
+        theme
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Post {
+                    post: &p,
+                    prev: None,
+                    next: None,
+                    comments: Some(c),
+                },
+            )
+            .unwrap()
+    };
+    let item = |id, author: &str| CommentItem {
+        id,
+        author: author.into(),
+        owner: false,
+        created_at: 1_772_668_800,
+        html: format!("<p>text {id}</p>"),
+        edited: false,
+        reply_to: String::new(),
+        replies: Vec::new(),
+    };
+    let mut root = item(1, "Ann");
+    let mut by_author = item(2, "Plum");
+    by_author.owner = true;
+    by_author.edited = true;
+    let mut to_reply = item(3, "Bob");
+    to_reply.reply_to = "Plum".into();
+    root.replies = vec![by_author, to_reply];
+    let mut c = Comments {
+        open: true,
+        items: vec![root],
+        count: 3,
+        action_url: "/x/comments".into(),
+        turnstile_key: String::new(),
+        max_length: 5000,
+        name_max_length: 60,
+        max_links: 30,
+        more: false,
+    };
+    let html = show(&c);
+    // Order: the root, then its replies inside it, oldest first.
+    let at = |needle: &str| {
+        html.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {html}"))
+    };
+    assert!(at("id=\"c1\"") < at("<ol class=\"comment-list replies\">"));
+    assert!(at("<ol class=\"comment-list replies\">") < at("id=\"c2\""));
+    assert!(at("id=\"c2\"") < at("id=\"c3\""));
+    assert!(html.contains("<li class=\"comment is-owner is-reply\" id=\"c2\">"));
+    assert!(html.contains("<span class=\"badge\">Author</span>"));
+    assert_eq!(html.matches("class=\"edited\"").count(), 1);
+    assert_eq!(
+        html.matches("<p class=\"reply-to\" dir=\"auto\">@Plum</p>")
+            .count(),
+        1
+    );
+    // The count is every comment shown, replies included.
+    assert!(html.contains("<span class=\"count\">3</span>"), "{html}");
+    // One reply link each, carrying the target and the name; the form carries the hidden target.
+    assert_eq!(
+        html.matches("class=\"reply\" href=\"#comment_form\"")
+            .count(),
+        3
+    );
+    assert!(html.contains("data-reply=\"3\" data-author=\"Bob\""));
+    assert!(html.contains("<input type=\"hidden\" name=\"reply_to\" value=\"\">"));
+    assert!(html.contains("<p class=\"replying\" hidden>"));
+    assert!(html.contains("data-label=\"Replying to @@\""));
+    // Forget: a plain POST with no script, the same URL, action=forget.
+    assert!(html.contains("<form class=\"forget\" action=\"/x/comments\" method=\"post\">"));
+    assert!(html.contains("<input type=\"hidden\" name=\"action\" value=\"forget\">"));
+    // The result words every action redirects with have a line.
+    for word in [
+        "pending",
+        "posted",
+        "edited",
+        "deleted",
+        "forgotten",
+        "auth.forbidden",
+    ] {
+        assert!(
+            html.contains(&format!("<p data-code=\"{word}\">")),
+            "{word}"
+        );
+    }
+    // Closed: the thread stays readable, with no reply links, no form and no forget.
+    c.open = false;
+    let closed = show(&c);
+    assert!(closed.contains("id=\"c3\""));
+    assert!(!closed.contains("class=\"reply\""));
+    assert!(!closed.contains("class=\"forget\""));
 }
 
 #[test]

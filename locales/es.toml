@@ -1607,6 +1607,10 @@ fix = "Añade la clave a locales/en.toml y a los demás archivos de idioma que i
 what = "La clave de texto `{old}` ya no se lee: ahora se llama `{new}`, así que se muestra el texto del tema predeterminado en lugar del tuyo."
 fix = "Cambia `{old}` por `{new}` en todos los archivos de idioma del tema."
 
+[cli.finding.theme_comments_replies]
+what = "Una plantilla recorre `comments.items` pero nada lee `replies`. `items` ahora solo trae los comentarios raíz, así que todas las respuestas desaparecen de la página."
+fix = "Recorre `c.replies` dentro de cada comentario, o incluye `core/comments.html` en vez de tu propio bucle."
+
 [cli.finding.theme_page_problem]
 what = "Una página quedó incompleta: {detail}"
 fix = "Corrige la parte que indica el mensaje."

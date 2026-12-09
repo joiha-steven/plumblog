@@ -1,13 +1,17 @@
 //! `POST /<slug>/comments` (and `/<lang>/<slug>/comments`): a reader's comment form (docs/ARCHITECTURE.md, Reader site).
 //!
 //! Order, cheapest refusal first, and nothing written before the gate has passed: method and
-//! form shape (64 KB cap) -> token shape (no D1 read or fetch before it) -> post exists, published, comments open -> name and body limits ->
-//! [`CommentGate::precheck`] (read-only per-IP cap) -> [`CommentGate::verify`] (Turnstile) ->
+//! form shape (64 KB cap) -> token shape (no D1 read or fetch before it; not for the author's
+//! own edit or delete, which carry none) -> post exists, published, comments open -> name and body limits ->
+//! [`CommentGate::precheck`] (read-only per-IP cap) -> [`CommentGate::verify`] (Turnstile; not for
+//! edit and delete) ->
 //! [`CommentGate::record`] (count the attempt) -> insert as
 //! pending -> one `comment.created` system log entry (ids only) -> 303 to
 //! `<post>?comment=pending#comments`. Every refusal is a 303 to
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
+#[cfg(test)]
+mod origin_tests;
 #[cfg(test)]
 mod plan_tests;
 mod rate;
@@ -364,17 +368,24 @@ async fn accept(
     ) {
         return Accept::Refused(Error::new(ErrorCode::CommentForm, "unknown action"));
     }
+    // Edit, delete and forget carry no Turnstile token, so the request itself must come from
+    // this site: `SameSite=Lax` still lets a sibling subdomain post with the cookie.
+    if form.action != "post" && !form.action.is_empty() && !same_origin(req) {
+        let detail = "cross-site or unmarked request".to_owned();
+        return Accept::Refused(Error::new(ErrorCode::Forbidden, detail));
+    }
     // Forgetting a browser needs no D1 and no check: it only drops the cookie.
     if form.action == "forget" {
         return Accept::Stored(Done::Forgotten, Some(trust::clear_cookie()));
     }
+    let own = matches!(form.action.as_str(), "edit" | "delete");
     // Before the post lookup: a token no browser could send costs no D1 read and no fetch.
-    // Refused as a failed check; the log line has the length only, never the token.
-    if !token_well_shaped(&form.token) {
+    // Refused as a failed check; the log line has the length only, never the token. Edit and
+    // delete carry none: see the check below.
+    if !own && !token_well_shaped(&form.token) {
         let detail = format!("malformed token ({} bytes)", form.token.len());
         return Accept::Refused(Error::new(ErrorCode::CommentCheckFailed, detail));
     }
-    let own = matches!(form.action.as_str(), "edit" | "delete");
     if own && (form.key.is_none() || form.target.is_none()) {
         return Accept::Refused(Error::new(ErrorCode::Forbidden, "no key or no comment"));
     }
@@ -397,16 +408,26 @@ async fn accept(
             Err(e) => return Accept::Refused(e),
         }
     };
+    // Edit and delete: the key must be a real browser that wrote this comment before anything
+    // is counted. A junk key (or another browser's comment) gets a cheap refusal that writes
+    // no limiter row: with no Turnstile in front, counting it would let a flood fill the table.
+    if own && let Some(refused) = unowned(store, &form).await {
+        return Accept::Refused(refused);
+    }
     // Built only now: a bad form or a missing post costs no settings read.
     let gate = gate(env, req, scope).await;
     let ip = form.remote_ip.as_deref();
     // An address at its cap is refused by one read, with no siteverify call. Then the token
     // is checked, and only a valid one is counted: a flood without tokens writes nothing.
-    // Edits and deletes pass the same gate: a wrong key costs a D1 read like a post does.
+    // Edits and deletes pass the same limiter (not Turnstile), but only once the key matched
+    // a comment of that browser (see `unowned`): a junk key never reaches `record`.
     if let Err(e) = gate.precheck(ip).await {
         return Accept::Refused(e);
     }
-    if let Err(e) = gate.verify(&form.token, ip).await {
+    // No Turnstile for the author's own edit or delete: the key is an HttpOnly `__Host-`
+    // SameSite cookie tied to that browser's own comments, so a bot gains nothing it did not
+    // already pass Turnstile for. They stay behind the per-address limiter, which counts them.
+    if !own && let Err(e) = gate.verify(&form.token, ip).await {
         return Accept::Refused(e);
     }
     if let Err(e) = gate.record(ip).await {
@@ -416,6 +437,47 @@ async fn accept(
     match checked {
         Some(checked) => store_post(store, scope, post, checked, &form, now).await,
         None => change_own(store, post, &form, now).await,
+    }
+}
+
+/// True when `Origin` is exactly this site's origin (scheme, host and port), `Origin: null` with
+/// `Sec-Fetch-Site: same-origin`, or, with no `Origin`, `Sec-Fetch-Site: same-origin`. A request with neither is refused.
+fn same_origin(req: &Request) -> bool {
+    let header = |name: &str| req.headers().get(name).ok().flatten();
+    let Ok(url) = req.url() else { return false };
+    origin_ok(
+        &url.origin().ascii_serialization(),
+        header("origin").as_deref(),
+        header("sec-fetch-site").as_deref(),
+    )
+}
+
+/// The pure rule behind [`same_origin`], so scheme and port are tested exactly (the local
+/// dev proxy rewrites `Origin`, so the Worker tests cannot send a wrong scheme).
+fn origin_ok(site: &str, origin: Option<&str>, fetch_site: Option<&str>) -> bool {
+    let same = fetch_site == Some("same-origin");
+    match origin {
+        // `Origin: null` is what a page sent with `Referrer-Policy: no-referrer` posts; it is
+        // trusted only together with `Sec-Fetch-Site: same-origin` (as `js/stats.mjs` does).
+        Some(o) => o == site || (same && o == "null"),
+        None => same,
+    }
+}
+
+/// `Some(refusal)` unless the form's key belongs to the browser that wrote the comment.
+async fn unowned(store: &D1Store, form: &Form) -> Option<Error> {
+    let forbidden = || Error::new(ErrorCode::Forbidden, "not yours");
+    let (Some(key), Some(id)) = (&form.key, form.target) else {
+        return Some(forbidden());
+    };
+    let hash = match key_hash(key).await {
+        Ok(h) => h,
+        Err(e) => return Some(Error::new(ErrorCode::CommentsUnavailable, e.to_string())),
+    };
+    match comment::is_own(store, &hash, id).await {
+        Ok(true) => None,
+        Ok(false) => Some(forbidden()),
+        Err(e) => Some(Error::new(ErrorCode::CommentsUnavailable, e.to_string())),
     }
 }
 

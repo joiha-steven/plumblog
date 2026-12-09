@@ -1,4 +1,4 @@
-// spring theme: light/dark toggle, search panel, comment form helpers and sidenotes (code-block keys live in highlight.js, scroll boxes in scroll.js, each loaded only by posts that need it). Every page works fully without this file.
+// spring theme: light/dark toggle, search panel, comment form helpers (result line, reply link, Turnstile) and sidenotes (code-block keys live in highlight.js, scroll boxes in scroll.js, each loaded only by posts that need it). Every page works fully without this file.
 
 (() => {
   const d = document, root = d.documentElement;
@@ -20,9 +20,10 @@
   if (section && notices && params.has("comment")) {
     const pick = (code) => [...notices.content.children].find((e) => e.dataset.code === code);
     const code = params.get("code") || "";
-    // Error codes all start with "comments.", so a crafted link cannot show the success line.
-    const line = result === "pending" ? pick("pending")
-      : result === "error" ? (code.startsWith("comments.") && pick(code)) || pick("error") : null;
+    // A success word has no dot and an error code always has one, so a crafted link cannot show
+    // a success line for an error or the other way round.
+    const line = result !== "error" && !result.includes(".") ? pick(result)
+      : result === "error" ? (code.includes(".") && pick(code)) || pick("error") : null;
     if (line) {
       const p = d.createElement("p");
       p.className = "notice is-" + result;
@@ -43,9 +44,25 @@
   if (form) {
     const body = form.querySelector("textarea"), key = "draft:" + form.action;
     const store = (fn) => { try { return fn(sessionStorage); } catch (e) { return null; } };
-    if (result === "pending") store((s) => s.removeItem(key));
+    if (result === "pending" || result === "posted") store((s) => s.removeItem(key));
     else if (body && !body.value) body.value = store((s) => s.getItem(key)) || "";
     if (body) body.addEventListener("input", () => store((s) => s.setItem(key, body.value)));
+    // Reply: a link under a comment sets the hidden reply_to and says whom the answer is for.
+    // The answer is a thread's second level whatever it answers; core files the rest.
+    const reply = form.querySelector('[name="reply_to"]'), bar = form.querySelector(".replying");
+    if (reply && bar && section) {
+      const label = bar.querySelector("[data-label]");
+      const answer = (id, name) => {
+        reply.value = id;
+        bar.hidden = !id;
+        if (id) label.textContent = label.dataset.label.replace("@@", () => name);
+      };
+      section.addEventListener("click", (e) => {
+        const a = e.target.closest("a.reply");
+        if (a) { answer(a.dataset.reply, a.dataset.author); if (body) body.focus({ preventScroll: true }); }
+      });
+      bar.querySelector("button").addEventListener("click", () => answer("", ""));
+    }
     const sitekey = form.dataset.turnstile;
     let started = false;
     if (sitekey) form.addEventListener("focusin", () => {

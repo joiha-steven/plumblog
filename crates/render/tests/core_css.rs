@@ -51,7 +51,7 @@ fn an_unknown_name_is_skipped_and_reported() {
     let files = runtime([("theme.toml", manifest.as_str()), ("style.css", STYLE)]);
     let theme = Theme::load(&files, None, Vec::new(), "/_theme").map_err(|e| e.detail);
     assert_eq!(theme.unwrap().unknown_core_css(), ["nope"]);
-    assert_eq!(core_css_names(), ["motion", "text", "layout"]);
+    assert_eq!(core_css_names(), ["motion", "comments", "text", "layout"]);
 }
 
 /// What every opted-in page pays; run with `--nocapture` to read it.
