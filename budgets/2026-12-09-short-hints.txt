@@ -1,3 +1,3 @@
-# why: the "?" help renders `a command` as code, as a hint does (help.ts is in the shell), so long explanations can move from the line under a field into its help. Measured on this branch from main 639a1ea2: shell 27007 vs its cap 26974 (+33 over), editor load 189065 vs 189043 (+22 over). Each +3.
-shell 36
-editor-load 25
+# why: the "?" help renders `a command` as code, as a hint does (help.ts is in the shell), so long explanations can move from the line under a field into its help. Measured against main 3f2071ec: shell 26969 -> 27008 gzip (+39, 9 B left before, 30 needed); editor load 189024 -> 189059 (+35, 19 B left before, 16 needed). Each +3.
+shell 33
+editor-load 19
