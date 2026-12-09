@@ -89,6 +89,21 @@ function secure(res, url, env) {
   return out;
 }
 
+// The admin's draft preview runs in a sandboxed frame with an opaque origin, so its live search
+// sends `Origin: null` and the browser hides an answer without a CORS header (issue #635).
+// Search answers are public and anonymous (no cookie, no draft in them), so `*` exposes nothing;
+// added to the outgoing copy only, after `put`, so no stored copy carries it. `Vary: Origin`
+// keeps a browser from handing the header-less copy to the preview, or the other way round.
+const previewSearch = (req, url, res) => {
+  if (req.method !== "GET" && req.method !== "HEAD") return res;
+  if (!(url.pathname === "/search" || isLangSearch(url.pathname))) return res;
+  if (req.headers.has("cookie") || req.headers.has("authorization")) return res;
+  const out = new Response(res.body, res);
+  out.headers.append("vary", "Origin");
+  if (req.headers.get("origin") === "null") out.headers.set("access-control-allow-origin", "*");
+  return out;
+};
+
 const MARK = "x-plumblog-entry";
 // Cloudflare answers Cache API matches with the zone's Browser Cache TTL in Cache-Control
 // (4 h: readers kept stale posts), so each stored copy keeps the intended value here too
@@ -359,7 +374,7 @@ export default class extends WorkerEntrypoint {
     // Counted after the answer (waitUntil), so a reader never waits for the stats lookups.
     const out = (res) => {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
-      return withLoadedMark(secure(res, url, env), env);
+      return withLoadedMark(secure(previewSearch(req, url, res), url, env), env);
     };
     // An installed theme's or plugin's files: no wasm, and the edge cache once seen (packages.mjs).
     if ((req.method === "GET" || req.method === "HEAD") && (url.pathname.startsWith("/_pkg/theme/") || url.pathname.startsWith("/_pkg/plugin/"))) {
