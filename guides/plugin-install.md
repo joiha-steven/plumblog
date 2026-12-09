@@ -39,3 +39,7 @@ or a newer version. The API behind these commands: `POST /api/v1/packages/zip`,
 neither active nor previous, else 409 `package.in_use`; its files go unless another version uses them),
 `GET /api/v1/packages` (`blog guide api` for the fields; each plugin row has `hosts`, read from its
 stored document, `null` if that is gone or broken).
+
+A removed file can still load for a while: package file URLs are versioned and immutable, so
+Cloudflare's edge may keep answering after storage lost the file. Remove does not purge it; the
+URL stops answering when the edge drops its copy. Pages no longer use it at once.
