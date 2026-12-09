@@ -495,7 +495,9 @@ fn inlined_css_fits_the_budget() {
         assert!(!theme.css().contains("/*"), "comments are stripped");
         assert!(
             len < cap,
-            "{options:?}: inlined css grew to {len} bytes (cap {cap})"
+            "{options:?}: inlined css grew to {len} bytes (cap {cap}); if intended, add the line \
+             'theme-css {}' to this PR's budgets/<date>-<slug>.txt (growth + 3; scripts/budget --over)",
+            len + 4 - cap
         );
     }
 }

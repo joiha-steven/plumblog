@@ -1,6 +1,7 @@
 // Starts the real Rust Worker under `wrangler dev` with local D1/R2, for HTTP-level tests.
 // Run through scripts/worker-test: it installs the pinned tools, builds the wasm once
 // (node --test runs files in parallel processes) and sets WORKER_TEST_RUN_DIR.
+import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -532,7 +533,15 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
         const query = (sql) => d1Query(entry.state, sql);
         const exec = (sql) => d1Exec(entry.state, sql);
         const r2Size = (key) => r2SizeIn(entry.state, key);
-        return { url, instance: token, stop, state: entry.state, log: () => log, query, exec, r2Size };
+        // The Worker's console output reaches us a moment after the response (waitUntil work, pipe
+      // flush): wait for the line with a deadline instead of reading the log right away.
+      const waitLog = async (want, { from = 0, ms = 10_000 } = {}) => {
+        const seen = () => (typeof want === "string" ? log.slice(from).includes(want) : want.test(log.slice(from)));
+        for (const end = Date.now() + ms; !seen() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+        assert.ok(seen(), `the Worker never logged ${want}\n${log.slice(from).slice(-2000)}`);
+        return log.slice(from);
+      };
+      return { url, instance: token, stop, state: entry.state, log: () => log, waitLog, query, exec, r2Size };
       }
       if (res.status === 200 && body !== "") foreign = body;
     } catch (e) {
