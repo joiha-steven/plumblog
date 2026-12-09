@@ -56,8 +56,10 @@ export function limitsPart(c: Ctx) {
       },
     );
   };
-  const upload = plan.plans ? t("admin.settings.upload_limit_hint", { free: String(plan.plans.free.upload_daily_bytes / GIB), paid: String(plan.plans.paid.upload_daily_bytes / GIB) }) : t("admin.settings.upload_limit_hint_plain");
-  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), upload, cap, { help: { text: t("admin.settings.help_upload_daily_bytes") } });
+  // The plan's defaults sit in the help: the line under the field stays short.
+  const upload = plan.plans ? t("admin.settings.upload_limit_hint") : t("admin.settings.upload_limit_hint_plain");
+  const uploadHelp = plan.plans ? t("admin.settings.help_upload_daily_bytes", { free: String(plan.plans.free.upload_daily_bytes / GIB), paid: String(plan.plans.paid.upload_daily_bytes / GIB) }) : t("admin.settings.help_upload_daily_bytes_plain");
+  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), upload, cap, { help: { text: uploadHelp } });
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
   // The unit right after the number, in the admin's language (Intl's short "gigabyte").

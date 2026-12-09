@@ -67,7 +67,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const { capField, fileMaxField } = lim;
   const pl = m.planPart(c);
   // The Comments switch holds "true"/"false" in the same map as the text fields.
-  const commentsSw = toggle("site_comments", t("admin.settings.comments"), t("admin.settings.comments_hint"), undefined, "true", "false");
+  const commentsSw = toggle("site_comments", t("admin.settings.comments"), t("admin.settings.comments_hint"), { text: t("admin.settings.help_site_comments") }, "true", "false");
   const comments = commentsSw.box;
   const commentsField = commentsSw.field;
   const { anon, paintClean } = m.anonPart(c);
@@ -102,7 +102,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { help: { text: t("admin.settings.help_site_icon"), guide: "site" }, ...(icon.choose && { beside: icon.choose }), below: icon.below }),
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { help: { text: t("admin.settings.help_site_image"), guide: "site" }, ...(social.choose && { beside: social.choose }), below: social.below }),
       field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per, { help: { text: t("admin.settings.help_site_per_page"), guide: "site" } }),
-      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: h("div", {}, tzAnon, tzNote) }),
+      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { help: { text: t("admin.settings.help_site_timezone") }, below: h("div", {}, tzAnon, tzNote) }),
       commentsField,
       capField,
       fileMaxField,

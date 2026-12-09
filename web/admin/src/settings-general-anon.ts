@@ -13,7 +13,7 @@ export function anonPart(c: Ctx) {
   const { api, canEdit, fields, toggle, setError, status } = c;
   // Anonymity mode: its own block after Language. Not a pending edit like the others: flipping it asks at once, the
   // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
-  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), undefined, "true", "false", () => c.askAnon());
+  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), { text: t("admin.settings.help_anonymity") }, "true", "false", () => c.askAnon());
 
   // Under the switch, while it is on: images uploaded before the mode still hold their hidden data until `blog media clean`
   // runs. Read without `cost`: the cheap form of the status route. A failed read shows nothing and never blocks the switch.

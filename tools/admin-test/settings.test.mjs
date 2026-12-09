@@ -783,9 +783,9 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "0.5");
   s = await mount();
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
-  // No grey "2" that reads as a value: the help line names the default.
+  // No grey "2" that reads as a value: the help (behind ?) names the default; the line under the field stays short.
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder") === null, true);
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the plan's default: 2\u00a0GB on Free, 20\u00a0GB on Paid\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-help").textContent, /Empty means the plan's default: 2\u00a0GB on Free, 20\u00a0GB on Paid\./);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
@@ -821,7 +821,7 @@ test("the largest file: shown in MB with its help, saved as whole bytes, an empt
   assert.equal(s.$("label[for=set-media_file_max_bytes]").textContent, "Largest file");
   assert.equal(s.$("#set-media_file_max_bytes").nextElementSibling.textContent, "MB");
   assert.ok(s.$("#set-media_file_max_bytes-help"), "the ? help is there");
-  assert.match(s.$("#set-media_file_max_bytes-help").textContent, /daily upload limit above still applies/);
+  assert.match(s.$("#set-media_file_max_bytes-help").textContent, /daily upload limit still applies/);
   s.type("media_file_max_bytes", "1024");
   await s.submit();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/media_file_max_bytes", body: { value: 1024 * 1024 * 1024 } }]);
@@ -1371,7 +1371,9 @@ test("anonymity: its own Privacy block after Language, off with no stored value,
   assert.equal(sw.checked, false);
   assert.equal(sw.getAttribute("role"), "switch");
   assert.equal(s.$("label[for=set-anonymity]").textContent, "Anonymity mode");
-  assert.match(s.$("#set-anonymity-hint").textContent, /^No sign-in history is kept, and the system log keeps only the last 7 days\./);
+  // One short line under the switch; what it keeps and drops is behind its "?".
+  assert.equal(s.$("#set-anonymity-hint").textContent, "Keeps as few traces as possible of who runs this site.");
+  assert.match(s.$("#set-anonymity-help").textContent, /^No sign-in history is kept, and the system log keeps only the last 7 days\./);
   assert.equal(s.$("#set-site_timezone").disabled, false);
   assert.equal(anonHint(s).hidden, true, "no zone hint while off");
 });
@@ -1598,15 +1600,15 @@ test("plan: its own Cloudflare block, free with no stored value, the help text o
   assert.deepEqual(cells[0], ["Database writes a day", "100,000", "1,600,000"]);
   assert.deepEqual(cells.at(-1), ["Newest posts rendered ahead", "3", "12"]);
   assert.equal(s.$("#set-plan-table td.now").getAttribute("data-plan"), "free");
-  // The upload hint names both defaults from the table.
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
+  // The upload help names both defaults from the table.
+  assert.match(s.$("#set-upload_daily_bytes-help").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
 });
 
 test("plan: nothing detected says so, both plans can be chosen, and the deploy line is there", async () => {
   const s = await mount();
   assert.deepEqual(planOptions(s), [{ value: "free", disabled: false }, { value: "paid", disabled: false }]);
   assert.match(s.$("#set-plan-note").textContent, /couldn't tell which plan your account is on/);
-  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /rate limiter switches on your next blog deploy/);
+  assert.match(s.$("#set-cloudflare_plan-help").textContent, /rate limiter switches at your next blog deploy/);
 });
 
 test("plan: detected free disables Paid, says why with both Cloudflare links, and the paid value never shows", async () => {
@@ -1675,8 +1677,8 @@ test("plan: an older Worker that sends no table still shows the choice, without 
   const s = await mount({ plans: null });
   assert.equal(s.$("#set-plan-table"), null);
   assert.equal(s.$("#set-cloudflare_plan").value, "free");
-  const hint = s.$("#set-upload_daily_bytes-hint").textContent;
-  assert.match(hint, /Empty means the plan's default\.$/);
+  const hint = s.$("#set-upload_daily_bytes-help").textContent;
+  assert.match(hint, /Empty means the plan's default\./);
   assert.doesNotMatch(hint, /on Free|on Paid/, "no numbers the Worker did not send");
 });
 
@@ -1745,8 +1747,10 @@ test("help: every control on General is described, and no help repeats its hint"
   }
   // The help text is spoken with the control, after its hint.
   assert.match(s.$("#set-site_title").getAttribute("aria-describedby"), /^set-site_title-hint set-site_title-help$/);
-  // A footer line, the timezone and the two switches say all they need in their hint: no "?".
-  for (const id of ["set-site_footer", "set-site_timezone", "set-site_comments", "set-anonymity"]) assert.equal(s.$(`#${id}-help-btn`), null, id);
+  // A footer line says all it needs in its hint: no "?". The time zone and the two switches keep one short line
+  // and put the rest behind their "?" (the owner asked for short lines under fields, 2026-12-09).
+  assert.equal(s.$("#set-site_footer-help-btn"), null);
+  for (const id of ["set-site_timezone", "set-site_comments", "set-anonymity"]) assert.ok(s.$(`#${id}-help-btn`), id);
 });
 
 test("help: the \"?\" opens and closes its text, Escape closes it and keeps the focus on the button, Read more goes to the guide", async () => {
