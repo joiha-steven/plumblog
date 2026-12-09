@@ -277,17 +277,8 @@ pub async fn handle(
             console_log!("{} comments.no_post slug={slug}", scope.log_prefix());
             Ok(Response::error(core_text("en", keys::PAGE_NOT_FOUND), 404)?)
         }
-        Accept::Refused(e) => {
-            // Worker log only: refusals are not system log events (one write per event,
-            // never per spam attempt).
-            console_log!(
-                "{} comments.refused slug={slug} code={} detail={}",
-                scope.log_prefix(),
-                e.code.as_str(),
-                e.detail
-            );
-            redirect(&post_url, Err(e.code), None)
-        }
+        Accept::Refused(e) => refused(&scope, slug, &post_url, &e, None),
+        Accept::RefusedKeyed(e, cookie) => refused(&scope, slug, &post_url, &e, Some(&cookie)),
     };
     #[cfg(feature = "contract-tests")]
     console_log!(
@@ -324,11 +315,32 @@ impl Done {
     }
 }
 
+/// A refusal: logged to the Worker log only (refusals are not system log events: one write per
+/// event, never per spam attempt), then a 303 with the error code.
+fn refused(
+    scope: &Scope,
+    slug: &str,
+    post_url: &str,
+    e: &Error,
+    cookie: Option<&str>,
+) -> Result<Response> {
+    console_log!(
+        "{} comments.refused slug={slug} code={} detail={}",
+        scope.log_prefix(),
+        e.code.as_str(),
+        e.detail
+    );
+    redirect(post_url, Err(e.code), cookie)
+}
+
 enum Accept {
     /// `Some` cookie: a `Set-Cookie` value for the response.
     Stored(Done, Option<String>),
     NoPost,
     Refused(Error),
+    /// Refused after the browser was given a key: the key is still set, so a retry is the same
+    /// browser and not a new one.
+    RefusedKeyed(Error, String),
 }
 
 async fn accept(
@@ -343,6 +355,13 @@ async fn accept(
         Ok(f) => f,
         Err(e) => return Accept::Refused(e),
     };
+    // Only the four known actions: anything else would otherwise be read as a new comment.
+    if !matches!(
+        form.action.as_str(),
+        "" | "post" | "edit" | "delete" | "forget"
+    ) {
+        return Accept::Refused(Error::new(ErrorCode::CommentForm, "unknown action"));
+    }
     // Forgetting a browser needs no D1 and no check: it only drops the cookie.
     if form.action == "forget" {
         return Accept::Stored(Done::Forgotten, Some(trust::clear_cookie()));
@@ -394,7 +413,7 @@ async fn accept(
     let now = worker::Date::now().as_millis();
     match checked {
         Some(checked) => store_post(store, scope, post, checked, &form, now).await,
-        None => change_own(store, &form, now).await,
+        None => change_own(store, post, &form, now).await,
     }
 }
 
@@ -429,8 +448,15 @@ async fn store_post(
             return Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e.to_string()));
         }
     };
+    let keyed = |e: Error| {
+        if fresh {
+            Accept::RefusedKeyed(e, trust::set_cookie(&key))
+        } else {
+            Accept::Refused(e)
+        }
+    };
     let report = |m: &str| console_error!("{m}");
-    let reply_to = (form.action != "edit").then_some(form.target).flatten();
+    let reply_to = form.target;
     match comment::submit_as(store, scope, post, checked, &hash, reply_to, now, report).await {
         Ok(posted) => {
             let done = if posted.status == plumblog_store::CommentStatus::Approved {
@@ -440,16 +466,21 @@ async fn store_post(
             };
             Accept::Stored(done, fresh.then(|| trust::set_cookie(&key)))
         }
-        Err(e) if e.code == ErrorCode::CommentForm => Accept::Refused(e),
+        Err(e) if e.code == ErrorCode::CommentForm => keyed(e),
         Err(e) => {
             console_error!("{} comments: insert failed: {e}", scope.log_prefix());
-            Accept::Refused(Error::new(ErrorCode::CommentsUnavailable, e.to_string()))
+            keyed(Error::new(ErrorCode::CommentsUnavailable, e.to_string()))
         }
     }
 }
 
 /// An edit or delete of the browser's own comment.
-async fn change_own(store: &D1Store, form: &Form, now: u64) -> Accept {
+async fn change_own(
+    store: &D1Store,
+    post: plumblog_model::PostId,
+    form: &Form,
+    now: u64,
+) -> Accept {
     let (Some(key), Some(id)) = (&form.key, form.target) else {
         return Accept::Refused(Error::new(ErrorCode::Forbidden, "no key or no comment"));
     };
@@ -462,12 +493,12 @@ async fn change_own(store: &D1Store, form: &Form, now: u64) -> Accept {
     let (done, res) = if form.action == "edit" {
         (
             Done::Edited,
-            comment::edit_own(store, &hash, id, &form.body, now).await,
+            comment::edit_own(store, &hash, post, id, &form.body, now).await,
         )
     } else {
         (
             Done::Deleted,
-            comment::delete_own(store, &hash, id, now).await,
+            comment::delete_own(store, &hash, post, id, now).await,
         )
     };
     match res {

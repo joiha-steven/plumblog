@@ -46,9 +46,9 @@ const addressOf = (client) => {
 };
 
 /** One form post: the status, where it went, the key it set, and the Set-Cookie line. */
-async function send(fields, { client = "default", key } = {}) {
+async function send(fields, { client = "default", key, slug = POST } = {}) {
   const body = new URLSearchParams({ "cf-turnstile-response": "pass", ...fields }).toString();
-  const res = await fetch(`${worker.url}${POST}/comments`, {
+  const res = await fetch(`${worker.url}${slug}/comments`, {
     method: "POST",
     redirect: "manual",
     headers: {
@@ -62,7 +62,7 @@ async function send(fields, { client = "default", key } = {}) {
   const setCookie = res.headers.get("set-cookie");
   return {
     status: res.status,
-    to: (res.headers.get("location") ?? "").replace(worker.url, ""),
+    to: (res.headers.get("location") ?? "").replace(worker.url, "").replace(slug, POST),
     setCookie,
     key: setCookie?.match(new RegExp(`${COOKIE}=([0-9a-f]{64})`))?.[1],
   };
@@ -200,4 +200,55 @@ test("a flood from one address is still rate limited", async () => {
   for (let i = 0; i < 7; i++) seen.push((await send({ name: "Flood", body: `n${i}` }, { client: "flood" })).to);
   assert.equal(seen.filter((t) => t === to("pending")).length, 5);
   assert.deepEqual(seen.slice(5), [error("comments.rate_limited"), error("comments.rate_limited")]);
+});
+
+const rows = () => sql("SELECT (SELECT count(*) FROM comments) AS c, (SELECT count(*) FROM commenters) AS b")[0];
+
+test("an unknown action is refused, not read as a new comment", async () => {
+  const before = rows();
+  for (const action of ["promote", "EDIT", "reply", "drop"]) {
+    const r = await send({ action, name: "Sly", body: "sneaking in" }, { client: `action-${action}` });
+    assert.equal(r.to, error("comments.form_invalid"), action);
+  }
+  assert.deepEqual(rows(), before, "no comment, no commenter");
+  // The known words still work: an empty or `post` action is a new comment.
+  assert.equal((await send({ action: "post", name: "Ok", body: "fine" }, { client: "action-post" })).to, to("pending"));
+});
+
+test("a refused post leaves no commenter row, and the browser still gets its key", async () => {
+  const before = rows();
+  const r = await send({ name: "Lost", body: "x", reply_to: "999999" }, { client: "orphan" });
+  assert.equal(r.to, error("comments.form_invalid"));
+  assert.match(r.setCookie ?? "", new RegExp(`^${COOKIE}=[0-9a-f]{64}; `), "the key is set on a refusal too");
+  assert.deepEqual(rows(), before, "no orphan commenter row");
+  // The retry carries that key and is the same browser: still one row for it, and only now.
+  const again = await send({ name: "Lost", body: "fixed" }, { client: "orphan2", key: r.key });
+  assert.equal(again.to, to("pending"));
+  assert.equal(again.setCookie, null);
+  assert.equal(rows().b, before.b + 1);
+});
+
+test("a comment is only changed through its own post's URL", async () => {
+  sql("UPDATE posts SET comments_enabled = 1 WHERE slug = 'slow-mornings'; UPDATE site SET content_version = content_version + 1");
+  const { key } = await trusted("crosspost");
+  await send({ name: "Ann", body: "on the first post" }, { client: "crosspost", key });
+  const c = last();
+  for (const [i, action] of ["edit", "delete"].entries()) {
+    const r = await send({ action, id: String(c.id), body: "moved" }, { client: `cross-${i}`, key, slug: "/slow-mornings" });
+    assert.equal(r.to, error("auth.forbidden"), action);
+  }
+  assert.equal(row(c.id).body, "on the first post");
+  assert.equal(row(c.id).status, "approved");
+  // Its own post's URL still works.
+  assert.equal((await send({ action: "edit", id: String(c.id), body: "edited at home" }, { client: "cross-home", key })).to, to("edited"));
+});
+
+test("a thread whose root is no longer shown takes no replies", async () => {
+  const { key, first } = await trusted("rootless");
+  await send({ name: "Ann", body: "a reply", reply_to: String(first.id) }, { client: "rootless", key });
+  const reply = last();
+  sql(`UPDATE comments SET status = 'trashed' WHERE id = ${first.id}`);
+  const r = await send({ name: "Ann", body: "answering into the void", reply_to: String(reply.id) }, { client: "rootless-2", key });
+  assert.equal(r.to, error("comments.form_invalid"));
+  assert.equal(last().id, reply.id, "nothing was stored");
 });

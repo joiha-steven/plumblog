@@ -199,6 +199,25 @@ pub async fn submit_as<S: CommentStore + LogSink>(
     report: impl FnOnce(&str),
 ) -> Result<Posted> {
     let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    // The reply target is judged first: a refused post must leave no commenter row behind.
+    let (parent_id, mut links) = match reply_to {
+        None => (None, CommentRefs::default()),
+        Some(target) => {
+            let bad =
+                |d: &str| plumblog_model::Error::new(plumblog_model::ErrorCode::CommentForm, d);
+            let target = store
+                .get_comment(target)
+                .await
+                .map_err(|_| bad("reply target"))?;
+            let root = match target.parent_id {
+                Some(id) => Some(store.get_comment(id).await.map_err(|_| bad("reply root"))?),
+                None => None,
+            };
+            let (root_id, links) = trust::reply_links(&target, root.as_ref(), post)
+                .map_err(|_| bad("reply target"))?;
+            (Some(root_id), links)
+        }
+    };
     let browser = if let Some(b) = store.commenter_by_key_hash(key_hash).await? {
         b
     } else {
@@ -214,20 +233,6 @@ pub async fn submit_as<S: CommentStore + LogSink>(
                 Some(b) => b,
                 None => return Err(e),
             },
-        }
-    };
-    let (parent_id, mut links) = match reply_to {
-        None => (None, CommentRefs::default()),
-        Some(target) => {
-            let bad =
-                |d: &str| plumblog_model::Error::new(plumblog_model::ErrorCode::CommentForm, d);
-            let target = store
-                .get_comment(target)
-                .await
-                .map_err(|_| bad("reply target"))?;
-            let (root, links) =
-                trust::reply_links(&target, post).map_err(|_| bad("reply target"))?;
-            (Some(root), links)
         }
     };
     links.commenter_id = Some(browser.id);
@@ -260,6 +265,7 @@ pub async fn submit_as<S: CommentStore + LogSink>(
 async fn own_comment<S: CommentStore>(
     store: &S,
     key_hash: &str,
+    post: PostId,
     id: CommentId,
     now_ms: u64,
 ) -> Result<Comment> {
@@ -275,8 +281,11 @@ async fn own_comment<S: CommentStore>(
         comment.status,
         CommentStatus::Pending | CommentStatus::Approved
     );
+    // `post` is the one the form was sent to (the caller has checked it is open): a comment is
+    // never changed through another post's URL.
     if browser.status == CommenterStatus::Blocked
         || !live
+        || comment.post_id != post
         || !trust::is_author(&comment, browser.id)
     {
         return Err(forbidden());
@@ -299,11 +308,12 @@ async fn own_comment<S: CommentStore>(
 pub async fn edit_own<S: CommentStore>(
     store: &S,
     key_hash: &str,
+    post: PostId,
     id: CommentId,
     body: &str,
     now_ms: u64,
 ) -> Result<()> {
-    let comment = own_comment(store, key_hash, id, now_ms).await?;
+    let comment = own_comment(store, key_hash, post, id, now_ms).await?;
     let checked = check(&comment.author_name, body)?;
     let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
     let html = render_comment(&checked.body).html;
@@ -318,10 +328,11 @@ pub async fn edit_own<S: CommentStore>(
 pub async fn delete_own<S: CommentStore>(
     store: &S,
     key_hash: &str,
+    post: PostId,
     id: CommentId,
     now_ms: u64,
 ) -> Result<()> {
-    own_comment(store, key_hash, id, now_ms).await?;
+    own_comment(store, key_hash, post, id, now_ms).await?;
     store.set_comment_status(id, CommentStatus::Trashed).await
 }
 

@@ -96,14 +96,14 @@ fn the_edit_window_is_fifteen_minutes_from_creation() {
 fn a_reply_stays_one_level_deep() {
     let post = PostId(1);
     let root = comment(10, None, 1, CommentStatus::Approved);
-    let (parent, links) = reply_links(&root, post).unwrap();
+    let (parent, links) = reply_links(&root, None, post).unwrap();
     assert_eq!(
         (parent, links.reply_to_id),
         (CommentId(10), Some(CommentId(10)))
     );
     // A reply to a reply: the root stays the parent, the answered one is reply_to.
     let reply = comment(11, Some(10), 1, CommentStatus::Approved);
-    let (parent, links) = reply_links(&reply, post).unwrap();
+    let (parent, links) = reply_links(&reply, Some(&root), post).unwrap();
     assert_eq!(
         (parent, links.reply_to_id),
         (CommentId(10), Some(CommentId(11)))
@@ -120,9 +120,38 @@ fn only_a_shown_comment_of_the_same_post_can_be_answered() {
         comment(10, None, 1, CommentStatus::Trashed),
     ] {
         assert_eq!(
-            reply_links(&c, post),
+            reply_links(&c, None, post),
             Err(ReplyError::NotAnswerable),
             "{c:?}"
         );
     }
+}
+
+#[test]
+fn a_reply_needs_a_shown_root_too() {
+    let post = PostId(1);
+    let reply = comment(11, Some(10), 1, CommentStatus::Approved);
+    for root in [
+        CommentStatus::Pending,
+        CommentStatus::Spam,
+        CommentStatus::Trashed,
+    ] {
+        let root = comment(10, None, 1, root);
+        assert_eq!(
+            reply_links(&reply, Some(&root), post),
+            Err(ReplyError::NotAnswerable),
+            "{root:?}"
+        );
+    }
+    // The root missing (a caller that did not load it) is no answer either.
+    assert_eq!(
+        reply_links(&reply, None, post),
+        Err(ReplyError::NotAnswerable)
+    );
+    // A root of another post is not the thread.
+    let elsewhere = comment(10, None, 2, CommentStatus::Approved);
+    assert_eq!(
+        reply_links(&reply, Some(&elsewhere), post),
+        Err(ReplyError::NotAnswerable)
+    );
 }

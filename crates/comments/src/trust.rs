@@ -92,19 +92,28 @@ pub enum ReplyError {
 
 /// The links of a reply to `target`, one level deep: the root is `target`'s own root (or
 /// `target` when it is one), `reply_to_id` is `target`. `post` is the post being commented on.
+/// `root` is the thread root when `target` is itself a reply (the caller loads it): a reply
+/// under a root that is trashed, spam or still waiting would hang in a thread nobody sees.
 ///
 /// # Errors
-/// [`ReplyError::NotAnswerable`] when `target` is on another post or is not approved.
+/// [`ReplyError::NotAnswerable`] when `target` or its root is on another post or not approved,
+/// or when `target` is a reply and its root was not given.
 pub fn reply_links(
     target: &Comment,
+    root: Option<&Comment>,
     post: plumblog_model::PostId,
 ) -> Result<(CommentId, CommentRefs), ReplyError> {
-    if target.post_id != post || target.status != CommentStatus::Approved {
+    let shown = |c: &Comment| c.post_id == post && c.status == CommentStatus::Approved;
+    if !shown(target) {
         return Err(ReplyError::NotAnswerable);
     }
-    let root = target.parent_id.unwrap_or(target.id);
+    let root_id = match (target.parent_id, root) {
+        (None, _) => target.id,
+        (Some(id), Some(r)) if r.id == id && shown(r) => id,
+        _ => return Err(ReplyError::NotAnswerable),
+    };
     Ok((
-        root,
+        root_id,
         CommentRefs {
             reply_to_id: Some(target.id),
             ..CommentRefs::default()

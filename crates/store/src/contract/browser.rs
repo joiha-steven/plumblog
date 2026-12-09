@@ -227,7 +227,7 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
     )?;
     fails(
         "blocked cannot edit",
-        edit_own(db, "bob", spam.id, "x", ms(at)).await,
+        edit_own(db, "bob", p, spam.id, "x", ms(at)).await,
         ErrorCode::Forbidden,
     )?;
 
@@ -235,7 +235,7 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
     let created = ok("get", db.get_comment(second.id).await)?.created_at;
     ok(
         "edit",
-        edit_own(db, "ann", second.id, "again, edited", ms(created + 1)).await,
+        edit_own(db, "ann", p, second.id, "again, edited", ms(created + 1)).await,
     )?;
     let edited = ok("get", db.get_comment(second.id).await)?;
     eq!("body replaced", edited.body.as_str(), "again, edited")?;
@@ -243,12 +243,12 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
     eq!("status kept", edited.status, CommentStatus::Approved)?;
     fails(
         "someone else's key",
-        edit_own(db, "bob", second.id, "mine now", ms(created + 2)).await,
+        edit_own(db, "bob", p, second.id, "mine now", ms(created + 2)).await,
         ErrorCode::Forbidden,
     )?;
     fails(
         "no such key",
-        edit_own(db, "zed", second.id, "x", ms(created + 2)).await,
+        edit_own(db, "zed", p, second.id, "x", ms(created + 2)).await,
         ErrorCode::Forbidden,
     )?;
     fails(
@@ -256,6 +256,7 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
         edit_own(
             db,
             "ann",
+            p,
             second.id,
             "late",
             ms(created + EDIT_WINDOW_MS + 1),
@@ -268,6 +269,7 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
         edit_own(
             db,
             "ann",
+            p,
             second.id,
             "just in time",
             ms(created + EDIT_WINDOW_MS),
@@ -276,24 +278,24 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
     )?;
     fails(
         "empty edit",
-        edit_own(db, "ann", second.id, "   ", ms(created + 3)).await,
+        edit_own(db, "ann", p, second.id, "   ", ms(created + 3)).await,
         ErrorCode::CommentBody,
     )?;
 
     // Delete: a soft trash inside the window, so replies stay; not after it, not for others.
     fails(
         "delete after the window",
-        delete_own(db, "ann", second.id, ms(created + EDIT_WINDOW_MS + 1)).await,
+        delete_own(db, "ann", p, second.id, ms(created + EDIT_WINDOW_MS + 1)).await,
         ErrorCode::CommentsClosed,
     )?;
     fails(
         "delete someone else's",
-        delete_own(db, "bob", second.id, ms(created + 4)).await,
+        delete_own(db, "bob", p, second.id, ms(created + 4)).await,
         ErrorCode::Forbidden,
     )?;
     ok(
         "delete own",
-        delete_own(db, "ann", second.id, ms(created + 5)).await,
+        delete_own(db, "ann", p, second.id, ms(created + 5)).await,
     )?;
     eq!(
         "trashed, not deleted",
@@ -303,8 +305,85 @@ pub async fn browser_flow<S: Store>(db: &S) -> Check {
     ok("the reply stays", db.get_comment(reply.id).await)?;
     fails(
         "a trashed comment is the moderator's",
-        edit_own(db, "ann", second.id, "back", ms(created + 6)).await,
+        edit_own(db, "ann", p, second.id, "back", ms(created + 6)).await,
         ErrorCode::Forbidden,
+    )?;
+
+    // A refused post leaves nothing behind: no commenter row for a browser that only tried a bad
+    // reply.
+    let (_, _, pid, at) = send("dan", None, p);
+    fails(
+        "reply to nothing",
+        submit_as(
+            db,
+            &scope,
+            pid,
+            say("Dan", "x").unwrap(),
+            "dan",
+            Some(CommentId(999_999)),
+            ms(at),
+            |_| {},
+        )
+        .await,
+        ErrorCode::CommentForm,
+    )?;
+    eq!(
+        "no orphan commenter",
+        ok("by hash", db.commenter_by_key_hash("dan").await)?,
+        None
+    )?;
+    // A comment is only changed through its own post.
+    let (k, r, pid, at) = send("eve", None, p);
+    let eve = ok(
+        "eve",
+        submit_as(
+            db,
+            &scope,
+            pid,
+            say("Eve", "mine").unwrap(),
+            k,
+            r,
+            ms(at),
+            |_| {},
+        )
+        .await,
+    )?;
+    fails(
+        "edit through another post",
+        edit_own(db, "eve", other_post, eve.id, "x", ms(at + 1)).await,
+        ErrorCode::Forbidden,
+    )?;
+    fails(
+        "delete through another post",
+        delete_own(db, "eve", other_post, eve.id, ms(at + 1)).await,
+        ErrorCode::Forbidden,
+    )?;
+    ok(
+        "edit through its own post",
+        edit_own(db, "eve", p, eve.id, "still mine", ms(at + 1)).await,
+    )?;
+    // A thread whose root is gone from view takes no replies, though the answered comment shows.
+    let root = ok("root", db.get_comment(second.id).await)?;
+    eq!(
+        "the root was trashed above",
+        root.status,
+        CommentStatus::Trashed
+    )?;
+    let (k, _, pid, at) = send("fay", None, p);
+    fails(
+        "reply under a trashed root",
+        submit_as(
+            db,
+            &scope,
+            pid,
+            say("Fay", "x").unwrap(),
+            k,
+            Some(deep.id),
+            ms(at),
+            |_| {},
+        )
+        .await,
+        ErrorCode::CommentForm,
     )?;
     Ok(())
 }
