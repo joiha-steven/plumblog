@@ -1,3 +1,3 @@
-# why: rich() (`a command` as code) moves into dom.ts, shared by help.ts, onboarding and General, so the "?" help can hold text moved from the line under a field. Measured against main 37459250: shell 26967 -> 27021 gzip (+54, 11 B left before, 43 needed); editor load 189195 -> 189244 (+49, 5 B left before, 44 needed). Each +3.
-shell 46
-editor-load 47
+# why: rich() (`a command` as code) moves into dom.ts, shared by help.ts, onboarding and General, so the "?" help can hold text moved from the line under a field. Measured against main 37459250: shell 26967 -> 27024 gzip (+57, 11 B left before, 46 needed); editor load 189195 -> 189251 (+56, 5 B left before, 51 needed). Each +3.
+shell 49
+editor-load 54
