@@ -15,7 +15,9 @@ const windows = [];
 after(() => Promise.all(windows.map((w) => w.happyDOM.close())));
 
 const SECTION = `<section class="comments" id="comments"><h2 id="comments_title">Comments</h2>
-  <ol class="comment-list"><li class="comment" id="c7"><p class="meta"><b>Ann</b></p><div class="comment-body"><p>old</p></div><p class="actions"><a class="reply" href="#comment_form" data-reply="7" data-author="Ann">Reply</a></p></li></ol>
+  <ol class="comment-list"><li class="comment" id="c7"><p class="meta"><b>Ann</b></p><div class="comment-body"><p>old</p></div><p class="actions"><a class="reply" href="#comment_form" data-reply="7" data-author="Ann">Reply</a></p>
+    <ol class="comment-list replies"><li class="comment is-reply" id="c8"><p class="actions"><a class="reply" href="#comment_form" data-reply="8" data-author="Bo">Reply</a></p></li><li class="comment is-reply" id="c9"><p class="actions"><a class="reply" href="#comment_form" data-reply="9" data-author="Cy">Reply</a></p></li></ol></li>
+    <li class="comment" id="c10"><p class="actions"><a class="reply" href="#comment_form" data-reply="10" data-author="Di">Reply</a></p></li></ol>
   <template id="comment_notices">
     <p data-code="pending">Thanks. Pending.</p><p data-code="posted">Posted.</p><p data-code="edited">Edited.</p>
     <p data-code="deleted">Deleted.</p><p data-code="forgotten">Forgotten.</p>
@@ -29,6 +31,7 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
     <p data-code="cancel">Cancel</p><p data-code="preview">Preview</p><p data-code="preview_hide">Hide preview</p>
     <p data-code="preview_empty">Nothing to preview yet.</p><p data-code="body">Comment</p>
   </template>
+  <div class="comment-compose" id="comment_compose">
   <div class="comment-live" id="comment_live" role="status" aria-live="polite"></div>
   <form class="comment-form" action="${BASE}/comments" method="post" data-turnstile="" id="comment_form">
     <input type="hidden" name="reply_to" value="">
@@ -39,6 +42,7 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
     <p class="form-foot"><button class="btn" type="submit">Send comment</button> <button class="link" type="button" data-act="preview" hidden>Preview</button></p>
   </form>
   <form class="forget" action="${BASE}/comments" method="post"><input type="hidden" name="action" value="forget"><p><button class="link" type="submit">Forget this browser</button></p></form>
+  </div>
 </section>`;
 
 /** Runs the script on the page; `answers` maps "METHOD path" to a response ({status, json}); every call is recorded. */
@@ -89,22 +93,39 @@ test("a known code shows its line as an alert and keeps the draft; crafted codes
   assert.equal(page({ search: "?comment=%3Cb%3Ex" }).live().textContent, "", "an unknown word shows nothing");
 });
 
-test("Reply moves the form under that comment, names whom it answers, focuses the text; Cancel and Esc put it back", () => {
+test("Reply moves the whole block to the end of its thread: after the last reply, notice and forget line with it; Cancel and Esc put it back", () => {
   const p = page();
-  const home = p.$("#comment_form").parentNode;
-  p.$("a.reply").click();
-  assert.equal(p.$("#comment_form").previousElementSibling, p.$("#c7 .actions"));
+  const compose = p.$("#comment_compose"), home = compose.parentNode, homeNext = compose.nextSibling;
+  // Replying to the root: after its last reply (c9), inside the root, not between c7 and c8.
+  p.$("#c7 > .actions a.reply").click();
+  assert.equal(compose.parentNode, p.$("#c7"));
+  assert.equal(compose.previousElementSibling, p.$("#c7 > .replies"), "after the replies list");
+  assert.equal(p.$("#c7 > .replies").nextElementSibling, compose);
+  assert.equal(p.$("#c7 > .actions").nextElementSibling, p.$("#c7 > .replies"), "the replies stay with their comment");
+  assert.ok(compose.contains(p.$("#comment_live")), "the result line moved with the form");
+  assert.ok(compose.contains(p.$("form.forget")), "so did the forget line");
+  assert.equal(compose.firstElementChild, p.$("#comment_live"), "the notice is at the top");
   assert.equal(p.$("[name=reply_to]").value, "7");
   assert.equal(p.$(".replying").hidden, false);
   assert.equal(p.$(".replying span").textContent, "Replying to Ann");
   assert.equal(p.document.activeElement, p.$("textarea"));
+  // Replying to a reply: the same place, the end of that one thread, one level only.
+  p.$("#c8 a.reply").click();
+  assert.equal(compose.parentNode, p.$("#c7"));
+  assert.equal(p.$("#c7 > .replies").nextElementSibling, compose);
+  assert.equal(p.$("[name=reply_to]").value, "8");
+  // A comment with no replies: inside it, after its actions.
+  p.$("#c10 a.reply").click();
+  assert.equal(compose.parentNode, p.$("#c10"));
+  assert.equal(compose.previousElementSibling, p.$("#c10 > .actions"));
   p.$(".replying button").click();
-  assert.equal(p.$("#comment_form").parentNode, home);
+  assert.equal(compose.parentNode, home);
+  assert.equal(compose.nextSibling, homeNext);
   assert.equal(p.$("[name=reply_to]").value, "");
-  assert.equal(p.document.activeElement, p.$("a.reply"), "focus returns to the link that opened it");
-  p.$("a.reply").click();
+  assert.equal(p.document.activeElement, p.$("#c10 a.reply"), "focus returns to the link that opened it");
+  p.$("#c7 > .actions a.reply").click();
   p.$("textarea").dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  assert.equal(p.$("#comment_form").parentNode, home);
+  assert.equal(compose.parentNode, home);
 });
 
 test("sending asks for JSON, keeps the page, shows the word, clears the text and asks for your comments", async () => {

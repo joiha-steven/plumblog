@@ -49,12 +49,15 @@
   }
 
   // Reply: the form moves under the comment it answers; Cancel (or Esc) puts it back.
-  function answer(id, name, anchor) {
+  // The whole block (result line, form, forget line) goes to the END of the thread it answers,
+  // after the root's last reply, so no reply is cut off from its comment; one level only.
+  function answer(id, name, li) {
     S.reply.value = id;
     S.bar.hidden = !id;
     const span = S.bar.querySelector("[data-label]");
     if (id) span.textContent = span.dataset.label.replace("@@", () => name);
-    if (anchor) anchor.after(S.form); else S.home.insertBefore(S.form, S.homeNext);
+    if (li) (li.parentNode.closest(".comment") || li).append(S.compose);
+    else S.home.insertBefore(S.compose, S.homeNext);
   }
   function closeReply() {
     answer("", "");
@@ -62,13 +65,13 @@
     S.opener = null;
   }
   function startReply() {
-    S.home = S.form.parentNode; S.homeNext = S.form.nextSibling; S.opener = null;
+    S.home = S.compose.parentNode; S.homeNext = S.compose.nextSibling; S.opener = null;
     S.section.addEventListener("click", (e) => {
       const a = e.target.closest("a.reply");
       if (!a) return;
       e.preventDefault();
       S.opener = a;
-      answer(a.dataset.reply, a.dataset.author, a.closest(".actions"));
+      answer(a.dataset.reply, a.dataset.author, a.closest(".comment"));
       S.body.focus();
     });
     S.bar.querySelector("button").addEventListener("click", closeReply);
@@ -142,7 +145,7 @@
     ol = el("ol", parent ? "comment-list replies" : "comment-list");
     if (parent) parent.append(ol); else S.section.querySelector("h2").after(ol);
     const none = S.section.querySelector(".comments-empty");
-    if (!parent && none && none.nextElementSibling !== S.form) none.hidden = true;
+    if (!parent && none && none.nextElementSibling !== S.compose) none.hidden = true;
     return ol;
   }
   function build(c) {
@@ -274,7 +277,8 @@
     S.labels = document.getElementById("comment_labels");
     S.notices = document.getElementById("comment_notices");
     S.live = document.getElementById("comment_live");
-    if (!S.form || !S.labels || !S.notices || !S.live || !window.fetch) return;
+    S.compose = document.getElementById("comment_compose");
+    if (!S.form || !S.labels || !S.notices || !S.live || !S.compose || !window.fetch) return;
     S.body = S.form.querySelector("textarea");
     S.reply = S.form.querySelector('[name="reply_to"]');
     S.bar = S.form.querySelector(".replying");

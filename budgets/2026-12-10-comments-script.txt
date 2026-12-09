@@ -1,2 +1,2 @@
-# why: C3b's comments script adds a few rules to the core `comments` sheet (the waiting badge, the in-place edit form, the draft preview box, finger-sized targets for Edit, Delete and Preview). Measured by crates/render/tests/extensions.rs on this branch: the largest bundled-plugin configuration inlines 57629 bytes of CSS (spring + plugin) against the cap of 57006, so +623 and the 3-byte margin.
-theme-css 626
+# why: C3b's comments script adds a few rules to the core `comments` sheet (the waiting badge, the in-place edit form, the draft preview box, finger-sized targets for Edit, Delete and Preview). Measured by crates/render/tests/extensions.rs on this branch: the largest bundled-plugin configuration inlines 57797 bytes of CSS (spring + plugin) against the cap of 57006, so +791 and the 3-byte margin; the reply block sits at the end of its thread, indented like a reply.
+theme-css 794

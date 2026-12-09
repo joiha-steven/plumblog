@@ -34,6 +34,8 @@
 /* The script's parts: your own waiting comment, the edit form in place, the preview. */
 .comments [hidden] { display: none; }
 .comment .badge.is-waiting { background: none; border: 1px solid var(--c-rule); }
+/* The reply block sits at the end of its thread, indented like the replies above it. */
+.comment > .comment-compose { margin-top: calc(var(--comment-gap) * .75); padding-inline-start: calc(var(--ty-size) * 1.25); border-inline-start: 1px solid var(--c-rule); }
 .comment-edit { margin: .35em 0 0; }
 .comment-edit .field { width: 100%; }
 .comment-draft { margin: 0 0 var(--ty-line); padding-inline-start: calc(var(--ty-size) * 1.25); border-inline-start: 1px solid var(--c-rule); }

@@ -68,6 +68,9 @@
     <p data-code="preview_empty">{{ t("comments.preview_empty") }}</p>
     <p data-code="body">{{ t("comments.body") }}</p>
   </template>
+  {#- Everything the reader writes with, one block: the script moves it as a whole (under a comment
+      for a reply), so the result line, fields, preview, check, buttons and forget line stay together. #}
+  <div class="comment-compose" id="comment_compose">
   {#- One status line for every result: announced to screen readers, shown by the script. #}
   <div class="comment-live" id="comment_live" role="status" aria-live="polite"></div>
   <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" id="comment_form">
@@ -98,6 +101,7 @@
     <input type="hidden" name="action" value="forget">
     <p class="hint">{{ t("comments.remembered") }} <button class="link" type="submit">{{ t("comments.forget") }}</button></p>
   </form>
+  </div>
   {#- Only a post that takes comments carries the script; a closed one carries nothing. #}
   <script>{{ core_js("comments") }}</script>
   {%- else %}

@@ -1084,6 +1084,7 @@ fn comment_script_hooks() {
         "no tag can end it early"
     );
     let hooks = [
+        "<div class=\"comment-compose\" id=\"comment_compose\">",
         "<template id=\"comment_labels\">",
         "<template id=\"comment_notices\">",
         "<div class=\"comment-live\" id=\"comment_live\" role=\"status\" aria-live=\"polite\">",
