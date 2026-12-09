@@ -61,6 +61,7 @@ crates/markdown   Markdown -> HTML, TOC, excerpt, heading ids (pulldown-cmark + 
 crates/i18n       locale files, lookup, plural rules
 crates/auth       password scheme, passkey verification, sessions, roles; crypto behind a trait
 crates/syslog     system log event types and the logging interface
+crates/cache      cache rules with no I/O: page keys, `Cache-Control`/`ETag` per response kind, who may be stored, 304 matching; the worker keeps the Cache API, R2 and D1 adapters
 crates/store      storage traits (posts, users, media, settings, log...) + in-memory impl for tests
 crates/webhook    outgoing webhooks: payloads, signing, secret sealing, URL guard, retries; no I/O
 crates/release    release files: minisign parsing, SHA256SUMS, the update pack; no I/O, no crypto backend

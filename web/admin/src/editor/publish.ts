@@ -442,7 +442,7 @@ export async function restore(host: PubHost): Promise<void> {
 const ask = (anchor: HTMLElement, q: string, hint: string, text: string, then: (viaKey: boolean) => void): void => {
   // A click from the keyboard (Enter, Space) has detail 0; a pointer click has at least 1.
   const yes = h("button", { class: "btn danger", type: "button", onclick: (e) => (closePop(), then((e as MouseEvent).detail === 0)) }, text);
-  openPop(anchor, h("div", { class: "confirm" }, h("h3", {}, q), h("p", { class: "hint" }, hint), h("div", { class: "btn-row end" }, cancelBtn(), yes)), q);
+  openPop(anchor, h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, q), h("p", { class: "hint" }, hint)), h("div", { class: "btn-row end" }, cancelBtn(), yes)), q);
 };
 
 /* ---------- the settings panel ---------- */
@@ -683,7 +683,7 @@ function draw(host: PubHost): void {
       fillLang(m);
     });
   panel.replaceChildren(
-    h("div", { class: "panel-head" }, h("h2", { id: "pub-panel-title" }, t("admin.editor.pub.settings")), h("button", { class: "ib", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),
+    h("div", { class: "panel-head" }, h("h2", { id: "pub-panel-title" }, t("admin.editor.pub.settings")), h("button", { class: "ib", id: "pf-close", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),
     h(
       "div",
       { class: "panel-body" },
