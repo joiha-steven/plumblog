@@ -20,7 +20,8 @@ const fake = {
   querySelector: () => head.find((l) => "data-editor-type" in l.attrs) ?? null,
 };
 const handlers = {};
-globalThis.addEventListener = (ev, f) => (handlers[ev] = f);
+globalThis.addEventListener = (ev, f) => (handlers[ev] ??= []).push(f);
+const fire = (ev, arg) => handlers[ev]?.forEach((f) => f(arg));
 Object.defineProperty(globalThis, "document", { value: fake, configurable: true, writable: true });
 const { editorTypeReady, startEditorType } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
@@ -151,7 +152,7 @@ test("a page that is being left says nothing about its cut sheet", async () => {
     startEditorType();
     const link = links().at(-1);
     const ready = editorTypeReady();
-    handlers.pagehide(); // the browser cuts what is in flight as it unloads
+    fire("pagehide"); // the browser cuts what is in flight as it unloads
     settle(link, "onerror");
     await ready;
   } finally {
@@ -180,4 +181,22 @@ test("the editor's own start (the route has not started one yet) knows its open:
     console.error = log;
   }
   assert.deepEqual(errors, []);
+});
+
+test("back from the back/forward cache, the page is alive again: a failed sheet is logged once more", async () => {
+  const errors = [];
+  const log = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  try {
+    fire("pageshow", { persisted: false }); // a plain load: nothing to undo
+    startEditorType();
+    const link = links().at(-1);
+    const ready = editorTypeReady();
+    fire("pageshow", { persisted: true });
+    settle(link, "onerror");
+    await ready;
+  } finally {
+    console.error = log;
+  }
+  assert.equal(errors.length, 1, "a real failure after the page came back says so");
 });

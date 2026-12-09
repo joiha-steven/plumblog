@@ -5,8 +5,11 @@
 .crumb { display: flex; align-items: center; gap: var(--sp-8); flex: 1; min-width: 0; overflow: hidden; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); /* room for the word count key's focus ring */ white-space: nowrap; font: var(--type-small); color: var(--faint); }
 .ed-mid { display: flex; justify-content: center; }
 .ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); flex: 1; }
-/* A box of its own width whatever it says ("Saved on this device" is the longest), so a new word moves nothing. */
-.saved { font: var(--type-meta); min-inline-size: 10em; text-align: end; color: var(--muted); white-space: nowrap; transition: color var(--dur-3) var(--ease); }
+/* The status takes all the room the header leaves it (flex: 1 on a zero basis), so its box is the same whatever it
+   says and a new status moves nothing. The long ones (not live until Update, still saving, in any language) fit at
+   desktop widths; where the header is tight they end in an ellipsis, with the whole text in the label's title. The
+   phone shows the status on its own line (.phone-status) instead. */
+.saved { font: var(--type-meta); flex: 1 1 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; text-align: end; color: var(--muted); white-space: nowrap; transition: color var(--dur-3) var(--ease); }
 /* Settles to the faint text color, never below 4.5:1 (an opacity fade fell to 2.5:1). */
 .saved.settled { color: var(--faint); }
 /* The word goal popover (index.ts openGoal). */

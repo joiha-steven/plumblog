@@ -95,8 +95,8 @@ async function api(method, path, body) {
 }
 
 /** A signed-in page whose editor chunk waits for `release()` (or fails with `fail()`). No service worker: it would answer the chunk itself. */
-async function heldPage(width, height = 900) {
-  const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", serviceWorkers: "block" });
+async function heldPage(width, height = 900, locale = "en-US") {
+  const context = await browser.newContext({ viewport: { width, height }, locale, serviceWorkers: "block" });
   await context.addCookies(cookies);
   const page = await context.newPage();
   const writes = [];
@@ -558,29 +558,53 @@ for (const kind of ["post", "new"]) {
   });
 }
 
-test("a slow theme type sheet moves nothing: the frame waits for it, the handover shifts nothing", async () => {
-  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `slow-sheet-${T}`, title: "Server title", markdown: "Server body.\n\nSecond paragraph." });
-  assert.equal(r.status, 201, JSON.stringify(r.json));
-  const { context, page, release } = await heldPage(1440);
-  try {
-    let answered = 0;
-    await context.route("**/admin/editor-type.css*", async (route) => {
-      await new Promise((ok) => setTimeout(ok, 600));
-      answered++;
-      await route.continue();
-    });
-    await page.addInitScript(shiftObserver);
-    await page.goto(at(`/admin/posts/${r.json.id}`));
-    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
-    assert.equal(answered, 1, "the frame was drawn only once the sheet was in");
-    release();
-    await page.locator(".cm-content .cm-line").first().waitFor();
-    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-    assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
-  } finally {
-    await context.close();
-  }
-});
+// The save-status label says "Saved on this device" on a draft, the long "not live until you press Update" on a
+// published post with changes only here, and has other words in other languages: its slot is one size for all.
+for (const [label, { locale = "en-US", published = false, width = 1440 }] of [
+  ["a draft post", {}],
+  ["a published post with changes only on this device", { published: true }],
+  ["the same in Spanish", { published: true, locale: "es-ES" }],
+  ["the same on a tablet", { published: true, width: 768 }],
+  ["the same on a phone", { published: true, width: 390 }],
+]) {
+  test(`a slow theme type sheet moves nothing: ${label}`, async () => {
+    const user = await userId();
+    const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `slow-sheet-${T}-${locale.slice(0, 2)}-${published}-${width}`, title: "Server title", markdown: "Server body.\n\nSecond paragraph.", ...(published ? { status: "published" } : {}) });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const { context, page, release } = await heldPage(width, 900, locale);
+    try {
+      let answered = 0;
+      await context.route("**/admin/editor-type.css*", async (route) => {
+        await new Promise((ok) => setTimeout(ok, 600));
+        answered++;
+        await route.continue();
+      });
+      await page.addInitScript(shiftObserver);
+      await page.goto(at("/admin/"));
+      if (published) await seedDraft(page, `${user}:post-${r.json.id}`, { title: "Local title", body: "Local body.\n\nSecond local.", base: r.json.updated_at, version: r.json.version, rev: 1, savedAt: Date.now() });
+      await page.goto(at(`/admin/posts/${r.json.id}`));
+      await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+      assert.equal(answered, 1, "the frame was drawn only once the sheet was in");
+      release();
+      await page.locator(".cm-content .cm-line").first().waitFor();
+      await page.waitForTimeout(500);
+      // The slot is the same box in the frame and in the editor, whatever it says.
+      const box = await page.evaluate(() => {
+        const b = document.querySelector(".ed-actions .saved")?.getBoundingClientRect();
+        return b ? [Math.round(b.left), Math.round(b.width)] : null;
+      });
+      if (width >= 900) assert.ok(box && box[1] > 100, `the slot is there (${box})`);
+      const said = await page.evaluate(() => document.querySelector(".ed-actions .saved")?.title ?? "");
+      if (published && width >= 900) assert.ok(said.length > 40, `the long status is what the slot holds: ${said}`);
+      // At a desktop width the long status is whole, in either language.
+      if (published && width >= 1440) assert.ok(await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return el.scrollWidth <= el.clientWidth; }), `the status is cut: ${said}`);
+      // @@EVIDENCE@@
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test("leaving a post while its type sheet is still loading is not an error, by a page load or in the app", async () => {
   const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `leave-early-${T}`, title: "Server title", markdown: "Server body." });

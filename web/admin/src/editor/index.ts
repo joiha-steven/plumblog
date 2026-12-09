@@ -389,6 +389,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const setSaved = (text: string, quiet = false) => {
     for (const el of [saved, saved2]) {
       el.textContent = text;
+      el.title = text; // the header's slot may cut a long status; the whole of it stays one hover away
       el.classList.toggle("settled", quiet);
     }
   };

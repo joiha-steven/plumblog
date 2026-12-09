@@ -24,7 +24,11 @@ const settle = (link: Element, remove: boolean): void => {
 
 /** The page is going away: a request cut by that is no failure. */
 let leaving = false;
-if (typeof addEventListener === "function") addEventListener("pagehide", () => (leaving = true));
+if (typeof addEventListener === "function") {
+  addEventListener("pagehide", () => (leaving = true));
+  // Back from the back/forward cache: the page is alive again, and a failure now is a real one.
+  addEventListener("pageshow", (e) => e.persisted && (leaving = false));
+}
 
 /**
  * `boot`: started before the route runs (a page load on an edit route); the route's own start then is that one.
