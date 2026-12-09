@@ -7,7 +7,6 @@ import { h } from "./dom";
 import { getOnce } from "./early";
 import { t } from "./i18n";
 import { explain } from "./settings-general-text";
-import { commentsRules } from "./settings-sections";
 import { GUIDES } from "./help";
 import { failed, toast } from "./ui";
 
@@ -16,6 +15,16 @@ interface Setup {
   edit_minutes: number;
   rate_count: number;
   rate_minutes: number;
+}
+
+/** The three rules that need no read, as dt/dd pairs. */
+function commentsRules(): HTMLElement[] {
+  const pair = (name: string, text: string): HTMLElement[] => [h("dt", {}, name), h("dd", {}, text)];
+  return [
+    ...pair(t("admin.settings.comments_new_name"), t("admin.settings.comments_new")),
+    ...pair(t("admin.settings.comments_trusted_name"), t("admin.settings.comments_trusted")),
+    ...pair(t("admin.settings.comments_replies_name"), t("admin.settings.comments_replies")),
+  ];
 }
 
 export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLElement, offline: () => boolean): void {

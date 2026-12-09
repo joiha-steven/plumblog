@@ -1,7 +1,6 @@
 /** The Settings sections that are chunks of their own: the General form never carries them. */
 
 import type { Api } from "./api/client";
-import { h } from "./dom";
 import { loadArea, t } from "./i18n";
 import type { SettingsOptions } from "./settings";
 import { chunkFailed, loadingRows, secHeader } from "./ui";
@@ -31,29 +30,12 @@ export function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptio
   load();
 }
 
-/** The three rules that need no read, as dt/dd pairs (their text is in the small `settings` area, so they paint with the first chunk). */
-export function commentsRules(): HTMLElement[] {
-  const pair = (name: string, text: string): HTMLElement[] => [h("dt", {}, name), h("dd", {}, text)];
-  return [
-    ...pair(t("admin.settings.comments_new_name"), t("admin.settings.comments_new")),
-    ...pair(t("admin.settings.comments_trusted_name"), t("admin.settings.comments_trusted")),
-    ...pair(t("admin.settings.comments_replies_name"), t("admin.settings.comments_replies")),
-  ];
-}
-
-/** The Comments rules that need no read, drawn as soon as the text is in (before the section's own
- * chunk and its two reads), with a placeholder where the switch goes: the page's largest text paints early. */
-function commentsEarly(content: HTMLElement, top: HTMLElement): void {
-  const rows = commentsRules();
-  content.replaceChildren(top, h("section", { class: "sec cols" }, loadingRows(1)), h("section", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.settings.comments_rules")), h("dl", { class: "kv" }, ...rows)));
-}
-
 /** Comments: the site switch and how comments work, a chunk of its own. */
 export function commentsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {
     const top = secHeader(t("admin.settings.comments"), t("admin.settings.comments_intro"));
     top.classList.add("cols");
-    commentsEarly(content, top);
+    content.replaceChildren(top, loadingRows(2));
     Promise.all([import("./settings-comments"), loadArea("general"), loadArea("comments")]).then(
       ([m]) => m.mountCommentsSettings(content, api, top, o.offline),
       (e: unknown) => content.replaceChildren(chunkFailed("settings comments", e, load, o.offline)),
