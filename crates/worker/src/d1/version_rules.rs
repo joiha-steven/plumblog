@@ -91,6 +91,10 @@ pub const TABLES: &[(&str, Class)] = &[
     ("api_tokens", Class::Hidden(SIGN_IN)),
     ("auth_challenges", Class::Hidden(SIGN_IN)),
     (
+        "commenters",
+        Class::Hidden("a browser's key hash and trust; never on a page"),
+    ),
+    (
         "comments",
         Class::Reader(Rule {
             watched: &[
@@ -100,8 +104,13 @@ pub const TABLES: &[(&str, Class)] = &[
                 "body",
                 "body_html",
                 "status",
+                // The author badge, the answered comment and the "edited" mark show on the page.
+                "author_user_id",
+                "reply_to_id",
+                "edited_at",
             ],
-            ignored: &["id", "created_at"],
+            // `commenter_id` is a browser's identity, never on a page.
+            ignored: &["id", "created_at", "commenter_id"],
             insert: Some("NEW.status = 'approved'"),
             update: Some("OLD.status = 'approved' OR NEW.status = 'approved'"),
             // A reply removed by the cascade fires its own delete trigger.

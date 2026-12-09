@@ -655,6 +655,7 @@ impl D1Store {
             "post_media",
             "revisions",
             "comments",
+            "commenters",
             "posts_fts",
             "posts",
             "redirects",
