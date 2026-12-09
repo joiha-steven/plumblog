@@ -1,0 +1,70 @@
+name: audit-nightly
+# Every known advisory against main's dependencies, Rust and npm (scripts/deps-audit all). PRs check
+# advisories only when they change a manifest or lockfile (check.yml, job audit), so a new upstream
+# advisory surfaces here, once: a finding opens or updates one issue labelled `security`, fixed on
+# main in one PR. A fetch failure (exit 2) is a red run and no issue: nothing was checked.
+# Runs main's own code only (schedule and manual): no PR code ever holds this token.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: audit-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    name: dependency advisories on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain (reads rust-toolchain.toml)
+        run: rustup toolchain install --profile minimal
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: scripts/deps-audit all
+        id: audit
+        run: |
+          set +e
+          scripts/deps-audit all 2>&1 | tee audit.log
+          rc=${PIPESTATUS[0]}
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Open or update the security issue
+        if: steps.audit.outputs.rc == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Dependency audit: advisories on main"
+          gh label list --search security --json name -q '.[].name' | grep -qx security \
+            || gh label create security --color B60205 --description "Security finding"
+          {
+            echo "The nightly dependency audit found advisories on main ($RUN_URL)."
+            echo "Fix: bump the dependency in one PR, or add an ignore with a reason (deny.toml) or"
+            echo "an allow entry with a why (tools/audit-allow.json). Close this issue with that PR."
+            echo
+            echo '```'
+            grep -E 'deps-audit|BLOCKING|^error|ID:|Advisory:|Solution:' audit.log | head -80
+            echo '```'
+          } > body.md
+          n=$(gh issue list --state open --label security --search "\"$title\" in:title" --json number -q '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file body.md
+          else
+            gh issue create --title "$title" --label security --body-file body.md
+          fi
+      - name: Result
+        run: |
+          rc=${{ steps.audit.outputs.rc }}
+          [ "$rc" = 2 ] && echo "::error::advisory data could not be fetched: nothing was checked (see the log)"
+          exit "$rc"

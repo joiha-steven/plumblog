@@ -32,6 +32,12 @@ fn cap() -> i64 {
 #[test]
 fn the_comments_script_fits_its_cap() {
     let len = i64::try_from(core_js_len("comments").expect("the comments script ships")).unwrap();
+    // Noted for the growth-against-main table (scripts/budget --growth); a failure to note never fails the test.
+    let _ = std::process::Command::new(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/budget"),
+    )
+    .args(["--record", "core-js-comments", &len.to_string()])
+    .status();
     let cap = cap();
     println!("comments.js: {len} bytes (cap {cap})");
     assert!(

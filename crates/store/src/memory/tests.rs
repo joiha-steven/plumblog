@@ -208,3 +208,63 @@ fn an_option_save_stores_the_settled_year_as_d1_does() {
         "a stale year is replaced"
     );
 }
+
+/// A row an older build stored with a trailing slash (`/old//` was kept as `/old/`).
+fn stale_row(s: &MemoryStore, from: &str) {
+    s.write(|st| {
+        let r = crate::Redirect {
+            from_path: from.into(),
+            to_path: "/to".into(),
+            created_at: 1,
+        };
+        st.redirects.insert(from.into(), r);
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn froms(s: &MemoryStore) -> Vec<String> {
+    let (rows, _) = run(s.redirects_page(None, 100)).unwrap();
+    rows.into_iter().map(|r| r.from_path).collect()
+}
+
+#[test]
+fn a_stale_listed_row_is_deleted_and_replaced_alone() {
+    let s = MemoryStore::default();
+    run(s.put_redirect("/x", "/live", 1)).unwrap();
+    stale_row(&s, "/x/");
+    stale_row(&s, "/y/");
+    assert_eq!(froms(&s), ["/x", "/x/", "/y/"]);
+    run(s.delete_redirect("/x/")).unwrap();
+    assert_eq!(
+        froms(&s),
+        ["/x", "/y/"],
+        "the live /x survives deleting the stale /x/"
+    );
+    run(s.replace_redirect("/y/", "/y", "/new", 2)).unwrap();
+    assert_eq!(
+        froms(&s),
+        ["/x", "/y"],
+        "replace removes the stale /y/ and writes /y"
+    );
+}
+
+#[test]
+fn without_a_stale_row_a_trailing_slash_means_the_live_row() {
+    let s = MemoryStore::default();
+    run(s.put_redirect("/old", "/live", 1)).unwrap();
+    stale_row(&s, "/en/old");
+    run(s.delete_redirect("/old/")).unwrap();
+    assert!(
+        froms(&s).is_empty(),
+        "/old/ deletes /old and /en/old: {:?}",
+        froms(&s)
+    );
+    run(s.put_redirect("/old", "/live", 1)).unwrap();
+    run(s.replace_redirect("/old/", "/newer", "/live", 2)).unwrap();
+    assert_eq!(
+        froms(&s),
+        ["/newer"],
+        "replaces /old/ replaces the live /old"
+    );
+}
