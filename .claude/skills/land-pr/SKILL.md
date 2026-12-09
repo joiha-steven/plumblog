@@ -6,11 +6,11 @@ description: Get a plumblog change from a branch to merged on main under branch 
 # Land a PR
 
 `main` is protected:
-- the status `check` is required, and it applies to admins too;
+- the statuses `check` and `fresh` are required, and they apply to admins too;
 - force-push and deletion are blocked;
 - direct pushes are rejected.
 
-Everything lands through a PR whose `check` is green. The main session merges. Never use
+Everything lands through a PR whose `check` and `fresh` are green. The main session merges. Never use
 `--no-verify`, `push -f`/`--force-with-lease`, `rebase` on a pushed branch, or a bare `git stash`.
 
 ## 1. Branch
@@ -65,7 +65,7 @@ Don't poll CI: Auto-fix and the main session watch it.
 - A new push cancels the PR's older run, so only the latest commit's run counts.
 - A rerun re-tests its run's old merge commit, not today's main (#498 and #501 broke main that
   way): rerun only if main has not moved since; else merge main and push.
-- `fresh` re-runs the text rules on the PR merged with main's tip as main moves: red = merge main.
+- `fresh` (required too) re-runs the text rules on the PR merged with main's tip as main moves: red = merge main.
 - Logs: `gh run view <run-id> --job <job-id> --log`. Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
 
 A failure unrelated to the change (a flaky test also seen on main): rerun only the failed jobs with

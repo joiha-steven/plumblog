@@ -47,14 +47,14 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 
 ## Done means
 
-- The PR's CI `check` green on a merge with current main (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
+- The PR's required statuses `check` and `fresh` green on a merge with current main (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
 - Bug fix: a test that failed before and passes after. Feature: "do this, see that" steps, including empty, offline and no-permission cases. UI change: skill `ui-review` (shots at its widths, light and dark, en and vi; zoom; Lighthouse 100).
 - Docs in the same PR: the ARCHITECTURE section, the guide, the README line and a `changes/` file for what an owner would notice.
 
 ## Repeat mistakes (each came back in recent PRs; the fix is the check or skill named)
 
 - A size cap guessed: copy the line the failing check prints (`scripts/budget --over`), from CI's run on a merge with current main (skill `land-pr`, size caps).
-- Two PRs green alone, red together: merge main and push; a rerun re-tests the old merge (skill `land-pr`, CI; the `fresh` status).
+- Two PRs green alone, red together: merge main and push; a rerun re-tests the old merge (skill `land-pr`, CI; the required `fresh` status).
 - English text in code: a locale key in every language (`scripts/check`: "no English literals", "locale keys").
 - A guide with no real `blog ...` line in a fence, or over 60 lines: `guide_commands_are_real` (runs on commit) and "doc length limits".
 - A markup or class change breaking pinned tests: grep for the old markup first (skill `ui-review`, before the full check).
