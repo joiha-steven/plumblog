@@ -364,7 +364,7 @@ impl Theme {
 
         let asset = |path: &str| -> String {
             path.strip_prefix("assets/")
-                .map_or_else(|| path.to_owned(), |p| crate::asset::join(assets_url, p))
+                .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
         let (faces_css, mut style_css, styles) =
             load_css(theme, manifest.fonts.faces.as_deref(), &schema, &asset)?;
@@ -1400,7 +1400,7 @@ fn load_css(
     let faces_css = match faces {
         Some(faces) => {
             let dir = faces.rsplit_once('/').map_or("", |(d, _)| d);
-            css::minify(&crate::asset::faces(read(faces)?, &asset(dir)))
+            css::minify(&read(faces)?.replace("{{fonts}}", &asset(dir)))
         }
         None => String::new(),
     };

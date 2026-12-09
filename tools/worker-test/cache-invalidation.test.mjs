@@ -247,7 +247,7 @@ test("a missing path is a 404 whatever If-None-Match says, `*` and the site's ow
   assert.equal(await status("/feed.xml", "*"), 200, "`*` is no match on a page that exists either");
 });
 
-// A deploy changes templates and the `?v=` asset stamps with no content edit. A browser that
+// A deploy changes templates and the asset stamps in the theme's paths with no content edit. A browser that
 // holds the old page must get the new one, so the tag carries the deployed version id (a restart
 // of the test Worker is a new version, as a deploy is).
 test("a new deploy with the same content changes the ETag, so the old tag gets the new page", async () => {

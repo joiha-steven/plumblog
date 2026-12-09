@@ -45,13 +45,14 @@ use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
 
 /// Where the default theme's `assets/` folder is served (Workers static assets).
-/// The `?v=` stamp (build.rs: a hash of the bundled assets) lets them be cached for a year
-/// (`_headers`, scripts/assemble-assets): a changed file has a new URL.
-pub const THEME_ASSETS_URL: &str = concat!("/theme/spring?v=", env!("PLUMBLOG_ASSET_STAMP"));
+/// The stamp in the path (build.rs: a hash of the bundled assets) lets them be cached for a
+/// year (`_headers`, scripts/assemble-assets): a changed file has a new path, so during a deploy
+/// an old page never gets a new file nor a new page an old one.
+pub const THEME_ASSETS_URL: &str = concat!("/theme/spring/", env!("PLUMBLOG_ASSET_STAMP"));
 
-/// Where bundled plugin `name`'s `assets/` folder is served: `/plugin/<name>/...`, stamped.
+/// Where bundled plugin `name`'s `assets/` folder is served: `/plugin/<name>/<stamp>/...`.
 pub fn plugin_assets_url(name: &str) -> String {
-    format!("/plugin/{name}?v={}", env!("PLUMBLOG_ASSET_STAMP"))
+    format!("/plugin/{name}/{}", env!("PLUMBLOG_ASSET_STAMP"))
 }
 
 /// Posts suggested on the 404 page.
@@ -364,12 +365,6 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
                 h.set("etag", &etag)?;
             }
             h.set("cache-control", cache_control)?;
-            let label = if cacheable {
-                lookup.label()
-            } else {
-                cache::Lookup::Bypass.label()
-            };
-            h.set("x-plumblog-cache", label)?;
             crate::theme_runtime::set_served(&h, tag)?;
             let stored = if store && matches!(lookup, cache::Lookup::Miss) {
                 stored_copy(
@@ -389,7 +384,15 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             let (mut resp, keep) = answer(env, &path, content_type, body, status, h).await?;
             // A missing icon object (404) or one of other inputs (served briefly) is never kept.
             let keep = store && keep && matches!(lookup, cache::Lookup::Miss);
-            if keep && resp.status_code() == status {
+            let kept = keep && resp.status_code() == status;
+            // `miss` means rendered and kept; anything not kept (404, no-store, failure) is `bypass`.
+            let label = if kept {
+                lookup.label()
+            } else {
+                cache::Lookup::Bypass.label()
+            };
+            resp.headers_mut().set("x-plumblog-cache", label)?;
+            if kept {
                 cache::put_later(ctx, env, key, resp.cloned()?, stored);
             }
             answer_conditional(resp, conditional && store, &etag)
@@ -404,6 +407,9 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             // versioned page key, so entry.mjs answers repeats without wasm.
             if keep && target_kept(src, &db, &redirect).await {
                 cache::put_later(ctx, env, key, resp.cloned()?, None);
+            } else {
+                resp.headers_mut()
+                    .set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
             }
             Ok(resp)
         }
