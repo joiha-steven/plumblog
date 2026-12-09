@@ -8,11 +8,12 @@
 //   B. any `ErrorCode::Comment*` code, or a bare code name (aliases, `use ErrorCode::{...}`);
 //      the names are read from the code table in crates/model/src/lib.rs,
 //   C. any mention of `render_comment` (calls and aliases alike).
-// Line comments (whole-line and trailing) are prose and ignored.
+// A small Rust tokenizer separates strings from code: A is checked only inside string literals
+// (normal, raw, byte), B and C only in code; comments (`//`, `/* */`, docs) are ignored.
 // Allowed: the comment module itself (ALLOWED) and the LEGACY list: places that predate the
-// module and touch comments for another reason. LEGACY may only shrink: the check fails on an
-// entry that origin/main's copy of this file does not list (skipped with a note when origin/main
-// is not available or does not have the file yet). Never add to it, move the code instead. Tests are not exempt; only the module's own tests are, as part of ALLOWED.
+// module and touch comments for another reason. LEGACY and ALLOWED may only shrink: the
+// check fails on an entry that origin/main's copy of this file does not list. Skipped with a
+// note only when origin/main has no copy yet; any other failure to read it is an error in CI. Never add to it, move the code instead. Tests are not exempt; only the module's own tests are, as part of ALLOWED.
 const { readFileSync, readdirSync, statSync } = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const { join, resolve, relative } = require("node:path");
@@ -43,45 +44,93 @@ const NAME = String.raw`[\\"'\`\[]*(?:\w+\.)?comments\b`;
 
 // The comment error codes, read from the code table so a new one is covered at once.
 function codeNames(root) {
-  try {
-    const src = readFileSync(join(root, "crates/model/src/lib.rs"), "utf8");
-    return [...src.matchAll(/^\s*(Comments?\w*)\s*=>\s*"comments\./gm)].map((m) => m[1]);
-  } catch {
-    return [];
-  }
+  const src = readFileSync(join(root, "crates/model/src/lib.rs"), "utf8");
+  const names = [...src.matchAll(/^\s*(Comments?\w*)\s*=>\s*"comments\./gm)].map((m) => m[1]);
+  if (!names.length) throw new Error("no comment error codes found in crates/model/src/lib.rs (the table moved?)");
+  return names;
 }
 
 function rules(root) {
   const names = codeNames(root);
-  const list = [
-    ["SQL on the comments table", new RegExp(`${KW}${GAP}${NAME}`, "i")],
-    ["SQL on the comments table (comma join)", new RegExp(String.raw`\bFROM\b[^;"]{0,300}?,${GAP}?(?:\w+\.)?comments\b`, "i")],
-    ["ErrorCode::Comment*", /ErrorCode::Comment[A-Za-z]*/],
-    ["render_comment", /render_comment/],
-  ];
-  if (names.length) list.push(["a comment error code name", new RegExp(`\\b(?:${names.join("|")})\\b`)]);
-  return list;
+  return {
+    sql: [
+      ["SQL on the comments table", new RegExp(`${KW}${GAP}${NAME}`, "i")],
+      ["SQL on the comments table (comma join)", new RegExp(String.raw`\bFROM\b[^;]{0,300}?,${GAP}?(?:\w+\.)?comments\b`, "i")],
+    ],
+    code: [
+      ["ErrorCode::Comment*", /ErrorCode::Comment[A-Za-z]*/],
+      ["render_comment", /render_comment/],
+      ["a comment error code name", new RegExp(`\\b(?:${names.join("|")})\\b`)],
+    ],
+  };
 }
 
-// Whole-line and trailing `//` comments blanked (a `//` inside a string, like a URL, stays).
-function stripLineComments(src) {
-  return src
-    .split("\n")
-    .map((line) => {
-      for (let i = line.indexOf("//"); i >= 0; i = line.indexOf("//", i + 2)) {
-        const quotes = (line.slice(0, i).match(/(?<!\\)"/g) || []).length;
-        if (quotes % 2 === 0) return line.slice(0, i);
+// Splits Rust source into `code` (comments and string contents blanked, newlines kept so line
+// numbers hold) and `strings` ({text, line} per string literal).
+function scan(src) {
+  let code = "";
+  const strings = [];
+  let line = 1;
+  const n = src.length;
+  const blank = (t) => t.replace(/[^\n]/g, " ");
+  let i = 0;
+  while (i < n) {
+    const c = src[i];
+    if (c === "/" && src[i + 1] === "/") {
+      while (i < n && src[i] !== "\n") i++;
+    } else if (c === "/" && src[i + 1] === "*") {
+      let depth = 1;
+      let j = i + 2;
+      while (j < n && depth) {
+        if (src[j] === "/" && src[j + 1] === "*") { depth++; j += 2; }
+        else if (src[j] === "*" && src[j + 1] === "/") { depth--; j += 2; }
+        else j++;
       }
-      return line;
-    })
-    .join("\n");
+      const t = src.slice(i, j);
+      code += blank(t);
+      line += (t.match(/\n/g) || []).length;
+      i = j;
+    } else if (c === '"' || ((c === "r" || c === "b") && /^(?:b?r#*"|b")/.test(src.slice(i, i + 12)) && !/\w/.test(src[i - 1] || ""))) {
+      // A string: "..." (escapes), b"...", r"...", r#"..."#, br#"..."#.
+      const m = /^(?:b?r(#*)"|b?")/.exec(src.slice(i, i + 12));
+      const raw = m[0].includes("r");
+      const hashes = raw ? m[1].length : 0;
+      const start = i + m[0].length;
+      let j = start;
+      if (raw) {
+        const close = '"' + "#".repeat(hashes);
+        const k = src.indexOf(close, start);
+        j = k < 0 ? n : k;
+      } else {
+        while (j < n && src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      }
+      const text = src.slice(start, j);
+      strings.push({ text, line });
+      code += m[0] + blank(text);
+      line += (text.match(/\n/g) || []).length;
+      const end = raw ? j + 1 + hashes : j + 1;
+      code += src.slice(j, end);
+      i = Math.min(end, n);
+    } else if (c === "'") {
+      // A char literal ('x', '\n', '"') or a lifetime ('a).
+      const m = /^'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/.exec(src.slice(i, i + 12));
+      if (m) { code += blank(m[0]); i += m[0].length; } else { code += c; i++; }
+    } else {
+      if (c === "\n") line++;
+      code += c;
+      i++;
+    }
+  }
+  return { code, strings };
 }
 
-// LEGACY entries that the base copy of this file does not have.
-function legacyGrowth(baseSrc, legacyKeys) {
-  const base = new Set([...baseSrc.matchAll(/^\s*"(crates\/[^"]+)":/gm)].map((m) => m[1]));
-  return legacyKeys.filter((k) => !base.has(k));
+// Entries (matched by `re`, group 1) that the base copy of this file does not have.
+function growth(baseSrc, keys, re) {
+  const base = new Set([...baseSrc.matchAll(re)].map((m) => m[1]));
+  return keys.filter((k) => !base.has(k));
 }
+const LEGACY_RE = /^\s*"(crates\/[^"]+)":/gm;
+const ALLOWED_RE = /^\s*"(crates\/[^"]+)",/gm;
 
 function* rust(dir) {
   for (const name of readdirSync(dir)) {
@@ -92,35 +141,62 @@ function* rust(dir) {
   }
 }
 
+const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+
 function check(root) {
   const errors = [];
-  const RULES = rules(root);
+  const R = rules(root);
   for (const file of rust(join(root, "crates"))) {
     const rel = relative(root, file).split("\\").join("/");
     if (ALLOWED.some((a) => rel.startsWith(a)) || rel in LEGACY) continue;
-    const src = stripLineComments(readFileSync(file, "utf8"));
-    for (const [what, re] of RULES) {
-      const m = re.exec(src);
-      if (m) {
-        const line = src.slice(0, m.index).split("\n").length;
-        errors.push(`${rel}:${line}: ${what}`);
+    const { code, strings } = scan(readFileSync(file, "utf8"));
+    for (const [what, re] of R.code) {
+      const m = re.exec(code);
+      if (m) errors.push(`${rel}:${lineOf(code, m.index)}: ${what}`);
+    }
+    for (const [what, re] of R.sql) {
+      for (const st of strings) {
+        const m = re.exec(st.text);
+        if (m) { errors.push(`${rel}:${st.line + lineOf(st.text, m.index) - 1}: ${what}`); break; }
       }
     }
   }
   return errors;
 }
 
-module.exports = { check, legacyGrowth, LEGACY, stripLineComments };
+// The base copy of this file on origin/main: its text, or null (with a note) when origin/main
+// has none yet. Any other failure throws under CI and is a note locally.
+function baseCopy(root) {
+  const run = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const path = "scripts/check-comments-boundary";
+  try {
+    run(["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]);
+    if (!run(["ls-tree", "origin/main", path]).trim()) {
+      console.log("comments boundary: note: origin/main has no copy of this check yet; growth not checked");
+      return null;
+    }
+    return run(["show", `origin/main:${path}`]);
+  } catch (e) {
+    if (process.env.CI) throw new Error(`cannot read origin/main:${path} (fetch it first): ${e.message}`);
+    console.log("comments boundary: note: origin/main not available; LEGACY/ALLOWED growth not checked");
+    return null;
+  }
+}
+
+module.exports = { check, growth, scan, LEGACY, ALLOWED, LEGACY_RE, ALLOWED_RE };
 if (require.main === module) {
   const root = resolve(process.argv[2] || ".");
-  const errors = check(root);
+  let errors;
   try {
-    const base = execFileSync("git", ["show", "origin/main:scripts/check-comments-boundary"], {
-      cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-    });
-    for (const k of legacyGrowth(base, Object.keys(LEGACY))) errors.push(`${k}: LEGACY grew (it may only shrink; move the code instead)`);
-  } catch {
-    console.log("comments boundary: note: origin/main has no copy of this check yet; LEGACY growth not checked");
+    errors = check(root);
+    const base = baseCopy(root);
+    if (base !== null) {
+      for (const k of growth(base, Object.keys(LEGACY), LEGACY_RE)) errors.push(`${k}: LEGACY grew (it may only shrink; move the code instead)`);
+      for (const k of growth(base, ALLOWED, ALLOWED_RE)) errors.push(`${k}: ALLOWED grew (it may only shrink)`);
+    }
+  } catch (e) {
+    console.error(`comments boundary: ${e.message}`);
+    process.exit(1);
   }
   if (errors.length) {
     for (const e of errors) console.error(`comments boundary: ${e}`);

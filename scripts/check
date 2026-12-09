@@ -540,6 +540,7 @@ fi
 scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
 
+# After the code-length step, which fetches origin/main: the boundary check reads its copy there.
 step "comments boundary: comment SQL and rules only in the comment module"
 scripts/check-comments-boundary-test || fail "comments boundary tests (above)"
 scripts/check-comments-boundary || fail "comments boundary (see scripts/check-comments-boundary for why)"

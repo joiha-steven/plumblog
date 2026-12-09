@@ -3,7 +3,7 @@
 const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require("node:fs");
 const { join, dirname } = require("node:path");
 const { tmpdir } = require("node:os");
-const { check, legacyGrowth } = require("./check-comments-boundary");
+const { check, growth, LEGACY_RE, ALLOWED_RE } = require("./check-comments-boundary");
 
 const bad = {
   "plain sql": 'fn f() { q("SELECT id FROM comments"); }',
@@ -25,9 +25,15 @@ const bad = {
   "use ErrorCode self + code": "use plumblog_model::ErrorCode::{self, CommentBody};",
   "glob use": "fn f() { use ErrorCode::*; let c = CommentName; }",
   "alias then code": "use plumblog_model::ErrorCode as E;\nfn f() { let c = E::CommentRateLimited; }",
+  "url before the table": `fn f() { q("SELECT 1 FROM x WHERE u = 'https://a' OR id IN (SELECT id FROM comments)"); }`,
+  "quote char literal before a string": `fn f() { let q = '"'; let u = "http://x"; g("SELECT 1 FROM comments"); }`,
+  "raw string": 'fn f() { q(r#"SELECT 1 FROM comments"#); }',
+  "lifetime is not a char literal": "fn f<'a>(x: &'a str) { q(\"SELECT 1 FROM comments\"); }",
+  "after a block comment": 'fn f() { /* ok */ q("SELECT 1 FROM comments"); }',
   "tests.rs is not exempt": 'fn t() { q("SELECT * FROM comments"); }',
 };
 const good = {
+  "crates/other/src/prose.rs": 'fn f() { let x = (Post::from(p), comments); }\n/* FROM comments, render_comment */\n/// FROM comments\nfn g() {}',
   "crates/other/src/trailing.rs": 'fn f() { x(); // FROM comments, render_comment, CommentBody\n  let u = "https://example.com/FROM"; }',
   "crates/comments/src/x.rs": 'fn f() { q("SELECT 1 FROM comments"); render_comment("a"); }',
   "crates/worker/src/comments/d1.rs": 'fn f() { q("UPDATE comments SET a = 1"); ErrorCode::CommentBody; }',
@@ -57,9 +63,23 @@ try {
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-// LEGACY may only shrink.
-const base = '  "crates/a.rs": "x",\n  "crates/b.rs": "y",';
-if (legacyGrowth(base, ["crates/a.rs"]).length) { failed++; console.error("a kept entry was flagged"); }
-if (legacyGrowth(base, ["crates/a.rs", "crates/c.rs"]).join() !== "crates/c.rs") { failed++; console.error("a new LEGACY entry was not flagged"); }
+// LEGACY and ALLOWED may only shrink.
+const baseLegacy = '  "crates/a.rs": "x",\n  "crates/b.rs": "y",';
+if (growth(baseLegacy, ["crates/a.rs"], LEGACY_RE).length) { failed++; console.error("a kept LEGACY entry was flagged"); }
+if (growth(baseLegacy, ["crates/a.rs", "crates/c.rs"], LEGACY_RE).join() !== "crates/c.rs") { failed++; console.error("a new LEGACY entry was not flagged"); }
+const baseAllowed = '  "crates/a/",\n  "crates/b.rs", // why';
+if (growth(baseAllowed, ["crates/a/"], ALLOWED_RE).length) { failed++; console.error("a kept ALLOWED entry was flagged"); }
+if (growth(baseAllowed, ["crates/a/", "crates/z/"], ALLOWED_RE).join() !== "crates/z/") { failed++; console.error("a new ALLOWED entry was not flagged"); }
+// Fail closed: no code names in the model table is an error, not silence.
+{
+  const empty = mkdtempSync(join(tmpdir(), "cbound-"));
+  try {
+    mkdirSync(join(empty, "crates/model/src"), { recursive: true });
+    writeFileSync(join(empty, "crates/model/src/lib.rs"), "// nothing here");
+    let threw = false;
+    try { check(empty); } catch { threw = true; }
+    if (!threw) { failed++; console.error("an empty code table did not fail"); }
+  } finally { rmSync(empty, { recursive: true, force: true }); }
+}
 if (failed) process.exit(1);
 console.log("comments boundary tests: ok");
