@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings" });
-for (const k of ["document", "Event", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
+for (const k of ["document", "Event", "Node", "HTMLElement", "CustomEvent", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -49,7 +49,8 @@ const out = await build({
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
       export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};`,
+      export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};
+      export { followSiteTitle } from ${JSON.stringify(src("settings-title.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -77,12 +78,18 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
-    // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
-    if (areaFails > 0) {
+    // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
+    // Settings' own areas (`general`) load first now and are not what the test is about.
+    if (areaFails > 0 && area === "editor") {
       areaFails--;
+      throw new Error(`area ${area} did not load`);
+    }
+    // `generalFails`: that many loads of General's own text fail first.
+    if (generalFails > 0 && area === "general") {
+      generalFails--;
       throw new Error(`area ${area} did not load`);
     }
     return { messages: {}, fallback: {} };
@@ -272,9 +279,17 @@ test("a zone this browser cannot format is listed by its city, without an offset
 });
 
 test("a throw while the General form is built shows the failure screen, not the skeleton", async () => {
-  const s = await mount({ zoneNames: [null] });
+  // A stored value that throws when read (the zone list, which used to be the trigger, now comes after the paint).
+  const s = await mount({ settings: Object.defineProperty({ ...STORED }, "site_title", { enumerable: true, get: () => { throw new Error("bad value"); } }) });
   assert.ok(s.$("[role=alert]"), "failure UI shown");
   assert.equal(s.$("#set-site_title"), null);
+});
+
+test("a broken zone list after the paint keeps the form and the stored zone", async () => {
+  const s = await mount({ zoneNames: [null], settings: { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" } });
+  await tick();
+  assert.ok(s.$("#set-site_title"), "the form stays");
+  assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh");
 });
 
 test("going offline and back while open switches Save and the message", async () => {
@@ -1285,6 +1300,8 @@ test("the time zone: a browser that reports an old alias is offered the canonica
     const s = await mount();
     const btn = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
     assert.equal(btn.textContent, "Use Ho Chi Minh (UTC+7)");
+    // The note, written before the paint, keeps the device's own name: rewriting it could move the form.
+    assert.match(btn.previousElementSibling.textContent, /your device's time zone, Saigon \(UTC\+7\)\.$/);
     btn.click();
     assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh", "what the Worker will store");
     await s.submit();
@@ -1764,4 +1781,237 @@ test("unsaved edits ask before an admin link leaves: Stay keeps them, Leave goes
   win.history.replaceState(null, "", "/admin/settings");
   delete globalThis.location;
   delete globalThis.history;
+});
+
+// General round 2: title to the shell, show-when-dirty save bar, jump list, tab strip.
+test("a saved site title reaches the sidebar name and the page title without a reload", async () => {
+  const side = document.createElement("div");
+  side.innerHTML = '<div class="site-id"><span>Old</span></div>';
+  document.body.append(side);
+  const boot = { site: "Old" };
+  let retitled = 0;
+  m.followSiteTitle(boot, () => retitled++);
+  const s = await mount();
+  s.type("site_title", "Brand new");
+  await s.submit();
+  assert.equal(side.querySelector(".site-id > span").textContent, "Brand new");
+  assert.equal(boot.site, "Brand new");
+  assert.equal(retitled, 1);
+  s.type("site_title", "");
+  await s.submit();
+  assert.equal(side.querySelector(".site-id > span").textContent, "Untitled site", "emptied: the server's fallback name");
+  side.remove();
+});
+
+test("the save bar shows only while there are edits; Discard restores the saved values", async () => {
+  const s = await mount();
+  const bar = () => s.$(".save-bar");
+  assert.equal(bar().hidden, true, "clean: hidden");
+  const saved = () => ({ title: s.$("#set-site_title").value, zone: s.$("#set-site_timezone").value, comments: s.$("#set-site_comments").checked, icon: s.$("#set-site_icon").value });
+  const before = saved();
+  s.type("site_title", "Changed");
+  assert.equal(bar().hidden, false, "dirty: shown");
+  assert.notEqual(win.document.activeElement, s.save(), "appearing does not take focus");
+  // A select, a checkbox and an image field change too: Discard puts every kind back.
+  s.type("site_timezone", [...s.$("#set-site_timezone").options].map((o) => o.value).find((v) => v !== before.zone));
+  const box = s.$("#set-site_comments");
+  box.checked = !box.checked;
+  box.dispatchEvent(new win.Event("change", { bubbles: true }));
+  s.type("site_icon", "/media/9/icon.png");
+  assert.notDeepEqual(saved(), before);
+  const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
+  discard.click();
+  await tick();
+  assert.deepEqual(saved(), before);
+  assert.equal(s.$("#set-site_title").value, STORED.site_title);
+  assert.equal(bar().hidden, true, "clean again: hidden");
+  assert.equal(s.$(".subnav .jump-sub a") !== null, true, "the jump list is drawn again too");
+  // The unsaved-edits warning still holds, and a clean form lets the link go.
+  const form = () => s.$("form");
+  assert.equal(form().dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), true);
+  s.type("site_title", "Again");
+  assert.equal(form().dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), false);
+});
+
+test("the jump list marks the group in view and scrolls without motion when asked", async () => {
+  let observe;
+  globalThis.IntersectionObserver = class {
+    constructor(cb) {
+      observe = cb;
+    }
+    observe() {}
+    disconnect() {}
+  };
+  const s = await mount();
+  const heads = ["set-general", "set-language", "set-cf", "set-privacy"];
+  assert.equal(s.$("form .jump-row").querySelectorAll("a").length, 4);
+  assert.equal(s.$(".subnav .jump-sub").querySelectorAll("a").length, 4);
+  const cur = (nav) => [...s.$(nav).querySelectorAll("a")].filter((a) => a.getAttribute("aria-current") === "location").map((a) => a.getAttribute("href"));
+  assert.deepEqual(cur("form .jump-row"), ["#set-general"]);
+  observe([{ target: s.$("#set-cf"), isIntersecting: true }]);
+  assert.deepEqual(cur("form .jump-row"), ["#set-cf"]);
+  assert.deepEqual(cur(".subnav .jump-sub"), ["#set-cf"], "both lists follow");
+  observe([{ target: s.$("#set-language"), isIntersecting: true }]);
+  assert.deepEqual(cur("form .jump-row"), ["#set-language"], "the topmost visible group wins");
+  for (const [reduced, want] of [[true, "auto"], [false, "smooth"]]) {
+    win.matchMedia = () => ({ matches: reduced });
+    const head = s.$("#set-privacy");
+    let args;
+    head.scrollIntoView = (a) => (args = a);
+    const link = s.$('form .jump-row a[href="#set-privacy"]');
+    link.dispatchEvent(new win.Event("click", { bubbles: true, cancelable: true }));
+    assert.equal(args.behavior, want);
+    assert.equal(head.getAttribute("tabindex"), "-1");
+    assert.equal(win.document.activeElement, head, "focus moves to the heading");
+    assert.deepEqual(cur("form .jump-row"), ["#set-privacy"]);
+  }
+  void heads;
+  delete globalThis.IntersectionObserver;
+});
+
+test("the section list scrolls the open tab to the centre of the strip", async () => {
+  const seen = [];
+  const proto = win.HTMLElement.prototype;
+  const old = proto.scrollIntoView;
+  proto.scrollIntoView = function (a) {
+    seen.push([this.textContent, a]);
+  };
+  const s = await mount();
+  await tick();
+  proto.scrollIntoView = old;
+  assert.ok(seen.some(([text, a]) => text === "General" && a.inline === "center"), JSON.stringify(seen));
+  void s;
+});
+
+test("a saved form hides its bar without dropping focus; its scroll padding leaves with the form", async (t) => {
+  // The bar watches its scroll box with the page's MutationObserver (happy-dom's here, as in a browser).
+  globalThis.MutationObserver = win.MutationObserver;
+  t.after(() => delete globalThis.MutationObserver);
+  const s = await mount();
+  s.box.classList.add("main"); // the page's scroll box, as in the shell
+  s.type("site_title", "Saved now");
+  assert.notEqual(s.box.style.getPropertyValue("scroll-padding-bottom"), "", "a showing bar keeps its height clear");
+  s.save().focus();
+  await s.submit();
+  await tick();
+  assert.equal(s.$(".save-bar").hidden, true);
+  assert.equal(win.document.activeElement, s.$("form h2"), "focus moves to the form, not to <body>");
+  s.type("site_title", "Edited again");
+  s.box.replaceChildren(); // another screen drawn into the same scroll box
+  await tick();
+  assert.equal(s.box.style.getPropertyValue("scroll-padding-bottom"), "", "no padding left on the next screen");
+});
+
+test("Discard after a retried load redraws once, and only one group observer stays live", async (t) => {
+  let made = 0;
+  let live = 0;
+  globalThis.IntersectionObserver = class {
+    constructor() {
+      made++;
+      live++;
+    }
+    observe() {}
+    disconnect() {
+      live--;
+    }
+  };
+  t.after(() => delete globalThis.IntersectionObserver);
+  const s = await mount({ loadFails: true });
+  s.$("[role=alert] button").dispatchEvent(new win.Event("click", { bubbles: true }));
+  await tick();
+  await tick();
+  const discard = () => [...s.$(".save-bar").querySelectorAll("button")].find((b) => b.textContent === "Discard").click();
+  const drawn = made;
+  s.type("site_title", "Changed");
+  discard();
+  await tick();
+  assert.equal(made - drawn, 1, "one Discard, one redraw");
+  for (let i = 0; i < 2; i++) {
+    s.type("site_title", `Again ${i}`);
+    discard();
+    await tick();
+  }
+  assert.equal(live, 1, "the observers of the replaced forms are disconnected");
+});
+
+test("leaving General stops its group observer", async (t) => {
+  let live = 0;
+  globalThis.IntersectionObserver = class {
+    constructor() {
+      live++;
+    }
+    observe() {}
+    disconnect() {
+      live--;
+    }
+  };
+  globalThis.MutationObserver = win.MutationObserver;
+  t.after(() => {
+    delete globalThis.IntersectionObserver;
+    delete globalThis.MutationObserver;
+  });
+  const s = await mount();
+  assert.equal(live, 1, "the open form watches its groups");
+  s.box.replaceChildren(); // another section or screen drawn in its place
+  await tick();
+  assert.equal(live, 0, "no observer outlives the form");
+});
+
+test("the time zone list fills after the first paint; the stored zone shows and stays chosen", async (t) => {
+  const real = globalThis.PerformanceObserver;
+  const observers = [];
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(run) {
+      observers.push(run);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  t.after(() => (globalThis.PerformanceObserver = real));
+  const s = await mount({ settings: { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" } });
+  const tz = s.$("#set-site_timezone");
+  assert.deepEqual([...tz.options].map((o) => o.value), ["", "Asia/Ho_Chi_Minh"], "no zone is named before the paint but the stored one");
+  assert.equal(tz.value, "Asia/Ho_Chi_Minh");
+  assert.deepEqual(s.zoneReads, [], "the list is not read before the paint");
+  observers.forEach((run) => run({ getEntries: () => [{ element: tz }] })); // the form's largest paint
+  await new Promise((r) => setTimeout(r, 250)); // afterPaint's pause
+  await tick(); // the list's read
+  assert.equal(tz.options.length, 5, "the whole list");
+  assert.equal(tz.value, "Asia/Ho_Chi_Minh");
+  assert.equal(s.$(".save-bar").hidden, true, "filling the list is not an edit");
+});
+
+/** The retry screen of a General that could not load, and no part of the form under it. */
+async function retryScreen(s) {
+  for (let i = 0; i < 40 && !s.box.querySelector("[role=alert] button"); i++) await tick();
+  const retry = [...s.box.querySelectorAll("[role=alert] button")].find((b) => b.textContent === "Try again");
+  assert.ok(retry, "Try again is offered");
+  assert.equal(s.$("#set-site_title"), null, "no half form");
+  assert.equal(s.$(".save-bar"), null);
+  return retry;
+}
+
+test("General's text fails once: the retry screen with no half form, then Try again draws the whole form", async () => {
+  await quiet(async (log) => {
+    const s = await mount({ generalFails: 1, offline: true });
+    const retry = await retryScreen(s);
+    assert.ok(log.some((l) => /failed to load/.test(l)), "logged for the next agent");
+    retry.dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !s.$("#set-site_title"); i++) await tick();
+    for (const id of ["#set-site_title", "#set-site_timezone", "#set-site_icon", "#set-site_lang", "#set-upload-usage"]) assert.ok(s.$(id), `${id} is drawn`);
+  });
+});
+
+test("General's second chunk gone once: the retry screen with no half form, then Try again draws the whole form", async () => {
+  const more = await chunkGone("settings-general-more");
+  await quiet(async (log) => {
+    const s = await mount({ mod: more.mod, offline: true });
+    const retry = await retryScreen(s);
+    assert.ok(log.some((l) => /failed to load/.test(l)), "logged for the next agent");
+    more.show();
+    retry.dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !s.$("#set-site_title"); i++) await tick();
+    for (const id of ["#set-site_title", "#set-site_timezone", "#set-site_icon", "#set-site_lang", "#set-upload-usage"]) assert.ok(s.$(id), `${id} is drawn`);
+  });
 });

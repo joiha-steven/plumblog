@@ -194,6 +194,7 @@ test("a failure after the canary offers Roll back, the restore point and the com
   btn(s.box, T("copy")).click();
   await settle();
   assert.equal(clip.copied, "blog rollback --db bm-0123 --yes");
+  assert.equal(btn(s.box, T("rollback")).className, "btn primary", "the way back the message recommends is the screen's primary action");
   btn(s.box, T("rollback")).click();
   await settle();
   const last = s.runs().at(-1).body;

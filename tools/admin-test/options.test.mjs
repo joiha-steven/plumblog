@@ -1199,6 +1199,8 @@ test("Plugins: Installed and Options are a tablist; arrows, Home and End move an
     assert.equal(panel.getAttribute("tabindex"), "0", "each panel takes focus");
   }
   assert.ok(installed.querySelector(".pk-list input.sw"), "switches are under Installed");
+  // Named by the plugin alone: the name line also carries the version ("news1.0.0" before).
+  assert.deepEqual([...installed.querySelectorAll("input.sw")].map((sw) => [sw.getAttribute("aria-label"), sw.getAttribute("aria-labelledby")]), PLUGINS.map((p) => [p.name, null]));
   assert.equal(installed.querySelector("form"), null);
   assert.ok(options.querySelector(".seg.wrap") && options.querySelector("form"), "the picker and the form are under Options");
   const [first, second] = s.box.querySelectorAll("[role=tab]");
@@ -1327,6 +1329,35 @@ test("Appearance: Options tapped before the first paint shows loading rows, then
     await settle();
     assert.ok(panel.querySelector("form"), "the form is there");
     assert.equal(panel.querySelector(":scope > [aria-busy=true]"), null, "and the placeholder is gone");
+  } finally {
+    globalThis.PerformanceObserver = real;
+  }
+});
+
+// Plugins' Options tab is hidden on load: its chunks and reads wait for the list's paint (#229).
+test("Plugins: the hidden Options tab reads nothing before the first paint; a pick made before then wins", async () => {
+  const real = globalThis.PerformanceObserver;
+  const observers = [];
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(run) {
+      observers.push(run);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+    const reads = () => s.calls.filter((c) => c.path.startsWith("/api/v1/plugins/")).length;
+    assert.equal(reads(), 0, "no plugin options read before the paint");
+    s.click([...s.$(".seg.wrap").querySelectorAll("button")][1]);
+    await settle();
+    observers.forEach((run) => run());
+    await new Promise((r) => setTimeout(r, 250)); // afterPaint's pause
+    await settle();
+    assert.ok(s.$("[role=group][aria-label='Options of bar']"), "the pick stays");
+    assert.equal(s.$("[role=group][aria-label='Options of news']"), null);
+    assert.equal(s.$("#plg-bar-thin").type, "checkbox");
   } finally {
     globalThis.PerformanceObserver = real;
   }

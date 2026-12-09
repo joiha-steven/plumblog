@@ -1,0 +1,3 @@
+# why: Settings core split: main.ts starts General's two chunks (settings-general, settings-general-more) and its own text area beside `me`, so General's first paint waits one round trip less (mobile Lighthouse 99 -> 100). Measured locally on the merge with #583 (main f00e64df): shell 26855 -> 26952 (+97), editor load 188465 -> 188557 (+92), css unchanged.
+shell 100
+editor-load 100
