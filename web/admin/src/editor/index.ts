@@ -1414,6 +1414,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       hideBubble();
       closeSlash();
       outline?.destroy();
+      pv.dispose();
       obs.disconnect();
     }
   }).observe(o.root, { childList: true });

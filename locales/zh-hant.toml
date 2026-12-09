@@ -2412,6 +2412,7 @@ preview_scheme = "預覽配色"
 preview_light = "淺色"
 preview_dark = "深色"
 preview_script_error = "主題的指令碼在此預覽中發生錯誤。讀者可能會遇到同樣的問題。"
+preview_storage_blocked = "主題的指令碼使用了瀏覽器儲存空間，預覽會阻擋這一點。讀者不受影響。"
 
 [admin.editor.upload]
 sending = "正在上傳 {name}…"

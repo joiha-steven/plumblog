@@ -4,8 +4,10 @@
   // frame's nonce, and only the editor (the parent window) is listened to.
   var N = "__NONCE__", P = parent, d = document, r = d.documentElement, y0 = 0;
   function say(k, o) { P.postMessage(Object.assign({ pb: "preview", n: N, k: k }, o), "*"); }
-  addEventListener("error", function (e) { say("script-error", { m: String(e.message || "").slice(0, 200) }); });
-  addEventListener("unhandledrejection", function () { say("script-error", { m: "unhandled rejection" }); });
+  // A storage call throws a SecurityError only in this opaque frame: the editor says so apart from a real failure.
+  function storage(x) { return !!x && x.name === "SecurityError"; }
+  addEventListener("error", function (e) { say("script-error", { m: String(e.message || "").slice(0, 200), s: storage(e.error) }); });
+  addEventListener("unhandledrejection", function (e) { say("script-error", { m: "unhandled rejection", s: storage(e.reason) }); });
   function scheme(s) {
     if (s !== "light" && s !== "dark") return;
     r.dataset.theme = s;

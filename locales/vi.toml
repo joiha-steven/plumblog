@@ -2366,6 +2366,7 @@ preview_scheme = "Màu xem trước"
 preview_light = "Sáng"
 preview_dark = "Tối"
 preview_script_error = "Một đoạn mã của giao diện bị lỗi trong bản xem trước. Người đọc có thể gặp lỗi tương tự."
+preview_storage_blocked = "Một đoạn mã của giao diện dùng bộ nhớ trình duyệt, thứ mà bản xem trước chặn. Người đọc không bị ảnh hưởng."
 
 [admin.editor.upload]
 sending = "Đang tải lên {name}…"

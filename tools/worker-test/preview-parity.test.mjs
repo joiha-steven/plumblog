@@ -24,9 +24,6 @@ const SLUG = "river-notes";
 // No emphasis in the sample: the theme's italic faces are `font-display: optional`, which a page
 // uses only if the file beat its first paint, so any page, reader's or preview, draws italics by
 // the race it ran that time and no screenshot of one is repeatable. Faces with `swap` are compared.
-// No emphasis in the sample: the theme's italic faces are `font-display: optional`, which a page
-// uses only if the file beat its first paint, so any page, reader's or preview, draws italics by
-// the race it ran that time and no screenshot of one is repeatable. Faces with `swap` are compared.
 const BODY = [
   "The river ran low that autumn, so the ferry stopped early and the village walked the long way round the hill to the market.",
   "",
@@ -121,6 +118,8 @@ after(async () => {
 
 /** Every font face of the page loaded, not only the ones its text has asked for yet: both sides then draw with the same files. */
 const settle = () => Promise.all([...document.fonts].map((f) => f.load().catch(() => {}))).then(() => document.fonts.ready).then(() => undefined);
+/** Where the page's last box ends: the same measure on both sides, whatever the viewport height. */
+const contentBottom = () => [...document.body.children].reduce((m, el) => Math.max(m, el.getBoundingClientRect().bottom + scrollY), 0);
 const SHOT = { animations: "disabled", caret: "hide" };
 
 /** Both pictures are compared in a page of their own (canvas), so no image library is needed. */
@@ -157,12 +156,27 @@ async function compare(a, b) {
 
 for (const [device, width] of Object.entries(DEVICES)) {
   for (const scheme of ["light", "dark"]) {
-    test(`the preview and the reader's page match at ${device} (${width}px), ${scheme}`, async () => {
-      // The preview: the editor at 1440, so even the desktop frame is not scaled.
-      const ed = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+    test(`the preview and the reader's page match over the whole post at ${device} (${width}px), ${scheme}`, async () => {
+      // The reader's page first: its whole height is what the preview must show too.
+      const rd = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US", colorScheme: scheme, serviceWorkers: "block" });
+      const rp = await rd.newPage();
+      let reader, height, bottom;
+      try {
+        await rp.goto(at(`/${SLUG}`));
+        await rp.evaluate(settle);
+        await rp.waitForTimeout(400);
+        height = await rp.evaluate(() => document.documentElement.scrollHeight);
+        bottom = await rp.evaluate(contentBottom);
+        reader = await rp.screenshot({ ...SHOT, fullPage: true });
+      } finally {
+        await rd.close();
+      }
+      // The preview: the editor at 1440 wide (so even the desktop frame is not scaled) and tall enough
+      // that the frame holds the whole post; the picture is cut to the post's height.
+      const ed = await browser.newContext({ viewport: { width: 1440, height: height + 400 }, locale: "en-US", serviceWorkers: "block" });
       await ed.addCookies(cookies);
       const page = await ed.newPage();
-      let preview, height;
+      let preview;
       try {
         await page.goto(at(`/admin/posts/${postId}`));
         await page.locator(".cm-content .cm-line").first().waitFor();
@@ -177,32 +191,24 @@ for (const [device, width] of Object.entries(DEVICES)) {
         await page.waitForTimeout(400);
         assert.equal(await frame.evaluate((el) => el.offsetWidth), width, "laid out at the device's width");
         const view = page.locator(".pv-view");
-        height = await view.evaluate((el) => el.offsetHeight);
-        assert.equal(await view.evaluate((el) => el.offsetWidth), width, "not scaled at 1440: what is compared is the real size");
-        preview = await view.screenshot(SHOT);
+        const box = await view.boundingBox();
+        assert.equal(box.width, width, "not scaled at 1440: what is compared is the real size");
+        assert.ok(box.height >= height, `the frame (${box.height}) holds the whole post (${height})`);
+        const there = await html.evaluate(contentBottom);
+        assert.ok(Math.abs(there - bottom) <= 1, `the page ends at ${there}px in the preview and at ${bottom}px on the reader's page`);
+        preview = await page.screenshot({ ...SHOT, clip: { x: box.x, y: box.y, width, height } });
       } finally {
         await ed.close();
       }
-      // The reader's page, at the same size, with the colors the browser reports.
-      const rd = await browser.newContext({ viewport: { width, height }, locale: "en-US", colorScheme: scheme, serviceWorkers: "block" });
-      const rp = await rd.newPage();
-      try {
-        await rp.goto(at(`/${SLUG}`));
-        await rp.evaluate(settle);
-        await rp.waitForTimeout(400);
-        const reader = await rp.screenshot(SHOT);
-        const r = await compare(preview, reader);
-        // PARITY_DUMP=<dir>: keep both pictures, to see what differs.
-        if (process.env.PARITY_DUMP) {
-          const { writeFileSync } = await import("node:fs");
-          writeFileSync(`${process.env.PARITY_DUMP}/${device}-${scheme}-preview.png`, preview);
-          writeFileSync(`${process.env.PARITY_DUMP}/${device}-${scheme}-reader.png`, reader);
-        }
-        assert.equal(r.sizes, undefined, `sizes differ: ${r.sizes}`);
-        assert.ok(r.bad / r.total <= MAX_SHARE, `${r.bad} of ${r.total} pixels differ (${((100 * r.bad) / r.total).toFixed(2)}%, rows ${r.firstRow}-${r.lastRow}); the limit is ${MAX_SHARE * 100}%`);
-      } finally {
-        await rd.close();
+      const r = await compare(preview, reader);
+      // PARITY_DUMP=<dir>: keep both pictures, to see what differs.
+      if (process.env.PARITY_DUMP) {
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(`${process.env.PARITY_DUMP}/${device}-${scheme}-preview.png`, preview);
+        writeFileSync(`${process.env.PARITY_DUMP}/${device}-${scheme}-reader.png`, reader);
       }
+      assert.equal(r.sizes, undefined, `sizes differ: ${r.sizes}`);
+      assert.ok(r.bad / r.total <= MAX_SHARE, `${r.bad} of ${r.total} pixels differ (${((100 * r.bad) / r.total).toFixed(2)}%, rows ${r.firstRow}-${r.lastRow}); the limit is ${MAX_SHARE * 100}%`);
     });
   }
 }

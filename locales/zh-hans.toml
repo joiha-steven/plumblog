@@ -2412,6 +2412,7 @@ preview_scheme = "预览配色"
 preview_light = "浅色"
 preview_dark = "深色"
 preview_script_error = "主题的脚本在此预览中出错。读者可能会遇到同样的问题。"
+preview_storage_blocked = "主题的脚本使用了浏览器存储，预览会阻止这一点。读者不受影响。"
 
 [admin.editor.upload]
 sending = "正在上传 {name}…"

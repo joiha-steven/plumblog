@@ -953,13 +953,20 @@ test("Preview runs the theme's scripts with an opaque origin: no cookie, no reac
     await withScript(page, `<script>const d = document.documentElement.dataset; d.origin = String(self.origin);
       try { document.cookie; d.cookie = "read"; } catch (e) { d.cookie = "blocked"; }
       try { parent.document.title; d.parent = "read"; } catch (e) { d.parent = "blocked"; }
-      try { localStorage.length; d.store = "read"; } catch (e) { d.store = "blocked"; }</script>`);
+      try { localStorage.length; d.store = "read"; } catch (e) { d.store = "blocked"; }
+      fetch("/api/v1/me", { credentials: "include" }).catch(() => {});
+      fetch("/api/v1/posts", { method: "POST", credentials: "include", headers: { "content-type": "text/plain" }, body: "{}" }).catch(() => {});</script>`);
+    const sent = [];
+    page.on("request", async (r) => /\/api\/v1\/(me|posts)$/.test(r.url()) && r.frame() !== page.mainFrame() && sent.push({ m: r.method(), cookie: (await r.allHeaders()).cookie ?? null }));
     await modeButton(page, "preview").click();
     await previewText(page).getByText("Before the editor.").first().waitFor();
     const d = await frameHtml(page).evaluate((el) => ({ ...el.dataset }));
     assert.equal(d.origin, "null", `an opaque origin (sandbox attribute: ${await page.locator(".pv-frame:not([data-wait])").getAttribute("sandbox")})`);
     assert.deepEqual([d.cookie, d.parent, d.store], ["blocked", "blocked", "blocked"]);
     assert.equal(await page.locator(".pv-warn").isVisible(), false, "no script failed");
+    // The theme's script cannot act as the signed-in owner: the requests it makes carry no session.
+    await until(async () => sent.length >= 2, "the script's two requests went out");
+    assert.deepEqual(sent.map((x) => x.cookie), [null, null], `no session cookie rides along: ${JSON.stringify(sent)}`);
   } finally {
     await context.close();
   }
@@ -982,16 +989,95 @@ test("Preview: a failing theme script is said once and the page still shows", as
   }
 });
 
-test("Preview believes only its own frame: a forged message from the admin page changes nothing", async () => {
+test("Preview believes only its own frame: forged messages change nothing", async () => {
   const { context, page } = await openEditor("preview", 1440);
   try {
     await modeButton(page, "preview").click();
     await previewText(page).getByText("Before the editor.").first().waitFor();
-    // The same-origin admin window is neither origin "null" nor the frame, whatever nonce it sends.
-    const nonce = await page.evaluate(() => "x");
+    // The real nonce, from the admin window itself: wrong origin (not "null") and wrong source.
+    const nonce = await page.locator(".ed-preview form input[name=nonce]").first().inputValue();
+    assert.match(nonce, /^[0-9a-f]{32}$/);
     await page.evaluate((n) => window.postMessage({ pb: "preview", n, k: "script-error", m: "forged" }, "*"), nonce);
     await page.waitForTimeout(300);
-    assert.equal(await page.locator(".pv-warn").isVisible(), false);
+    assert.equal(await page.locator(".pv-warn").isVisible(), false, "the admin window is not the frame");
+    // The real nonce from another opaque-origin frame (origin "null" is right, the source is not).
+    await page.route("**/api/preview", async (route) => {
+      const res = await route.fetch();
+      const headers = { ...res.headers() };
+      delete headers["content-length"];
+      const body = await res.text();
+      await route.fulfill({ status: res.status(), headers, body: body.includes("OTHERFRAME") ? body.replace("</body>", "<script>notDefinedAnywhere();</script></body>") : body });
+    });
+    await page.evaluate((n) => {
+      const f = document.createElement("iframe");
+      f.name = "other";
+      f.setAttribute("sandbox", "allow-scripts");
+      f.hidden = true;
+      document.body.append(f);
+      const form = document.createElement("form");
+      form.method = "post";
+      form.action = "/api/preview";
+      form.target = "other";
+      for (const [k, v] of Object.entries({ title: "OTHERFRAME", body: "x", nonce: n })) {
+        const i = document.createElement("input");
+        i.name = k;
+        i.value = v;
+        form.append(i);
+      }
+      document.body.append(form);
+      form.submit();
+    }, nonce);
+    await until(async () => (await page.frames().find((f) => f !== page.mainFrame() && f.name() === "other")?.evaluate(() => document.title).catch(() => ""))?.includes("OTHERFRAME"), "the other frame rendered");
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator(".pv-warn").isVisible(), false, "another frame's script error is not the preview's");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a scheme chosen while a frame is still loading is the scheme it commits", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await modeButton(page, "split").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    await page.route("**/api/preview", async (route) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      await route.continue().catch(() => {});
+    });
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Racing.");
+    await page.locator(".pv-bar button", { hasText: tx("admin.editor.preview_dark") }).click();
+    await previewText(page).getByText("Racing.").first().waitFor();
+    await until(async () => (await frameHtml(page).getAttribute("data-theme")) === "dark", "the new frame is dark");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a slow good render (3 s) is not called failed", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await page.route("**/api/preview", async (route) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      await route.continue().catch(() => {});
+    });
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor({ timeout: 15_000 });
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0, "three seconds is slow, not broken");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview: a theme script that needs browser storage gets its own notice", async () => {
+  const { context, page } = await openEditor("preview", 1440);
+  try {
+    await withScript(page, "<script>localStorage.setItem('x', '1');</script>");
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    await page.locator(".pv-warn").waitFor({ state: "visible" });
+    assert.equal(await page.locator(".pv-warn").innerText(), tx("admin.editor.preview_storage_blocked"));
   } finally {
     await context.close();
   }

@@ -49,6 +49,8 @@ export interface FrameMessage {
   k: "ready" | "applied" | "scroll" | "script-error";
   y: number;
   m: string;
+  /** The error was a storage call, which only the preview's opaque origin refuses. */
+  s: boolean;
 }
 
 /**
@@ -64,7 +66,7 @@ export function fromFrame(e: { origin: string; source: unknown; data: unknown },
   const k = d["k"];
   if (k !== "ready" && k !== "applied" && k !== "scroll" && k !== "script-error") return undefined;
   const y = typeof d["y"] === "number" && Number.isFinite(d["y"]) ? Math.max(0, d["y"]) : 0;
-  return { k, y, m: typeof d["m"] === "string" ? d["m"].slice(0, 200) : "" };
+  return { k, y, m: typeof d["m"] === "string" ? d["m"].slice(0, 200) : "", s: d["s"] === true };
 }
 
 /** A frame's nonce: 32 hex characters from the browser's own randomness. */

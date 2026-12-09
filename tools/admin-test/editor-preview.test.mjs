@@ -37,7 +37,7 @@ const win = {};
 const msg = (over = {}, data = {}) => ({ origin: "null", source: win, data: { pb: "preview", n: "abc", k: "ready", ...data }, ...over });
 
 test("a message counts only from that frame's window, with origin null and its nonce", () => {
-  assert.deepEqual(fromFrame(msg(), win, "abc"), { k: "ready", y: 0, m: "" });
+  assert.deepEqual(fromFrame(msg(), win, "abc"), { k: "ready", y: 0, m: "", s: false });
   assert.equal(fromFrame(msg({ origin: "https://evil.example" }), win, "abc"), undefined, "another origin");
   assert.equal(fromFrame(msg({ origin: "http://localhost:8787" }), win, "abc"), undefined, "the admin's own origin is not the frame's");
   assert.equal(fromFrame(msg({ source: {} }), win, "abc"), undefined, "another window, even one that says null");
@@ -56,6 +56,8 @@ test("a scroll position is a finite non-negative number, and a note is cut short
   assert.equal(fromFrame(msg({}, { k: "scroll", y: "9" }), win, "abc").y, 0);
   assert.equal(fromFrame(msg({}, { k: "scroll", y: Infinity }), win, "abc").y, 0);
   assert.equal(fromFrame(msg({}, { k: "script-error", m: "x".repeat(900) }), win, "abc").m.length, 200);
+  assert.equal(fromFrame(msg({}, { k: "script-error", s: true }), win, "abc").s, true, "a storage error says so");
+  assert.equal(fromFrame(msg({}, { k: "script-error", s: "yes" }), win, "abc").s, false, "only a real true counts");
 });
 
 test("a nonce is 32 hex characters and new each time", () => {

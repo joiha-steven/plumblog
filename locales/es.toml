@@ -2412,6 +2412,7 @@ preview_scheme = "Colores de la vista previa"
 preview_light = "Claro"
 preview_dark = "Oscuro"
 preview_script_error = "Un script del tema falló en esta vista previa. Los lectores podrían ver lo mismo."
+preview_storage_blocked = "Un script del tema usó el almacenamiento del navegador, que la vista previa bloquea. Los lectores no se ven afectados."
 
 [admin.editor.upload]
 sending = "Subiendo {name}…"

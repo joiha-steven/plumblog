@@ -32,6 +32,8 @@ export interface Preview {
   pane: HTMLElement;
   /** Show the draft as it is now, after a short pause. */
   request: () => void;
+  /** The editor closed: stop listening and drop the frames. */
+  dispose: () => void;
 }
 
 interface Slot {
@@ -40,13 +42,22 @@ interface Slot {
   ready: boolean;
   /** Reading position the frame last reported. */
   y: number;
-  failed: boolean;
+  /** What a script of the theme reported: a failure, or a storage call the preview blocks. */
+  notice: "" | "script" | "storage";
+  /** The scheme the page was last told. */
+  scheme: Scheme | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 const FIELDS = ["nonce", "title", "body", "lang", "id", "excerpt", "tags", "series_id", "cover_media_id"] as const;
-/** After the frame's load, how long a page that never says `ready` (JSON, a proxy's page) is waited for. */
-const SILENT_MS = 2500;
+/**
+ * After the frame's load, how long a page that never says `ready` (JSON, a proxy's page) is waited
+ * for. Longer than a slow good render: an engine that fires a stray load for the blank page
+ * starts this clock before the answer has come.
+ */
+const SILENT_MS = 4000;
+/** From the submit: a request that never answers shows the note too. */
+const HUNG_MS = 30000;
 /** After `ready`, how long to wait for `applied` before showing the frame anyway. */
 const APPLY_MS = 2500;
 
@@ -99,7 +110,28 @@ function previewKeys(pick: (next: Partial<Prefs>) => void) {
     h("div", { class: "seg", role: "group", "aria-label": t("admin.editor.preview_device") }, ...deviceKeys),
     h("div", { class: "seg", role: "group", "aria-label": t("admin.editor.preview_scheme") }, ...schemeKeys),
   );
-  return { deviceKeys, schemeKeys, bar };
+  /** Marks the keys of the current choice. */
+  const draw = (p: Prefs) => {
+    DEVICES.forEach((d, i) => deviceKeys[i]?.setAttribute("aria-pressed", String(d === p.device)));
+    (["light", "dark"] as const).forEach((s, i) => schemeKeys[i]?.setAttribute("aria-pressed", String(s === p.scheme)));
+  };
+  return { bar, draw };
+}
+
+/** The one-line notice above the page, and what it says for each kind. */
+function previewWarn() {
+  const el = h("div", { class: "pv-warn", role: "status", hidden: true });
+  const set = (n: Slot["notice"]) => {
+    el.hidden = n === "";
+    el.textContent = n === "storage" ? t("admin.editor.preview_storage_blocked") : n === "script" ? t("admin.editor.preview_script_error") : "";
+  };
+  return { el, set };
+}
+
+/** Lays the stage out for the device: its width and the scale that fits the pane. */
+function fitStage(stage: HTMLElement, device: Device): void {
+  stage.style.setProperty("--pv-w", `${WIDTH[device]}px`);
+  stage.style.setProperty("--pv-s", String(scaleFor(stage.clientWidth, device)));
 }
 
 export function createPreview(o: PreviewOpts): Preview {
@@ -108,11 +140,11 @@ export function createPreview(o: PreviewOpts): Preview {
   const form = h("form", { method: "post", class: "sr", "aria-hidden": "true" }, ...Object.values(inputs));
   const view = h("div", { class: "pv-view" });
   const stage = h("div", { class: "pv-stage" }, view);
-  const warn = h("div", { class: "pv-warn", role: "status", hidden: true }, t("admin.editor.preview_script_error"));
+  const { el: warn, set: setWarn } = previewWarn();
 
   /* ---------- the device and color switches ---------- */
   const keys = previewKeys((next) => pick({ ...prefs, ...next }));
-  const { deviceKeys, schemeKeys, bar } = keys;
+  const { bar, draw } = keys;
   const pane = h("div", { class: "pane ed-preview" }, form, bar, warn, stage);
 
   let frame: Slot | undefined;
@@ -120,30 +152,29 @@ export function createPreview(o: PreviewOpts): Preview {
   let pending: Slot | undefined;
   let count = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let started = false;
 
   const post = (s: Slot | undefined, msg: Record<string, unknown>) => s?.el.contentWindow?.postMessage({ pb: "preview", n: s.nonce, ...msg }, "*");
-  const fit = () => {
-    const s = scaleFor(stage.clientWidth, prefs.device);
-    stage.style.setProperty("--pv-w", `${WIDTH[prefs.device]}px`);
-    stage.style.setProperty("--pv-s", String(s));
-  };
-  const drawKeys = () => {
-    DEVICES.forEach((d, i) => deviceKeys[i]?.setAttribute("aria-pressed", String(d === prefs.device)));
-    (["light", "dark"] as const).forEach((s, i) => schemeKeys[i]?.setAttribute("aria-pressed", String(s === prefs.scheme)));
-  };
+  const fit = () => fitStage(stage, prefs.device);
   const pick = (next: Prefs) => {
     const schemeChanged = next.scheme !== prefs.scheme;
     prefs = next;
     savePrefs(o.user, prefs);
-    drawKeys();
+    draw(prefs);
     fit();
-    // The page is told, not reloaded: a switch of colors keeps the reading position.
-    if (schemeChanged) post(frame, { k: "scheme", scheme: prefs.scheme });
+    // The page is told, not reloaded: a switch of colors keeps the reading position. A frame still
+    // loading is told too once it has taken its `init` (before that, `init` carries the new one).
+    if (!schemeChanged) return;
+    for (const s of [frame, pending]) {
+      if (s && (s === frame || s.ready)) {
+        post(s, { k: "scheme", scheme: prefs.scheme });
+        s.scheme = prefs.scheme;
+      }
+    }
   };
-  drawKeys();
+  draw(prefs);
   fit();
-  if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(stage);
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : undefined;
+  resize?.observe(stage);
 
   /* ---------- notes and swaps ---------- */
   const note = () => stage.querySelector<HTMLElement>(":scope > .pv-note");
@@ -157,7 +188,7 @@ export function createPreview(o: PreviewOpts): Preview {
     pending = undefined;
     drop(frame);
     frame = undefined;
-    warn.hidden = true;
+    setWarn("");
     const focused = note()?.contains(document.activeElement) ?? false;
     const n = previewNote(k, () => request());
     note()?.remove();
@@ -174,7 +205,8 @@ export function createPreview(o: PreviewOpts): Preview {
     drop(frame);
     frame = s;
     s.el.removeAttribute("data-wait");
-    warn.hidden = !s.failed;
+    setWarn(s.notice);
+    if (s.scheme !== prefs.scheme) post(s, { k: "scheme", scheme: prefs.scheme });
     // Focus in the note about to go (its Try again) moves to the page, never drops to the body.
     const focused = note()?.contains(document.activeElement) ?? false;
     note()?.remove();
@@ -189,22 +221,20 @@ export function createPreview(o: PreviewOpts): Preview {
 
   /* ---------- what the frame says ---------- */
   const onMessage = (e: MessageEvent) => {
-    if (started && !pane.isConnected) {
-      removeEventListener("message", onMessage);
-      return;
-    }
     for (const s of [pending, frame]) {
       if (!s) continue;
       const m = fromFrame(e, s.el.contentWindow, s.nonce);
       if (!m) continue;
       if (m.k === "scroll") s.y = m.y;
       else if (m.k === "script-error") {
-        console.warn(`preview: a script of the theme failed: ${m.m}`);
-        s.failed = true;
-        if (s === frame) warn.hidden = false;
+            const n = m.s ? "storage" : "script";
+        console.warn(`preview: a script of the theme ${m.s ? "used storage, which the preview blocks" : "failed"}: ${m.m}`);
+        if (s.notice !== "script") s.notice = n;
+        if (s === frame) setWarn(s.notice);
       } else if (m.k === "ready" && s === pending) {
         s.ready = true;
         clearTimeout(s.timer);
+        s.scheme = prefs.scheme;
         post(s, { k: "init", scheme: prefs.scheme, y: frame?.y ?? 0 });
         s.timer = setTimeout(() => commit(s), APPLY_MS);
       } else if (m.k === "applied" && s === pending) commit(s);
@@ -214,20 +244,18 @@ export function createPreview(o: PreviewOpts): Preview {
   addEventListener("message", onMessage);
 
   const load = () => {
-    started = true;
     drop(pending);
     const nonce = newNonce();
     const el = h("iframe", { class: "pv-frame", name: `pb-preview-${++count}`, title: t("admin.editor.preview_label"), sandbox: "allow-scripts" });
     el.setAttribute("data-wait", "");
-    const s: Slot = { el, nonce, ready: false, y: 0, failed: false, timer: undefined };
+    const s: Slot = { el, nonce, ready: false, y: 0, notice: "", scheme: undefined, timer: undefined };
     pending = s;
     inputs.nonce.value = nonce;
     view.append(el);
     form.target = el.name;
     form.submit();
-    // After the submit: the blank page's own load (fired as the frame is appended) is not the answer.
-    // A page that is not the preview (JSON error, a proxy's page, the browser's offline page)
-    // never says `ready`, which is how it is told from the page.
+    s.timer = setTimeout(() => fail(s, `no answer in ${HUNG_MS / 1000} s`), HUNG_MS);
+    // After the submit, so the blank page's own load is not taken; a page that never says `ready` is no preview.
     el.addEventListener("load", () => {
       if (pending !== s || s.ready) return;
       clearTimeout(s.timer);
@@ -243,5 +271,13 @@ export function createPreview(o: PreviewOpts): Preview {
       load();
     }, 350);
   };
-  return { pane, request };
+  const dispose = () => {
+    removeEventListener("message", onMessage);
+    resize?.disconnect();
+    clearTimeout(timer);
+    drop(pending);
+    drop(frame);
+    pending = frame = undefined;
+  };
+  return { pane, request, dispose };
 }

@@ -2412,6 +2412,7 @@ preview_scheme = "プレビューの配色"
 preview_light = "ライト"
 preview_dark = "ダーク"
 preview_script_error = "このプレビューでテーマのスクリプトがエラーになりました。読者にも同じことが起きる可能性があります。"
+preview_storage_blocked = "テーマのスクリプトがブラウザーのストレージを使いましたが、プレビューではブロックされます。読者には影響しません。"
 
 [admin.editor.upload]
 sending = "{name}をアップロードしています…"
