@@ -843,10 +843,9 @@ fn plugin_check_flags_a_bad_plugin() {
     });
     let f = plugin_findings(&dir);
     assert!(
-        f.iter().any(|x| x.kind == Kind::PluginLoad
-            && x.args
-                .iter()
-                .any(|(_, v)| v.contains("not a Worker binding name"))),
+        f.iter()
+            .any(|x| x.kind == Kind::PluginLoad
+                && x.render(&en()).contains("not a Worker binding name")),
         "{f:?}"
     );
     let (_t, dir) = hello();
@@ -1017,10 +1016,14 @@ fn check_fails_on_a_file_the_push_document_lacks() {
         .find(|x| x.kind.id() == "theme.push_document")
         .unwrap_or_else(|| panic!("{f:#?}"));
     assert_eq!(hit.level, Level::Error);
-    for text in [en(), Text::new("vi")] {
-        let words = hit.render(&text);
-        assert!(words.contains("assets/book.css is missing"), "{words}");
-    }
+    let words = hit.render(&en());
+    assert!(words.contains("assets/book.css is missing"), "{words}");
+    // In Vietnamese it names the file and no longer says it in English.
+    let vi = hit.render(&Text::new("vi"));
+    assert!(
+        vi.contains("assets/book.css") && !vi.contains("is missing"),
+        "{vi}"
+    );
 }
 
 /// Push refuses a carried file that is not UTF-8; check must say so too.

@@ -1,0 +1,1 @@
+- `blog theme check` and `blog plugin pack` now explain a theme or plugin problem (a bad host, a plugin that needs server code, a missing file, an unknown slot) in your language, not in English (#557).
