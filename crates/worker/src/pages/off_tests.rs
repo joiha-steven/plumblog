@@ -270,6 +270,43 @@ fn the_representative_is_served_at_the_plain_url() {
 /// A translation is read at `/<lang>/<slug>` while off: its own canonical, hreflang among the
 /// group (the group's own post at the root), the article in its own language inside the site's
 /// chrome, indexable, no switcher, and no comment form (comments live on the group's own page).
+/// The audit's S1: a translation's page keeps the site's header menu and footer links (the one
+/// set of index pages a site in one language has), not just the feed.
+#[test]
+fn a_translation_keeps_the_sites_menu_and_footer_links() {
+    let foot = |h: &str| {
+        h.split("<nav class=\"foot-links\"")
+            .nth(1)
+            .map(|n| n.split("</nav>").next().unwrap().to_owned())
+    };
+    // Off: the translation wears the site's chrome (`<html lang="en">`), so its menus are the
+    // site's, labelled in the site language and linking the site's only index pages.
+    let db = site(true).db;
+    let (_, original) = get(&db, "/m1");
+    let (status, html) = get(&db, "/vi/m1-vi");
+    assert_eq!(status, 200);
+    assert!(html.contains("<html lang=\"en\""));
+    let want = foot(&original).expect("the original lists the footer links");
+    assert!(want.contains("<a href=\"/tag\">Tags</a>"), "{want}");
+    assert!(want.contains("<a href=\"/archive\">Archive</a>"), "{want}");
+    assert_eq!(foot(&html).as_deref(), Some(want.as_str()));
+    assert!(html.contains("<details class=\"menu\">"), "the header menu");
+    // By language: the vi page is vi throughout, its footer labelled in vi and linking vi's own lists.
+    run(db.put_setting("multilang", "\"by_lang\"", 2)).unwrap();
+    let (status, html) = get(&db, "/vi/m1-vi");
+    assert_eq!(status, 200);
+    assert!(html.contains("<html lang=\"vi\""));
+    let vi = foot(&html).expect("the vi page lists the footer links");
+    for item in [
+        "<a href=\"/vi/tag\">Th\u{1ebb}</a>",
+        "<a href=\"/vi/archive\">L\u{1b0}u tr\u{1eef}</a>",
+        "<a href=\"/vi/feed.xml\">",
+    ] {
+        assert!(vi.contains(item), "{item} in {vi}");
+    }
+    assert!(!vi.contains(">Tags<") && !vi.contains(">Archive<"), "{vi}");
+}
+
 #[test]
 fn a_translation_is_read_at_its_prefixed_url() {
     let db = site(true).db;

@@ -7,7 +7,7 @@ import { after, before, describe, test } from "node:test";
 
 import { d1Exec, startWorker } from "./harness.mjs";
 import { contentVersion } from "./r2.mjs";
-import { DAILY, NORMAL, cron } from "./subreq.mjs";
+import { DAILY, NORMAL, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
 
 /** `plumblog_model::zone::settled_year` of the clock, as stored: a year, or null near New Year. */
 function settled(now) {
@@ -33,6 +33,7 @@ describe("this_year", () => {
     const want = settled(Date.now());
     await cron(w, DAILY);
     assert.equal(stored(), want);
+    assertWithinBudget(jobRuns(w, "settings.this_year"), "settings.this_year");
     const v1 = contentVersion(w);
     assert.equal(v1, v0 + 1, "the new year is a new content version");
     await cron(w, DAILY);
@@ -110,11 +111,11 @@ describe("turning date_hide_year on before any daily run", () => {
     assert.equal(stored(), want === "null" ? "null" : want, "an option save stores the settled year again");
   });
 
-  test("a page cached before the year's end is not served after it, even when clearing the year fails", async () => {
+  test("a page cached before the year's end is not served after it, even when clearing the year fails", async (t) => {
     // Last: the failed clear starts the request path's 10 s retry wait (pages::due).
     const year = String(new Date(T).getUTCFullYear());
     const want = settled(Date.now());
-    if (want === "null") return; // near New Year no year is stored, so there is nothing to cut off
+    if (want === "null") return t.skip("near New Year no year is stored, so there is nothing to cut off");
     const home = () => fetch(`${w.url}/`);
     const shownIn = (html) => Object.fromEntries([...html.matchAll(/<time datetime="(\d{4})-\d\d-\d\d">([^<]*)<\/time>/g)].map((m) => [m[1], m[2]]));
     // Before the cutoff: this year's post has no year, and the page is in the cache.
@@ -153,3 +154,45 @@ describe("turning date_hide_year on before any daily run", () => {
     }
   });
 });
+
+describe("the editor preview in a fresh isolate", () => {
+  const T = Date.now();
+  const TOKEN = `plb_${randomBytes(32).toString("base64url")}`, SESSION = randomBytes(32).toString("base64url");
+  const sha = (v) => createHash("sha256").update(v).digest("hex");
+  let w;
+  before(async () => {
+    w = await startWorker({
+      seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
+        INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${sha(TOKEN)}', 'owner', ${T}, NULL, NULL);
+        INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
+    });
+  });
+  after(() => w?.stop());
+
+  test("shows this year's date as the reader does, before any reader page was served", async (t) => {
+    if (settled(Date.now()) === "null") return t.skip("near New Year no year is stored, so every date keeps its year");
+    const headers = { authorization: `Bearer ${TOKEN}`, origin: w.url, "content-type": "application/json" };
+    const put = await fetch(`${w.url}/api/v1/themes/spring/options/date_hide_year`, { method: "PUT", headers, body: JSON.stringify({ value: true }) });
+    assert.ok(put.ok, `option: ${put.status}`);
+    // The first page request of this isolate: no version read has run in it yet.
+    const preview = await fetch(`${w.url}/api/preview`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: `__Host-plumblog_session=${SESSION}`, origin: w.url },
+      body: new URLSearchParams({ title: "Draft", body: "Words.", lang: "en" }).toString(),
+    });
+    assert.equal(preview.status, 200);
+    const shown = (html) => html.match(/<time datetime="\d{4}-\d\d-\d\d">([^<]*)<\/time>/)?.[1];
+    const inPreview = shown(await preview.text());
+    const post = await fetch(`${w.url}/api/v1/posts`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ lang: "en", slug: "now", status: "published", published_at: Date.now() - 60_000, title: "Now", markdown: "Words." }),
+    });
+    assert.ok(post.ok, `post: ${post.status}`);
+    const inReader = shown(await (await fetch(`${w.url}/now`)).text());
+    assert.ok(inPreview && inReader, `dates found: ${inPreview} / ${inReader}`);
+    assert.doesNotMatch(inReader, /\d{4}/, `the reader drops this year: ${inReader}`);
+    assert.doesNotMatch(inPreview, /\d{4}/, `and so does the preview: ${inPreview}`);
+  });
+});
+

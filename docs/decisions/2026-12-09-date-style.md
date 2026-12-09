@@ -63,7 +63,8 @@ its end (`pages/year.rs`, twin `yearTag` in `entry.mjs`), and that tag joins the
 page key, the stored copy's key and the `ETag`. At the cutoff every key changes by itself: a
 miss, a render that drops the stale year (the page builder uses `this_year` only under `-y`),
 and a new ETag, whether or not the write succeeded. Render itself still reads no clock: the
-year's state is an input fixed at the version read, like the version. Rejected: storing the
+year's state is an input fixed at the version read, like the version, and passed to the page
+builder explicitly. The editor preview, which reads no version, makes the same reading itself. Rejected: storing the
 day it was written and ignoring a value over 2 days old at render. Render would read the clock
 (two renders of one version could differ), pages cached under the old version (edge `s-maxage`
 of a year) would still be served, and the daily run writes only on change, so a healthy site's

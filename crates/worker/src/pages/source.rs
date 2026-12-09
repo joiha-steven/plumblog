@@ -174,6 +174,9 @@ pub struct Settings {
     /// The main menu in the owner's order (`api::SITE_MENU_SETTING`, else the deprecated
     /// `site_menu_tags`); empty for no menu or a bad value.
     pub menu: Vec<super::menu::MenuItem>,
+    /// The footer menu in the owner's order (`api::SITE_FOOTER_MENU_SETTING`, else
+    /// `menu::default_footer`); empty for no footer menu or a bad value.
+    pub footer_menu: Vec<super::menu::MenuItem>,
 }
 
 impl Settings {

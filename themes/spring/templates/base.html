@@ -155,20 +155,31 @@
 {% block main %}{% endblock %}
 </main>
 <footer class="wrap site-foot">
-  <a class="site-name" href="{{ site.home_url }}">{{ site.title }}</a>
-  {#- Index pages (each only when it has something to list), then the feed. #}
-  <nav class="foot-links" aria-label="{{ t("browse.label") }}">
-    {%- if site.indexes.tags_url %}<a href="{{ site.indexes.tags_url }}">{{ t("browse.tags") }}</a>{% endif %}
-    {%- if site.indexes.series_url %}<a href="{{ site.indexes.series_url }}">{{ t("browse.series") }}</a>{% endif %}
-    {%- if site.indexes.archive_url %}<a href="{{ site.indexes.archive_url }}">{{ t("browse.archive") }}</a>{% endif %}
-    <a href="{{ site.feed_url }}">{{ t("nav.feed") }}</a>
+  {%- if theme.options.credit %}
+  {#- The owner's words if set (all of it links), else the theme's in the page language with the
+      project's name (footer.credit_name, found inside footer.credit) as the link; the target is
+      always the project. #}
+  {%- set credit_href = "https://plumblog.stevensdesk.com" %}
+  {%- set own = theme.options.credit_text | trim %}
+  {%- set name = t("footer.credit_name") %}
+  {%- set parts = t("footer.credit") | split(name) | list %}
+  <p class="foot-credit">
+    {%- if own %}<a href="{{ credit_href }}">{{ own }}</a>
+    {%- elif parts | length == 2 %}{{ parts[0] }}<a href="{{ credit_href }}">{{ name }}</a>{{ parts[1] }}
+    {%- else %}<a href="{{ credit_href }}">{{ parts | join(name) }}</a>
+    {%- endif -%}
+  </p>
+  {%- endif %}
+  {#- The owner's footer menu (setting site_footer_menu; by default the index pages and the feed). #}
+  {%- if site.footer_nav %}
+  <nav class="foot-links" aria-label="{{ t("nav.footer") }}">
+    {%- for item in site.footer_nav %}
+    <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>{{ item.label }}</a>
+    {%- endfor %}
   </nav>
+  {%- endif %}
   {%- if site.footer %}
   <p class="foot-note">{{ site.footer }}</p>
-  {%- endif %}
-  {%- if theme.options.credit %}
-  {#- The owner's words if set, else the theme's in the page language; the target is always the project. #}
-  <p class="foot-credit"><a href="https://plumblog.stevensdesk.com">{{ (theme.options.credit_text | trim) or t("footer.credit") }}</a></p>
   {%- endif %}
   {{ slot("footer") }}
 </footer>

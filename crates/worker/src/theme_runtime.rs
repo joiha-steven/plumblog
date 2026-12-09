@@ -164,6 +164,14 @@ impl Choice {
         served_of(self.tag)
     }
 
+    /// What the render takes from this choice: the asset's readiness and the year tag.
+    pub fn fixed(&self) -> crate::pages::Fixed {
+        crate::pages::Fixed {
+            ready: self.ready,
+            year: self.year,
+        }
+    }
+
     /// The page key's and `ETag`'s tag: the theme's, then the year's (`pages::year`).
     pub fn key_tag(&self) -> String {
         format!("{}{}", self.tag, self.year)

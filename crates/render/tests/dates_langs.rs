@@ -55,6 +55,7 @@ fn site() -> Site {
         day_only: false,
         this_year: None,
         nav: vec![],
+        footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
         mark_languages: true,

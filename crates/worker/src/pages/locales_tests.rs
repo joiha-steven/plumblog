@@ -15,7 +15,10 @@ fn cacheable_without_asset(path: &str) -> bool {
     let store = Db(&MemoryStore::default());
     let out = run(render_with_ready(
         &crate::theme_runtime::build(None).unwrap(),
-        false,
+        super::Fixed {
+            ready: false,
+            year: "",
+        },
         SampleSource::get(),
         &store,
         &store,

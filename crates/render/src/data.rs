@@ -97,6 +97,8 @@ pub struct Site {
     #[serde(skip)]
     pub this_year: Option<i32>,
     pub nav: Vec<NavItem>,
+    /// The footer menu (`site_footer_menu`), the same items as `nav`; empty for none.
+    pub footer_nav: Vec<NavItem>,
     /// The index pages that exist in the page's language; each `None` when it would be empty.
     pub indexes: SiteIndexes,
     /// Every language the site offers, the default first; fewer than two shows no switcher.
@@ -150,7 +152,8 @@ pub struct NavItem {
     pub label: String,
     pub url: String,
     pub current: bool,
-    /// `tag`, `page` or `link`: for styling only; every kind has the same fields.
+    /// `tag`, `page`, `link` or `index` (an index page or the feed): for styling only; every
+    /// kind has the same fields.
     pub kind: &'static str,
     /// `noopener` on a link to another site, else empty.
     pub rel: &'static str,

@@ -1,7 +1,8 @@
-// Settings > Appearance > Main menu (web/admin/src/options/menu.ts): the up-to-8 tags, pages and
-// links a theme shows as its menu, stored as the setting `site_menu` (a site with only the
-// deprecated `site_menu_tags` opens with those tags). In happy-dom against a fake Api, with the
-// real English text.
+// Settings > Appearance > Main menu and Footer menu (web/admin/src/options/menu.ts): the up-to-8
+// tags, pages, links and list pages a theme shows as its menus, stored as the settings `site_menu`
+// (a site with only the deprecated `site_menu_tags` opens with those tags) and `site_footer_menu`
+// (never saved: the list pages and the feed). In happy-dom against a fake Api, with the real
+// English text.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -36,7 +37,7 @@ const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
-    contents: `export { mountMenu } from ${JSON.stringify(src("options/menu.ts"))};
+    contents: `export { mountMenu, mountMenus } from ${JSON.stringify(src("options/menu.ts"))};
       export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
       export { urlError } from ${JSON.stringify(src("options/menu-add.ts"))};
@@ -69,11 +70,11 @@ const tags = (...ids) => ids.map((tag) => ({ tag }));
  * `site_menu_tags` holds `stored`; tags are NAMES and posts POSTS (any other id is 404).
  * `fail` maps "METHOD path" to an error result.
  */
-function fakeApi({ stored = [], menu, fail = {}, offline = false } = {}) {
+function fakeApi({ stored = [], menu, footer, fail = {}, offline = false } = {}) {
   const calls = [];
   const api = {
     calls,
-    state: { stored, menu, offline },
+    state: { stored, menu, footer, offline },
     call: async (method, path, body) => {
       calls.push({ method, path, body });
       const bad = fail[`${method} ${path.replace(/\?.*/, "")}`];
@@ -81,10 +82,15 @@ function fakeApi({ stored = [], menu, fail = {}, offline = false } = {}) {
       if (method === "GET" && path === "/api/v1/settings") {
         const settings = { site_menu_tags: api.state.stored };
         if (api.state.menu !== undefined) settings.site_menu = api.state.menu;
+        if (api.state.footer !== undefined) settings.site_footer_menu = api.state.footer;
         return ok({ settings, plans: {} });
       }
       if (method === "PUT" && path === "/api/v1/settings/site_menu") {
         api.state.menu = body.value;
+        return ok(undefined);
+      }
+      if (method === "PUT" && path === "/api/v1/settings/site_footer_menu") {
+        api.state.footer = body.value;
         return ok(undefined);
       }
       if (method === "GET" && path === "/api/v1/posts?kind=page&status=published&limit=100") {
@@ -109,6 +115,7 @@ async function mount(api, { area = "menu" } = {}) {
   const box = document.createElement("div");
   document.body.append(box);
   if (area === "menu") m.mountMenu(box, api, () => api.state.offline);
+  if (area === "both") m.mountMenus(box, api, () => api.state.offline);
   await settle();
   return box;
 }
@@ -119,6 +126,8 @@ const keyOf = (box, label) => box.querySelector(`button[aria-label="${label}"]`)
 const saveBtn = (box) => [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.menu_save"]);
 const statusText = (box) => box.querySelector(".btn-row [role=status]").textContent;
 const field = (box) => box.querySelector("#menu-add");
+const mainSec = (box) => box.querySelector("section[aria-labelledby=menu-title]");
+const footSec = (box) => box.querySelector("section[aria-labelledby=foot-title]");
 function type(input, text) {
   input.focus();
   input.value = text;
@@ -374,8 +383,11 @@ test("Appearance: the menu sits in the Options tab; the section reads the settin
   const panel = box.querySelector("#th-p-options");
   assert.ok(panel.querySelector("#menu-title"), "the menu is in the Options panel");
   assert.equal(panel.querySelector("#menu-title").textContent, "Main menu");
-  assert.deepEqual(names(panel), ["#Beta", "#Alpha"]);
-  assert.equal(api.calls.filter((c) => c.path === "/api/v1/settings").length, 1);
+  assert.equal(panel.querySelector("#foot-title").textContent, "Footer menu", "the footer menu follows it");
+  assert.deepEqual(names(mainSec(panel)), ["#Beta", "#Alpha"]);
+  assert.deepEqual(names(footSec(panel)), ["Tags", "Series", "Archive", "RSS feed"]);
+  assert.equal(api.calls.filter((c) => c.path === "/api/v1/settings").length, 1, "both menus share one settings read");
+  assert.equal(api.calls.filter((c) => c.path.startsWith("/api/v1/posts?kind=page")).length, 1, "and one page list");
 });
 
 test("writers: the Appearance link is not in their settings list, and a forbidden theme list ends the section before the menu reads anything", async () => {
@@ -532,3 +544,71 @@ test("unsaved menu edits hold an admin link and ask before leaving; untouched, t
   assert.equal(document.querySelector(".confirm strong").textContent, en["admin.settings.leave_title"]);
   assert.deepEqual(names(box), ["#Alpha"], "the edit is still there");
 });
+
+// --- The footer menu: the same form, its own setting and ids ---
+
+test("footer menu: never saved, it opens with the list pages and the feed, and Save is off", async () => {
+  const api = fakeApi({ stored: [1] });
+  const box = await mount(api, { area: "both" });
+  const foot = footSec(box);
+  assert.deepEqual(names(mainSec(box)), ["#Alpha"]);
+  assert.deepEqual(names(foot), ["Tags", "Series", "Archive", "RSS feed"]);
+  assert.equal(foot.querySelector(".chips").getAttribute("aria-label"), "Items in the footer menu");
+  assert.equal(saveBtn(foot), undefined, "its own Save label");
+  const save = [...foot.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.foot_save"]);
+  assert.equal(save.disabled, true);
+  assert.equal(foot.querySelector("#foot-index").disabled, true, "all four are in: nothing left to add");
+  for (const id of ["#foot-add", "#foot-page", "#foot-link-label", "#foot-link-url"]) assert.ok(foot.querySelector(id), id);
+  assert.equal(box.querySelectorAll("#menu-page").length, 1, "no id is used twice");
+});
+
+test("footer menu: remove, move, add a list page, a page and a link; Save writes site_footer_menu only", async () => {
+  const api = fakeApi({});
+  const box = await mount(api, { area: "both" });
+  const foot = footSec(box);
+  const save = () => [...foot.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.foot_save"]);
+  click(keyOf(foot, "Remove Series from the menu"));
+  click(keyOf(foot, "Move RSS feed up"));
+  assert.deepEqual(names(foot), ["Tags", "RSS feed", "Archive"]);
+  const index = foot.querySelector("#foot-index");
+  assert.deepEqual([...index.options].map((o) => o.textContent), [en["admin.options.menu_index_pick"], "Series"]);
+  index.value = "series";
+  index.dispatchEvent(new win.Event("change", { bubbles: true }));
+  click([...foot.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.menu_index_add"]));
+  const page = foot.querySelector("#foot-page");
+  page.value = "20";
+  page.dispatchEvent(new win.Event("change", { bubbles: true }));
+  click([...foot.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.menu_page_add"]));
+  type(foot.querySelector("#foot-link-label"), "GitHub");
+  type(foot.querySelector("#foot-link-url"), "https://github.com/x");
+  click([...foot.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.menu_link_add"]));
+  assert.deepEqual(names(foot), ["Tags", "RSS feed", "Archive", "Series", "About", "GitHub"]);
+  assert.equal(save().disabled, false);
+  click(save());
+  await settle();
+  assert.deepEqual(
+    puts(api).map((c) => [c.path, c.body]),
+    [["/api/v1/settings/site_footer_menu", { value: [{ index: "tags" }, { index: "feed" }, { index: "archive" }, { index: "series" }, { page: 20 }, { label: "GitHub", url: "https://github.com/x" }] }]],
+  );
+  assert.equal(foot.querySelector(".btn-row [role=status]").textContent, "Saved.");
+  assert.equal(save().disabled, true);
+  assert.equal(api.state.menu, undefined, "the main menu is not written");
+});
+
+test("footer menu: emptied and saved, it stays empty (no links), and a stored one loads in its order", async () => {
+  const api = fakeApi({});
+  const box = await mount(api, { area: "both" });
+  const foot = footSec(box);
+  for (const n of ["Tags", "Series", "Archive", "RSS feed"]) click(keyOf(foot, `Remove ${n} from the menu`));
+  assert.equal(foot.querySelector(".chips").hidden, true);
+  assert.equal(foot.querySelector(".chips + p.hint").textContent, en["admin.options.foot_empty"]);
+  click([...foot.querySelectorAll("button")].find((b) => b.textContent === en["admin.options.foot_save"]));
+  await settle();
+  assert.deepEqual(puts(api).map((c) => c.body), [{ value: [] }]);
+  const again = await mount(api, { area: "both" });
+  assert.deepEqual(names(footSec(again)), [], "an empty saved menu is not the default");
+  api.state.footer = [{ label: "Mail", url: "mailto:a@b.c" }, { index: "archive" }, { page: 20 }, { index: "nope" }];
+  const stored = await mount(api, { area: "both" });
+  assert.deepEqual(names(footSec(stored)), ["Mail", "Archive", "About"], "an unknown item is left out");
+});
+

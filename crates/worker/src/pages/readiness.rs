@@ -5,11 +5,12 @@ use super::source::Settings;
 use std::cell::{Cell, RefCell};
 
 /// What `route` reports besides the page: whether the theme's templates failed, and the
-/// language the page speaks.
+/// language the page speaks; and, going in, the request's year tag (`pages::Fixed`).
 #[derive(Default)]
 pub(super) struct Probe {
     pub failed: Cell<bool>,
     pub lang: RefCell<String>,
+    pub year: &'static str,
 }
 
 /// The language a path's text is in: its first segment when that is a site language, else the

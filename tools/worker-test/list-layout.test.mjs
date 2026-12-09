@@ -567,12 +567,14 @@ test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1
   }
 });
 
-// The footer links sit at their natural width with one equal gap between the texts, and the last text ends where
-// the column ends, like the header icons and the older/newer row (#357). Labels differ in length (en, vi), so equal
-// gaps prove the links do not sit in fixed-width cells. Under 640px the links wrap as a start-aligned row on purpose,
-// so only wider screens are pinned. Writer is the only style an owner can pick (book and magazine are drafts, the
-// option refuses them), so the drafts are pinned by their sheets: neither may style the footer, or they would move it.
-test("writer: footer links have equal gaps and the last text ends at the column's right edge from 640px up", async () => {
+// The footer row (decision 2026-12-09-footer-menu): the credit starts at the column's start edge; from 640px the
+// menu shares its line and its last text ends where the column ends, like the header icons and the older/newer row
+// (#357), its links at their natural width with one equal gap between the texts. Labels differ in length (en, vi), so
+// equal gaps prove the links do not sit in fixed-width cells. Under 640px the menu takes its own line under the credit,
+// its first text on the start edge, and nothing overflows. Writer is the only style an owner can pick (book and
+// magazine are drafts, the option refuses them), so the drafts are pinned by their sheets: neither may style the
+// footer, or they would move it.
+test("writer: the footer row holds the credit and the menu, equal gaps, column edges, no overflow on phones", async () => {
   await api("PUT", "/themes/spring/options/style", { value: "writer" });
   await api("PUT", "/settings/site_languages", { value: ["vi", "en"] });
   // A tag, a series and a post of each language, so the footer lists Tags, Series, Archive and the feed.
@@ -584,7 +586,7 @@ test("writer: footer links have equal gaps and the last text ends at the column'
   try {
     const problems = [];
     for (const path of ["/", "/foot-vi", "/en/", "/en/foot-en"]) {
-      for (const width of [640, 768, 1024, 1440]) {
+      for (const width of [320, 375, 640, 768, 1024, 1440]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         try {
           await page.goto(`${worker.url}${path}`, { waitUntil: "networkidle" });
@@ -597,10 +599,23 @@ test("writer: footer links have equal gaps and the last text ends at the column'
               const r = range.getBoundingClientRect();
               return [r.left, r.right];
             });
-            return { column: foot.getBoundingClientRect().right - parseFloat(getComputedStyle(foot).paddingRight), texts };
+            const box = foot.getBoundingClientRect();
+            const cs = getComputedStyle(foot);
+            const credit = foot.querySelector(".foot-credit").getBoundingClientRect();
+            const nav = foot.querySelector(".foot-links").getBoundingClientRect();
+            const mid = (r) => (r.top + r.bottom) / 2;
+            return { column: box.right - parseFloat(cs.paddingRight), start: box.left + parseFloat(cs.paddingLeft), texts, credit: [credit.left, credit.bottom, mid(credit)], nav: [nav.top, mid(nav)], overflow: document.documentElement.scrollWidth - innerWidth };
           });
           const at = `${path} ${width}px`;
           if (m.texts.length < 4) problems.push(`${at}: only ${m.texts.length} footer links`);
+          if (m.overflow > 0) problems.push(`${at}: the page scrolls sideways by ${m.overflow}px`);
+          if (Math.abs(m.credit[0] - m.start) > 1) problems.push(`${at}: the credit starts at ${m.credit[0]}px, the column at ${m.start}px`);
+          if (width < 640) {
+            if (m.nav[0] < m.credit[1] - 1) problems.push(`${at}: the menu is not under the credit`);
+            if (Math.abs(m.texts[0][0] - m.start) > 1) problems.push(`${at}: the first link text starts at ${m.texts[0][0]}px, the column at ${m.start}px`);
+            continue;
+          }
+          if (Math.abs(m.credit[2] - m.nav[1]) > 1) problems.push(`${at}: the credit and the menu are not on one line`);
           const gaps = m.texts.slice(1).map((t, k) => t[0] - m.texts[k][1]);
           if (Math.max(...gaps) - Math.min(...gaps) > 1) problems.push(`${at}: uneven gaps ${gaps.map((g) => g.toFixed(1)).join(", ")}`);
           const end = m.texts[m.texts.length - 1][1];

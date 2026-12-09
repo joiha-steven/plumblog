@@ -9,6 +9,7 @@ mod due;
 mod folders;
 pub(crate) mod menu;
 mod prerender;
+mod preview;
 pub(crate) mod reader_db;
 mod readiness;
 pub(crate) mod routes;
@@ -20,6 +21,9 @@ pub mod source;
 mod stored;
 mod stored_toc;
 pub(crate) mod year;
+#[cfg(test)]
+use preview::PREVIEW_MARK;
+pub use preview::preview;
 
 use crate::d1::D1Store;
 use crate::keys;
@@ -661,7 +665,7 @@ async fn render_or_default<S: ExtSource + SearchSource>(
     let Some(base) = crate::theme_runtime::fallback(path, &detail) else {
         return Err(RenderError::Theme(detail));
     };
-    let mut out = render_with_ready(base, choice.ready, src, db, db, path, query).await?;
+    let mut out = render_with_ready(base, choice.fixed(), src, db, db, path, query).await?;
     if let Outcome::Page { cacheable, .. } = &mut out {
         *cacheable = false;
     }
@@ -731,7 +735,7 @@ pub async fn render_in(
         .theme
         .clone()
         .map_err(|e| RenderError::Other(format!("theme: {e}")))?;
-    let mut out = render_with_ready(&base, choice.ready, src, ext, search, path, query).await?;
+    let mut out = render_with_ready(&base, choice.fixed(), src, ext, search, path, query).await?;
     if let Outcome::Page { cacheable, .. } = &mut out {
         // Built without an installed plugin whose read failed: never under the full set's key.
         *cacheable &= choice.complete;
@@ -753,7 +757,24 @@ pub async fn render_with(
     query: &str,
 ) -> std::result::Result<Outcome, RenderError> {
     let ready = crate::reader_locales::locales_ready();
-    render_with_ready(base, ready, src, ext, search, path, query).await
+    render_with_ready(
+        base,
+        Fixed { ready, year: "" },
+        src,
+        ext,
+        search,
+        path,
+        query,
+    )
+    .await
+}
+
+/// What a request fixed before rendering (`theme_runtime::Choice::fixed`): whether the reader
+/// locale asset was loaded, and the year tag of its version read (`year::tag_at`).
+#[derive(Clone, Copy)]
+pub struct Fixed {
+    pub ready: bool,
+    pub year: &'static str,
 }
 
 /// [`render_with`] for a `base` chosen when `ready` was read (`theme_runtime::choose`): the
@@ -763,7 +784,7 @@ pub async fn render_with(
 /// A storage or template failure, as a detail for the log.
 pub async fn render_with_ready(
     base: &Theme,
-    ready: bool,
+    fixed: Fixed,
     src: &impl ReaderSource,
     ext: &impl ExtSource,
     search: &impl SearchSource,
@@ -771,7 +792,11 @@ pub async fn render_with_ready(
     query: &str,
 ) -> std::result::Result<Outcome, RenderError> {
     let (theme, complete) = configured(base, ext).await.map_err(RenderError::Other)?;
-    let probe = readiness::Probe::default();
+    let Fixed { ready, year } = fixed;
+    let probe = readiness::Probe {
+        year,
+        ..readiness::Probe::default()
+    };
     let mut out = route(src, theme, ext, search, path, query, &probe)
         .await
         .map_err(|d| {
@@ -811,122 +836,6 @@ pub struct Draft {
     pub author: Option<source::PostAuthor>,
 }
 
-/// Marks the preview page, so the editor tells it from any other HTML its frame may get (a
-/// proxy's error page): the frame cannot read the status code.
-pub const PREVIEW_MARK: &str = "<meta name=\"plumblog-preview\" content=\"1\">";
-
-/// The page a draft would publish as, rendered with the site's theme and options: the admin
-/// preview. Built through the post page's own conversion (`to_render`), so the excerpt, tags,
-/// cover, series, author and date show as they will once published. Served at `/api/preview`
-/// (`crate::api::preview`); test builds also serve it as `/__preview` (`crate::contract`) for
-/// the admin mock, which has no session.
-///
-/// # Errors
-/// A storage or template failure, as a detail for the log.
-pub async fn preview(
-    src: &impl ReaderSource,
-    ext: &impl ExtSource,
-    draft: Draft,
-) -> std::result::Result<String, String> {
-    let base = theme().map_err(|e| format!("theme: {e}"))?;
-    let (theme, _) = configured(&base, ext).await?;
-    // The admin frames the preview: plugin `html` options (owner code) stay out of it.
-    let theme = theme.for_preview();
-    let settings = src.settings().await.map_err(err)?;
-    let failed = Cell::new(false);
-    let origin = public_origin(&settings);
-    let mut p = Pages {
-        src,
-        theme,
-        site: site(&settings, &settings.lang),
-        info: PageInfo {
-            lang: settings.lang.clone(),
-            canonical: format!("{origin}/"),
-            origin: origin.to_owned(),
-        },
-        per: settings.per_page.max(1),
-        settings: &settings,
-        complete: Cell::new(true),
-        theme_failed: &failed,
-        footer: None,
-        menu: RefCell::new(None),
-        menu_read: Cell::new(true),
-        all_presence: RefCell::new(None),
-    };
-    p.site.touch_icon_url = p.touch_icon_url();
-    let mut body =
-        plumblog_markdown::render(&draft.markdown, plumblog_markdown::Options::default());
-    // As stored on save: a written excerpt replaces the automatic one, and the post page
-    // shows it as written.
-    let written = (!draft.excerpt.trim().is_empty()).then(|| draft.excerpt.clone());
-    if let Some(e) = &written {
-        body.excerpt.clone_from(e);
-    }
-    let stored = StoredPost {
-        id: plumblog_model::PostId(0),
-        lang: if draft.lang.is_empty() {
-            settings.lang.clone()
-        } else {
-            draft.lang
-        },
-        slug: draft.slug,
-        title: draft.title,
-        published_at: draft.published_at,
-        pinned: false,
-        is_page: draft.is_page,
-        comments_enabled: false,
-        excerpt: written,
-        cover: draft.cover.as_ref().map(cover::build),
-        body,
-        tags: draft.tags,
-        translations: Vec::new(),
-        series: draft.series,
-        // A static page names no author, as `reader_db::from_full`.
-        author: draft.author.filter(|_| !draft.is_page),
-    };
-    let post = to_render(&stored, &settings);
-    // A draft has no comments yet; the preview shows the page as it publishes.
-    p.render(&Body::Post {
-        post: &post,
-        prev: None,
-        next: None,
-        comments: None,
-    })
-    .map(|html| marked(&without_scripts(&html)))
-}
-
-/// The page with [`PREVIEW_MARK`] first in its `<head>`.
-fn marked(html: &str) -> String {
-    let lower = html.to_ascii_lowercase();
-    match lower.find("<head>") {
-        Some(i) => {
-            let at = i + "<head>".len();
-            format!("{}{PREVIEW_MARK}{}", &html[..at], &html[at..])
-        }
-        // A theme without a plain `<head>`: the editor then reports a failed preview, which
-        // says the theme is broken rather than showing a page it cannot vouch for.
-        None => html.to_owned(),
-    }
-}
-
-/// The page with its `<script>` elements removed. The preview frame runs no scripts (it shares
-/// the admin's origin so theme fonts load), so they would only fill the console with blocked
-/// script errors; the page is complete without them.
-fn without_scripts(html: &str) -> String {
-    // ASCII lowercasing keeps byte offsets, so indexes found in `lower` apply to `html`.
-    let lower = html.to_ascii_lowercase();
-    let mut out = String::with_capacity(html.len());
-    let mut at = 0;
-    while let Some(i) = lower[at..].find("<script").map(|i| at + i) {
-        out.push_str(&html[at..i]);
-        at = lower[i..]
-            .find("</script>")
-            .map_or(html.len(), |j| i + j + "</script>".len());
-    }
-    out.push_str(&html[at..]);
-    out
-}
-
 #[expect(clippy::too_many_lines, reason = "one match over every route")]
 async fn route(
     src: &impl ReaderSource,
@@ -944,12 +853,24 @@ async fn route(
         .settings_and_presence(lang_hint(&parsed))
         .await
         .map_err(err)?;
+    // A site in one language has one set of index pages, the site language's: a translation
+    // read at `/<lang>/<slug>` links them too (audit S1), so its presence is read again for the
+    // site language. One more query, on these pages only, on a cache miss.
+    let footer = if settings.one_language() && footer.lang != settings.lang {
+        src.index_presence(std::slice::from_ref(&settings.lang))
+            .await
+            .map_err(err)?
+            .pop()
+            .unwrap_or(footer)
+    } else {
+        footer
+    };
     readiness::page_lang(path, &settings).clone_into(&mut probe.lang.borrow_mut());
     let origin = public_origin(&settings);
     let mut p = Pages {
         src,
         theme,
-        site: site(&settings, &settings.lang),
+        site: site(&settings, &settings.lang, probe.year),
         info: PageInfo {
             lang: settings.lang.clone(),
             // Upper hex, as every link spells it: `%e6` and `%E6` are one page.
@@ -1293,7 +1214,7 @@ struct Pages<'a, S> {
     theme_failed: &'a Cell<bool>,
     /// Which index pages the page's language has, from the settings read (none in a preview).
     footer: Option<IndexPresence>,
-    /// The main menu as read for the page's language, when the menu is set (`None`: no menu).
+    /// The main and footer menus as read for the page's language (`None`: both empty, or not read).
     menu: RefCell<Option<menu::Read>>,
     /// Whether the menu was asked for in this request: it is read at most once, and only by a
     /// page that prints it (`ensure_menu`), so redirects, feeds and 404s pay nothing.
@@ -1324,15 +1245,18 @@ impl<S: ReaderSource> Pages<'_, S> {
         found
     }
 
-    /// Reads the main menu for the language the settings read answered the footer for (the
-    /// site language while in one language, where every address is unprefixed). Only while the
-    /// menu is set: a query for its tags and one for its pages, each only when it has some. A
-    /// failed read is logged, leaves the menu out and keeps the page out of the cache.
+    /// Reads the main and footer menus for the language the settings read answered the index
+    /// presence for (the site language while in one language, where every address is
+    /// unprefixed). Only while a menu is set: a query for their tags and one for their pages,
+    /// each only when they have some (the default footer menu has neither). A failed read is
+    /// logged, leaves both menus out and keeps the page out of the cache.
     async fn ensure_menu(&self) {
         if self.menu_read.replace(true) {
             return;
         }
-        let (Some(footer), false) = (&self.footer, self.settings.menu.is_empty()) else {
+        let s = self.settings;
+        let (Some(footer), false) = (&self.footer, s.menu.is_empty() && s.footer_menu.is_empty())
+        else {
             return;
         };
         let reps = self.settings.one_language();
@@ -1344,6 +1268,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         match menu::read(
             self.src,
             &self.settings.menu,
+            &self.settings.footer_menu,
             lang,
             &self.settings.lang,
             reps,
@@ -1358,19 +1283,39 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
-    /// The header menu of a page in `lang`, its own tag or post page marked current. Only for
-    /// the language the menu was read for, like the footer's links.
-    fn nav(&self, lang: &str, body: &Body<'_>) -> Vec<NavItem> {
+    /// The main and footer menus of a page in `lang`, its own tag or post page marked current,
+    /// linking the pages of `menu_lang` and labelled in `lang`. A page that did not read the
+    /// menus (a 404, search, a preview) or renders in another language still gets the footer
+    /// items that need no store read: index pages and links.
+    fn navs(
+        &self,
+        (lang, menu_lang): (&str, &str),
+        body: &Body<'_>,
+        site: &Site,
+    ) -> (Vec<NavItem>, Vec<NavItem>) {
         let read = self.menu.borrow();
-        let Some(read) = read.as_ref().filter(|r| r.lang == lang) else {
-            return Vec::new();
+        let read = read.as_ref().filter(|r| r.lang == menu_lang);
+        let unread;
+        let (main, footer) = if let Some(r) = read {
+            (r.main.as_slice(), r.footer.as_slice())
+        } else {
+            unread = menu::unread(&self.settings.footer_menu);
+            (&[][..], unread.as_slice())
         };
         let here = match body {
             Body::Tag { tag, .. } => Some(tag.url.as_str()),
             Body::Post { post, .. } => Some(post.url.as_str()),
             _ => None,
         };
-        menu::nav(read, self.settings, here)
+        let label = |i| menu::index_label(&self.theme, lang, i);
+        let links = menu::IndexLinks {
+            indexes: &site.indexes,
+            feed_url: &site.feed_url,
+            label: &label,
+        };
+        let nav =
+            |entries: &[menu::Entry]| menu::nav(entries, menu_lang, self.settings, here, &links);
+        (nav(main), nav(footer))
     }
 
     /// The footer's links to the index pages of `lang` that have something to list. An
@@ -1415,9 +1360,21 @@ impl<S: ReaderSource> Pages<'_, S> {
         body: &Body<'_>,
         alternates: &[Alternate],
     ) -> std::result::Result<String, String> {
-        let indexes = self.indexes(lang);
+        // A site in one language has one set of index pages and one menu: a translation shown
+        // in its own language (`/zh-hant/<slug>`) links them too, labelled in its language.
+        let menu_lang = if self.settings.one_language() {
+            self.settings.lang.as_str()
+        } else {
+            lang
+        };
+        let indexes = self.indexes(menu_lang);
         let other = (lang != self.info.lang).then(|| {
-            let mut site = site(self.settings, lang);
+            let year = if self.site.this_year.is_some() {
+                year::LIVE
+            } else {
+                ""
+            };
+            let mut site = site(self.settings, lang, year);
             site.touch_icon_url.clone_from(&self.site.touch_icon_url);
             // A language's home is its own: the site name links there, and so does the
             // Blog in the page's structured data.
@@ -1434,7 +1391,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         });
         let (mut site, info) = other.unwrap_or_else(|| (self.site.clone(), self.info.clone()));
         site.indexes = indexes;
-        site.nav = self.nav(lang, body);
+        (site.nav, site.footer_nav) = self.navs((lang, menu_lang), body, &site);
         // The original shown under another language's address (the not-translated page) names
         // the original as its canonical.
         let info = match body {
@@ -2629,7 +2586,9 @@ fn taxon_alternates(
 }
 
 /// Site facts for a page in `lang`: its feed links are that language's feeds.
-fn site(s: &Settings, lang: &str) -> Site {
+/// `year`: the request's [`year::tag_at`], fixed where its version was read; `this_year` is
+/// used only under [`year::LIVE`], so the render and the page key agree.
+fn site(s: &Settings, lang: &str, year: &str) -> Site {
     let feed_lang = (lang != s.lang).then_some(lang);
     Site {
         title: s.title.clone(),
@@ -2648,10 +2607,10 @@ fn site(s: &Settings, lang: &str) -> Site {
         footer: s.footer.clone(),
         zone: s.zone,
         day_only: s.anonymous,
-        // Only while this request's version read found it live (pages::year), so the render and
-        // the key agree, and a stale year is never used even when clearing it failed.
-        this_year: s.this_year.filter(|_| year::tag() == year::LIVE),
+        // Never a stale year, even when clearing it failed (pages::due).
+        this_year: s.this_year.filter(|_| year == year::LIVE),
         nav: Vec::new(),
+        footer_nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
             Vec::new()
@@ -2726,6 +2685,8 @@ mod author_tests;
 mod docs_tests;
 #[cfg(test)]
 mod folder_tests;
+#[cfg(test)]
+mod footer_menu_tests;
 #[cfg(test)]
 mod index_tests;
 #[cfg(test)]

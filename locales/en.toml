@@ -1993,6 +1993,20 @@ menu_link_add = "Add link"
 menu_link_bad_label = "Write a label of 1 to {n} characters."
 menu_link_bad_url = "That address can't go in the menu. Use https://…, mailto:… or a path that starts with /."
 menu_link_dup = "That link is already in the menu."
+# A list page or the feed in a menu: a list and a button; the names are the ones the theme shows.
+menu_index = "Add a list page or the feed"
+menu_index_pick = "Choose one"
+menu_index_add = "Add"
+builtin_tags = "Tags"
+builtin_series = "Series"
+builtin_archive = "Archive"
+builtin_feed = "RSS feed"
+# The footer menu: the links the reader theme shows at the bottom of every page (Settings > Appearance).
+foot_title = "Footer menu"
+foot_hint = "The links your theme shows at the bottom of every page, in this order. Up to {n}."
+foot_list = "Items in the footer menu"
+foot_empty = "Nothing in the footer menu. Add an item below, or save it empty to show no links there."
+foot_save = "Save footer menu"
 
 [admin.packages]
 title = "Uploaded themes"
