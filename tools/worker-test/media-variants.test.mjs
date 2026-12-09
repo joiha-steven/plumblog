@@ -111,7 +111,7 @@ before(async () => {
       (11, 1, 'reader', ${sq(sha256hex(TOK.read))}, 'read', ${T}, NULL, NULL),
       (12, 2, 'agent', ${sq(sha256hex(TOK.writer))}, 'writer', ${T}, NULL, NULL);`,
   ].join("\n");
-  w = await startWorker({ seedSql: seed });
+  w = await startWorker({ seedSql: seed, vars: { PLUMBLOG_TEST_PAUSES: "1" } });
 });
 
 after(async () => {
@@ -411,5 +411,28 @@ describe("media variants", () => {
     // A size for a deleted item is 404 and leaves no object.
     assertError(await add(AS.writer, id, AVIF960, "image/avif", 960, 720), 404, "store.not_found");
     assert.equal(w.r2Size(vkey(key, `heron-${n}`, 960, AVIF960, "avif")), null);
+  });
+
+  // The store's gate (`replace_media_variants_at`): an item moved to a new original (as `blog media
+  // clean` does) while a size is being added must not get a size named after the old original.
+  test("a size added while the item moves to a new original is refused as media.clean_conflict", async () => {
+    const { id, key } = await original(AS.writer);
+    w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause;");
+    w.exec("INSERT INTO test_pause (point) VALUES ('variant:before_swap')");
+    const held = add(AS.writer, id, AVIF480, "image/avif", 480, 360);
+    try {
+      const end = Date.now() + 8_000;
+      while (!w.query("SELECT holder FROM test_pause")[0]?.holder) {
+        assert.ok(Date.now() < end, "the add reached variant:before_swap");
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      w.exec(`UPDATE media SET r2_key = 'media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef.jpg' WHERE id = ${id}`);
+    } finally {
+      w.exec("UPDATE test_pause SET released = 1");
+    }
+    assertError(await held, 409, "media.clean_conflict");
+    w.exec("DELETE FROM test_pause");
+    assert.deepEqual(stored(id), [], "no size was added");
+    assert.equal(w.r2Size(vkey(key, `heron-${n}`, 480, AVIF480, "avif")), null, "the refused size's object is deleted");
   });
 });

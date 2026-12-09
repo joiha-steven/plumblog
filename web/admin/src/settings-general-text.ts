@@ -171,10 +171,7 @@ export function languagesText(e: ApiError, off = false): string {
   return t("admin.settings.err_languages_over_budget", { ...args, time });
 }
 
-/** Text where `...` marks code, as the locale files write it for the terminal too: the marked parts become <code>. */
-export function rich(text: string): (HTMLElement | string)[] {
-  return text.split("`").map((p, i) => (i % 2 ? h("code", {}, p) : p)).filter((p) => p !== "");
-}
+export { rich } from "./dom";
 
 /** Under the plan, with anonymity on. Paid: what paying tells Cloudflare. Free: the server reads every picture, within its CPU limit. */
 export const anonPlanNote = (paid: boolean): HTMLElement =>

@@ -12,6 +12,9 @@
 
 mod anonymity;
 mod auth;
+// The file lives with the rest of the comment code (`comments/`); declared here so its private
+// helpers (`super::`) resolve as before.
+#[path = "../comments/d1.rs"]
 mod comments;
 mod folder_redirects;
 mod generated_keys;
@@ -19,7 +22,6 @@ mod lang_guard;
 mod log;
 mod log_sql;
 mod media;
-pub(crate) mod media_clean;
 mod media_upload;
 mod package_heads;
 mod post_save;

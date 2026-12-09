@@ -8,10 +8,10 @@
 //! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
 
 use crate::help::leak;
-use crate::media_clean::{internal, site_failure as generic_failure};
+use crate::media_clean::internal;
 use crate::package::pack;
 use crate::setup::{Failure, state_failure};
-use crate::site_api::{self, SiteApi, SiteError};
+use crate::site_api::{self, SiteApi, SiteError, site_failure as generic_failure};
 use crate::state;
 use crate::text::{Code, Text};
 use plumblog_auth::api_token::ApiTokenSecret;
