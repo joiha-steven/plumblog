@@ -1988,6 +1988,18 @@ menu_link_add = "添加链接"
 menu_link_bad_label = "请填写 1 到 {n} 个字符的名称。"
 menu_link_bad_url = "这个地址不能放进菜单。请使用 https://…、mailto:… 或以 / 开头的路径。"
 menu_link_dup = "菜单中已有这个链接。"
+menu_index = "添加列表页或订阅源"
+menu_index_pick = "选择一项"
+menu_index_add = "添加"
+builtin_tags = "标签"
+builtin_series = "系列"
+builtin_archive = "归档"
+builtin_feed = "RSS 订阅"
+foot_title = "页脚菜单"
+foot_hint = "主题在每个页面底部显示的链接，按此顺序。最多 {n} 个。"
+foot_list = "页脚菜单中的项目"
+foot_empty = "页脚菜单是空的。在下面添加项目，或保持为空并保存，那里就不显示链接。"
+foot_save = "保存页脚菜单"
 
 [admin.packages]
 title = "上传的主题"
@@ -3219,3 +3231,46 @@ err_cannot_cancel = "现在无法取消这次更新，因为它已开始修改�
 err_cannot_rollback = "暂时没有可回滚的内容：新版本还没有安装。"
 err_rollback_first = "请先回滚或清除失败的更新。"
 token_rollback_first = "现在无法更改令牌。请先回滚失败的更新。如果已经回滚，请在下次更新完成后再更改。"
+
+# The typography engine: refused declarations and readability warnings (crates/typography).
+
+[typography.finding.size_out_of_range]
+what = "正文字号为 {min}\u00A0px 到 {max}\u00A0px。读者舒适的范围是 {rec_min}\u00A0px 到 {rec_max}\u00A0px，且不应小于 {floor}\u00A0px。"
+fix = "把 `[typography]` 里的 `size` 设在推荐范围内，手机上至少 {floor}\u00A0px。"
+
+[typography.finding.leading_out_of_range]
+what = "行高是 {value}；在 {rec_min} 到 {rec_max} 之间最易阅读。"
+fix = "把 `leading` 设在该范围内。叠放的越南语音调符号需要空间。"
+
+[typography.finding.measure_out_of_range]
+what = "每行约 {chars} 个字符；{rec_min} 到 {rec_max} 个字符最易阅读。"
+fix = "设置 `measure`，让每行容纳 {rec_min} 到 {rec_max} 个字符。"
+
+[typography.finding.no_script]
+what = "该字体集没有适用于页面语言 `{lang}` 的 `{subset}` 子集。"
+fix = "请选择包含 `{subset}` 的字体集；否则这部分文字会使用读者设备自带的字体。"
+
+[typography.finding.no_metric_fallback]
+what = "该字体集附带 {family}，但没有度量匹配的备用字体。"
+fix = "用 `scripts/subset-fonts` 重新生成字体集，字体加载时文字就不会跳动。"
+
+[typography.finding.level0_undeclared]
+what = "主题没有声明自己的排版。"
+fix = "在 theme.toml 中添加 `[typography]`：用 `level0 = 1` 加上 `font`、`size`、`leading` 和 `measure`，或用 `engine = 1` 加上 `font_set`。在此之前，编辑器使用内核默认值。"
+
+[typography.finding.level0_incomplete]
+what = "主题没有声明 `{field}`。"
+fix = "在 `[typography]` 中用 `level0 = 1` 声明 `font`、`size`、`leading` 和 `measure`，让编辑器与主题一致。"
+
+[typography.error]
+unknown_set = "`font_set = \"{set}\"` 不是此版本自带的字体集。"
+unsupported_engine = "主题要求排版引擎 {version}，而此版本最高支持 {newest}。请更新内核，或调低 `engine`。"
+unsupported_level0 = "`level0 = {version}` 不是此内核认识的版本。请使用 `level0 = 1`。"
+bad_engine = "`engine = 0` 无效。不使用引擎的主题请用 `level0 = 1`；使用引擎则从 `engine = 1` 开始。"
+no_set = "设置了 `engine`，但缺少 `font_set`。请指定字体集，例如 `writer` 或 `system`。"
+set_without_engine = "`font_set` 需要和 `engine = 1` 一起使用。"
+both_levels = "`[typography]` 中只能使用 `engine` 或 `level0` 之一，不能同时使用。"
+font_at_level1 = "`font` 用于不使用引擎的主题。使用 `engine` 时由字体集选择字体：请删除 `font`。"
+level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起声明，内核才知道主题遵循哪一版约定。"
+level0_field = "级别 0 不读取 `{field}`。级别 0 只接受 `font`、`size`、`leading` 和 `measure`。"
+bad_size = "无法绘制 `size` 或 `size_ramp`：字号和宽度必须从第一个数增大到第二个数。"

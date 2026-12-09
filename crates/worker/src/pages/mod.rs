@@ -939,6 +939,18 @@ async fn route(
         .settings_and_presence(lang_hint(&parsed))
         .await
         .map_err(err)?;
+    // A site in one language has one set of index pages, the site language's: a translation
+    // read at `/<lang>/<slug>` links them too (audit S1), so its presence is read again for the
+    // site language. One more query, on these pages only, on a cache miss.
+    let footer = if settings.one_language() && footer.lang != settings.lang {
+        src.index_presence(std::slice::from_ref(&settings.lang))
+            .await
+            .map_err(err)?
+            .pop()
+            .unwrap_or(footer)
+    } else {
+        footer
+    };
     readiness::page_lang(path, &settings).clone_into(&mut probe.lang.borrow_mut());
     let origin = public_origin(&settings);
     let mut p = Pages {
@@ -1288,7 +1300,7 @@ struct Pages<'a, S> {
     theme_failed: &'a Cell<bool>,
     /// Which index pages the page's language has, from the settings read (none in a preview).
     footer: Option<IndexPresence>,
-    /// The main menu as read for the page's language, when the menu is set (`None`: no menu).
+    /// The main and footer menus as read for the page's language (`None`: both empty, or not read).
     menu: RefCell<Option<menu::Read>>,
     /// Whether the menu was asked for in this request: it is read at most once, and only by a
     /// page that prints it (`ensure_menu`), so redirects, feeds and 404s pay nothing.
@@ -1319,15 +1331,18 @@ impl<S: ReaderSource> Pages<'_, S> {
         found
     }
 
-    /// Reads the main menu for the language the settings read answered the footer for (the
-    /// site language while in one language, where every address is unprefixed). Only while the
-    /// menu is set: a query for its tags and one for its pages, each only when it has some. A
-    /// failed read is logged, leaves the menu out and keeps the page out of the cache.
+    /// Reads the main and footer menus for the language the settings read answered the index
+    /// presence for (the site language while in one language, where every address is
+    /// unprefixed). Only while a menu is set: a query for their tags and one for their pages,
+    /// each only when they have some (the default footer menu has neither). A failed read is
+    /// logged, leaves both menus out and keeps the page out of the cache.
     async fn ensure_menu(&self) {
         if self.menu_read.replace(true) {
             return;
         }
-        let (Some(footer), false) = (&self.footer, self.settings.menu.is_empty()) else {
+        let s = self.settings;
+        let (Some(footer), false) = (&self.footer, s.menu.is_empty() && s.footer_menu.is_empty())
+        else {
             return;
         };
         let reps = self.settings.one_language();
@@ -1339,6 +1354,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         match menu::read(
             self.src,
             &self.settings.menu,
+            &self.settings.footer_menu,
             lang,
             &self.settings.lang,
             reps,
@@ -1353,19 +1369,39 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
-    /// The header menu of a page in `lang`, its own tag or post page marked current. Only for
-    /// the language the menu was read for, like the footer's links.
-    fn nav(&self, lang: &str, body: &Body<'_>) -> Vec<NavItem> {
+    /// The main and footer menus of a page in `lang`, its own tag or post page marked current,
+    /// linking the pages of `menu_lang` and labelled in `lang`. A page that did not read the
+    /// menus (a 404, search, a preview) or renders in another language still gets the footer
+    /// items that need no store read: index pages and links.
+    fn navs(
+        &self,
+        (lang, menu_lang): (&str, &str),
+        body: &Body<'_>,
+        site: &Site,
+    ) -> (Vec<NavItem>, Vec<NavItem>) {
         let read = self.menu.borrow();
-        let Some(read) = read.as_ref().filter(|r| r.lang == lang) else {
-            return Vec::new();
+        let read = read.as_ref().filter(|r| r.lang == menu_lang);
+        let unread;
+        let (main, footer) = if let Some(r) = read {
+            (r.main.as_slice(), r.footer.as_slice())
+        } else {
+            unread = menu::unread(&self.settings.footer_menu);
+            (&[][..], unread.as_slice())
         };
         let here = match body {
             Body::Tag { tag, .. } => Some(tag.url.as_str()),
             Body::Post { post, .. } => Some(post.url.as_str()),
             _ => None,
         };
-        menu::nav(read, self.settings, here)
+        let label = |i| menu::index_label(&self.theme, lang, i);
+        let links = menu::IndexLinks {
+            indexes: &site.indexes,
+            feed_url: &site.feed_url,
+            label: &label,
+        };
+        let nav =
+            |entries: &[menu::Entry]| menu::nav(entries, menu_lang, self.settings, here, &links);
+        (nav(main), nav(footer))
     }
 
     /// The footer's links to the index pages of `lang` that have something to list. An
@@ -1410,7 +1446,14 @@ impl<S: ReaderSource> Pages<'_, S> {
         body: &Body<'_>,
         alternates: &[Alternate],
     ) -> std::result::Result<String, String> {
-        let indexes = self.indexes(lang);
+        // A site in one language has one set of index pages and one menu: a translation shown
+        // in its own language (`/zh-hant/<slug>`) links them too, labelled in its language.
+        let menu_lang = if self.settings.one_language() {
+            self.settings.lang.as_str()
+        } else {
+            lang
+        };
+        let indexes = self.indexes(menu_lang);
         let other = (lang != self.info.lang).then(|| {
             let mut site = site(self.settings, lang);
             site.touch_icon_url.clone_from(&self.site.touch_icon_url);
@@ -1429,7 +1472,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         });
         let (mut site, info) = other.unwrap_or_else(|| (self.site.clone(), self.info.clone()));
         site.indexes = indexes;
-        site.nav = self.nav(lang, body);
+        (site.nav, site.footer_nav) = self.navs((lang, menu_lang), body, &site);
         // The original shown under another language's address (the not-translated page) names
         // the original as its canonical.
         let info = match body {
@@ -2650,6 +2693,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         zone: s.zone,
         day_only: s.anonymous,
         nav: Vec::new(),
+        footer_nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
             Vec::new()
@@ -2724,6 +2768,8 @@ mod author_tests;
 mod docs_tests;
 #[cfg(test)]
 mod folder_tests;
+#[cfg(test)]
+mod footer_menu_tests;
 #[cfg(test)]
 mod index_tests;
 #[cfg(test)]
