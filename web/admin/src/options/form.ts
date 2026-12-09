@@ -437,7 +437,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
   for (const key of new Set(entries.map((e) => e.d.group).filter((k): k is string => k !== null && !known.has(k)))) place(key, null);
 
   // Save sits in a bar shown only with unsaved edits (as General's); "Reset all" and `note` stay at the end,
-  // after the bar: the last section of the form, so it draws no rule under itself (.sec:last-child).
+  // after the bar, so a hidden bar leaves no gap under it.
   const status = h("span", { class: "hint", role: "status" });
   const note = h("span", { class: "hint", role: "status" });
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));

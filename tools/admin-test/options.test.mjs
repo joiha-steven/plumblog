@@ -362,20 +362,20 @@ test("Appearance: reset all asks first, then deletes every stored option", async
   assert.deepEqual(s.writes().map((c) => [c.method, c.path]), [["DELETE", "/api/v1/themes/spring/options"]]);
   assert.equal(s.$("#app-size").value, "55");
   assert.equal(s.$("#app-title").value, "Hello");
-  assert.match(s.$("form > .sec:last-child [role=status]").textContent, /back to its default/);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /back to its default/);
 });
 
 test("Appearance: offline turns Save off with a message, and back on when the network returns", async () => {
   const s = await mount("appearance", { offline: true });
-  assert.match(s.$("form > .sec:last-child [role=status]").textContent, /offline/i);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /offline/i);
   s.type("#app-title", "x");
   assert.equal(s.save().disabled, true);
   s.go(false);
-  assert.equal(s.$("form > .sec:last-child [role=status]").textContent, "");
+  assert.equal(s.$("form .reset-row [role=status]").textContent, "");
   assert.equal(s.save().disabled, false);
   s.go(true);
   assert.equal(s.save().disabled, true);
-  assert.match(s.$("form > .sec:last-child [role=status]").textContent, /offline/i);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /offline/i);
 });
 
 test("Appearance: a list takes up to max_items and drops blank lines", async () => {
@@ -605,7 +605,7 @@ test("Appearance: the color control on a failed save, offline and without permis
   s.click(swatches(s, "light").theme);
   assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "offline, the swatches still work on the page");
   assert.equal(s.save().disabled, true);
-  assert.match(s.$("form > .sec:last-child [role=status]").textContent, /offline/i);
+  assert.match(s.$("form .reset-row [role=status]").textContent, /offline/i);
 });
 
 test("Appearance: one offered choice is shown as text, with nothing to pick or reset", async () => {

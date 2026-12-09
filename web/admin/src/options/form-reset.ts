@@ -33,5 +33,6 @@ export function resetRow(note: HTMLElement, run: () => Promise<void>): ResetRow 
   };
   keep.addEventListener("click", closeAsk);
   sure.addEventListener("click", () => void run().then(closeAsk));
-  return { el: h("div", { class: "sec" }, actions, ask), resetAll, sure };
+  // Not a section: it sits under the last one's rule, spaced like the sections themselves.
+  return { el: h("div", { class: "reset-row" }, actions, ask), resetAll, sure };
 }
