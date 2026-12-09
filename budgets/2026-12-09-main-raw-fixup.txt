@@ -1,0 +1,2 @@
+# why: main 92a48737 measured 4196824 raw by CI run 48277590626 against a cap of 4195785; #608 (wasm-raw 417) and #626 (wasm-raw 1064) each measured against a main without the other, so their sum fell 1039 B short (issue #632). No code change: this line restores main's cap.
+wasm-raw 1042
