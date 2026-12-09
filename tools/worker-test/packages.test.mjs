@@ -245,7 +245,7 @@ test("the active theme's file gone from R2: pages 200 in that theme, only that f
     assert.equal(accentOf(html), ACCENT_B, `${path} keeps the installed theme`);
   }
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
-  assert.ok(w.log().includes(`theme.package_file_missing doc=packages/theme/test/paper/1.1.0-${h16(docB)}.json path=marker.css`), "the missing file is logged");
+  await w.waitLog(`theme.package_file_missing doc=packages/theme/test/paper/1.1.0-${h16(docB)}.json path=marker.css`);
   // The owner sees it in the system log: one row however often it is asked for, in this isolate or a new one.
   const missing = () => w.query("SELECT detail FROM system_log WHERE kind = 'package.file_missing'").map((r) => r.detail);
   const want = [`test/paper 1.1.0\nkind\ttheme\nhash\t${h16(docB)}\npath\tmarker.css`];
@@ -285,7 +285,7 @@ test("the active theme's document gone from R2: the default renders, 200, logged
     assert.equal(res.headers.get("x-plumblog-package"), null, path);
   }
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
-  const log = w.log();
+  const log = await w.waitLog("theme.package_invalid");
   assert.equal(count(log, "theme.package_invalid"), 1, log);
 });
 
