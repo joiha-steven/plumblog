@@ -1,6 +1,6 @@
 # why: Comments trust/block; the generated model gains commenter_id and the commenter.moderated log kind, plus one settings route name and nav entry; measured 192044 by CI on a merge with main a399d808
 editor-load 7
-# why: Comments trust/block adds GET/PUT commenter and GET setup routes plus the bulk move and audit line (set_commenter about 6.3 KB unoptimized, same shape as moderate); measured 1653628 by CI on a merge with main e7ecb9da
-wasm-gzip 3385
+# why: Comments trust/block adds GET/PUT commenter and GET setup routes plus the bulk move and audit line (set_commenter about 6.3 KB unoptimized, same shape as moderate); measured 1653750 by CI on a merge with main
+wasm-gzip 3507
 # why: the same Comments trust/block routes, raw wasm before gzip; measured 4230947 by CI on a merge with main
 wasm-raw 10456
