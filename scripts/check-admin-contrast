@@ -89,6 +89,16 @@ for (const [name, t] of Object.entries(themes)) {
     }
   }
 }
+// Highlights and find matches (editor.css) carry ink text, also on a line focus mode fades.
+for (const [name, t] of Object.entries(themes)) {
+  for (const bg of ["--hl-yellow", "--hl-green", "--hl-pink"]) {
+    const r = t["--ink-text"] && t[bg] ? ratio(t["--ink-text"], t[bg]) : 0;
+    if (r < MIN) {
+      console.log(`  ${name}: --ink-text ${t["--ink-text"]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN}`);
+      bad++;
+    }
+  }
+}
 for (const fg of [...TEXT, ...NON_TEXT, ...CODE, FAINT]) {
   if (themes["dark (system)"][fg] !== themes["dark (chosen)"][fg]) {
     console.log(`  ${fg} differs between the two dark blocks`);

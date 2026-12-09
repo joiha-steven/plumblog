@@ -155,6 +155,9 @@ const put = (ctx, key, res) => {
 /** The due time this isolate last sent to wasm to publish, and when (ms). */
 let dueTry = [null, 0];
 
+// If-None-Match names `etag`: a listed tag, `W/` ignored (Cloudflare weakens it), never `*` (it would match any path); Rust's etag_matches.
+const sameTag = (inm, etag) => inm !== null && inm.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
+
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 
 /**
@@ -184,7 +187,7 @@ async function cached(req, url, env, ctx, q) {
   if (hit && hit.status >= 300 && hit.status < 400 && url.search !== "") return null;
   if (!hit) return q !== undefined ? [cacheKey, tag] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
-  if (etag !== null && req.headers.get("if-none-match") === etag) return notModified(etag);
+  if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag);
   const headers = new Headers();
   for (const [k, v] of hit.headers) if (k !== "x-plumblog-cache" && k !== "server-timing" && k !== INTENDED) headers.set(k, v);
   const cc = hit.headers.get(INTENDED);
@@ -205,7 +208,7 @@ async function stored(req, env, ctx, key, cacheKey) {
   if (inm !== null) {
     const etag = (await env.MEDIA.head(key))?.customMetadata?.etag;
     if (etag === undefined) return null;
-    if (inm === etag) return notModified(etag);
+    if (sameTag(inm, etag)) return notModified(etag);
   }
   const obj = await env.MEDIA.get(key);
   if (!obj) return null;
