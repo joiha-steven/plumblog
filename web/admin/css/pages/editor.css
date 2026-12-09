@@ -4,7 +4,9 @@
 .ed-top { background: var(--paper); transition: opacity var(--dur-3) var(--ease); }
 .crumb { display: flex; align-items: center; gap: var(--sp-8); flex: 1; min-width: 0; overflow: hidden; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); /* room for the word count key's focus ring */ white-space: nowrap; font: var(--type-small); color: var(--faint); }
 .ed-mid { display: flex; justify-content: center; }
-.ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); flex: 1; }
+/* Both sides take a share of the header whatever they hold (min-width 0), the actions a little more for the long status,
+   so the mode switch between them stays where it is while a status comes and goes. */
+.ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); flex: 1.08 1 0; min-width: 0; }
 /* The status takes all the room the header leaves it (flex: 1 on a zero basis), so its box is the same whatever it
    says and a new status moves nothing. The long ones (not live until Update, still saving, in any language) fit at
    desktop widths; where the header is tight they end in an ellipsis, with the whole text in the label's title. The

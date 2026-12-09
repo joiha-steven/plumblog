@@ -585,20 +585,24 @@ for (const [label, { locale = "en-US", published = false, width = 1440 }] of [
       await page.goto(at(`/admin/posts/${r.json.id}`));
       await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
       assert.equal(answered, 1, "the frame was drawn only once the sheet was in");
+      const slot = () => page.evaluate(() => {
+        const b = document.querySelector(".ed-actions .saved")?.getBoundingClientRect();
+        const seg = document.querySelector(".ed-mid")?.getBoundingClientRect();
+        // Across, not down: an empty box has no line, so only its text gives it a height. The mode switch stays put too.
+        return b && seg ? [b.left, b.width, seg.left].map(Math.round) : null;
+      });
+      const inFrame = await slot();
       release();
       await page.locator(".cm-content .cm-line").first().waitFor();
       await page.waitForTimeout(500);
       // The slot is the same box in the frame and in the editor, whatever it says.
-      const box = await page.evaluate(() => {
-        const b = document.querySelector(".ed-actions .saved")?.getBoundingClientRect();
-        return b ? [Math.round(b.left), Math.round(b.width)] : null;
-      });
+      const box = await slot();
       if (width >= 900) assert.ok(box && box[1] > 100, `the slot is there (${box})`);
+      assert.deepEqual(box, inFrame, "the status slot and the mode switch are in the same place in the frame (before its text) and in the editor");
       const said = await page.evaluate(() => document.querySelector(".ed-actions .saved")?.title ?? "");
       if (published && width >= 900) assert.ok(said.length > 40, `the long status is what the slot holds: ${said}`);
       // At a desktop width the long status is whole, in either language.
       if (published && width >= 1440) assert.ok(await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return el.scrollWidth <= el.clientWidth; }), `the status is cut: ${said}`);
-      // @@EVIDENCE@@
       assert.deepEqual(await page.evaluate(() => window.__shifts), [], `layout shifts: ${JSON.stringify(await page.evaluate(() => window.__shiftInfo))}`);
     } finally {
       await context.close();
