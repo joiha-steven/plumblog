@@ -390,14 +390,13 @@ test("the how-it-works rows are text, not fields", async () => {
   assert.equal(s.box.querySelectorAll("dl.kv input, dl.kv select, dl.kv textarea").length, 0);
 });
 
-test("the spam-check row shows the real state: ready says so, each missing piece says what and links the guide", async () => {
+test("the spam-check row shows the real state: ready says so, each missing piece says what and the fix", async () => {
   const ok = await mountComments();
   assert.match(ok.$("dl.kv dd:last-child").textContent, /Turnstile is on/);
-  assert.equal(ok.$("dl.kv dd:last-child a"), null, "nothing to fix");
   for (const [state, text] of [["site_key", /no site key/], ["secret", /secret is missing/], ["origin", /site address is not set/]]) {
     const s = await mountComments({ setup: { turnstile: state, edit_minutes: 15, rate_count: 5, rate_minutes: 10 } });
     assert.match(s.$("dl.kv dd:last-child").textContent, text);
-    assert.match(s.$("dl.kv dd:last-child a").getAttribute("href"), /guides\/setup\.md$/);
+    assert.match(s.$("dl.kv dd:last-child").textContent, /Run blog setup\./);
   }
 });
 
@@ -407,6 +406,18 @@ test("the Notifications and email block is text with a guide link, not fields", 
   assert.equal(sec.querySelector("h3").textContent, "Notifications and email");
   assert.ok(sec.querySelector("a[href$='guides/setup.md']"));
   assert.equal(sec.querySelectorAll("input, select, textarea, button").length, 0);
+});
+
+test("a failed read says so, and Try again draws the whole page: switch, six rules, notifications", async () => {
+  const s = await mountComments({ loadFails: true });
+  assert.equal(s.$("#set-site_comments"), null);
+  const retry = [...s.box.querySelectorAll("button")].find((b) => b.textContent === en["admin.state.retry"] || /try again/i.test(b.textContent));
+  assert.ok(retry, "a Try again button");
+  retry.click();
+  for (let i = 0; i < 6; i++) await tick();
+  assert.ok(s.$("#set-site_comments"));
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
+  assert.ok(s.$("[aria-labelledby=set-comments-notify]"));
 });
 
 test("offline turns the Comments switch off", async () => {
