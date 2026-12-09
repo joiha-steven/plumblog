@@ -659,6 +659,23 @@ for (const width of [360, 390]) {
   });
 }
 
+// The status is the locale's own string, never English: every shipped locale at a tablet width, where the header shows it.
+test("768 px: the header status is the locale's own text in every locale", async () => {
+  const files = { "en-US": "en", "es-ES": "es", "vi-VN": "vi", "ko-KR": "ko", "ja-JP": "ja", "zh-CN": "zh-hans", "zh-TW": "zh-hant" };
+  for (const [locale, file] of Object.entries(files)) {
+    const want = loadLocale(file)["admin.editor.pub.unpublished_changes"];
+    assert.ok(want, `${file} has the string`);
+    const { context, page } = await editorWithLocalChanges(768, locale, `own-${file}`);
+    try {
+      const got = await page.evaluate(() => { const el = document.querySelector(".ed-actions .saved"); return [el.textContent, el.title]; });
+      assert.deepEqual(got, [want, want], `${locale}: the status text and title are the locale's string`);
+      if (file !== "en") assert.notEqual(want, en["admin.editor.pub.unpublished_changes"], `${file} differs from English`);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("rotating or resizing re-lays the mode keys: icons on a phone, text on a tablet, with no redraw", async () => {
   const { context, page } = await editorWithLocalChanges(768, "es-ES", "rotate");
   try {
