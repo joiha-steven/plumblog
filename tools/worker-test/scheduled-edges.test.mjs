@@ -41,7 +41,6 @@ const api = async (method, path, body) => {
 const text = async (path) => (await fetch(`${w.url}${path}`)).text();
 const row = (id) => w.query(`SELECT status, version, published_at AS at FROM posts WHERE id = ${id}`)[0];
 const count = (s, needle) => s.split(needle).length - 1;
-const until = (t) => new Promise((ok) => setTimeout(ok, Math.max(0, t - Date.now())));
 
 /** Schedules a post; `at` is its time. A time already past is set in D1 afterwards, since the API refuses it. */
 async function schedule(slug, at, extra = {}) {
@@ -65,8 +64,8 @@ async function surfaces() {
 
 test("a scheduled post is on no surface before its time and on each exactly once after", async () => {
   const tag = (await api("POST", "/tags", { slug: "edge", name: "Edge" })).json;
-  const at = Date.now() + 2500;
-  const id = await schedule("edge-once", at, { tags: [tag.id] });
+  // Three hours ahead, so no reader request can publish it while the "before" checks run.
+  const id = await schedule("edge-once", Date.now() + 3 * HOUR, { tags: [tag.id] });
   const url = `${ORIGIN}/edge-once`;
   const gone = async (when) => {
     const s = await surfaces();
@@ -81,7 +80,8 @@ test("a scheduled post is on no surface before its time and on each exactly once
   await gone("before, from cache");
   assert.equal(row(id).status, "scheduled");
 
-  await until(at + 50);
+  // Its time comes; no page is read until the cron has run.
+  w.exec(`UPDATE posts SET published_at = ${Date.now() - 1000} WHERE id = ${id}`);
   await cron(w, NORMAL);
   assert.equal(row(id).status, "published");
   const first = await surfaces();
@@ -120,6 +120,18 @@ test("a cron hours late, then again, publishes once and keeps the chosen time", 
   // Archive order follows the chosen time: it sits behind the post that went live at its time just now.
   const home = s.home;
   assert.ok(home.indexOf("Edge edge-once") < home.indexOf("Edge edge-late"), "listed by its chosen time");
+});
+
+test("a reader request past the time publishes it with no cron and keeps the chosen time", async () => {
+  const at = Date.now() - 2 * HOUR;
+  const id = await schedule("edge-request", at);
+  assert.equal((await fetch(`${w.url}/edge-request`)).status, 200, "the first request publishes it");
+  assert.deepEqual({ ...row(id) }, { status: "published", version: 2, at });
+  await text("/");
+  await cron(w, NORMAL);
+  assert.deepEqual({ ...row(id) }, { status: "published", version: 2, at }, "a later cron run changes nothing");
+  const item = (await surfaces()).json.find((i) => i.url === `${ORIGIN}/edge-request`);
+  assert.equal(new Date(item.date_published).getTime(), Math.floor(at / 1000) * 1000);
 });
 
 test("posts either side of local midnight land on the site zone's day", async () => {

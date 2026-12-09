@@ -238,14 +238,15 @@ test("screen: a row opens in place with its request id; the marker for a removed
 });
 
 test("screen: a failed scheduled job shows its plain message and the next step; other errors do not claim a retry", async () => {
-  const a = fakeApi([{ entries: [entry(2, Date.now(), { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "store.failed" }), entry(1, Date.now() - 1000, { kind: "auth.sign_in_failed", level: "warning", error_code: "auth.invalid_credentials" })], next_cursor: null }]);
+  const a = fakeApi([{ entries: [entry(2, Date.now(), { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "store.failed", subject: "posts.publish_due" }), entry(3, Date.now() - 500, { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "store.failed", subject: "system_log.retention" }), entry(1, Date.now() - 1000, { kind: "auth.sign_in_failed", level: "warning", error_code: "auth.invalid_credentials" })], next_cursor: null }]);
   const { body } = mount(a);
   await wait();
   for (const row of body.querySelectorAll(".log-btn")) row.click();
-  const [job, other] = [...body.querySelectorAll(".log-detail")];
+  const [job, daily, other] = [...body.querySelectorAll(".log-detail")];
   assert.ok(body.querySelector(".log-err").textContent === "admin.syslog.err.store_failed", "the plain message on the row");
   assert.ok(job.textContent.includes("admin.syslog.err.store_failed"));
-  assert.ok(job.textContent.includes("admin.syslog.job_next"), "the next step");
+  assert.ok(job.textContent.includes("admin.syslog.job_next") && !job.textContent.includes("job_next_daily"), "an every-run job retries at the next run");
+  assert.ok(daily.textContent.includes("admin.syslog.job_next_daily"), "a daily job retries tomorrow");
   assert.ok(!other.textContent.includes("admin.syslog.job_next"));
 });
 
