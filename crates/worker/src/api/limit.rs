@@ -729,14 +729,8 @@ pub async fn options(ctx: &Ctx, turnstile_token: Option<&str>) -> Result<bool> {
     Ok(gate.passed)
 }
 
-/// Comments an address may send per [`COMMENTS_WINDOW_MS`]. A person writes a comment or
-/// two and retries a typo once or twice; 5 covers that while a bot stays well under a flood.
-/// Only attempts with a valid Turnstile token count (see [`comment_precheck`]), so each
-/// limiter row costs an attacker one solved challenge.
-pub const COMMENTS_PER_WINDOW: i64 = 5;
-/// The comment window: 10 minutes, long enough to blunt a script, short enough that an
-/// honest reader who hit the cap soon writes again.
-pub const COMMENTS_WINDOW_MS: i64 = 10 * 60 * 1000;
+// The comment limits live in `plumblog_comments` (one place for every comment rule).
+pub use plumblog_comments::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS};
 
 fn comments_limited(count: i64, since: i64) -> Error {
     Error::new(

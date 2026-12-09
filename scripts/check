@@ -540,6 +540,9 @@ fi
 scripts/check-code-length \
   || fail "code length (split the file or function; see scripts/check-code-length for why)"
 
+step "comments boundary: comment SQL and rules only in the comment module"
+scripts/check-comments-boundary || fail "comments boundary (see scripts/check-comments-boundary for why)"
+
 step "vi locales: one tone-mark placement (mark on the second vowel of oa, oe, uy)"
 scripts/check-vi-accents || fail "vi tone marks (run scripts/check-vi-accents)"
 

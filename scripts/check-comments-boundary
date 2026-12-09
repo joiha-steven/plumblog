@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Comment module boundary (issue #621, docs/decisions/2026-12-09-comments-module.md):
+# scripts/check-comments-boundary [ROOT]
+# Why: comment rules (limits, status, SQL on the `comments` table) live in one module so phases
+# C2-C6 change one place. Outside the allowed places, Rust code may not
+#   A. run SQL against the `comments` table, or
+#   B. build comment rules: call `render_comment` or raise a `ErrorCode::Comment*` error.
+# Allowed: crates/comments/, the store's comment files, crates/worker/src/comments/, test files
+# (tests/, *_tests.rs, contract/), and the LEGACY list below: places that predate the module and
+# touch the table for another reason. The list may only shrink; never add to it, move the code.
+set -euo pipefail
+root="${1:-.}"
+cd "$root"
+
+legacy=(
+  crates/worker/src/d1/reader_sql.rs   # export listing of every comment by id
+  crates/worker/src/d1/media_clean.rs  # rewrites comment bodies when a media file is removed
+  crates/worker/src/d1/selftest.rs     # deploy self-test row
+  crates/worker/src/api/limit.rs       # builds the rate-limited error for the gate
+  crates/cli/src/theme/sample.rs       # renders the sample comments of `blog theme check`
+)
+allowed_prefix=(
+  crates/comments/
+  crates/store/src/comments.rs
+  crates/store/src/memory/comments.rs
+  crates/store/src/contract/
+  crates/worker/src/comments/
+  crates/markdown/
+)
+
+is_allowed() {
+  local f="$1" a
+  case "$f" in */tests/*|*_tests.rs|*/tests.rs) return 0 ;; esac
+  for a in "${allowed_prefix[@]}" "${legacy[@]}"; do
+    case "$f" in "$a"*) return 0 ;; esac
+  done
+  return 1
+}
+
+fail=0
+while IFS= read -r hit; do
+  file="${hit%%:*}"
+  is_allowed "$file" && continue
+  echo "comments boundary: $hit" >&2
+  fail=1
+done < <(grep -rnEI --include='*.rs' \
+  -e '(FROM|INTO|UPDATE|JOIN|TABLE)[[:space:]]+comments([[:space:]]|\b)' \
+  -e 'render_comment\(' \
+  -e 'Error::new\([[:space:]]*ErrorCode::Comment' \
+  crates 2> /dev/null || true)
+
+if [ "$fail" = 1 ]; then
+  echo "comments boundary: comment SQL and rules belong in crates/comments, the store's comment files or crates/worker/src/comments/ (see scripts/check-comments-boundary)" >&2
+  exit 1
+fi
+echo "comments boundary: ok"
