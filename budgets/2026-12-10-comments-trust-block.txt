@@ -1,0 +1,2 @@
+# why: Comments trust/block; the generated model gains commenter_id and the commenter.moderated log kind, plus one settings route name and nav entry; measured 192044 by CI on a merge with main a399d808
+editor-load 7
