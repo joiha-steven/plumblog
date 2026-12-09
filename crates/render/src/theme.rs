@@ -97,8 +97,7 @@ struct Fonts {
     /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
     #[serde(default)]
     editor_css: Option<String>,
-    /// The editor already has this set's font files (the admin ships the writer set): its CSS
-    /// leaves the rules out, so the files load once.
+    /// The admin ships this set's font files already: the editor CSS leaves the rules out.
     #[serde(default)]
     editor_baked: bool,
     #[serde(default)]
