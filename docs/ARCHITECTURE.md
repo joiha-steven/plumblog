@@ -453,7 +453,7 @@ How the admin is built:
 - UI text: `t("literal")` only, `[admin.*]` keys in `locales/`; a key built at runtime is a template string with `// i18n: <every key>` above, checked by the locale test like templates. The test also rejects text that bypasses `t`: string literals with letters as `h()` children or `aria-label`/`title`/`placeholder`/`alt` values, and `t` imported under another name.
 - Evidence for each admin change: `tools/admin-shots.mjs` (every state at the widths below, light and dark, English and Vietnamese, with the layout audit) and the browser smoke test in worker-test.
 
-The approved prototype (https://claude.ai/artifact/JEowACAfZPJ5VJydhFcgFt) is the visual reference for every admin screen. Its stylesheets live in `web/admin/css/`: `tokens.css`, `components.css` and `pages/*.css`, loaded in that order; the admin code builds on them rather than restyling. The rules they follow are in Design language below.
+The approved prototype (https://claude.ai/artifact/JEowACAfZPJ5VJydhFcgFt) is the visual reference for every admin screen. Its stylesheets live in `web/admin/css/`: `tokens.css`, `components.css` and `pages/*.css`, loaded in that order; the admin code builds on them rather than restyling. The rules they follow are in `docs/design.md`.
 
 ### Design language
 
