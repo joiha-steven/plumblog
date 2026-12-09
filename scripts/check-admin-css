@@ -146,7 +146,7 @@ while IFS= read -r -d '' f; do
   awk -v mode=check -v raw_ok="$raw_ok" -v page="$page" -v comps="$comps" "$prog" "$f" || status=1
 done < <(find "$dir" -name '*.css' -print0 | sort -z)
 
-# Danger in markup (docs/ARCHITECTURE.md, Design language): a string in the admin source whose words include
+# Danger in markup (docs/design.md, Admin design language): a string in the admin source whose words include
 # "danger" is a class list and must be exactly `btn danger` (a row action) or `btn quiet danger flush` (an
 # action in a settings column), plus behaviour hooks named in HOOKS that carry no style. A class built at
 # run time (a template literal, classList) is caught only when "danger" is a literal word in the string.

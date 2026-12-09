@@ -1,6 +1,6 @@
 /* Design tokens: the ONLY place raw values live (scripts/check-admin-css enforces it).
    Components and pages use var(--...) so one change here moves the whole admin.
-   Scales follow docs/ARCHITECTURE.md, Design language.
+   Scales follow docs/design.md, Admin design language.
 
    Usage: load tokens.css, then components.css, then the pages/*.css you need, in that order.
    The writing column's reading styles (headings, quotes, code in the editor) come from the active
