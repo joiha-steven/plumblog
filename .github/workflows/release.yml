@@ -64,7 +64,7 @@ jobs:
             exit 1
           fi
 
-  # The same five-shard check as every PR (one job running all Worker tests hits worker-test's
+  # The same sharded check as every PR (one job running all Worker tests hits worker-test's
   # 10-minute cap and aborts).
   check:
     needs: verify
