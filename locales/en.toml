@@ -362,14 +362,14 @@ browser = "Browser"
 browser_named = "Trust or block the browser of {name}"
 browser_title = "This commenter's browser"
 err_browser = "That didn't work. Try again."
-browser_bulk = "Also apply to its {n} waiting comments (approved when trusting, marked as spam when blocking)"
+browser_bulk = "Also apply to the {n} waiting comments from this browser (approved when trusting, marked as spam when blocking)"
 undo = "Undo"
 browser_moved = "{n} waiting comments moved."
 
 [admin.comments.browser_state]
-new = "It is new: its comments wait for your approval."
-trusted = "It is trusted: its comments show at once."
-blocked = "It is blocked: its comments are kept as spam and it is not told."
+new = "New: comments from this browser wait for your approval."
+trusted = "Trusted: comments from this browser show at once."
+blocked = "Blocked: comments from this browser are kept as spam and the sender is not told."
 
 [admin.comments.browser_act]
 trusted = "Trust"

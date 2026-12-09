@@ -333,6 +333,25 @@ test("the Browser key is only on rows that have a browser, and the question show
   assert.equal(s.writes().length, 0, "nothing is changed by opening it");
 });
 
+test("the Browser question: Escape closes it and Tab past its last key closes it, both give focus back to the Browser key", async () => {
+  const s = await ready({ rows: [withBrowser(1, "Mia")] });
+  const key = act(s.box, "Mia", "browser");
+  const press = (k, o = {}) => document.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }));
+  key.click();
+  await settle();
+  assert.ok(pop(), "open");
+  press("Escape");
+  assert.equal(pop(), null, "Escape closes it");
+  assert.equal(document.activeElement, key, "focus is back on the Browser key");
+  key.click();
+  await settle();
+  const last = [...pop().querySelectorAll("button, input")].filter((x) => x.tabIndex >= 0).at(-1);
+  last.focus();
+  press("Tab");
+  assert.equal(pop(), null, "Tab past the last key closes it");
+  assert.equal(document.activeElement, key, "focus is back on the Browser key");
+});
+
 test("a count past what one press moves reads 500+, and no waiting comments means no tick", async () => {
   let s = await ready({ rows: [withBrowser(1, "Mia")], commenter: { ok: true, value: { id: 7, status: "trusted", created_at: 1, pending: 501, bulk_max: 500 } } });
   act(s.box, "Mia", "browser").click();

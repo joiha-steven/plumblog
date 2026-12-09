@@ -2,19 +2,26 @@
  * request) and how comments work, as plain read-only rows: they cannot be changed here, so they
  * are text, not disabled fields. The switch saves as it is flipped and goes back if the save fails. */
 
-import type { Api } from "./api/client";
+import type { Api, ApiError } from "./api/client";
 import { h } from "./dom";
 import { getOnce } from "./early";
 import { t } from "./i18n";
-import { explain } from "./settings-general-text";
 import { GUIDES } from "./help";
-import { failed, toast } from "./ui";
+import { failed, limitText, toast } from "./ui";
 
-interface Setup {
+export interface Setup {
   turnstile: "ready" | "site_key" | "secret" | "origin";
   edit_minutes: number;
   rate_count: number;
   rate_minutes: number;
+}
+
+/** The plain message for a refused switch write. Kept here, not taken from the General text module, so this page's code does not wait for that module to load. */
+function saveFailed(e: ApiError): string {
+  const wait = limitText(e);
+  if (wait) return wait;
+  if (e.code === "network") return t("admin.settings.err_network");
+  return e.code === "auth.forbidden" ? t("admin.settings.err_forbidden") : t("admin.settings.err_invalid");
 }
 
 /** The three rules that need no read, as dt/dd pairs. */
@@ -27,9 +34,21 @@ function commentsRules(): HTMLElement[] {
   ];
 }
 
-export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLElement, offline: () => boolean): void {
+export type Reads = Promise<[Awaited<ReturnType<typeof readSettings>>, Awaited<ReturnType<typeof readSetup>>]>;
+export const readSettings = (api: Api) => getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings");
+export const readSetup = (api: Api) => api.call<Setup>("GET", "/api/v1/comments/setup");
+
+/** The two reads the page needs; the caller starts them while the page's code loads, so they are not a wave behind it. */
+export function readComments(api: Api): Reads {
+  return Promise.all([readSettings(api), readSetup(api)]);
+}
+
+export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLElement, offline: () => boolean, first: Reads): void {
+  let reads: Reads | undefined = first;
   const load = (): void => {
-    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), api.call<Setup>("GET", "/api/v1/comments/setup")]).then(([r, su]) => {
+    const now = reads ?? readComments(api);
+    reads = undefined;
+    void now.then(([r, su]) => {
       if (!su.ok) {
         content.replaceChildren(top, failed(su.error, load));
         return;
@@ -58,7 +77,7 @@ export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLE
         else {
           box.checked = !want;
           if (res.error.code !== "network") console.error(`admin settings: saving site_comments failed: ${res.error.code} (${res.error.status})`);
-          err.textContent = explain(res.error);
+          err.textContent = saveFailed(res.error);
           err.hidden = false;
           box.setAttribute("aria-invalid", "true");
         }
@@ -74,7 +93,7 @@ export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLE
         [t("admin.comments.rule_name.turnstile"), spam],
       ];
       const notify = h("section", { class: "sec cols", "aria-labelledby": "set-comments-notify" }, h("h3", { class: "grp", id: "set-comments-notify" }, t("admin.comments.notify_title")), h("p", { class: "hint" }, t("admin.comments.notify_hint")), h("div", {}, h("a", { class: "linkbtn flush-start", href: `${GUIDES}setup.md`, target: "_blank", rel: "noopener" }, t("admin.settings.help_more"))));
-      const all = h("dl", { class: "kv" }, ...commentsRules(), ...more.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
+      const all = h("dl", { class: "kv fit" }, ...commentsRules(), ...more.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
       content.replaceChildren(top, h("section", { class: "sec cols" }, row), h("section", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.settings.comments_rules")), all), notify);
     });
   };

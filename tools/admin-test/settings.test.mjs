@@ -78,7 +78,8 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", section = undefined, setup = { turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 }, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+let setupReads = 0;
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, setupFails = false, fail = {}, hold = false, role = "owner", section = undefined, setup = { turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 }, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
@@ -122,7 +123,8 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
         if (clean === "throw") throw new Error("boom");
         return clean === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { left: clean } };
       }
-      if (path === "/api/v1/comments/setup") return { ok: true, value: setup };
+      // `setupFails`: the first read of the Comments rules fails (the settings read itself is fine); Try again's read answers.
+      if (path === "/api/v1/comments/setup") return setupFails && setupReads++ === 0 ? { ok: false, error: { code: "internal", status: 500 } } : { ok: true, value: setup };
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
       // `usageReads`: one function per read, in order, each answering when it likes (out-of-order tests).
@@ -413,6 +415,21 @@ test("a failed read says so, and Try again draws the whole page: switch, six rul
   assert.equal(s.$("#set-site_comments"), null);
   const retry = [...s.box.querySelectorAll("button")].find((b) => b.textContent === en["admin.state.retry"] || /try again/i.test(b.textContent));
   assert.ok(retry, "a Try again button");
+  retry.click();
+  for (let i = 0; i < 6; i++) await tick();
+  assert.ok(s.$("#set-site_comments"));
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
+  assert.ok(s.$("[aria-labelledby=set-comments-notify]"));
+});
+
+test("a failed Comments rules read says so, shows no switch, and Try again draws the whole page", async () => {
+  setupReads = 0;
+  const s = await mountComments({ setupFails: true });
+  assert.equal(s.$("#set-site_comments"), null, "no switch before the retry");
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 0, "no rules half-drawn");
+  const retry = [...s.box.querySelectorAll("button")].find((b) => /try again/i.test(b.textContent));
+  assert.ok(retry, "a plain message with Try again");
+  assert.ok(s.box.textContent.trim().length > 0);
   retry.click();
   for (let i = 0; i < 6; i++) await tick();
   assert.ok(s.$("#set-site_comments"));

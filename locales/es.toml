@@ -362,14 +362,14 @@ browser = "Navegador"
 browser_named = "Confiar o bloquear el navegador de {name}"
 browser_title = "El navegador de este comentarista"
 err_browser = "No funcionó. Inténtalo de nuevo."
-browser_bulk = "Aplicar también a sus {n} comentarios en espera (aprobados al confiar, marcados como spam al bloquear)"
+browser_bulk = "Aplicar también a los {n} comentarios en espera de este navegador (aprobados al confiar, marcados como spam al bloquear)"
 undo = "Deshacer"
 browser_moved = "{n} comentarios en espera movidos."
 
 [admin.comments.browser_state]
-new = "Es nuevo: sus comentarios esperan tu aprobación."
-trusted = "Es de confianza: sus comentarios se muestran al instante."
-blocked = "Está bloqueado: sus comentarios se guardan como spam y no se le avisa."
+new = "Nuevo: los comentarios de este navegador esperan tu aprobación."
+trusted = "De confianza: los comentarios de este navegador se muestran al instante."
+blocked = "Bloqueado: los comentarios de este navegador se guardan como spam y no se avisa a quien los envía."
 
 [admin.comments.browser_act]
 trusted = "Confiar"
