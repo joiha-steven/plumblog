@@ -1,0 +1,2 @@
+# why: the weak page ETag with the deploy id, the 304-after-lookup and the stamped asset URLs (stamp in the path, hash computed at build time). CI measured the deployed wasm on 69f3259f merged with main: 1,640,163 B gzip against a cap of 1,640,146 (1,572,864 base + 67,282 in budgets/, of which this file gave 192), so this file must give at least 192 + 17 = 209. 320 leaves 111 B of margin for main's later worker changes; the earlier numbers (a 576 guess, then 192 from a local delta) were not CI's and are replaced by this one.
+wasm-gzip 320

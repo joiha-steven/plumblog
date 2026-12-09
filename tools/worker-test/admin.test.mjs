@@ -35,7 +35,7 @@ test("every admin path gets the same shell, with a strict CSP and no caching", a
     const again = (await fetch(res.url)).headers.get("content-security-policy");
     assert.ok(!again.includes(nonce), "a new nonce per response");
     assert.match(csp, /frame-ancestors 'none'/);
-    assert.equal(res.headers.get("cache-control"), "no-cache");
+    assert.equal(res.headers.get("cache-control"), "private, no-cache");
     assert.equal(res.headers.get("x-robots-tag"), "noindex");
     const html = await res.text();
     assert.match(html, /<script type="module" src="\/admin\/app.js"><\/script>/);

@@ -9,6 +9,9 @@ use std::{env, fs};
 // Shared with the `reader_locales` example, which writes the languages left out here.
 #[path = "../locales_embed.rs"]
 mod locales_embed;
+// The stamp in the bundled assets' URLs, shared with scripts/assemble-assets.
+#[path = "../asset_stamp.rs"]
+mod asset_stamp;
 
 fn main() {
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -19,6 +22,13 @@ fn main() {
         println!("cargo:rerun-if-changed={}", dir.display());
     }
     println!("cargo:rerun-if-changed=../locales_embed.rs");
+    println!("cargo:rerun-if-changed=../asset_stamp.rs");
+    println!("cargo:rerun-if-changed={}", root.join("plugins").display());
+
+    println!(
+        "cargo:rustc-env=PLUMBLOG_ASSET_STAMP={}",
+        asset_stamp::asset_stamp(&root)
+    );
 
     let mut out = String::new();
 

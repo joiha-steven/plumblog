@@ -5,15 +5,6 @@
  */
 
 import { h } from "./dom";
-import { t } from "./i18n";
-
-/** The headings the groups hang from (ids set by the General form), with their link text. */
-const GROUPS: readonly (readonly [string, () => string])[] = [
-  ["set-general", () => t("admin.settings.jump_site")],
-  ["set-language", () => t("admin.settings.section_lang")],
-  ["set-cf", () => t("admin.settings.section_cf")],
-  ["set-privacy", () => t("admin.settings.section_privacy")],
-];
 
 /** Smooth scrolling unless the visitor asked for less motion. */
 export const scrollMode = (): ScrollBehavior => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -28,35 +19,33 @@ export function stopJump(): void {
 }
 
 export function mountJump(form: HTMLElement, side: Element | null): void {
-  const heads = GROUPS.map(([id]) => form.querySelector<HTMLElement>(`#${id}`));
+  // The list under "General" was drawn with the section list (settings.ts): its links are wired here,
+  // and copied into the row shown on top of the form on narrower screens.
+  const sub = side?.querySelector<HTMLElement>(".jump-sub");
+  if (!sub) return;
+  const groups = [...sub.querySelectorAll<HTMLAnchorElement>("a")].map((a) => [a.hash.slice(1), a] as const);
+  const heads = groups.map(([id]) => form.querySelector<HTMLElement>(`#${id}`));
   const links = new Map<string, HTMLAnchorElement[]>();
   const mark = (id: string): void => {
     for (const [k, list] of links) for (const a of list) a.setAttribute("aria-current", k === id ? "location" : "false");
   };
-  const list = (cls: string, item = ""): HTMLElement =>
-    h(
-      "nav",
-      { class: cls, "aria-label": t("admin.settings.jump_label") },
-      ...GROUPS.map(([id, label]) => {
-        const a = h("a", { href: `#${id}`, class: item || null }, label());
-        links.set(id, [...(links.get(id) ?? []), a]);
-        a.addEventListener("click", (e) => {
-          const head = form.querySelector<HTMLElement>(`#${id}`);
-          if (!head) return;
-          e.preventDefault();
-          mark(id);
-          head.scrollIntoView({ behavior: scrollMode(), block: "start" });
-          head.tabIndex = -1;
-          head.focus({ preventScroll: true });
-        });
-        return a;
-      }),
-    );
-  form.prepend(list("jump jump-row"));
-  const open = side?.querySelector("a[aria-current=page]");
-  side?.querySelector(".jump-sub")?.remove();
-  if (open) open.after(list("jump jump-sub", "sub"));
-  mark(GROUPS[0]![0]);
+  const wire = (id: string, a: HTMLAnchorElement): HTMLAnchorElement => {
+    links.set(id, [...(links.get(id) ?? []), a]);
+    // A form drawn again (Discard, a retry) wires the same side links once more: one listener each.
+    a.onclick = (e) => {
+      const head = form.querySelector<HTMLElement>(`#${id}`);
+      if (!head) return;
+      e.preventDefault();
+      mark(id);
+      head.scrollIntoView({ behavior: scrollMode(), block: "start" });
+      head.tabIndex = -1;
+      head.focus({ preventScroll: true });
+    };
+    return a;
+  };
+  for (const [id, a] of groups) wire(id, a);
+  form.prepend(h("nav", { class: "jump jump-row", "aria-label": sub.getAttribute("aria-label") ?? "" }, ...groups.map(([id, a]) => wire(id, h("a", { href: `#${id}` }, a.textContent ?? "")))));
+  mark(groups[0]![0]);
   // One live observer: a form drawn again (Discard, a retry, another section) stops the last one.
   stopJump();
   if (typeof IntersectionObserver === "undefined") return;
@@ -67,7 +56,7 @@ export function mountJump(form: HTMLElement, side: Element | null): void {
       for (const e of entries) (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target));
       // The topmost group inside the view's upper part; none visible keeps the last.
       const top = heads.findIndex((el) => el && seen.has(el));
-      if (top >= 0) mark(GROUPS[top]![0]);
+      if (top >= 0) mark(groups[top]![0]);
     },
     { rootMargin: "0px 0px -60% 0px" },
   );

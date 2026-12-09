@@ -377,6 +377,8 @@ retry = "Try again"
 error_title = "Something went wrong"
 error_hint = "The blog did not answer as expected. Try again in a moment."
 close = "Close"
+# The landmark the toasts stand in, named for landmark navigation.
+toasts = "Notifications"
 # Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
 toast_action = "{text} {action}: press Alt+Shift+T."
 daily_limit = "The blog has used today's free database quota. Nothing was changed. Try again after {time}."

@@ -51,7 +51,10 @@ fn bundled_plugins_load_in_the_worker_and_cost_nothing_until_enabled() {
     assert!(on.contains("class=\"rp rp-thick\""), "reading-progress");
     assert!(on.contains("data-btt"), "back-to-top");
     assert!(on.contains("data-ext-links"), "external-links");
-    assert!(on.contains("/plugin/external-links/external-links.js"));
+    assert!(on.contains(&format!(
+        "{}/external-links.js",
+        super::plugin_assets_url("external-links")
+    )));
     assert!(!page(&db, "/").contains("class=\"rp "), "posts only");
 }
 

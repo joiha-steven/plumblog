@@ -158,7 +158,6 @@ function lazyTokens(me: Me, api: Api): { el: () => HTMLElement; show: () => void
   };
 }
 
-// A function type the code-length check reads as a function head when it is written in a signature.
 type AnonymityRead = () => Promise<boolean>;
 
 /**

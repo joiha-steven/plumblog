@@ -8,7 +8,7 @@
 //! activated (`crate::theme_package`) comes before both, chosen per request.
 
 use crate::pages::source;
-use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
+use crate::pages::{THEME_ASSETS_URL, plugin_assets_url};
 use crate::reader_locales::{self, ReaderLocales};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError, core_css_names};
@@ -66,7 +66,7 @@ fn plugins(extra: Option<&'static ReaderLocales>) -> Vec<Plugin> {
     source::PLUGIN_FILES
         .iter()
         .filter_map(|(name, files)| {
-            let url = format!("{PLUGIN_ASSETS_URL}/{name}");
+            let url = plugin_assets_url(name);
             let mut all = files.to_vec();
             if let Some(r) = extra {
                 r.add_files(&format!("plugin/{name}/"), &mut all);
