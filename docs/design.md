@@ -16,6 +16,7 @@ A machine enforces these in `scripts/check`; the rest is reviewed (skill `ui-rev
 | Motion only through the motion tokens (admin, themes, plugins) | `scripts/check-motion` |
 | Size caps on the admin shell, CSS, editor frame, editor load, chunks, auth and encoder | `scripts/admin-build`, `budgets/` |
 | Size cap on spring's inlined CSS (raw bytes, key `theme-css`) | `crates/render/tests/spring.rs` `inlined_css_fits_the_budget`, `budgets/` |
+| Settings screens: two columns from 1024 px, one below, help at 60ch (Admin settings layout) | `tools/settings-layout.mjs` (CI job `webkit`) |
 
 ## Principles, reader and admin
 
@@ -55,3 +56,32 @@ Models: Bear and iA Writer for focus; Braun and Dieter Rams (Bauhaus) for the co
 - **Motion (reader and admin).** Only `transform` and `opacity` animate. Three durations: 120 ms for states (hover, press, select), 180 ms for anything that opens or appears and for page changes, 300 ms only for the fades while writing and the "Saved" color settling; ease-out, linear only for progress bars. Tokens in `tokens.css`; the names shared with the reader's core `motion` sheet hold its values, and themes time things with that sheet (`scripts/check-motion`). Popovers, toasts, cards and phone sheets rise 4 px without fading; the drawer, in the margin or over the text, slides in from the right; only full-screen backdrops fade. Closing is instant. Under `prefers-reduced-motion` one rule stops every animation and transition, press and lift included.
 - **Danger, two roles.** A row action is a bordered key (`btn danger`); an action inside a settings column is quiet, its text on the label edge (`btn quiet danger flush`). `scripts/check-admin-css` refuses a third.
 - **Never:** big rounded cards; soft drop shadows on everything; gradients on controls or swatches; glass except on the editor's phone tool bar and on buttons over pictures; emoji or filled cartoon icons; everything centered; oversized hero text; colored icon tiles; decorative illustrations; more than one accent; status shown by color alone; full-width rules between list rows; edge-to-edge toolbars.
+
+## Admin settings layout
+
+Every Settings screen follows these rules. **[checked]** marks what `tools/settings-layout.mjs` measures in
+WebKit at 375 and 1440 px on each screen it lists (`scripts/webkit-smoke`, CI job `webkit`); the rest is
+reviewed (skill `ui-review`).
+
+- One column below 1024 px, two from 1024 px. **[checked]** Why: from 1024 px the content column is 704 px
+  (960 minus the 224 px section list and its 32 px gap), 340 px a column; at 768 px it is 464 px, too narrow.
+- A box opts in with `.cols` (a `section.sec`, or a form panel inside one); a child pairs only with `.half`,
+  every other child spans both columns. **[checked]** Why: the markup states the pairs, so DOM order is
+  reading order.
+- `.half`: short inputs (a number, a number with its unit, a code) and selects; a toggle row pairs only with
+  another toggle row (beside a select their controls sit at different heights). Full width: text a person
+  writes (titles, descriptions, URLs, paths), image pickers, lists, menus, color rows, checkbox groups,
+  headings and notes. Why: a long value cut to 340 px wraps; a short one at 704 px leaves the row empty.
+- Pair only fields that belong together, in reading order (Posts per page with Time zone, the two upload
+  limits). Why: a pair reads as one row.
+- Column gap 24 px (`--sp-24`), row gap the section's own 16 px. **[checked]** Why: wider than the row gap,
+  so a pair reads as two fields.
+- A `.cols` section takes the whole content column from 1024 px, and ends with 24 px padding, its rule and
+  24 px margin (32 + 32 for a plain section). Why: Settings is a long form; the rule still marks the break.
+- In a field: label, hint, help, then the error last. Hints and help are at most 60ch (`--caption-w`), also
+  in a full-width field. **[checked: 60ch]** Why: one reading order; long lines are hard to follow back.
+- A refused value: the message under its field, `aria-invalid` on the control and the `--st-err` border
+  (6:1 light, 7.7:1 dark); focus keeps its own ring.
+- Unsaved edits show one sticky Save bar at the bottom (`settings-savebar.ts`). Why: Save stays in reach on
+  a long form.
+- No sideways scroll and no field outside its box, at any width. **[checked]**

@@ -1,4 +1,3 @@
-# why: the Settings layout rules (docs/design.md, "Admin settings layout"): `.cols`, its two-column grid from 1024 px, `.half`, the tighter section rhythm and the 60ch help measure. Measured against main a96aebd8: css 23269 -> 23346 gzip (+77, 10 B left before); shell 26970 -> 26972 (+2, at its cap before); editor load 189005 -> 189085 (+80, 38 B left before).
+# why: the Settings layout rules (docs/design.md, "Admin settings layout"): `.cols`, its two-column grid from 1024 px, `.half`, the tighter section rhythm and the 60ch help measure. Measured against main 87a62d20: css 23289 -> 23366 gzip (+77, 10 B left before, 67 needed); editor load 189028 -> 189102 (+74, 15 B left before, 59 needed); shell 26972 -> 26969, no raise. Each +3.
 css 70
-shell 5
-editor-load 45
+editor-load 62
