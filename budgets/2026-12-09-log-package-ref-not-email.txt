@@ -1,0 +1,2 @@
+# why: the system log's email check reads a real domain (labels, a letter-led top-level label, no semver after `@`) so package refs like `id@1.2.0#hash` stay readable. Measured as scripts/check does (pinned worker-build --release with wasm-opt, Python zlib 9) on a local build: main a96aebd8 1,639,412 B, this branch (main merged) 1,639,766 B, +354. The local build runs 552 B above CI on the same main (CI run 48219049871: 1,638,860 B, cap 1,640,274); before main was merged in, CI measured the branch at 1,640,289 B (run 48216213963, 15 B over).
+wasm-gzip 360
