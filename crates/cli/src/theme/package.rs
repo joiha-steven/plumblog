@@ -89,6 +89,12 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
     ),
     ("fonts", Use::Optional, Use::No, "Font faces and preloads."),
     (
+        "typography",
+        Use::Optional,
+        Use::No,
+        "Typography engine: a font set and size overrides.",
+    ),
+    (
         "font_license",
         Use::Optional,
         Use::No,

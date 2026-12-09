@@ -14,11 +14,6 @@ plumblog-i18n.workspace = true
 
 # Font sets and the token schema are TOML in typography/; the build script turns them into JSON
 # so the crate (and the Worker wasm) links no TOML parser. Build-time only, host side.
-# Tests only: read themes/spring/theme.toml, whose hand-written preload lists the rule must equal
-# until the Spring move deletes them.
-[dev-dependencies]
-toml.workspace = true
-
 [build-dependencies]
 toml.workspace = true
 serde_json.workspace = true

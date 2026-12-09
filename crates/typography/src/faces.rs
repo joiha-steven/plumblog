@@ -67,6 +67,14 @@ pub(crate) fn faces_css(set: &Set, base: &str, scope: Scope<'_>) -> String {
         ) else {
             continue;
         };
+        // Only what the family's own files cover: a local Arial also has Arabic, Hebrew and more,
+        // and would shadow the system font a script's `:lang()` rule names.
+        let mut ranges: Vec<&str> = Vec::new();
+        for f in set.generated.files.iter().filter(|f| f.family == fam.name) {
+            if !ranges.contains(&f.ranges.as_str()) {
+                ranges.push(&f.ranges);
+            }
+        }
         let local: Vec<String> = fam
             .local
             .iter()
@@ -74,8 +82,9 @@ pub(crate) fn faces_css(set: &Set, base: &str, scope: Scope<'_>) -> String {
             .collect();
         let _ = write!(
             out,
-            "@font-face{{font-family:{name};src:{};size-adjust:{adjust};ascent-override:{asc};descent-override:{desc};line-gap-override:{gap}}}",
-            local.join(",")
+            "@font-face{{font-family:{name};src:{};size-adjust:{adjust};ascent-override:{asc};descent-override:{desc};line-gap-override:{gap};unicode-range:{}}}",
+            local.join(","),
+            ranges.join(",")
         );
     }
     out

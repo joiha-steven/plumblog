@@ -516,7 +516,6 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
-        ("assets/fonts/faces.css", ""),
         (
             "templates/404.html",
             "{% extends \"base.html\" %}{% block main %}<p>{{ t(\"notfound.title\") }}</p>{% endblock %}",
@@ -544,7 +543,6 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
-        ("assets/fonts/faces.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
     let theme = Theme::load(&&broken[..], Some(&default), Vec::new(), "/a").unwrap();
@@ -645,7 +643,6 @@ fn post_flags_reach_templates() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
-        ("assets/fonts/faces.css", ""),
         (
             "templates/post.html",
             "{{ post.has_code }} {{ post.has_math }} {{ post.has_embed }} {{ post.reading_minutes }}",
@@ -2160,4 +2157,56 @@ fn a_display_formula_is_boxed_and_the_box_has_a_name() {
     let boxed = "<li><span class=\"math-scroll\"><math display=\"block\">";
     assert!(html.contains(boxed), "{html}");
     assert!(html.contains("data-scroll-math=\"Formula, scrolls sideways\""));
+}
+
+/// Spring takes its fonts from the typography engine: the page carries the engine's font rules
+/// and variables in front of the theme's own CSS, and a refused `[typography]` is a typed
+/// problem, not a page with no fonts.
+#[test]
+fn spring_fonts_come_from_the_engine_and_a_bad_declaration_is_a_typed_problem() {
+    let files = theme_files();
+    assert!(!files.iter().any(|(p, _)| p == "assets/fonts/faces.css"));
+    let html = load(&files, &BTreeMap::new())
+        .render(&site(), &page("en"), &Body::NotFound { recent: &[] })
+        .unwrap();
+    let face = html.find("font-family:Inter-Display-fallback").unwrap();
+    let vars = html.find("--ty-head-font:\"Inter Display\"").unwrap();
+    let own = html.find("--fs:var(--ty-size").unwrap();
+    assert!(
+        face < vars && vars < own,
+        "faces, engine variables, then the theme"
+    );
+    assert!(
+        html.contains("/theme/assets/fonts/inter-latin.woff2"),
+        "font URLs sit under the theme's assets"
+    );
+
+    let manifest = files
+        .iter()
+        .find(|(p, _)| p == "theme.toml")
+        .map(|(_, t)| t.replace("font_set = \"writer\"", "font_set = \"nope\""))
+        .unwrap();
+    let bad: Vec<(String, String)> = files
+        .iter()
+        .map(|(p, t)| {
+            (
+                p.clone(),
+                if p == "theme.toml" {
+                    manifest.clone()
+                } else {
+                    t.clone()
+                },
+            )
+        })
+        .collect();
+    let err = Theme::load(
+        &runtime(bad.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/a",
+    )
+    .err()
+    .expect("an unknown font set is refused");
+    assert!(err.detail.contains("typography.refused"), "{}", err.detail);
+    assert!(err.detail.contains("unknown_set"), "{}", err.detail);
 }

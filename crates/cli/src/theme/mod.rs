@@ -11,6 +11,7 @@ pub mod finding;
 mod hardtext;
 pub mod install;
 mod installed;
+mod manifest_assets;
 mod motion;
 pub mod package;
 pub mod plugin;

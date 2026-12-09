@@ -259,6 +259,12 @@ pub fn set_label(name: &str) -> Option<String> {
     load(name).map(|s| s.label)
 }
 
+/// The font files of a set, by name: what a theme on the set must ship in its `assets/fonts`.
+#[must_use]
+pub fn set_files(name: &str) -> Option<Vec<String>> {
+    load(name).map(|s| s.generated.files.iter().map(|f| f.name.clone()).collect())
+}
+
 /// A set's data as JSON, hand-written part and generated part together: what
 /// `scripts/subset-fonts` reads, so the script never needs a TOML parser.
 #[must_use]

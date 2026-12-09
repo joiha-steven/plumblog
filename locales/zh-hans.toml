@@ -1237,6 +1237,7 @@ tag_forbidden = "{path}：不允许使用 {tag}；partial 只能填充它自己�
 filter_unsafe = "{path}：不允许使用 {filter} 过滤器；partial 的输出始终会被转义。"
 path_outside = "plugin.toml：“{path}”必须是文件夹内的路径。"
 asset_not_in_assets = "plugin.toml：“{path}”必须位于 assets/ 内。"
+typography = "theme.toml 的 [typography] 不被接受：{error}"
 detail = "{detail}"
 
 [cli.reason]

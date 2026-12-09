@@ -23,6 +23,7 @@ pub mod pushed;
 pub mod pushed_plugin;
 mod seo;
 mod theme;
+mod theme_css;
 
 pub use contract::API;
 pub use core_css::core_css_names;

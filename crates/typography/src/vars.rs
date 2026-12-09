@@ -63,15 +63,13 @@ const GENERIC: [&str; 7] = [
     "cursive",
 ];
 
-/// `stack` with `extra` placed before the first of the set's metric-fallback faces (a local
-/// Arial has Arabic and Hebrew and would shadow the script's own font), else before the first
-/// generic family, else at the end.
-fn with_system(stack: &str, extra: &str, fallbacks: &[&str]) -> String {
+/// `stack` with `extra` placed before its first generic family (or at the end): after the web
+/// fonts and their metric-fallback faces, which are limited to the set's own characters.
+fn with_system(stack: &str, extra: &str) -> String {
     let mut items: Vec<&str> = stack.split(',').map(str::trim).collect();
     let at = items
         .iter()
-        .position(|i| fallbacks.contains(i))
-        .or_else(|| items.iter().position(|i| GENERIC.contains(i)))
+        .position(|i| GENERIC.contains(i))
         .unwrap_or(items.len());
     items.insert(at, extra);
     items.join(", ")
@@ -94,24 +92,18 @@ fn selectors(tag: &str) -> String {
 }
 
 /// For each script the set has no subset for, a rule that puts the reader's own fonts for it
-/// into the text and heading stacks, after the set's web fonts and before its fallback faces
-/// (the web fonts have no glyphs for the script, so those fall to the system ones).
+/// into the text and heading stacks, after the set's web fonts and their fallback faces (both
+/// limited to the characters the set carries, so the script's own characters fall to these).
 pub(crate) fn script_css(set: &crate::set::Set) -> String {
     let mut out = String::new();
-    let fallbacks: Vec<&str> = set
-        .generated
-        .families
-        .iter()
-        .filter_map(|f| f.fallback.as_deref())
-        .collect();
     for (tag, system) in &set.scripts.system {
         // Writing to a String cannot fail.
         let _ = write!(
             out,
             "{}{{--ty-font:{};--ty-head-font:{};}}",
             selectors(tag),
-            with_system(&set.stack.text, system, &fallbacks),
-            with_system(&set.stack.display, system, &fallbacks)
+            with_system(&set.stack.text, system),
+            with_system(&set.stack.display, system)
         );
     }
     out

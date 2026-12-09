@@ -1,0 +1,2 @@
+# why: Spring takes its fonts from the typography engine: the font-face rules now carry the matched fallback faces for Inter, Inter Display and JetBrains Mono (+unicode-range) and the per-script system-font rules, and its hand-kept font file and token lines are gone; measured 52946 (Spring + demo-bar, the largest of the three option sets the test measures) against the cap 48142 locally on main 639a1ea2, CI's number on the merge replaces it
+theme-css 4807

@@ -10,7 +10,8 @@ use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
-use crate::{PageKind, SLOTS, css, seo};
+use crate::theme_css::{Sheets, VALUE, load_sheets};
+use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
 use plumblog_i18n::{Catalog, Key, MissingKeys};
@@ -54,6 +55,10 @@ pub(crate) struct Manifest {
     author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
+    /// What the theme says about its typography; with `engine = 1` the font set replaces
+    /// `[fonts]` (the engine writes the `@font-face` rules and the preload list).
+    #[serde(default)]
+    typography: Option<plumblog_typography::Declaration>,
     #[serde(default)]
     js: Js,
     /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
@@ -115,6 +120,9 @@ pub(crate) struct Shared {
     styles: BTreeMap<String, String>,
     preload: Vec<String>,
     preload_by_lang: BTreeMap<String, Vec<String>>,
+    /// The typography engine's answer for the theme, set once; a theme on the engine takes its
+    /// preload from it per page and has no `faces_css` of its own.
+    typography: Option<plumblog_typography::Prepared>,
     js: Vec<String>,
     catalogs: Arc<Catalogs>,
     plugins: Vec<PluginInfo>,
@@ -339,8 +347,18 @@ impl Theme {
             path.strip_prefix("assets/")
                 .map_or_else(|| path.to_owned(), |p| format!("{assets_url}/{p}"))
         };
-        let (faces_css, mut style_css, styles) =
-            load_css(theme, manifest.fonts.faces.as_deref(), &schema, &asset)?;
+        let Sheets {
+            typography,
+            faces_css,
+            mut style_css,
+            styles,
+        } = load_sheets(
+            theme,
+            manifest.typography.as_ref(),
+            manifest.fonts.faces.as_deref(),
+            &schema,
+            &asset,
+        )?;
         // In front, so the theme's own rules and tokens win.
         style_css.insert_str(0, &crate::core_css::load(&manifest.core_css));
 
@@ -385,6 +403,7 @@ impl Theme {
                 .iter()
                 .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
                 .collect(),
+            typography,
             js: manifest.js.files.iter().map(|p| asset(p)).collect(),
             catalogs,
             plugins: infos,
@@ -641,10 +660,6 @@ impl Theme {
     ) -> Result<Report, ThemeError> {
         let lang = page.lang.as_str();
         let (kind, description, data) = self.body_data(site, body, lang);
-        let mut preload: Vec<&str> = self.shared.preload.iter().map(String::as_str).collect();
-        if let Some(extra) = self.shared.preload_by_lang.get(lang) {
-            preload.extend(extra.iter().map(String::as_str));
-        }
         // The not-translated page shows the original's text under another language's chrome:
         // its letters need their subsets up front too, or they swap in late.
         // A list in one language shows another's originals where a group has no translation
@@ -654,10 +669,25 @@ impl Theme {
             Body::Post { post, .. } => vec![post.lang.as_str()],
             _ => listed(body).iter().map(|p| p.lang.as_str()).collect(),
         };
-        for other in other_langs.into_iter().filter(|l| *l != lang) {
-            for href in self.shared.preload_by_lang.get(other).into_iter().flatten() {
-                if !preload.contains(&href.as_str()) {
-                    preload.push(href);
+        let other_langs: Vec<&str> = other_langs.into_iter().filter(|l| *l != lang).collect();
+        let engine_preload = self
+            .shared
+            .typography
+            .as_ref()
+            .map(|t| t.preload(lang, &other_langs));
+        let mut preload: Vec<&str> = match &engine_preload {
+            Some(urls) => urls.iter().map(String::as_str).collect(),
+            None => self.shared.preload.iter().map(String::as_str).collect(),
+        };
+        if engine_preload.is_none() {
+            if let Some(extra) = self.shared.preload_by_lang.get(lang) {
+                preload.extend(extra.iter().map(String::as_str));
+            }
+            for other in other_langs {
+                for href in self.shared.preload_by_lang.get(other).into_iter().flatten() {
+                    if !preload.contains(&href.as_str()) {
+                        preload.push(href);
+                    }
                 }
             }
         }
@@ -1353,56 +1383,6 @@ fn add_templates(
         env.add_template_owned(name.to_owned(), src.to_owned())?;
     }
     Ok(())
-}
-
-/// What a number option's `css` and `sizes` use for the number.
-const VALUE: &str = crate::options::VALUE_PLACEHOLDER;
-
-/// Minified `faces.css` (font URLs filled in), `style.css` and each offered style's sheet.
-fn load_css(
-    theme: &dyn ThemeFiles,
-    faces: Option<&str>,
-    schema: &Schema,
-    asset: &dyn Fn(&str) -> String,
-) -> Result<(String, String, BTreeMap<String, String>), ThemeError> {
-    let read = |path: &str| {
-        theme.read(path).ok_or_else(|| {
-            ThemeError::new(Problem::new(ProblemKind::FileMissing, &[("path", path)]))
-        })
-    };
-    let faces_css = match faces {
-        Some(faces) => {
-            let dir = faces.rsplit_once('/').map_or("", |(d, _)| d);
-            css::minify(&read(faces)?.replace("{{fonts}}", &asset(dir)))
-        }
-        None => String::new(),
-    };
-    let style_css = css::minify(read("style.css")?);
-    let mut styles = BTreeMap::new();
-    for decl in schema.decls.values() {
-        // Drafts are never chosen (a stored draft falls back), so their files may not
-        // exist yet.
-        for path in decl
-            .choices
-            .iter()
-            .filter(|c| !c.draft)
-            .filter_map(|c| c.css.as_deref())
-        {
-            styles.insert(path.to_owned(), css::minify_keeping(VALUE, read(path)?));
-        }
-        if let Some(path) = &decl.css {
-            let sheet = read(path)?;
-            if decl.kind == FieldType::Number && !sheet.contains(VALUE) {
-                return Err(ThemeError::new(Problem::new(
-                    ProblemKind::ValueMarkerMissing,
-                    &[("path", path), ("marker", VALUE)],
-                )));
-            }
-            styles.insert(path.clone(), css::minify_keeping(VALUE, sheet));
-        }
-    }
-
-    Ok((faces_css, style_css, styles))
 }
 
 /// Filters whose output is marked safe, so a partial could print stored text unescaped
