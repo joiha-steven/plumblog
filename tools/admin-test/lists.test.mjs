@@ -840,3 +840,23 @@ test("phones: a search key opens the field across the header; Escape closes it a
     globalThis.matchMedia = before;
   }
 });
+
+test("the +N key's spoken name carries the real count, in the English text", async () => {
+  const en = { "admin.langs.n": "+{n}", "admin.langs.more_names": "+{n} other languages: {names}" };
+  lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: en, fallback: en }));
+  try {
+    const langs = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant"].map((l) => [l, "draft"]);
+    const el = mount(fakeApi([page([grouped(40, langs)])]));
+    await wait();
+    const more = el.querySelector(".row-lc button.lc.more");
+    // Four chips on a wide screen, two on a phone (an earlier test may leave the phone query on).
+    const rest = langs.length - el.querySelectorAll(".row-lc a.lc").length;
+    assert.ok(rest >= 3, `${rest} behind +N`);
+    assert.equal(more.textContent, `+${rest}`);
+    const name = more.getAttribute("aria-label");
+    assert.ok(name.startsWith(`+${rest} other languages: `), name);
+    assert.ok(!name.includes("{n}") && !name.includes("{names}"), name);
+  } finally {
+    lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, async () => ({ messages: {}, fallback: {} }));
+  }
+});
