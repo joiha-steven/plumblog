@@ -379,6 +379,8 @@ for f in "${files[@]}"; do
     docs/install.md) ;;
     # What a site sends outside its owner's Cloudflare account (decision 2026-12-08-update-site-count).
     docs/privacy.md) ;;
+    # UI and design rules for themes and the admin, stated once (rules audit 2026-12-09).
+    docs/design.md) ;;
     # One file per decision, so parallel PRs never edit one shared log (step "decision files").
     docs/decisions/*.md) ;;
     # One release-note bullet per file, for the same reason (scripts/check-changelog).
@@ -467,7 +469,7 @@ for f in "${files[@]}"; do
   [ "$rc" -le 1 ] || fail "grep error while scanning $f"
   if [ "$rc" -eq 0 ]; then bad+="$f "; echo "$hits" | sed "s|^|  $f:|" | cut -c1-140; fi
 done
-[ -z "$bad" ] || fail "uppercase or small-caps styling (see docs/ARCHITECTURE.md, Design language): $bad"
+[ -z "$bad" ] || fail "uppercase or small-caps styling (see docs/design.md): $bad"
 
 step "admin CSS: raw values only in tokens.css, components defined once"
 scripts/check-admin-css web/admin/css || fail "admin CSS rules (see scripts/check-admin-css for why)"
@@ -510,6 +512,7 @@ limit_for() {
     # 101: the "Made for reading" section with its pictures, asked for by the owner (2026-12-08).
     # 113: the Deploy to Cloudflare button as a second install path (#457, 2026-12-08).
     README.md) echo 113 ;;
+    docs/design.md) echo 150 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac

@@ -10,15 +10,10 @@ here comes from a miss that reached him: the wrapped plugin picker touching its 
 a settings mock with browser-default controls, a see-through menu shot (#285), a lopsided
 submenu inset (#285), a divider that stopped after 40 px (#287).
 
-## Build on the real system, never a sketch
+## Build on the real system
 
-- Mocks and screens use the real components and tokens: the admin's `.select`, `.cb`, switch
-  rows, confirm dialog and spacing tokens; the theme's tokens from `themes/spring/style.css`.
-  No browser-default select, fieldset, checkbox or button, ever, not even "in the mock only".
-- A new settings block is shot side by side with an existing screen at the same width
-  (e.g. Settings > Appearance) and must be indistinguishable in rhythm: heading, field gap,
-  hint gap, divider. List every value that differs.
-- Shared structure lives in the shared stylesheet; a style file sets tokens only.
+The building rules (real components, no browser defaults, same rhythm as an existing screen)
+are in `docs/design.md`, Building UI. Check each one first.
 
 ## Shots
 
