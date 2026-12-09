@@ -13,6 +13,7 @@ const MOVES: &[RouteId] = &[
     RouteId::PostTrash,
     RouteId::PostRestore,
     RouteId::TagUpdate,
+    RouteId::TagSectionsSet,
     RouteId::TagDelete,
     RouteId::TagMerge,
     RouteId::SeriesUpdate,

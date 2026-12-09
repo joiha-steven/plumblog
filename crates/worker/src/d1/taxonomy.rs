@@ -11,7 +11,7 @@ use super::{
     D1Store, Failure, Row, Stmt, bound, guard, invalid, not_found, reader_sql, storage, text,
 };
 
-const TAG_COLS: &str = "id, slug, name";
+pub(super) const TAG_COLS: &str = "id, slug, name, section_order";
 const SERIES_COLS: &str = "id, slug, title, description";
 
 /// A rename or merge kept losing races with other writes to the same rows.
@@ -28,8 +28,8 @@ fn bad_into(why: &str) -> Error {
 }
 
 impl D1Store {
-    /// `update_tag` / `update_series` (the `UPDATE` is `write`), returning the
-    /// attempts it took. The redirects are built from the old slug, read before the batch
+    /// `update_tag` / `update_series` (the `UPDATE` is `write`'s first statement; later ones
+    /// ride in the same batch), returning the attempts it took. The redirects are built from the old slug, read before the batch
     /// (`read_old` stands in for that read on the first attempt, in tests); the batch's guard
     /// aborts if another rename got in between, and then the slug is read again.
     async fn rename_taxon(
@@ -39,7 +39,7 @@ impl D1Store {
         new_slug: &str,
         now: i64,
         read_old: Option<&str>,
-        write: impl Fn() -> Result<Stmt>,
+        write: impl Fn() -> Result<Vec<Stmt>>,
     ) -> Result<u32> {
         let mut stale = read_old.map(str::to_owned);
         for attempts in 1..=u32::try_from(SLUG_TRIES).unwrap_or(3) {
@@ -58,7 +58,7 @@ impl D1Store {
             )?];
             stmts.extend(taxon_redirect_stmts(self, taxon, id, &old, new_slug, now).await?);
             let at = stmts.len();
-            stmts.push(write()?);
+            stmts.extend(write()?);
             match self.batch_guarded("rename_taxon", stmts).await {
                 Ok(results) => {
                     if Self::changes("rename_taxon", &results[at])? == 0 {
@@ -114,21 +114,26 @@ impl D1Store {
         Err(slug_race(taxon))
     }
 
-    fn tag_write(&self, tag: &Tag) -> Result<Stmt> {
-        self.stmt(
-            "update_tag",
-            "UPDATE tags SET slug = ?, name = ?, sort_key = ? WHERE id = ?",
-            &[
-                text(&tag.slug),
-                text(&tag.name),
-                text(&tag_sort_key(&tag.name)),
-                bound(tag.id.0),
-            ],
-        )
+    /// The rename; the flag is not written. For a section, the content version moves too: the
+    /// triggers only watch tags of published posts, and the sections list shows the name.
+    fn tag_write(&self, tag: &Tag) -> Result<Vec<Stmt>> {
+        Ok(vec![
+            self.stmt(
+                "update_tag",
+                "UPDATE tags SET slug = ?, name = ?, sort_key = ? WHERE id = ?",
+                &[
+                    text(&tag.slug),
+                    text(&tag.name),
+                    text(&tag_sort_key(&tag.name)),
+                    bound(tag.id.0),
+                ],
+            )?,
+            self.bump_if_section(tag.id)?,
+        ])
     }
 
-    fn series_write(&self, series: &Series) -> Result<Stmt> {
-        self.stmt(
+    fn series_write(&self, series: &Series) -> Result<Vec<Stmt>> {
+        Ok(vec![self.stmt(
             "update_series",
             "UPDATE series SET slug = ?, title = ?, description = ? WHERE id = ?",
             &[
@@ -137,15 +142,16 @@ impl D1Store {
                 text(&series.description),
                 bound(series.id.0),
             ],
-        )
+        )?])
     }
 }
 
-fn read_tag(r: &mut Row) -> Result<Tag> {
+pub(super) fn read_tag(r: &mut Row) -> Result<Tag> {
     Ok(Tag {
         id: TagId(r.int()?),
         slug: r.text()?,
         name: r.text()?,
+        section_order: r.opt_int()?,
     })
 }
 
@@ -263,6 +269,8 @@ impl TaxonomyStore for D1Store {
                 // A post that has both keeps its one link to `into` (`MERGE_LINKS_SQL`).
                 self.stmt("merge_tags_links", MERGE_LINKS_SQL, &[f.clone(), i])?,
                 // The FK cascade removes `from`'s links.
+                // A section's list entry goes with it (before the delete reads its flag).
+                self.bump_if_section(from)?,
                 self.stmt("merge_tags_delete", "DELETE FROM tags WHERE id = ?", &[f])?,
             ])
         })
@@ -329,6 +337,7 @@ impl TaxonomyStore for D1Store {
                 id: TagId(id),
                 slug: r.text()?,
                 name: r.text()?,
+                section_order: r.opt_int()?,
             };
             let packed = r.int()?;
             let (links, posts) = (packed / reader_sql::PACK, packed % reader_sql::PACK);
@@ -446,16 +455,29 @@ impl TaxonomyStore for D1Store {
              WHERE id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)",
             &[bound(id.0)],
         )?;
+        let bump = self.bump_if_section(id)?;
         let del = self.stmt(
             "delete_tag",
             "DELETE FROM tags WHERE id = ?",
             &[bound(id.0)],
         )?;
-        let results = self.batch("delete_tag", vec![posts, del]).await?;
-        if Self::changes("delete_tag", &results[1])? == 0 {
+        let results = self.batch("delete_tag", vec![posts, bump, del]).await?;
+        if Self::changes("delete_tag", &results[2])? == 0 {
             return Err(not_found("tag", id.0));
         }
         Ok(())
+    }
+
+    async fn list_sections(&self) -> Result<Vec<Tag>> {
+        self.sections_list().await
+    }
+
+    async fn set_tag_section(&self, id: TagId, on: bool) -> Result<()> {
+        self.section_flag(id, on).await
+    }
+
+    async fn set_sections(&self, ids: &[TagId]) -> Result<()> {
+        self.sections_replace(ids).await
     }
 
     async fn create_series(&self, series: NewSeries) -> Result<SeriesId> {

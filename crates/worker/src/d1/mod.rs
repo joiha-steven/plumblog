@@ -30,6 +30,9 @@ mod reader;
 mod reader_sql;
 mod redirects;
 mod row;
+mod sections;
+#[cfg(test)]
+mod sections_tests;
 #[cfg(feature = "contract-tests")]
 pub mod selftest;
 mod settings;

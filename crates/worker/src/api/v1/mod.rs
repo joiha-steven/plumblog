@@ -484,6 +484,8 @@ pub async fn dispatch(
         RouteId::PostDelete => posts::delete(ctx, p, &input).await,
         RouteId::TagList => taxonomy::tag_list(ctx, &input).await,
         RouteId::TagTop => taxonomy::tag_top(ctx).await,
+        RouteId::TagSections => taxonomy::section_list(ctx).await,
+        RouteId::TagSectionsSet => taxonomy::section_set(ctx, p, &input).await,
         RouteId::TagGet => taxonomy::tag_get(ctx, &input).await,
         RouteId::TagCreate => taxonomy::tag_create(ctx, p, &input).await,
         RouteId::TagUpdate => taxonomy::tag_update(ctx, p, &input).await,

@@ -3059,6 +3059,7 @@ redirect_from_invalid = "La dirección antigua de una redirección tenía una co
 redirect_from_live = "La dirección antigua de una redirección era una página publicada"
 redirect_loop = "Una redirección habría hecho que los visitantes dieran vueltas en círculo"
 redirect_limit_reached = "Este sitio ya tiene el máximo de redirecciones de carpeta permitido; elimina una primero"
+section_limit_reached = "Este sitio ya tiene el máximo de secciones permitido (12); quita una primero"
 comments_unavailable = "Los comentarios no están disponibles"
 comments_closed = "Los comentarios están cerrados en esta entrada"
 comments_name_invalid = "No se aceptó el nombre de quien comenta"

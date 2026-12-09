@@ -51,11 +51,22 @@ async fn log(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64) {
     .await;
 }
 
+/// `section` / `section_order`: a section is a tag flagged as one; the order is its place.
+fn section_out(order: Option<i64>) -> [(&'static str, Out); 2] {
+    [
+        ("section", Out::Bool(order.is_some())),
+        ("section_order", order.map_or(Out::Null, Out::Int)),
+    ]
+}
+
 fn tag_json(t: &Tag) -> String {
+    let [flag, order] = section_out(t.section_order);
     object(&[
         ("id", Out::Int(t.id.0)),
         ("slug", Out::Str(t.slug.clone())),
         ("name", Out::Str(t.name.clone())),
+        flag,
+        order,
     ])
 }
 
@@ -210,10 +221,13 @@ pub async fn tag_top(ctx: &Ctx) -> Result<Reply> {
     let items: Vec<String> = used
         .iter()
         .map(|u| {
+            let [flag, order] = section_out(u.tag.section_order);
             object(&[
                 ("id", Out::Int(u.tag.id.0)),
                 ("slug", Out::Str(u.tag.slug.clone())),
                 ("name", Out::Str(u.tag.name.clone())),
+                flag,
+                order,
                 ("posts", Out::Int(u.posts)),
                 ("capped", Out::Bool(u.capped)),
             ])
@@ -263,12 +277,63 @@ pub async fn tag_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         text("name", n, MAX_NAME, false)?;
         t.name = n.to_owned();
     }
-    ctx.store
-        .update_tag(&t, ctx.now)
-        .await
-        .map_err(slug_conflict)?;
+    // A body with only `section` writes no rename (which would move the version again).
+    if input.str("slug").is_some() || input.str("name").is_some() {
+        ctx.store
+            .update_tag(&t, ctx.now)
+            .await
+            .map_err(slug_conflict)?;
+    }
+    // After the rename: a refused flag (`section.limit_reached`) leaves the rename done.
+    if let Some(on) = input.bool("section") {
+        ctx.store.set_tag_section(t.id, on).await?;
+    }
     log(ctx, p, "tag.update", &t.name, t.id.0).await;
-    Ok(Reply::json(200, tag_json(&t)))
+    Ok(Reply::json(200, tag_json(&tag(ctx, t.id.0).await?)))
+}
+
+fn sections_json(all: &[Tag]) -> String {
+    let items: Vec<String> = all.iter().map(tag_json).collect();
+    object(&[("sections", Out::Raw(format!("[{}]", items.join(","))))])
+}
+
+/// `GET /api/v1/tags/sections`: the sections in order, 1 query.
+pub async fn section_list(ctx: &Ctx) -> Result<Reply> {
+    Ok(Reply::json(
+        200,
+        sections_json(&ctx.store.list_sections().await?),
+    ))
+}
+
+/// `PUT /api/v1/tags/sections` `{"ids": [...]}`: exactly these tags are the sections, in this
+/// order. An unknown id is 400 on `ids`, a repeat too, over the cap 409 `section.limit_reached`.
+pub async fn section_set(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    p.require(Permission::WritePost)?;
+    let ids: Vec<TagId> = input
+        .ints("ids")
+        .unwrap_or_default()
+        .into_iter()
+        .map(TagId)
+        .collect();
+    ctx.store.set_sections(&ids).await.map_err(|e| {
+        if e.code == ErrorCode::NotFound {
+            invalid("ids", "unknown tag id")
+        } else {
+            e
+        }
+    })?;
+    log(
+        ctx,
+        p,
+        "tag.sections",
+        "sections",
+        i64::try_from(ids.len()).unwrap_or(0),
+    )
+    .await;
+    Ok(Reply::json(
+        200,
+        sections_json(&ctx.store.list_sections().await?),
+    ))
 }
 
 fn usage_json(posts: i64) -> String {

@@ -14,6 +14,7 @@ mod post_save;
 mod posts;
 mod reader;
 mod redirects;
+mod sections;
 mod settings;
 mod signin;
 mod taxonomy;

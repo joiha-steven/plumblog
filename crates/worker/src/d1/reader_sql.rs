@@ -267,9 +267,9 @@ pub(super) fn top_tags() -> String {
     let links = TAG_COUNT_CAP + 1;
     let total = TOP_TAGS + 1;
     format!(
-        "SELECT b.total, c.id, c.slug, c.name, c.packed FROM \
+        "SELECT b.total, c.id, c.slug, c.name, c.section_order, c.packed FROM \
          (SELECT COUNT(*) AS total FROM (SELECT 1 FROM tags LIMIT {total})) b \
-         LEFT JOIN (SELECT t.id, t.slug, t.name, \
+         LEFT JOIN (SELECT t.id, t.slug, t.name, t.section_order, \
            (SELECT COUNT(*) * {PACK} + COUNT(p.id) FROM \
              (SELECT post_id FROM post_tags WHERE tag_id = t.id ORDER BY post_id DESC LIMIT {links}) l \
              LEFT JOIN posts p ON p.id = l.post_id AND p.kind = 'post' AND p.status <> 'trashed') \
@@ -845,7 +845,7 @@ pub(super) fn counted(table: &str, key: &str, outer: &str) -> String {
     format!("COALESCE((SELECT SUM(posts) FROM {table} c WHERE c.{key} = {outer}.id), 0)")
 }
 
-/// The tag columns of an admin list plus the post count (4th column).
+/// The tag columns of an admin list plus the post count (right after them).
 pub(super) fn tag_cols_counted(cols: &str) -> String {
     format!("{cols}, {}", counted("tag_counts", "tag_id", "tags"))
 }
@@ -860,7 +860,7 @@ pub(super) fn series_cols_counted(cols: &str) -> String {
 
 /// Tags most used first, then display-name order, `LIMIT ? OFFSET ?`. Reads every tag and its
 /// counter rows (tags x languages), sorts them, and returns the page: bounded by the number of
-/// tags, never by posts. `cols`: id, slug, name; the count is the 4th column.
+/// tags, never by posts. `cols`: the tag columns; the count follows them.
 pub(super) fn tags_by_posts(cols: &str) -> String {
     format!(
         "SELECT {} AS n FROM tags ORDER BY n DESC, sort_key, id LIMIT ? OFFSET ?",
@@ -934,10 +934,13 @@ pub(in crate::d1) mod plans {
              ALTER TABLE comments ADD COLUMN edit_locked INTEGER NOT NULL DEFAULT 0;",
         )
         .unwrap();
-        // The tag order of 0042 every post read names (its triggers need a later `site`).
+        // The tag order and section column of 0042 the reads name (its triggers need a later `site`).
         c.execute_batch(
             "ALTER TABLE post_tags ADD COLUMN position INTEGER NOT NULL DEFAULT 0; \
-             CREATE INDEX post_tags_order ON post_tags (post_id, position, tag_id);",
+             CREATE INDEX post_tags_order ON post_tags (post_id, position, tag_id); \
+             ALTER TABLE tags ADD COLUMN section_order INTEGER; \
+             CREATE INDEX tags_section ON tags (section_order, id) \
+               WHERE section_order IS NOT NULL;",
         )
         .unwrap();
         // Rows, so the plan is the one a site with posts gets (no ANALYZE: D1 has none to
@@ -2224,7 +2227,7 @@ pub(in crate::d1) mod plans {
         assert_eq!(row, [COUNT_CAP; 4]);
         let mut st = c.prepare(&top_tags()).unwrap();
         let rows: Vec<(i64, i64)> = st
-            .query_map([], |r| Ok((r.get(0)?, r.get(4)?)))
+            .query_map([], |r| Ok((r.get(0)?, r.get(5)?)))
             .unwrap()
             .map(Result::unwrap)
             .collect();

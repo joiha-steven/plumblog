@@ -102,6 +102,12 @@ describe("tags and series", () => {
     await moves(() => api("POST", "/api/v1/tags", { slug: slug("vt"), name: "New" }), false);
     assert.ok(c.id);
   });
+  test("version-moves: TagSectionsSet (also for a tag no post carries; the same sections again do not move it)", async () => {
+    const [a, b] = [await tag(), await tag()];
+    await moves(() => api("PUT", "/api/v1/tags/sections", { ids: [a.id, b.id] }));
+    await moves(() => api("PUT", "/api/v1/tags/sections", { ids: [a.id, b.id] }), false);
+    await moves(() => api("PUT", "/api/v1/tags/sections", { ids: [b.id, a.id] }));
+  });
   test("version-moves: SeriesUpdate, version-moves: SeriesMerge, version-moves: SeriesDelete", async () => {
     const [a, b] = [await series(), await series()];
     await livePost({ series_id: a.id });

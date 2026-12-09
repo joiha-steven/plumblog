@@ -103,6 +103,7 @@ fn to_render(s: &PostSummary, settings: &Settings) -> Post {
             ..Rendered::default()
         },
         tags: Vec::new(),
+        primary_tag: None,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),

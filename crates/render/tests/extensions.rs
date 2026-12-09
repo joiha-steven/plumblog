@@ -82,6 +82,7 @@ fn site() -> Site {
         zone: plumblog_render::Zone::UTC,
         day_only: false,
         this_year: None,
+        sections: vec![],
         nav: vec![],
         footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
@@ -774,6 +775,7 @@ fn whole_numbers_stored_as_floats_still_count() {
             ..Rendered::default()
         },
         tags: vec![],
+        primary_tag: None,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),
@@ -1093,6 +1095,7 @@ fn sample_post() -> Post {
             ..Rendered::default()
         },
         tags: vec![],
+        primary_tag: None,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),

@@ -44,6 +44,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::LastOwner
         | ErrorCode::WebhookLimit
         | ErrorCode::RedirectLimit
+        | ErrorCode::SectionLimit
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
         | ErrorCode::MediaAnonymityOff

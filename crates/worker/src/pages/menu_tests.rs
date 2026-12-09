@@ -1,7 +1,7 @@
 //! The owner's main menu (`site_menu_tags`) in the reader's header, over the in-memory store.
 //! tools/worker-test/menu-tags.test.mjs runs the same on D1.
 
-use super::reader_db::parse_menu_tags;
+use super::menu::parse_menu_tags;
 use super::seed;
 use super::taxon_tests::{Add, T0, add, get, post};
 use super::tests_support::run;

@@ -191,6 +191,7 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
 | POST | `/api/v1/posts/{id}/trash` | token or session, `post.write` | write counter |
 | POST | `/api/v1/posts/{id}/restore` | token or session, `post.write` | write counter |
 | DELETE | `/api/v1/posts/{id}` | token or session, `post.write` | write counter |
+| PUT | `/api/v1/tags/sections` | token or session, `post.write` | write counter |
 | POST | `/api/v1/tags` | token or session, `post.write` | write counter |
 | PATCH | `/api/v1/tags/{id}` | token or session, `post.write` | write counter |
 | DELETE | `/api/v1/tags/{id}` | token or session, `post.write` | write counter |
@@ -267,6 +268,7 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
   - Language chips (decisions `2026-12-05-language-labels`, `2026-12-09-language-chips`): list rows, grid cards and the post page show a post's other published versions as small outlined chips (`VI`, `ZH` and the like, from `lang_short.<code>`), never the version shown, in both modes, from `lang_labels` data (one `reader_versions` statement per list page, only on a site storing more than one language) and the theme's `lang_chips` macro. Each chip links its version (off: the group's own post at `/<slug>`, others at `/<lang>/<slug>`) with `hreflang`, its code in `lang`, and is named "Also in: <the language's own name>" for screen readers. A list row is one link, so its chips follow the row (on a card, over the picture's top corner). A post in one language shows none. A translation whose slug the router answers under a language prefix gets no chip. Search results carry none.
 - Changing a slug creates a permanent redirect automatically; the reader follows every stored redirect, automatic or owner-made (see Reader site).
 - Author pages.
+- Sections (decision `2026-12-10-sections`): a tag the owner flags, `tags.section_order` NULL = not a section; at most 12 (`section.limit_reached`). A post's first tag is its primary section (see Storage, tag order). `GET`/`PUT /api/v1/tags/sections` read and set the order; `PATCH /api/v1/tags/{id}` takes `section`. Flagging or reordering bumps the content version. No category type; WordPress `/category/*` maps to tags through the folder redirects. Backups carry the column; an old backup restores with no sections.
 - Demo content: the public demo's posts are a seed in `demo-content/`, loaded by `scripts/demo-import` (decision `2026-12-05-demo-content`).
 
 ### Markdown

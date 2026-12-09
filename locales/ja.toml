@@ -3059,6 +3059,7 @@ redirect_from_invalid = "リダイレクトの元のアドレスにクエリま�
 redirect_from_live = "リダイレクトの元のアドレスが公開中のページでした"
 redirect_loop = "リダイレクトが循環するところでした"
 redirect_limit_reached = "このサイトのフォルダーリダイレクトは上限に達しています。先にどれか1つを削除してください"
+section_limit_reached = "このサイトのセクションは上限（12）に達しています。先にどれか1つを外してください"
 comments_unavailable = "コメントは利用できません"
 comments_closed = "この投稿ではコメントを受け付けていません"
 comments_name_invalid = "コメント投稿者の名前が受け付けられませんでした"

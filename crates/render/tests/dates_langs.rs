@@ -54,6 +54,7 @@ fn site() -> Site {
         zone: plumblog_render::Zone::UTC,
         day_only: false,
         this_year: None,
+        sections: vec![],
         nav: vec![],
         footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
@@ -78,6 +79,7 @@ fn post(lang: &str, slug: &str, others: &[&str]) -> Post {
             ..Rendered::default()
         },
         tags: vec![],
+        primary_tag: None,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),

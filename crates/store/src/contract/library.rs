@@ -869,6 +869,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
             id: a,
             slug: "rust".into(),
             name: "Rust".into(),
+            section_order: None,
         }),
     )?;
     eq!(
@@ -893,6 +894,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
                 id: a,
                 slug: "rust-lang".into(),
                 name: "Rust lang".into(),
+                section_order: None,
             },
             T0,
         )
@@ -915,6 +917,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
                 id: a,
                 slug: "b".into(),
                 name: "x".into(),
+                section_order: None,
             },
             T0,
         )
@@ -929,6 +932,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
                 id: missing,
                 slug: "q".into(),
                 name: "q".into(),
+                section_order: None,
             },
             T0,
         )
@@ -993,6 +997,7 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
         id,
         slug: slug.into(),
         name: slug.to_uppercase(),
+        section_order: None,
     };
     ok(
         "update_tag (draft only)",

@@ -3,6 +3,7 @@
 
 mod common;
 mod css_cap;
+mod sections;
 
 use common::runtime;
 use plumblog_markdown::Rendered;
@@ -69,6 +70,7 @@ fn site() -> Site {
         zone: plumblog_render::Zone::UTC,
         day_only: false,
         this_year: None,
+        sections: vec![],
         nav: vec![],
         footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
@@ -95,6 +97,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
             name: "rust".into(),
             url: "/tag/rust".into(),
         }],
+        primary_tag: None,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),

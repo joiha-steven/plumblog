@@ -3015,6 +3015,7 @@ redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần tru
 redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
 redirect_loop = "Một chuyển hướng sẽ đưa người đọc đi vòng tròn"
 redirect_limit_reached = "Trang đã có số chuyển hướng thư mục tối đa; hãy xoá bớt một cái trước"
+section_limit_reached = "Trang đã có số mục tối đa (12); hãy bỏ bớt một mục trước"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

@@ -26,6 +26,7 @@ mod posts;
 mod reader;
 mod redirects;
 pub mod search;
+mod sections;
 mod settings;
 mod signin;
 mod taxonomy;
@@ -76,6 +77,7 @@ pub use redirects::{
     MAX_HOPS, Redirect, RedirectHit, RedirectStore, SECTIONS, default_lang, follow_redirects,
     from_is_live, normalize_from, normalize_to, other_spelling, post_key,
 };
+pub use sections::{check_section_ids, section_limit};
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY,
@@ -86,8 +88,8 @@ pub use signin::{
     UPDATE_PROBE_KEY, is_internal_setting, public_settings, setting_moves_version, setup_hash_json,
 };
 pub use taxonomy::{
-    NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW,
-    TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
+    MAX_SECTIONS, NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES,
+    TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
 pub use users::{Admin, NewUser, ProfileUpdate, SiteHead, SiteStore, User, UserStore};
 pub use webhooks::{

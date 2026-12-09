@@ -19,6 +19,7 @@ pub(crate) mod routes;
 pub mod sample;
 mod search;
 mod search_limit;
+mod sections;
 pub mod source;
 mod stored;
 mod stored_toc;
@@ -888,6 +889,7 @@ async fn route(
         footer: Some(footer),
         menu: RefCell::new(None),
         menu_read: Cell::new(false),
+        sections: RefCell::new(Vec::new()),
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
@@ -1223,6 +1225,8 @@ struct Pages<'a, S> {
     /// Whether the menu was asked for in this request: it is read at most once, and only by a
     /// page that prints it (`ensure_menu`), so redirects, feeds and 404s pay nothing.
     menu_read: Cell<bool>,
+    /// The sections, read with the menu (`ensure_sections`); empty until then.
+    sections: RefCell<Vec<source::Tag>>,
     /// The same for every site language, read on demand by the pages that link other
     /// languages' index pages.
     all_presence: RefCell<Option<Vec<IndexPresence>>>,
@@ -1258,6 +1262,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         if self.menu_read.replace(true) {
             return;
         }
+        self.ensure_sections().await;
         let s = self.settings;
         let (Some(footer), false) = (&self.footer, s.menu.is_empty() && s.footer_menu.is_empty())
         else {
@@ -1395,6 +1400,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         });
         let (mut site, info) = other.unwrap_or_else(|| (self.site.clone(), self.info.clone()));
         site.indexes = indexes;
+        site.sections = sections::links(&self.sections.borrow(), menu_lang, &self.settings.lang);
         (site.nav, site.footer_nav) = self.navs((lang, menu_lang), body, &site);
         // The original shown under another language's address (the not-translated page) names
         // the original as its canonical.
@@ -2576,6 +2582,7 @@ fn site(s: &Settings, lang: &str, year: &str) -> Site {
         // Never a stale year, even when clearing it failed (pages::due).
         this_year: s.this_year.filter(|_| year == year::LIVE),
         nav: Vec::new(),
+        sections: Vec::new(),
         footer_nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
@@ -2617,6 +2624,7 @@ fn to_render(p: &StoredPost, settings: &Settings) -> Post {
                 url: routes::tag_in(taxon_lang, default_lang, &t.slug, 1),
             })
             .collect(),
+        primary_tag: sections::primary(&p.tags, taxon_lang, default_lang),
         cover: p.cover.clone(),
         thumb: None,
         media: std::collections::BTreeMap::default(),
@@ -2673,6 +2681,8 @@ mod reader_tests;
 mod redirect_tests;
 #[cfg(test)]
 mod search_tests;
+#[cfg(test)]
+mod sections_tests;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod seed;
 #[cfg(test)]

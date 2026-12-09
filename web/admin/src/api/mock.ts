@@ -646,7 +646,7 @@ export function mockApi(params: URLSearchParams): Api {
     if (url.pathname === "/api/v1/tags/top") {
       if (tagMode === "error") return fail("internal", 500);
       const used = tags
-        .map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status === "published" && p.tags.includes(tg.id)).length, capped: false }))
+        .map((tg) => ({ ...tg, section: false, section_order: null, posts: store.filter((p) => p.kind === "post" && p.status === "published" && p.tags.includes(tg.id)).length, capped: false }))
         .filter((u) => u.posts > 0)
         .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name) || a.id - b.id)
         .slice(0, 8);

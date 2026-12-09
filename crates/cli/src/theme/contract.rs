@@ -72,7 +72,11 @@ pub fn reference(text: &Text) -> String {
          lists of `label`, `url`, `current`, `kind` (`tag`, `page`, `link` or `index`: styling \
          only) and `rel` (`noopener` or empty). Labels come ready (index pages and the feed in \
          the page's language): print each list as is, and no `<nav>` when it is empty. Give \
-         each `<nav>` its own `aria-label` (Spring: \"Main\", \"Footer\").\n\n## Files and limits\n\n\
+         each `<nav>` its own `aria-label` (Spring: \"Main\", \"Footer\").\n\n\
+         Sections: `site.sections` lists the tags the owner flagged as sections, in order \
+         (`slug`, `name`, `url`, `order`; empty when there are none). A post and a list entry \
+         have `primary_tag` (`slug`, `name`, `url`, `is_section`) for its first tag, or null when \
+         the post has no tags: test it before printing a kicker. A tag page has `is_section`.\n\n## Files and limits\n\n\
          - Theme folder: {}.\n- Plugin folder: {}.\n\
          - At most {MAX_FILES} files; a text file at most {} MB, any file at most {} MB.\n\
          - Reader CSS at most {} KB compressed (an error; a plugin must not push the page CSS \
