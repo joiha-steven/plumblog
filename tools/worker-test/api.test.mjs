@@ -108,6 +108,8 @@ const ROUTES = [
   "POST /api/v1/packages/zip",
   "PUT /api/v1/packages/themes/active",
   "PUT /api/v1/packages/plugins/active",
+  "DELETE /api/v1/packages/themes/{author}/{name}/{version}",
+  "DELETE /api/v1/packages/plugins/{author}/{name}/{version}",
   "GET /api/v1/update",
   "PUT /api/v1/update/token",
   "POST /api/v1/update/run",
@@ -178,7 +180,7 @@ after(async () => {
 
 /** A request path for a route key, ids filled in. */
 const pathOf = (key, id = 999999) =>
-  key.split(" ")[1].replace("{id}", String(id)).replace("{n}", "1").replace("{key}", "zz_probe").replace("{name}", "spring");
+  key.split(" ")[1].replace("{id}", String(id)).replace("{n}", "1").replace("{key}", "zz_probe").replace("{name}", "spring").replace("{author}", "acme").replace("{version}", "1.0.0");
 const methodOf = (key) => key.split(" ")[0];
 const newPost = (slug, extra = {}) => ({ lang: "en", slug, title: `Title ${slug}`, markdown: `Body of ${slug}.`, ...extra });
 
