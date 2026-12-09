@@ -11,6 +11,7 @@ pub(crate) mod menu;
 mod newest;
 mod prerender;
 mod preview;
+pub mod preview_boot;
 pub(crate) mod reader_db;
 mod readiness;
 pub(crate) mod routes;

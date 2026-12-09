@@ -208,6 +208,8 @@ export async function serveAsset(req, url, env, ctx) {
     res = new Response(hit.body, hit);
     // The Cache API answers with the zone's Browser Cache TTL; the bytes never change.
     res.headers.set("cache-control", IMMUTABLE);
+    // Files stored before this header existed come back without it (cached for a year).
+    res.headers.set("access-control-allow-origin", "*");
   } else {
     let assets;
     try {
@@ -222,6 +224,8 @@ export async function serveAsset(req, url, env, ctx) {
       "content-type": contentType(at.file) ?? "application/octet-stream",
       "x-content-type-options": "nosniff",
       "cache-control": IMMUTABLE,
+      // Public files: the editor's preview frame has an opaque origin, so its fonts and scripts need this.
+      "access-control-allow-origin": "*",
       // An SVG or HTML file opened directly runs nothing and frames nothing.
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       etag: `"${sha}"`,

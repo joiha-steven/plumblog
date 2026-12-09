@@ -179,7 +179,7 @@ test("list: every row in order; an unknown route or a D1 failure is a logged 500
   assert.match([...lines, ...more].join("\n"), /internal: packages: unknown route[\s\S]*store\.failed: packages: D1 down/);
 });
 
-test("serveAsset: listed files only, the same headers as before, from the edge cache once seen", async () => {
+test("serveAsset: listed files only, the same headers as before plus CORS for the opaque preview frame, from the edge cache once seen", async () => {
   const b = { DB: fakeD1(), MEDIA: fakeR2() };
   const css = "body{}";
   await putBlob(b, css);
@@ -202,6 +202,8 @@ test("serveAsset: listed files only, the same headers as before, from the edge c
     assert.equal(r.status, 200);
     assert.equal(await r.text(), css);
     assert.deepEqual(Object.fromEntries(r.headers), {
+      // Public files: the editor's preview frame has an opaque origin and fetches fonts with `Origin: null`.
+      "access-control-allow-origin": "*",
       "cache-control": "public, max-age=31536000, immutable",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "content-type": "text/css",
@@ -221,6 +223,22 @@ test("serveAsset: listed files only, the same headers as before, from the edge c
     }
     // The document is read once per isolate, not once per file (two of these were missing).
     assert.equal(b.MEDIA.gets.filter((k) => k.startsWith("packages/theme/")).length, 3, b.MEDIA.gets.join());
+  } finally {
+    delete globalThis.caches;
+  }
+});
+
+test("serveAsset: a file cached before the CORS header existed comes back with it", async () => {
+  const h16 = "0123456789abcdef";
+  const key = `https://blog.test/_pkg/theme/test/paper/1.0.0-${h16}/a.css`;
+  const old = new Response("a{}", { headers: { "content-type": "text/css", etag: '"x"', "cache-control": "max-age=60" } });
+  globalThis.caches = { default: { match: async (k) => (k === key ? old.clone() : undefined), put: async () => {} } };
+  try {
+    const url = new URL(key);
+    const res = await serveAsset(new Request(url), url, { MEDIA: fakeR2() }, { waitUntil() {} });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("access-control-allow-origin"), "*");
+    assert.equal(res.headers.get("cache-control"), "public, max-age=31536000, immutable");
   } finally {
     delete globalThis.caches;
   }
