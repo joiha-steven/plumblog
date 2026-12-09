@@ -67,7 +67,12 @@ pub fn reference(text: &Text) -> String {
         "\n## Slots\n\nA theme offers, and a plugin partial may fill: {}. A partial for any \
          other slot is not shown.\n\n## Template data\n\nWhat each page's templates see is \
          defined by the Rust types in `crates/render/src/data.rs`. A reference generated from \
-         them is coming to this page (#456).\n\n## Files and limits\n\n\
+         them is coming to this page (#456).\n\n\
+         Menus: `site.nav` (the owner's main menu) and `site.footer_nav` (the footer menu) are \
+         lists of `label`, `url`, `current`, `kind` (`tag`, `page`, `link` or `index`: styling \
+         only) and `rel` (`noopener` or empty). Labels come ready (index pages and the feed in \
+         the page's language): print each list as is, and no `<nav>` when it is empty. Give \
+         each `<nav>` its own `aria-label` (Spring: \"Main\", \"Footer\").\n\n## Files and limits\n\n\
          - Theme folder: {}.\n- Plugin folder: {}.\n\
          - At most {MAX_FILES} files; a text file at most {} MB, any file at most {} MB.\n\
          - Reader CSS at most {} KB compressed (an error; a plugin must not push the page CSS \

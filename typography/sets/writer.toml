@@ -1,0 +1,178 @@
+# The writer font set: Inter for text, Inter Display for titles, JetBrains Mono for code.
+# Hand-written part. scripts/subset-fonts reads it to build the woff2 files and writes
+# writer.gen.toml (the files, their unicode-ranges and the measured metrics); the engine
+# (crates/typography) reads both. Edit this file, then run scripts/subset-fonts.
+label = "Writer"
+license_note = "Inter 4.1 and JetBrains Mono 2.304, SIL Open Font License 1.1 (see license-*.txt)."
+# Where the woff2 files and licenses are written for now: the theme that ships them. A set the
+# core serves itself (level 2) will not need this.
+install = "themes/spring/assets/fonts"
+
+# The reader's comfortable ranges. `blog theme check` warns outside them; it never refuses.
+[recommend]
+size_px = [16, 21]
+leading = [1.5, 1.9]
+measure_chars = [45, 80]
+
+[stack]
+text = 'Inter, Inter-fallback, system-ui, sans-serif'
+display = '"Inter Display", Inter-Display-fallback, Inter, Inter-fallback, system-ui, sans-serif'
+mono = '"JetBrains Mono", JetBrains-Mono-fallback, ui-monospace, Menlo, Consolas, monospace'
+# The family whose measured average glyph width estimates the measure in characters.
+text_family = "Inter"
+
+# Values the set gives the --ty-* tokens; the core text sheet's defaults stand for the rest.
+[tokens]
+track = "-.011em"   # Inter's text cut reads slightly loose at 17-19px
+h2_track = "-.02em"
+h3_track = "-.012em"
+strong = 600
+head = 650          # matches the static Inter Display cut
+
+# Subset names this set carries. A page language needs the subsets `by_lang` names; the engine
+# warns when it names one the set does not carry.
+[scripts]
+covers = ["latin", "vietnamese", "latin-ext", "cyrillic", "greek"]
+# Page language -> subsets it needs beyond latin. Unlisted languages get latin and latin-ext.
+[scripts.by_lang]
+vi = ["vietnamese"]
+ru = ["cyrillic"]
+uk = ["cyrillic"]
+bg = ["cyrillic"]
+sr = ["cyrillic"]
+el = ["greek"]
+
+# Scripts no subset carries are set in the reader's own fonts: these families go after the
+# set's web fonts. Languages listed in neither table are Latin (latin, then latin-ext).
+[scripts.system]
+ja = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans CJK JP"'
+ko = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"'
+zh-hans = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"'
+zh-hant = '"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC"'
+ar = '"Geeza Pro", "Segoe UI", "Noto Naskh Arabic"'
+he = '"Arial Hebrew", "Segoe UI", "Noto Sans Hebrew"'
+hi = '"Kohinoor Devanagari", "Nirmala UI", "Noto Sans Devanagari"'
+th = '"Thonburi", "Leelawadee UI", "Noto Sans Thai"'
+
+# Release zips are pinned by sha256; the script downloads into a cache outside the repo.
+[[source]]
+name = "inter"
+url = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
+sha256 = "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+license = "LICENSE.txt"
+license_out = "license-inter.txt"
+
+[[source]]
+name = "jbmono"
+url = "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
+sha256 = "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
+license = "OFL.txt"
+license_out = "license-jetbrains-mono.txt"
+
+# Measured only, never shipped: Liberation Sans and Mono are metric-compatible with Arial and
+# Courier New, so the numbers match what a reader's own Arial gives, and they can be measured
+# on any machine (Linux CI included), not only where Arial is installed.
+[[source]]
+name = "liberation"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+measure_only = true
+
+# Order matters: a code point goes to the first subset that claims it, so subsets never overlap
+# and a Vietnamese page fetches latin + vietnamese only, never latin-ext as well.
+[[subset]]
+name = "latin"
+ranges = "0000-00FF 0131 0152-0153 02BB-02BC 02C6 02DA 02DC 2000-206F 20AC 2122 2191 2193 2212 2215 FEFF FFFD"
+[[subset]]
+name = "vietnamese"
+ranges = "0102-0103 0110-0111 0128-0129 0168-0169 01A0-01A1 01AF-01B0 0300-0301 0303-0304 0308-0309 0323 0329 1EA0-1EF9 20AB"
+[[subset]]
+name = "latin-ext"
+ranges = "0100-02BA 02BD-02C5 02C7-02CC 02CE-02D7 02DD-02FF 0304 0308 0329 1D00-1DBF 1E00-1E9F 1EF2-1EFF 2020 20A0-20AB 20AD-20C0 2113 2C60-2C7F A720-A7FF"
+[[subset]]
+name = "cyrillic"
+ranges = "0301 0400-045F 0460-052F 0490-0491 04B0-04B1 1C80-1C8A 20B4 2116 2DE0-2DFF A640-A69F FE2E-FE2F"
+[[subset]]
+name = "greek"
+ranges = "0370-0377 037A-037F 0384-038A 038C 038E-03A1 03A3-03FF 1F00-1FFF"
+
+# Layout features kept. cv05 (l with tail) and cv08 (I with serifs) disambiguate I/l/1; tnum
+# aligns dates. Code: no ligatures (readers see the characters that are typed).
+[features]
+text = ["kern", "calt", "ccmp", "locl", "mark", "mkmk", "tnum", "cv05", "cv08"]
+mono = ["ccmp", "locl", "mark", "mkmk"]
+
+# One variable-font instance per build. Axes: a number pins the axis, [min, max] keeps a range.
+# Display is Inter's display optical size, titles only, Latin scripts: other scripts fall back
+# to the text cut in the same stack. Italic is one static weight: half the size. `metrics = true`
+# measures the family (fallback sizing, measure estimates). `preload` lists the subsets of this
+# build a page's first paint needs: they are preloaded (for the subsets of the page language) and
+# `swap`; every other face is `optional`.
+[[build]]
+source = "inter"
+file = "InterVariable.ttf"
+family = "Inter"
+style = "normal"
+stem = "inter"
+axes = { opsz = 14, wght = [400, 700] }
+features = "text"
+metrics = true
+preload = ["latin", "vietnamese", "cyrillic", "greek"]
+
+[[build]]
+source = "inter"
+file = "InterVariable-Italic.ttf"
+family = "Inter"
+style = "italic"
+stem = "inter-italic"
+axes = { opsz = 14, wght = 400 }
+features = "text"
+
+[[build]]
+source = "inter"
+file = "InterVariable.ttf"
+family = "Inter Display"
+style = "normal"
+stem = "inter-display"
+axes = { opsz = 32, wght = 650 }
+features = "text"
+subsets = ["latin", "vietnamese", "latin-ext"]
+metrics = true
+preload = ["latin", "vietnamese"]
+
+[[build]]
+source = "jbmono"
+file = "fonts/variable/JetBrainsMono[wght].ttf"
+family = "JetBrains Mono"
+style = "normal"
+stem = "mono"
+axes = { wght = 400 }
+features = "mono"
+metrics = true
+preload = ["latin", "vietnamese"]
+
+# Metric-matched fallbacks: for a measured family, the first installed font of `local` is sized
+# to it, so a page that paints before the face arrives does not jump. The numbers come from the
+# measured family and `file` (in `source`); they land in writer.gen.toml. The name is the family
+# the stacks above use. Inter Display (optical size 32) is wider and tighter than the text cut,
+# so it has its own.
+[[fallback]]
+name = "Inter-fallback"
+family = "Inter"
+local = ["Arial", "Liberation Sans"]
+source = "liberation"
+file = "LiberationSans-Regular.ttf"
+
+[[fallback]]
+name = "Inter-Display-fallback"
+family = "Inter Display"
+local = ["Arial", "Liberation Sans"]
+source = "liberation"
+file = "LiberationSans-Regular.ttf"
+
+[[fallback]]
+name = "JetBrains-Mono-fallback"
+family = "JetBrains Mono"
+local = ["Courier New", "Liberation Mono"]
+source = "liberation"
+file = "LiberationMono-Regular.ttf"
