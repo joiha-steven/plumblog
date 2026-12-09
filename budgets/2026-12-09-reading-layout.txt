@@ -7,3 +7,5 @@ wasm-gzip 3875
 wasm-raw 7766
 # why: the layout sheet keeps its why-comments again (minified at build time, so the wasm does not carry them); 3,334 B raw vs base 3,250
 typography-sheet-layout 87
+# why: guides/theme.md documents the layout sheet and its hooks (#wide, #full); measured 44381 by CI on a merge with main (cap 44,325)
+guides-js 59
