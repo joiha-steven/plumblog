@@ -8,11 +8,20 @@ use super::{Writer, escape};
 /// Fewest lines that get line spans.
 const NUMBERED: usize = 3;
 
+/// A line longer than this many characters marks its block `wide`: a theme with the `layout`
+/// sheet lets it use the room beside the text column before it scrolls.
+const WIDE_LINE: usize = 72;
+
 /// Appends the block: `lang` is already reduced to safe characters (`code_lang`), `src` is the
 /// raw code with its trailing newline.
 fn block(out: &mut String, lang: &str, src: &str) {
     let lines = src.split_inclusive('\n').count();
-    out.push_str("<div class=\"code\"");
+    let wide = src.lines().any(|l| l.chars().count() > WIDE_LINE);
+    out.push_str(if wide {
+        "<div class=\"code wide\""
+    } else {
+        "<div class=\"code\""
+    });
     if !lang.is_empty() {
         out.push_str(" data-lang=\"");
         escape(out, lang);

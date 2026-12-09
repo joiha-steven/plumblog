@@ -51,7 +51,7 @@ fn an_unknown_name_is_skipped_and_reported() {
     let files = runtime([("theme.toml", manifest.as_str()), ("style.css", STYLE)]);
     let theme = Theme::load(&files, None, Vec::new(), "/_theme").map_err(|e| e.detail);
     assert_eq!(theme.unwrap().unknown_core_css(), ["nope"]);
-    assert_eq!(core_css_names(), ["motion", "text"]);
+    assert_eq!(core_css_names(), ["motion", "text", "layout"]);
 }
 
 /// What every opted-in page pays; run with `--nocapture` to read it.
@@ -93,4 +93,29 @@ fn the_text_sheet_stays_small() {
     let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
     println!("text sheet inlined: {added} bytes");
     assert!(added < 5600, "{added}");
+}
+
+/// The classes the renderer writes for room beyond the column (`figure.wide|full`, `.code.wide`,
+/// the table box) are the ones the layout sheet styles, and nothing reaches past the hinge.
+#[test]
+fn the_layout_sheet_styles_what_the_renderer_writes() {
+    let out = css("core_css = [\"layout\"]").unwrap();
+    for part in [
+        ".prose > figure.wide{margin-inline:calc((100% - var(--lay-x)) / 2)}",
+        ".prose > figure.full{margin-inline:calc(50% - 50vw)}",
+        ".prose > .table{margin-inline:calc((100% - var(--lay-x)) / 2);padding-inline:calc((var(--lay-x) - 100%) / 2)}",
+        ".prose > .code.wide{margin-inline:calc((100% - var(--lay-x)) / 2)}",
+        "@media (horizontal-viewport-segments:2)",
+        "env(safe-area-inset-left,0px)",
+    ] {
+        assert!(out.contains(part), "{part} not in {out}");
+    }
+}
+
+/// What every opted-in page pays; run with `--nocapture` to read it.
+#[test]
+fn the_layout_sheet_stays_small() {
+    let added = css("core_css = [\"layout\"]").unwrap().len() - css("").unwrap().len();
+    println!("layout sheet inlined: {added} bytes");
+    assert!(added < 1700, "{added}");
 }

@@ -2,6 +2,7 @@
 //! request, so an edit shows on refresh; a broken theme answers with the check findings.
 
 use super::check;
+use super::embed::SPECIMEN_PICTURES;
 use super::files::{DirFiles, Embedded};
 use super::sample::Sample;
 use crate::text::Text;
@@ -131,6 +132,14 @@ fn handle(mut stream: TcpStream, dir: &Path, text: &Text, sample: &Sample) -> st
         return respond(&mut stream, 405, plain, b"");
     }
     let (path, query) = req.target.split_once('?').unwrap_or((&req.target, ""));
+    // The specimen post's pictures (the same files the Worker's test builds serve).
+    if let Some(name) = path.strip_prefix("/specimen/") {
+        let found = SPECIMEN_PICTURES.iter().find(|(n, _)| *n == name);
+        return match found {
+            Some((_, bytes)) => respond(&mut stream, 200, content_type(name), bytes),
+            None => respond(&mut stream, 404, plain, b""),
+        };
+    }
     if let Some(rest) = path.strip_prefix(&format!("{ASSETS_URL}/")) {
         return match asset(dir, rest) {
             Some(bytes) => respond(&mut stream, 200, content_type(rest), &bytes),

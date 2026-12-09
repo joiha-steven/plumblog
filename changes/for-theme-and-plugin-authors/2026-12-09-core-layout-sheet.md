@@ -1,0 +1,1 @@
+- New core sheet `layout`. Add it to `core_css` and give `--lay-measure` and `--lay-gutter`: the column, wide and full figures (`![alt](src#wide)` and `#full`), wide tables and long code use the room beside it, never under a notch or across a hinge. `blog theme dev` now serves a specimen post with every element at `/specimen`, in six languages.

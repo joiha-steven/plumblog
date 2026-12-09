@@ -1,0 +1,2 @@
+# why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured 49,517 B (largest option set) by crates/render/tests/extensions.rs on a branch from main ff74b4eb (cap 48,142 before this file)
+theme-css 1378

@@ -2,7 +2,7 @@
 //! with: the same posts the Worker serves before storage (`crates/worker/sample`), embedded at
 //! build time. The CLI may not depend on the Worker, so the small date helper is repeated.
 
-use super::embed::SAMPLE_FILES;
+use super::embed::{SAMPLE_FILES, SPECIMEN_FILES};
 use plumblog_markdown::Options;
 use plumblog_render::{
     Body, CommentItem, Comments, IndexItem, Link, PageInfo, Post, RelatedPost, Report, Site,
@@ -15,6 +15,8 @@ pub struct Sample {
     site: Site,
     /// Pinned first, then newest first; with the post's year.
     posts: Vec<(Post, i32)>,
+    /// The specimen post in every language: served by address, in no list.
+    specimens: Vec<Post>,
     per_page: usize,
     lang: String,
 }
@@ -57,6 +59,46 @@ fn unix_from_date(date: &str) -> (i64, i32) {
     )
 }
 
+/// One post from a sample file: header lines, a blank line, the Markdown. With `own_lang` the
+/// header's `lang` wins over the site's (the specimen is in six languages; the sample posts
+/// all show in the site's).
+fn make_post(name: &str, text: &str, site_lang: &str, own_lang: bool) -> (Post, i32) {
+    let (f, body) = split(text);
+    let slug = name.trim_end_matches(".txt");
+    let (at, year) = unix_from_date(field(&f, "date"));
+    let excerpt = field(&f, "excerpt");
+    let lang = Some(field(&f, "lang"))
+        .filter(|l| own_lang && !l.is_empty())
+        .unwrap_or(site_lang);
+    let post = Post {
+        url: format!("/{slug}"),
+        title: field(&f, "title").to_owned(),
+        lang: lang.to_owned(),
+        published_at: at,
+        pinned: field(&f, "pinned") == "yes",
+        excerpt: (!excerpt.is_empty()).then(|| excerpt.to_owned()),
+        body: plumblog_markdown::render(body, Options::default()),
+        tags: field(&f, "tags")
+            .split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| Link {
+                name: t.to_owned(),
+                url: format!("/tag/{t}"),
+            })
+            .collect(),
+        cover: None,
+        thumb: None,
+        media: std::collections::BTreeMap::default(),
+        translations: Vec::new(),
+        notices: Vec::new(),
+        series: None,
+        related: Vec::new(),
+        author: None,
+    };
+    (post, year)
+}
+
 impl Sample {
     #[must_use]
     pub fn load() -> Self {
@@ -69,39 +111,11 @@ impl Sample {
         let mut posts: Vec<(Post, i32)> = SAMPLE_FILES
             .iter()
             .filter(|(n, _)| *n != "site.txt")
-            .map(|(name, text)| {
-                let (f, body) = split(text);
-                let slug = name.trim_end_matches(".txt");
-                let (at, year) = unix_from_date(field(&f, "date"));
-                let excerpt = field(&f, "excerpt");
-                let post = Post {
-                    url: format!("/{slug}"),
-                    title: field(&f, "title").to_owned(),
-                    lang: lang.clone(),
-                    published_at: at,
-                    pinned: field(&f, "pinned") == "yes",
-                    excerpt: (!excerpt.is_empty()).then(|| excerpt.to_owned()),
-                    body: plumblog_markdown::render(body, Options::default()),
-                    tags: field(&f, "tags")
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|t| !t.is_empty())
-                        .map(|t| Link {
-                            name: t.to_owned(),
-                            url: format!("/tag/{t}"),
-                        })
-                        .collect(),
-                    cover: None,
-                    thumb: None,
-                    media: std::collections::BTreeMap::default(),
-                    translations: Vec::new(),
-                    notices: Vec::new(),
-                    series: None,
-                    related: Vec::new(),
-                    author: None,
-                };
-                (post, year)
-            })
+            .map(|(name, text)| make_post(name, text, &lang, false))
+            .collect();
+        let specimens = SPECIMEN_FILES
+            .iter()
+            .map(|(name, text)| make_post(name, text, &lang, true).0)
             .collect();
         posts.sort_by(|a, b| {
             b.0.pinned
@@ -138,6 +152,7 @@ impl Sample {
         Self {
             site,
             posts,
+            specimens,
             per_page: field(&s, "per_page").parse().unwrap_or(5).max(1),
             lang,
         }
@@ -469,7 +484,40 @@ impl Route<'_> {
         })
     }
 
+    /// A specimen is shown alone, in its own language, with its translations as the language links.
+    fn specimen(&self, slug: &str) -> Option<Rendered> {
+        let post = self
+            .sample
+            .specimens
+            .iter()
+            .find(|p| p.url == format!("/{slug}"))?;
+        let mut post = post.clone();
+        post.translations = self
+            .sample
+            .specimens
+            .iter()
+            .filter(|p| p.url != post.url)
+            .map(|p| plumblog_render::Alternate {
+                lang: p.lang.clone(),
+                url: p.url.clone(),
+            })
+            .collect();
+        let at = Route {
+            lang: &post.lang,
+            ..*self
+        };
+        Some(at.render(&Body::Post {
+            post: &post,
+            prev: None,
+            next: None,
+            comments: None,
+        }))
+    }
+
     fn post(&self, slug: &str) -> Option<Rendered> {
+        if let Some(r) = self.specimen(slug) {
+            return Some(r);
+        }
         let all = self.all();
         let i = all.iter().position(|p| p.url == format!("/{slug}"))?;
         let comments = (self.param("comments") != Some("off")).then(sample_comments);

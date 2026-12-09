@@ -7,6 +7,7 @@ use crate::theme::Theme;
 const SHEETS: &[(&str, &str)] = &[
     ("motion", include_str!("../core-css/motion.css")),
     ("text", include_str!("../core-css/text.css")),
+    ("layout", include_str!("../core-css/layout.css")),
 ];
 
 /// The named sheets, minified, in the order asked; a name listed twice is inlined once. A
