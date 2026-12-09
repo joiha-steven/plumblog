@@ -10,7 +10,12 @@ curl -sI "$ORIGIN/some-post" | grep -iE 'x-plumblog-(cache|version)|etag'
 ```
 
 - `x-plumblog-cache`: `hit`, `store` (R2 copy), `miss` (rendered now and kept), `bypass` (rendered,
-  not kept: 404, uncached redirect, search). A failed copy is logged: `blog guide troubleshoot`.
+  not kept: 404, uncached redirect, search). A failed copy is logged (`pages.store_failed`):
+
+```sh
+blog guide troubleshoot
+```
+
 - `etag`: make the change, fetch again: it must differ. If not, the change is not public (draft,
   scheduled, unsaved): check status and date, `blog guide write`.
 
