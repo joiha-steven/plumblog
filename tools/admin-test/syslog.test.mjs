@@ -2,7 +2,7 @@
 // the mock's filtering and paging, labels for every kind and error code in both languages, and
 // the screen itself driven through the real functions with a fake Api in a stand-in DOM.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -235,6 +235,32 @@ test("screen: a row opens in place with its request id; the marker for a removed
   row.click();
   assert.equal(row.getAttribute("aria-expanded"), "false");
   assert.ok(region.hidden);
+});
+
+test("screen: a failed scheduled job shows its plain message and the next step; other errors do not claim a retry", async () => {
+  const a = fakeApi([{ entries: [entry(2, Date.now(), { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "store.failed", subject: "posts.publish_due" }), entry(4, Date.now() - 800, { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "pages.cleanup_failed", subject: "pages.cleanup" }), entry(3, Date.now() - 500, { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "store.failed", subject: "system_log.retention" }), entry(1, Date.now() - 1000, { kind: "auth.sign_in_failed", level: "warning", error_code: "auth.invalid_credentials" })], next_cursor: null }]);
+  const { body } = mount(a);
+  await wait();
+  for (const row of body.querySelectorAll(".log-btn")) row.click();
+  const [job, cleanup, daily, other] = [...body.querySelectorAll(".log-detail")];
+  assert.ok(body.querySelector(".log-err").textContent === "admin.syslog.err.store_failed", "the plain message on the row");
+  assert.ok(job.textContent.includes("admin.syslog.err.store_failed"));
+  assert.ok(job.textContent.includes("admin.syslog.job_next") && !job.textContent.includes("job_next_daily"), "an every-run job retries at the next run");
+  assert.ok(cleanup.textContent.includes("admin.syslog.job_next") && !cleanup.textContent.includes("job_next_daily"), "the page cleanup retries at the next run");
+  assert.ok(daily.textContent.includes("admin.syslog.job_next_daily"), "a daily job retries tomorrow");
+  assert.ok(!other.textContent.includes("admin.syslog.job_next"));
+});
+
+// The retry message depends on how often a job runs, so a job added to the Worker must be sorted
+// into one of the two lists here, or the owner could be told "tomorrow" for a 10-minute retry.
+const DAILY_JOBS = ["media.uploads", "package_updates.daily", "settings.this_year", "stats.rollup", "stats.salt_cleanup", "system_log.retention", "sessions.retention", "webhook_deliveries.retention", "anonymity.sweep"];
+const rustFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? rustFiles(`${dir}/${d.name}`) : d.name.endsWith(".rs") ? [`${dir}/${d.name}`] : []));
+
+test("every job the Worker logs is classified as every-run or daily for the retry message", () => {
+  const found = rustFiles("crates").flatMap((f) => [...readFileSync(f, "utf8").matchAll(/const [A-Z_]*JOB[A-Z_]*: &str\s*=\s*"([^"]+)"/g)].map((m) => m[1]));
+  assert.ok(found.length >= 13, `found ${found.length} job names`);
+  for (const job of found) assert.ok(screen.EVERY_RUN_JOBS.has(job) !== DAILY_JOBS.includes(job), `${job} must be in exactly one list`);
+  for (const job of [...screen.EVERY_RUN_JOBS, ...DAILY_JOBS]) assert.ok(found.includes(job), `${job} is no job the Worker defines`);
 });
 
 test("screen: Load more keeps the rows and asks with the cursor", async () => {
