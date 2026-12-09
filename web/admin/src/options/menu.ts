@@ -215,7 +215,7 @@ export function mountMenu(box: HTMLElement, api: Api, offline: () => boolean, sp
   const id = spec.id;
   const text = spec.text();
   const body = h("div", { class: "sec-body" });
-  const section = h("section", { class: "sec", "aria-labelledby": `${id}-title` }, h("h3", { class: "grp", id: `${id}-title` }, text.title), body);
+  const section = h("section", { class: "sec cols", "aria-labelledby": `${id}-title` }, h("h3", { class: "grp", id: `${id}-title` }, text.title), body);
   box.replaceChildren(section);
   // The shared reads serve the first draw only: Try again reads afresh.
   let firstRead = shared?.settings;

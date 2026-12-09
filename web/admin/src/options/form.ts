@@ -143,6 +143,8 @@ const choice: Make = (d, id, def, changed) => {
       changed();
     });
     node.id = id;
+    // Labels a theme writes can be long (es on a phone): the buttons keep them whole and wrap to a second row.
+    node.classList.add("flow");
     const keys = [...node.querySelectorAll("button")];
     return {
       node,
@@ -391,6 +393,28 @@ export async function optionsForm(o: FormOptions): Promise<HTMLFormElement> {
   return buildForm(o, { ...MAKE, long_text: long, ...more });
 }
 
+/** What can share a row (docs/design.md, "Admin settings layout"): a number or a choice drawn as a menu with
+ * another, a toggle with another toggle. Text, colors, images, lists and segmented choices (their buttons do not
+ * wrap) take the full row. */
+const kindOf = (type: string, node: HTMLElement): string | null =>
+  type === "toggle" ? "toggle" : type === "number" || (type === "choice" && node.querySelector("select")) ? "short" : null;
+
+/** Marks neighbours of one kind as `.half`, two by two in declared order, so no field moves. An odd toggle takes the
+ * left half (`.lone`), so its switch lines up with the left column's; another odd one spans the row. */
+function paired(nodes: HTMLElement[], types: string[]): HTMLElement[] {
+  const kinds = nodes.map((n, i) => kindOf(types[i] ?? "", n));
+  for (let i = 0; i < nodes.length; i++) {
+    const [a, b] = [nodes[i], nodes[i + 1]];
+    if (!a || kinds[i] === null) continue;
+    if (b && kinds[i + 1] === kinds[i]) {
+      a.classList.add("half");
+      b.classList.add("half");
+      i++;
+    } else if (kinds[i] === "toggle") a.classList.add("half", "lone");
+  }
+  return nodes;
+}
+
 function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement {
   const base: Record<string, Val> = {};
   const entries: Entry[] = [];
@@ -449,7 +473,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     if (mine.length === 0) return;
     // A group's help is read before its fields (a warning, say), so it sits under the heading.
     const note = help ? h("p", { class: "grp-help" }, help) : null;
-    sections.push(h("section", { class: "sec", "aria-labelledby": heading?.id ?? null }, heading, note, ...mine.map((b) => b.node)));
+    sections.push(h("section", { class: "sec cols", "aria-labelledby": heading?.id ?? null }, heading, note, ...paired(mine.map((b) => b.node), mine.map((b) => b.entry.d.type))));
   };
   place(null, null);
   const known = new Set(o.decls.groups.map((g) => g.key));

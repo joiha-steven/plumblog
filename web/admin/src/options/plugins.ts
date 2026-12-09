@@ -137,7 +137,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
   addEventListener("online", follow);
   addEventListener("offline", follow);
 
-  const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), canManage ? pluginsHint() : h("p", { class: "hint" }, t("admin.options.plugins_owner_only")));
+  const list = h("section", { class: "sec cols", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), canManage ? pluginsHint() : h("p", { class: "hint" }, t("admin.options.plugins_owner_only")));
   follow();
   return list;
 }
@@ -181,5 +181,5 @@ function pluginSettings(api: Api, plugins: PluginInfo[], offline: () => boolean)
   const picker = seg(t("admin.options.plugin_pick"), names, first, (n) => title.get(n) ?? n, show);
   // One key per bundled plugin: more than a phone row holds, so they wrap (components.css `.seg.wrap`).
   picker.classList.add("wrap");
-  return [h("div", { class: "sec" }, picker), panel];
+  return [h("div", { class: "sec cols" }, picker), panel];
 }

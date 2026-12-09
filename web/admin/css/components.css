@@ -247,6 +247,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A picker with more keys than a phone has room for (one per plugin) wraps instead of squeezing them. A wrapped track looks cramped (keys touch its edge, rows sit 2 px apart), so the keys become separate chips and the well box goes. */
 .seg.wrap { flex-wrap: wrap; padding: 0; gap: var(--sp-8); background: none; border: 0; box-shadow: none; border-radius: 0; }
 .seg.wrap button { flex: none; }
+/* A theme's choice: one track that wraps when its labels do not fit. It sizes to its keys, so one row looks as
+   any seg; wrapped, it takes the row and each row's keys grow to fill it (a lone last key spans it), never
+   shrinking below their label. A label longer than the whole track wraps inside its key. The corners stay one
+   row's (key pill + padding + border), concentric with the keys. */
+.seg.flow { flex-wrap: wrap; border-radius: var(--r-seg-row); }
+.seg.flow button { flex: 1 0 auto; max-width: 100%; height: auto; min-height: var(--ctl-in); padding-block: var(--sp-4); line-height: var(--lh-snug); white-space: normal; text-align: center; }
 .seg.wrap button:not([aria-pressed="true"], .is-sel) { border-color: var(--line); background-color: var(--well); }
 /* Switch: a recessed round slot with a round knob; when on, the slot lights up. */
 /* An off switch is identified by its outline alone (knob and track are near the surface), so the outline is --sw-edge, at least 3:1 on every surface (scripts/check-admin-contrast). */
@@ -572,8 +578,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
    row. Sections are tighter than plain ones; help text keeps a readable measure at any width. */
 .sec.cols { max-width: none; padding-bottom: var(--sp-24); margin-bottom: var(--sp-24); }
 /* The element name outweighs a page's own one-column rule for its panel, which comes later. */
-:is(header, section, form).cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
+:is(header, section, form, div).cols { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--half-min), calc((100% - var(--sp-24)) / 2))), 1fr)); column-gap: var(--sp-24); }
 .cols > :not(.half) { grid-column: 1 / -1; }
+/* An odd toggle keeps the left column; what follows starts a new row. */
+.cols > .half.lone { grid-column: 1; }
+.cols > .lone + * { grid-column-start: 1; }
 .cols :is(.hint, .grp-help) { max-width: var(--caption-w); }
 /* A held line in a half (today's upload use) gets the room of its longest answer at --half-min, only while the
    box has two columns (664 px = 2 x --half-min + --sp-24; a container query takes no custom property): Try again
