@@ -14,7 +14,11 @@ use crate::api::Ctx;
 /// The database, only while the hooks are unlocked.
 #[cfg(feature = "contract-tests")]
 fn test_db(ctx: &Ctx) -> Option<worker::D1Database> {
-    let env = &ctx.env;
+    env_db(&ctx.env)
+}
+
+#[cfg(feature = "contract-tests")]
+fn env_db(env: &worker::Env) -> Option<worker::D1Database> {
     let unlocked = env
         .var("PLUMBLOG_CONTRACT_TESTS")
         .is_ok_and(|v| v.to_string() == "wipe-db")
@@ -26,11 +30,13 @@ fn test_db(ctx: &Ctx) -> Option<worker::D1Database> {
 /// returns none.
 #[cfg(feature = "contract-tests")]
 async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
-    let Some(db) = test_db(ctx) else { return false };
-    match db
-        .prepare(sql)
-        .bind(&[point.into(), ctx.request_id.as_str().into()])
-    {
+    env_row(&ctx.env, ctx.request_id.as_str(), sql, point).await
+}
+
+#[cfg(feature = "contract-tests")]
+async fn env_row(env: &worker::Env, holder: &str, sql: &str, point: &str) -> bool {
+    let Some(db) = env_db(env) else { return false };
+    match db.prepare(sql).bind(&[point.into(), holder.into()]) {
         Ok(q) => matches!(q.first::<i64>(Some("held")).await, Ok(Some(_))),
         Err(_) => false,
     }
@@ -41,15 +47,21 @@ async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
 /// between. Bounded at ~10 s.
 #[cfg(feature = "contract-tests")]
 pub(crate) async fn pause(ctx: &Ctx, point: &str) {
+    pause_env(&ctx.env, ctx.request_id.as_str(), point).await;
+}
+
+/// [`pause`] for code with no API context (reader pages), `holder` naming the request.
+#[cfg(feature = "contract-tests")]
+pub(crate) async fn pause_env(env: &worker::Env, holder: &str, point: &str) {
     let claim = "UPDATE test_pause SET holder = ?2 WHERE point = ?1 AND holder IS NULL \
                  RETURNING 1 AS held";
-    if !test_row(ctx, claim, point).await {
+    if !env_row(env, holder, claim, point).await {
         return;
     }
     let held = "SELECT 1 AS held FROM test_pause WHERE point = ?1 AND holder = ?2 AND released = 0";
     for _ in 0..400 {
         worker::Delay::from(std::time::Duration::from_millis(25)).await;
-        if !test_row(ctx, held, point).await {
+        if !env_row(env, holder, held, point).await {
             return;
         }
     }

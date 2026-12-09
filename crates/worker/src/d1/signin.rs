@@ -11,8 +11,8 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 
 use super::{
-    D1Store, Failure, Stmt, bound, bump, guard, int, invalid, opt_int, opt_text, proof_guard,
-    storage, text,
+    D1Store, Failure, Stmt, bound, guard, int, invalid, opt_int, opt_text, proof_guard, storage,
+    text,
 };
 
 /// `window_start + window_ms <= now` in SQL, with the two values bound in that order.
@@ -601,7 +601,6 @@ impl SetupStore for D1Store {
             )?,
         ];
         if let Some(p) = &profile {
-            stmts.push(bump(self)?);
             stmts.push(self.stmt(
                 "redeem_owner_reset_user",
                 "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, \

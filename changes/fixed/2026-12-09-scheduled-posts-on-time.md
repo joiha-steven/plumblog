@@ -1,0 +1,1 @@
+- Scheduled posts now go live at their time, on the first visit after it, instead of up to ten minutes later. And every edit readers can see now shows on the very next page view: the cache can no longer miss one.

@@ -2942,6 +2942,7 @@ comment_created = "コメントを受信しました"
 comment_moderated = "コメントを審査しました"
 media_missing_sizes = "サイズのない画像"
 api_limit_refused = "上限に達しました"
+package_file_missing = "テーマまたはプラグインのファイルがありません"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

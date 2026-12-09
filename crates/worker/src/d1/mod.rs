@@ -37,6 +37,10 @@ mod taxonomy;
 #[cfg(test)]
 mod upkeep_tests;
 mod users;
+#[cfg(test)]
+mod version_rules;
+#[cfg(test)]
+mod version_rules_tests;
 mod webhooks;
 
 use plumblog_model::{Error, ErrorCode, Result, UserId};
@@ -424,22 +428,6 @@ impl D1Store {
             Err(Failure::Error(e)) => Err(e),
         }
     }
-}
-
-/// The statement that bumps `site.content_version`, when `condition` holds.
-pub(crate) fn bump_if(store: &D1Store, condition: &str, params: &[JsValue]) -> Result<Stmt> {
-    store.stmt(
-        "bump_version",
-        &format!(
-            "UPDATE site SET content_version = content_version + 1 WHERE id = 1 AND ({condition})"
-        ),
-        params,
-    )
-}
-
-/// The statement that always bumps `site.content_version`.
-pub(crate) fn bump(store: &D1Store) -> Result<Stmt> {
-    bump_if(store, "1", &[])
 }
 
 /// Test builds only: logs `d1.batch <what> statements=N rows_written=M parts=a:1,b:2 rows_read=R`,

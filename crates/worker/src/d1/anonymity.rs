@@ -3,7 +3,7 @@ use plumblog_store::anonymity::{AnonymityStore, ON_SQL, Swept, ZONE_SETTING, log
 use plumblog_syslog::EventKind;
 use worker::wasm_bindgen::JsValue;
 
-use super::{D1Store, bump_if, text, ubound};
+use super::{D1Store, text, ubound};
 
 /// The sweep's log delete (binds: the 7-day cut in ms, the row limit), free of the runtime
 /// so the plan test below can run it.
@@ -26,11 +26,6 @@ impl AnonymityStore for D1Store {
     async fn anonymity_sweep(&self, now_ms: u64, limit: u32) -> Result<Swept> {
         let zone = [text(ZONE_SETTING)];
         let stmts = vec![
-            bump_if(
-                self,
-                &format!("{ON_SQL} AND EXISTS (SELECT 1 FROM settings WHERE key = ?)"),
-                &zone,
-            )?,
             self.stmt(
                 "anonymity_sweep_zone",
                 &format!("DELETE FROM settings WHERE {ON_SQL} AND key = ?"),
