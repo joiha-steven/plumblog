@@ -791,6 +791,7 @@ estimate_batches = { other = "共 {n} 批，每批最多 {max_items} 张图片�
 estimate_rows = "每批约读取 {per_batch} 行数据库记录，所有批次共 {rows} 行。"
 estimate_reads = "加上备份（{backup}）、这次估算（{estimate}）和删除旧文件（{finish}），总共约读取 {total} 行。"
 estimate_free = { other = "在免费套餐下（每天读取 {free} 行），需要 {n} 天。" }
+estimate_writes = { other = "总共约写入 {rows} 行；在免费套餐下（每天写入 {free} 行）需要 {n} 天。" }
 estimate_paid = "付费套餐每月包含 250 亿行读取：对你来说只是耗时，不花钱。"
 estimate_upload = { other = "清理后的副本会计入每天 {cap} 的上传限额：这需要 {n} 天。" }
 estimate_days = "每天运行到触及限额就会停止；第二天再次运行，会从停下的地方继续。"
@@ -803,7 +804,6 @@ d1_total_no_estimate = "D1 在 {batches} 批中的 {measured} 批里统计到读
 already_clean = "图片 {id} 已经清理过，已跳过。"
 gone = "图片 {id} 在运行期间被删除，已跳过。"
 conflict = "已跳过图片 {id}：另一次清理先处理了它，或者图片已更改。重新运行会再次处理。"
-rate_wait = "站点要求 blog 放慢速度；等待 {secs} 秒。"
 trash_wait = "正在等待旧文件满 2 分钟，等待 {secs} 秒。按 Ctrl-C 是安全的：再次运行即可完成。"
 trash_failed = { other = "有 {n} 个旧文件无法删除；重新运行会再试一次。" }
 trash_left = "部分旧文件还太新，暂时不能删除；请几分钟后再运行一次。"
@@ -818,7 +818,6 @@ mismatch_missing = "备份中没有 {key}"
 mismatch_size = "{key} 在备份中是 {backup}，在数据库中是 {database}"
 limit_upload = "今天的上传限额"
 limit_d1 = "D1 的每日行数限额"
-limit_write = "站点的每日写入限额"
 midnight_utc = "UTC 午夜"
 
 [cli.number]
@@ -1078,15 +1077,17 @@ token_user_changed = "没有创建任何内容。自这条命令读取站点以�
 token_not_found = "没有做任何改动。没有 ID 为 {id} 的 API 令牌：请查看 blog token list。"
 token_unconfirmed = "没有做任何改动。如果你确实要这样做，请加上 --yes 再运行一次同样的命令。"
 token_not_shown = "令牌 {id} 已创建，但 blog 无法输出它（{error}），所以没有人持有它。请用 `blog token revoke {id} --yes` 吊销它，然后在能看到输出的地方再次运行 blog token create。"
-media_clean_revoke_failed = "无法吊销本次运行的令牌 {id}（{error}）。它会在一小时内自行失效；要立即停用，请运行：{command}"
 media_clean_anonymity_off = "blog media clean 只能在匿名模式开启时使用，而它现在是关闭的。没有做任何改动。请在管理后台（设置）中开启，然后再运行。"
 media_orphans_unconfirmed = "没有删除任何内容。请先把列表给所有者看，然后运行 blog media clean --orphans --yes。"
 media_orphans_kept = { other = "有 {n} 个文件无法复制或删除，仍保留在 R2。请再运行一次。" }
 media_clean_unconfirmed = "没有做任何改动。要继续，请运行 blog media clean --yes。"
 media_clean_row_invalid = "媒体记录 {id}：{reason}。没有做任何改动。请修复该记录或删除该项，然后再次运行 blog media clean。"
 media_clean_backup_mismatch = "已在改动任何内容之前停止：{path} 中的备份与本次要清理的内容不一致（{total} 个文件中有 {found} 个匹配）：{list}。请再次运行 blog media clean 重新备份。"
-media_clean_stopped = "已在 {limit} 处停止。已清理：{done}；剩余：{left}。请在每日重置后再次运行 blog media clean；它会从停下的地方继续。"
 media_clean_stopped_at = "已在 {limit} 处停止。已清理：{done}；剩余：{left}。它会在 {at} 重置；届时再次运行 blog media clean，会从停下的地方继续。"
+media_clean_unreadable = "图片 {id}：无法读取其元数据，因此无法清理。该图片没有做任何改动。请替换或删除该图片，然后再次运行 blog media clean。"
+media_clean_copy_mismatch = "图片 {id}：清理后的副本 {key} 缺失或与写入的内容不符，因此该图片没有做任何改动。请再次运行 blog media clean。"
+media_clean_missing = "在删除旧文件之前已停止：图片当前使用的文件缺失（{list}）。没有删除任何旧文件。请用 blog restore --media 恢复它们，然后再次运行 blog media clean。"
+media_clean_unrecovered = "一个批次中途停止且无法还原（{error}）。运行 {run}，图片 {ids}：部分文章可能仍引用旧文件（{keys}）而显示为损坏；这些文件已保留。请用 blog restore 恢复本次运行所做的备份，然后再次运行 blog media clean。"
 site_api = "站点没有给出 blog 需要的答复：{detail}。"
 restore_unconfirmed = "没有做任何改动。恢复 {path} 会替换整个数据库（如上所列），并取消正在运行的查询。如果你确实要这样做，请加上 --yes 再运行一次同样的命令。"
 restore_unreadable = "无法读取 {path}：{reason}。没有做任何改动。"
@@ -3063,6 +3064,7 @@ media_anonymity_off = "清理图片被拒绝：匿名模式未开启"
 media_clean_conflict = "清理图片被拒绝：另一次清理已先完成，或图片已被修改"
 media_clean_missing = "删除图片旧文件的操作已停止：图片正在使用的某个文件缺失，因此没有删除任何内容"
 media_clean_too_many = "清理图片被拒绝：一次请求指定的文件太多，因此没有做任何修改"
+media_clean_update_blog = "旧版 blog 试图通过站点清理图片。现在 blog media clean 自己完成这项工作：请更新 blog（blog update），然后再次运行"
 media_type_refused = "清理文件被拒绝：PDF、Office 文件和视频无法清理"
 media_anonymity_files = "上传被拒绝：匿名模式已开启，而这种文件类型可能带有无法清除的姓名或位置信息"
 demo_read_only = "修改被拒绝：这是演示站点，不会保存任何内容"

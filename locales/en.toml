@@ -792,6 +792,7 @@ estimate_batches = { one = "{n} batch, at most {max_items} images and {max_files
 estimate_rows = "About {per_batch} database rows read per batch, {rows} for the batches."
 estimate_reads = "With the backup ({backup}), this estimate ({estimate}) and deleting the old files ({finish}): about {total} rows read in all."
 estimate_free = { one = "On the Free plan ({free} rows read a day), that fits in {n} day.", other = "On the Free plan ({free} rows read a day), that takes {n} days." }
+estimate_writes = { one = "About {rows} rows written in all; on the Free plan ({free} rows written a day) that fits in {n} day.", other = "About {rows} rows written in all; on the Free plan ({free} rows written a day) that takes {n} days." }
 estimate_paid = "Paid plans include 25 billion rows read a month: there it costs time, not money."
 estimate_upload = { one = "Cleaned copies count against the upload cap of {cap} a day: this fits in {n} day.", other = "Cleaned copies count against the upload cap of {cap} a day: this needs {n} days." }
 estimate_days = "Each day the run stops at the limit; run it again the next day and it picks up where it stopped."
@@ -804,7 +805,6 @@ d1_total_no_estimate = "D1 counted {read} rows read and {written} rows written i
 already_clean = "Image {id} is already clean; skipped."
 gone = "Image {id} was deleted during the run; skipped."
 conflict = "Image {id} skipped: another clean got there first, or the image changed. A re-run picks it up."
-rate_wait = "The site asked blog to slow down; waiting {secs} s."
 trash_wait = "Waiting {secs} s for the old files to turn 2 minutes old. Ctrl-C is safe: run this again to finish."
 trash_failed = { one = "{n} old file could not be deleted; a re-run tries again.", other = "{n} old files could not be deleted; a re-run tries again." }
 trash_left = "Some old files are still too new to delete; run this again in a few minutes."
@@ -819,7 +819,6 @@ mismatch_missing = "{key} is not in the backup"
 mismatch_size = "{key} is {backup} in the backup but {database} in the database"
 limit_upload = "today's upload cap"
 limit_d1 = "D1's daily row limit"
-limit_write = "the site's daily write limit"
 midnight_utc = "midnight UTC"
 
 [cli.number]
@@ -1079,15 +1078,17 @@ token_user_changed = "Nothing was created. {login} was disabled, changed role, o
 token_not_found = "Nothing was changed. There is no API token {id}: see blog token list."
 token_unconfirmed = "Nothing was changed. If that is what you want, run the same command again with --yes."
 token_not_shown = "Token {id} was created, but blog could not print it ({error}), so nobody has it. Revoke it with `blog token revoke {id} --yes`, then run blog token create again with the output going somewhere you can read."
-media_clean_revoke_failed = "Could not revoke this run's token {id} ({error}). It stops working by itself within the hour; to stop it now, run: {command}"
 media_clean_anonymity_off = "blog media clean works only while anonymity mode is on, and it is off. Nothing was changed. Turn it on in the admin (Settings), then run this again."
 media_orphans_unconfirmed = "Nothing was deleted. Show the list to the owner, then run blog media clean --orphans --yes."
 media_orphans_kept = { one = "{n} file could not be copied or deleted and stays in R2. Run it again.", other = "{n} files could not be copied or deleted and stay in R2. Run it again." }
 media_clean_unconfirmed = "Nothing was changed. To go ahead, run blog media clean --yes."
 media_clean_row_invalid = "Media row {id}: {reason}. Nothing was changed. Fix that row or delete the item, then run blog media clean again."
 media_clean_backup_mismatch = "Stopped before changing anything: the backup in {path} does not match what this run would clean ({found} of {total} files match): {list}. Run blog media clean again to take a fresh backup."
-media_clean_stopped = "Stopped at {limit}. Cleaned: {done}; left: {left}. Run blog media clean again after the daily reset; it picks up where it stopped."
 media_clean_stopped_at = "Stopped at {limit}. Cleaned: {done}; left: {left}. It resets at {at}; run blog media clean again then and it picks up where it stopped."
+media_clean_unreadable = "Image {id}: its metadata cannot be read, so it cannot be cleaned. Nothing of it was changed. Replace or delete that image, then run blog media clean again."
+media_clean_copy_mismatch = "Image {id}: the cleaned copy {key} was missing or not what was written, so nothing of that image was changed. Run blog media clean again."
+media_clean_missing = "Stopped before deleting old files: files that images use now are missing ({list}). No old file was deleted. Put them back with blog restore --media, then run blog media clean again."
+media_clean_unrecovered = "A batch stopped partway and could not be put back ({error}). Run {run}, images {ids}: some posts may still name their old files ({keys}) and show them broken; those files are kept. Restore the backup this run took with blog restore, then run blog media clean again."
 site_api = "The site did not give the answer blog needed: {detail}."
 restore_unconfirmed = "Nothing was changed. Restoring {path} replaces the whole database, as listed above, and cancels running queries. If that is what you want, run the same command again with --yes."
 restore_unreadable = "Cannot read {path}: {reason}. Nothing was changed."
@@ -3065,6 +3066,7 @@ media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
 media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
 media_clean_missing = "Deleting an image's old files was stopped: a file the image uses now is missing, so nothing was deleted"
 media_clean_too_many = "Cleaning images was refused: one request named too many files, so nothing was changed"
+media_clean_update_blog = "An older blog tried to clean images through the site. blog media clean now does that work itself: update blog (blog update), then run it again"
 media_type_refused = "Cleaning a file was refused: a PDF, Office file or video cannot be cleaned"
 media_anonymity_files = "An upload was refused: anonymity mode is on, and this file type can carry a name or location that cannot be removed"
 demo_read_only = "A change was refused: this is a demo site, nothing is saved"

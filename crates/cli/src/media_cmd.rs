@@ -35,8 +35,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
         })
 }
 
-/// `blog media clean`: progress to stdout as each step finishes. Ctrl-C during a clean of the
-/// items revokes the run's token and exits 130.
+/// `blog media clean`: progress to stdout as each step finishes.
 pub fn run(text: &Text, action: MediaAction) -> Result<String, (Code, String)> {
     let MediaAction::Clean {
         yes,
@@ -59,15 +58,7 @@ pub fn run(text: &Text, action: MediaAction) -> Result<String, (Code, String)> {
             .map_err(|f| (f.code, f.message))?;
         return Ok(String::new());
     }
-    let opts = media_clean::Options {
-        login,
-        site_base: std::env::var(plumblog_cli::site_api::BASE_ENV)
-            .ok()
-            .filter(|v| !v.is_empty()),
-        handle_ctrl_c: true,
-        yes,
-        ..media_clean::Options::default()
-    };
+    let opts = media_clean::Options { login, yes };
     media_clean_run::run(
         &mut client,
         account,

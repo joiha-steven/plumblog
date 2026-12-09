@@ -117,10 +117,10 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
         return { ok: true, value: { timezones: names } };
       }
       // `clean`: the count of older images still holding hidden data; "fail" loses the read; "throw" rejects it.
-      if (path.startsWith("/api/v1/media/clean/status")) {
+      if (path.startsWith("/api/v1/media/uncleaned")) {
         cleanReads.push(path);
         if (clean === "throw") throw new Error("boom");
-        return clean === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { left: clean, objects_left: clean * 2, rows_per_batch: null, trash_queued: 0 } };
+        return clean === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { left: clean } };
       }
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
@@ -1686,9 +1686,9 @@ test("plan: an older Worker that sends no table still shows the choice, without 
 
 const cleanHint = (s) => s.$("#set-anonymity-clean");
 
-test("anonymity: older images still holding hidden data are named under the switch, once, without the cost counts", async () => {
+test("anonymity: older images still holding hidden data are named under the switch, once", async () => {
   const s = await mount({ settings: ANON, clean: 3 });
-  assert.deepEqual(s.cleanReads, ["/api/v1/media/clean/status"]);
+  assert.deepEqual(s.cleanReads, ["/api/v1/media/uncleaned"]);
   assert.equal(cleanHint(s).hidden, false);
   assert.equal(cleanHint(s).className, "hint");
   assert.equal(cleanHint(s).textContent, "3 images you uploaded earlier still keep their hidden data. Run blog media clean to clean them.");
@@ -1722,7 +1722,7 @@ test("anonymity: nothing extra at 0 left, while off, or when the read fails or t
     console.error = orig;
   }
   assert.equal(errs.length, 2, errs.join("\n"));
-  assert.match(errs[0], /media\/clean\/status/);
+  assert.match(errs[0], /media\/uncleaned/);
 });
 
 test("anonymity: turning it on reads the count, and the hint shows", async () => {
