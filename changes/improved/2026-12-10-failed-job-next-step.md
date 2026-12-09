@@ -1,0 +1,1 @@
+- When a scheduled job fails, its entry in the system log now says what happens next: the next run, at most 10 minutes later, tries it again, and what to do if it keeps coming back (#652).
