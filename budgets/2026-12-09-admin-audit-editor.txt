@@ -1,0 +1,2 @@
+# why: the writing-screens audit fixes editor accessibility in CSS: focus mode fades lines by color (readable at 4.5:1) instead of opacity, translation rows share columns through a subgrid with two-line titles, and find matches keep picture sources and links in ink. Measured: css 22825 (cap 22818) after merging main.
+css 40

@@ -1,0 +1,13 @@
+[package]
+name = "plumblog-cache"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies on purpose: the cache rules are pure strings and numbers, so they run (and are
+# tested) natively and the worker keeps only the Cache API, R2 and D1 adapters.
+[dependencies]
+
+[lints]
+workspace = true

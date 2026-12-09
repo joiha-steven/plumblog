@@ -83,7 +83,7 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         afterPaint(() =>
           void Promise.all([import("../packages/index"), loadArea("packages")]).then(
             ([m]) => {
-              m.mountPackages(uploaded, api, { offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
+              m.mountPackages(uploaded, api, { kind: "theme", offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
               refocus = undefined;
             },
             (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded themes", e, load, offline)),

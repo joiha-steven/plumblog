@@ -39,6 +39,7 @@ import type { Sync } from "./sync";
 import type { Ctx, FrameStart } from "./frame";
 import { wordCount } from "./goal";
 import { previewProblem } from "./preview";
+import { roving } from "./roving";
 import { postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
@@ -315,7 +316,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     ),
   );
   const previewPane = h("div", { class: "pane ed-preview" });
-  const edBody = h("div", { class: "ed-body" }, write, previewPane);
+  const edBody = h("main", { class: "ed-body" }, write, previewPane); // the landmark the writing sits in
   const root = h(
     "div",
     { class: "ed", "data-mode": mode },
@@ -343,16 +344,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     root.classList.toggle("wide", wide());
     outline?.place();
     const opts: [Mode, IconName][] = [["write", "pen"], ...(canSplit() ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
-    modes.replaceChildren(
-      ...opts.map(([m, ic]) =>
-        h(
-          "button",
-          { type: "button", "aria-pressed": String(m === mode), onclick: () => setMode(m) },
-          phone() ? icon(ic) : null,
-          h("span", { class: "lbl" }, modeName(m)),
-        ),
-      ),
-    );
+    const had = modes.contains(document.activeElement); // rebuilt keys: focus goes to the pressed one, never the page
+    // Named on the key itself: narrow phones hide the label and show only the icon.
+    const key = ([m, ic]: [Mode, IconName]) => h("button", { type: "button", "aria-pressed": String(m === mode), "aria-label": modeName(m), onclick: () => setMode(m) }, phone() ? icon(ic) : null, h("span", { class: "lbl" }, modeName(m)));
+    modes.replaceChildren(...opts.map(key));
+    if (had) modes.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   };
   const setMode = (m: Mode) => {
     mode = m;
@@ -796,12 +792,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         { class: "bubble", role: "toolbar", "aria-label": t("admin.editor.selection_bar") },
         ...items.map(([id, ic]) => h("button", { class: "ib", type: "button", "aria-label": toolName(id), title: withKey(toolName(id), id), "data-tool": id }, icon(ic))),
       );
+      roving(bubble);
       bubble.addEventListener("mousedown", (e) => e.preventDefault());
       bubble.addEventListener("click", (e) => {
         const id = (e.target as Element).closest<HTMLElement>("[data-tool]")?.dataset["tool"];
         if (id) runTool(id, bubble);
       });
-      document.body.append(bubble);
+      edBody.append(bubble); // inside the main landmark (axe region)
     }
     const vw = document.documentElement.clientWidth;
     const w = bubble.offsetWidth;
@@ -1429,6 +1426,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     ),
   );
   for (const g of groups) if (g instanceof Node) toolbar.append(g);
+  roving(toolbar);
   // Keep the text selection when a tool is pressed.
   toolbar.addEventListener("mousedown", (e) => {
     if ((e.target as Element).closest(".ib")) e.preventDefault();

@@ -35,7 +35,8 @@ const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
-    contents: `export { message, mountAuth } from ${JSON.stringify(src("auth/screens.ts"))};
+    contents: `export { mountAuth } from ${JSON.stringify(src("auth/screens.ts"))};
+      export { message } from ${JSON.stringify(src("auth/fields.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",

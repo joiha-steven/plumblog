@@ -9,10 +9,10 @@ import type { Api } from "../api/client";
 import type { PluginInfo, PluginList } from "../api/model.gen";
 import { h } from "../dom";
 import { getOnce, listPath } from "../early";
-import { t } from "../i18n";
+import { loadArea, t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
-import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 /** The form code and the options reader, each in its own chunk (loaded on first use, then cached). */
 const core = () => Promise.all([import("./index"), import("./form")]).then(([i, f]) => ({ loadOptions: i.loadOptions, optionsForm: f.optionsForm, explain: f.explain }));
@@ -21,20 +21,40 @@ const enc = encodeURIComponent;
 
 /** `canManage`: the signed-in role holds plugin.manage; without it the list is read-only and no options form is drawn. */
 export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean, canManage = true): void {
+  // After a switch in the uploaded plugins the section is drawn again, so the switch list shows the plugin that just
+  // became active; focus goes back to where the owner was.
+  let refocus: string | undefined;
   const load = (): void => {
+    // The uploaded plugins: their own chunk, drawn under the list, only for a role that can manage them (others get a 403 there).
+    const uploaded = h("div");
+    const mountUploaded = (): void => {
+      if (!canManage) return;
+      // After the first large paint, as Appearance does: the chunk and its list read stay out of the way of the LCP.
+      afterPaint(() =>
+        void Promise.all([import("../packages/index"), loadArea("packages")]).then(
+          ([m]) => {
+            m.mountPackages(uploaded, api, { kind: "plugin", offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
+            refocus = undefined;
+          },
+          (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded plugins", e, load, offline)),
+        ),
+      );
+    };
     // The heading settings.ts drew stays; only what is under it changes.
     const { top, below } = sectionTop(box, t("admin.settings.plugins"), t("admin.options.plugins_hint"));
     void getOnce<PluginList>(api, listPath("plugins")).then((r) => {
       if (!r.ok) return box.replaceChildren(r.error.code === "auth.forbidden" ? forbidden() : failed(r.error, load));
       if (r.value.plugins.length === 0) {
-        return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint());
+        mountUploaded();
+        return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint(), uploaded);
       }
       const list = pluginList(api, r.value.plugins, offline, canManage);
       // Without plugin.manage there is nothing to set: the list alone, no tabs.
       if (!canManage) return below(list);
+      mountUploaded();
       below(
         ...tabs(top, t("admin.settings.plugins"), "pk", [
-          { key: "installed", label: t("admin.options.tab_installed"), fill: (p) => p.append(list) },
+          { key: "installed", label: t("admin.options.tab_installed"), fill: (p) => p.append(list, uploaded) },
           { key: "options", label: t("admin.options.tab_options"), fill: (p) => p.append(...pluginSettings(api, r.value.plugins, offline)) },
         ]),
       );

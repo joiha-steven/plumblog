@@ -1136,3 +1136,14 @@ test("a language another version already has is refused with that version named,
   assert.equal(toastText(), undefined, "the panel says it, not a toast");
   assert.deepEqual(e.followed, []);
 });
+
+test("the panel opens with focus on its Close key, and keeps it there when the language sections arrive", async () => {
+  const e = setup(fakeApi(), post(7));
+  m.openPanel(e.host);
+  const close = () => document.querySelector(".panel .panel-head .ib");
+  assert.equal(document.activeElement === close(), true, "focus moved into the panel");
+  // The language and translation sections load after the first paint and redraw the panel.
+  e.host.ui.draw();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(document.activeElement === close(), true, "a redraw hands focus to the new Close key, never to the page");
+});

@@ -1,0 +1,2 @@
+# why: the plugin-install guide's sentence on declared hosts in the package list (#580). Measured as scripts/check does (worker-entry strip, blog-release guides-module, Python zlib 9) on #580 merged with main: guides-*.mjs 43,302 B summed, against a cap of 43,269; 43,262 B with main's plugin-install.md, so +40 from this guide text.
+guides-js 40
