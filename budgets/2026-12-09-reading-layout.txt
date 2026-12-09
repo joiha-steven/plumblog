@@ -2,3 +2,6 @@
 theme-css 1477
 # why: render/body.rs page-build marking of wide code and tables, the image hint, the layout sheet source (2.3 KB raw in rodata) and the specimen seed route; twiggy diff vs main on the same machine: Theme::body_data +25 KB and render_reporting_with -18.5 KB (the pipeline inlined), rodata +3.6 KB; local gzip +3,697 B after trimming comments and inline(never) on the helpers; CI measured 1,648,176 on a merge with main 37459250 (cap before this file 1,644,304), so +3,872 B
 wasm-gzip 3875
+
+# why: same growth as wasm-gzip (page-build marking in render/body.rs, image hint, layout sheet source, specimen seed route); measured 4202067 by CI on a merge with main e60eb0f3 (cap before this file 4,194,304)
+wasm-raw 7766
