@@ -78,7 +78,7 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, aliasGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
@@ -112,10 +112,9 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
       // The one list of zones the Worker accepts.
       if (path.startsWith("/api/v1/timezones")) {
         zoneReads.push(path);
-        if (aliasGate && path.includes("resolve=")) await aliasGate;
-        const asked = decodeURIComponent(path.split("resolve=")[1] ?? "");
+        if (zoneGate) await zoneGate;
         const names = zoneNames ?? ["America/New_York", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "UTC"];
-        return { ok: true, value: { timezones: names, resolved: names.includes(asked) ? asked : ({ "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata" }[asked] ?? null) } };
+        return { ok: true, value: { timezones: names } };
       }
       // `clean`: the count of older images still holding hidden data; "fail" loses the read; "throw" rejects it.
       if (path.startsWith("/api/v1/media/clean/status")) {
@@ -273,7 +272,8 @@ test("a zone this browser cannot format is listed by its city, without an offset
     const s = await mount({ zoneNames: ["America/New_York", "CST6CDT", "UTC"] });
     assert.ok(s.$("#set-site_title"), "the General form rendered");
     const labels = [...s.$("#set-site_timezone").querySelectorAll("option")].map((o) => o.textContent);
-    assert.ok(labels.includes("CST6CDT \u00b7 CST6CDT"), `no offset on the unsupported zone: ${JSON.stringify(labels)}`);
+    // Its name is all there is to say: named once, as UTC is.
+    assert.ok(labels.includes("CST6CDT"), `no offset on the unsupported zone: ${JSON.stringify(labels)}`);
     assert.ok(labels.some((l) => /^New York \(UTC[-+]/.test(l)), "supported zones keep their offset");
   });
 });
@@ -1291,24 +1291,37 @@ test("the time zone: a stored zone shows no note", async () => {
   assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint").hidden, true);
 });
 
-test("the time zone: a browser that reports an old alias is offered the canonical name", async () => {
-  const orig = Intl.DateTimeFormat.prototype.resolvedOptions;
-  Intl.DateTimeFormat.prototype.resolvedOptions = function () {
-    return { ...orig.call(this), timeZone: "Asia/Saigon" };
-  };
-  try {
+test("the time zone: a browser that reports an old alias gets the zone's own name in the note, the button and the option", async () => {
+  await inZone("Asia/Saigon", async () => {
     const s = await mount();
     const btn = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
+    // One name everywhere, from the generated alias table: "Saigon" is never shown.
     assert.equal(btn.textContent, "Use Ho Chi Minh (UTC+7)");
-    // The note, written before the paint, keeps the device's own name: rewriting it could move the form.
-    assert.match(btn.previousElementSibling.textContent, /your device's time zone, Saigon \(UTC\+7\)\.$/);
+    assert.match(btn.previousElementSibling.textContent, /your device's time zone, Ho Chi Minh \(UTC\+7\)\.$/);
     btn.click();
     assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh", "what the Worker will store");
+    assert.equal(s.$("#set-site_timezone").selectedOptions[0].textContent, "Ho Chi Minh (UTC+7) \u00b7 Asia/Ho_Chi_Minh");
     await s.submit();
     assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_timezone", body: { value: "Asia/Ho_Chi_Minh" } }]);
-  } finally {
-    Intl.DateTimeFormat.prototype.resolvedOptions = orig;
-  }
+  });
+});
+
+test("the time zone: a canonical zone keeps its name; UTC reads UTC once", async () => {
+  await inZone("Asia/Kolkata", async () => {
+    const s = await mount();
+    const btn = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
+    assert.equal(btn.textContent, "Use Kolkata (UTC+5:30)");
+    assert.match(btn.previousElementSibling.textContent, /your device's time zone, Kolkata \(UTC\+5:30\)\.$/);
+  });
+  await inZone("UTC", async () => {
+    const s = await mount();
+    const btn = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
+    assert.equal(btn.textContent, "Use UTC", "not \"UTC (UTC)\"");
+    assert.match(btn.previousElementSibling.textContent, /your device's time zone, UTC\.$/);
+    btn.click();
+    assert.equal(s.$("#set-site_timezone").selectedOptions[0].textContent, "UTC", "the option names it once too");
+  });
+
 });
 
 test("the time zone: a browser zone the Worker does not know gets no button", async () => {
@@ -1447,31 +1460,32 @@ test("anonymity: stored on shows the switch on, the zone locked with its reason;
   assert.equal(anonHint(s).hidden, true);
 });
 
-test("anonymity: while on, the browser's zone is never sent; while off, an alias is still resolved", async () => {
+test("the browser's zone is never sent, anonymity on or off: an alias is named from the generated table", async () => {
   await inZone("Asia/Saigon", async () => {
     const on = await mount({ settings: ANON });
     assert.deepEqual(on.zoneReads, ["/api/v1/timezones"]);
     const off = await mount({ settings: ZONED });
-    assert.deepEqual(off.zoneReads, ["/api/v1/timezones", "/api/v1/timezones?resolve=Asia%2FSaigon"]);
+    assert.deepEqual(off.zoneReads, ["/api/v1/timezones"], "no ?resolve= read: the alias is known before the paint");
   });
   await inZone("Asia/Kolkata", async () => {
     const known = await mount();
-    assert.deepEqual(known.zoneReads, ["/api/v1/timezones"], "a zone in the list needs no second read");
+    assert.deepEqual(known.zoneReads, ["/api/v1/timezones"]);
   });
 });
 
-// The alias lookup only fills the note's button: the form's first paint must not wait for it (#229).
-test("an alias zone does not hold the General form back; its button keeps its room until it is named", async () => {
+// An alias is named before the paint; only the button waits, unseen, for the Worker's list (#229).
+test("an alias zone is named before the first paint; its button keeps its room until the list comes", async () => {
   await inZone("Asia/Saigon", async () => {
-    let name;
-    const s = await mount({ aliasGate: new Promise((r) => (name = r)) });
-    const button = () => s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
-    assert.ok(s.$("#set-site_timezone"), "the form is up while the lookup is still out");
-    assert.equal(button().style.visibility, "hidden");
-    name();
+    let release;
+    const s = await mount({ zoneGate: new Promise((r) => (release = r)) });
+    const note = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint");
+    assert.match(note.querySelector("p").textContent, /Ho Chi Minh \(UTC\+7\)/, "the note, before the list");
+    assert.equal(note.querySelector("button").textContent, "Use Ho Chi Minh (UTC+7)");
+    assert.equal(note.querySelector("button").style.visibility, "hidden");
+    release();
     for (let i = 0; i < 4; i++) await tick();
-    assert.equal(button().style.visibility, "");
-    assert.match(button().textContent, /Ho Chi Minh/);
+    assert.equal(note.querySelector("button").style.visibility, "");
+    assert.match(note.querySelector("p").textContent, /Ho Chi Minh \(UTC\+7\)/, "never rewritten");
   });
 });
 

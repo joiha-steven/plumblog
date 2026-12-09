@@ -5,7 +5,6 @@ import { PERMISSION_ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, loadArea, t } from "./i18n";
 import { getOnce } from "./early";
-import { browserZone } from "./zone-clock";
 import { followDiscard, saveBar } from "./settings-savebar";
 import { type ImageParts, type Key, type PlanInfo, type Plans, type Values, MAX_PER_PAGE, toText, loadUsage, same, KEYS } from "./settings-general-text";
 import { chunkFailed, failed, loadingRows } from "./ui";
@@ -21,7 +20,7 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
     // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
     // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
     // Read after the first paint (settings-zone.ts), once for the form and every redraw.
-    type Zones = { timezones: string[]; resolved: string | null };
+    type Zones = { timezones: string[] };
     let list: Promise<readonly string[]> | undefined;
     const names = (): Promise<readonly string[]> =>
       (list ??= getOnce<Zones>(api, "/api/v1/timezones").then((z) => (z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [])));
@@ -40,17 +39,11 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
         content.replaceChildren(chunkFailed("settings general", mo.e, load, offline));
         return;
       }
-      const mine = browserZone();
-      // An alias ("Asia/Saigon") needs the Worker to name its zone: asked only while the mode is
-      // off, and only when the list lacks this browser's zone, since it only fills the note's button (#229).
-      const alias = r.value.settings?.["anonymity"] !== true
-        ? (): Promise<string | undefined> => api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`).then((a) => (a.ok ? (a.value?.resolved ?? undefined) : undefined))
-        : undefined;
       const plan: PlanInfo = { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans };
       const canEdit = PERMISSION_ROLES["settings.manage"].includes(role);
       // Discard draws the form again from the saved values (settings-savebar.ts).
       const draw = (v: Values): void => {
-        content.replaceChildren(generalForm(api, v, offline, mo.m.image, canEdit, { names, alias }, plan, icons, mo.m));
+        content.replaceChildren(generalForm(api, v, offline, mo.m.image, canEdit, names, plan, icons, mo.m));
         mo.m.mountJump(content.firstElementChild as HTMLElement, content.parentElement);
       };
       followDiscard(content, draw);
@@ -65,7 +58,7 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
   load();
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: () => Promise<readonly string[]>; alias: (() => Promise<string | undefined>) | undefined }, plan: PlanInfo, icons: Icons, m: More): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: () => Promise<readonly string[]>, plan: PlanInfo, icons: Icons, m: More): HTMLElement {
   const c = makeCtx(api, initial, offline, img, canEdit, plan, icons);
   const { base, cur, field, toggle, setError, status, save } = c;
   const s = sitePart(c);
@@ -172,7 +165,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     s.paint();
     lim.showUsage(loadUsage(api));
     // A list that cannot be drawn leaves the stored zone alone in the field; the form stays.
-    void zones.names().then((n) => s.fill(n, zones.alias)).catch((e: unknown) => console.error("admin: the time zone list failed to draw", e));
+    void zones().then((n) => s.fill(n)).catch((e: unknown) => console.error("admin: the time zone list failed to draw", e));
     if (!offline()) icons(api, status, s.iconBeside);
   });
   return form;
