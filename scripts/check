@@ -400,6 +400,8 @@ for f in "${files[@]}"; do
     docs/privacy.md) ;;
     # UI and design rules for themes and the admin, stated once (rules audit 2026-12-09).
     docs/design.md) ;;
+    # What is protected, from whom, each control with its test, and open gaps (#653).
+    docs/threat-model.md) ;;
     # One file per decision, so parallel PRs never edit one shared log (step "decision files").
     docs/decisions/*.md) ;;
     # One release-note bullet per file, for the same reason (scripts/check-changelog).
@@ -572,6 +574,8 @@ limit_for() {
     # 113: the Deploy to Cloudflare button as a second install path (#457, 2026-12-08).
     README.md) echo 113 ;;
     docs/design.md) echo 150 ;;
+    # One table row per control; past this it stops being read before a security change.
+    docs/threat-model.md) echo 200 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac

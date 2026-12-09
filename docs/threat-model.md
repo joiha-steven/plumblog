@@ -1,0 +1,167 @@
+# Threat model
+
+What plumblog protects, from whom, and where each control and the test that proves it live. A
+control without a test is listed as a gap, with its issue. Update this file in the PR that adds an
+entry point or changes a control.
+
+## Assets
+
+- **Posts and drafts**: unpublished text, scheduled posts, revisions (D1).
+- **Accounts**: password hashes, sessions, passkeys, API tokens (stored as hashes), invites.
+- **Owner's privacy**: photo location data, uploaded originals, the anonymity mode's promises.
+- **Readers' data**: commenter names, comment bodies, the commenter trust key, hit counts.
+- **Secrets**: `SETUP_SECRET`, `WEBHOOK_KEY` (seals webhook signing secrets), `TURNSTILE_SECRET`,
+  the release signing key (CI secret only), the owner's Cloudflare token (CLI machine only).
+- **The site's integrity**: what readers are served, the Worker code that runs, installed themes
+  and plugins.
+
+## Actors and trust boundaries
+
+Each boundary is a place where input from a less trusted side reaches plumblog.
+
+- **Anonymous reader or bot**: any GET, the comment form, the sign-in page.
+- **Commenter**: holds a trust cookie for their own comments.
+- **Writer**: signed-in user with the writer role; drafts and own posts only.
+- **Owner**: everything on the site, including packages, settings and updates.
+- **AI agent with an API token, or an MCP client**: acts with the token's scope, never above its
+  user's role. Treat what it sends like any writer's input; a leaked token is revoked by the owner.
+- **Theme or plugin author**: trusted code once the owner installs it (see Packages).
+- **Network attacker**: between reader and Cloudflare (HTTPS, HSTS), or feeding redirects to
+  outbound fetches.
+- **Supply chain**: crates.io, npm, GitHub releases.
+- **Cloudflare**: trusted platform. It holds D1, R2, the secrets and TLS, runs the Worker, and its
+  `fetch` is assumed not to reach private networks (#673). A compromised Cloudflare account is out
+  of scope: it owns the site.
+
+## Entry points
+
+Paths are from the repo root. "Test" names the test that fails if the control goes.
+
+### Reader pages (public GET)
+
+| Control | Where | Test |
+|---|---|---|
+| Raw HTML dropped, URL schemes allowlisted | `crates/markdown/src/html.rs`, `crates/markdown/src/link.rs` (`safe_url`) | `crates/markdown/tests/invariants.rs` (every fixture and hostile input); fuzz target `markdown` |
+| Security headers on every answer, cache hits and 404s included | `crates/worker/js/entry.mjs` (`secure`) | `tools/worker-test/entry.test.mjs` "security headers on wasm answers..." |
+| A theme cannot loosen them | templates make only the body | `tools/worker-test/theme.test.mjs` "a pushed theme cannot loosen..." |
+| Cache key is version + path, never the query | `crates/worker/src/pages/cache.rs` | `tools/worker-test/entry.test.mjs` "the Cache API key is...", "the query string is not part of the key" |
+| One canonical URL per page | `crates/worker/src/pages/routes.rs` | `crates/worker/src/pages/tests.rs` `routes_parse_to_one_canonical_url`; fuzz target `redirects` |
+
+The reader CSP sets no `script-src`: themes may ship any script and run with the site's trust.
+
+### Admin session
+
+| Control | Where | Test |
+|---|---|---|
+| PBKDF2 in the browser and on the server | `crates/auth/src/password.rs` | `crates/auth/src/password.rs` unit tests |
+| Sign-in limits: Turnstile after 5 failures, lock after 20, per hashed key | `crates/auth/src/ratelimit.rs`, `crates/worker/src/api/limit.rs` | `tools/worker-test/auth.test.mjs` "Turnstile is required after 5 failures...", "20 failures lock...", "30 concurrent wrong passwords..." |
+| Same answer for unknown user and wrong password | `crates/worker/src/api/auth.rs` | `tools/worker-test/auth.test.mjs` "login: unknown user and wrong password answer the same" |
+| `__Host-` session cookie, HttpOnly, Secure, SameSite=Strict, stored hashed | `crates/auth/src/session.rs` | `tools/worker-test/auth.test.mjs` "login: ok sets an exact cookie..." |
+| Origin check on every write with a cookie | `crates/worker/src/api/mod.rs` (`check_origin`) | `tools/worker-test/auth.test.mjs` "CSRF: POST without or with a foreign Origin is 403..." |
+| Admin CSP with a nonce, no inline script | `crates/worker/src/admin.rs` (`csp`) | `tools/worker-test/custom-code.test.mjs` |
+| Roles and permissions per route | `crates/model/src/lib.rs`, `crates/worker/src/api/v1/mod.rs` (`access`) | `tools/worker-test/packages.test.mjs` "only the owner manages packages...", `tools/worker-test/anonymity.test.mjs` "a writer session cannot..." |
+
+### API tokens
+
+| Control | Where | Test |
+|---|---|---|
+| `plb_` + 32 random bytes, stored as SHA-256 | `crates/auth/src/api_token.rs` | `crates/auth/src/api_token.rs` `new_tokens_are_random_prefixed_and_hashed` |
+| Scope never above the role | `crates/model/src/lib.rs`, `crates/worker/src/api/principal.rs` | `tools/worker-test/tokens.test.mjs` "Bearer: read < writer < owner..."; `token_scopes_are_pinned_ordered_and_capped_by_role` |
+| Revoked, expired, disabled, unknown: 401 | `crates/worker/src/api/principal.rs` | `tools/worker-test/tokens.test.mjs` "disabled user, expired, revoked, unknown: 401" |
+| Creating a token needs the password again | `crates/worker/src/api/tokens.rs` | `tools/worker-test/tokens.test.mjs` "create needs re-auth..." |
+| Write limits per user, per minute and per day | `crates/worker/src/limits.rs` | `tools/worker-test/rate-limits.test.mjs` |
+
+Reads have no per-token limit and a token may never expire: #672.
+
+### MCP (`/mcp`)
+
+| Control | Where | Test |
+|---|---|---|
+| API token only, never the cookie | `crates/worker/src/api/mcp/mod.rs` | `tools/worker-test/mcp.test.mjs` "no token, a session cookie, a bad token: 401" |
+| Origin check against DNS rebinding | `crates/worker/src/api/mcp/mod.rs` (`origin_allowed`) | `tools/worker-test/mcp.test.mjs` "Origin with no site origin set: loopback pages only"; `origin_rule` |
+| Tools filtered by the same route access | `crates/worker/src/api/mcp/mod.rs`, `crates/worker/src/api/mcp/tools.rs` | `tools/worker-test/mcp.test.mjs` "a read token lists no write tool" |
+| Body and argument caps | `crates/model/src/api/caps.rs` (`MCP_MAX_BODY`) | `tools/worker-test/mcp.test.mjs` "size and shape refusals"; `refuses_bad_arguments` |
+
+### Reader comments
+
+| Control | Where | Test |
+|---|---|---|
+| Turnstile on every post, refused when not configured | `crates/worker/src/comments/mod.rs` | `tools/worker-test/comments.test.mjs` "not configured..." |
+| Per-address limits, checked before siteverify | `crates/comments/src/gate.rs` | `tools/worker-test/comments.test.mjs` "5 valid attempts pass, the 6th is rate_limited...", "a flood of fake tokens..." |
+| Same-origin form posts only | `crates/worker/src/comments/mod.rs` (`origin_ok`) | `tools/worker-test/comments-own.test.mjs` "mine: no key, an unknown key, a blocked browser, a cross-site request..." |
+| Name, body and link limits; stable check | `crates/comments/src/rules.rs` (`check`) | `crates/comments/src/tests.rs`; fuzz target `comments` |
+| Comment Markdown: no raw HTML, http(s) links only, `rel=nofollow ugc noopener` | `crates/markdown/src/comment.rs` | `crates/markdown/tests/invariants.rs` `hostile_comments_render_safely`; `tools/worker-test/comments.test.mjs` "hostile Markdown is stored raw and rendered safe" |
+| Commenter key in a `__Host-` HttpOnly cookie | `crates/comments/src/trust.rs` | `crates/comments/src/trust_tests.rs` `the_cookie_is_host_prefixed_secure_http_only...` |
+
+### Outgoing webhooks
+
+| Control | Where | Test |
+|---|---|---|
+| SSRF policy on save and before every send | `crates/model/src/ssrf.rs`, `crates/webhook/src/deliver.rs` | `tools/worker-test/webhooks.test.mjs` "SSRF: refused URLs save nothing; a tampered row is checked again..."; `crates/model/src/ssrf.rs` unit tests |
+| Redirects never followed | `crates/worker/src/webhooks/http.rs` | `tools/worker-test/webhooks.test.mjs` "redirect: a 302 is not followed..." |
+| HMAC-signed body; secret sealed under `WEBHOOK_KEY` | `crates/webhook/src/sign.rs`, `crates/webhook/src/deliver.rs` | `tools/worker-test/webhooks.test.mjs` "success: one signed request..." |
+| Bounded retries and count | `crates/webhook/src/retry.rs` | `crates/webhook/src/retry.rs` `schedule_is_10_min_1_h_6_h_then_done`; `tools/worker-test/webhooks-api.test.mjs` "at most 15 webhooks..." |
+
+The policy reads the URL text and does no DNS lookup: #673.
+
+### Uploads and media
+
+| Control | Where | Test |
+|---|---|---|
+| Type sniffed from the bytes, size caps | `crates/model/src/image.rs`, `crates/model/src/api.rs` | `tools/worker-test/media-files.test.mjs` "text over its 5 MiB cap is 413...", `tools/worker-test/media-chunked.test.mjs` |
+| Served with `nosniff` and `CSP: sandbox`; other files as attachments | `crates/worker/src/media.rs` | `tools/worker-test/media-files.test.mjs` "a file used by a published post: anonymous 200 as an attachment, sniffing and scripts off"; `tools/worker-test/media-serve.test.mjs` |
+| Unused files private | `crates/worker/src/media.rs` | `tools/worker-test/media-files.test.mjs` "an unused file is a plain 404 to a stranger..." |
+| Location stripped; everything under anonymity mode | `crates/model/src/image_strip.rs`, `crates/worker/src/api/v1/media.rs` | `crates/model/src/image_strip.rs` `real_photos_lose_gps_and_keep_orientation`; `tools/worker-test/anonymity.test.mjs` "on: an upload loses every metadata block..." |
+
+Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag (tested as such in
+`tools/worker-test/media-scrubbed.test.mjs`; tokens may not set it). Decision 2026-12-07 browser scrub.
+
+### Theme and plugin packages
+
+| Control | Where | Test |
+|---|---|---|
+| Owner only | `crates/worker/src/api/v1/mod.rs` | `tools/worker-test/packages.test.mjs` "only the owner manages packages..." |
+| Zip caps (25 MiB, 500 members, no zip64), safe paths | `crates/worker/js/packages-zip.mjs`, `crates/worker/js/packages-check.mjs` (`safePath`) | `tools/worker-test/packages-zip-js.test.mjs` "a zip that breaks a rule is refused..." |
+| A signed zip pins its key | `crates/worker/js/packages-zip.mjs` | `tools/worker-test/packages-zip-js.test.mjs` "a signed zip pins its key..." |
+| Files served sandboxed from `/_pkg/` | `crates/worker/js/packages.mjs` | `tools/worker-test/packages-js.test.mjs` (header pinned) |
+| CLI theme push refuses secrets and unsafe names | `crates/cli` (`blog theme check`) | `crates/cli` theme tests |
+
+An installed theme or plugin is trusted code: its scripts run on reader pages with the site's
+origin. The owner decides what to install; plumblog checks the package, not its intent. Pushed
+themes' static files under `/_theme/` are served by Cloudflare with only the `_headers` rules:
+#674.
+
+### Update path
+
+| Control | Where | Test |
+|---|---|---|
+| Release key pinned in the Worker; minisign signature over the list | `crates/worker/src/api/v1/update.rs`, `crates/worker/js/update-minisign.mjs` | `tools/worker-test/update-api.test.mjs` "a bad signature is never offered..." |
+| Every file hash-checked against the signed index | `crates/worker/js/update-pack.mjs` | `tools/worker-test/update-api.test.mjs`, `tools/worker-test/update-deploy.test.mjs` |
+| Downloads from GitHub asset hosts only, redirects checked | `crates/worker/js/update-fetch.mjs`, `crates/cli/src/release/fetch.rs` | `tools/worker-test/package-updates.test.mjs` "a redirect to a refused host is not followed..."; `redirects_only_to_github_asset_hosts_over_https` |
+| The Cloudflare token never leaves the request | `crates/worker/js/update-token.mjs` | `tools/worker-test/update-deploy.test.mjs` "the token is in no answer, log row..." |
+| Release signed in CI, verified independently | `.github/workflows/release.yml` | the release job's own `minisign -V` step |
+| Dependencies audited, fuzzed nightly | `scripts/deps-audit`, `scripts/fuzz` | `scripts/deps-audit-test`; `check` job `dependency audit`; `.github/workflows/audit-nightly.yml`, `.github/workflows/fuzz-nightly.yml` |
+
+### Setup and first run
+
+| Control | Where | Test |
+|---|---|---|
+| Strong `SETUP_SECRET` required | `crates/auth/src/setup_secret.rs` | `crates/auth/src/setup_secret.rs` `strong_secrets_pass` and its refusals |
+| Wrong codes limited per address; one-time | `crates/worker/src/api/auth/first_run.rs` | `tools/worker-test/auth.test.mjs` "setup: wrong codes count per address...", "setup: right code creates the owner, signs in, consumes the code; second setup refused" |
+
+### Export and anonymity
+
+| Control | Where | Test |
+|---|---|---|
+| Exports owner-only, never hashes or tokens | `crates/worker/src/api/v1/export.rs` | `tools/worker-test/api-export.test.mjs` access matrix; "users: the raw JSON holds no password hash..." |
+| Anonymity mode: owner session only; no sign-in log; media_clean tokens reach nothing | `crates/worker/src/api/v1/anonymity*` | `tools/worker-test/anonymity.test.mjs` |
+
+## Gaps
+
+Each is an open issue; close it with a control and a test, then move the row above.
+
+- #672: no per-token rate limit on API or MCP reads, and tokens may never expire.
+- #673: the outgoing-fetch SSRF policy does no DNS check; a public name that resolves to a private
+  address relies on Cloudflare's fetch never reaching private networks.
+- #674: a pushed theme's `/_theme/` files (an `.html` or `.svg` among them) are served on the
+  site's origin with no sandbox CSP, unlike `/_pkg/`.
