@@ -28,7 +28,7 @@
   --space: 1.1em;      /* block gap outside posts */
   --line: calc(var(--fs) * var(--lh)); /* one body line: post spacing is counted in it, so text keeps one rhythm */
   --gutter: clamp(1rem, 4vw, 2rem);
-  /* Shapes, sizes and depth: the admin design language (docs/ARCHITECTURE.md, Design language). */
+  /* Shapes, sizes and depth: the admin design language (docs/design.md, Admin design language). */
   --r-sm: 4px;   /* inline code, kbd */
   --r-md: 6px;   /* checkboxes, small marks */
   --r-item: 10px; /* buttons, fields, menu and nav items, notices, code blocks, images: a button beside a field shares its corners */
