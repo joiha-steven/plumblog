@@ -11,10 +11,12 @@ pub mod finding;
 mod hardtext;
 pub mod install;
 mod installed;
+mod manifest_assets;
 mod motion;
 pub mod package;
 pub mod plugin;
 pub mod push;
+mod renamed;
 pub mod sample;
 mod secrets;
 pub mod store;
@@ -171,7 +173,8 @@ fn rename(src: &str, name: &str) -> String {
 /// # Errors
 /// The folder is unreadable, or the check found errors (the message lists every finding).
 pub fn check_theme(text: &Text, dir: &Path) -> Result<String, Failure> {
-    let files = DirFiles::read(dir).map_err(|e| dir_failure(text, dir, &e))?;
+    let mut files = DirFiles::read(dir).map_err(|e| dir_failure(text, dir, &e))?;
+    files.localize_convert_errors(text);
     finish(
         text,
         dir,

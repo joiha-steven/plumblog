@@ -94,8 +94,9 @@ error_rate = "Kết nối của bạn gửi quá nhiều bình luận. Đợi v�
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
-short = "{day} {month}, {year}"
+# shipped locales make in the chosen style: 15 characters for medium, 18 for full
+# (styles/date-full.css; longer ones wrap), 10 for short, which is ISO and has no pattern here.
+medium = "{day} {month}, {year}"
 month_1 = "thg 1"
 month_2 = "thg 2"
 month_3 = "thg 3"
@@ -108,6 +109,23 @@ month_9 = "thg 9"
 month_10 = "thg 10"
 month_11 = "thg 11"
 month_12 = "thg 12"
+# The full style (theme option date_style): {month} is one of the month_long_N names below.
+full = "{day} {month}, {year}"
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{day} {month}"
+medium_no_year = "{day} {month}"
+month_long_1 = "tháng 1"
+month_long_2 = "tháng 2"
+month_long_3 = "tháng 3"
+month_long_4 = "tháng 4"
+month_long_5 = "tháng 5"
+month_long_6 = "tháng 6"
+month_long_7 = "tháng 7"
+month_long_8 = "tháng 8"
+month_long_9 = "tháng 9"
+month_long_10 = "tháng 10"
+month_long_11 = "tháng 11"
+month_long_12 = "tháng 12"
 
 [tag]
 title = "#{name}"
@@ -162,6 +180,14 @@ credit_text = "Chữ của dòng ghi công"
 credit_text_help = "Chữ bạn muốn thay cho dòng đó, vẫn dẫn về plumblog. Để trống thì hiện \"Xuất bản bằng plumblog\" theo ngôn ngữ của người đọc."
 show_author = "Hiện tác giả trong bài"
 show_author_help = "Dòng tên tác giả dưới ngày đăng của bài. Tắt thì ẩn đi; công cụ tìm kiếm vẫn biết ai viết bài."
+date_style = "Kiểu ngày"
+date_style_help = "Cách ghi ngày đăng trong danh sách, trên bài và trong bình luận."
+# Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
+date_style_full = "Đầy đủ: 18 tháng 4, 2026"
+date_style_medium = "Vừa: 18 thg 4, 2026"
+date_style_short = "Ngắn: 2026-04-18"
+date_hide_year = "Ẩn năm với bài đăng trong năm nay"
+date_hide_year_help = "Bài trong năm nay ghi \"18 thg 4\" thay vì \"18 thg 4, 2026\". Bài các năm trước vẫn giữ năm. Vài ngày quanh Tết Dương lịch, mọi ngày đều ghi năm để người đọc ở múi giờ nào cũng thấy đúng."
 frame = "Đóng khung ảnh"
 frame_help = "Viền một khung liền quanh mỗi ảnh trong bài và quanh ảnh bìa của bài. Ảnh có gắn liên kết thì không có khung. Chú thích ảnh nằm ngoài khung."
 frame_width = "Độ dày khung"

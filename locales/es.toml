@@ -1603,6 +1603,10 @@ fix = "Cámbialo por uno con guion bajo, p. ej. \"{text}\" -> \"my_{text}\" (y t
 what = "La clave de texto `{key}` no tiene texto en el idioma {lang}, ni en inglés."
 fix = "Añade la clave a locales/en.toml y a los demás archivos de idioma que incluye el tema."
 
+[cli.finding.theme_renamed_key]
+what = "La clave de texto `{old}` ya no se lee: ahora se llama `{new}`, así que se muestra el texto del tema predeterminado en lugar del tuyo."
+fix = "Cambia `{old}` por `{new}` en todos los archivos de idioma del tema."
+
 [cli.finding.theme_page_problem]
 what = "Una página quedó incompleta: {detail}"
 fix = "Corrige la parte que indica el mensaje."
@@ -1868,12 +1872,6 @@ err_languages_over_d1 = "No se guardó nada. Cambiar los idiomas del sitio recon
 err_languages_over_d1_never = "No se guardó nada. Cambiar los idiomas del sitio reconstruye sus listas de entradas, unas {rows} escrituras en la base de datos, más de las {limit} que tu plan de Cloudflare permite en un día completo. En el plan Free, pasa primero el sitio a Workers Paid."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "No se guardó nada. Cambiar los idiomas del sitio reconstruye sus listas de entradas, unas {rows} escrituras en la base de datos, y a este token o cuenta le quedan hoy {left} de sus {limit}. Inténtalo de nuevo después de las {time} (00:00 UTC) o haz el cambio con la sesión del propietario."
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "No se guardó nada. Cambiar los idiomas del sitio reconstruye sus listas de entradas en un solo paso: unas {reads} lecturas y {rows} escrituras en la base de datos, más de lo que puede usar un guardado ({limit_reads} lecturas, {limit_rows} escrituras, una parte de lo que el plan gratuito de Cloudflare permite en un día). Añade los idiomas de uno en uno, para que cada guardado reconstruya menos. Si aun así se rechaza un solo idioma, pide ayuda en las incidencias de plumblog."
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "No se activó: el sitio tiene demasiadas entradas para activarlo en un solo guardado. No cambió nada. Si necesitas activarlo, pide ayuda en las incidencias de plumblog."
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1882,8 +1880,6 @@ err_multilang_off_over_d1 = "Sigue activado: no cambió nada. Desactivarlo recon
 err_multilang_off_over_d1_never = "Sigue activado: no cambió nada. Desactivarlo reconstruye tus listas de entradas, unas {rows} escrituras en la base de datos, más de las {limit} que tu plan de Cloudflare permite en un día completo. En el plan Free, pasa primero el sitio a Workers Paid."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "Sigue activado: no cambió nada. Desactivarlo reconstruye tus listas de entradas, unas {rows} escrituras en la base de datos, y a este token o cuenta le quedan hoy {left} de sus {limit}. Inténtalo de nuevo después de las {time} (00:00 UTC) o hazlo con la sesión del propietario."
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "Sigue activado: no cambió nada. El sitio tiene demasiadas entradas para desactivarlo en un solo guardado. Si necesitas desactivarlo, pide ayuda en las incidencias de plumblog."
 err_anonymity_on = "No se guardó: no puedes definir una zona horaria mientras el modo anónimo está activado."
 err_anonymity_unfinished = "El modo anónimo está activado, pero no terminó de borrarse la información anterior. Terminará por sí solo en un día."
 err_anonymity_unknown = "No pudimos saber si se activó el modo anónimo. Recarga la página para comprobarlo."
@@ -2419,6 +2415,16 @@ preview_offline_title = "La vista previa necesita conexión"
 preview_offline_hint = "Tu texto está guardado en este dispositivo. La vista previa volverá cuando estés en línea."
 preview_error_title = "No se pudo mostrar la vista previa"
 preview_error_hint = "Tu texto está a salvo. Inténtalo de nuevo en un momento, o sigue escribiendo y se intentará otra vez."
+preview_device = "Tamaño de la vista previa"
+preview_phone = "Móvil"
+preview_tablet = "Tableta"
+preview_desktop = "Escritorio"
+preview_device_tip = "{name}, {w} px de ancho"
+preview_scheme = "Colores de la vista previa"
+preview_light = "Claro"
+preview_dark = "Oscuro"
+preview_script_error = "Un script del tema falló en esta vista previa. Los lectores podrían ver lo mismo."
+preview_storage_blocked = "Un script del tema usó el almacenamiento del navegador, que la vista previa bloquea. Los lectores no se ven afectados."
 
 [admin.editor.upload]
 sending = "Subiendo {name}…"
@@ -2995,6 +3001,7 @@ comment_moderated = "Comentario moderado"
 media_missing_sizes = "Imágenes sin tamaños"
 api_limit_refused = "Límite alcanzado"
 package_file_missing = "Falta un archivo de tema o plugin"
+theme_engine_output_missing = "Faltan las fuentes del tema: súbelo de nuevo con un blog actual"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

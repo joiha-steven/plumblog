@@ -90,23 +90,6 @@ pub const UPLOAD_PARTS_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 /// a quarter of the plan's day (`plan::Limits::write_daily_rows`): one leaked token cannot spend
 /// more, leaving the owner and readers' comments room, while thousands of agent saves still fit.
 pub const WRITE_DAILY_ROWS_SETTING: &str = "write_daily_rows";
-/// D1 rows a `site_lang`/`site_languages` change (not a `multilang` flip) may read in its one
-/// settings statement (the listing rebuild, `crates/worker/src/api/v1/lang_budget.rs`): about
-/// 0.6 s of SQLite at the rate measured in decision 2026-12-01-language-change-budget, far
-/// below D1's 30 s per statement. A bound on one statement's time, so the same on every plan
-/// (the plan's day is not what limits it). Its writes have no per-save cap, only the plan's day
-/// (`plan::Limits::d1_daily_rows`) and the caller's: adding a language must keep working up to
-/// about 18,000 posts in pairs.
-pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
-/// D1 rows one `multilang` flip may read in its one settings statement
-/// (`crates/worker/src/api/v1/lang_budget.rs`): turning multilang on lists every frozen language
-/// again in one statement, so a site with several frozen languages could spend most of the Free
-/// day in one save. 2,000,000 reads are about 1.2 s of SQLite at the rate measured in decision
-/// 2026-12-01-language-change-budget; a bound on one statement's time, the same on every plan.
-pub const MULTILANG_FLIP_MAX_READS: i64 = 2_000_000;
-/// D1 rows one `multilang` flip may write: 40,000, two fifths of the Free day, on every plan
-/// (the statement's time bounds it, as for reads).
-pub const MULTILANG_FLIP_MAX_ROWS: i64 = 40_000;
 /// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
 /// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
 /// flight together cannot all pass just under the cap, and a typical one passes it by a row or
@@ -124,6 +107,11 @@ pub const MULTILANG_SETTING: &str = "multilang";
 /// last-used times, revoked tokens, used invites or time zone; the log keeps
 /// [`ANONYMITY_LOG_DAYS`]; public dates carry the day only; uploads lose every metadata block.
 pub const ANONYMITY_SETTING: &str = "anonymity";
+/// The site's current year for reader dates (`zone::settled_year`, a JSON number or `null`),
+/// written only by the daily job and only when it changes. Its write bumps the content version
+/// like any setting, so a cached page never keeps a year the calendar has left. Read by themes
+/// that drop the year from this year's dates; never by the API.
+pub const THIS_YEAR_SETTING: &str = "this_year";
 /// Days of system log kept while anonymity mode is on (90 otherwise).
 pub const ANONYMITY_LOG_DAYS: u32 = 7;
 

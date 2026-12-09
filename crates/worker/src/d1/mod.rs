@@ -17,9 +17,8 @@ mod auth;
 #[path = "../comments/d1.rs"]
 mod comments;
 mod folder_redirects;
-mod frozen_diff;
 mod generated_keys;
-mod lang_budget;
+mod lang_guard;
 mod log;
 mod log_sql;
 mod media;
@@ -52,8 +51,7 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, D1Result};
 
-pub(crate) use frozen_diff::{Fallbacks, FrozenDiff, SAVE_ROWS};
-pub(crate) use lang_budget::{DayUsage, LangCounters, SlugProbe, slug_clash_error};
+pub(crate) use lang_guard::{DayUsage, LangCounters, SlugProbe, slug_clash_error};
 pub(crate) use package_heads::ThemeRow;
 pub(crate) use posts::DuePost;
 pub(crate) use row::Row;
@@ -654,6 +652,7 @@ impl D1Store {
             "post_media",
             "revisions",
             "comments",
+            "commenters",
             "posts_fts",
             "posts",
             "redirects",

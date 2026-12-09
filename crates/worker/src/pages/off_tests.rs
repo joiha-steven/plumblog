@@ -30,20 +30,17 @@ fn f_user(
     })
 }
 
-/// The page without the language labels of its list rows (theme markup: a hidden name, then the
-/// codes group, in the meta line). Panics on markup it does not know, so a theme change cannot
-/// turn this into a loop or a silent no-op.
-fn unlabelled(html: &str) -> String {
+/// The page without the language chips of its list rows (theme markup: a `<p>` after each row's
+/// link). Panics on markup it does not know, so a theme change cannot turn this into a loop or a
+/// silent no-op.
+pub(super) fn unlabelled(html: &str) -> String {
     let (mut out, mut rest) = (String::new(), html);
-    while let Some(at) = rest.find("<span class=\"vh\">Also in") {
-        let group = rest[at..]
-            .find("class=\"lang-in\"")
-            .expect("a hidden name without its codes");
-        let end = rest[at + group..]
-            .find("</span></span>")
-            .expect("the codes group is not closed");
+    while let Some(at) = rest.find("<p class=\"lang-chips\">") {
+        let end = rest[at..]
+            .find("</p>")
+            .expect("the chips group is not closed");
         out += &rest[..at];
-        rest = &rest[at + group + end + "</span></span>".len()..];
+        rest = &rest[at + end + "</p>".len()..];
     }
     out + rest
 }
@@ -209,6 +206,7 @@ fn build(translations: bool, bare: bool) -> Fixture {
             body_html: Some("<p>Nice</p>\n".into()),
             status: CommentStatus::Approved,
             created_at: 1_500_000,
+            links: plumblog_store::CommentRefs::default(),
         }))
         .unwrap();
     }
@@ -226,6 +224,7 @@ fn build(translations: bool, bare: bool) -> Fixture {
             body_html: Some("<p>Hidden</p>\n".into()),
             status: CommentStatus::Approved,
             created_at: 1_500_000,
+            links: plumblog_store::CommentRefs::default(),
         }))
         .unwrap();
     }
@@ -335,13 +334,12 @@ fn a_translation_is_read_at_its_prefixed_url() {
     ] {
         assert!(!html.contains(gone), "{gone}");
     }
-    // The post head labels the group's languages: itself plain, the group's own page linked.
+    // The post head links the group's other languages as chips (the group's own page among
+    // them), never its own.
     assert!(
         html.contains(
-            "<span lang=\"vi\" aria-current=\"true\">VI</span>"
-        ) && html.contains(
-            "<a href=\"/m1\" hreflang=\"en\"><span aria-hidden=\"true\">EN</span><span class=\"vh\" lang=\"en\">English</span></a>"
-        ),
+            "<a href=\"/m1\" hreflang=\"en\"><span aria-hidden=\"true\" lang=\"en\">EN</span><span class=\"vh\">Also in: <span lang=\"en\">English</span></span></a>"
+        ) && !html.contains("hreflang=\"vi\"><span aria-hidden"),
         "{html}"
     );
     // Where the group's own post is another language's original, it is linked at the root.
@@ -397,7 +395,7 @@ fn a_legacy_translation_with_a_router_owned_slug_is_not_advertised() {
     let m5 = run(f.db.find_post("en", "m5")).unwrap().unwrap().id;
     let labels = |db: &MemoryStore| {
         let all = get(db, "/").1 + &get(db, "/page/2").1 + &get(db, "/page/3").1;
-        all.matches("class=\"lang-in\"").count()
+        all.matches("class=\"lang-chips\"").count()
     };
     let before = labels(&f.db);
     f.post("vi", "archive", 1520, Some(m5), PostKind::Post);
@@ -471,7 +469,9 @@ fn lists_link_the_plain_url_and_label_the_translations() {
     for path in ["/", "/page/2", "/tag/t", "/series/s", "/author/alice"] {
         let (status, html) = get(&db, path);
         assert_eq!(status, 200, "{path}");
-        // No row is a translation's, no language switcher, no by_lang badge.
+        // No row is a translation's, no language switcher, no by_lang badge: only the chips
+        // after a row link a translation.
+        let html = unlabelled(&html);
         for gone in [
             "/vi/",
             "/fr/",
@@ -483,20 +483,21 @@ fn lists_link_the_plain_url_and_label_the_translations() {
         }
         assert!(!html.contains("m1-vi") && !html.contains("m2-fr"), "{path}");
     }
-    // A row with a translation names its languages in the meta line, as plain text (the row is
-    // one link): the shown version marked, the codes hidden from screen readers, which get the
-    // other languages' names.
+    // A row with a translation links its other languages as chips after the row (the row is
+    // one link), never the shown one; screen readers get each language's name.
     let all = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
     assert!(
-        all.contains("<span aria-current=\"true\">EN</span><span>VI</span>")
-            && all.contains("Also in: <span lang=\"vi\">Ti\u{1ebf}ng Vi\u{1ec7}t</span></span>"),
+        all.contains(
+            "<a href=\"/vi/m1-vi\" hreflang=\"vi\"><span aria-hidden=\"true\" lang=\"vi\">VI</span><span class=\"vh\">Also in: <span lang=\"vi\">Ti\u{1ebf}ng Vi\u{1ec7}t</span></span></a>"
+        ),
         "{all}"
     );
-    assert!(all.contains("<span aria-current=\"true\">EN</span><span>FR</span>"));
-    // The original's row is in vi with its fr translation; a post with none has no labels.
-    assert!(all.contains("<span>FR</span><span aria-current=\"true\">VI</span>"));
-    assert_eq!(all.matches("class=\"lang-in\"").count(), 3);
-    assert!(!all.contains("href=\"/vi/m1-vi\"") && !all.contains("href=\"/fr/"));
+    // m2's row and the original's (in vi, with its fr translation) each link fr; a post with
+    // none has no chips, and no row offers the language it shows.
+    assert_eq!(all.matches("lang=\"fr\">FR</span>").count(), 2);
+    assert_eq!(all.matches("lang=\"vi\">VI</span>").count(), 1);
+    assert!(!all.contains("lang=\"en\">EN</span>"));
+    assert_eq!(all.matches("class=\"lang-chips\"").count(), 3);
     // The original is listed once, at its plain URL, and is its own text's language.
     let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
     assert_eq!(home.matches("href=\"/ban-goc\"").count(), 1);
@@ -670,9 +671,11 @@ fn by_lang_keeps_prefixed_urls_and_marks() {
     );
     assert!(!home.contains("class=\"lang-badge\""));
     assert!(home.contains("hreflang=\"vi\""));
-    // Labels in by_lang too: the en row of m1 names its two languages, the vi home the same
+    // Chips in by_lang too: the en row of m1 links its vi version, the vi home the same
     // group the other way round; the post page links the other version at its prefixed URL.
-    assert!(home.contains("<span aria-current=\"true\">EN</span><span>VI</span>"));
+    assert!(home.contains(
+        "<a href=\"/vi/m1-vi\" hreflang=\"vi\"><span aria-hidden=\"true\" lang=\"vi\">VI</span>"
+    ));
     assert!(
         get(&db, "/m1")
             .1
@@ -681,13 +684,15 @@ fn by_lang_keeps_prefixed_urls_and_marks() {
     let vi_home = get(&db, "/vi/").1 + &get(&db, "/vi/page/2").1 + &get(&db, "/vi/page/3").1;
     assert!(vi_home.contains("href=\"/vi/ban-goc\""));
     assert!(
-        vi_home.contains("<span>EN</span><span aria-current=\"true\">VI</span>"),
+        vi_home.contains(
+            "<a href=\"/m1\" hreflang=\"en\"><span aria-hidden=\"true\" lang=\"en\">EN</span>"
+        ),
         "{vi_home}"
     );
     // A one-language site shows no label.
     let one = build(true, false);
     run(one.db.put_setting("site_languages", "[]", 3)).unwrap();
-    assert!(!get(&one.db, "/").1.contains("class=\"lang-in"));
+    assert!(!get(&one.db, "/").1.contains("class=\"lang-chips"));
 }
 
 /// The labels' read (the versions of a page's posts, one statement) happens only on a site that
@@ -770,6 +775,8 @@ fn the_archive_lists_the_representatives() {
     ] {
         let (status, html) = get(&db, path);
         assert_eq!(status, 200, "{path}");
+        // No row is a translation's (the chips after a row link them).
+        let html = unlabelled(&html);
         assert!(!html.contains("/vi/") && !html.contains("/fr/"), "{path}");
         for gone in ["m1-vi", "m5-vi", "m2-fr", "ban-goc-fr"] {
             assert!(!html.contains(gone), "{path}: {gone}");

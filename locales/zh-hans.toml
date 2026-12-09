@@ -1603,6 +1603,10 @@ fix = "请给它加上下划线，例如把“{text}”改为“my_{text}”（�
 what = "文本键 `{key}` 在语言 {lang} 和英语中都没有文本。"
 fix = "请把这个键添加到 locales/en.toml，以及主题提供的其他语言文件中。"
 
+[cli.finding.theme_renamed_key]
+what = "文本键 `{old}` 已不再读取：它已改名为 `{new}`，因此显示的是默认主题的文字，而不是你的。"
+fix = "在主题附带的每个语言文件中，把 `{old}` 改为 `{new}`。"
+
 [cli.finding.theme_page_problem]
 what = "有一个页面没有渲染完整：{detail}"
 fix = "请修复提示中指出的部分。"
@@ -1868,12 +1872,6 @@ err_languages_over_d1 = "没有保存任何内容。更改站点语言会重建�
 err_languages_over_d1_never = "没有保存任何内容。更改站点语言会重建文章列表，约需 {rows} 次数据库写入，超过了你的 Cloudflare 套餐一整天允许的 {limit} 次。在免费版上，请先把站点升级到 Workers Paid。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "没有保存任何内容。更改站点语言会重建文章列表，约需 {rows} 次数据库写入，而这个令牌或账号今天的 {limit} 次中只剩 {left} 次。请在 {time}（00:00 UTC）之后再试，或以所有者身份登录后再更改。"
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "没有保存任何内容。更改站点语言会一次性重建文章列表：约需 {reads} 次数据库读取和 {rows} 次写入，超过了单次保存的上限（{limit_reads} 次读取、{limit_rows} 次写入，约为 Cloudflare 免费套餐一天额度的一部分）。请一次只加回一种语言，让每次保存重建得少一些。如果单独一种语言仍被拒绝，请到 plumblog 的 issues 中求助。"
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "未能开启：站点的文章太多，无法在一次保存中开启。没有任何更改。如果你需要开启，请到 plumblog 的 issues 中求助。"
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1882,8 +1880,6 @@ err_multilang_off_over_d1 = "仍为开启：没有任何更改。关闭它会重
 err_multilang_off_over_d1_never = "仍为开启：没有任何更改。关闭它会重建文章列表，约需 {rows} 次数据库写入，超过了你的 Cloudflare 套餐一整天允许的 {limit} 次。在免费版上，请先把站点升级到 Workers Paid。"
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "仍为开启：没有任何更改。关闭它会重建文章列表，约需 {rows} 次数据库写入，而这个令牌或账号今天的 {limit} 次中只剩 {left} 次。请在 {time}（00:00 UTC）之后再试，或以所有者身份登录后再操作。"
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "仍为开启：没有任何更改。站点的文章太多，无法在一次保存中关闭。如果你需要关闭，请到 plumblog 的 issues 中求助。"
 err_anonymity_on = "未保存：开启匿名模式期间无法设置时区。"
 err_anonymity_unfinished = "匿名模式已开启，但旧数据没有清理完。它会在一天内自动完成。"
 err_anonymity_unknown = "我们无法确认匿名模式是否已开启。请刷新页面查看。"
@@ -2419,6 +2415,16 @@ preview_offline_title = "预览需要网络连接"
 preview_offline_hint = "你的文字已保存在这台设备上。恢复网络后即可预览。"
 preview_error_title = "无法显示预览"
 preview_error_hint = "你的文字是安全的。请稍后再试，或继续写作，系统会自动重试。"
+preview_device = "预览尺寸"
+preview_phone = "手机"
+preview_tablet = "平板"
+preview_desktop = "桌面"
+preview_device_tip = "{name}，宽 {w} px"
+preview_scheme = "预览配色"
+preview_light = "浅色"
+preview_dark = "深色"
+preview_script_error = "主题的脚本在此预览中出错。读者可能会遇到同样的问题。"
+preview_storage_blocked = "主题的脚本使用了浏览器存储，预览会阻止这一点。读者不受影响。"
 
 [admin.editor.upload]
 sending = "正在上传 {name}…"
@@ -2995,6 +3001,7 @@ comment_moderated = "评论已审核"
 media_missing_sizes = "缺少尺寸的图片"
 api_limit_refused = "已达限额"
 package_file_missing = "主题或插件文件缺失"
+theme_engine_output_missing = "主题字体缺失：请用最新的 blog 重新推送主题"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

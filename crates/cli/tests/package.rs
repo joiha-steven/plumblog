@@ -505,11 +505,23 @@ fn plugin_and_package_fixtures() -> Vec<Fixture> {
     ]
 }
 
+/// Locale files: a key the default theme renamed, still set under its old name.
+fn locale_fixtures() -> Vec<Fixture> {
+    vec![(Kind::ThemeRenamedKey, Target::Theme, |d| {
+        std::fs::write(
+            d.join("locales/fr.toml"),
+            "[date]\nshort = \"{day} {month} {year}\"\n",
+        )
+        .unwrap();
+    })]
+}
+
 #[test]
 fn every_rule_has_a_fixture_that_triggers_it() {
     let mut fixtures = theme_fixtures();
     fixtures.extend(file_fixtures());
     fixtures.extend(plugin_and_package_fixtures());
+    fixtures.extend(locale_fixtures());
     for kind in Kind::ALL {
         let fixture = fixtures.iter().filter(|f| f.0 == kind).count();
         let exempt = EXEMPT.iter().filter(|e| e.0 == kind).count();

@@ -37,6 +37,13 @@ pub fn core_css_names() -> Vec<&'static str> {
 }
 
 impl Theme {
+    /// The theme declares `[typography] engine` but was converted by a `blog` that did not run
+    /// it (an older one), so its fonts are missing: re-push with a current `blog`.
+    #[must_use]
+    pub fn engine_output_missing(&self) -> bool {
+        self.shared.engine_output_missing
+    }
+
     /// What the theme's `core_css` asks for that this core does not ship, each name once.
     #[must_use]
     pub fn unknown_core_css(&self) -> Vec<&str> {

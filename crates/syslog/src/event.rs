@@ -52,6 +52,11 @@ stable_codes! {
         // crates/worker/js/packages.mjs (the asset route), once per file of a version. Subject: the package
         // (`id version`); fields `kind`, `hash` (16 hex) and `path`. Fix: upload that zip again.
         PackageFileMissing => "package.file_missing",
+        // A pushed theme declares `[typography] engine` but its document has no engine output:
+        // an older `blog` pushed it, so it renders without its fonts. Written by
+        // crates/worker/src/theme_log.rs when the isolate loads the theme, once per theme
+        // version. Subject: `<name> <version>`. Fix: push the theme again with a current `blog`.
+        ThemeEngineOutputMissing => "theme.engine_output_missing",
     }
 }
 
@@ -117,6 +122,7 @@ impl EventKind {
             | Self::OwnerReset
             | Self::MediaMissingSizes
             | Self::PackageFileMissing
+            | Self::ThemeEngineOutputMissing
             | Self::LimitRefused => Severity::Warning,
             Self::Error => Severity::Error,
         }
@@ -376,6 +382,10 @@ mod tests {
                 (EventKind::MediaMissingSizes, "media.missing_sizes"),
                 (EventKind::LimitRefused, "api.limit_refused"),
                 (EventKind::PackageFileMissing, "package.file_missing"),
+                (
+                    EventKind::ThemeEngineOutputMissing,
+                    "theme.engine_output_missing"
+                ),
             ]
         );
         for k in EventKind::ALL {

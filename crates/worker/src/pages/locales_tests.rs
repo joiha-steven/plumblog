@@ -15,7 +15,10 @@ fn cacheable_without_asset(path: &str) -> bool {
     let store = Db(&MemoryStore::default());
     let out = run(render_with_ready(
         &crate::theme_runtime::build(None).unwrap(),
-        false,
+        super::Fixed {
+            ready: false,
+            year: "",
+        },
         SampleSource::get(),
         &store,
         &store,
@@ -85,7 +88,7 @@ fn the_theme_speaks_the_asset_languages_once_it_is_fed_to_the_loader() {
 fn a_page_rendered_with_the_early_choice_stays_uncached_after_the_asset_loads() {
     // Request A chooses its theme while the asset is not in...
     set_test_langs(Some(&["en", "vi", "ja"]));
-    let choice = crate::theme_runtime::choose();
+    let choice = crate::theme_runtime::choose("");
     assert!(!choice.ready);
     // ...request B loads it while A awaits storage (the global now says ready)...
     set_test_langs(None);

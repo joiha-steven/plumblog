@@ -927,6 +927,16 @@ pub(in crate::d1) mod plans {
         ] {
             c.execute_batch(sql).unwrap();
         }
+        // The columns of 0041 the comment statements name (its trigger needs a later `site`
+        // than this schema has).
+        c.execute_batch(
+            "ALTER TABLE comments ADD COLUMN commenter_id INTEGER; \
+             ALTER TABLE comments ADD COLUMN author_user_id INTEGER; \
+             ALTER TABLE comments ADD COLUMN reply_to_id INTEGER; \
+             ALTER TABLE comments ADD COLUMN edited_at INTEGER; \
+             ALTER TABLE comments ADD COLUMN edit_locked INTEGER NOT NULL DEFAULT 0;",
+        )
+        .unwrap();
         // Rows, so the plan is the one a site with posts gets (no ANALYZE: D1 has none to
         // offer): 2,000 published posts in 1,000 two-language groups, some pages and drafts.
         c.execute_batch(

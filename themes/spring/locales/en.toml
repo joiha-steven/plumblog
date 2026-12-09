@@ -97,9 +97,10 @@ error_rate = "Too many comments from your connection. Please wait a few minutes.
 
 [date]
 # The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
-# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
+# shipped locales make in the chosen style: 15 characters for medium, 18 for full
+# (styles/date-full.css; longer ones wrap), 10 for short, which is ISO and has no pattern here.
 # Post dates in lists and post headers; {month} is one of the month_N names below.
-short = "{month} {day}, {year}"
+medium = "{month} {day}, {year}"
 month_1 = "Jan"
 month_2 = "Feb"
 month_3 = "Mar"
@@ -112,6 +113,23 @@ month_9 = "Sep"
 month_10 = "Oct"
 month_11 = "Nov"
 month_12 = "Dec"
+# The full style (theme option date_style): {month} is one of the month_long_N names below.
+full = "{month} {day}, {year}"
+# The same without the year: a post from the site's current year (theme option date_hide_year).
+full_no_year = "{month} {day}"
+medium_no_year = "{month} {day}"
+month_long_1 = "January"
+month_long_2 = "February"
+month_long_3 = "March"
+month_long_4 = "April"
+month_long_5 = "May"
+month_long_6 = "June"
+month_long_7 = "July"
+month_long_8 = "August"
+month_long_9 = "September"
+month_long_10 = "October"
+month_long_11 = "November"
+month_long_12 = "December"
 
 [tag]
 title = "#{name}"
@@ -167,6 +185,14 @@ credit_text = "Credit line text"
 credit_text_help = "Your own words for that line, still linking to plumblog. Leave empty to show \"Published with plumblog\" in the reader's language."
 show_author = "Show the author on posts"
 show_author_help = "The \"By\" line under a post's date. Off hides it; search engines still know who wrote the post."
+date_style = "Date style"
+date_style_help = "How post dates read in lists, on posts and in comments."
+# Each example is the date the choice renders for 2026-04-18 (crates/render/tests/dates_langs.rs).
+date_style_full = "Full: April 18, 2026"
+date_style_medium = "Medium: Apr 18, 2026"
+date_style_short = "Short: 2026-04-18"
+date_hide_year = "Hide the year for this year's posts"
+date_hide_year_help = "Posts from this year show \"Apr 18\" instead of \"Apr 18, 2026\". Older posts keep their year. For a couple of days around New Year every date shows its year, so readers in every time zone see the right one."
 frame = "Frame pictures"
 frame_help = "Puts a solid frame around each picture in a post and around the post's cover. A picture that is also a link gets no frame. Captions stay outside the frame."
 frame_width = "Frame width"

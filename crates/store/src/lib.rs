@@ -37,14 +37,14 @@ pub use auth::{
     PasskeyStore, Proof, Session, SessionStore, TokenLookup, TokenStore,
 };
 pub use comments::{
-    Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation,
-    NewComment, QueuedComment,
+    Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentRefs, CommentStatus, CommentStore,
+    Commenter, CommenterId, CommenterStatus, Moderation, NewComment, NewCommenter, QueuedComment,
 };
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{
-        BODY_MAX, LINKS_MAX, NAME_MAX, SETTING_ENABLED, check, is_open, moderate, set_site_enabled,
-        site_enabled, submit,
+        BODY_MAX, LINKS_MAX, NAME_MAX, Posted, SETTING_ENABLED, check, delete_own, edit_own,
+        is_open, moderate, set_site_enabled, site_enabled, submit, submit_as,
     };
 }
 pub use folder_redirects::{

@@ -68,6 +68,7 @@ fn site() -> Site {
         footer: "Footer".into(),
         zone: plumblog_render::Zone::UTC,
         day_only: false,
+        this_year: None,
         nav: vec![],
         footer_nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
@@ -517,7 +518,8 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
-        ("assets/fonts/faces.css", ""),
+        ("styles/date-full.css", ""),
+        ("styles/date-short.css", ""),
         (
             "templates/404.html",
             "{% extends \"base.html\" %}{% block main %}<p>{{ t(\"notfound.title\") }}</p>{% endblock %}",
@@ -545,7 +547,8 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
-        ("assets/fonts/faces.css", ""),
+        ("styles/date-full.css", ""),
+        ("styles/date-short.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
     let theme = Theme::load(&&broken[..], Some(&default), Vec::new(), "/a").unwrap();
@@ -657,7 +660,8 @@ fn post_flags_reach_templates() {
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
-        ("assets/fonts/faces.css", ""),
+        ("styles/date-full.css", ""),
+        ("styles/date-short.css", ""),
         (
             "templates/post.html",
             "{{ post.has_code }} {{ post.has_math }} {{ post.has_embed }} {{ post.reading_minutes }}",
@@ -2240,4 +2244,83 @@ fn a_display_formula_is_boxed_and_the_box_has_a_name() {
     let boxed = "<li><span class=\"math-scroll\"><math display=\"block\">";
     assert!(html.contains(boxed), "{html}");
     assert!(html.contains("data-scroll-math=\"Formula, scrolls sideways\""));
+}
+
+/// Spring takes its fonts from the typography engine: the page carries the engine's font rules
+/// and variables in front of the theme's own CSS, and a refused `[typography]` is a typed
+/// problem, not a page with no fonts.
+#[test]
+fn spring_fonts_come_from_the_engine_and_a_bad_declaration_is_a_typed_problem() {
+    let files = theme_files();
+    assert!(!files.iter().any(|(p, _)| p == "assets/fonts/faces.css"));
+    let html = load(&files, &BTreeMap::new())
+        .render(&site(), &page("en"), &Body::NotFound { recent: &[] })
+        .unwrap();
+    let face = html.find("font-family:Inter-Display-fallback").unwrap();
+    let vars = html.find("--ty-head-font:\"Inter Display\"").unwrap();
+    let own = html.find("--fs:var(--ty-size").unwrap();
+    assert!(
+        face < vars && vars < own,
+        "faces, engine variables, then the theme"
+    );
+    assert!(
+        html.contains("/theme/assets/fonts/inter-latin.woff2"),
+        "font URLs sit under the theme's assets"
+    );
+
+    // A refused `[typography]` fails where the engine runs, when `theme.toml` is converted
+    // (blog check, push, the Worker's build), with the key and values of the reason.
+    let source = files
+        .iter()
+        .find(|(p, _)| p == "theme.toml")
+        .map(|(_, t)| t.clone())
+        .unwrap();
+    let bad = source.replace("font_set = \"writer\"", "font_set = \"nope\"");
+    let err = plumblog_render::convert::file("theme.toml", &bad).unwrap_err();
+    assert!(err.contains("typography.error.unknown_set"), "{err}");
+    // Level 0 alone writes no fonts and is no error: the theme keeps what it has.
+    let level0 = source.replace("engine = 1\nfont_set = \"writer\"", "level0 = 1");
+    let json = plumblog_render::convert::file("theme.toml", &level0).unwrap();
+    assert!(!json.contains("faces_css"), "level 0 writes no fonts");
+}
+
+#[test]
+fn a_theme_pushed_by_an_older_blog_is_flagged_for_the_missing_engine_output() {
+    let files = theme_files();
+    let old = Theme::load(
+        &common::runtime_older_blog(files.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/theme/assets",
+    )
+    .unwrap();
+    assert!(old.engine_output_missing());
+    assert!(!load(&files, &BTreeMap::new()).engine_output_missing());
+}
+
+#[test]
+fn a_set_with_no_font_files_is_not_flagged_as_pushed_by_an_older_blog() {
+    // `system` has no font files, so no faces: its variables still come out, which is how
+    // the loader knows the engine ran.
+    let files: Vec<(String, String)> = theme_files()
+        .into_iter()
+        .map(|(p, t)| {
+            let t = if p == "theme.toml" {
+                t.replace("font_set = \"writer\"", "font_set = \"system\"")
+            } else {
+                t
+            };
+            (p, t)
+        })
+        .collect();
+    let theme = load(&files, &BTreeMap::new());
+    assert!(!theme.engine_output_missing());
+    let html = theme
+        .render(&site(), &page("en"), &Body::NotFound { recent: &[] })
+        .unwrap();
+    assert!(
+        !html.contains("@font-face{font-family:Inter"),
+        "no face for a system set"
+    );
+    assert!(html.contains("--ty-font:"), "its variables are there");
 }
