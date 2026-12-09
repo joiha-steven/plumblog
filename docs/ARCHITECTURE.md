@@ -603,6 +603,7 @@ Language tags are normalised first (`vi-VN` is `vi`; `zh`, `zh-CN` are `zh-hans`
 | Browser | admin flows in Node with a DOM (`scripts/admin-test`); the admin in WebKit (`scripts/webkit-smoke`) | CI |
 | Performance | Lighthouse 100 + CLS 0 (skills `admin-lighthouse`, `reader-lighthouse`); CPU scaling (`scripts/check`), budgets (`scripts/perf`) | local, CI |
 | Migrations | applied to the latest demo backup, no rows lost (skill `migration-drill`) | local |
+| Dependencies | licenses, bans, sources always; known advisories (RustSec, npm) when a manifest or lockfile changes and nightly on main, a finding opening a `security` issue (`scripts/deps-audit`, `deny.toml`, `tools/audit-allow.json`) | CI, nightly |
 
 Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users never need it.
 

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Tests the exception rule of scripts/deps-audit: every deny.toml exception needs a reason,
+# whatever TOML form it is written in. No network, no cargo-deny.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "deps-audit-test: FAIL: $1" >&2; exit 1; }
+if ! { command -v python3.13 || command -v python3.12 || command -v python3.11 || python3 -c 'import tomllib'; } > /dev/null 2>&1; then
+  [ -z "${CI:-}" ] || fail "CI needs Python 3.11+ (tomllib)"
+  echo "deps-audit-test: note: no Python 3.11+ here; skipped (CI runs it)"
+  exit 0
+fi
+
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+n=0
+expect() { # expect pass|refuse "<name>" "<toml>"
+  n=$((n + 1))
+  printf '%s\n' "$3" > "$dir/$n.toml"
+  local rc=0
+  scripts/deps-audit reasons "$dir/$n.toml" > "$dir/$n.log" 2>&1 || rc=$?
+  case "$1" in
+    pass) [ "$rc" -eq 0 ] || { cat "$dir/$n.log" >&2; fail "$2: refused, should pass"; } ;;
+    refuse) [ "$rc" -eq 1 ] || fail "$2: exit $rc, should be refused (1)" ;;
+  esac
+}
+
+expect pass "the repo's deny.toml" "$(cat deny.toml)"
+expect pass "a table with a reason" '[advisories]
+ignore = [{ id = "RUSTSEC-2026-0001", reason = "dev only" }]'
+expect pass "no exceptions at all" '[advisories]'
+expect refuse "a bare id" '[advisories]
+ignore = ["RUSTSEC-2026-0001"]'
+expect refuse "a table without reason" '[advisories]
+ignore = [{ id = "RUSTSEC-2026-0001" }]'
+expect refuse "a crate entry without reason" '[advisories]
+ignore = [{ crate = "foo@1.0.0" }]'
+expect refuse "a blank reason" '[advisories]
+ignore = [{ id = "RUSTSEC-2026-0001", reason = "  " }]'
+expect refuse "a ] inside a reason hides the next entry" '[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0001", reason = "see [1]" },
+  { id = "RUSTSEC-2026-0002" },
+]'
+expect refuse "an entry on several lines without reason" '[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0001",
+    crate = "foo" },
+]'
+expect refuse "a bans.skip without reason" '[bans]
+skip = [{ crate = "syn@1" }]'
+expect refuse "a licenses exception without reason" '[licenses]
+exceptions = [{ crate = "ring", allow = ["OpenSSL"] }]'
+expect refuse "a file that is not TOML" 'ignore = [ "unclosed'
+echo "deps-audit-test: ok ($n cases)"
