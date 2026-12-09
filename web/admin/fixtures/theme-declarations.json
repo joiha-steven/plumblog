@@ -937,6 +937,60 @@
           "choices": [],
           "max_len": null,
           "max_items": null
+        },
+        {
+          "key": "date_style",
+          "label": "Formato de fecha",
+          "help": "Cómo se muestran las fechas en las listas, en las entradas y en los comentarios.",
+          "type": "choice",
+          "label_key": "options.date_style",
+          "help_key": "options.date_style_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": "medium",
+          "choices": [
+            {
+              "label": "Completo: 18 de abril de 2026",
+              "value": "full",
+              "label_key": "options.date_style_full"
+            },
+            {
+              "label": "Medio: 18 abr 2026",
+              "value": "medium",
+              "label_key": "options.date_style_medium"
+            },
+            {
+              "label": "Corto: 2026-04-18",
+              "value": "short",
+              "label_key": "options.date_style_short"
+            }
+          ],
+          "max_len": null,
+          "max_items": null
+        },
+        {
+          "key": "date_hide_year",
+          "label": "Ocultar el año en las entradas de este año",
+          "help": "Las entradas de este año muestran «18 abr» en lugar de «18 abr 2026». Las de años anteriores conservan el año. Durante un par de días alrededor de Año Nuevo, todas las fechas muestran el año, para que los lectores de cualquier zona horaria vean el correcto.",
+          "type": "toggle",
+          "label_key": "options.date_hide_year",
+          "help_key": "options.date_hide_year_help",
+          "group": "reading",
+          "icon": null,
+          "token": null,
+          "min": null,
+          "max": null,
+          "step": null,
+          "format": null,
+          "default": false,
+          "choices": [],
+          "max_len": null,
+          "max_items": null
         }
       ]
     }
