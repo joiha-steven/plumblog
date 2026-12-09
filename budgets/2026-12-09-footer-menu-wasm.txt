@@ -1,0 +1,2 @@
+# why: the editable footer menu (index items, the second menu's read and labels, the S1 presence re-read). Same machine, same toolchain: main 1640027, this branch 1642167 (+2140). CI main 1639132 + 2140 = 1641272 against a cap of 1640274: +998, +3 margin.
+wasm-gzip 1001

@@ -1,2 +1,2 @@
-# why: main measures shell 26970 against a cap of 26970 (zero headroom). The footer-menu PR changes only lazy chunks (options, menu), yet the shell measured 26971: its import map names those chunks by content hash, and a new hash gzips one byte differently. +1 measured, +15 so the next lazy-chunk edit does not fail on hash noise alone.
-shell 16
+# why: after merging main, the shell measures 26971 against main's 26970 at a cap of 26970. Only lazy chunks changed (options, menu); the shell's import map names them by content hash, and the new hashes gzip one byte differently. +1 measured, +3 margin.
+shell 4
