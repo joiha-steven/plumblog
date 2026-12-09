@@ -216,15 +216,35 @@ test("fixtures: theme and plugin declarations match SHAPES.option_declarations a
   const theme = JSON.parse(readFileSync(new URL("web/admin/fixtures/theme-declarations.json", root), "utf8"));
   const plugins = JSON.parse(readFileSync(new URL("web/admin/fixtures/plugins.json", root), "utf8"));
   assert.deepEqual(check("theme_list", { themes: theme.themes }), []);
-  const all = [theme.declarations, ...Object.values(plugins.declarations)].flatMap((d) => [d.en, d.vi]);
+  // Spring also has es (the mock serves it, so a Spanish shot shows its longer labels); plugins have en and vi.
+  const all = [theme.declarations, ...Object.values(plugins.declarations)].flatMap((d) => [d.en, d.vi, ...(d.es ? [d.es] : [])]);
   for (const d of all) assert.deepEqual(check("option_declarations", d), [], d.name);
   const types = new Set(all.flatMap((d) => d.options.map((o) => o.type)));
   assert.deepEqual([...types].sort(), [...gen.OPTION_TYPES].sort(), "every field type appears in the fixtures");
   // Same keys in both languages, so a screen never differs by language.
   for (const d of [theme.declarations, ...Object.values(plugins.declarations)]) {
     assert.deepEqual(d.en.options.map((o) => o.key), d.vi.options.map((o) => o.key));
+    if (d.es) assert.deepEqual(d.en.options.map((o) => o.key), d.es.options.map((o) => o.key));
   }
   assert.deepEqual(Object.keys(plugins.declarations).sort(), plugins.plugins.map((p) => p.name).sort());
+});
+
+test("fixtures: Spring's es declarations say what themes/spring/locales/es.toml says", () => {
+  const es = JSON.parse(readFileSync(new URL("web/admin/fixtures/theme-declarations.json", root), "utf8")).declarations.es;
+  // `options.x` keys live under the toml's [options] table as `x = "..."`: only that table, so a `credit` in
+  // [footer] is never compared by accident.
+  const toml = /^\[options\]\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(readFileSync(new URL("themes/spring/locales/es.toml", root), "utf8"))[1];
+  const text = (key) => {
+    const name = key.replace(/^options\./, "");
+    const m = new RegExp(`^${name} = "(.*)"$`, "m").exec(toml);
+    assert.ok(m, `es.toml has ${name}`);
+    return m[1].replace(/\\"/g, '"');
+  };
+  const pairs = [
+    ...es.groups.flatMap((g) => [[g.label, g.label_key], ...(g.help_key ? [[g.help, g.help_key]] : [])]),
+    ...es.options.flatMap((o) => [[o.label, o.label_key], ...(o.help_key ? [[o.help, o.help_key]] : []), ...(o.choices ?? []).map((c) => [c.label, c.label_key])]),
+  ];
+  for (const [shown, key] of pairs) assert.equal(shown, text(key), key);
 });
 
 test("mock: themes, declarations in the asked language, options and plugin switches", async () => {

@@ -29,7 +29,7 @@ const themeRow = (x: ThemeInfo): HTMLElement =>
 const themeList = (themes: ThemeInfo[]): HTMLElement =>
   h(
     "section",
-    { class: "sec", "aria-label": t("admin.options.themes") },
+    { class: "sec cols", "aria-label": t("admin.options.themes") },
     h("h3", { class: "grp" }, t("admin.options.themes")),
     h("div", { class: "pk-list", role: "list" }, ...themes.map(themeRow)),
     h("p", { class: "hint" }, ...withCode((a) => t("admin.options.themes_add", a), { command: "blog theme push <folder>" })),
@@ -60,7 +60,7 @@ export async function loadOptions(api: Api, path: string, [declarations, values]
 /** `afterSave`: settings.ts redraws the PNG icons, which carry the theme's colors (its chunk has that code, this one stays small). */
 export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean, afterSave?: (status: HTMLElement) => void): void {
   const unavailable = (name?: string): HTMLElement =>
-    h("div", { class: "sec", role: "alert" }, h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
+    h("div", { class: "sec cols", role: "alert" }, h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
   // After a switch in the uploaded themes the section is drawn again; focus goes back to where the owner was.
   let refocus: string | undefined;
@@ -112,7 +112,7 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
         panel.append(wait);
         // The form chunk, or one it loads (extra.ts), may be gone: the panel says so, the list stays.
         void form
-          .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
+          .then(async ({ optionsForm }) => wait.replaceWith(h("div", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
           .catch((e: unknown) => wait.replaceWith(chunkFailed("settings form", e, load, offline)))
           .finally(() => panel.append(menuBox));
       };

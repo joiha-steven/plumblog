@@ -110,6 +110,8 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
   const load = (): void => {
     // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
     const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
+    // As wide as the sections the chunk draws under it (docs/design.md, "Admin settings layout"), so nothing reflows.
+    top.classList.add("cols");
     content.replaceChildren(top, loadingRows(3));
     const mount =
       which === "appearance"

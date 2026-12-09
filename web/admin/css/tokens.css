@@ -108,6 +108,8 @@
 
   /* Radius: pills and circles for controls; 10 fields, 12 rows, 16 cards and popovers. */
   --r-4: 4px; --r-6: 6px; --r-10: 10px; --r-12: 12px; --r-16: 16px; --r-pill: 999px; --r-round: 50%;
+  /* One seg row's outer radius (key pill + track padding + border): a wrapped track keeps it, concentric with its keys. */
+  --r-seg-row: calc(var(--ctl-in) / 2 + var(--sp-2) + 1px);
 
   /* Motion. The names shared with the reader's core sheet (crates/render/core-css/motion.css) keep
      its values (scripts/check-motion). */
