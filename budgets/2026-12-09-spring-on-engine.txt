@@ -5,5 +5,5 @@ css 87
 # why: the editor's load counts the admin stylesheet, which grew with the engine's font rules (+79 B gzip, see css above); CI measured 189283 against the cap 189200 (+83) on a merge with main e60eb0f3
 editor-load 86
 # why: the Worker embeds Spring's theme JSON, which now carries the engine's output instead of faces.css: the display and mono fallback faces, a unicode-range on every fallback, the per-script system-font rules and the per-element lang rules (+5.8 KB of data raw, about +0.9 KB gzip; the reading code is the existing [fonts] path with two new optional fields). Measured on the same machine against main e60eb0f3 with wasm-opt: gzip 1646285 vs 1645183 (+1102), raw 4198215 vs 4191421 (+6794); the first design with its own struct was +3118 gzip and was cut. CI's number on the merge replaces these
-wasm-gzip 1105
+wasm-gzip 1263
 wasm-raw 6797
