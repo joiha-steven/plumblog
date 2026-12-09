@@ -2560,9 +2560,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             )
             .await
             .map_err(err)?;
-        recent
-            .posts
-            .sort_by_key(|p| std::cmp::Reverse(p.published_at));
+        recent.posts.sort_by_key(|p| -p.published_at);
         recent.posts.truncate(NOT_FOUND_SUGGESTIONS);
         let posts = self.render_posts(&recent.posts);
         let refs: Vec<&Post> = posts.iter().collect();

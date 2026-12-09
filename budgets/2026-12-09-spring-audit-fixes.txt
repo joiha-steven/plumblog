@@ -1,2 +1,4 @@
 # why: spring audit fixes (#608): the rule that fades the page behind the open search panel on wide screens, +86 B raw. Spring + demo-bar measured 48225 against the cap 48142 (+83) on a merge with main 9d101296; 86 is +83 plus the 3 B margin.
 theme-css 86
+# why: the Spring files bundled in the Worker (scroll.js, post.html's conditional load and data-* labels, the new locale keys) and the 404 newest-first sort. CI measured worker.wasm gzip 1643304 against the cap 1643174 (+130) on a merge with main 9d101296; 133 is +130 plus the 3 B margin.
+wasm-gzip 133
