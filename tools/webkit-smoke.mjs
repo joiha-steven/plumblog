@@ -61,6 +61,12 @@ for (const [w, h] of [[466, 700], [951, 669], [466, 700]]) {
 check(sized.every((s) => s.over <= 0), "no sideways scroll at 466, 951 and back at 466");
 check(sized[0].nav === "fixed" && sized[1].nav !== "fixed" && sized[2].nav === "fixed", "navigation follows the width live (bar, rail, bar)");
 check((await rows()) >= 3, "the list survives the resize");
+// The nav is a list of links: its `li` are `display: contents` under `list-style: none`, which WebKit can read as no
+// list at all, so the roles are explicit (audit 2026-12-09). On the rail (951 px) every item is there and named.
+await page.setViewportSize({ width: 951, height: 669 });
+const items = page.locator("nav.side").getByRole("list").first().getByRole("listitem");
+check((await items.count()) >= 7 && (await items.getByRole("link").count()) === (await items.count()), "the rail's nav is a list of named links");
+await page.setViewportSize({ width: 466, height: 700 });
 
 await page.setViewportSize({ width: 390, height: 700 });
 await page.goto(`${base}/admin/posts/1`);
