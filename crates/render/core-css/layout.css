@@ -37,9 +37,9 @@ html:has(.prose > figure:is(.wide, .full)) { overflow-x: clip; } /* 100vw counts
 .prose > .table { margin-inline: calc((100% - var(--lay-x)) / 2); padding-inline: calc((var(--lay-x) - 100%) / 2); }
 .prose > .code.wide { margin-inline: calc((100% - var(--lay-x)) / 2); }
 
-/* A picture or code block starts below anything floated in the margin (a theme's sidenote), so it
-   never runs under it. A table is its own scroll box and already stays beside a float. */
-.prose > :is(figure.wide, figure.full, .code.wide) { clear: inline-end; }
+/* A breakout starts below anything floated beside the column (a theme's sidenote, whose margin
+   box has no width), so its wide box never runs under it. Both sides: a float may be physical. */
+.prose > :is(figure.wide, figure.full, .table, .code.wide) { clear: both; }
 
 /* An unfolded foldable shows two screens with a hinge between: nothing crosses it. */
 @media (horizontal-viewport-segments: 2) {
