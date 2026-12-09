@@ -1,4 +1,4 @@
-// What turning off, and a new main language while off (crates/worker/src/api/v1/lang_budget.rs
+// What turning off, and a new main language while off (crates/worker/src/api/v1/lang_guard.rs
 // `slug_check`), may not leave behind. Off serves one post per group at `/<slug>`, the group's
 // post in the main language else its original, and a version takes the group's place as soon as
 // the others are taken down, so any two live posts of different groups with one slug are a

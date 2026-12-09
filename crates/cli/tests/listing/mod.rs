@@ -7,10 +7,6 @@
 
 mod cost;
 mod fallback;
-// The Worker's budget estimate of turning multilang on (pure SQL and arithmetic; the worker
-// crate is wasm-only, so its file is compiled here too): planned in `plan`, printed in `scale`.
-#[path = "../../../worker/src/d1/frozen_diff.rs"]
-mod frozen_diff;
 mod plan;
 mod rule;
 mod scale;

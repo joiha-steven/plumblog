@@ -35,7 +35,7 @@
  * `?menu=empty|gone|full|long|fail` shapes the main menu (the deprecated `site_menu_tags`, Appearance): none, an id with no tag, six tags, six with long names, a save that fails (500); `?menu=items` stores `site_menu` with a page, tags and a link, and `?menu=items-full` eight items;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
- * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`;
+ * `settings.multilang_slug_clash`;
  * `?settings=off_over_d1` makes turning `multilang` off fail with 429 `settings.languages_over_d1` with a time to retry
  * (the next 00:00 UTC), `off_over_d1_never` the same for a flip bigger than a whole free day (no time).
  * Appearance and Plugins (`/api/v1/themes`, `/api/v1/plugins`, fixtures/theme-declarations.json and plugins.json): option
@@ -369,7 +369,6 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (flag === "clash" && ((key === "multilang" && body["value"] === "off") || (key === "site_lang" && settings["multilang"] !== "by_lang"))) return fail("settings.multilang_slug_clash", 409, { clashes: [[1, 2], [3, 4]], clash_posts: [clashPost(1, "M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t", "da-lat", "vi"), clashPost(2, "A day in Da Lat", "da-lat", "en"), clashPost(3, "C\u00e0 ph\u00ea s\u00e1ng", "ca-phe", "vi"), clashPost(4, "Morning coffee", "ca-phe", "vi")] });
     if (flag === "off_over_d1" && key === "multilang" && body["value"] === "off") return fail("settings.languages_over_d1", 429, { estimated_rows: 14000, limit_rows: 100000, left_rows: 4000, resets_at: (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000 });
     if (flag === "off_over_d1_never" && key === "multilang" && body["value"] === "off") return fail("settings.languages_over_d1", 429, { estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 });
-    if (flag === "over_save" && key === "multilang") return fail("settings.languages_over_save", 429, { estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 });
     // The Worker's rule: distinct positive tag ids, at most six.
     if (key === "site_menu_tags") {
       const v = body["value"];

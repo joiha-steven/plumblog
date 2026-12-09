@@ -172,7 +172,7 @@ stable_codes! {
         // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
         DailyLimit => "store.daily_limit",
         // A site-language change would write more D1 rows (its listing rebuild, estimated
-        // before any write) than the caller's daily budget (setting
+        // before any write, `api/v1/lang_guard.rs`) than the caller's daily budget (setting
         // `api::WRITE_DAILY_ROWS_SETTING`) has left: nothing was saved. The error carries
         // `estimated_rows`, `limit_rows`, `left_rows` and `resets_at`.
         LanguagesOverBudget => "settings.languages_over_budget",
@@ -180,13 +180,8 @@ stable_codes! {
         // (`plan::Limits::d1_daily_rows` minus what the write counters saw today): nothing was
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
-        // A site-language change would read or write more D1 rows in its one settings
-        // statement (the listing rebuild) than one save may (`api::LANGUAGE_CHANGE_MAX_READS`
-        // for a language list change; `api::MULTILANG_FLIP_MAX_READS`, `api::MULTILANG_FLIP_MAX_ROWS`
-        // for a `multilang` flip): nothing was saved, and waiting does not help; adding
-        // the languages back one at a time does. The error carries `estimated_reads`,
-        // `limit_reads`, `estimated_rows` and `limit_rows` (for a list change, which has no
-        // per-save write cap, the Free day: `plan::Limits::d1_daily_rows`).
+        // Retired (2026-12-09, decision language-change-guard): never sent now. Kept so system
+        // log rows written by v0.1.0 and v0.1.1 (`api.limit_refused`) still read and show.
         LanguagesOverSave => "settings.languages_over_save",
         // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
         MultilangInvalid => "settings.multilang_invalid",

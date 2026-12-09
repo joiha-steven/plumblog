@@ -6,8 +6,8 @@
 // lost), equal to a fresh build, and the stored `site_languages` never
 // changes. Turning off is refused while two posts listed in
 // the main language share a slug (off serves them all at `/<slug>`), naming the pairs. A
-// writer may not change it. The budget guard's estimate of each flip (crates/worker/src/d1/
-// frozen_diff.rs) is held to the rows D1 wrote and read, after no edit and after edits. Fixture: 600 posts in en+vi groups, three site languages.
+// writer may not change it. The budget guard's bound of each flip (crates/worker/src/api/v1/
+// lang_guard.rs) must stay above the rows D1 wrote, after no edit and after edits. Fixture: 600 posts in en+vi groups, three site languages.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -89,23 +89,16 @@ function saveCost(log) {
   return { written: Number(m[1]), read: Number(m[2]) };
 }
 
-/** The budget line of a flip: `lang_budget allowed ... estimated_rows=N estimated_reads=E ...`. */
-function budgetLine(log) {
-  const m = log.match(/lang_budget allowed[^\n]* estimated_rows=(\d+) estimated_reads=(\d+)/);
+/** The guard's bound of a flip (`lang_budget allowed ... estimated_rows=N ...`) against what D1 billed for the save: never below it. */
+function assertBound(log, what) {
+  const m = log.match(/lang_budget allowed[^\n]* estimated_rows=(\d+)/);
   assert.ok(m, `a lang_budget line in:\n${log}`);
-  return { rows: Number(m[1]), reads: Number(m[2]) };
-}
-
-/** The guard's estimate against what D1 billed for the save, as tools/worker-test/lang-budget.test.mjs holds it: writes within 10%, reads within 15%. */
-function assertEstimate(log, what) {
-  const est = budgetLine(log);
   const got = saveCost(log);
-  // The guard's inputs (the counters left out), for refitting.
-  console.log((log.match(/lang_budget allowed[^\n]*/)?.[0] ?? "").replace(/counters=\[.*?\] frozen_diffs/, "frozen_diffs"));
-  const off = (e, g) => Math.abs(e - g) / Math.max(g, 1);
-  console.log(`${what}: estimated ${est.rows} rows written, D1 ${got.written} (${(off(est.rows, got.written) * 100).toFixed(1)}% off); estimated ${est.reads} read, D1 ${got.read} (${(off(est.reads, got.read) * 100).toFixed(1)}% off)`);
-  assert.ok(off(est.rows, got.written) <= 0.1, `${what}: rows ${est.rows} vs ${got.written}`);
-  assert.ok(off(est.reads, got.read) <= 0.15, `${what}: reads ${est.reads} vs ${got.read}`);
+  console.log(`${what}: bound ${m[1]} rows, D1 wrote ${got.written} and read ${got.read}`);
+  assert.ok(Number(m[1]) >= got.written, `${what}: bound ${m[1]} below the ${got.written} rows written`);
+  // Coarse on purpose (a group with a main-language post costs no fallback row), but not wild:
+  // drift of the per-post factors past 10x the rows written plus 10,000 fixed rows shows here.
+  assert.ok(Number(m[1]) <= 10 * got.written + 10_000, `${what}: bound ${m[1]} far above the ${got.written} rows written`);
   return got;
 }
 
@@ -206,12 +199,10 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   const others = () => rows("SELECT * FROM listing WHERE lang <> 'en' ORDER BY grp, lang") + rows("SELECT * FROM tag_listing WHERE lang <> 'en' ORDER BY grp, lang, tag_id");
   const othersBuilt = others();
 
-  // Less left than the bound of en's fallbacks from the counters (about 6,000 here): the guard counts them.
-  leave(3_000);
+  leave(25_000);
   const off = await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/);
   assert.equal(off.out.status, 204, off.out.raw);
-  const offCost = assertEstimate(off.log, "multilang off, 600 posts");
-  assert.match(off.log, /lang_budget allowed[^\n]* fallback=read:en:Fallbacks \{ rows: 1,/);
+  const offCost = assertBound(off.log, "multilang off, 600 posts");
   assert.equal(others(), othersBuilt, "nothing dropped: vi and fr frozen");
   // The one group with no en post (vi-only post 9001) gets its fallback row in en, and its tag rows.
   assert.deepEqual(w.query("SELECT grp, post_id, native FROM listing WHERE lang = 'en' AND native = 0"), [{ grp: 9001, post_id: 9001, native: 0 }]);
@@ -240,10 +231,10 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   assert.equal(frozenRows(), frozen, "no trigger maintains frozen rows");
   assert.notDeepEqual(tables(), built);
 
-  leave(3_000);
+  leave(25_000);
   const on = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(on.out.status, 204, on.out.raw);
-  const onCost = assertEstimate(on.log, "multilang on after 6 edits");
+  const onCost = assertBound(on.log, "multilang on after 6 edits");
   // A fresh build of the edited site: the tables emptied, then the same list saved with other
   // spacing, so the settings trigger builds every language from nothing (none has a home row).
   const diffed = tables();
@@ -292,15 +283,14 @@ test("the reader follows: off serves the main language only", async () => {
   assert.deepEqual(tables(), built, "the corrupted frozen rows are rebuilt right");
 });
 
-test("turning on again costs what changed while off: the estimate holds D1's rows written and read after 0 edits and after edits to 10% of the posts", async () => {
+test("turning on again costs what changed while off: the bound holds D1's rows written after 0 edits and after edits to 10% of the posts", async () => {
   assert.equal((await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/)).out.status, 204);
   built = tables();
   const flip = async (value, what) => {
-    // Under the bounds of turning on and of en's fallbacks: the guard reads the diff and counts them.
-    leave(3_000);
+    leave(25_000);
     const r = await logged(() => call("PUT", "multilang", value), /d1\.batch put_setting/);
     assert.equal(r.out.status, 204, r.out.raw);
-    return assertEstimate(r.log, what);
+    return assertBound(r.log, what);
   };
   await flip("off", "multilang off again");
   const none = await flip("by_lang", "multilang on after 0 edits");
@@ -331,29 +321,20 @@ test("turning on again costs what changed while off: the estimate holds D1's row
   assert.deepEqual(diffed, tables(), "the diff equals a fresh build");
 });
 
-test("a lost dirty set: when the bound of turning on fits what is left, the diff is not read: the bound is reserved, then settled to the real rows", async () => {
+test("a lost dirty set: the bound is reserved, then settled to the real rows", async () => {
   assert.equal((await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/)).out.status, 204);
   w.exec("UPDATE posts SET published_at = published_at + 3 WHERE id BETWEEN 401 AND 420; DELETE FROM listing_dirty");
   leave(25_000);
   const { out, log } = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(out.status, 204, out.raw);
-  const line = log.match(/lang_budget allowed[^\n]* diff=(\w+) estimated_rows=(\d+)[^\n]* rows_read=(\d+)/);
+  const line = log.match(/lang_budget allowed[^\n]* estimated_rows=(\d+)[^\n]* rows_read=(\d+)/);
   assert.ok(line, log);
-  console.log(line[0]);
-  const [, diff, est, guardRead] = line;
+  const [, est, guardRead] = line;
   const got = saveCost(log);
-  console.log(`diff ${diff}: reserved ${est} (the bound), D1 wrote ${got.written}; the guard read ${guardRead} rows`);
-  assert.equal(diff, "skipped");
+  console.log(`reserved ${est} (the bound), D1 wrote ${got.written}; the guard read ${guardRead} rows`);
   assert.ok(Number(est) > got.written, "the bound is above the real rows");
-  assert.ok(Number(guardRead) < 1_000, `no diff read: ${guardRead}`);
+  assert.ok(Number(guardRead) < 3_000, `the guard reads counters and index entries only: ${guardRead}`);
   await new Promise((r) => setTimeout(r, 300));
   const day = w.query("SELECT day_rows FROM rate_counts WHERE key = 'write:user:1'")[0].day_rows;
   assert.ok(day < Number(est), `settled to the real rows: ${day} < ${est}`);
-  // With 3,000 left the same bound does not fit, so the guard reads the diff.
-  assert.equal((await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/)).out.status, 204);
-  w.exec("DELETE FROM listing_dirty");
-  leave(3_000);
-  const again = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
-  assert.equal(again.out.status, 204, again.out.raw);
-  assert.match(again.log, /lang_budget allowed[^\n]* diff=read /);
 });

@@ -11,7 +11,7 @@ mod export;
 mod folder_redirects;
 mod icons;
 mod input;
-mod lang_budget;
+mod lang_guard;
 mod log;
 mod media;
 mod media_uncleaned;

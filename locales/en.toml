@@ -1869,12 +1869,6 @@ err_languages_over_d1 = "Nothing was saved. Changing the site's languages rebuil
 err_languages_over_d1_never = "Nothing was saved. Changing the site's languages rebuilds its post lists, about {rows} database writes, more than the {limit} that your Cloudflare plan allows in a whole day. On the Free plan, move the site to Workers Paid first."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "Nothing was saved. Changing the site's languages rebuilds its post lists, about {rows} database writes, and this token or account has {left} of its {limit} left today. Try again after {time} (00:00 UTC), or make the change signed in as the owner."
-# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
-# waiting does not help.
-err_languages_over_save = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step: about {reads} database reads and {rows} writes, more than one save may use ({limit_reads} reads, {limit_rows} writes, a share of what Cloudflare's free plan allows in a day). Add the languages back one at a time, so each save rebuilds less. If a single language is still refused, ask for help in the plumblog issues."
-# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
-# numbers are in the system log.
-err_multilang_over_save = "Not turned on: the site has too many posts to switch on in one save. Nothing changed. If you need it on, ask for help in the plumblog issues."
 # Turning multiple languages off was refused before anything was saved: it builds the main
 # language's lists for posts that have no version in it, about {rows} database writes. {left}
 # and {limit} are database writes; {time} is local time.
@@ -1883,8 +1877,6 @@ err_multilang_off_over_d1 = "Still on: nothing changed. Turning this off rebuild
 err_multilang_off_over_d1_never = "Still on: nothing changed. Turning this off rebuilds your post lists, about {rows} database writes, more than the {limit} that your Cloudflare plan allows in a whole day. On the Free plan, move the site to Workers Paid first."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_multilang_off_over_budget = "Still on: nothing changed. Turning this off rebuilds your post lists, about {rows} database writes, and this token or account has {left} of its {limit} left today. Try again after {time} (00:00 UTC), or do it signed in as the owner."
-# The same when it would pass what one save may use: waiting does not help.
-err_multilang_off_over_save = "Still on: nothing changed. The site has too many posts to switch off in one save. If you need it off, ask for help in the plumblog issues."
 err_anonymity_on = "Not saved: you can't set a time zone while anonymity mode is on."
 err_anonymity_unfinished = "Anonymity mode is on, but clearing the old data didn't finish. It finishes on its own within a day."
 err_anonymity_unknown = "We couldn't tell whether anonymity mode turned on. Reload the page to see."

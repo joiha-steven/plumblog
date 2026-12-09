@@ -3,25 +3,20 @@
 //! publish, then of applying 0021 and 0022, then 0028 on that `by_lang` site (it deletes the
 //! fallback rows) and its re-run, and flipping multilang off and back on, then off
 //! and on again after N edits while off (N = 0, 10, 150 and 1,500: titles, tags, new posts,
-//! deleted posts; three frozen languages), on real SQLite without ANALYZE (like D1). Next to
-//! each flip, the Worker's budget estimate (`frozen_diff`, `crates/worker/src/api/v1/
-//! lang_budget.rs`) in D1 rows: D1 bills an index entry as a row, so it runs above SQLite's
-//! `written` (rows changed); `guard read` is the estimate's own read, one per frozen language
-//! (of the dirty groups, 0022). `lost set` rows: the same flip after 150 edits with the dirty
-//! set emptied, so 0021's full rebuild (the fallback). Last, the cost of one write (publish,
+//! deleted posts; three frozen languages), on real SQLite without ANALYZE (like D1). `written`
+//! is rows changed; D1 bills an index entry as a row, so it runs higher (the guard's per-post
+//! factors, `crates/worker/src/api/v1/lang_guard.rs`, are held to D1's own numbers in
+//! tools/worker-test/lang-guard.test.mjs). `lost set` rows: the same flip after 150 edits with
+//! the dirty set emptied, so 0021's full rebuild. Last, the cost of one write (publish,
 //! edit, tag change, delete) `by_lang` and while off, with and without 0022's capture
 //! triggers. Ignored: it takes minutes and its numbers
-//! are for reading, not gating (the plans that keep them low are asserted in `plan`; the
-//! estimate is held to D1's own numbers in tools/worker-test/multilang-switch.test.mjs). Run:
+//! are for reading, not gating (the plans that keep them low are asserted in `plan`). Run:
 //!
 //! `cargo test --release -p plumblog-cli --test cloudflare listing::scale -- --ignored --nocapture`
 //!
 //! `LISTING_SCALE_N=1700,8500` picks the sizes; `LISTING_0019=<file>` times another version of
 //! the migration (e.g. `git show <rev>:migrations/0019_listing.sql`).
 
-use super::frozen_diff::{
-    DIFF_SQL, DIRTY_DIFF_SQL, FALLBACK_SQL, Fallbacks, FrozenDiff, SAVE_ROWS,
-};
 use super::plan::statements;
 use super::rule::{db_until, migration_sql};
 use rusqlite::{Connection, StatementStatus};
@@ -127,155 +122,6 @@ fn edits(n: usize, from: usize, new: usize) -> String {
     )
 }
 
-/// Languages frozen now: turning off writes the save and a mark for each.
-/// The fallback rows turning off will build in en, counted as the Worker's guard counts them
-/// (migration 0028), and its estimate: rows written and read.
-fn fallback_build(conn: &Connection) -> (i64, i64) {
-    let f = conn
-        .query_row(FALLBACK_SQL, rusqlite::params!["en", 0], |r| {
-            Ok(Fallbacks {
-                rows: r.get(0)?,
-                in_series: r.get(1)?,
-                tag_rows: r.get(2)?,
-                tags_indexed: r.get(3)?,
-            })
-        })
-        .unwrap();
-    let posts: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    (f.build_rows(), f.build_reads(posts))
-}
-
-/// What turning on deletes in en, from its counters as the guard reads them (0028): rows
-/// written and read; nothing when en's fallbacks are not marked.
-fn fallback_purge(conn: &Connection) -> (i64, i64) {
-    conn.query_row(
-        "SELECT SUM(CASE WHEN kind = 'home' THEN entries END), \
-           SUM(CASE WHEN kind = 'home' THEN entries - native ELSE 0 END), \
-           SUM(CASE WHEN kind = 'series' THEN entries - native ELSE 0 END), \
-           SUM(CASE WHEN kind = 'tag' THEN entries - native ELSE 0 END), \
-           SUM(CASE WHEN kind = 'tag' AND native > 0 THEN entries - native ELSE 0 END), \
-           'en' IN (SELECT lang FROM listing_fallbacks) \
-         FROM listing_counts WHERE lang = 'en'",
-        [],
-        |r| {
-            let f = Fallbacks {
-                rows: r.get(1)?,
-                in_series: r.get(2)?,
-                tag_rows: r.get(3)?,
-                tags_indexed: r.get(4)?,
-            };
-            let marked: bool = r.get(5)?;
-            Ok(if marked {
-                (f.purge_rows(), f.purge_reads(r.get(0)?))
-            } else {
-                (0, 0)
-            })
-        },
-    )
-    .unwrap()
-}
-
-fn frozen(conn: &Connection) -> i64 {
-    conn.query_row("SELECT COUNT(*) FROM listing_frozen", [], |r| r.get(0))
-        .unwrap()
-}
-
-/// Groups in the dirty set, and whether the frozen languages are tracked (all or none here).
-fn dirty(conn: &Connection) -> (i64, bool) {
-    conn.query_row(
-        "SELECT (SELECT COUNT(*) FROM listing_dirty WHERE grp > 0), \
-         EXISTS (SELECT 1 FROM listing_frozen_tracked)",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .unwrap()
-}
-
-/// The guard's read for each frozen language, timed like [`timed`]: ms, VM steps, and the
-/// estimate of the flip on (D1 rows written and read: the save, then each language's diff),
-/// as `lang_budget::estimate` makes it: from the dirty groups when tracked, else whole.
-fn guard(conn: &Connection) -> (u128, i64, [i64; 4]) {
-    let (groups, tracked) = dirty(conn);
-    let langs: Vec<String> = conn
-        .prepare("SELECT lang FROM listing_frozen ORDER BY lang")
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
-    let posts: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    // The main language's rows: what a frozen one will hold, about (the guard's reference).
-    let wanted: (i64, i64) = conn
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM listing WHERE lang = 'en'), \
-             (SELECT COUNT(*) FROM tag_listing WHERE lang = 'en')",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    let t = Instant::now();
-    // The set's rows and its run row, emptied once nothing is frozen.
-    let (mut steps, mut rows, mut reads) = (0, SAVE_ROWS + groups + 1, 0);
-    let (mut bound, mut bound_reads) = (SAVE_ROWS + groups + 1, 0);
-    for lang in &langs {
-        let skip = tracked && groups == 0;
-        let mut st = conn
-            .prepare(if tracked { DIRTY_DIFF_SQL } else { DIFF_SQL })
-            .unwrap();
-        let d = if skip {
-            FrozenDiff::default()
-        } else {
-            // The flip it estimates turns multilang on (`by_lang` after the save: ?2 = 1).
-            st.query_row(rusqlite::params![lang, 1], |r| {
-                let mut c = [0i64; 10];
-                for (i, v) in c.iter_mut().enumerate() {
-                    *v = r.get(i)?;
-                }
-                Ok(FrozenDiff::from_columns(c))
-            })
-            .unwrap()
-        };
-        steps += i64::from(st.get_status(StatementStatus::VmStep));
-        let (stored, tags): (i64, i64) = conn
-            .query_row(
-                "SELECT (SELECT COUNT(*) FROM listing WHERE lang = ?1), \
-                 (SELECT COUNT(*) FROM tag_listing WHERE lang = ?1)",
-                [lang],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(d.columns().len(), 10);
-        if tracked {
-            rows += d.rows() + 1;
-            reads += d.dirty_reads(groups);
-        } else {
-            rows += d.rows();
-            reads += d.reads(posts, stored, tags);
-        }
-        bound += FrozenDiff::bound_rows((stored, tags), wanted);
-        bound_reads += FrozenDiff::bound_reads(posts, (stored, tags), wanted);
-    }
-    // Each plus en's fallback rows deleted (0028).
-    let (pw, pr) = fallback_purge(conn);
-    (
-        t.elapsed().as_millis(),
-        steps,
-        [bound + pw, bound_reads + pr, rows + pw, reads + pr],
-    )
-}
-
 #[test]
 #[ignore = "minutes of SQLite; prints numbers, run by hand"]
 fn listing_migration_at_size() {
@@ -289,8 +135,8 @@ fn listing_migration_at_size() {
         .map(|s| s.trim().parse().unwrap())
         .collect();
     println!(
-        "{:>7} {:<22} {:>9} {:>13} {:>9} {:>9} {:>9}  slowest statement",
-        "posts", "step", "ms", "VM steps", "written", "est rows", "est reads"
+        "{:>7} {:<22} {:>9} {:>13} {:>9}  slowest statement",
+        "posts", "step", "ms", "VM steps", "written"
     );
     let later: String = [
         "0020_spring_width_px.sql",
@@ -316,21 +162,8 @@ fn listing_migration_at_size() {
             ("multilang off", MULTILANG_OFF),
             ("multilang on", MULTILANG_ON),
         ] {
-            let fb = (step == "multilang off").then(|| fallback_build(&conn));
             let (ms, steps, written, worst, what) = timed(&conn, run);
-            // Off: the save, a mark and run per frozen language, the run's start, en's fallbacks.
-            let est = if let Some(fb) = fb {
-                format!(
-                    "{:>9} {:>9}",
-                    SAVE_ROWS + 2 * frozen(&conn) + 1 + fb.0,
-                    fb.1
-                )
-            } else {
-                format!("{:>9} {:>9}", "", "")
-            };
-            println!(
-                "{n:>7} {step:<22} {ms:>9} {steps:>13} {written:>9} {est}  {worst} ms: {what}"
-            );
+            println!("{n:>7} {step:<22} {ms:>9} {steps:>13} {written:>9}  {worst} ms: {what}");
         }
         let mut new = 1_000_000;
         for (i, (k, lost)) in [
@@ -343,11 +176,9 @@ fn listing_migration_at_size() {
         .into_iter()
         .enumerate()
         {
-            let fb = fallback_build(&conn);
             let (ms, steps, written, ..) = timed(&conn, MULTILANG_OFF);
-            let est = SAVE_ROWS + 2 * frozen(&conn) + 1 + fb.0;
             println!(
-                "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9} {est:>9}",
+                "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9}",
                 "multilang off"
             );
             conn.execute_batch(&edits(k, 10 + i * (n / 8), new))
@@ -357,25 +188,9 @@ fn listing_migration_at_size() {
                 conn.execute_batch("DELETE FROM listing_dirty").unwrap();
             }
             let tag = if lost { ", lost set" } else { "" };
-            // The guard's bound (what it reserves when that fits, skipping the read), then the
-            // diff read it makes when the bound does not fit, and the flip with the diff's
-            // estimate.
-            let (ms, steps, [bound, bound_reads, rows, reads]) = guard(&conn);
-            println!(
-                "{n:>7} {:<22} {:>9} {:>13} {:>9} {bound:>9} {bound_reads:>9}",
-                format!("bound, {k} edits{tag}"),
-                "",
-                "",
-                ""
-            );
-            println!(
-                "{n:>7} {:<22} {ms:>9} {steps:>13} {:>9} {rows:>9} {reads:>9}",
-                format!("guard read, {k} edits{tag}"),
-                ""
-            );
             let (ms, steps, written, worst, what) = timed(&conn, MULTILANG_ON);
             println!(
-                "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9} {rows:>9} {reads:>9}  {worst} ms: {what}",
+                "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9}  {worst} ms: {what}",
                 format!("on after {k} edits{tag}")
             );
         }
