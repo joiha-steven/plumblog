@@ -127,12 +127,12 @@ test("a mode key keeps the keyboard focus when the keys are redrawn, and is name
   // The mode keys only: the preview's own device and color keys are other `.seg` groups with plain labels.
   const modeGroup = `.seg[aria-label="${en["admin.editor.modes"]}"]`;
   const keys = () => [...box.querySelectorAll(`${modeGroup} button`)];
-  // Narrow phones hide the label (.seg .lbl): the key carries its own name.
-  for (const k of keys()) assert.equal(k.getAttribute("aria-label"), k.querySelector(".lbl").textContent);
+  // Narrow phones hide the label from sight only (.seg .lbl, clipped): it stays the key's name.
+  for (const k of keys()) assert.ok(k.querySelector(".lbl").textContent, "the key has a name");
   const preview = keys().at(-1);
   preview.focus();
   preview.click();
   const pressed = box.querySelector(`${modeGroup} [aria-pressed="true"]`);
-  assert.equal(pressed.getAttribute("aria-label"), en["admin.editor.mode.preview"]);
-  assert.equal(document.activeElement, pressed, "focus moved to the redrawn pressed key, not to the page");
+  assert.equal(pressed.querySelector(".lbl").textContent, en["admin.editor.mode.preview"]);
+  assert.equal(document.activeElement, pressed, "focus stays on the pressed key, not on the page");
 });

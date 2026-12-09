@@ -1,7 +1,7 @@
 /* Editor: full-screen writing surface. The header is the shared page header; the toolbar, drawer and
    popovers are shared components. Reading typography comes from the active theme (theme-standin.css here). */
-.ed { position: fixed; inset: 0; z-index: var(--z-editor); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding-top: env(safe-area-inset-top, 0px); background: var(--paper); }
-.ed-top { background: var(--paper); transition: opacity var(--dur-3) var(--ease); }
+.ed { position: fixed; inset: 0; z-index: var(--z-editor); display: grid; grid-template-rows: auto minmax(0, 1fr); padding-top: env(safe-area-inset-top, 0px); background: var(--paper); }
+.ed-top { background: var(--paper); min-width: 0; transition: opacity var(--dur-3) var(--ease); }
 .crumb { display: flex; align-items: center; gap: var(--sp-8); flex: 1; min-width: 0; overflow: hidden; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); /* room for the word count key's focus ring */ white-space: nowrap; font: var(--type-small); color: var(--faint); }
 .ed-mid { display: flex; justify-content: center; }
 /* Both sides take a share of the header whatever they hold (min-width 0), the actions a little more for the long status,
@@ -69,11 +69,11 @@
 .slash .ico { display: grid; place-items: center; width: var(--mark-size); height: var(--mark-size); color: var(--muted); flex: none; }
 .phone-status { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); padding-top: var(--sp-16); font: var(--type-meta); color: var(--faint); }
 /* The keys always hold their icon, and the phone status line is always drawn: from 600 px the text names the key alone and the header holds the status. */
-@media (min-width: 600px) { .mi, .phone-status { display: none; } }
+@media (min-width: 600px) { .ed-top .mi, .phone-status { display: none; } }
 @media (max-width: 599px) {
   /* The mode switch (44 px keys in a track) is taller than the phone header: grow, keep air. */
   .ed-top { gap: var(--sp-4); height: auto; min-height: var(--head-h); padding-block: var(--sp-4); }
-  .crumb, .saved { display: none; }
+  .crumb, .ed-top .saved { display: none; }
   .ed-mid { flex: 1; justify-content: flex-start; }
   .ed-actions { flex: none; gap: var(--sp-2); }
 }

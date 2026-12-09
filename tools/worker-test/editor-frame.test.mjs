@@ -646,7 +646,7 @@ for (const width of [360, 390]) {
           const past = [...document.querySelectorAll(".ed-top, .ed-top *, .phone-status, .phone-status *, .title-in")]
             .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && Math.round(b.right) > edge; })
             .map((el) => `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().right)}`);
-          const keys = [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ name: k.getAttribute("aria-label"), w: Math.round(k.getBoundingClientRect().width), h: Math.round(k.getBoundingClientRect().height), icon: k.querySelector("svg")?.getBoundingClientRect().width > 0 }));
+          const keys = [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ name: k.querySelector(".lbl")?.textContent, w: Math.round(k.getBoundingClientRect().width), h: Math.round(k.getBoundingClientRect().height), icon: k.querySelector("svg")?.getBoundingClientRect().width > 0 }));
           return { edge, past, keys, scroll: document.documentElement.scrollWidth };
         });
         assert.deepEqual(out.past, [], `${locale}: past the right edge (${out.edge}): ${out.past}`);
@@ -676,17 +676,21 @@ test("768 px: the header status is the locale's own text in every locale", async
   }
 });
 
-test("rotating or resizing re-lays the mode keys: icons on a phone, text on a tablet, with no redraw", async () => {
+test("rotating or resizing re-lays the mode keys in CSS: the same buttons stay, icons on a phone, text on a tablet", async () => {
   const { context, page } = await editorWithLocalChanges(768, "es-ES", "rotate");
   try {
     const keys = () => page.evaluate(() => [...document.querySelectorAll(".ed-mid .seg button")].map((k) => ({ icon: (k.querySelector("svg")?.getBoundingClientRect().width ?? 0) > 0, label: k.querySelector(".lbl").getBoundingClientRect().width > 2 })));
-    assert.ok((await keys()).every((k) => !k.icon && k.label), "a tablet shows the text keys");
-    await page.setViewportSize({ width: 390, height: 800 });
-    await page.waitForTimeout(300);
-    assert.ok((await keys()).every((k) => k.icon && !k.label), `a phone shows the icons alone: ${JSON.stringify(await keys())}`);
-    await page.setViewportSize({ width: 768, height: 800 });
-    await page.waitForTimeout(300);
-    assert.ok((await keys()).every((k) => !k.icon && k.label), "back to a tablet: the text keys");
+    // Marks the buttons: a redraw on resize would replace them, and the marks would be gone.
+    await page.evaluate(() => document.querySelectorAll(".ed-mid .seg button").forEach((k, i) => (k.dataset.keep = String(i))));
+    const kept = () => page.evaluate(() => [...document.querySelectorAll(".ed-mid .seg button")].map((k) => k.dataset.keep));
+    // [width, icon shown, label shown]: a tablet has text keys, 480-599 px icon and text, a phone the icon alone.
+    for (const [width, icon, label] of [[768, false, true], [500, true, true], [390, true, false], [768, false, true]]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(300);
+      const got = await keys();
+      assert.ok(got.length === 2 && got.every((k) => k.icon === icon && k.label === label), `${width} px: icon ${icon}, label ${label}: ${JSON.stringify(got)}`);
+      assert.deepEqual(await kept(), ["0", "1"], `${width} px: the same buttons, not redrawn`);
+    }
   } finally {
     await context.close();
   }
