@@ -575,7 +575,7 @@ limit_for() {
     README.md) echo 113 ;;
     docs/design.md) echo 150 ;;
     # One table row per control; past this it stops being read before a security change.
-    docs/threat-model.md) echo 200 ;;
+    docs/threat-model.md) echo 240 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac

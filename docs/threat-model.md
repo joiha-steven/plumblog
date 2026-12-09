@@ -156,6 +156,48 @@ themes' static files under `/_theme/` are served by Cloudflare with only the `_h
 | Exports owner-only, never hashes or tokens | `crates/worker/src/api/v1/export.rs` | `tools/worker-test/api-export.test.mjs` access matrix; "users: the raw JSON holds no password hash..." |
 | Anonymity mode: owner session only; no sign-in log; media_clean tokens reach nothing | `crates/worker/src/api/v1/anonymity*` | `tools/worker-test/anonymity.test.mjs` |
 
+### Deploy CLI and the owner's machine
+
+`blog` runs on the owner's machine and talks to Cloudflare's API with the owner's token, kept in
+the site folder's env file (or the environment). That token needs account-wide D1, Workers Scripts
+and R2 Edit (`crates/cli/src/cloudflare/endpoint.rs`; Cloudflare cannot narrow them to one site).
+Whoever holds it can replace the site's code, read or overwrite the database and read every
+upload: it is the site. `blog setup` sends it to create the Worker, D1, R2 and Turnstile;
+`blog deploy` uploads code, assets and migrations; `blog backup` reads every row and media object
+down to the folder; `blog restore` replaces the database from a file.
+
+| Control | Where | Test |
+|---|---|---|
+| Token never printed, logged or written; error text scrubbed | `crates/cli/src/cloudflare/client.rs` (`scrub`) | `crates/cli/tests/cloudflare.rs` `blog_binary_never_shows_the_token` |
+| API base fixed; an override only to loopback http (tests) | `crates/cli/src/cloudflare/client.rs` | `base_override_accepts_only_loopback_http` |
+| The env file, `site.local.toml` and `backups/` never tracked by git | `.gitignore`, `scripts/check` ("site secrets and state stay out of git") | `scripts/check` |
+| The release bundle checked against the hash baked into `blog` before deploy | `crates/cli/src/release/` | `crates/cli/tests/deploy/release.rs` `a_tampered_bundle_is_refused_with_a_plain_message_and_nothing_deployed` |
+| `blog update` takes only a binary signed by the release key | `crates/cli/src/release/minisign.rs`, `crates/cli/src/release/update.rs` | `crates/cli/tests/update/mod.rs` `a_good_signature_updates_the_binary`, `a_bad_signature_is_refused` |
+| A failed smoke check redeploys the previous version | `crates/cli/src/deploy.rs` | `crates/cli/tests/deploy/theme.rs` `a_push_that_fails_the_smoke_check_rolls_back` |
+
+`blog` does not check who can read the env file: #677.
+
+### Backups
+
+A `blog backup` (or `blog deploy --export`) file is plain SQL of every table, written mode 0600
+(`crates/cli/src/backup.rs`). It holds password hashes, passkey public keys, API token hashes,
+invites, commenter key hashes, comments, drafts, settings and the system log. Webhook secrets stay
+sealed under `WEBHOOK_KEY`, which is not in it. Sessions, the sign-in limiter's rows, uploads in
+progress and the Worker's generated keys are never written (`crates/cli/src/dump.rs`, `NO_ROWS`).
+Keep it as safely as the token: anyone with the file can attack the password hashes offline.
+
+| Control | Where | Test |
+|---|---|---|
+| Dump and media copies written 0600 | `crates/cli/src/backup.rs` | `crates/cli/tests/backup/mod.rs` `the_database_alone_is_exported_without_a_deploy` |
+| No sessions, limiter rows or generated keys in a dump | `crates/cli/src/dump.rs` | `crates/cli/tests/dump/mod.rs` `a_dump_never_carries_sessions_or_limiter_rows_and_still_restores`, `a_dump_never_carries_generated_keys` |
+| Media keys must be plain relative paths before any request | `crates/cli/src/backup.rs` | `crates/cli/tests/backup/mod.rs` `an_unsafe_key_is_refused_before_any_request_for_it` |
+| Restore refuses a file that is not a dump, a newer schema, or another site's backup without `--allow-other-site` | `crates/cli/src/restore.rs` | `crates/cli/tests/restore/mod.rs` `a_file_that_is_not_a_backup_is_refused_before_any_call`, `a_backup_newer_than_the_code_is_refused`, `another_sites_backup_needs_allow_other_site` |
+| Restore resets sign-in: every session ended, every token revoked, unused invites and one-time codes deleted, in the import and again after it | `crates/cli/src/restore.rs` (`credential_reset_statements`) | `crates/cli/tests/restore/mod.rs` `an_uncertain_import_still_resets_the_credentials`, `a_failed_credential_reset_is_an_error_with_the_rerun` |
+
+A restore trusts the file: it is the owner's, and runs as SQL against the site's database.
+Passwords, passkeys and webhooks come back as they were at backup time, and so do commenters'
+trusted browsers. The file is not encrypted: #676.
+
 ## Gaps
 
 Each is an open issue; close it with a control and a test, then move the row above.
@@ -165,3 +207,5 @@ Each is an open issue; close it with a control and a test, then move the row abo
   address relies on Cloudflare's fetch never reaching private networks.
 - #674: a pushed theme's `/_theme/` files (an `.html` or `.svg` among them) are served on the
   site's origin with no sandbox CSP, unlike `/_pkg/`.
+- #676: backups are plain SQL; a copy that leaves the owner's machine exposes password hashes.
+- #677: `blog` does not check who can read the env file that holds the Cloudflare token.
