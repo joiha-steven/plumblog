@@ -324,16 +324,7 @@ pub async fn set_commenter(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
         now,
         report,
     )
-    .await
-    .inspect_err(|e| {
-        if e.code != ErrorCode::NotFound {
-            worker::console_error!(
-                "[{}] commenter.set_status {} failed: {e}",
-                ctx.request_id.as_str(),
-                input.id()
-            );
-        }
-    })?;
+    .await?;
     Ok(Reply::json(
         200,
         object(&[

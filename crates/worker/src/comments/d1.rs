@@ -419,13 +419,7 @@ impl CommentStore for D1Store {
         let Some(mut r) = self.row(s).await? else {
             return Ok(None);
         };
-        Ok(Some(Commenter {
-            id: CommenterId(r.int()?),
-            key_hash: r.text()?,
-            name: r.text()?,
-            status: r.code("commenter status", CommenterStatus::parse)?,
-            created_at: r.int()?,
-        }))
+        commenter_row(&mut r).map(Some)
     }
 
     async fn set_commenter_status(&self, id: CommenterId, status: CommenterStatus) -> Result<()> {
@@ -450,13 +444,7 @@ impl CommentStore for D1Store {
         let Some(mut r) = self.row(s).await? else {
             return Err(not_found("commenter", id.0));
         };
-        Ok(Commenter {
-            id: CommenterId(r.int()?),
-            key_hash: r.text()?,
-            name: r.text()?,
-            status: r.code("commenter status", CommenterStatus::parse)?,
-            created_at: r.int()?,
-        })
+        commenter_row(&mut r)
     }
 
     async fn count_pending_of(&self, id: CommenterId) -> Result<u32> {
@@ -533,4 +521,15 @@ pub(crate) fn count_sql() -> String {
             )
         })
         .join(" UNION ALL ")
+}
+
+/// A `commenters` row as `id, key_hash, name, status, created_at`; one body for every read of it.
+fn commenter_row(r: &mut Row) -> Result<Commenter> {
+    Ok(Commenter {
+        id: CommenterId(r.int()?),
+        key_hash: r.text()?,
+        name: r.text()?,
+        status: r.code("commenter status", CommenterStatus::parse)?,
+        created_at: r.int()?,
+    })
 }

@@ -531,7 +531,8 @@ pub async fn set_browser_status<S: CommentStore + LogSink>(
             ));
         }
     };
-    let old = store.commenter(id).await?.status;
+    let before = store.commenter(id).await?;
+    let old = before.status;
     store.set_commenter_status(id, status).await?;
     let moved = match to {
         Some(to) => store.move_pending_of(id, to, BROWSER_BULK_MAX).await?,
@@ -547,7 +548,7 @@ pub async fn set_browser_status<S: CommentStore + LogSink>(
         .field("moved", &moved.to_string());
     record(store, event, report).await;
     Ok(BrowserChange {
-        commenter: store.commenter(id).await?,
+        commenter: Commenter { status, ..before },
         moved,
         pending,
     })
