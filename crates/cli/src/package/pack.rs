@@ -11,6 +11,7 @@ use plumblog_i18n::{Key, key};
 use plumblog_model::package_store::PackageKind;
 use plumblog_release::minisign::key_id_hex;
 use plumblog_release::sha256_hex;
+use plumblog_render::Problem;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -149,7 +150,11 @@ pub fn build_plugin(text: &Text, dir: &Path, out: &mut dyn Write) -> Result<Buil
     let _ = write!(out, "{report}");
     let problems = plugin_problems(text, dir)?;
     if !problems.is_empty() {
-        let args = [("problems", problems.join("; "))];
+        let said: Vec<String> = problems
+            .iter()
+            .map(|p| crate::problem_text::said(text, p))
+            .collect();
+        let args = [("problems", said.join("; "))];
         let k = key!("cli.plugin.pack.err_problems");
         return Err(fail(Code::PackageInvalid, text, k, &args));
     }
@@ -194,7 +199,7 @@ pub fn build_plugin(text: &Text, dir: &Path, out: &mut dyn Write) -> Result<Buil
 
 /// What keeps the plugin in `dir` from installing as a package
 /// (`plumblog_render::package_problems`).
-fn plugin_problems(text: &Text, dir: &Path) -> Result<Vec<String>> {
+fn plugin_problems(text: &Text, dir: &Path) -> Result<Vec<Problem>> {
     let files = crate::theme::files::DirFiles::read(dir).map_err(|e| {
         let args = [
             ("path", dir.display().to_string()),
@@ -206,7 +211,7 @@ fn plugin_problems(text: &Text, dir: &Path) -> Result<Vec<String>> {
     let name = crate::theme::folder_name(dir);
     let url = format!("/plugin/{name}");
     let plugin = plumblog_render::Plugin::load(&name, &files, &url).map_err(|e| {
-        let args = [("problems", e.detail)];
+        let args = [("problems", crate::problem_text::said(text, &e.problem))];
         let k = key!("cli.plugin.pack.err_problems");
         fail(Code::PackageInvalid, text, k, &args)
     })?;

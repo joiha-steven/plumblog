@@ -130,7 +130,14 @@ const signOutViaMenu = async (page, name = OWNER.name) => {
   // The button is named after the signed-in user.
   await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   await page.getByRole("button", { name: tx("admin.account.signout"), exact: true }).click();
-  await page.waitForURL(/\/admin\/signin$/);
+  // "commit": the sign-out has landed once the navigation starts; waiting for the sign-in page's
+  // whole load made a slow CI box look like a failed sign-out. A real failure says what the page showed.
+  try {
+    await page.waitForURL(/\/admin\/signin$/, { waitUntil: "commit", timeout: 30_000 });
+  } catch (e) {
+    const shown = await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "(page unreadable)");
+    throw new Error(`sign-out did not reach the sign-in page, at ${page.url()}: ${shown.slice(0, 600)}`, { cause: e });
+  }
 };
 
 test("setup, sign out, sign in, passkeys, all through the UI", async () => {

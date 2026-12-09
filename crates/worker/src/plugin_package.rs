@@ -128,7 +128,8 @@ pub fn check_parsed(r: &PackageRef, doc: &PushedPlugin, bundled: &[&str]) -> Res
     let plugin = Plugin::load(&r.id.name, doc, &r.assets_url()).map_err(|e| e.detail)?;
     let problems = package_problems(&plugin, doc, bundled);
     if !problems.is_empty() {
-        return Err(problems.join("; "));
+        let said: Vec<String> = problems.iter().map(ToString::to_string).collect();
+        return Err(said.join("; "));
     }
     Ok(())
 }

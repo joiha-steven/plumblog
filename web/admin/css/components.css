@@ -156,6 +156,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .textarea.grow.is-full { overflow-y: auto; }
 .input.is-hover, .select.is-hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-field) 60%, var(--text)); }
 @media (hover: hover) { .input:hover, .select:hover, .textarea:hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-field) 60%, var(--text)); } }
+/* A field whose value was refused: the error color on its edge (6:1 or more on the well, both themes); after hover so it holds under the pointer. Focus stays the ring outside it. */
+:is(.input, .select, .textarea)[aria-invalid="true"] { border-color: var(--st-err); }
 /* Date and time: the browser's own control (keyboard, screen readers, phone wheels, the locale's field order),
    in our type. Our calendar mark is drawn by the field itself, so it shows in every engine at the same spot;
    Chrome's picker key sits invisible on top of it (still the click target), Safari opens its picker from the

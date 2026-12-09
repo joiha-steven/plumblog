@@ -494,7 +494,9 @@ fn inlined_css_fits_the_budget() {
         assert!(!theme.css().contains("/*"), "comments are stripped");
         assert!(
             len < cap,
-            "{options:?}: inlined css grew to {len} bytes (cap {cap})"
+            "{options:?}: inlined css grew to {len} bytes (cap {cap}); if intended, add the line \
+             'theme-css {}' to this PR's budgets/<date>-<slug>.txt (growth + 3; scripts/budget --over)",
+            len + 4 - cap
         );
     }
 }
@@ -549,7 +551,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
     let err = theme
         .render(&site(), &page("en"), &Body::NotFound { recent: &[] })
         .unwrap_err();
-    assert!(err.detail.contains("unknown slot"), "{}", err.detail);
+    assert!(err.detail.contains("slot.not_known"), "{}", err.detail);
     assert!(
         err.detail.contains("404.html"),
         "error names the template: {}",

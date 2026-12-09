@@ -1,7 +1,7 @@
 // scripts/demo-import fills a fresh site with the demo seed, and a second run changes nothing.
 // Real Worker over HTTP; the importer runs as a child process with an owner token in its environment.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 
@@ -55,11 +55,23 @@ const all = async (path) => {
   } while (cursor);
   return out;
 };
+// Async on purpose: spawnSync froze this process for the whole import, so the sockets the test
+// had pooled to the Worker were closed by it unseen, and the next fetch reused a dead one
+// ("fetch failed" after the import's length). Awaiting lets node see each close first.
 const run = (extra = []) =>
-  spawnSync("node", ["scripts/demo-import", "--site", w.url, "--yes", ...extra], {
-    encoding: "utf8",
-    timeout: 240_000,
-    env: { ...process.env, PLUMBLOG_TOKEN: token },
+  new Promise((done) => {
+    const child = spawn("node", ["scripts/demo-import", "--site", w.url, "--yes", ...extra], {
+      env: { ...process.env, PLUMBLOG_TOKEN: token },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    const timer = setTimeout(() => child.kill("SIGKILL"), 240_000);
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      done({ status, stdout, stderr });
+    });
   });
 
 test("the importer refuses a --token flag and a plain-http remote site", () => {
@@ -83,7 +95,7 @@ test(`a live ${other} post at a seed slug stops the import before any write, nam
   const made = await mk.text();
   assert.equal(mk.status, 201, made);
   const { id } = JSON.parse(made);
-  const r = run();
+  const r = await run();
   assert.equal(r.status, 4, r.stdout + r.stderr);
   assert.match(r.stderr, new RegExp(`en/colophon would share /colophon with ${other}/colophon \\(post \\d+, published\\)`));
   assert.equal((await all("/api/v1/tags")).length, 0, "nothing was written");
@@ -102,7 +114,7 @@ test("without --yes it prints the plan and writes nothing", async () => {
 });
 
 test("import fills the site exactly, and running it again adds nothing", async () => {
-  const first = run();
+  const first = await run();
   assert.equal(first.status, 0, first.stdout + first.stderr);
   assert.match(first.stdout, /created: posts 53, tags 20, series 3, media 24/);
   assert.ok(!first.stdout.includes(token) && !first.stderr.includes(token));
@@ -129,7 +141,7 @@ test("import fills the site exactly, and running it again adds nothing", async (
   const multi = [...byGroup.values()].filter((l) => l.length > 1).map((l) => l.sort().join());
   assert.deepEqual(multi.sort(), Object.values(GROUPS).map((l) => l.join()).sort());
 
-  const second = run();
+  const second = await run();
   assert.equal(second.status, 0, second.stdout + second.stderr);
   assert.match(second.stdout, /created: posts 0, tags 0, series 0, media 0/);
 
@@ -146,7 +158,7 @@ test("a trashed seed post stops the import before any write, naming its slug", a
   assert.ok(tour);
   const send = (path) => fetch(`${w.url}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
   assert.equal((await send(`/api/v1/posts/${tour.id}/trash`)).status, 200);
-  const r = run();
+  const r = await run();
   assert.equal(r.status, 4, r.stdout + r.stderr);
   assert.match(r.stderr, /en\/the-feature-tour/);
   assert.equal((await send(`/api/v1/posts/${tour.id}/restore`)).status, 200);
