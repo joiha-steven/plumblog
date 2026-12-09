@@ -664,7 +664,7 @@ pub async fn succeeded(ctx: &Ctx, keys: &Keys) -> Result<()> {
 /// The hashed limiter key of this address under `scope`, or `None` (logged as `what`) when
 /// the address is missing or unusable: limiting everyone together would let one client lock
 /// the rest out.
-async fn address_key(ctx: &Ctx, scope: &str, what: &str) -> Result<Option<String>> {
+pub(crate) async fn address_key(ctx: &Ctx, scope: &str, what: &str) -> Result<Option<String>> {
     let Some(ip) = ctx.ip.as_deref() else {
         worker::console_error!(
             "[{}] {what} not limited: no CF-Connecting-IP",
@@ -727,67 +727,6 @@ pub async fn options(ctx: &Ctx, turnstile_token: Option<&str>) -> Result<bool> {
         return Err(options_locked(r.count, r.window_start));
     }
     Ok(gate.passed)
-}
-
-/// Comments an address may send per [`COMMENTS_WINDOW_MS`]. A person writes a comment or
-/// two and retries a typo once or twice; 5 covers that while a bot stays well under a flood.
-/// Only attempts with a valid Turnstile token count (see [`comment_precheck`]), so each
-/// limiter row costs an attacker one solved challenge.
-pub const COMMENTS_PER_WINDOW: i64 = 5;
-/// The comment window: 10 minutes, long enough to blunt a script, short enough that an
-/// honest reader who hit the cap soon writes again.
-pub const COMMENTS_WINDOW_MS: i64 = 10 * 60 * 1000;
-
-fn comments_limited(count: i64, since: i64) -> Error {
-    Error::new(
-        ErrorCode::CommentRateLimited,
-        format!("{count} from this address since {since}, limit {COMMENTS_PER_WINDOW}"),
-    )
-}
-
-/// Before Turnstile is asked: refuses an address already at [`COMMENTS_PER_WINDOW`] from one
-/// read, so it costs no write and no siteverify call.
-///
-/// # Errors
-///
-/// `CommentRateLimited` at the cap; storage and crypto errors pass through.
-pub async fn comment_precheck(ctx: &Ctx) -> Result<()> {
-    let Some(key) = address_key(ctx, "comments", "comment attempt").await? else {
-        return Ok(());
-    };
-    let (count, since) = ctx
-        .store
-        .failures(&[&key], ctx.now, COMMENTS_WINDOW_MS)
-        .await?
-        .first()
-        .copied()
-        .unwrap_or((0, 0));
-    if count >= COMMENTS_PER_WINDOW {
-        return Err(comments_limited(count, since));
-    }
-    Ok(())
-}
-
-/// After Turnstile passed: counts the attempt in one atomic upsert, so concurrent attempts
-/// cannot all slip under the cap that [`comment_precheck`] read.
-///
-/// # Errors
-///
-/// `CommentRateLimited` when the count would pass [`COMMENTS_PER_WINDOW`]; storage and crypto
-/// errors pass through.
-pub async fn comment_record(ctx: &Ctx) -> Result<()> {
-    let Some(key) = address_key(ctx, "comments", "comment attempt").await? else {
-        return Ok(());
-    };
-    let r = ctx
-        .store
-        .record_failure(&key, ctx.now, COMMENTS_WINDOW_MS, COMMENTS_PER_WINDOW)
-        .await?;
-    if r.counted {
-        Ok(())
-    } else {
-        Err(comments_limited(r.count, r.window_start))
-    }
 }
 
 fn options_locked(count: i64, window_start: i64) -> Error {

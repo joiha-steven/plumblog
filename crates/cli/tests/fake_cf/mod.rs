@@ -1129,6 +1129,7 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .map(|k| {
                 let modified = st.modified.get(k.as_str());
                 json!({"key": &k[bucket.len() + 1..], "size": st.objects[k.as_str()].body.len(),
+                       "etag": st.objects[k.as_str()].etag,
                        "last_modified": modified.map_or("2020-01-01T00:00:00.000Z", String::as_str)})
             })
             .collect();

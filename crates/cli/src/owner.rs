@@ -146,7 +146,7 @@ impl Site {
             .read_to_string()
             .map_err(|e| SiteError::Network(format!("reading the reply: {e}")))?;
         if !(200..300).contains(&status) {
-            return Err(site_api::parse_error(status, &text, None));
+            return Err(site_api::parse_error(status, &text));
         }
         let body = if text.is_empty() {
             Value::Null

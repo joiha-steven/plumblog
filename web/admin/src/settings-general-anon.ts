@@ -1,6 +1,6 @@
 /** Settings > General: the anonymity switch and its question. */
 
-import { type MediaCleanStatus } from "./api/model.gen";
+import { type MediaUncleaned } from "./api/model.gen";
 import { h } from "./dom";
 import { t } from "./i18n";
 import { setSiteZone } from "./zone-clock";
@@ -13,7 +13,7 @@ export function anonPart(c: Ctx) {
   const { api, canEdit, fields, toggle, setError, status } = c;
   // Anonymity mode: its own block after Language. Not a pending edit like the others: flipping it asks at once, the
   // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
-  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), undefined, "true", "false", () => c.askAnon());
+  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), { text: t("admin.settings.help_anonymity") }, "true", "false", () => c.askAnon());
 
   // Under the switch, while it is on: images uploaded before the mode still hold their hidden data until `blog media clean`
   // runs. Read without `cost`: the cheap form of the status route. A failed read shows nothing and never blocks the switch.
@@ -24,7 +24,8 @@ export function anonPart(c: Ctx) {
   // The switch is described by the count line only while it shows; `hintId` is what `setError` keeps.
   const describeClean = (shown: boolean): void => {
     const f = fields.anonymity;
-    f.hintId = shown ? "set-anonymity-hint set-anonymity-clean" : "set-anonymity-hint";
+    // The help (what the mode removes) stays part of what is said, after the hint and the count line.
+    f.hintId = shown ? "set-anonymity-hint set-anonymity-clean set-anonymity-help" : "set-anonymity-hint set-anonymity-help";
     f.input.setAttribute("aria-describedby", f.err.hidden ? f.hintId : `${f.hintId} ${f.err.id}`);
   };
   const paintClean = async (): Promise<void> => {
@@ -34,14 +35,14 @@ export function anonPart(c: Ctx) {
     if (!c.anonOn() || !canEdit) return;
     let left = 0;
     try {
-      const r = await api.call<MediaCleanStatus>("GET", "/api/v1/media/clean/status");
+      const r = await api.call<MediaUncleaned>("GET", "/api/v1/media/uncleaned");
       if (!r.ok) {
-        console.error(`settings: GET /api/v1/media/clean/status failed: ${r.error.code} (${r.error.status})`);
+        console.error(`settings: GET /api/v1/media/uncleaned failed: ${r.error.code} (${r.error.status})`);
         return;
       }
       left = r.value.left;
     } catch (e) {
-      console.error("settings: GET /api/v1/media/clean/status threw", e);
+      console.error("settings: GET /api/v1/media/uncleaned threw", e);
       return;
     }
     if (mine !== cleanRead || !c.anonOn() || !(left > 0)) return;

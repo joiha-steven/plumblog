@@ -13,6 +13,7 @@ toml = ["dep:toml", "plumblog-i18n/toml", "dep:plumblog-typography"]
 [dependencies]
 plumblog-model.workspace = true
 plumblog-markdown.workspace = true
+plumblog-comments.workspace = true
 plumblog-i18n.workspace = true
 # The theme's `[typography]` is turned into CSS and preload data when `theme.toml` is converted
 # (feature `toml`, off for the Worker: the engine and its data never reach the wasm).

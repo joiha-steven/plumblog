@@ -1,10 +1,13 @@
-//! The site's own API (`/api/v1`), called with a short-lived bearer token: today only the
-//! `media_clean` token `blog media clean` mints for its run ([`crate::media_clean`]). Every
-//! other command talks to Cloudflare directly; this is the one client that talks to the Worker.
+//! The site's own API (`/api/v1`), called with an owner API token: `blog theme` and `blog
+//! plugin` install packages through it. Every other command talks to Cloudflare directly; this
+//! is the one client that talks to the Worker.
 //! Error answers (`{"error": "<code>", ...}`) become a [`SiteError`] a caller can act on.
 
 use crate::cloudflare::client::base_override_ok;
+use crate::setup::Failure;
+use crate::text::{Code, Text};
 use plumblog_auth::api_token::ApiTokenSecret;
+use plumblog_i18n::key;
 use plumblog_model::ErrorCode;
 use serde_json::Value;
 use std::fmt;
@@ -13,8 +16,8 @@ use std::time::Duration;
 /// Test-only override of the site's address; accepted only for a loopback `http://` address.
 pub const BASE_ENV: &str = "PLUMBLOG_SITE_BASE";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// One call, body included. A commit rewrites every place an item's name is stored, which takes
-/// seconds on a big site; past this the call is reported, never retried (a write could run twice).
+/// One call, body included (a package upload); past this the call is reported, never retried
+/// (a write could run twice).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Characters of an unreadable reply kept in an error.
 const EXCERPT_CHARS: usize = 120;
@@ -22,27 +25,6 @@ const EXCERPT_CHARS: usize = 120;
 /// Why a call to the site did not give the answer asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SiteError {
-    /// 429 `media.daily_quota`: today's upload cap is used up (staged copies count against it).
-    DailyQuota,
-    /// `store.daily_limit`: D1's daily row limit (Free plan) is used up until `resets_at` (ms).
-    D1DailyLimit { resets_at: Option<i64> },
-    /// 429 `api.daily_write_limit`: the site's own daily write budget is used up.
-    DailyWriteLimit,
-    /// 429 `api.rate_limited`: too many writes this minute; `Retry-After` seconds if sent.
-    RateLimited { retry_after: Option<u64> },
-    /// 409 `media.anonymity_off`: cleaning needs anonymity mode on.
-    AnonymityOff,
-    /// 409 `media.clean_conflict`: another clean committed first, or the item changed.
-    CleanConflict { media_id: Option<i64> },
-    /// 409 `media.clean_missing`: a file an item uses is missing, so the trash deleted nothing.
-    CleanMissing,
-    /// 413 `media.clean_too_many`: the commit named more items or files than one call checks.
-    CleanTooMany {
-        limit_items: Option<i64>,
-        items: Option<i64>,
-        limit_objects: Option<i64>,
-        objects: Option<i64>,
-    },
     /// 400 `package.invalid`: the site refused a theme; `field` names what, if it said.
     PackageInvalid { field: Option<String> },
     /// 409 `package.incomplete`: files the theme lists are not on the site yet (their SHA-256s).
@@ -61,23 +43,6 @@ impl fmt::Display for SiteError {
     /// For logs and failure details: codes and numbers only, never a token.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DailyQuota => f.write_str("429 media.daily_quota"),
-            Self::D1DailyLimit { resets_at } => {
-                write!(f, "store.daily_limit (resets_at {resets_at:?})")
-            }
-            Self::DailyWriteLimit => f.write_str("429 api.daily_write_limit"),
-            Self::RateLimited { retry_after } => {
-                write!(f, "429 api.rate_limited (retry after {retry_after:?} s)")
-            }
-            Self::AnonymityOff => f.write_str("409 media.anonymity_off"),
-            Self::CleanConflict { media_id } => {
-                write!(f, "409 media.clean_conflict (media {media_id:?})")
-            }
-            Self::CleanMissing => f.write_str("409 media.clean_missing"),
-            Self::CleanTooMany { items, objects, .. } => write!(
-                f,
-                "413 media.clean_too_many (items {items:?}, files {objects:?})"
-            ),
             Self::PackageInvalid { field } => write!(f, "400 package.invalid (field {field:?})"),
             Self::PackageIncomplete { missing } => {
                 write!(f, "409 package.incomplete ({} missing)", missing.len())
@@ -92,13 +57,19 @@ impl fmt::Display for SiteError {
     }
 }
 
-fn number(v: &Value, name: &str) -> Option<i64> {
-    v.get(name).and_then(Value::as_i64)
+/// The failure a command ends with for a site error it does not handle itself.
+pub(crate) fn site_failure(text: &Text, e: &SiteError) -> Failure {
+    Failure::new(
+        Code::SiteApi,
+        text,
+        key!("cli.error.site_api"),
+        &[("detail", e.to_string())],
+    )
 }
 
-/// The typed error of an error answer. `retry_after` is the `Retry-After` header, if any.
+/// The typed error of an error answer.
 #[must_use]
-pub fn parse_error(status: u16, body: &str, retry_after: Option<&str>) -> SiteError {
+pub fn parse_error(status: u16, body: &str) -> SiteError {
     let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     let Some(code) = v.get("error").and_then(Value::as_str) else {
         return SiteError::BadReply {
@@ -107,25 +78,6 @@ pub fn parse_error(status: u16, body: &str, retry_after: Option<&str>) -> SiteEr
         };
     };
     match ErrorCode::parse(code) {
-        Some(ErrorCode::UploadQuota) => SiteError::DailyQuota,
-        Some(ErrorCode::DailyLimit) => SiteError::D1DailyLimit {
-            resets_at: number(&v, "resets_at"),
-        },
-        Some(ErrorCode::DailyWriteLimit) => SiteError::DailyWriteLimit,
-        Some(ErrorCode::RateLimited) => SiteError::RateLimited {
-            retry_after: retry_after.and_then(|s| s.trim().parse().ok()),
-        },
-        Some(ErrorCode::MediaAnonymityOff) => SiteError::AnonymityOff,
-        Some(ErrorCode::MediaCleanConflict) => SiteError::CleanConflict {
-            media_id: number(&v, "media_id"),
-        },
-        Some(ErrorCode::MediaCleanMissing) => SiteError::CleanMissing,
-        Some(ErrorCode::MediaCleanTooMany) => SiteError::CleanTooMany {
-            limit_items: number(&v, "limit_items"),
-            items: number(&v, "items"),
-            limit_objects: number(&v, "limit_objects"),
-            objects: number(&v, "objects"),
-        },
         Some(ErrorCode::PackageInvalid) => SiteError::PackageInvalid {
             field: v.get("field").and_then(Value::as_str).map(str::to_string),
         },
@@ -146,18 +98,6 @@ pub fn parse_error(status: u16, body: &str, retry_after: Option<&str>) -> SiteEr
             code: code.to_string(),
         },
     }
-}
-
-/// `GET /api/v1/media/clean/status` (shape `media_clean_status`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CleanStatus {
-    pub left: i64,
-    pub objects_left: i64,
-    /// D1 rows one commit reads; only counted when asked (`cost`), else `None`.
-    pub rows_per_batch: Option<i64>,
-    pub trash_queued: i64,
-    /// Files and videos the clean leaves alone (they carry metadata it cannot remove).
-    pub files_kept: i64,
 }
 
 /// What a call sends.
@@ -286,38 +226,6 @@ impl SiteApi {
         self.send("POST", path, Payload::Raw(bytes, "application/json"))
     }
 
-    /// What is left to clean; `cost` also gives `rows_per_batch`, the D1 rows one commit reads
-    /// (the call itself reads the content tables once: ask once per run).
-    ///
-    /// # Errors
-    /// As [`Self::get`]; [`SiteError::BadReply`] when the answer lacks a count (or, with
-    /// `cost`, `rows_per_batch`).
-    pub fn clean_status(&self, cost: bool) -> Result<CleanStatus, SiteError> {
-        let path = if cost {
-            "/api/v1/media/clean/status?cost=true"
-        } else {
-            "/api/v1/media/clean/status"
-        };
-        let v = self.get(path)?;
-        let n = |name| {
-            number(&v, name).ok_or_else(|| SiteError::BadReply {
-                status: 200,
-                excerpt: format!("no integer {name:?}"),
-            })
-        };
-        Ok(CleanStatus {
-            left: n("left")?,
-            objects_left: n("objects_left")?,
-            rows_per_batch: if cost {
-                Some(n("rows_per_batch")?)
-            } else {
-                number(&v, "rows_per_batch")
-            },
-            trash_queued: n("trash_queued")?,
-            files_kept: n("files_kept")?,
-        })
-    }
-
     fn send(&self, method: &str, path: &str, body: Payload) -> Result<Value, SiteError> {
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.token.as_str());
@@ -346,17 +254,12 @@ impl SiteApi {
         // ureq's errors name the URL and the cause, never a request header.
         let resp = sent.map_err(|e| SiteError::Network(e.to_string()))?;
         let status = resp.status().as_u16();
-        let retry_after = resp
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
         let text = resp
             .into_body()
             .read_to_string()
             .map_err(|e| SiteError::Network(format!("reading the reply: {e}")))?;
         if !(200..300).contains(&status) {
-            return Err(parse_error(status, &text, retry_after.as_deref()));
+            return Err(parse_error(status, &text));
         }
         if text.is_empty() {
             return Ok(Value::Null);
@@ -374,47 +277,16 @@ mod tests {
 
     #[test]
     fn error_answers_become_typed_errors() {
+        // The clean's own codes are gone with its routes: an old answer is just refused.
         assert_eq!(
-            parse_error(429, r#"{"error":"media.daily_quota"}"#, None),
-            SiteError::DailyQuota
-        );
-        assert_eq!(
-            parse_error(503, r#"{"error":"store.daily_limit","resets_at":5}"#, None),
-            SiteError::D1DailyLimit { resets_at: Some(5) }
-        );
-        assert_eq!(
-            parse_error(429, r#"{"error":"api.rate_limited"}"#, Some(" 30")),
-            SiteError::RateLimited {
-                retry_after: Some(30)
+            parse_error(429, r#"{"error":"media.daily_quota"}"#),
+            SiteError::Refused {
+                status: 429,
+                code: "media.daily_quota".into()
             }
         );
         assert_eq!(
-            parse_error(
-                409,
-                r#"{"error":"media.clean_conflict","media_id":7}"#,
-                None
-            ),
-            SiteError::CleanConflict { media_id: Some(7) }
-        );
-        assert_eq!(
-            parse_error(409, r#"{"error":"media.clean_missing"}"#, None),
-            SiteError::CleanMissing
-        );
-        assert_eq!(
-            parse_error(
-                413,
-                r#"{"error":"media.clean_too_many","limit_items":6,"items":7,"limit_objects":18,"objects":9}"#,
-                None
-            ),
-            SiteError::CleanTooMany {
-                limit_items: Some(6),
-                items: Some(7),
-                limit_objects: Some(18),
-                objects: Some(9)
-            }
-        );
-        assert_eq!(
-            parse_error(403, r#"{"error":"auth.forbidden"}"#, None),
+            parse_error(403, r#"{"error":"auth.forbidden"}"#),
             SiteError::Refused {
                 status: 403,
                 code: "auth.forbidden".into()
@@ -424,20 +296,19 @@ mod tests {
             parse_error(
                 409,
                 r#"{"error":"package.incomplete","missing":["ab","cd"]}"#,
-                None
             ),
             SiteError::PackageIncomplete {
                 missing: vec!["ab".into(), "cd".into()]
             }
         );
         assert_eq!(
-            parse_error(400, r#"{"error":"package.invalid","field":"id"}"#, None),
+            parse_error(400, r#"{"error":"package.invalid","field":"id"}"#),
             SiteError::PackageInvalid {
                 field: Some("id".into())
             }
         );
         assert!(matches!(
-            parse_error(502, "<html>bad gateway</html>", None),
+            parse_error(502, "<html>bad gateway</html>"),
             SiteError::BadReply { status: 502, .. }
         ));
     }

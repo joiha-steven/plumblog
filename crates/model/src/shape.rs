@@ -321,44 +321,8 @@ const MEDIA_UPLOAD: &[Prop] = &[
     p("expires_at", Ty::Int),
 ];
 
-/// A staged copy of one part of a media item; all null when the item is already `clean`.
-/// `sha256` only for a size (the original is not hashed); `etag` is what commit checks the
-/// original by.
-const MEDIA_CLEAN_STAGE: &[Prop] = &[
-    p("clean", Ty::Bool),
-    nullable("key", Ty::Str),
-    nullable("bytes", Ty::Int),
-    nullable("sha256", Ty::Str),
-    nullable("etag", Ty::Str),
-    nullable("stem", Ty::Str),
-];
-/// Old object keys the commit queued in `media_trash` (the trash route deletes them).
-/// `d1_rows_*`: what D1 counted for the commit's batch (0 when nothing was committed).
-const MEDIA_CLEAN_COMMIT: &[Prop] = &[
-    list("old_keys_left", Ty::Str),
-    p("d1_rows_read", Ty::Int),
-    p("d1_rows_written", Ty::Int),
-];
-const MEDIA_CLEAN_DISCARD: &[Prop] = &[
-    list("deleted", Ty::Str),
-    list("in_use", Ty::Str),
-    list("young", Ty::Str),
-    list("failed", Ty::Str),
-];
-const MEDIA_CLEAN_TRASH: &[Prop] = &[
-    list("deleted", Ty::Str),
-    list("failed", Ty::Str),
-    p("more", Ty::Bool),
-    list("young", Ty::Str),
-];
-/// What is left to clean (`GET /api/v1/media/clean/status`).
-const MEDIA_CLEAN_STATUS: &[Prop] = &[
-    p("left", Ty::Int),
-    p("objects_left", Ty::Int),
-    nullable("rows_per_batch", Ty::Int),
-    p("trash_queued", Ty::Int),
-    p("files_kept", Ty::Int),
-];
+/// Images not yet cleaned (`GET /api/v1/media/uncleaned`).
+const MEDIA_UNCLEANED: &[Prop] = &[p("left", Ty::Int)];
 
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
 const WEBHOOK: &[Prop] = &[
@@ -763,29 +727,9 @@ pub const SHAPES: &[Shape] = &[
         props: MEDIA_UPLOAD,
     },
     Shape {
-        name: "media_clean_stage",
+        name: "media_uncleaned",
         extends: None,
-        props: MEDIA_CLEAN_STAGE,
-    },
-    Shape {
-        name: "media_clean_commit",
-        extends: None,
-        props: MEDIA_CLEAN_COMMIT,
-    },
-    Shape {
-        name: "media_clean_discard",
-        extends: None,
-        props: MEDIA_CLEAN_DISCARD,
-    },
-    Shape {
-        name: "media_clean_trash",
-        extends: None,
-        props: MEDIA_CLEAN_TRASH,
-    },
-    Shape {
-        name: "media_clean_status",
-        extends: None,
-        props: MEDIA_CLEAN_STATUS,
+        props: MEDIA_UNCLEANED,
     },
     Shape {
         name: "webhook",

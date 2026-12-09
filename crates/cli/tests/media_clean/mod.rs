@@ -1,29 +1,26 @@
-//! `blog media clean`'s token and site client, against the fake Cloudflare API (real migrations
-//! in SQLite) and the fake site Worker (`fake_site`, checked against the model): the token is
-//! `media_clean`, expires in one hour, is revoked on success, on error and on Ctrl-C, a failed
-//! revoke prints the command with the id, and the secret is never printed, saved or sent to
-//! Cloudflare.
+//! `blog media clean` against the fake Cloudflare API (real migrations in SQLite, an R2 object
+//! map, D1 batches that are not atomic, as the real REST API's): the run needs no site and no
+//! token, only Cloudflare. This file holds what the tests share: a set-up site, planted pictures
+//! the stripper accepts, a clock the run's sleep moves, and the run itself.
 
 use super::{GOOD, TempDir, client};
-use crate::fake_cf::{Failure as CfFailure, Fake};
-use crate::fake_site::{FakeSite, Inject, Item, fits};
+use crate::backup::{BUCKET, put_object};
+use crate::fake_cf::Fake;
 use crate::setup::{ALL, ok as setup_ok, run_with as setup_with, site};
-use plumblog_auth::api_token::ApiTokenSecret;
-use plumblog_cli::media_clean::{self, Options, Revoked};
+use plumblog_cli::media_clean::Options;
+use plumblog_cli::media_clean_run::{self, Hooks, Summary};
 use plumblog_cli::migrations;
 use plumblog_cli::setup::{Context, Failure, Options as SetupOptions};
-use plumblog_cli::site_api::{CleanStatus, SiteApi, SiteError};
-use plumblog_cli::text::{Code, Text};
-use plumblog_cli::token::{self, MEDIA_CLEAN_NAME, MEDIA_CLEAN_TTL_MS, NewRow};
-use plumblog_model::api::RouteId;
-use plumblog_model::shape;
-use serde_json::{Value, json};
-use std::cell::RefCell;
-use std::sync::{Mutex, PoisonError};
+use plumblog_cli::text::Text;
+use plumblog_model::image_strip::{Mode, strip_with};
+use serde_json::{Map, Value, json};
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
+mod failures;
 mod orphans;
 mod run;
+mod sweep;
 
 const NOW: i64 = 1_790_000_000_000;
 const DB: &str = "db-1";
@@ -48,583 +45,274 @@ fn set_up() -> (Fake, TempDir) {
     (fake, dir)
 }
 
-fn items() -> Vec<Item> {
-    vec![
-        Item {
-            id: 1,
-            variants: 2,
-            clean: false,
-        },
-        Item {
-            id: 2,
-            variants: 0,
-            clean: false,
-        },
-        Item {
-            id: 3,
-            variants: 1,
-            clean: true,
-        },
-    ]
+fn tokens(fake: &Fake) -> Vec<Map<String, Value>> {
+    fake.sql(DB, "SELECT * FROM api_tokens ORDER BY id")
+}
+
+// --- planted pictures ---
+
+fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut c = kind.to_vec();
+    c.extend(u32::try_from(data.len()).unwrap().to_le_bytes());
+    c.extend(data);
+    if data.len() % 2 == 1 {
+        c.push(0);
+    }
+    c
+}
+
+/// A WebP the stripper accepts and rewrites (its EXIF chunk goes). The fake keeps object
+/// bodies as text, so every byte is below 0x80: short chunks, ASCII data, no JPEG or PNG
+/// signature (they start with a byte above 0x7f).
+fn webp(tag: &str) -> String {
+    assert!(tag.len() <= 16, "keep every length byte ASCII");
+    let mut body = chunk(*b"VP8X", &[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    body.extend(chunk(*b"VP8L", format!("/{tag}").as_bytes()));
+    body.extend(chunk(*b"EXIF", format!("owner {tag}").as_bytes()));
+    let mut f = b"RIFF".to_vec();
+    f.extend(u32::try_from(4 + body.len()).unwrap().to_le_bytes());
+    f.extend(b"WEBP");
+    f.extend(body);
+    String::from_utf8(f).expect("ASCII")
+}
+
+/// The size of a planted picture once cleaned.
+fn cleaned_len(body: &str) -> i64 {
+    let out = strip_with("image/webp", body.as_bytes(), Mode::All).unwrap();
+    i64::try_from(out.bytes.expect("the planted picture has metadata").len()).unwrap()
+}
+
+fn original_key(id: i64) -> String {
+    format!("media/{id}/photo.webp")
+}
+
+fn size_key(id: i64, v: usize) -> String {
+    format!("media/{id}/photo-{}.webp", 480 + v)
+}
+
+/// Item `id` as an upload before the mode left it: a row, its original and `sizes` sizes in R2.
+fn plant(fake: &Fake, id: i64, sizes: usize) {
+    let body = webp(&format!("o{id}"));
+    put_object(fake, &original_key(id), &body, None);
+    let mut vs = Vec::new();
+    for v in 0..sizes {
+        let b = webp(&format!("s{id}{v}"));
+        put_object(fake, &size_key(id, v), &b, None);
+        vs.push(
+            json!({"key": size_key(id, v), "width": 480 + v, "height": 10,
+                       "bytes": b.len(), "mime": "image/webp"}),
+        );
+    }
+    fake.exec(
+        DB,
+        &format!(
+            "INSERT INTO media (id, r2_key, mime, bytes, width, height, variants_json, created_at) \
+             VALUES ({id}, '{}', 'image/webp', {}, 10, 10, '{}', 1)",
+            original_key(id),
+            body.len(),
+            Value::Array(vs)
+        ),
+    );
+}
+
+fn anonymity_on(fake: &Fake) {
+    fake.exec(
+        DB,
+        "INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', 1)",
+    );
+}
+
+/// Anonymity mode on and items 1..=n with `sizes` sizes each.
+fn site_with(n: i64, sizes: usize) -> (Fake, TempDir) {
+    let (fake, dir) = set_up();
+    anonymity_on(&fake);
+    for id in 1..=n {
+        plant(&fake, id, sizes);
+    }
+    (fake, dir)
+}
+
+/// A published post whose text, revision and search row name `/media/1/photo.webp` and item 2's.
+fn post_naming(fake: &Fake, markdown: &str) {
+    fake.exec(
+        DB,
+        &format!(
+            "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+             author_id, title, markdown, html, created_at, updated_at) VALUES \
+             (1, 'post', 1, 'en', 'p', 'published', 10, 1, 'P', '{markdown}', '<p>{markdown}</p>', 10, 11); \
+             INSERT INTO posts_fts (rowid, title, body) VALUES (1, 'P', '{markdown}'); \
+             INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (1, 'P', '{markdown}', 10);"
+        ),
+    );
+}
+
+// --- the run ---
+
+/// A clock the injected sleep moves forward; every sleep is recorded.
+struct Clock {
+    now: Cell<i64>,
+    slept: RefCell<Vec<Duration>>,
+}
+
+impl Clock {
+    fn new() -> Self {
+        Self {
+            now: Cell::new(NOW),
+            slept: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+/// What a test acts on between the run's steps.
+struct Watch<'a> {
+    read: &'a dyn Fn(),
+    batch: &'a dyn Fn(&[String]),
+    commit: &'a dyn Fn(),
+}
+
+fn nop() {}
+fn nop_keys(_: &[String]) {}
+
+impl Watch<'static> {
+    fn none() -> Self {
+        Self {
+            read: &nop,
+            batch: &nop_keys,
+            commit: &nop,
+        }
+    }
 }
 
 struct Ran {
-    result: Result<(CleanStatus, Revoked), Failure>,
+    result: Result<Summary, Failure>,
     out: String,
 }
 
-/// One run at a time. The run's panic hook revokes every live run's token in the process (one
-/// run per process in real use), and these tests share one process: a test that panics on
-/// purpose revoked another test's token mid-run, which then read `Already` (#529).
-static ONE_RUN: Mutex<()> = Mutex::new(());
-
-fn run_opts(
-    fake: &Fake,
-    dir: &TempDir,
-    opts: &Options,
-    after_mint: &dyn Fn(&media_clean::Revoker),
-) -> Ran {
-    let _turn = ONE_RUN.lock().unwrap_or_else(PoisonError::into_inner);
+fn run_with(fake: &Fake, dir: &TempDir, clock: &Clock, yes: bool, watch: &Watch) -> Ran {
+    // The backup's file is named by the second: a re-run needs a later clock.
+    clock.now.set(clock.now.get() + 10_000);
+    let sleep = |d: Duration| {
+        clock.slept.borrow_mut().push(d);
+        clock
+            .now
+            .set(clock.now.get() + i64::try_from(d.as_millis()).unwrap());
+    };
+    let now = || clock.now.get();
+    let hooks = Hooks {
+        after_read: watch.read,
+        after_batch: watch.batch,
+        after_commit: watch.commit,
+        sleep: &sleep,
+        now_ms: &now,
+    };
     let mut c = client(fake, GOOD);
     let migs = migrations::bundled();
     let text = Text::new("en");
     let cx = Context {
         dir: &dir.0,
         migrations: &migs,
-        now_ms: NOW,
+        now_ms: now(),
         text: &text,
     };
     let mut buf = Vec::new();
-    let result = media_clean::status(&mut c, None, &cx, &mut buf, opts, after_mint);
+    let opts = Options { login: None, yes };
+    let result = media_clean_run::run(&mut c, None, &cx, &mut buf, &opts, &hooks);
     Ran {
         result,
         out: String::from_utf8(buf).unwrap(),
     }
 }
 
-fn opts(site: &FakeSite) -> Options {
-    Options {
-        site_base: Some(site.base.clone()),
-        timeout: Duration::from_secs(5),
-        ..Options::default()
-    }
+fn go(fake: &Fake, dir: &TempDir, clock: &Clock, yes: bool) -> Ran {
+    run_with(fake, dir, clock, yes, &Watch::none())
 }
 
-fn tokens(fake: &Fake) -> Vec<serde_json::Map<String, Value>> {
-    fake.sql(DB, "SELECT * FROM api_tokens ORDER BY id")
+fn ok(r: &Ran) -> &Summary {
+    r.result
+        .as_ref()
+        .unwrap_or_else(|e| panic!("{:?}: {}\n{}", e.code, e.message, r.out))
 }
 
-/// Revoke requests sent to D1.
-fn revokes(fake: &Fake) -> usize {
+// --- what a test reads back ---
+
+fn media(fake: &Fake) -> Vec<Map<String, Value>> {
+    fake.sql(
+        DB,
+        "SELECT id, r2_key, bytes, variants_json, sha256, stripped, clean_run FROM media ORDER BY id",
+    )
+}
+
+/// An item's keys: its original, then its sizes.
+fn keys_of(row: &Map<String, Value>) -> Vec<String> {
+    let sizes: Vec<Value> = serde_json::from_str(row["variants_json"].as_str().unwrap()).unwrap();
+    std::iter::once(row["r2_key"].as_str().unwrap().to_string())
+        .chain(sizes.iter().map(|s| s["key"].as_str().unwrap().to_string()))
+        .collect()
+}
+
+fn has_object(fake: &Fake, key: &str) -> bool {
+    fake.state()
+        .objects
+        .contains_key(&format!("{BUCKET}/{key}"))
+}
+
+fn object_body(fake: &Fake, key: &str) -> String {
+    fake.state().objects[&format!("{BUCKET}/{key}")]
+        .body
+        .clone()
+}
+
+/// Every object under `media-clean/`.
+fn clean_objects(fake: &Fake) -> Vec<String> {
+    let prefix = format!("{BUCKET}/media-clean/");
+    let mut keys: Vec<String> = fake
+        .state()
+        .objects
+        .keys()
+        .filter(|k| k.starts_with(&prefix))
+        .map(|k| k[BUCKET.len() + 1..].to_string())
+        .collect();
+    keys.sort();
+    keys
+}
+
+fn trash_keys(fake: &Fake) -> Vec<String> {
+    fake.sql(DB, "SELECT key FROM media_trash ORDER BY key")
+        .iter()
+        .map(|r| r["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The `system_log` rows the clean's commits wrote.
+fn commit_logs(fake: &Fake) -> Vec<Map<String, Value>> {
+    fake.sql(
+        DB,
+        "SELECT request_id, kind, actor_id, detail FROM system_log \
+         WHERE request_id LIKE 'cli-media-clean-%' ORDER BY rowid",
+    )
+}
+
+/// R2 writes the run has made.
+fn puts(fake: &Fake) -> usize {
     fake.requests()
         .iter()
-        .filter(|r| r.body.contains("UPDATE api_tokens SET revoked_at"))
+        .filter(|r| r.method == "PUT" && r.path.contains("/objects/"))
         .count()
 }
 
-/// No secret anywhere the run could leave one: its output, the site folder, Cloudflare's requests.
-fn assert_no_secret(fake: &Fake, dir: &TempDir, out: &str) {
-    assert!(!out.contains("plb_"), "output holds a token:\n{out}");
-    for e in std::fs::read_dir(&dir.0).unwrap().flatten() {
-        if e.path().is_file() {
-            let text = String::from_utf8_lossy(&std::fs::read(e.path()).unwrap()).into_owned();
-            assert!(
-                !text.contains("plb_"),
-                "{} holds a token",
-                e.path().display()
-            );
-        }
-    }
-    for r in fake.requests() {
-        assert!(
-            !r.body.contains("plb_"),
-            "a Cloudflare request carries a token: {}",
-            r.path
-        );
-    }
+fn post_markdown(fake: &Fake) -> String {
+    fake.sql(DB, "SELECT markdown FROM posts WHERE id = 1")[0]["markdown"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
-#[test]
-fn status_mints_a_one_hour_media_clean_token_calls_the_site_and_revokes_it() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    let r = run_opts(&fake, &dir, &opts(&site), &|_| {});
-    let (status, revoked) = r
-        .result
-        .unwrap_or_else(|e| panic!("{:?}: {}\n{}", e.code, e.message, r.out));
-    assert_eq!(
-        status,
-        CleanStatus {
-            left: 2,
-            objects_left: 4,
-            // The run's smallest call asks the cheap status: no cost counted.
-            rows_per_batch: None,
-            trash_queued: 0,
-            files_kept: 0
-        }
-    );
-    assert_eq!(revoked, Revoked::Now);
-    let rows = tokens(&fake);
-    assert_eq!(rows.len(), 1);
-    let t = &rows[0];
-    assert_eq!(t["name"], json!(MEDIA_CLEAN_NAME));
-    assert_eq!(t["scope"], json!("media_clean"));
-    assert_eq!(t["user_id"], json!(1));
-    assert_eq!(t["expires_at"], json!(NOW + MEDIA_CLEAN_TTL_MS));
-    assert!(t["revoked_at"].is_i64(), "revoked: {t:?}");
-    // The site saw exactly the minted token (its hash is the row's), on the status route only.
-    let reqs = site.requests();
-    assert_eq!(reqs.len(), 1);
-    assert_eq!(reqs[0].route, Some(RouteId::MediaCleanStatus));
-    assert_eq!(reqs[0].token_sha256.as_deref(), t["token_hash"].as_str());
-    assert_eq!(revokes(&fake), 1);
-    assert_no_secret(&fake, &dir, &r.out);
-    assert!(
-        site.state().violations.is_empty(),
-        "{:?}",
-        site.state().violations
-    );
-}
-
-#[test]
-fn an_error_answer_still_revokes_and_names_the_error() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    site.inject(RouteId::MediaCleanStatus, Inject::D1Limit);
-    let r = run_opts(&fake, &dir, &opts(&site), &|_| {});
-    let e = r.result.expect_err("a refused status is a failure");
-    assert_eq!(e.code, Code::SiteApi);
-    assert!(e.message.contains("store.daily_limit"), "{}", e.message);
-    assert!(tokens(&fake)[0]["revoked_at"].is_i64());
-    assert_eq!(revokes(&fake), 1);
-    assert_no_secret(&fake, &dir, &format!("{}{}", r.out, e.message));
-}
-
-#[test]
-fn an_unreachable_site_still_revokes() {
-    let (fake, dir) = set_up();
-    // Nothing listens on port 1.
-    let o = Options {
-        site_base: Some("http://127.0.0.1:1".into()),
-        timeout: Duration::from_secs(5),
-        ..Options::default()
-    };
-    let r = run_opts(&fake, &dir, &o, &|_| {});
-    assert_eq!(r.result.expect_err("no site").code, Code::SiteApi);
-    assert!(tokens(&fake)[0]["revoked_at"].is_i64());
-    assert_eq!(revokes(&fake), 1);
-}
-
-#[test]
-fn ctrl_c_revokes_at_once_and_only_once() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    let seen = RefCell::new(None);
-    let r = run_opts(&fake, &dir, &opts(&site), &|rev| {
-        let id = rev.id();
-        // What the handler runs, before the run reaches the site.
-        assert_eq!(rev.interrupt(), Revoked::Now);
-        assert_eq!(rev.id(), None, "nothing left to revoke");
-        *seen.borrow_mut() = Some((id, tokens(&fake)[0]["revoked_at"].is_i64()));
-    });
-    let (id, revoked_in_handler) = seen.borrow().expect("the hook ran");
-    assert_eq!(id, tokens(&fake)[0]["id"].as_i64());
-    assert!(
-        revoked_in_handler,
-        "the interrupt revoked the token before the run went on"
-    );
-    let (_, end) = r
-        .result
-        .unwrap_or_else(|e| panic!("{:?}: {}", e.code, e.message));
-    assert_eq!(end, Revoked::Already, "the run's end found it revoked");
-    assert_eq!(revokes(&fake), 1, "exactly one revoke");
-    assert_no_secret(&fake, &dir, &r.out);
-}
-
-/// The release build sets `panic = "abort"`, so no destructor runs on a panic: the panic hook
-/// must revoke on its own. A panic caught right where it happens runs the hook but drops nothing
-/// of the run, which is what abort leaves.
-#[test]
-fn a_panic_revokes_from_the_hook_without_any_drop() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    let seen = RefCell::new(None);
-    let r = run_opts(&fake, &dir, &opts(&site), &|rev| {
-        let caught = std::panic::catch_unwind(|| panic!("simulated panic under abort"));
-        assert!(caught.is_err());
-        *seen.borrow_mut() = Some((rev.id(), tokens(&fake)[0]["revoked_at"].is_i64()));
-    });
-    let (left, revoked) = seen.borrow().expect("the hook ran");
-    assert_eq!(left, None, "the panic hook took the token");
-    assert!(
-        revoked,
-        "the panic hook revoked it before anything was dropped"
-    );
-    assert_eq!(revokes(&fake), 1, "exactly one revoke");
-    assert_no_secret(&fake, &dir, &r.out);
-}
-
-#[test]
-fn a_failed_revoke_prints_the_command_with_the_id_and_no_secret() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    fake.fail_body("UPDATE api_tokens SET revoked_at", CfFailure::Status(500));
-    let r = run_opts(&fake, &dir, &opts(&site), &|_| {});
-    let (_, revoked) = r
-        .result
-        .unwrap_or_else(|e| panic!("{:?}: {}", e.code, e.message));
-    let id = tokens(&fake)[0]["id"].as_i64().unwrap();
-    assert!(
-        tokens(&fake)[0]["revoked_at"].is_null(),
-        "the revoke failed"
-    );
-    let Revoked::Failed(line) = revoked else {
-        panic!("expected a failed revoke, got {revoked:?}");
-    };
-    let command = format!("blog token revoke {id} --yes");
-    assert!(
-        line.contains("[media_clean.revoke_failed]") && line.contains(&command),
-        "{line}"
-    );
-    assert!(r.out.contains(&command), "shown to the owner:\n{}", r.out);
-    assert_no_secret(&fake, &dir, &r.out);
-}
-
-#[test]
-fn a_writer_gets_no_token_and_the_site_is_not_called() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    let o = Options {
-        login: Some("wanda".into()),
-        ..opts(&site)
-    };
-    let r = run_opts(&fake, &dir, &o, &|_| panic!("nothing was minted"));
-    assert_eq!(
-        r.result.expect_err("a writer").code,
-        Code::TokenScopeTooHigh
-    );
-    assert!(tokens(&fake).is_empty());
-    assert!(site.requests().is_empty());
-}
-
-#[test]
-fn blog_token_create_refuses_the_media_clean_scope() {
-    let (fake, dir) = set_up();
-    let mut c = client(&fake, GOOD);
-    let migs = migrations::bundled();
-    let text = Text::new("en");
-    let cx = Context {
-        dir: &dir.0,
-        migrations: &migs,
-        now_ms: NOW,
-        text: &text,
-    };
-    let a = token::Action::Create(token::Create {
-        name: "x".into(),
-        scope: "media_clean".into(),
-        login: None,
-        expires: None,
-    });
-    let e =
-        token::run(&mut c, None, &a, &cx, &mut Vec::new()).expect_err("not a scope a person picks");
-    assert_eq!(e.code, Code::TokenScopeUnknown);
-    assert!(
-        !e.message.contains("media_clean,") && e.message.contains("read, writer, owner"),
-        "{}",
-        e.message
-    );
-    assert!(tokens(&fake).is_empty());
-}
-
-fn api(site: &FakeSite) -> SiteApi {
-    let secret = ApiTokenSecret::parse(&format!("plb_{}", "A".repeat(43))).expect("a valid token");
-    SiteApi::new(
-        "https://blog.example",
-        Some(&site.base),
-        secret,
-        Duration::from_secs(5),
-    )
-    .unwrap()
-}
-
-/// Every route the clean uses, its normal answers and every injected error, through the CLI's
-/// client: the fake's answers fit the model (else `violations`), errors come back typed, and the
-/// requests are recorded in order.
-#[test]
-fn fake_answers_match_the_model_and_errors_come_back_typed() {
-    let site = FakeSite::start(items());
-    let a = api(&site);
-    let orig = a
-        .post(
-            "/api/v1/media/1/clean/stage",
-            Some(&json!({"part": "original"})),
-        )
-        .unwrap();
-    let stem = orig["stem"].as_str().unwrap().to_string();
-    let v0 = a
-        .post(
-            "/api/v1/media/1/clean/stage",
-            Some(&json!({"part": 0, "stem": stem})),
-        )
-        .unwrap();
-    assert!(v0["sha256"].is_string() && v0["etag"].is_null());
-    assert_eq!(
-        a.post(
-            "/api/v1/media/3/clean/stage",
-            Some(&json!({"part": "original"}))
-        )
-        .unwrap()["clean"],
-        json!(true)
-    );
-    let committed = a
-        .post(
-            "/api/v1/media/clean/commit",
-            Some(&json!({"items": [{"id": 1}]})),
-        )
-        .unwrap();
-    assert_eq!(committed["old_keys_left"].as_array().unwrap().len(), 3);
-    site.state().young = true;
-    let young = a.post("/api/v1/media/clean/trash", None).unwrap();
-    assert_eq!(young["young"].as_array().unwrap().len(), 3);
-    let kept = a
-        .post(
-            "/api/v1/media/clean/discard",
-            Some(&json!({"keys": ["media-clean/AAAAAAAAAAAAAAAAAAAAA1/0123456789abcdef.jpg"]})),
-        )
-        .unwrap();
-    assert_eq!(
-        kept["young"],
-        json!(["media-clean/AAAAAAAAAAAAAAAAAAAAA1/0123456789abcdef.jpg"])
-    );
-    site.state().young = false;
-    assert_eq!(
-        a.post("/api/v1/media/clean/trash", None).unwrap()["deleted"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
-    assert_eq!(
-        a.clean_status(true).unwrap(),
-        CleanStatus {
-            left: 1,
-            objects_left: 1,
-            rows_per_batch: Some(1000),
-            trash_queued: 0,
-            files_kept: 0
-        }
-    );
-
-    // As on the Worker, the media_clean scope reads nothing else: not even the media list.
-    assert_eq!(
-        a.get("/api/v1/media").unwrap_err(),
-        SiteError::Refused {
-            status: 403,
-            code: "auth.forbidden".into()
-        }
-    );
-    let order: Vec<Option<RouteId>> = site.requests().iter().map(|r| r.route).collect();
-    assert_eq!(
-        order[..4],
-        [
-            Some(RouteId::MediaCleanStage),
-            Some(RouteId::MediaCleanStage),
-            Some(RouteId::MediaCleanStage),
-            Some(RouteId::MediaCleanCommit)
-        ]
-    );
-    let reqs = site.requests();
-    assert_eq!(
-        (reqs[0].method.as_str(), reqs[0].path.as_str()),
-        ("POST", "/api/v1/media/1/clean/stage")
-    );
-    assert_eq!(reqs[3].body, json!({"items": [{"id": 1}]}));
-    assert!(reqs.iter().all(|r| r.token_sha256.is_some()));
-    assert!(
-        site.state().violations.is_empty(),
-        "{:?}",
-        site.state().violations
-    );
-}
-
-/// Every injected error comes back as its typed error, and the fake's error bodies fit the model.
-#[test]
-fn injected_errors_come_back_typed() {
-    let site = FakeSite::start(items());
-    let a = api(&site);
-    for (route, what, path, body, want) in [
-        (
-            RouteId::MediaCleanStage,
-            Inject::Quota,
-            "/api/v1/media/2/clean/stage",
-            Some(json!({"part": "original"})),
-            SiteError::DailyQuota,
+/// The upload cap the run reads (a number of bytes a day).
+fn set_cap(fake: &Fake, bytes: i64) {
+    fake.exec(
+        DB,
+        &format!(
+            "INSERT INTO settings (key, value_json, updated_at) VALUES ('upload_daily_bytes', '{bytes}', 1)"
         ),
-        (
-            RouteId::MediaCleanStatus,
-            Inject::D1Limit,
-            "/api/v1/media/clean/status",
-            None,
-            SiteError::D1DailyLimit {
-                resets_at: Some(1_790_006_400_000),
-            },
-        ),
-        (
-            RouteId::MediaCleanCommit,
-            Inject::Conflict(2),
-            "/api/v1/media/clean/commit",
-            Some(json!({"items": [{"id": 2}]})),
-            SiteError::CleanConflict { media_id: Some(2) },
-        ),
-        (
-            RouteId::MediaCleanTrash,
-            Inject::Missing,
-            "/api/v1/media/clean/trash",
-            None,
-            SiteError::CleanMissing,
-        ),
-        (
-            RouteId::MediaCleanCommit,
-            Inject::TooMany,
-            "/api/v1/media/clean/commit",
-            Some(json!({"items": [{"id": 2}]})),
-            SiteError::CleanTooMany {
-                limit_items: Some(6),
-                items: Some(7),
-                limit_objects: Some(18),
-                objects: Some(21),
-            },
-        ),
-        (
-            RouteId::MediaCleanStage,
-            Inject::AnonymityOff,
-            "/api/v1/media/2/clean/stage",
-            Some(json!({"part": "original"})),
-            SiteError::AnonymityOff,
-        ),
-    ] {
-        site.inject(route, what);
-        let got = if body.is_none() && route == RouteId::MediaCleanStatus {
-            a.get(path)
-        } else {
-            a.post(path, body.as_ref())
-        };
-        assert_eq!(got.unwrap_err(), want, "{route:?}");
-    }
-    assert!(
-        site.state().violations.is_empty(),
-        "{:?}",
-        site.state().violations
     );
-}
-
-/// The shape check bites: an answer missing a field, with an extra one, or of the wrong type fails.
-#[test]
-fn the_shape_check_rejects_answers_that_do_not_fit() {
-    let props = shape::all_props(shape::shape("media_clean_status").unwrap());
-    let good = json!({"left": 1, "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "files_kept": 0});
-    assert_eq!(fits(&good, &props), Ok(()));
-    assert!(
-        fits(
-            &json!({"left": 1, "objects_left": 2, "rows_per_batch": 3}),
-            &props
-        )
-        .is_err()
-    );
-    assert!(
-        fits(
-            &json!({"left": 1, "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "files_kept": 0, "x": 1}),
-            &props
-        )
-        .is_err()
-    );
-    assert!(
-        fits(
-            &json!({"left": "1", "objects_left": 2, "rows_per_batch": 3, "trash_queued": 0, "files_kept": 0}),
-            &props
-        )
-        .is_err()
-    );
-    let stage = shape::all_props(shape::shape("media_clean_stage").unwrap());
-    assert!(fits(&json!({"clean": null, "key": null, "bytes": null, "sha256": null, "etag": null, "stem": null}), &stage).is_err());
-}
-
-/// tools/worker-test replays this exact SQL (fixtures/media-clean-token.json): the mint and the
-/// revoke of a `media_clean` token. `$user`, `$hash`, `$now`, `$expires`, `$id` stand for the
-/// values; `BLESS=1` rewrites it.
-#[test]
-fn the_worker_test_fixture_is_the_mint_and_revoke_sql() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tools/worker-test/fixtures/media-clean-token.json");
-    let log = token::created_log("$user", MEDIA_CLEAN_NAME, "media_clean", 0);
-    let log = [
-        "$now".to_string(),
-        log[1].replace("-0", "-$now"),
-        log[2].clone(),
-        log[3].clone(),
-    ];
-    let create = token::create_statements(&NewRow {
-        user: "$user",
-        role: "owner",
-        name: MEDIA_CLEAN_NAME,
-        hash: "$hash",
-        scope: "media_clean",
-        now: "$now",
-        expires: "$expires",
-        log: &log,
-    });
-    // Sentinels a real id, user or time never equals, swapped for the placeholders.
-    let revoke = token::media_clean_revoke_statements(919_191, 1, 737_373);
-    let fill = |s: &str| s.replace("919191", "$id").replace("737373", "$now");
-    let json_of = |stmts: Vec<(&str, Vec<String>)>, f: &dyn Fn(&str) -> String| {
-        Value::Array(
-            stmts
-                .into_iter()
-                .map(|(sql, params)| json!({"sql": sql, "params": params.iter().map(|p| f(p)).collect::<Vec<_>>()}))
-                .collect(),
-        )
-    };
-    let want = serde_json::to_string_pretty(&json!({
-        "create": json_of(create, &|s: &str| s.to_string()),
-        "revoke": json_of(revoke, &fill),
-    }))
-    .unwrap()
-        + "\n";
-    if std::env::var_os("BLESS").is_some() {
-        std::fs::write(&path, &want).unwrap();
-    }
-    let got = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(
-        got == want,
-        "{} is stale: run `BLESS=1 cargo test -p plumblog-cli --test cloudflare media_clean::` after changing the mint or revoke SQL",
-        path.display()
-    );
-}
-
-/// The mint the run really sends is the fixture's SQL (so the worker test replays the real thing).
-#[test]
-fn the_run_sends_the_fixture_sql() {
-    let (fake, dir) = set_up();
-    let site = FakeSite::start(items());
-    let r = run_opts(&fake, &dir, &opts(&site), &|_| {});
-    assert!(r.result.is_ok());
-    let create = token::create_statements(&NewRow {
-        user: "",
-        role: "",
-        name: "",
-        hash: "",
-        scope: "",
-        now: "",
-        expires: "",
-        log: &[String::new(), String::new(), String::new(), String::new()],
-    });
-    let revoke = token::media_clean_revoke_statements(0, 0, 0);
-    let bodies: Vec<String> = fake.requests().iter().map(|r| r.body.clone()).collect();
-    for (sql, _) in create.iter().chain(revoke.iter()) {
-        let quoted = serde_json::to_string(sql).unwrap();
-        assert!(
-            bodies.iter().any(|b| b.contains(&quoted)),
-            "not sent: {sql}"
-        );
-    }
 }

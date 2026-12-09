@@ -30,7 +30,7 @@ Up to 20 MiB a file goes in one request (above). Larger, up to `file_max_bytes` 
   in the page. A file reaches readers only while a published post uses it.
 - Anonymity mode on: only pictures (scrubbed) and text are taken (the rest 409 `media.anonymity_files`),
   because PDF, Office, video and archives carry names and places that cannot be removed. Names are random.
-  `blog media clean` never touches files: it counts them as kept (`files_kept`).
+  `blog media clean` never touches files: it counts them as kept and says how many.
 - Files have no smaller sizes; the sizes route answers 415 for them.
 
 In a post (Markdown, no new syntax; use the answer's `src`):

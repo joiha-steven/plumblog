@@ -33,10 +33,7 @@ use plumblog_render::{
     Alternate, Body, IndexItem, Link, NavItem, PageInfo, Post, RelatedPost, Site, SiteIndexes,
     Theme, ThemeError, YearItem,
 };
-use plumblog_store::{
-    PostKind, PostStatus, PostStore, READER_MAX_OFFSET, ReaderStore, SettingsStore, comment,
-    other_spelling, post_key,
-};
+use plumblog_store::{READER_MAX_OFFSET, other_spelling, post_key};
 use routes::Route;
 use search::SearchSource;
 use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost};
@@ -2578,48 +2575,6 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 }
 
-/// The stored post behind the reader page `/<slug>` (`lang` `None`) or `/<lang>/<slug>` and
-/// whether readers may comment on it now, for the comment route. Only what the page shows
-/// takes comments: a published post, the default language at the root only. While `multilang`
-/// is off the root serves each group's representative, in whatever language, and there is no
-/// other form. 2 queries.
-///
-/// # Errors
-/// A store read, as a detail for the log.
-pub(crate) async fn comment_target<S: PostStore + SettingsStore + ReaderStore>(
-    store: &S,
-    lang: Option<&str>,
-    slug: &str,
-) -> std::result::Result<Option<(plumblog_model::PostId, bool)>, String> {
-    let settings = reader_db::parse_settings(&store.all_settings().await.map_err(err)?);
-    if lang == Some(settings.lang.as_str()) {
-        return Ok(None);
-    }
-    let found = if settings.one_language() {
-        match lang {
-            Some(_) => None,
-            None => store
-                .reader_post_rep(&settings.lang, slug)
-                .await
-                .map_err(err)?
-                .map(|r| r.post),
-        }
-    } else {
-        store
-            .find_post(lang.unwrap_or(&settings.lang), slug)
-            .await
-            .map_err(err)?
-    };
-    let Some(post) = found else {
-        return Ok(None);
-    };
-    if post.status != PostStatus::Published || post.kind != PostKind::Post {
-        return Ok(None);
-    }
-    let site = comment::site_enabled(store).await.map_err(err)?;
-    Ok(Some((post.id, comment::is_open(site, &post))))
-}
-
 /// The hreflang set of page 1 of the home of `lang` (site-relative), the same in a page head
 /// and in the sitemap: the default language's home and every other site language's that has
 /// a post (`with_posts`), this page first, then `x-default` = `/`. Empty when no other home
@@ -2778,7 +2733,7 @@ mod menu_items_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
-mod off_tests;
+pub(crate) mod off_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]
@@ -2798,6 +2753,6 @@ mod switcher_tests;
 #[cfg(test)]
 mod taxon_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 use tests as tests_support;

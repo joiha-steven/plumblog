@@ -43,7 +43,7 @@ pages get no bytes.
   file in `assets/` that does nothing when its element is missing, or a tiny inline script in
   the partial (under 1 KB gzip, no `{{`). Off means zero bytes.
 
-**Locales.** `locales/en.toml` holds the UI text, option labels and help, and `[meta]`
+**Locales.** `locales/en.toml` holds the UI text, option labels and help (`backticks` show as code), and `[meta]`
 `description = "one line"`, which the admin shows. Other languages repeat the keys; a missing
 key falls back to English. No text in a partial, CSS `content` or script: pass locale text
 through a data attribute (see `external-links`).
