@@ -68,6 +68,7 @@ roxmltree = "0.21.2"
 # a zone database into the Worker would cost far more than the table (about 6 KB gzip). Never
 # linked into the Worker or `blog`.
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# Tests only: the tz database jiff bundles, named so zone_table.rs can pin its version.
 jiff-tzdb = "0.1.10"
 # `blog` talks to the Cloudflare REST API (issue #7): blocking HTTP over rustls (ring, bundled
 # webpki roots), so no async runtime and no system OpenSSL; far smaller than reqwest. TLS and

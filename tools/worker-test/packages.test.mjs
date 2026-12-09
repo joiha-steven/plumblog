@@ -245,7 +245,7 @@ test("the active theme's file gone from R2: pages 200 in that theme, only that f
     assert.equal(accentOf(html), ACCENT_B, `${path} keeps the installed theme`);
   }
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
-  assert.ok(w.log().includes(`theme.package_file_missing doc=packages/theme/test/paper/1.1.0-${h16(docB)}.json path=marker.css`), "the missing file is logged");
+  await w.waitLog(`theme.package_file_missing doc=packages/theme/test/paper/1.1.0-${h16(docB)}.json path=marker.css`);
   // The owner sees it in the system log: one row however often it is asked for, in this isolate or a new one.
   const missing = () => w.query("SELECT detail FROM system_log WHERE kind = 'package.file_missing'").map((r) => r.detail);
   const want = [`test/paper 1.1.0\nkind\ttheme\nhash\t${h16(docB)}\npath\tmarker.css`];
@@ -285,7 +285,7 @@ test("the active theme's document gone from R2: the default renders, 200, logged
     assert.equal(res.headers.get("x-plumblog-package"), null, path);
   }
   assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
-  const log = w.log();
+  const log = await w.waitLog("theme.package_invalid");
   assert.equal(count(log, "theme.package_invalid"), 1, log);
 });
 
@@ -317,3 +317,16 @@ test("a zip installs in one request: its key is pinned, another key or a broken 
   assert.deepEqual([big.status, big.json.error], [413, "api.body_too_large"]);
   assert.equal((await activate({ default: true })).status, 200);
 });
+
+test("the system log shows a theme change's package as written, not hidden as an email", async () => {
+  assert.equal((await activate({ id: "test/paper", version: "1.1.0" })).status, 200);
+  assert.equal((await activate({ id: "test/paper", version: "1.0.0" })).status, 200);
+  const log = await call("GET", "/log?kind=theme.changed");
+  assert.equal(log.status, 200, log.text);
+  assert.equal(log.json.entries[0].subject, `test/paper@1.0.0#${h16(docA)}`);
+  // Redaction runs when the line is written, so the stored text is what counts.
+  const stored = w.query("SELECT detail FROM system_log WHERE kind = 'theme.changed' ORDER BY id DESC LIMIT 1")[0].detail;
+  assert.equal(stored.split("\n")[0], `test/paper@1.0.0#${h16(docA)}`);
+  assert.ok(!log.json.entries.some((e) => e.subject.includes("{redacted}")), JSON.stringify(log.json.entries.map((e) => e.subject)));
+});
+

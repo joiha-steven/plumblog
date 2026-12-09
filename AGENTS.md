@@ -1,7 +1,6 @@
 # AGENTS.md
 
-How to work on plumblog. What to build, and why, is in `docs/ARCHITECTURE.md`; read the section
-you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
+How to work on plumblog. What to build, and why, is in `docs/ARCHITECTURE.md`; UI and design rules in `docs/design.md`; read the section you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
 
 ## Commands
 
@@ -14,21 +13,20 @@ scripts/webkit-smoke               # the admin in WebKit (Safari's engine): its 
 scripts/perf                       # real CPU budgets as a table; never gates (--strict does, on a quiet machine)
 cargo run -p plumblog-cli -- guide # the `blog` CLI
 ```
-Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the same commit and say why.
 
 ## Rules
 
-- English everywhere except `locales/`. Comments say why, not what.
-- No user-facing string in code or templates, English included (use locale keys); no reader layout in code (page structure belongs to theme templates).
+- English everywhere except `locales/`. Comments say why, not what. No user-facing string in code or templates, English included (use locale keys); no reader layout in code (page structure belongs to theme templates).
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
 - Decisions go in `docs/ARCHITECTURE.md` (the section) plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md` (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
 - Parallel sessions share this machine: kill only processes you started (never `pkill workerd`/`wrangler`), never `git stash`, run one full check at a time, delete your `target/` when idle.
 - Files <= 800 lines, TS/JS functions <= 150 (`scripts/check-code-length`; old offenders in `tools/code-length.txt` may only shrink; never edit the list to lower it, the PM batches that).
 - Small, scoped changes: no renames or refactors outside the task. Generate references from code; never hand-write them. Errors are never silent: a plain message for the user, enough in the log for the next agent.
-- A workflow done 3+ times becomes a skill: `.claude/skills/<name>/SKILL.md`, English, <= 120 lines. Update an existing skill instead of adding a near-duplicate.
-- Guides and this file: short, precise, no repetition; say each thing once, in one place.
+- A workflow done 3+ times becomes a skill: `.claude/skills/<name>/SKILL.md`, English, <= 120 lines. Update an existing skill instead of adding a near-duplicate. Guides, skills and this file: short, precise, each thing said once, in one place.
 - `README.md`: written for people. Plain words, honest about what works and what doesn't.
+- This repo is public: never write where a secret is kept (or any personal path) into the repo, a PR or an issue.
+- The demo (https://demo-plumblog.stevensdesk.com) is production: deploy with `deploy-demo`, never restore over it; drills use `throwaway-site`.
 
 ## Where things go
 
@@ -47,14 +45,16 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 | A release-note bullet | one new file `changes/<group>/YYYY-MM-DD-<slug>.md` (never edit `CHANGELOG.md`) |
 | A size-cap increase | new file in `budgets/` (never edit the base number) |
 
-## Sites, secrets, landing
-
-- This repo is public: never write where a secret is kept (or any personal path) into the repo, a PR or an issue.
-- The demo (https://demo-plumblog.stevensdesk.com) is production: deploy with `deploy-demo`, never restore over it; drills use `throwaway-site`.
-
 ## Done means
 
-- The PR's CI `check` green (`main` is protected: every change lands as a PR, skill `land-pr`). Do not run the full `scripts/check` or the whole `scripts/worker-test` locally: push and read CI.
-- Bug fix: a test that failed before and passes after.
-- UI change: screenshots at 375, 768, 1440 px in light and dark; Lighthouse 100.
-- Feature: "do this, see that" steps, including empty, offline and no-permission cases.
+- The PR's required statuses `check` and `fresh` green on a merge with current main (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
+- Bug fix: a test that failed before and passes after. Feature: "do this, see that" steps, including empty, offline and no-permission cases. UI change: skill `ui-review` (shots at its widths, light and dark, en and vi; zoom; Lighthouse 100).
+- Docs in the same PR: the ARCHITECTURE section, the guide, the README line and a `changes/` file for what an owner would notice.
+
+## Repeat mistakes (each came back in recent PRs; the fix is the check or skill named)
+
+- A size cap guessed: copy the line the failing check prints (`scripts/budget --over`), from CI's run on a merge with current main (skill `land-pr`, size caps).
+- Two PRs green alone, red together: merge main and push; a rerun re-tests the old merge (skill `land-pr`, CI; the required `fresh` status).
+- English text in code: a locale key in every language (`scripts/check`: "no English literals", "locale keys").
+- A guide with no real `blog ...` line in a fence, or over 60 lines: `guide_commands_are_real` (runs on commit) and "doc length limits".
+- A markup or class change breaking pinned tests: grep for the old markup first (skill `ui-review`, before the full check).

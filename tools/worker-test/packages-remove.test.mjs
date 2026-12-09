@@ -215,7 +215,7 @@ test("an unreadable remaining document keeps every file; an old orphan goes, a f
   r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(docKey(lost.doc)));
   assert.equal((await remove("plugin", "test/keep", "1.0.0")).status, 200);
   assert.ok(has(blob("kept")), "not provably unused: kept");
-  assert.match(w.log(), /package\.blob_kept reason=plugin test\/lost@1\.0\.0 unreadable/);
+  await w.waitLog(/package\.blob_kept reason=plugin test\/lost@1\.0\.0 unreadable/);
   assert.equal((await remove("plugin", "test/lost", "1.0.0")).status, 200, "a version whose document is gone still goes");
   assert.match(w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0].detail, /left/, "its files may be left: said");
 
@@ -292,7 +292,7 @@ test("an active plugin's file gone from R2: pages 200 with the plugin, only that
   assert.equal(res.status, 200);
   assert.ok(html.includes("<p>test/artful@1.0.0</p>"), "the plugin still renders");
   assert.equal((await fetch(url)).status, 404);
-  assert.match(w.log(), /plugin\.package_file_missing doc=packages\/plugin\/test\/artful\/1\.0\.0-[0-9a-f]{16}\.json path=art\.png/);
+  await w.waitLog(/plugin\.package_file_missing doc=packages\/plugin\/test\/artful\/1\.0\.0-[0-9a-f]{16}\.json path=art\.png/);
   assert.equal((await putBlob(art)).status, 204, "uploading the file again");
   const back = await fetch(url);
   assert.deepEqual([back.status, await back.text()], [200, art]);
