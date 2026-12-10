@@ -1,1 +1,1 @@
-- Keep option keys stable between versions. An update keeps the values owners set under each key, and a rollback finds them again. A renamed key starts at its default for every owner, and a dropped one is ignored but kept, so name a rename in the changelog the update question shows (#456).
+- Rename an option with `was = "old_key"` (or a list) on the new key, and owners keep the value they set: it is read from the old key until they save, and a dropped option's value is ignored but kept (#456).

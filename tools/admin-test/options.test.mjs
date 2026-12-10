@@ -94,6 +94,7 @@ const opt = (key, type, extra = {}) => ({
   group: null,
   icon: null,
   token: null,
+  was: null,
   min: null,
   max: null,
   step: null,
@@ -282,6 +283,19 @@ test("Appearance: neighbours of one kind pair up two by two in declared order; a
   const field = (k) => s.$(`#app-${k}`).closest(".field");
   assert.equal(field("style").nextElementSibling, field("width"), "no field moves");
   assert.equal(field("width").nextElementSibling, field("accent"));
+});
+
+test("Appearance: a renamed option (was) shows the old key's value and saving writes the new key", async () => {
+  const renamed = DECLS("spring", [opt("size", "number", { default: 55, min: 0, max: 120, step: 5, was: ["width"] })]);
+  const s = await mount("appearance", { decls: renamed, stored: { width: 20 } });
+  assert.equal(s.$("#app-size").value, "20", "the old key's value is the current one");
+  assert.equal(s.save().disabled, false, "it counts as unsaved: saving moves it to the new key");
+  await s.submit();
+  assert.deepEqual(s.writes().map((c) => [c.path.split("/").pop(), c.body.value]), [["size", 20]]);
+  const own = await mount("appearance", { decls: renamed, stored: { width: 20, size: 35 } });
+  assert.equal(own.$("#app-size").value, "35", "its own row wins over the old key");
+  const none = await mount("appearance", { decls: renamed, stored: {} });
+  assert.equal(none.$("#app-size").value, "55");
 });
 
 test("Appearance: only changed keys are sent, with typed values", async () => {

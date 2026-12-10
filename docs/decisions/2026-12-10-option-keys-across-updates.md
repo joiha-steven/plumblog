@@ -1,24 +1,25 @@
-# Option values across package updates: no rename declaration
+# Option values across package updates: `was` declares a rename
 
 Date: 2026-12-10. Status: Accepted. Issue #456, item 6.
 
-**Decision.** An update keeps every stored option value and never rewrites them. A theme or plugin
-that renames or drops an option does not get a `renamed_from` or `removed` declaration: the
-rename is a breaking change the author says in the changelog, and the owner sets the new option
-once.
+**Decision.** An option in `theme.toml` or `plugin.toml` may declare `was = "old_key"` (or a list
+of up to 8) for the key(s) it replaced. An update still never rewrites or deletes a stored value.
+At render time, when the new key has no row of its own, the first listed old key that has a row
+supplies the value, checked against the new declaration like any stored value.
 
-- **Why values survive today.** Values live in `extension_options` under the package id (not the
+- **Why values survive.** Values live in `extension_options` under the package id (not the
   version) and the option key. Installing or activating another version touches none of them.
-  A value whose key the new version no longer declares is ignored, kept, and never shown. Rolling
-  back therefore finds every value as the owner left it.
-- **What does not carry over.** A renamed key starts at its default. A key whose type or limits
-  changed keeps its value only if it still passes the new declaration, else it falls back to the
-  default and the render logs `option.invalid` (existing rule, no new code).
-- **Why no declaration.** A copy at read time breaks the one rule that makes rollback safe (the
-  stored data is the owner's, written only by the owner), and a copy at activation writes
-  settings from a package the owner has not yet seen working. Both need new code in the option
-  loader, which is already over the file size limit, for a case authors avoid by keeping keys
-  stable. If real authors ask for it, it comes back as one declaration, `renamed_from`, read at
-  render time only.
-- **For authors.** Keep option keys stable across versions. A rename or removal goes in the
-  changelog so the admin's update question shows it to the owner.
+- **Why read time only.** The stored data stays the owner's, written only by the owner, so a
+  rollback finds every value as left: the old version, which has no `was`, reads the old key.
+  Nothing is copied at activation either, so no setting is written from a package the owner has
+  not yet seen working.
+- **Saving.** The admin shows the old value as the field's current one. Saving stores it under
+  the new key; nothing else changes. A row under the new key always wins over the old key.
+- **What still falls back.** A dropped option's value is ignored and kept. A carried value that
+  fails the new type or limits gives the default and one `option.invalid` line naming the old
+  key. An old key named in a `was` is not reported as `option.unknown`.
+- **Checks at load.** Each `was` key is a valid option key, not the option's own key, not a
+  declared option, listed once, and claimed by no other option; at most 8. A bad one fails the
+  load, naming the option. `was` affects nothing else.
+- **For authors.** Rename an option by declaring `was` on the new key. Keep it as long as owners
+  may still hold the old value.

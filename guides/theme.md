@@ -24,7 +24,7 @@ option names; `toggle` `true`/`false`; `number` within its limits; `image` a med
 The API checks only the key's shape, not the declaration. A value that fails it is not refused:
 pages use the default and log `option.invalid`. So check each value against the declarations
 before writing, then load the home page and a post and confirm the change shows. Every option
-write bumps the content version, so cached pages refresh at once.
+write bumps the content version, so cached pages refresh at once. An option with `was` still reads the value stored under its old key.
 
 ## Making or changing a theme
 
