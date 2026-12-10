@@ -204,6 +204,7 @@ cases! {
     find::redirect_paths_are_canonical,
     find::redirect_owner_row_rename_trash_no_loop,
     folders::folder_redirects_round_trip,
+    folders::literal_star_row_is_a_plain_redirect,
     first_run::generated_keys_round_trip,
     first_run::setup_by_secret_creates_first_owner_once,
     first_run::setup_by_secret_keeps_a_stored_origin,

@@ -54,4 +54,6 @@ A blog deployed before one-click updates needs one `blog deploy` from the comput
   pack (use `blog update`), GitHub unreachable (try again later).
 - The page lost the connection mid-run: reopen Settings > Update; it finds the run and offers
   Continue. The token is asked again unless remembered.
+- A redirect saved before 0.1.2 with `*` in its path (like `/old/*`) was one plain address, not a
+  folder. Delete it in Settings > Redirects, or edit it to save it as a real folder redirect.
 - Anything else: `blog guide troubleshoot`; the system log has the code and request id.

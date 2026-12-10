@@ -66,6 +66,9 @@ pub async fn put(
     ctx.store
         .put_folder_redirect(old.as_deref(), &folder, &target, ctx.now)
         .await?;
+    if let Some(rule) = replaces.filter(|r| is_folder_rule(r)) {
+        drop_literal(ctx, rule).await?;
+    }
     match replaces {
         Some(exact) if !is_folder_rule(exact) => {
             ctx.store.delete_redirect(exact).await?;
@@ -93,9 +96,18 @@ pub async fn rules_except(ctx: &Ctx, replaces: Option<&str>) -> Result<Vec<(Stri
         .collect())
 }
 
+/// A folder-shaped `from` may also be one plain `redirects` row: saved before folder redirects
+/// existed (v0.1.1, or the previous Worker during an update window), it matched only its own
+/// literal path. Whatever removes or edits the rule removes that row too, or nothing could
+/// (#690). Absent is Ok.
+async fn drop_literal(ctx: &Ctx, from: &str) -> Result<()> {
+    ctx.store.delete_redirect(from).await
+}
+
 /// After an exact row replaced a folder rule (`replaces` ends in `/*`): the rule goes.
 pub async fn drop_replaced(ctx: &Ctx, p: &Principal, replaces: &str) -> Result<()> {
     if let Some(folder) = folder_of(replaces) {
+        drop_literal(ctx, replaces).await?;
         ctx.store.delete_folder_redirect(&folder).await?;
         changed(ctx, p, "redirect.delete", replaces).await;
     }
@@ -105,6 +117,7 @@ pub async fn drop_replaced(ctx: &Ctx, p: &Principal, replaces: &str) -> Result<(
 /// `DELETE` of a folder rule; absent is Ok, like an exact row.
 pub async fn delete(ctx: &Ctx, p: &Principal, from: &str) -> Result<Reply> {
     let folder = folder_of(from).ok_or_else(|| invalid("from", "a folder like /category/*"))?;
+    drop_literal(ctx, from).await?;
     ctx.store.delete_folder_redirect(&folder).await?;
     changed(ctx, p, "redirect.delete", from).await;
     Ok(Reply::empty())
