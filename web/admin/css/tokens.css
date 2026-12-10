@@ -21,9 +21,6 @@
   --lh-1: 1; --lh-tight: 1.2; --lh-snug: 1.35; --lh-ui: 1.45;
   --ls-title: -.01em;
   --ls-display: -.018em; --ls-write-title: -.016em; --lh-read: 1.7;
-  /* What CodeMirror's body lines get today: its base theme's scoped .cm-scroller rule (1.4) beats the --lh-read glue in
-     pages/editor.css. The editor frame (editor/frame.ts) matches it; change both together. */
-  --lh-cm: 1.4;
   --type-story: var(--read-weight) 17px/var(--lh-read) var(--read);
   --type-story-title: var(--fw-title) 1.6em/var(--lh-tight) var(--read);
   --type-write-title: var(--fw-title) 1.5em/1.25 var(--read);

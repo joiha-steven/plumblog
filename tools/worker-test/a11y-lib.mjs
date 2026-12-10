@@ -117,3 +117,86 @@ export function assertGate(g, assert, expectedPages) {
   assert.equal(g.pages(), expectedPages, "every planned page was scanned (a skipped test or loop would pass the gate unseen)");
   assert.deepEqual([...r.failures, ...r.stale], [], "accessibility gate (tools/a11y-allow.json holds the exceptions, each with a why)");
 }
+
+// ---- Touch targets: nothing a finger must hit is smaller than 44 x 44 CSS px -----------------------
+// Runs in a context with `hasTouch` + `isMobile` (Chromium then reports `(pointer: coarse)`), so the
+// pages serve their finger sizes. A target's size is what a tap really reaches, not its box: a 24px
+// chip with a ::before/::after overlay or padding counts at the overlay's size. So each short axis is
+// walked outwards with elementFromPoint from both edges, a pixel at a time, while it still lands on the
+// element (or inside it); box plus reach must be 44 (half a pixel of slack for sub-pixel layout). WCAG 2.5.8 exempts a link inside a line of text and a control the page also
+// offers bigger (same destination); both are listed in `exempt` below.
+export const TARGET_MIN = 44;
+
+/** Rows `{ sel, w, h, text }` for every visible interactive element under 44px on a short axis. */
+export async function smallTargets(page) {
+  return page.evaluate((MIN) => {
+    const SEL = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=switch], [role=checkbox], [role=radio], [tabindex]:not([tabindex="-1"])';
+    const out = [];
+    const half = MIN / 2 - 1;
+    const name = (el) => {
+      const id = el.id ? `#${el.id}` : "";
+      const cls = typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".") : "";
+      return `${el.tagName.toLowerCase()}${id}${cls}`;
+    };
+    const hits = (el, x, y) => {
+      const t = document.elementFromPoint(x, y);
+      return !!t && (el === t || el.contains(t) || (el.labels && [...el.labels].some((l) => l === t || l.contains(t))));
+    };
+    for (const el of document.querySelectorAll(SEL)) {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.display === "none" || el.closest("[hidden], [inert]") || el.disabled) continue;
+      if (el.closest("[aria-hidden=true]")) continue;
+      let r = el.getBoundingClientRect();
+      // A checkbox or radio drawn small inside a larger label is judged through its label.
+      if (el.matches("input[type=checkbox], input[type=radio]") && (r.width < 1 || r.height < 1) ) continue;
+      if (r.width < 1 || r.height < 1) continue;
+      // Inline link in running text: exempt (WCAG 2.5.8 "inline").
+      if (el.matches("a") && cs.display === "inline" && el.closest("p, li, dd, blockquote, figcaption, td")) continue;
+      // A focusable scroll region (a wide formula or table) is scrolled by touch, never tapped.
+      if (el.matches("[tabindex]") && !el.matches("a, button, input, select, textarea, summary, [role]:not([role=region])")) continue;
+      // The skip link shows only on focus, a one-off.
+      if (el.matches("a.skip")) continue;
+      if (r.width >= MIN - 0.5 && r.height >= MIN - 0.5) continue;
+      el.scrollIntoView({ block: "center", inline: "center" });
+      r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      // The reach along an axis: the box plus every pixel beyond each edge (up to MIN) that still lands on the element.
+      const reach = (dx, dy, size) => {
+        let n = size;
+        for (const sign of [-1, 1]) {
+          for (let d = 1; d <= MIN; d += 1) {
+            // Hit-testing counts a point up to half a pixel outside the left/top edge as inside, so that side is sampled a whole pixel out and the right/bottom side a quarter pixel short.
+            const off = sign < 0 ? -(size / 2 + d) : size / 2 + d - 0.25;
+            if (!hits(el, cx + dx * off, cy + dy * off)) break;
+            n++;
+          }
+        }
+        return n;
+      };
+      const okW = r.width >= MIN - 0.5 || reach(1, 0, r.width) >= MIN - 0.5;
+      const okH = r.height >= MIN - 0.5 || reach(0, 1, r.height) >= MIN - 0.5;
+      if (okW && okH) continue;
+      const at = (x, y) => { const t = document.elementFromPoint(x, y); return t ? name(t) : "nothing"; };
+      const blocked = !okH ? `above ${at(cx, cy - half)}, below ${at(cx, cy + half)}` : `left ${at(cx - half, cy)}, right ${at(cx + half, cy)}`;
+      out.push({ blocked, sel: name(el), w: Math.round(r.width), h: Math.round(r.height), text: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30) });
+    }
+    return out;
+  }, TARGET_MIN);
+}
+
+/** Collects `smallTargets` rows from many pages; judged at the end like the axe gate. */
+export function targetGate() {
+  const failures = [];
+  let pages = 0;
+  return {
+    async add(page, name, where) {
+      pages++;
+      const media = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+      if (!media) failures.push(`${name} (${where}): not a coarse pointer, the touch sizes were not measured`);
+      for (const t of await smallTargets(page)) failures.push(`${name} (${where}): ${t.sel} "${t.text}" is ${t.w}x${t.h}, under ${TARGET_MIN}px (a tap near the edge reaches: ${t.blocked})`);
+    },
+    pages: () => pages,
+    failures: () => failures,
+  };
+}

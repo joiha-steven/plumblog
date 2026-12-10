@@ -6,6 +6,6 @@
 .secs { display: grid; gap: var(--sp-8); }
 .secs > :not(.rows) { margin: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .secs-head { display: flex; align-items: baseline; gap: var(--sp-12); }
-.sec-tog { display: flex; align-items: center; justify-content: center; gap: var(--sp-8); min-width: var(--ctl-tall); min-height: var(--ctl-tall); cursor: pointer; }
+.sec-tog { padding-inline: var(--sp-8); display: flex; align-items: center; justify-content: center; gap: var(--sp-8); min-width: var(--ctl-tall); min-height: var(--ctl-tall); cursor: pointer; }
 /* On a phone the switch alone (its name is read out) leaves the tag name room. */
 @media (max-width: 599px) { .sec-tog > span { display: none; } }

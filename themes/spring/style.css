@@ -269,12 +269,13 @@ pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-sur
 .tok-prompt { -webkit-user-select: none; user-select: none; }
 /* The keys (wrap, copy): small keys centred in the header row (or the top corner). The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where
    the copy key begins. */
-.code-keys { --h: 1.75rem; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
+.code-keys { --h: 1.75rem; z-index: 1; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
+.embed a { display: flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere; }
 .copy, .wrap-key { position: relative; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--ty-font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
 /* 44px finger targets, measured from the border box: the pseudo is placed inside the 1px border. */
 .copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2 - 1px) 0; }
 .wrap-key { display: grid; place-items: center; width: var(--h); padding: 0; color: var(--c-text-2); }
-.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 1px); }
+.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 2px); }
 .wrap-key[hidden] { display: none; }
 .wrap-key svg { width: 1rem; height: 1rem; }
 :is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
