@@ -1,0 +1,1 @@
+- `crates/worker/src/pages/mod.rs` is split into smaller files by pure moves (no behaviour change), so the reader page code is easier to change safely (#615).
