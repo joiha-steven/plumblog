@@ -41,11 +41,16 @@ export function startEditorType(boot = false, live: () => boolean = () => true):
     return;
   }
   atBoot = boot;
-  const link = document.createElement("link");
+  // The Worker's page for an edit route already requested the sheet (media="not all": fetched at once, off the render
+  // path), so it runs beside app.js and not after this chunk; only the page's first open adopts it.
+  const pre = boot ? document.querySelector<HTMLLinkElement>("link[data-editor-type]") : null;
+  const link = pre ?? document.createElement("link");
   latest = link;
-  link.rel = "stylesheet";
-  link.setAttribute("data-editor-type", "");
-  link.href = "/admin/editor-type.css";
+  if (!pre) {
+    link.rel = "stylesheet";
+    link.setAttribute("data-editor-type", "");
+    link.href = "/admin/editor-type.css";
+  }
   typeLoad = new Promise<void>((done) => {
     waiting.set(link, done);
     const fail = (why: string): void => {
@@ -65,7 +70,12 @@ export function startEditorType(boot = false, live: () => boolean = () => true):
     link.onerror = () => fail(`${link.href} failed, see the network log`);
     // A link that is no longer the newest says nothing: the newest one answers for the editor.
     setTimeout(() => waiting.has(link) && (link === latest ? fail("no answer in 3 s") : settle(link, true)), 3000);
-    document.head.append(link);
+    if (!pre) document.head.append(link);
+    else {
+      link.media = "all";
+      // Already in before this ran: its load event is gone, but its sheet is there.
+      if (link.sheet) queueMicrotask(() => link.onload?.(new Event("load")));
+    }
   }).then(() => afterPaint(faces));
 }
 
