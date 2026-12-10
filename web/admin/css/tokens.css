@@ -92,16 +92,17 @@
   --auth-w: 340px; --auth-side: 420px; --story-w: 32em; --story-gap: .7em; --story-p: 1em; --story-fade: 4em;
   --scroll-pad: 96px; --write-tail: 40vh; --preview-tail: 30vh;
   /* Writing column: the text styled as it will publish, in em so it follows the column size. */
-  --w-h1: 1.4em; --w-h2: 1.2em; --w-h3: 1.05em; --w-ls-h1: -.014em;
+  --w-h1: 1.4em; --w-h2: 1.375em; --w-h3: 1.125em; --w-ls-h1: -.014em;
   --w-space-h1: .8em; --w-space-h2: 1em; --w-indent: 1em; --w-block-pad: .5em; --hang-step: .0625em; --outline-w: 200px;
-  --w-code: .84em; --w-small: .88em; --w-source: .78em; --w-url: .9em; --w-caption: .8em;
+  --w-code: .875em; --w-small: .88em; --w-source: .78em; --w-url: .9em; --w-caption: .875em;
   --w-chip: .1em .3em;
   /* The writing column's type, under the names the typography engine uses (sizes and measure here, the font
      stacks generated): what the editor shows when the active theme declares none. A theme's own values replace these (the Worker's
      /admin/editor-type.css, loaded by the editor). */
   --ty-size: clamp(16px, 15.2px + .2vw, 17px); --ty-lh: 1.7; --ty-measure: 64ch;
   --ty-track: -.011em; --ty-h2-track: -.01em; --ty-h3-track: 0em; --ty-strong: var(--fw-title); --ty-head: var(--fw-title);
-  --w-pic-space: .5em 0 1em; --w-pic-ratio: 3 / 2; --lh-code: 1.6;
+  --ty-line: calc(var(--ty-size) * var(--ty-lh));
+  --w-pic-space: .5em 0 1em; --w-pic-ratio: 3 / 2; --lh-code: 1.6; --lh-cap: 1.55;
 
   /* Radius: pills and circles for controls; 10 fields, 12 rows, 16 cards and popovers. */
   --r-4: 4px; --r-6: 6px; --r-10: 10px; --r-12: 12px; --r-16: 16px; --r-pill: 999px; --r-round: 50%;
