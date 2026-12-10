@@ -2,6 +2,7 @@
 
 import type { Api } from "../api/client";
 import type { CommentCounts } from "../api/model.gen";
+import "../dom"; // one shared chunk with i18n.ts: without it the sign-in chunks import the shell twice (+60 B gz, #229)
 import { t } from "../i18n";
 import { badgeText, countText } from "./logic";
 
