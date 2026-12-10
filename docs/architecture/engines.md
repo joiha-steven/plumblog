@@ -85,6 +85,7 @@ and appends the variables after the theme's; a choice with no table, and a theme
 `blog theme check` refuse a table for a choice the theme does not offer, tables under two options, tables on a theme that does not run the engine, and a style's font files missing from `assets/fonts`, each in the owner's language. The admin's editor keeps the theme's own set whatever style is picked (a follow-up). Decision `2026-12-10-type-per-style`.
 
 **A toggle that swaps the font set.** `[typography.styles.<toggle>.true]` (Spring's `system_fonts`) names a set; the converter writes only that set's font tokens as `fonts.by_style["+<toggle>:true"]` (no faces, no preloads), and while the toggle is on the renderer drops the style's font rules and preloads and appends those tokens after its variables (size, leading and measure stay).
+The admin's editor does not follow the toggle yet (a follow-up after the editor follows the picked style).
 `blog theme check` refuses a toggle table for an option that is not a toggle. Spring's numbers per style, generated: `typography/generated/spring-type.txt`.
 
 **Admin (editor).** The editor's writing column reads the same `--ty-*` variables as the reader (`web/admin/css/pages/editor.css`: font, size, leading, measure, tracking, heading and strong weights, the mono face). The admin's stylesheet holds the defaults under those names: its own type (Inter, 64ch), what the editor shows for a theme with no `[typography]` or one pushed by an older `blog`. The
