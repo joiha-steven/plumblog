@@ -62,13 +62,12 @@ fn the_layout_sheet_is_within_its_budget() {
     check("typography-sheet-layout", 3_250, size);
 }
 
-#[test]
-fn the_writer_set_is_within_its_budget() {
-    // Total woff2 bytes of every file the set lists, in the folder it is installed to.
+/// Total woff2 bytes of every file the set lists, in the folder it is installed to.
+fn set_size(name: &str) -> usize {
     let json: serde_json::Value =
-        serde_json::from_str(plumblog_typography::set_json("writer").unwrap()).unwrap();
+        serde_json::from_str(plumblog_typography::set_json(name).unwrap()).unwrap();
     let dir = root().join(json["install"].as_str().unwrap());
-    let size: usize = json["generated"]["file"]
+    json["generated"]["file"]
         .as_array()
         .unwrap()
         .iter()
@@ -77,7 +76,19 @@ fn the_writer_set_is_within_its_budget() {
                 .unwrap()
                 .len()
         })
-        .sum();
+        .sum()
+}
+
+#[test]
+fn the_writer_set_is_within_its_budget() {
+    let size = set_size("writer");
     println!("typography-set-writer: {size} B");
     check("typography-set-writer", 287_000, size);
+}
+
+#[test]
+fn the_book_set_is_within_its_budget() {
+    let size = set_size("book");
+    println!("typography-set-book: {size} B");
+    check("typography-set-book", 246_000, size);
 }

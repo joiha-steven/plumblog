@@ -326,6 +326,8 @@ fn dark_token_findings(src: &str, manifest: &toml::Table) -> Vec<Finding> {
 }
 
 fn hard_colors(path: &str, css: &str) -> Vec<Finding> {
+    // Only a style sheet (`styles/*.css`) may name its own palette.
+    let is_style = path.starts_with("styles/");
     let mut out = Vec::new();
     let mut in_comment = false;
     for (n, line) in css.lines().enumerate() {
@@ -353,8 +355,17 @@ fn hard_colors(path: &str, css: &str) -> Vec<Finding> {
             continue;
         }
         let b = code.as_bytes();
+        // A style sheet that sets the `--c-*` role tokens is naming its own palette (Book's paper
+        // and ink), not hard-coding a color into a rule; those declarations are exempt. Other
+        // theme CSS is not.
+        let sets_role_token = |i: usize| {
+            let head = &code[..i];
+            let start = head.rfind([';', '{']).map_or(0, |p| p + 1);
+            is_style && head[start..].trim_start().starts_with("--c-")
+        };
         let hit = (0..b.len()).find(|&i| {
             b[i] == b'#'
+                && !sets_role_token(i)
                 && matches!(
                     b.get(i + 1..)
                         .map(|r| r.iter().take_while(|c| c.is_ascii_hexdigit()).count()),

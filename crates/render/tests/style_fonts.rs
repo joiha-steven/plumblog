@@ -142,6 +142,11 @@ fn the_converter_writes_a_whole_block_for_each_style() {
         .find(|(p, _)| p == "theme.toml")
         .unwrap()
         .1;
+    // Spring itself now declares Book's: take it out to see a theme that names none.
+    let plain = plain.replace(
+        "[typography.styles.style.book]\nfont_set = \"book\"",
+        "[unused]\nfont_set = \"book\"",
+    );
     let json = plumblog_i18n::toml_to_json(&plain).unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&plumblog_render::convert::with_typography(&plain, &json).unwrap())
@@ -182,9 +187,10 @@ fn a_style_table_the_engine_refuses_is_an_error() {
             .find(|(p, _)| p == "theme.toml")
             .unwrap()
             .1;
+        let t = t.replace("[typography.styles.style.book]", "[unused]");
         format!("{t}\n{extra}\n")
     };
-    let unknown = src("[typography.styles.style.book]\nfont_set = \"nope\"\n");
+    let unknown = src("[typography.styles.style.magazine]\nfont_set = \"nope\"\n");
     assert!(plumblog_render::convert::typography_error(&unknown).is_some());
     let json = plumblog_i18n::toml_to_json(&unknown).unwrap();
     assert!(plumblog_render::convert::with_typography(&unknown, &json).is_err());
@@ -335,6 +341,60 @@ fn writer_is_byte_identical_on_every_page_kind_whatever_other_styles_carry() {
     assert_eq!(plain, with_tables);
     // No saved value at all is the default style: the same bytes again.
     assert_eq!(plain, pages(&theme_files(), None));
+}
+
+/// Spring as shipped, minus Book's own type table.
+fn spring_without_book_table() -> Vec<(String, String)> {
+    theme_files()
+        .into_iter()
+        .map(|(p, t)| {
+            if p != "theme.toml" {
+                return (p, t);
+            }
+            let start = t.find("[typography.styles.style.book]").unwrap();
+            let end = t[start..].find("\n\n").map_or(t.len(), |e| start + e + 2);
+            (p, format!("{}{}", &t[..start], &t[end..]))
+        })
+        .collect()
+}
+
+#[test]
+fn offering_book_leaves_writer_byte_identical() {
+    // The baseline has no Book table at all, so this proves the table (and the Book files) change
+    // nothing for a reader on Writer.
+    let without = pages(&spring_without_book_table(), Some("writer"));
+    assert_eq!(without.len(), 6);
+    assert_eq!(without, pages(&theme_files(), Some("writer")));
+}
+
+#[test]
+fn a_book_page_preloads_only_book_faces_and_never_inter() {
+    let own = plumblog_typography::set_files("book").unwrap();
+    for page in pages(&theme_files(), Some("book")) {
+        let preloads: Vec<&str> = page
+            .split("<link")
+            .filter(|l| l.contains("as=\"font\""))
+            .collect();
+        for l in preloads {
+            let href = l
+                .split("href=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            let name = href.strip_prefix("/theme/assets/fonts/").unwrap_or(href);
+            assert!(own.iter().any(|f| f == name), "only Book's files: {href}");
+            assert!(
+                name.starts_with("serif-") || name.starts_with("mono-"),
+                "{href}"
+            );
+        }
+        assert!(
+            !page.contains("font-family:Inter"),
+            "no Inter on a Book page"
+        );
+    }
 }
 
 #[test]
