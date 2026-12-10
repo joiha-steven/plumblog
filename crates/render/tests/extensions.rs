@@ -1514,6 +1514,18 @@ fn a_toggle_sheet_and_what_it_reads_are_checked() {
 }
 
 #[test]
+fn a_wrong_typed_inline_scripts_declaration_never_stops_a_plugin_from_loading() {
+    // Only an install is held to the declaration (`package_problems`); one already installed
+    // must keep loading whatever the manifest says.
+    for bad in ["\"1\"", "1.5", "-1", "true", "99999999999"] {
+        let files = edit(&hello(), "plugin.toml", |t| {
+            format!("{t}\n[capabilities]\ninline_scripts = {bad}\n")
+        });
+        assert!(plugin(&files).is_ok(), "{bad}");
+    }
+}
+
+#[test]
 fn an_enabled_plugin_that_declares_hosts_has_them_named_at_the_end_of_the_page() {
     // The Worker reads this comment for the reader script policy and removes it before serving.
     let files = edit(&hello(), "plugin.toml", |t| {

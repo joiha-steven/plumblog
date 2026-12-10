@@ -54,7 +54,7 @@ Rules a theme must keep: colors only through tokens with light and dark values, 
 4.5:1 on `bg` and `surface` in both modes (a style in `styles/` may set its own `--c-*` in `:root`
 as hex or `light-dark(#hex, #hex)`; check measures them too), no text outside its `locales/`, PageSpeed 100 and no layout shift. Every file it uses (`asset()`, fonts, scripts,
 also from default templates it borrows) is in its `assets/`, named with `A-Z a-z 0-9 . _ -` only.
-Text files (all but `assets/`) stay under 256 KB in all, or the site shows the default theme.
+Inline `<script>`s: `[capabilities] inline_scripts = N`; check refuses more. Text files (all but `assets/`) stay under 256 KB in all, or the site shows the default theme.
 `core_css = ["motion", "text", "layout"]` above the first `[table]` adds core sheets; override in `:root`. Wrap `localStorage` in try/catch (the preview blocks it); `data-theme` on `<html>` sets dark or light.
 `motion`: `--state`, `--dur-1/2`, `--ease`, `--lift`, `--sink`, `--zoom`, `rise` (check flags fixed
 timings). `text`: post type, `--ty-*`. `layout`: the column (`--lay-measure`, `--lay-gutter`) and wide or full figures, wide tables and code. Older cores skip a sheet they lack: if needed, raise `api.min`.

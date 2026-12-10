@@ -1301,6 +1301,8 @@ host_twice = '호스트 "{host}"이(가) 두 번 적혀 있어요.'
 hosts_too_many = "capabilities.hosts에 호스트가 {count}개 있어요. 최대 {max}개까지 가능해요."
 needs_bindings = "Worker 바인딩({bindings})이 필요해요. 서버 코드가 필요하다는 뜻이므로 번들로 제공하세요."
 host_undeclared = "{path}: 호스트 {host}이(가) 나오지만 plugin.toml의 [capabilities] hosts에 없어요."
+inline_scripts_undeclared = "{path}: 인라인 스크립트가 {count}개 있습니다. 패키지에는 모두 {total}개가 있고 [capabilities] inline_scripts에는 {declared}개가 선언되어 있습니다."
+inline_scripts_invalid = "[capabilities] inline_scripts는 1 같은 정수여야 합니다."
 name_bundled = '이름 "{name}"은(는) 기본 포함 플러그인의 이름이에요. 다른 이름을 고르세요.'
 file_missing = "{path} 파일이 없어요."
 api_malformed = "{file}: api에는 1 이상의 정수인 min과 max가 있어야 해요(받은 값: {got})."
@@ -1798,6 +1800,10 @@ fix = "plugin.toml의 [capabilities] hosts에 추가하거나(hosts = [\"{host}\
 what = "이 플러그인은 패키지로 설치할 수 없습니다: Worker 바인딩이 필요합니다."
 fix = "`requires`는 서버 코드를 뜻하며 패키지에는 담을 수 없습니다. 블로그에 내장하는 방식으로는 계속 쓸 수 있습니다."
 
+[cli.finding.package_inline_script]
+what = "{file}이(가) 인라인 스크립트를 {count}개 출력합니다. 패키지는 모두 {total}개를 출력하고 {declared}개를 선언했습니다."
+fix = "읽기 페이지는 패키지가 출력하는 모든 인라인 스크립트를 허용하므로 개수를 선언하세요. 매니페스트에 `[capabilities] inline_scripts = {total}`를 적습니다. 코드를 `assets/`의 파일로 옮기면 선언이 필요 없습니다."
+
 [cli.finding.package]
 id_missing = "`id`가 없어요."
 id_type = "`id`는 \"jane/spring\" 같은 텍스트여야 해요. 받은 값: {got}."
@@ -1823,6 +1829,7 @@ update_url_control = "`update_url`에는 공백이나 제어 문자를 넣을 �
 update_url_fragment = "`update_url`에는 #프래그먼트를 넣을 수 없어요: \"{got}\"."
 update_url_length = "`update_url`이 512자보다 길어요."
 host_invalid = "`[capabilities] hosts`가 올바르지 않습니다: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts`는 0 이상의 정수(예: 1)여야 합니다. 현재 값: {got}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
