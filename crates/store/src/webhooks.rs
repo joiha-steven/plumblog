@@ -31,6 +31,8 @@ pub struct NewWebhook {
     pub secret: String,
     pub enabled: bool,
     pub created_at: i64,
+    /// Where the webhook starts hearing about waiting comments (see `Webhook::comment_cursor`).
+    pub comment_cursor: i64,
 }
 
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
@@ -46,7 +48,8 @@ pub trait WebhookStore {
     async fn list_webhooks_with_last_delivery(
         &self,
     ) -> Result<Vec<(Webhook, Option<LastDelivery>)>>;
-    /// Writes every field except `id` and `created_at`. `NotFound`.
+    /// Writes every field except `id` and `created_at`; `comment_cursor` only ever rises (the
+    /// larger of the stored and given value), so a stale copy cannot take it back. `NotFound`.
     async fn update_webhook(&self, webhook: &Webhook) -> Result<()>;
     /// Replaces only the (sealed) secret, in one write, and returns the row as written, so a
     /// rotation needs no read after it and cannot undo a concurrent enable or disable.

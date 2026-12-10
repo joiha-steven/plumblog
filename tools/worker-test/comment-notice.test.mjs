@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
 import { contentVersion, r2Row, versionId } from "./r2.mjs";
-import { NORMAL, cron, gate, gateRuns } from "./subreq.mjs";
+import { NORMAL, cron, dueDeliveries, gate, gateRuns } from "./subreq.mjs";
 
 /** A receiver that keeps every body it was sent. */
 function recorder() {
@@ -185,10 +185,69 @@ describe("comment notices", () => {
     g = await fire();
     assert.doesNotMatch(g.why, /comments/, "not subscribed");
     assert.equal(recv.got.length, before);
-    // Subscribing now announces what already waits, once.
-    w.exec(`UPDATE webhooks SET events = 'post.published, comment.pending' WHERE id = ${hook}`);
-    g = await fire();
-    assert.match(g.why, /comments/);
-    assert.equal(recv.got.length, before + 1);
+  });
+});
+
+describe("comment notices: where a webhook starts, and what the cron spends", () => {
+  let w;
+  let recv;
+  let post;
+  let seq = 0;
+  const comment = (status) => {
+    seq++;
+    w.exec(`INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (${post.id}, 'R', 'c${seq}', '<p>x</p>', '${status}', ${Date.now() + seq})`);
+  };
+  const fire = async () => {
+    const n = gateRuns(w).length + 1;
+    await cron(w, NORMAL);
+    return gate(w, n);
+  };
+
+  before(async () => {
+    recv = await recorder();
+    w = await startWorker();
+    await seedSample(w);
+    post = w.query("SELECT id FROM posts WHERE status = 'published' ORDER BY id LIMIT 1")[0];
+    // Let the pre-render finish, so the gate's other reasons are quiet.
+    const y = Number.parseInt(w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v, 10);
+    const done = `pages/${await versionId(w)}/.done-v${contentVersion(w)}${Number.isSafeInteger(y) && Date.now() < Date.UTC(y, 11, 29, 12) ? "-y" : ""}`;
+    for (let i = 0; i < 5 && !r2Row(w, done); i++) await cron(w, NORMAL);
+  });
+  after(async () => {
+    await w?.stop();
+    await recv?.close();
+  });
+
+  test("a webhook added over 150 old waiting comments announces none of them, then the next new one alone", async () => {
+    for (let i = 0; i < 150; i++) comment("pending");
+    const res = await fetch(`${w.url}/__webhooks/create?${new URLSearchParams({ url: recv.url, events: "comment.pending" })}`, { method: "POST" });
+    assert.equal(res.status, 200, await res.text());
+    const hook = w.query("SELECT id, comment_cursor c FROM webhooks")[0];
+    assert.equal(hook.c, w.query("SELECT max(id) m FROM comments WHERE status = 'pending'")[0].m, "starts at the newest waiting comment");
+    const g = await fire();
+    assert.doesNotMatch(g.why, /comments/, "nothing to announce");
+    assert.equal(recv.got.length, 0);
+    comment("pending");
+    const g2 = await fire();
+    assert.match(g2.why, /comments/);
+    assert.equal(recv.got.length, 1);
+    assert.equal(recv.got[0].data.count, 1);
+    assert.equal(recv.got[0].data.items.length, 1);
+    assert.equal(recv.got[0].data.waiting, 151);
+  });
+
+  test("a run with deliveries due but nothing to announce spends no call on the notice job; one with a comment does", async () => {
+    const hook = w.query("SELECT id FROM webhooks")[0].id;
+    const spent = () => (w.log().match(/job\.subrequests comments\.notify/g) ?? []).length;
+    const before = spent();
+    dueDeliveries(w, hook, 2);
+    const g = await fire();
+    assert.match(g.why, /deliveries/);
+    assert.doesNotMatch(g.why, /comments/);
+    assert.equal(spent(), before, "skipped: no read, no share of the 50");
+    comment("pending");
+    const g2 = await fire();
+    assert.match(g2.why, /comments/);
+    assert.equal(spent(), before + 1, "the notice job ran");
   });
 });

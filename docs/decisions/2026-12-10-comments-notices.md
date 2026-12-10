@@ -15,8 +15,9 @@ phase C6; this is the part that needs no sending domain.
   comment id it was told about (migration 0042, additive: a default). The delivery insert and the
   cursor move are one D1 batch, each guarded by "the cursor is still what I read", so overlapping
   runs queue it once, and a failed batch moves nothing: the next run tries again (a worker test
-  makes the insert fail with a trigger). A webhook that subscribes later is told once about what
-  already waits. Approving, rejecting, editing or restoring a comment sends nothing.
+  makes the insert fail with a trigger). A webhook starts from the newest comment waiting
+  when it is created or switched on (the cursor only rises), so an old backlog of unswept spam is
+  never announced; the migration does the same for existing rows. Approving, rejecting, editing or restoring a comment sends nothing.
 - **What leaves the site.** One function (`plumblog_comments::excerpt`) strips markup (tags, comments,
   `<script>` and `<style>` with their content), leaves entities as typed (never decoded into markup),
   removes controls and bidi overrides, collapses whitespace and cuts at 140 characters without

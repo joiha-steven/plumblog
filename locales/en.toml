@@ -2299,7 +2299,7 @@ err_input = "The blog did not accept these details. Check them and try again."
 
 [admin.webhooks]
 title = "Webhooks"
-intro = "A webhook tells another service when a post is published, updated or removed, so a newsletter, a chat room or a build can react. Every call is signed, so the receiver can check it came from this blog."
+intro = "A webhook tells another service when a post is published, updated or removed, or comments wait for your review, so a newsletter, a chat room or a build can react. Every call is signed, so the receiver can check it came from this blog."
 offline = "You're offline, so webhooks can't be changed until you're back."
 empty = "No webhooks yet"
 empty_hint = "Add one when another service should hear about your posts."

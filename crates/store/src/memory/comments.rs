@@ -172,6 +172,17 @@ impl CommentStore for MemoryStore {
         Ok((rows, more))
     }
 
+    async fn newest_pending(&self) -> Result<CommentId> {
+        Ok(self.read(|s| {
+            s.comments
+                .values()
+                .filter(|c| c.status == CommentStatus::Pending)
+                .map(|c| c.id)
+                .max()
+                .unwrap_or(CommentId(0))
+        }))
+    }
+
     async fn pending_after(&self, after: CommentId, limit: u32) -> Result<PendingWindow> {
         Ok(self.read(|s| {
             let mut pending: Vec<&Comment> = s

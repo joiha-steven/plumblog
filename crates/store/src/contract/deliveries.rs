@@ -14,6 +14,7 @@ async fn webhook<S: Store>(db: &S, url: &str) -> Got<i64> {
             secret: "v1:x:y".into(),
             enabled: true,
             created_at: T0,
+            comment_cursor: 0,
         })
         .await,
     )
@@ -394,5 +395,12 @@ pub async fn comment_notices_move_cursors_once<S: Store>(db: &S) -> Check {
     stale.comment_cursor = 0;
     stale.enabled = false;
     ok("update", db.update_webhook(&stale).await)?;
-    eq!("an edit leaves the cursor", cursor_of(db, a).await?, 7)
+    eq!("an edit leaves the cursor", cursor_of(db, a).await?, 7)?;
+    // Switching a webhook back on raises it to the newest waiting comment, and only ever up.
+    stale.comment_cursor = 40;
+    ok("update", db.update_webhook(&stale).await)?;
+    eq!("a higher cursor is kept", cursor_of(db, a).await?, 40)?;
+    stale.comment_cursor = 12;
+    ok("update", db.update_webhook(&stale).await)?;
+    eq!("a lower one is not", cursor_of(db, a).await?, 40)
 }

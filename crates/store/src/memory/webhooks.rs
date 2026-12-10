@@ -33,7 +33,7 @@ impl WebhookStore for MemoryStore {
                     secret: webhook.secret,
                     enabled: webhook.enabled,
                     created_at: webhook.created_at,
-                    comment_cursor: 0,
+                    comment_cursor: webhook.comment_cursor,
                 },
             );
             Ok(id)
@@ -78,7 +78,7 @@ impl WebhookStore for MemoryStore {
                 .ok_or_else(|| not_found("webhook", webhook.id))?;
             *w = Webhook {
                 created_at: w.created_at,
-                comment_cursor: w.comment_cursor,
+                comment_cursor: w.comment_cursor.max(webhook.comment_cursor),
                 ..webhook.clone()
             };
             Ok(())

@@ -55,6 +55,15 @@ fn guard_url(url: &str, policy: Policy) -> Result<()> {
     })
 }
 
+/// When a webhook is created, and where it starts hearing about waiting comments: the id of the
+/// newest one now, so comments that were already waiting are never announced (0 when it does not
+/// listen for them).
+#[derive(Clone, Copy, Debug)]
+pub struct Birth {
+    pub now_ms: i64,
+    pub comment_cursor: i64,
+}
+
 /// Saves an enabled webhook with a new secret sealed under `raw_key` (the `WEBHOOK_KEY`
 /// value). Nothing is saved on any error.
 ///
@@ -69,7 +78,7 @@ pub async fn create_webhook<S: WebhookStore, C: WebhookCrypto>(
     url: &str,
     events: &[WebhookEvent],
     policy: Policy,
-    now_ms: i64,
+    birth: Birth,
 ) -> Result<Created> {
     guard_url(url, policy)?;
     if events.is_empty() {
@@ -86,7 +95,8 @@ pub async fn create_webhook<S: WebhookStore, C: WebhookCrypto>(
         events: events_column(events),
         secret: sealed,
         enabled: true,
-        created_at: now_ms,
+        created_at: birth.now_ms,
+        comment_cursor: birth.comment_cursor,
     };
     let id = store.create_webhook(new.clone()).await?;
     Ok(Created {
@@ -99,7 +109,7 @@ pub async fn create_webhook<S: WebhookStore, C: WebhookCrypto>(
             secret: new.secret,
             enabled: new.enabled,
             created_at: new.created_at,
-            comment_cursor: 0,
+            comment_cursor: new.comment_cursor,
         },
     })
 }

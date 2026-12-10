@@ -660,6 +660,7 @@ pub async fn webhooks_round_trip<S: Store>(db: &S) -> Check {
         secret: "s3cret".into(),
         enabled: true,
         created_at: T0,
+        comment_cursor: 0,
     };
     let a = ok(
         "create_webhook",
@@ -751,6 +752,7 @@ pub async fn webhook_secret_set<S: Store>(db: &S) -> Check {
             secret: "old-sealed".into(),
             enabled: false,
             created_at: T0,
+            comment_cursor: 0,
         })
         .await,
     )?;

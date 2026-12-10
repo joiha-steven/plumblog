@@ -84,7 +84,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     let mut used = gate + published;
     // Owner notices for waiting comments, before deliveries so a notice goes out in this run.
     // Not on the daily slot: its budget is the daily jobs'; those comments go in the next run.
-    if !daily {
+    if !daily && !webhooks::gate_says_none() {
         let noticed = webhooks::notice_job(&store, &scope).await;
         crate::subrequests::lap(webhooks::NOTICE_JOB, noticed);
         used += noticed;

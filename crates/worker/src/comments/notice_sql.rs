@@ -12,3 +12,7 @@ pub(crate) const PENDING_AFTER_SQL: &str = "SELECT c.id, c.post_id, c.parent_id,
       WHERE status = 'pending' LIMIT ?3)) \
      FROM comments c INDEXED BY comments_pending_id JOIN posts p ON p.id = c.post_id \
      WHERE c.status = 'pending' AND c.id > ?1 ORDER BY c.id LIMIT ?2";
+
+/// The highest pending id (NULL when none): the partial index's last entry, one row read.
+pub(crate) const NEWEST_PENDING_SQL: &str =
+    "SELECT MAX(id) FROM comments INDEXED BY comments_pending_id WHERE status = 'pending'";

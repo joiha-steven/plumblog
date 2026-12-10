@@ -99,14 +99,15 @@ impl WebhookStore for D1Store {
         let s = self.stmt(
             "create_webhook",
             // One statement, so the count and the insert cannot be split by another create.
-            "INSERT INTO webhooks (url, events, secret, enabled, created_at) \
-             SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM webhooks) < ?",
+            "INSERT INTO webhooks (url, events, secret, enabled, created_at, comment_cursor) \
+             SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM webhooks) < ?",
             &[
                 text(&w.url),
                 text(&w.events),
                 text(&w.secret),
                 flag(w.enabled),
                 int(w.created_at)?,
+                int(w.comment_cursor)?,
                 bound(i64::try_from(MAX_WEBHOOKS).unwrap_or(i64::MAX)),
             ],
         )?;
@@ -177,12 +178,14 @@ impl WebhookStore for D1Store {
     async fn update_webhook(&self, w: &Webhook) -> Result<()> {
         let s = self.stmt(
             "update_webhook",
-            "UPDATE webhooks SET url = ?, events = ?, secret = ?, enabled = ? WHERE id = ?",
+            "UPDATE webhooks SET url = ?, events = ?, secret = ?, enabled = ?, \
+             comment_cursor = max(comment_cursor, ?) WHERE id = ?",
             &[
                 text(&w.url),
                 text(&w.events),
                 text(&w.secret),
                 flag(w.enabled),
+                int(w.comment_cursor)?,
                 bound(w.id),
             ],
         )?;

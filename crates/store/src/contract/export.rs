@@ -128,6 +128,11 @@ pub async fn export_pages_past_max_page<S: Store>(db: &S) -> Check {
 /// `pending_after` (the owner notice's read): only pending comments above the cursor, lowest id
 /// first, each with its post, and how many wait in all whatever the cursor.
 pub async fn pending_after_reads_only_pending<S: Store>(db: &S) -> Check {
+    eq!(
+        "no pending: 0",
+        ok("newest_pending", db.newest_pending().await)?,
+        CommentId(0)
+    )?;
     let none = ok("pending_after", db.pending_after(CommentId(0), 10).await)?;
     eq!("nothing pending", (none.items.len(), none.waiting), (0, 0))?;
 
@@ -149,6 +154,11 @@ pub async fn pending_after_reads_only_pending<S: Store>(db: &S) -> Check {
         )?);
     }
     let pending = [ids[1], ids[3], ids[5]];
+    eq!(
+        "the newest pending id, not the newest comment",
+        ok("newest_pending", db.newest_pending().await)?,
+        pending[2]
+    )?;
     let all = ok("pending_after", db.pending_after(CommentId(0), 10).await)?;
     eq!(
         "every pending comment, lowest id first",

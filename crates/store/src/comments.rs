@@ -91,6 +91,8 @@ pub trait CommentStore {
     /// [`crate::MAX_PAGE`]), each with its post, and how many comments wait in all: what an owner
     /// notice (comments phase C5) is made of. Reads only the pending rows.
     async fn pending_after(&self, after: CommentId, limit: u32) -> Result<PendingWindow>;
+    /// The highest id among the pending comments (0 when none wait): where a new listener starts.
+    async fn newest_pending(&self) -> Result<CommentId>;
     /// How many comments hold each status, across all posts, each counted up to
     /// [`COUNT_CAP`] (reads at most that many rows per status).
     async fn count_comments_by_status(&self) -> Result<CommentCounts>;

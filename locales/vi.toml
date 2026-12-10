@@ -2255,7 +2255,7 @@ err_input = "Blog không nhận các thông tin này. Hãy kiểm tra lại rồ
 
 [admin.webhooks]
 title = "Webhook"
-intro = "Webhook báo cho một dịch vụ khác khi bài được đăng, sửa hoặc gỡ, để bản tin, nhóm chat hay một lần dựng lại trang phản ứng theo. Mỗi lần gọi đều có chữ ký, nên bên nhận kiểm được là từ blog này."
+intro = "Webhook báo cho một dịch vụ khác khi bài được đăng, sửa hoặc gỡ, hoặc có bình luận chờ bạn duyệt, để bản tin, nhóm chat hay một lần dựng lại trang phản ứng theo. Mỗi lần gọi đều có chữ ký, nên bên nhận kiểm được là từ blog này."
 offline = "Đang ngoại tuyến, nên chưa thay đổi được webhook cho tới khi có mạng."
 empty = "Chưa có webhook nào"
 empty_hint = "Thêm một cái khi có dịch vụ khác cần biết về bài của bạn."

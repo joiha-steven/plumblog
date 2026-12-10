@@ -20,7 +20,7 @@ use plumblog_webhook::{
 use worker::{Env, console_error, console_log};
 
 use crate::d1::{D1Store, DuePost, PostDelivery};
-pub use comment_notice::{NOTICE_FIXED, NOTICE_JOB, notice_job};
+pub use comment_notice::{NOTICE_FIXED, NOTICE_JOB, gate_says_none, notice_job, start_cursor};
 pub use crypto::WebCrypto;
 pub use http::Fetch;
 

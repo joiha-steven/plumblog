@@ -10,7 +10,7 @@ use super::{
     D1Store, Failure, Row, bound, guard, int, invalid, not_found, opt_int, opt_text, text,
 };
 use crate::comments::browser_sql::{COUNT_PENDING_OF_SQL, MOVE_PENDING_OF_SQL};
-use crate::comments::notice_sql::PENDING_AFTER_SQL;
+use crate::comments::notice_sql::{NEWEST_PENDING_SQL, PENDING_AFTER_SQL};
 use crate::comments::thread_sql::{THREAD_COMMENTS_SQL, THREAD_FIRSTS_SQL};
 
 pub(super) const COMMENT_COLS: &str = "id, post_id, parent_id, author_name, body, body_html, \
@@ -185,6 +185,15 @@ impl CommentStore for D1Store {
             &[bound(commenter.0), bound(post.0)],
         )?;
         self.rows(s).await?.iter_mut().map(read_comment).collect()
+    }
+
+    // 1 query, by the partial `comments_pending_id` index (plan_tests).
+    async fn newest_pending(&self) -> Result<CommentId> {
+        let s = self.stmt("newest_pending", NEWEST_PENDING_SQL, &[])?;
+        match self.row(s).await? {
+            Some(mut r) => Ok(CommentId(r.opt_int()?.unwrap_or(0))),
+            None => Ok(CommentId(0)),
+        }
     }
 
     // 1 query, by the partial `comments_pending_id` index (plan_tests): the window and the count

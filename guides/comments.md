@@ -12,16 +12,17 @@ blog guide api
 
 What it sends, as `POST` JSON signed like every webhook (Standard Webhooks headers):
 
-- `type`: `comment.pending`. `data.count`: comments new since the last summary; `data.items`: up to
-  5 of them (`comment_id`, `author`, `excerpt`, `post.title`, `post.url`); `data.more`: how many are
-  not listed; `data.waiting`: every comment waiting; `data.review_url`: the admin's comment queue.
+- `type`: `comment.pending`. `data.count`: comments this summary covers, at most 100 (a larger burst
+  is split over several runs); `data.items`: up to 5 of them (`comment_id`, `author`, `excerpt`,
+  `post.title`, `post.url`); `data.more`: the covered ones not listed; `data.waiting`: every comment
+  waiting, the only count that is the true total; `data.review_url`: the admin's comment queue.
 - `excerpt` is plain text, at most 140 characters, with markup and invisible characters removed. Nothing
   else of a comment is sent: no full text, email, address or browser key. It goes to whatever URL you
   set, so use an address you control.
 
 How often: the blog checks every 10 minutes, so a summary arrives up to 10 minutes after the comment
 and a burst of 30 comments is one message. A comment is announced once; approving, rejecting or
-editing it sends nothing. A webhook added later is told about the comments already waiting, once.
+editing it sends nothing. A webhook starts from now: comments that already wait when you add it or switch it on are not sent.
 A receiver that is down gets the usual retries (+10 min, +1 h, +6 h), then the delivery is marked
 failed in Settings > Webhooks.
 

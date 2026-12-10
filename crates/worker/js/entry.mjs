@@ -287,6 +287,7 @@ async function due(t, env, c) {
       "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) n, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
+  c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
   const why = [r.p && "posts", r.d && "deliveries", r.n && "comments"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
@@ -416,6 +417,7 @@ export default class extends WorkerEntrypoint {
       why = ["error"];
     }
     console.log(`cron.gate ${why.length ? `due ${why}` : "idle"} calls=${c.n}`);
+    globalThis.__plumblogCommentsDue = c.comments === undefined ? "" : c.comments ? "yes" : "no";
     if (why.length) return run(this.ctx, this.env, "cron", (app) => app.scheduled(event));
   }
 }

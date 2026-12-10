@@ -33,6 +33,38 @@ pub const fn notice_used(stage: u32) -> u32 {
     }
 }
 
+/// Where the start of a webhook's comment cursor comes from: the newest comment waiting now when
+/// it listens for them, so what already waits is never announced (an old backlog of spam would
+/// otherwise be sent, a hundred at a time), else 0.
+///
+/// # Errors
+/// The store's error from the read.
+pub async fn start_cursor<S: CommentStore>(
+    store: &S,
+    events: &[WebhookEvent],
+) -> plumblog_model::Result<i64> {
+    if events.contains(&WebhookEvent::CommentPending) {
+        Ok(store.newest_pending().await?.0)
+    } else {
+        Ok(0)
+    }
+}
+
+/// The JS gate's answer to "is a notice due": it already asked D1 in its one query and leaves
+/// `"yes"` or `"no"` on `globalThis`; absent (the gate stopped early, failed, or this is the
+/// daily slot) means unknown, and the job reads for itself.
+const GATE_FLAG: &str = "__plumblogCommentsDue";
+
+/// True when the gate found nothing to tell anyone: the job is then skipped without a read and
+/// without reserving its calls, so the deliveries keep their full share of the budget.
+#[must_use]
+pub fn gate_says_none() -> bool {
+    worker::js_sys::Reflect::get(&worker::js_sys::global(), &GATE_FLAG.into())
+        .ok()
+        .and_then(|v| v.as_string())
+        .is_some_and(|v| v == "no")
+}
+
 fn item(q: &QueuedComment, url: &crate::pages::PostUrls) -> PendingItem {
     PendingItem {
         id: q.comment.id.0,
@@ -63,6 +95,9 @@ pub async fn notice_job(store: &D1Store, scope: &Scope) -> u32 {
         Ok(w) => w,
         Err(e) => return fail(e, 1).await,
     };
+    // One read window for all webhooks, from the lowest cursor. They move together: a webhook
+    // starts at the newest waiting comment (`start_cursor`) and a re-enabled one is raised to
+    // it, so no cursor lags far enough for the shared window to cost the others a read each.
     let Some(floor) = webhooks
         .iter()
         .filter(|w| wants(w, WebhookEvent::CommentPending))

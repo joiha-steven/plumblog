@@ -2297,7 +2297,7 @@ err_input = "El blog no aceptó estos datos. Revísalos e inténtalo de nuevo."
 
 [admin.webhooks]
 title = "Webhooks"
-intro = "Un webhook avisa a otro servicio cuando se publica, actualiza o elimina una entrada, para que un boletín, un chat o una compilación puedan reaccionar. Cada llamada va firmada, así el receptor puede comprobar que viene de este blog."
+intro = "Un webhook avisa a otro servicio cuando se publica, actualiza o elimina una entrada, o hay comentarios esperando tu revisión, para que un boletín, un chat o una compilación puedan reaccionar. Cada llamada va firmada, así el receptor puede comprobar que viene de este blog."
 offline = "Sin conexión no se pueden cambiar los webhooks. Podrás hacerlo cuando vuelvas a conectarte."
 empty = "Aún no hay webhooks"
 empty_hint = "Añade uno cuando otro servicio deba enterarse de tus entradas."

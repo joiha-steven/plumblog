@@ -323,3 +323,21 @@ fn the_gates_pending_check_reads_only_the_pending_index() {
         );
     }
 }
+
+/// Where a webhook that starts listening begins (`newest_pending`): the last entry of the
+/// partial index, not a scan of the table.
+#[test]
+fn the_newest_pending_id_reads_the_pending_index_end() {
+    let c = db();
+    let lines = plan(&c, super::notice_sql::NEWEST_PENDING_SQL);
+    assert!(
+        lines.iter().any(|l| l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.starts_with("SCAN comments") || l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+}
