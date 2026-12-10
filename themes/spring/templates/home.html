@@ -3,23 +3,23 @@
 {% block main %}
 {#- The page's one h1, for screen readers and outlines: the site name already shows in the header. #}
 <h1 class="vh">{{ site.title }}</h1>
-{%- if site.description and theme.options.show_description %}
+{%- if site.description and theme.options.show_description and theme.options.style != "magazine" %}
 <p class="intro">{{ site.description }}</p>
 {%- endif %}
 {%- set pinned = posts | selectattr("pinned") | list %}
-{%- set layout = theme.options.list_layout %}
+{%- set layout = "magazine" if theme.options.style == "magazine" else theme.options.list_layout %}
 {%- if layout != "list" %}
 {#- A grid is one run of cards, pinned first: year groups would leave half-empty rows. #}
 {%- if posts %}
-<ol class="posts cards {{ layout }}">
-  {%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout) }}{% endfor %}
-  {%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout) }}{% endfor %}
+<ol class="posts{% if layout not in ["magazine", "magazine-rows"] %} cards{% endif %} {{ layout }}">
+{%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout) }}{% endfor %}
+{%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout) }}{% endfor %}
 </ol>
 {%- endif %}
 {%- else %}
 {%- if pinned %}
 <ol class="posts pinned">
-  {%- for post in pinned %}{{ entry(post, loop.index, theme.options.list_images, 2) }}{% endfor %}
+{%- for post in pinned %}{{ entry(post, loop.index, theme.options.list_images, 2) }}{% endfor %}
 </ol>
 {%- endif %}
 {#- The rest are grouped by year; a style may show or hide the year heading. #}
@@ -42,8 +42,8 @@
 {%- endif %}
 {%- if older_url or newer_url %}
 <nav class="older" aria-label="{{ t("home.pages") }}">
-  {%- if newer_url %}<a href="{{ newer_url }}" rel="prev">{{ t("home.newer_posts") }}</a>{% endif %}
-  {%- if older_url %}<a href="{{ older_url }}" rel="next">{{ t("home.older_posts") }}</a>{% endif %}
+{%- if newer_url %}<a href="{{ newer_url }}" rel="prev">{{ t("home.newer_posts") }}</a>{% endif %}
+{%- if older_url %}<a href="{{ older_url }}" rel="next">{{ t("home.older_posts") }}</a>{% endif %}
 </nav>
 {%- endif %}
 {% endblock %}

@@ -99,6 +99,14 @@ fn selectors(tag: &str) -> String {
         .join(",")
 }
 
+/// `--ty-label-font`, the set's stack for small labels, when it declares one.
+pub(crate) fn label_css(set: &crate::set::Set) -> String {
+    set.stack
+        .label
+        .as_deref()
+        .map_or_else(String::new, |l| format!(":root{{--ty-label-font:{l};}}"))
+}
+
 /// For each script the set has no subset for, a rule that puts the reader's own fonts for it
 /// into the text and heading stacks, after the set's web fonts and their fallback faces (both
 /// limited to the characters the set carries, so the script's own characters fall to these).

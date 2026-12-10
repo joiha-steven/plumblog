@@ -16,7 +16,7 @@ use super::posts::{Bind, SUMMARY_COLS, listing_shape};
 use super::reader_sql::plans::db;
 use super::reader_sql::{
     GROUPED_COUNT, TRANSLATIONS, feed, grouped, neighbours, post, post_counts, related, search,
-    sitemap, tag_counts, top_tags, year_counts_native, years,
+    search_native, sitemap, tag_counts, top_tags, year_counts_native, years,
 };
 use plumblog_model::{TagId, UserId};
 use plumblog_store::{
@@ -341,9 +341,16 @@ fn page_queries_stay_o_page() {
     let (big, big_w) = measure(SIZES[2]);
     for ((name, a), (_, b)) in small.iter().zip(&big) {
         println!("{name}: {} -> {} steps", a.steps, b.steps);
-        // A word in every post sorts every hit, and the archive counts every post of a year:
+        // The archive counts every post of a year:
         // linear by design (counters per year would be a migration: see the PR).
-        if matches!(*name, "search common" | "archive years" | "archive counts") {
+        if matches!(*name, "archive years" | "archive counts") {
+            // Pinned instead: linear in the posts (a covering scan), at most 20 steps a post
+            // (measured 16 and 11) and under a ceiling at 15k, so it cannot grow unnoticed.
+            assert!(
+                b.steps <= a.steps * 15_000 / 1_700 * 5 / 4,
+                "{name}: worse than linear"
+            );
+            assert!(b.steps < 400_000, "{name}: {} steps at 15k posts", b.steps);
             continue;
         }
         // 1.25x and a flat slack: a probe's count wobbles with the rowid it lands on.
@@ -522,5 +529,49 @@ fn list_without_status_matches_the_plain_query() {
             after = Some((updated, tail_id));
         }
         assert!(seen > 21, "{tag:?} {lang:?}: the walk covers several pages");
+    }
+}
+
+/// A word in more than 1,000 posts, most of them not for this reader: 400 old `en` posts, then
+/// 1,500 newer `vi` posts, then 700 newer `en` drafts. The cap comes after the filters, so
+/// `en` still finds its published posts (a cap before them left `en` with none).
+#[test]
+fn search_cap_counts_only_posts_that_pass_the_filters() {
+    let c = db();
+    c.execute_batch(
+        "DELETE FROM posts; \
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2600) \
+         INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+           author_id, title, markdown, html, created_at, updated_at) \
+         SELECT i, 'post', i, CASE WHEN i BETWEEN 401 AND 1900 THEN 'vi' ELSE 'en' END, 's' || i, \
+           CASE WHEN i > 1900 THEN 'draft' ELSE 'published' END, i * 1000, 1, 't', 'm', 'h', i, i \
+         FROM n; \
+         INSERT INTO posts_fts (rowid, title, body) SELECT id, 'common', 'common' FROM posts;",
+    )
+    .unwrap();
+    let int = Value::Integer;
+    let args = |langs: usize| {
+        let mut a = vec![text("\"common\"*")];
+        a.extend(std::iter::repeat_n(text("en"), langs));
+        a.push(int(21));
+        a
+    };
+    for (name, sql, langs) in [("native", search_native(), 1), ("grouped", search(), 2)] {
+        let mut st = c.prepare(&sql).unwrap();
+        let ids: Vec<i64> = st
+            .query_map(params_from_iter(args(langs).iter()), |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let steps = st.get_status(StatementStatus::VmStep);
+        println!("{name}: {} rows, {steps} steps", ids.len());
+        assert_eq!(ids.len(), 21, "{name}");
+        // Published and (native) written in en: ids 1..=400 only; never a draft or a vi post.
+        // The grouped rule may also show a vi post with no en version, but never a draft.
+        assert!(ids.iter().all(|&i| i <= 1900), "{name}: a draft: {ids:?}");
+        if name == "native" {
+            assert!(ids.iter().all(|&i| i <= 400), "{name}: {ids:?}");
+        }
+        assert!(steps < 60_000, "{name}: {steps} steps");
     }
 }
