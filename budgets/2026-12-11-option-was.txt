@@ -1,3 +1,3 @@
 # why: the read-time `was` rename declaration and the options answer carrying renamed values are Worker code (render + api); measured 4379669 by CI on a merge with main (job 149413600685)
-# why: growth after merging adec43d6 (main's new code and this change interact); CI printed add 5901 on top of 4355 (job 149434201143), then add 1955 more on the next main (job 149467293015), then add 199 more (job 149500104563)
-wasm-raw 12410
+# why: growth after merging adec43d6 (main's new code and this change interact); CI printed add 5901 on top of 4355 (job 149434201143), then add 1955 more on the next main (job 149467293015), then add 199 more (job 149500104563), then add 286 more (job 149518996391)
+wasm-raw 12696
