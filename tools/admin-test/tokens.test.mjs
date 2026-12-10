@@ -181,13 +181,15 @@ test("create sends the trimmed name, the scope and the expiry as a decimal ms st
   assert.ok(Math.abs(Number(post.body.expires_at) - (before + 30 * DAY)) < 5000);
 });
 
-test("never expires leaves expires_at out", async () => {
+test("the default expiry is 90 days and there is no never option", async () => {
   const { el, calls } = setup();
   const form = await openForm(el);
   type($(form, "input[type=text]"), "Agent");
   submit(form);
   await settle();
-  assert.equal("expires_at" in calls.find((c) => c.method === "POST").body, false);
+  const at = Number(calls.find((c) => c.method === "POST").body.expires_at);
+  assert.ok(Math.abs(at - (Date.now() + 90 * DAY)) < 5000, "90 days by default");
+  assert.ok(![...form.querySelectorAll("#tok-exp option")].some((o) => /never/i.test(o.textContent)), "no never option");
 });
 
 test("create asks to confirm it's you: password or passkey, and no request without a password", async () => {

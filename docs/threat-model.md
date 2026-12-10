@@ -70,8 +70,9 @@ The reader CSP sets no `script-src`: themes may ship any script and run with the
 | Revoked, expired, disabled, unknown: 401 | `crates/worker/src/api/principal.rs` | `tools/worker-test/tokens.test.mjs` "disabled user, expired, revoked, unknown: 401" |
 | Creating a token needs the password again | `crates/worker/src/api/tokens.rs` | `tools/worker-test/tokens.test.mjs` "create needs re-auth..." |
 | Write limits per user, per minute and per day | `crates/worker/src/limits.rs` | `tools/worker-test/rate-limits.test.mjs` |
+| Read limit per user for token reads (REST and MCP); not enforced on the Cloudflare Free plan, whose binding never refuses | `crates/worker/src/api/v1/mod.rs` (`read_limit`) | `tools/worker-test/rate-limits.test.mjs` "token reads" |
+| A new token expires: 90 days by default, 365 at most | `crates/worker/src/api/tokens.rs`, `crates/cli/src/token.rs` | `tools/worker-test/tokens.test.mjs` "create"; `crates/cli/tests/api_tokens` |
 
-Reads have no per-token limit and a token may never expire: #672.
 
 ### MCP (`/mcp`)
 
@@ -202,7 +203,6 @@ trusted browsers. The file is not encrypted: #676.
 
 Each is an open issue; close it with a control and a test, then move the row above.
 
-- #672: no per-token rate limit on API or MCP reads, and tokens may never expire.
 - #673: the outgoing-fetch SSRF policy does no DNS check; a public name that resolves to a private
   address relies on Cloudflare's fetch never reaching private networks.
 - #674: a pushed theme's `/_theme/` files (an `.html` or `.svg` among them) are served on the

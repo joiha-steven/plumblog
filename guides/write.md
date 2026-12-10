@@ -12,7 +12,7 @@ blog guide api
 
 `blog token create --name agent` (site folder, Cloudflare token) prints a token once. `--scope`:
 `read` (look only), `writer` (default; posts, media) or `owner` (also settings, themes, plugins), at most
-the user's role; `--login <user>` with several owners; `--expires <days>`. Keep it in an environment
+the user's role; `--login <user>` with several owners; `--expires <days>` (default 90, at most 365). Keep it in an environment
 variable, never in a file in git. `blog token list` shows tokens; `blog token revoke <id> --yes` ends one.
 
 - Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only.

@@ -271,6 +271,35 @@ pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
     }
 }
 
+/// The read limit of an API token (REST `GET` and MCP read tools, which run through the same
+/// dispatch): the plan's write numbers (`RateLimit::write`) on their own key per user
+/// (`limits::read_key`), so all of a user's tokens share one count. Sessions are not limited
+/// here: the admin loads many lists at once and a session is not a standing credential. The
+/// rate limit binding alone counts (D1 would cost a row written per read), so, like search, it
+/// does not refuse on the Free plan (#197) and a missing binding allows. Refusal: 429
+/// `api.rate_limited`, logged at most once a minute per caller ([`log_refusal`]).
+///
+/// # Errors
+///
+/// `RateLimited` over the minute's limit.
+async fn read_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
+    let Principal::Token { user, .. } = p else {
+        return Ok(());
+    };
+    let key = limits::read_key(user.id.0);
+    let rid = ctx.request_id.as_str();
+    let read = api::RateLimit::write(ctx.plan().await);
+    if limits::allows(&ctx.env, read, &key, rid).await {
+        return Ok(());
+    }
+    worker::console_log!("[{rid}] api.rate_limited {key}");
+    log_refusal(ctx, p, ErrorCode::RateLimited, "reads").await;
+    Err(Error::new(
+        ErrorCode::RateLimited,
+        format!("{key}: over {} reads in {} s", read.limit, read.period),
+    ))
+}
+
 /// One UTC day, the period of the daily write budget.
 const DAY_MS: i64 = 86_400_000;
 
@@ -453,6 +482,8 @@ async fn route_input(
     // Before input checks and side effects; raw bodies were limited in `check_before_body`.
     if is_write(route) && route.body == Body::Json {
         write_limit(ctx, p).await?;
+    } else if !is_write(route) {
+        read_limit(ctx, p).await?;
     }
     Ok((route, Input::parse(route, &path_values, query, body)?))
 }
