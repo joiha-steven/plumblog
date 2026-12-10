@@ -338,10 +338,14 @@ describe("pushed theme", () => {
     try {
       set("book");
       const book = await (await editorType(w)).text();
-      assert.ok(book.includes("Source Serif 4") && book.includes("@font-face"), book);
+      // The variables first, in a sheet the frame waits for; the font rules apart, swapping, linked after the first paint.
+      assert.ok(book.includes("Source Serif 4") && !book.includes("@font-face") && book.includes("--ed-faces:1"), book);
+      const faces = await (await fetch(`${w.url}/admin/editor-type.css?faces`)).text();
+      assert.ok(faces.includes('@font-face{font-family:"Source Serif 4"') && faces.includes("font-display:swap") && !faces.includes(":root{"), faces);
       set("writer");
       const writer = await (await editorType(w)).text();
       assert.match(writer, /^:root\{--ty-font:Inter, /, writer);
+      assert.ok(!writer.includes("--ed-faces"), "the admin has Writer's files: nothing to link");
       assert.notEqual(book, writer);
     } finally {
       w.exec("DELETE FROM extension_options WHERE owner_kind = 'theme' AND owner_id = 'spring' AND key = 'style'");
@@ -365,8 +369,8 @@ describe("pushed theme", () => {
   });
 
   test("the engine's inline faces reach the admin only for font files of the theme's own folder", async () => {
-    const css = await (await editorType(workers.hostile)).text();
-    assert.match(css, /@font-face\{font-family:Ok;src:url\("\/_theme\/paper\/assets\/fonts\/ok\.woff2"\) format\("woff2"\);font-display:optional\}/, css);
+    const css = await (await fetch(`${workers.hostile.url}/admin/editor-type.css?faces`)).text();
+    assert.match(css, /@font-face\{font-family:Ok;src:url\("\/_theme\/paper\/assets\/fonts\/ok\.woff2"\) format\("woff2"\);font-display:swap\}/, css);
     assert.deepEqual(leaks(css, ["inlinefaces", "evil.test", "/api/", "Bad"]), [], css);
   });
 
