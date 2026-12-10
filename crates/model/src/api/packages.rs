@@ -79,7 +79,9 @@ pub(super) const PACKAGE_ZIP_INSTALL_ROUTE: Route = Route {
 /// no pinned key until `accept_unsigned: true` is sent. A plugin also needs `plugin.manage`, and
 /// a plugin update that declares outside hosts the replaced version did not is 409
 /// `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those.
-/// Session only: an owner's call in the admin.
+/// A theme update that fails to render the site's pages once active is switched back to the
+/// version it replaced: still 200, with `reverted` (500 `package.revert_failed` when the switch
+/// back fails). Session only: an owner's call in the admin.
 pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
     session_only: true,
     ..route(
@@ -94,7 +96,7 @@ pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
             opt("accept_hosts", Type::Json),
         ],
         200,
-        "package_list",
+        "package_updated",
     )
 };
 

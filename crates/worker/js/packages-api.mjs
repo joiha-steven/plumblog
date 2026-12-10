@@ -475,7 +475,34 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
   if (!r) throw storage("package", `${kind} ${id}@${version} missing after its install`);
   const wasActive = (await packageRow(DB, kind, id, from))?.status === "active";
   if (wasActive) await (kind === "theme" ? activateTheme(DB, id, version) : activatePlugin(DB, id, version));
-  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind) };
+  // `activated`: the wasm tries a theme it made active on the site's pages (package_smoke.rs).
+  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind), ...(wasActive ? { activated: r.value } : {}) };
+}
+
+// Back to `from` (?2 of theme ?1) after the update failed to render (decision
+// 2026-12-10-update-auto-revert): ACTIVATE's moves, each held to the site row still naming the
+// update (?3), so an owner's switch in between is never undone. The site row moves last, as
+// the others read it; it binds (?1 the update, ?2 `from`'s reference).
+const REVERT_GUARD = "EXISTS (SELECT 1 FROM site WHERE id = 1 AND theme_package = ?3)";
+const REVERT = [
+  ...ACTIVATE.slice(1).map((sql) => `${sql} AND ${REVERT_GUARD}`),
+  "UPDATE site SET theme_package = ?2, content_version = content_version + 1 WHERE id = 1 AND theme_package = ?1",
+];
+
+/** `update_revert` `{id, from, failing}`: answers the list and whether `from` is active again. */
+async function updateRevert({ json: j }, { DB, MEDIA }) {
+  const [id, from, failing] = [j?.id, j?.from, j?.failing];
+  if (![id, from, failing].every((v) => typeof v === "string")) throw new Fail("internal", "packages: update_revert needs id, from and failing");
+  const row = await packageRow(DB, "theme", id, from);
+  const r = row && packageRef("theme", row.id, row.version, row.hash);
+  if (!r) throw new Fail("package.revert_failed", `theme ${id}@${from} is not installed`);
+  let out;
+  try {
+    out = await DB.batch(REVERT.map((sql, i) => DB.prepare(sql).bind(...(i === REVERT.length - 1 ? [failing, r.value] : [id, from, failing]))));
+  } catch (e) {
+    throw new Fail("package.revert_failed", `switching back to ${id}@${from}: ${e?.message ?? e}`);
+  }
+  return { body: await listJson(DB, MEDIA), reverted: out.at(-1)?.meta?.changes === 1 };
 }
 
 // --- Remove -------------------------------------------------------------------------------
@@ -671,6 +698,7 @@ const ROUTES = {
   remove,
   update_plan: updatePlan,
   update_finish: updateFinish,
+  update_revert: updateRevert,
 };
 
 /**

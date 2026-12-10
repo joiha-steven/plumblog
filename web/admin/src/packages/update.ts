@@ -9,6 +9,7 @@
  */
 
 import type { Api, ApiError, JsonBody } from "../api/client";
+import type { PackageReverted } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, openPop, toast } from "../ui";
@@ -34,8 +35,12 @@ export interface UpdateHooks<R> {
   busy: () => boolean;
   /** Locks the block for this write; the returned function unlocks it. */
   lock: () => () => void;
-  /** The list the server answered once the update is installed (and in use, when the old version was); `at` is `id@version`. */
-  done: (rows: R[], at: string) => void;
+  /**
+   * The list the server answered once the update is installed (and in use, when the old version was); `at` is `id@version`.
+   * `reverted`: the update could not render the site, so the version it replaced is in use again (decision
+   * 2026-12-10-update-auto-revert).
+   */
+  done: (rows: R[], at: string, reverted?: PackageReverted) => void;
 }
 
 const PATH = "/api/v1/packages/update";
@@ -54,6 +59,8 @@ export function updateRefusal(e: ApiError, offline: boolean): string {
       return t("admin.packages.update_err_invalid");
     case "package.download_failed":
       return t("admin.packages.update_err_download");
+    case "package.revert_failed":
+      return t("admin.packages.update_err_revert");
     case "auth.forbidden":
       return t("admin.state.no_permission_hint");
     default:
@@ -117,12 +124,15 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
       unlock();
     };
     void x.api
-      .call<{ packages: R[] }>("POST", PATH, body)
+      .call<{ packages: R[]; reverted?: PackageReverted | null }>("POST", PATH, body)
       .then(
         (res) => {
           if (res.ok) {
             closePop(false);
-            x.done(res.value.packages, `${r.id}@${offer.version}`);
+            const back = res.value.reverted ?? undefined;
+            x.done(res.value.packages, `${r.id}@${offer.version}`, back);
+            // A switch back is said in the block's notice, which stays; never in a toast that goes away.
+            if (back) return;
             return toast(t("admin.packages.updated", { id: r.id, version: offer.version }));
           }
           console.error(`admin packages: updating ${r.id} to ${offer.version} failed: ${res.error.code} (${res.error.status}) ${res.error.reason ?? ""}`);

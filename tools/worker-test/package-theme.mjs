@@ -25,8 +25,11 @@ function hashOf(files) {
   return sha(Buffer.concat(parts));
 }
 
-/** The spring theme as `test/paper` at `version`, with no listed assets; `updateUrl` goes into its theme.toml. */
-export function themeDoc(version, { updateUrl = null } = {}) {
+/**
+ * The spring theme as `test/paper` at `version`, with no listed assets; `updateUrl` goes into its theme.toml, and
+ * `alter(files)` may change its files (by path) before the hash is taken.
+ */
+export function themeDoc(version, { updateUrl = null, alter = null } = {}) {
   const files = {};
   for (const p of walk(SPRING).sort()) {
     const rel = relative(SPRING, p).replaceAll("\\", "/");
@@ -37,5 +40,6 @@ export function themeDoc(version, { updateUrl = null } = {}) {
   Object.assign(m, { name: "paper", id: "test/paper", version });
   if (updateUrl) m.update_url = updateUrl;
   files["theme.toml.json"] = JSON.stringify(m);
+  if (alter) alter(files);
   return { id: "test/paper", api: 2, name: "paper", version, hash: hashOf(files), files, assets: {} };
 }

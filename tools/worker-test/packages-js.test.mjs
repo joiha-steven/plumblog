@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { checkApi, hashInput, sha256 } from "../../crates/worker/js/packages-check.mjs";
+import { handle } from "../../crates/worker/js/packages-api.mjs";
 import { contentType, isSha256, isVersion, packageId, parseAssetPath, serveAsset } from "../../crates/worker/js/packages.mjs";
 import { call, doc, fakeD1, fakeR2, install, lines, putBlob, quiet, sha, stream } from "./package-bench.mjs";
 
@@ -162,6 +163,45 @@ test("activate: statuses, site row and content version move together; a repeat c
     assert.deepEqual([bad.status, bad.json], [400, { error: "input.invalid", field: "id" }], JSON.stringify(j));
   }
   assert.equal(state().site.content_version, 4);
+});
+
+test("update_revert: back to the replaced version only while the site still names the failing update", async () => {
+  const docs = [doc("1.0.0"), doc("2.0.0", { text: "b{}" }), doc("3.0.0", { text: "c{}" })];
+  const ref = (i) => `test/paper@${i + 1}.0.0#${JSON.parse(docs[i]).hash.slice(0, 16)}`;
+  /** 1.0.0 was active, the update 2.0.0 became active (1.0.0 previous); 3.0.0 is installed. */
+  async function updated() {
+    const b = { DB: fakeD1(), MEDIA: fakeR2() };
+    for (const d of docs) assert.equal((await install(b, d)).status, 201);
+    for (const v of ["1.0.0", "2.0.0"]) assert.equal((await call(b, "activate", { json: { id: "test/paper", version: v } })).status, 200);
+    const state = () => ({
+      site: { ...b.DB.db.prepare("SELECT theme_package, content_version FROM site").get() },
+      rows: Object.fromEntries(b.DB.db.prepare("SELECT version, status FROM packages ORDER BY version").all().map((r) => [r.version, r.status])),
+    });
+    const revert = () => handle({ route: "update_revert", params: {}, json: { id: "test/paper", from: "1.0.0", failing: ref(1) } }, b);
+    return { b, state, revert };
+  }
+
+  const s = await updated();
+  const done = await s.revert();
+  assert.equal(done.reverted, true);
+  assert.deepEqual(done.body.packages.map((p) => [p.version, p.status]).sort(), [["1.0.0", "active"], ["2.0.0", "previous"], ["3.0.0", "installed"]]);
+  assert.deepEqual(s.state(), { site: { theme_package: ref(0), content_version: 3 }, rows: { "1.0.0": "active", "2.0.0": "previous", "3.0.0": "installed" } });
+  const again = await s.revert();
+  assert.equal(again.reverted, false, "a repeat changes nothing");
+  assert.equal(s.state().site.content_version, 3);
+
+  // The owner switched to 3.0.0 between the update and its revert: their choice stands, nothing moves.
+  const o = await updated();
+  assert.equal((await call(o.b, "activate", { json: { id: "test/paper", version: "3.0.0" } })).status, 200);
+  const before = o.state();
+  const skipped = await o.revert();
+  assert.equal(skipped.reverted, false);
+  assert.deepEqual(o.state(), before);
+  assert.equal(before.site.theme_package, ref(2));
+
+  const gone = await handle({ route: "update_revert", params: {}, json: { id: "test/paper", from: "9.0.0", failing: ref(1) } }, o.b);
+  assert.equal(gone.error, "package.revert_failed");
+  assert.deepEqual(o.state(), before);
 });
 
 test("list: every row in order; an unknown route or a D1 failure is a logged 500", async () => {

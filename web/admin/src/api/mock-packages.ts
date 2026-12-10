@@ -16,7 +16,8 @@
  * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
  * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
- * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them).
+ * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them), `reverted` (a theme only: installed, then
+ * switched back as after a failed smoke render, with `reverted`).
  * `?role=writer`: 403 on every route.
  */
 
@@ -117,6 +118,13 @@ export function packagesMock(params: URLSearchParams) {
     const same = Array.isArray(accepted) && accepted.length === added.length && added.every((host, i) => accepted[i] === host);
     if (added.length && !same) return fail("package.hosts_added", 409, { hosts: added });
     const { update: offer, ...old } = from;
+    if (from.kind === "theme" && refuse === "reverted") {
+      // As the server after a failed smoke render: the update is the previous version, the one it replaced is in use
+      // again, and the daily check's offer still stands.
+      const failed = row(from.id, offer.version, "previous", 0, from.signed);
+      rows = [...rows.map((r) => (r.kind === "theme" && r.status === "previous" ? { ...r, status: "installed" as const } : r)), failed];
+      return done<T>({ packages: rows, reverted: { version: from.version, from: offer.version, reason: "/hello-world: undefined value (in post.html:58)" } });
+    }
     const hosts = from.kind === "plugin" ? [...(from.hosts ?? []), ...added] : undefined;
     rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind, hosts)];
     return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version });

@@ -2183,6 +2183,8 @@ update_unsigned = "This package isn't signed, so nothing proves the update comes
 update_yes = "Update"
 update_anyway = "Update anyway"
 updated = "Updated {id} to {version}."
+update_reverted = "The update to {id} {version} could not render your site, so {back} is back in use. Details are in the system log."
+update_err_revert = "The update couldn't render your site, and switching back failed. Use Roll back on the old version. Details are in the system log."
 update_err_none = "There's no update for this version anymore. Reload the page to see the current list."
 update_err_key = "This update isn't signed with the same key as the version you have, so it was refused. Nothing changed."
 update_err_hash = "The downloaded file doesn't match what the author published, so it was refused. Nothing changed."
@@ -3167,6 +3169,7 @@ media_missing_sizes = "Images without sizes"
 api_limit_refused = "Limit reached"
 package_file_missing = "Theme or plugin file missing"
 theme_engine_output_missing = "Theme fonts missing: push the theme again with a current blog"
+theme_update_reverted = "Theme update undone: it could not render the site"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3232,6 +3235,7 @@ package_no_update = "An update was refused: no update was found for the version 
 package_update_unsigned = "An update waited for the owner's OK: the package isn't signed"
 package_download_failed = "An update was refused: its file could not be downloaded"
 package_hosts_added = "A plugin update waited for the owner's OK: it talks to new outside sites"
+package_revert_failed = "A theme update could not render the site, and switching back failed: roll back by hand"
 settings_languages_over_budget = "A change of site languages was refused: it would pass the daily write limit of a token or account"
 settings_languages_over_d1 = "A change of site languages was refused: it would pass the free plan's daily database writes"
 settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"

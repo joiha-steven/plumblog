@@ -12,6 +12,7 @@
  */
 
 import type { Api, ApiError } from "../api/client";
+import type { PackageReverted } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
@@ -38,7 +39,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.update_err_revert
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -203,6 +204,29 @@ function actionButton(label: string, describedby: string, run: (b: HTMLButtonEle
   return b;
 }
 
+interface AfterUpdate {
+  note: HTMLElement;
+  /** Keeps and draws the list the server answered. */
+  show: (rows: Row[]) => void;
+  focusOn: (key: string) => void;
+  changed: (focus: string) => void;
+}
+
+/**
+ * What Update to X does with the answer: the list drawn again, focus on the new version, the page above told. An update the
+ * server switched back (`reverted`, decision 2026-12-10-update-auto-revert) left the theme in use as it was: the block
+ * stays, with a notice that stays until the next action here, and focus on the version back in use.
+ */
+function afterUpdate(x: AfterUpdate): (rows: Row[], at: string, reverted?: PackageReverted) => void {
+  return (rows, at, reverted) => {
+    x.show(rows);
+    if (!reverted) return void (x.focusOn(at), x.changed(at));
+    const id = at.slice(0, at.lastIndexOf("@"));
+    noteSay(x.note, t("admin.packages.update_reverted", { id, version: reverted.from, back: reverted.version }), true);
+    x.focusOn(`${id}@${reverted.version}`);
+  };
+}
+
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
   const kind = o.kind;
   const ACTIVE = activePath(kind);
@@ -294,9 +318,10 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     }, end.caught).finally(end.done);
   }
 
-  /** Update to X: one write at a time like the others; the answer is the list, drawn again, focus on the new version. */
+  /** Update to X: one write at a time like the others; the answer as `afterUpdate` says. */
   const lock = (): (() => void) => (setBusy(true), () => setBusy(false));
-  const updates = { api, offline: o.offline, busy: () => busy, lock, done: (list: Row[], at: string) => ((rows = list), draw(), focusOn(at), o.changed(at)) };
+  const done = afterUpdate({ note, show: (list) => ((rows = list), draw()), focusOn, changed: o.changed });
+  const updates = { api, offline: o.offline, busy: () => busy, lock, done };
 
   function use(r: Row, anchor: HTMLElement): void {
     const body = { id: r.id, version: r.version };

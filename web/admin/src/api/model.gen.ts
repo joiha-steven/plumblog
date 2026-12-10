@@ -101,6 +101,7 @@ export const ERROR_CODES = [
   "package.update_unsigned",
   "package.download_failed",
   "package.hosts_added",
+  "package.revert_failed",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -259,6 +260,7 @@ export const LOG_KINDS = [
   "api.limit_refused",
   "package.file_missing",
   "theme.engine_output_missing",
+  "theme.update_reverted",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
@@ -739,6 +741,14 @@ export interface PackageUpdate {
 }
 export interface PackageList {
   packages: Package[];
+}
+export interface PackageUpdated extends PackageList {
+  reverted: PackageReverted | null;
+}
+export interface PackageReverted {
+  version: string;
+  from: string;
+  reason: string;
 }
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
@@ -1382,5 +1392,14 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "package_list": {
     "packages": "shape:package[]",
+  },
+  "package_updated": {
+    "packages": "shape:package[]",
+    "reverted": "shape:package_reverted|null",
+  },
+  "package_reverted": {
+    "version": "string",
+    "from": "string",
+    "reason": "string",
   },
 };

@@ -291,6 +291,10 @@ stable_codes! {
         // accept exactly those (`accept_hosts`) first. `extra.hosts` lists them. Nothing was
         // installed or activated.
         PackageHostsAdded => "package.hosts_added",
+        // A theme update failed to render the site's pages and switching back to the version it
+        // replaced failed too: the update is still active (readers get the default theme on the
+        // pages it fails). The owner rolls back by hand.
+        PackageRevertFailed => "package.revert_failed",
     }
 }
 
@@ -748,6 +752,7 @@ mod tests {
         (ErrorCode::PackageUpdateUnsigned, "package.update_unsigned"),
         (ErrorCode::PackageDownloadFailed, "package.download_failed"),
         (ErrorCode::PackageHostsAdded, "package.hosts_added"),
+        (ErrorCode::PackageRevertFailed, "package.revert_failed"),
     ];
 
     #[test]
