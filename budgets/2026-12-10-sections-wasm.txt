@@ -1,2 +1,3 @@
-# why: sections in the worker (see the PR body for the twiggy summary); CI measured 1,661,925 B gzip at 1ead69ef against the cap of 1,660,927 that already held 6,843 B from this file, after merging main; +3 margin.
+# why: sections in the worker (see the PR body for the twiggy summary); CI measured 1,661,925 B gzip at 1ead69ef against the cap of 1,660,927 that already held 6,843 B from this file, after merging main; +3 margin. wasm-raw (the uncompressed cap): CI measured 4,255,952 B against the cap 4,236,880 (+19,072) at 5e805516 merged with main, and printed 19075; the gzip growth is the same code (tag_update, section_set, set_tag_section, ordered tag reads, search and menu reads, route notes and SQL text).
 wasm-gzip 7844
+wasm-raw 19075
