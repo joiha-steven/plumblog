@@ -89,6 +89,7 @@ pub(crate) fn put_object(fake: &Fake, key: &str, body: &str, etag: Option<&str>)
         Object {
             body: body.to_string(),
             etag: etag.map(str::to_string),
+            bytes: None,
         },
     );
 }

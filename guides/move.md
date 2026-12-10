@@ -33,7 +33,8 @@ blog deploy
   signs everyone out. The owner signs in with the old password; passkeys work only if the domain
   stayed the same. The restore revokes every API token, yours too: once the owner has signed in,
   run `blog token create` (`blog guide write`). Webhook secrets and the stats connection belong to
-  the old Worker: set them again (`blog guide analytics`).
+  the old Worker: set them again (`blog guide analytics`). Commenters trusted after the backup
+  are new again, so their next comment waits for approval; approving it trusts them again.
 - Check: posts, pages and images open on the new address; then add redirects from the old
   domain (a Redirect Rule on its zone, `blog guide domain`) before you remove the old site.
 

@@ -114,16 +114,17 @@ function bundleConfig(bundle) {
 
 /**
  * The fake Cloudflare API on the local D1 file of `state` (created empty here, as `blog setup`
- * creates the database; with the release `bundle`'s config, or this tree's without one). Returns
- * { base, dump(), close() }; dump() is { secrets: {script: {name: value}}, objects:
- * {"<bucket>/<key>": body} }.
+ * creates the database; with the release `bundle`'s config, or this tree's without one;
+ * `otherWidgets` Turnstile widgets of other sites make this site's key differ). Returns
+ * { base, dump(), put(key, file), remove(key), servePackage(hash16), close() }; dump() is { secrets: {script: {name: value}},
+ * objects: {"<bucket>/<key>": hex bytes} }.
  */
-export async function fakeCloudflare(server, state, bundle = null) {
+export async function fakeCloudflare(server, state, bundle = null, { otherWidgets = 0 } = {}) {
   const args = ["d1", "execute", "DB", "--local", "--persist-to", state, "--command", "SELECT 1"];
   if (bundle) wrangler(args, bundleConfig(bundle));
   else wrangler(args);
   const file = readdirSync(join(state, "v3/d1/miniflare-D1DatabaseObject")).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite");
-  const child = spawn(server, [join(state, "v3/d1/miniflare-D1DatabaseObject", file), TOKEN], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(server, [join(state, "v3/d1/miniflare-D1DatabaseObject", file), TOKEN, String(otherWidgets)], { stdio: ["pipe", "pipe", "inherit"] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const next = async () => {
     const { value, done } = await lines.next();
@@ -135,11 +136,28 @@ export async function fakeCloudflare(server, state, bundle = null) {
     child.stdin.write("dump\n");
     return JSON.parse(await next());
   };
-  return { base, dump, close: () => child.kill("SIGKILL") };
+  // One R2 object with a file's bytes (`<bucket>/<key>`); answered "ok".
+  const put = async (key, file) => {
+    child.stdin.write(`put ${key} ${file}\n`);
+    const reply = await next();
+    if (reply !== "ok") throw new Error(`the fake API refused put ${key}: ${reply}`);
+  };
+  const remove = async (key) => {
+    child.stdin.write(`delete ${key}\n`);
+    const reply = await next();
+    if (reply !== "ok") throw new Error(`the fake API refused delete ${key}: ${reply}`);
+  };
+  /** `/` answers as rendered by the installed theme with this hash (`-`: bundled). */
+  const servePackage = async (hash16) => {
+    child.stdin.write(`package ${hash16}\n`);
+    const reply = await next();
+    if (reply !== "ok") throw new Error(`the fake API refused package ${hash16}: ${reply}`);
+  };
+  return { base, dump, put, remove, servePackage, close: () => child.kill("SIGKILL") };
 }
 
 /** Runs `blog <args>` in the site folder against the fake; stdout, or an error with both streams. */
-function blog(bin, dir, base, args) {
+export function blog(bin, dir, base, args) {
   const env = { ...process.env, PLUMBLOG_CF_API_BASE: base, PLUMBLOG_SMOKE_BASE: base, NO_COLOR: "1" };
   delete env.CLOUDFLARE_API_TOKEN;
   delete env.CLOUDFLARE_ACCOUNT_ID;
@@ -172,21 +190,27 @@ export function setUpSite(rel, fake, domain) {
  * upload goes to the fake; the local Worker is started from the same build). Returns stdout.
  */
 export function deploy(head, site, fake) {
+  return blog(head.blog, site.dir, fake.base, ["deploy", "--bundle", headBundle(site)]);
+}
+
+/** This tree's Worker build as a release bundle in the site folder (made once); its path. */
+export function headBundle(site) {
   const dir = join(site.dir, "bundle");
+  if (existsSync(dir)) return dir;
   const out = dirname(ASSETS_DIR);
   mkdirSync(join(dir, "worker"), { recursive: true });
   for (const f of readdirSync(out)) if (f !== "assets") cpSync(join(out, f), join(dir, "worker", f), { recursive: true });
   cpSync(ASSETS_DIR, join(dir, "assets"), { recursive: true });
   cpSync(join(ROOT, "migrations"), join(dir, "migrations"), { recursive: true });
-  return blog(head.blog, site.dir, fake.base, ["deploy", "--bundle", dir]);
+  return dir;
 }
 
-/** Puts R2 objects the CLI wrote through the API (`<bucket>/<key>`) into the local bucket. */
+/** Puts R2 objects the CLI wrote through the API (`<bucket>/<key>`: hex bytes) into the local bucket. */
 export function mirrorR2(objects, state, config) {
   for (const [path, body] of Object.entries(objects)) {
     const key = path.slice(path.indexOf("/") + 1);
     const file = join(state, `mirror-${randomUUID()}`);
-    writeFileSync(file, body);
+    writeFileSync(file, Buffer.from(body, "hex"));
     const args = ["r2", "object", "put", `plumblog-dev/${key}`, "--local", "--persist-to", state, "--file", file];
     wrangler(args, config);
     rmSync(file);
