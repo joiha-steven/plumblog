@@ -359,7 +359,7 @@ test("the Comments switch is on when unset and off when stored false, with the s
   assert.equal(sw.getAttribute("role"), "switch");
   assert.equal(sw.checked, true, "unset reads as on, as the Worker does");
   assert.equal(on.$("label[for=set-site_comments]").textContent, "Comments");
-  assert.match(on.$("#set-site_comments-hint").textContent, /hides the comment form on every post/);
+  assert.match(on.$("#set-site_comments-hint").textContent, /readers can't add comments/);
   const off = await mountComments({ settings: { ...STORED, site_comments: false } });
   assert.equal(off.$("#set-site_comments").checked, false);
 });
