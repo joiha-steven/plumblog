@@ -22,7 +22,7 @@
   .cmt { grid-template-columns: minmax(0, 1fr); }
   .cmt-act { justify-content: flex-start; }
 }
-@media (max-width: 599px) {
+@media (max-width: 599px), (pointer: coarse) {
   /* The toggle and the post link are tap targets on a phone: the box grows to the touch size and the margin takes the growth back, so the row's rhythm is the same with or without them. */
   .cmt-toggle, .cmt-post > a { --tap-pad: calc((var(--ctl) - 1lh) / 2); padding-block: var(--tap-pad); margin-block: calc(-1 * var(--tap-pad)); }
   .cmt { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }

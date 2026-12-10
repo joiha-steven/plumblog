@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { quietRoutes, startWorker } from "./harness.mjs";
-import { assertGate, gate, scan } from "./a11y-lib.mjs";
+import { assertGate, gate, scan, targetGate } from "./a11y-lib.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -157,6 +157,44 @@ for (const scheme of SCHEMES) {
     }
   });
 }
+
+// Touch targets: every visible control at least 44 x 44 CSS px under `(pointer: coarse)` (a11y-lib.mjs).
+const TOUCH_WIDTHS = [320, 375, 768];
+test("touch targets: every admin control is at least 44px", async () => {
+  const t = targetGate();
+  const touch = async (w, signedIn) => {
+    const c = await browser.newContext({ viewport: { width: 375, height: 800 }, hasTouch: true, isMobile: true, locale: "en-US", timezoneId: "UTC", bypassCSP: true });
+    if (signedIn) await c.addCookies([{ name: COOKIE, value: OWNER, domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
+    return c;
+  };
+  const measure = async (page, w, name, path, ready) => {
+    for (const width of TOUCH_WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      const res = await page.goto(at(w, path));
+      assert.equal(res.status(), 200, `${path} answered ${res.status()}`);
+      await page.locator(ready).first().waitFor({ timeout: 15_000 });
+      await page.waitForLoadState("networkidle");
+      await t.add(page, name, String(width));
+    }
+  };
+  const c = await touch(full, true);
+  const page = await c.newPage();
+  const out = await touch(full, false);
+  const empty = await touch(bare, true);
+  try {
+    for (const [name, path, ready] of SCREENS) await measure(page, full, name, path, ready);
+    await page.goto(at(full, "/admin/"));
+    await page.locator("a.row").first().click();
+    await page.locator(".cm-content").waitFor({ timeout: 15_000 });
+    await measure(page, full, "editor", new URL(page.url()).pathname, ".cm-content");
+    await measure(await out.newPage(), full, "sign-in", "/admin/", "form input");
+    await measure(await empty.newPage(), bare, "posts-empty", "/admin/", ".side");
+  } finally {
+    await Promise.all([c.close(), out.close(), empty.close()]);
+  }
+  assert.equal(t.pages(), TOUCH_WIDTHS.length * (SCREENS.length + 3), "every planned screen was measured");
+  assert.deepEqual(t.failures(), [], "touch targets under 44px");
+});
 
 test("the gate: no serious or critical violation outside the allow file", () => {
   // Per scheme: SCREENS + editor + sign-in + two empty screens at each width, plus one preview scan.

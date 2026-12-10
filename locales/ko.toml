@@ -1658,6 +1658,9 @@ fix = "대비가 {need}:1 이상이 될 때까지 이 시트의 `:root`에 있�
 what = "스타일 색상 `--c-{name}`이 16진수 색상도, 두 색의 `light-dark()`도 아니어서 대비를 확인하지 않아요."
 fix = "`:root`에 `--c-{name}: light-dark(#rrggbb, #rrggbb)`로 쓰세요. 섞거나 계산한 색은 팔레트가 아니라 규칙에 써요."
 
+[cli.finding.theme_readability]
+fix = "theme.toml의 {table}에서 `size`, `leading`, `measure`를 위에 표시된 범위 안으로 조정하세요."
+
 [cli.finding.theme_css_size]
 what = "스타일시트가 압축 후 {size} KB예요. 한도는 {max} KB예요."
 fix = "안 쓰는 규칙을 지우거나, 대부분의 독자에게 필요 없는 스타일은 옵션으로 고르는 스타일 파일로 옮기세요."

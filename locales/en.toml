@@ -1659,6 +1659,9 @@ fix = "Change `--c-{fg}` or `--c-{bg}` in this sheet's `:root` (or in [colors.{m
 what = "Style color `--c-{name}` is not a hex color or `light-dark()` of two, so its contrast is not checked."
 fix = "Write it as `--c-{name}: light-dark(#rrggbb, #rrggbb)` in `:root`; mixed or computed colors belong in rules, not in the palette."
 
+[cli.finding.theme_readability]
+fix = "Edit `size`, `leading` or `measure` in {table} of theme.toml until the value sits inside the range named above."
+
 [cli.finding.theme_css_size]
 what = "The stylesheet is {size} KB compressed; the limit is {max} KB."
 fix = "Remove unused rules, or move styles most readers do not need into a style file chosen by an option."
