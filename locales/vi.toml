@@ -1021,7 +1021,7 @@ turnstile_list = "liệt kê widget Turnstile"
 turnstile_get = "đọc widget Turnstile"
 
 [cli.warn]
-env_readable = "Cảnh báo: .env chứa token Cloudflare của bạn và người dùng khác trên máy này đọc được nó. Chạy `chmod 600 .env` để chỉ mình bạn đọc được."
+env_readable = "Cảnh báo: .env chứa token Cloudflare của bạn và người dùng khác trên máy này đọc hoặc sửa được nó. Chạy `chmod 600 .env` để chỉ mình bạn truy cập được."
 env_in_git = "Cảnh báo: .env chứa token Cloudflare của bạn và nằm trong một kho git không bỏ qua nó, nên có thể bị commit. Hãy thêm `.env` vào .gitignore."
 
 [cli.error]

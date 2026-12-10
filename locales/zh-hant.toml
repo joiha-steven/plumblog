@@ -1038,7 +1038,7 @@ turnstile_list = "列出 Turnstile 小工具"
 turnstile_get = "讀取 Turnstile 小工具"
 
 [cli.warn]
-env_readable = "警告：.env 中有你的 Cloudflare 權杖，而這台電腦上的其他使用者可以讀取它。請執行 `chmod 600 .env`，讓只有你能讀取。"
+env_readable = "警告：.env 中有你的 Cloudflare 權杖，而這台電腦上的其他使用者可以讀取或修改它。請執行 `chmod 600 .env`，讓只有你能存取。"
 env_in_git = "警告：.env 中有你的 Cloudflare 權杖，且它位於一個沒有忽略它的 git 儲存庫中，可能會被提交。請把 `.env` 加入 .gitignore。"
 
 [cli.error]

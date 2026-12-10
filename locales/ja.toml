@@ -1038,7 +1038,7 @@ turnstile_list = "Turnstileウィジェットを一覧表示する"
 turnstile_get = "Turnstileウィジェットを読み取る"
 
 [cli.warn]
-env_readable = "警告: .env にCloudflareのトークンがあり、このコンピューターの他のユーザーも読めます。`chmod 600 .env` を実行して、自分だけが読めるようにしてください。"
+env_readable = "警告: .env にCloudflareのトークンがあり、このコンピューターの他のユーザーも読み取りや変更ができます。`chmod 600 .env` を実行して、自分だけがアクセスできるようにしてください。"
 env_in_git = "警告: .env にCloudflareのトークンがあり、このファイルを無視しないgitリポジトリの中にあるため、コミットされる恐れがあります。`.env` を .gitignore に追加してください。"
 
 [cli.error]

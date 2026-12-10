@@ -1039,7 +1039,7 @@ turnstile_list = "list Turnstile widgets"
 turnstile_get = "read the Turnstile widget"
 
 [cli.warn]
-env_readable = "Warning: .env holds your Cloudflare token and other users of this computer can read it. Run `chmod 600 .env` so only you can."
+env_readable = "Warning: .env holds your Cloudflare token and other users of this computer can read or change it. Run `chmod 600 .env` so only you can."
 env_in_git = "Warning: .env holds your Cloudflare token and sits in a git repository that does not ignore it, so it could be committed. Add `.env` to .gitignore."
 
 [cli.error]

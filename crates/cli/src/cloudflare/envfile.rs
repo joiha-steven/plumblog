@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 /// What is wrong with the env file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Risk {
-    /// Group or others can read it (any of the mode bits `0o077`). Unix only.
+    /// Group or others can read or change it (any of the mode bits `0o077`). Unix only.
     ReadableByOthers,
     /// It sits in a git work tree and git does not ignore it, so `git add .` would take it.
     CouldBeCommitted,
@@ -23,6 +23,12 @@ pub enum Risk {
 /// A question git cannot answer (no `git`, an error) is not a risk: nothing to say for sure.
 #[must_use]
 pub fn risks(dir: &Path) -> Vec<Risk> {
+    risks_with(dir, false)
+}
+
+/// [`risks`]; `isolated` runs git without the machine's own git configuration (tests: a global
+/// ignore file that names `.env` must not change the answer).
+fn risks_with(dir: &Path, isolated: bool) -> Vec<Risk> {
     let path = dir.join(".env");
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
@@ -35,7 +41,7 @@ pub fn risks(dir: &Path) -> Vec<Risk> {
     if readable_by_others(&path) {
         out.push(Risk::ReadableByOthers);
     }
-    if not_ignored_in_git(dir) {
+    if not_ignored_in_git(dir, isolated) {
         out.push(Risk::CouldBeCommitted);
     }
     out
@@ -55,9 +61,14 @@ fn readable_by_others(_path: &Path) -> bool {
 
 /// `git -C dir`, without the repository variables a git hook sets (they would point at the
 /// hook's repository, not the folder asked about).
-fn git(dir: &Path) -> Command {
+fn git(dir: &Path, isolated: bool) -> Command {
     let mut c = Command::new("git");
     c.arg("-C").arg(dir);
+    if isolated {
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        c.env("GIT_CONFIG_GLOBAL", null)
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+    }
     for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         c.env_remove(v);
     }
@@ -65,13 +76,13 @@ fn git(dir: &Path) -> Command {
 }
 
 /// Whether `dir` is inside a git work tree whose rules do not ignore `.env`.
-fn not_ignored_in_git(dir: &Path) -> bool {
+fn not_ignored_in_git(dir: &Path, isolated: bool) -> bool {
     let start: PathBuf = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     if !start.ancestors().any(|d| d.join(".git").exists()) {
         return false;
     }
     // Exit 0: ignored. Exit 1: not ignored (a tracked file too). Anything else: unknown.
-    git(&start)
+    git(&start, isolated)
         .args(["check-ignore", "-q", "--", ".env"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -105,10 +116,9 @@ impl Credentials {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn temp(name: &str) -> PathBuf {
         let p =
@@ -118,13 +128,21 @@ mod tests {
         p
     }
 
+    /// Writes `.env` at `mode` (the mode only means something on Unix).
     fn write(dir: &Path, mode: u32, body: &str) {
         let f = dir.join(".env");
         let _ = std::fs::remove_file(&f);
         std::fs::write(&f, body).unwrap();
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_open_to_group_or_others_is_a_risk_and_0600_is_not() {
         let d = temp("mode");
@@ -133,11 +151,12 @@ mod tests {
             (0o400, false),
             (0o640, true),
             (0o604, true),
+            (0o602, true),
             (0o644, true),
             (0o660, true),
         ] {
             write(&d, mode, "CLOUDFLARE_API_TOKEN=abc\n");
-            let r = risks(&d);
+            let r = risks_with(&d, true);
             assert_eq!(r.contains(&Risk::ReadableByOthers), bad, "{mode:o}");
         }
         let _ = std::fs::remove_dir_all(&d);
@@ -146,25 +165,32 @@ mod tests {
     #[test]
     fn no_file_or_no_token_is_nothing_to_say() {
         let d = temp("none");
-        assert!(risks(&d).is_empty());
+        assert!(risks_with(&d, true).is_empty());
         write(&d, 0o644, "SOMETHING_ELSE=1\n");
-        assert!(risks(&d).is_empty());
+        assert!(risks_with(&d, true).is_empty());
         write(&d, 0o644, "CLOUDFLARE_API_TOKEN=\n");
-        assert!(risks(&d).is_empty());
+        assert!(risks_with(&d, true).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn in_a_git_repo_only_an_unignored_env_is_a_risk() {
         let d = temp("git");
-        let run = |args: &[&str]| git(&d).args(args).output().map(|o| o.status.success());
+        let run = |args: &[&str]| {
+            git(&d, true)
+                .args(args)
+                .output()
+                .map(|o| o.status.success())
+        };
         if run(&["init", "-q"]).ok() != Some(true) {
-            return; // no git here: nothing to check
+            // CI and developer machines have git; say so loudly rather than pass unseen.
+            eprintln!("SKIPPED in_a_git_repo_only_an_unignored_env_is_a_risk: no working git");
+            return;
         }
         write(&d, 0o600, "CLOUDFLARE_API_TOKEN=abc\n");
-        assert_eq!(risks(&d), [Risk::CouldBeCommitted]);
+        assert_eq!(risks_with(&d, true), [Risk::CouldBeCommitted]);
         std::fs::write(d.join(".gitignore"), ".env\n").unwrap();
-        assert!(risks(&d).is_empty());
+        assert!(risks_with(&d, true).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 

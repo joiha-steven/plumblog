@@ -1038,7 +1038,7 @@ turnstile_list = "Turnstile 위젯 목록 조회"
 turnstile_get = "Turnstile 위젯 확인"
 
 [cli.warn]
-env_readable = "경고: .env에 Cloudflare 토큰이 들어 있는데 이 컴퓨터의 다른 사용자도 읽을 수 있어요. `chmod 600 .env`를 실행해 나만 읽을 수 있게 하세요."
+env_readable = "경고: .env에 Cloudflare 토큰이 들어 있는데 이 컴퓨터의 다른 사용자도 읽거나 바꿀 수 있어요. `chmod 600 .env`를 실행해 나만 접근할 수 있게 하세요."
 env_in_git = "경고: .env에 Cloudflare 토큰이 들어 있는데, 이 파일을 무시하지 않는 git 저장소 안에 있어서 커밋될 수 있어요. `.env`를 .gitignore에 추가하세요."
 
 [cli.error]
