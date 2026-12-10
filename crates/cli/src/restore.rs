@@ -11,6 +11,7 @@
 
 pub mod media;
 mod redirects;
+pub mod site_backup;
 
 use crate::backup::md5_hex;
 use crate::bundle::Bundle;
@@ -56,6 +57,8 @@ pub struct Options {
     pub release: Option<crate::release::Release>,
     /// Restore a backup whose `site_id` is not this site's.
     pub allow_other_site: bool,
+    /// `--from-site-backup`: the weekly backup plugin's run (`""`: the newest), downloaded first.
+    pub from_site_backup: Option<String>,
 }
 
 // --- Reading the dump ---
@@ -288,6 +291,8 @@ pub struct Dump {
     pub counts: Vec<(String, u64)>,
     /// AUTOINCREMENT marks at dump time (`-- sequence` lines).
     pub sequences: Vec<(String, i64)>,
+    /// Ends with the plugin's orphan cleanup ([`site_backup::reconciled`]): fewer rows only warn.
+    pub reconciled: bool,
 }
 
 /// Column names of a `CREATE TABLE ... (...)`, from the `(` at `i`.
@@ -400,6 +405,7 @@ pub fn parse(text: &str) -> Result<Dump, Reason> {
     }
     dump.counts = crate::dump::counts(text).ok_or(Reason::NoRowCounts)?;
     dump.sequences = crate::dump::sequence_marks(text);
+    dump.reconciled = site_backup::reconciled(text);
     Ok(dump)
 }
 
@@ -971,7 +977,7 @@ fn poll(
 fn check_counts(
     run: &mut Run,
     db: &Database,
-    counts: &[(String, u64)],
+    (counts, reconciled): (&[(String, u64)], bool),
     deleted: Option<&[(String, u64)]>,
     undo: &str,
 ) -> Result<(), Stopped> {
@@ -985,7 +991,7 @@ fn check_counts(
         SELF_PRUNING.contains(&t)
             || (deleted.is_none() && CREDENTIAL_RESET.iter().any(|(x, _)| *x == t))
     };
-    let mut pruned = Vec::new();
+    let (mut pruned, mut dropped) = (Vec::new(), Vec::new());
     for chunk in counts.chunks(50) {
         let cols: Vec<String> = chunk
             .iter()
@@ -1009,6 +1015,9 @@ fn check_counts(
             );
             if got.is_some() && lenient(t) {
                 pruned.push(shown);
+            } else if got.is_some() && reconciled {
+                // The plugin's cleanup removed children whose parent was gone (spec #658).
+                dropped.push(shown);
             } else {
                 wrong.push(shown);
             }
@@ -1032,6 +1041,12 @@ fn check_counts(
         run.line(
             key!("cli.restore.counts_pruned"),
             &[("tables", printable(&pruned.join(", ")))],
+        );
+    }
+    if !dropped.is_empty() {
+        run.line(
+            key!("cli.restore.counts_reconciled"),
+            &[("tables", printable(&dropped.join(", ")))],
         );
     }
     run.line(
@@ -1241,7 +1256,13 @@ fn replace(
     // Migrations and the version run even when rows are missing, so the database matches
     // the code and no stale page is served until the owner undoes the restore.
     let deleted = import_reset_counts(db, run.cx.now_ms);
-    let counted = check_counts(run, db, &dump.counts, deleted.as_deref(), undo);
+    let counted = check_counts(
+        run,
+        db,
+        (&dump.counts, dump.reconciled),
+        deleted.as_deref(),
+        undo,
+    );
     raise_sequences(run, db, &sequences, &dump.sequences);
     let after = after_import(run, db, &reply, floor, mark);
     // The import already reset the tables the dump has; again, last, for those the migrations
@@ -1401,9 +1422,8 @@ pub fn run(
         ..deploy::Options::default()
     };
     let _lock = Lock::take(cx)?;
-    // 1. The file, locally.
-    let shown = opts.file.display().to_string();
-    let (bytes, dump) = read_file(cx, opts, &shown)?;
+    // 1. The file, locally; a site backup's once downloaded, after the token check.
+    let local = site_backup::local(cx, opts)?;
     deploy::check_source(&deploy_opts, cx.text)?;
 
     // 2. The live site and the code, read only.
@@ -1417,6 +1437,7 @@ pub fn run(
         secrets: Vec::new(),
     };
     remind_reset(&mut first);
+    let (ref opts, shown, bytes, dump) = site_backup::file(&mut first, &site, opts, local)?;
     let (_, b) = deploy::bundle(&mut first, &deploy_opts)?;
     let bcx = Context {
         dir: cx.dir,
