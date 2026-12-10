@@ -75,6 +75,30 @@ expect PASS "CREATE TRIGGER c AFTER UPDATE ON posts BEGIN SELECT CASE WHEN 1 THE
 expect FAIL "DROP/**/TABLE posts;" "drop table posts"
 expect FAIL "UPDATE settings SET \"it's\" = 1; DROP TABLE posts;" "drop table posts"
 
+# Review round 2 (#687). The Worker reads views: a drop is a drop, made again or not.
+expect FAIL "DROP VIEW pv; CREATE VIEW pv AS SELECT id FROM posts;" "drop view pv"
+expect FAIL "DROP VIEW IF EXISTS pv; CREATE VIEW IF NOT EXISTS pv AS SELECT id FROM posts;" "drop view pv"
+expect PASS "CREATE VIEW nv AS SELECT id FROM posts; DROP VIEW nv; CREATE VIEW nv AS SELECT slug FROM posts;"
+# A schema before the name changes nothing.
+expect FAIL "ALTER TABLE main.posts DROP COLUMN title;" "drop column posts.title"
+expect FAIL "ALTER TABLE main.posts RENAME TO posts_old;" "rename table posts"
+expect FAIL "ALTER TABLE main.posts RENAME COLUMN title TO headline;" "rename column posts.title"
+expect FAIL "CREATE UNIQUE INDEX main.u ON posts (title);" "unique index u on posts"
+# A generated column is never NULL, so it exempts no unique index.
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT AS (title) VIRTUAL; CREATE UNIQUE INDEX u ON posts (z);" "unique index u on posts"
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT GENERATED ALWAYS AS (title); CREATE UNIQUE INDEX u ON posts (z);" "unique index u on posts"
+# A CHECK in a new column may read the old ones.
+expect FAIL "ALTER TABLE posts ADD COLUMN q TEXT DEFAULT 'a' CHECK (length(title) > 3);" "check in column posts.q"
+expect PASS "CREATE TABLE t (id INTEGER); ALTER TABLE t ADD COLUMN q TEXT CHECK (q <> '');"
+# DEFAULT NULL is no default, and a column named "default" is no DEFAULT.
+expect FAIL "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL DEFAULT NULL;" "not null column posts.must without default"
+expect FAIL "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL REFERENCES \"default\";" "not null column posts.must without default"
+# A TEMP object is gone for the next connection: it does not make one again.
+expect FAIL "DROP TRIGGER tr; CREATE TEMP TRIGGER tr AFTER INSERT ON posts BEGIN SELECT 1; END;" "drop trigger tr"
+expect FAIL "DROP VIEW pv; CREATE TEMP VIEW pv AS SELECT id FROM posts;" "drop view pv"
+# RAISE(IGNORE) drops the previous Worker's write without a word.
+expect FAIL "CREATE TRIGGER ig BEFORE INSERT ON posts BEGIN SELECT RAISE(IGNORE); END;" "raising trigger ig on posts"
+
 # The allow file: a matching entry with a why passes; a stale or why-less one fails.
 expect PASS "DROP TABLE posts;" "" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": "a test"}]}'
 expect FAIL "DROP TABLE posts;" "an entry without file, rule and why" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": " "}]}'

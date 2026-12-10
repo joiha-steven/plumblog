@@ -4,9 +4,10 @@
 // and a rollback runs old code on the new schema, so the previous release's Worker serves readers
 // on every new migration for a while (#684). A dropped or renamed table or column, or a tightened
 // constraint, turns that window into 500s while every test stays green. So a migration may not:
-// drop a table, view or column; rename a table or column; add a NOT NULL column with no default;
-// drop an index or trigger it does not create again; add a UNIQUE index (unless keyed on a bare
-// column it adds with no default, NULL for the previous Worker) or a trigger that can RAISE. A
+// drop a table, view (made again or not: the Worker reads views) or column; rename a table or
+// column; add a NOT NULL column with no default, or one with a CHECK; drop an index or trigger it
+// does not create again (not TEMP); add a UNIQUE index (unless keyed on a bare, plain column it
+// adds with no default, NULL for the previous Worker) or a trigger that can RAISE (IGNORE too). A
 // table is the file's own (exempt) only after its CREATE and only if no earlier file made it. Each
 // exception is one entry in tools/migrations-allow.json naming the file, the rule this prints and
 // why the previous Worker copes; an entry that no longer matches fails too.
@@ -18,8 +19,11 @@ const allowFile = process.argv[3] ?? "tools/migrations-allow.json";
 
 /**
  * What runs, lower-cased: comments become a space, string literals '', quoted identifiers ("x",
- * `x`, [x]) their bare name (an apostrophe in one starts no string).
+ * `x`, [x]) their bare name (an apostrophe in one starts no string), or `q_<name>` when the name
+ * is a word the rules read ("default" names a column, it is no DEFAULT).
  */
+const RULE_WORDS = /^(default|not|null|check|as|generated|always|stored|virtual|raise|abort|fail|rollback|ignore|case|begin|end|on|to|rename|drop|create|unique|temp|temporary|table|view|index|trigger|column|add|alter|if|exists|main|where)$/i;
+
 function code(sql) {
   let out = "";
   for (let i = 0; i < sql.length; i++) {
@@ -40,7 +44,8 @@ function code(sql) {
       i = j;
     } else if (close) {
       const e = sql.indexOf(close, i + 1);
-      out += sql.slice(i + 1, e < 0 ? sql.length : e).replace(/\W/g, "_");
+      const name = sql.slice(i + 1, e < 0 ? sql.length : e).replace(/\W/g, "_");
+      out += RULE_WORDS.test(name) ? `q_${name}` : name;
       i = e < 0 ? sql.length : e;
     } else out += ch;
   }
@@ -67,21 +72,25 @@ function statements(c) {
 }
 
 const EXISTS = String.raw`(?:if (?:not )?exists )?`;
-const ID = String.raw`(\w+)`;
+// A name, after an optional schema (`main.posts`): the rules read the name.
+const ID = String.raw`(?:\w+ ?\. ?)?(\w+)`;
 
 /**
  * The rules one file breaks, in order ("drop table api_tokens", ...), given the tables that
  * existed before it (`tables`, updated in place for the next file). A table counts as this file's
  * own only from its CREATE on, and only if no earlier file made it.
  */
-function breaks(sql, tables) {
+function breaks(sql, tables, allViews) {
   const before = new Set(tables);
+  const viewsBefore = new Set(allViews);
   const stmts = statements(code(sql));
   const own = new Set();
   const nullable = new Set();
   const out = [];
   const mine = (t) => own.has(t) && !before.has(t);
-  const recreated = (kind, n, from) => stmts.slice(from).some((x) => new RegExp(String.raw`^create (?:unique )?(?:temp\w* )?${kind} ${EXISTS}${n}\b`).test(x));
+  // Only a lasting object comes back: a TEMP one is gone for the next connection.
+  const recreated = (kind, n, from) => stmts.slice(from).some((x) => new RegExp(String.raw`^create (?:unique )?${kind} ${EXISTS}(?:\w+ ?\. ?)?${n}\b`).test(x));
+  const views = new Set();
   stmts.forEach((st, i) => {
     let m;
     if ((m = new RegExp(String.raw`^create (?:temp\w* )?table ${EXISTS}${ID}`).exec(st))) own.add(m[1]), tables.add(m[1]);
@@ -99,10 +108,21 @@ function breaks(sql, tables) {
       if (!mine(m[1])) out.push(`drop column ${m[1]}.${m[2]}`);
     } else if ((m = new RegExp(String.raw`^alter table ${ID} add (?:column )?${ID}(.*)$`).exec(st))) {
       const [, t, col, rest] = m;
-      const dflt = /\bdefault\b/.test(rest);
+      // DEFAULT NULL is no default; a generated column is never NULL for the previous Worker.
+      const dflt = /\bdefault (?!null\b)/.test(rest);
+      const generated = /\bas ?\(|\bgenerated\b/.test(rest);
       if (!dflt && /\bnot null\b/.test(rest) && !mine(t)) out.push(`not null column ${t}.${col} without default`);
-      if (!dflt && !/\bnot null\b/.test(rest)) nullable.add(`${t}.${col}`);
-    } else if ((m = new RegExp(String.raw`^drop (view|index|trigger) ${EXISTS}${ID}`).exec(st))) {
+      // A CHECK may read the table's other columns, so it narrows what the previous Worker writes.
+      if (/\bcheck ?\(/.test(rest) && !mine(t)) out.push(`check in column ${t}.${col}`);
+      if (!dflt && !generated && !/\bnot null\b/.test(rest)) nullable.add(`${t}.${col}`);
+    } else if ((m = new RegExp(String.raw`^create (?:temp\w* )?view ${EXISTS}${ID}`).exec(st))) {
+      views.add(m[1]);
+      allViews.add(m[1]);
+    } else if ((m = new RegExp(String.raw`^drop view ${EXISTS}${ID}`).exec(st))) {
+      // The Worker reads views: one made again may return something else, so a drop is a drop.
+      if (!(views.has(m[1]) && !viewsBefore.has(m[1]))) out.push(`drop view ${m[1]}`);
+      allViews.delete(m[1]);
+    } else if ((m = new RegExp(String.raw`^drop (index|trigger) ${EXISTS}${ID}`).exec(st))) {
       if (!recreated(m[1], m[2], i + 1)) out.push(`drop ${m[1]} ${m[2]}`);
     } else if ((m = new RegExp(String.raw`^create unique index ${EXISTS}${ID} on ${ID} ?\(`).exec(st))) {
       const [, idx, t] = m;
@@ -113,7 +133,7 @@ function breaks(sql, tables) {
       out.push(`unique index ${idx} on ${t}`);
     } else if ((m = new RegExp(String.raw`^create (?:temp\w* )?trigger ${EXISTS}${ID} .*?\bon ${ID}\b(.*)$`).exec(st))) {
       const [, tr, t, rest] = m;
-      if (!mine(t) && /\braise ?\( ?(abort|fail|rollback)/.test(rest)) out.push(`raising trigger ${tr} on ${t}`);
+      if (!mine(t) && /\braise ?\( ?(abort|fail|rollback|ignore)/.test(rest)) out.push(`raising trigger ${tr} on ${t}`);
     }
   });
   return out;
@@ -139,8 +159,9 @@ const used = new Set();
 const errors = [];
 for (const e of allow) if (!e.file || !e.rule || !(e.why ?? "").trim()) errors.push(`${allowFile}: an entry without file, rule and why: ${JSON.stringify(e)}`);
 const tables = new Set();
+const views = new Set();
 for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
-  for (const rule of breaks(readFileSync(join(dir, file), "utf8"), tables)) {
+  for (const rule of breaks(readFileSync(join(dir, file), "utf8"), tables, views)) {
     const i = allow.findIndex((e) => e.file === file && e.rule === rule);
     if (i >= 0) used.add(i);
     else errors.push(`${dir}/${file}: ${rule}: the previous release's Worker still reads the old schema during an update. Add instead of changing (a new column or table), or add an entry to ${allowFile} with why that Worker copes`);

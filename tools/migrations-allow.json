@@ -7,6 +7,11 @@
       "why": "A rebuild to widen a CHECK: api_tokens_new has the same columns, ids, UNIQUE and index, every row is copied before the drop, and the rename gives it the old name in the same migration. The previous Worker reads the same columns; only the scope it never writes ('read') is new."
     },
     {
+      "file": "0021_multilang.sql",
+      "rule": "drop view listing_langs",
+      "why": "Dropped and made again under the same name with the same one column v. It now lists site_languages only while multilang is \"by_lang\", and this file sets by_lang on every site that lists more than one language (no row, off, only on a one-language site, where both bodies return the site language). So it returns the rows the previous Worker read."
+    },
+    {
       "file": "0027_anonymity.sql",
       "rule": "raising trigger settings_zone_anonymity_insert on settings",
       "why": "It refuses a site_timezone write only while the setting anonymity is true, a setting the previous Worker cannot turn on (the mode is new in this release), so none of its writes is refused."
@@ -27,6 +32,16 @@
       "why": "The same rebuild as 0005, to widen the scope CHECK by media_clean: same columns, ids, UNIQUE, index and the 0027 trigger again, rows copied before the drop. The previous Worker reads the same columns and never writes the new scope."
     },
     {
+      "file": "0031_media_kind.sql",
+      "rule": "check in column media.kind",
+      "why": "DEFAULT 'picture' with CHECK kind IN ('picture', 'file', 'video'): the CHECK reads only the column this file adds, and its DEFAULT passes it; the previous Worker never names the column, so every row it writes takes the default."
+    },
+    {
+      "file": "0036_package_keys.sql",
+      "rule": "check in column packages.signed",
+      "why": "DEFAULT 0 with CHECK signed IN (0, 1): the CHECK reads only the column this file adds, and its DEFAULT passes it; the previous Worker never names the column, so every row it writes takes the default."
+    },
+    {
       "file": "0038_package_slots.sql",
       "rule": "unique index packages_one_active on packages",
       "why": "Rebuilt looser: themes keep exactly 0033's rule (the key is '' for every theme) and each plugin id gets its own slot, so every set of rows 0033's index allowed is still allowed."
@@ -35,6 +50,11 @@
       "file": "0038_package_slots.sql",
       "rule": "unique index packages_one_previous on packages",
       "why": "As packages_one_active: the same key, looser for plugins, unchanged for themes."
+    },
+    {
+      "file": "0040_package_stopped.sql",
+      "rule": "check in column packages.stopped",
+      "why": "DEFAULT 0 with CHECK stopped IN (0, 1): the CHECK reads only the column this file adds, and its DEFAULT passes it; the previous Worker never names the column, so every row it writes takes the default."
     },
     {
       "file": "0040_package_stopped.sql",
