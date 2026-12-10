@@ -179,7 +179,11 @@ h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
 .excerpt { text-wrap: pretty; }
 
-/* Right-to-left pages. Text from the author takes its own direction: the elements named below and the post body's blocks (no dir from the core) use plaintext, so a Latin paragraph in an Arabic post reads left to right. List items keep the list's direction and native markers (the core writes dir="auto" on each <li>: #746). */
+/* Right-to-left pages. Text from the author takes its own direction: the elements named below and
+   the post body's blocks (rendered by the core, no dir) use plaintext, so a Latin paragraph in an
+   Arabic post reads left to right with its punctuation at the right end. List items keep the list's
+   direction and native markers: a marker cannot follow an item's own direction (the core has to
+   write dir="auto" on each <li>: #746). */
 /* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
 :is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline) { unicode-bidi: plaintext; }
 .excerpt, .foot-note { text-align: start; }
@@ -240,7 +244,10 @@ pre { font-family: var(--ty-mono); font-size: var(--t-sm); letter-spacing: 0; fo
 .code:not([data-lang]) .code-keys { top: calc(1px + 2.45 * var(--t-sm) - var(--h)); }
 .key-room { float: right; height: 1lh; }
 .key-room.is-full { display: block; float: none; }
-/* Line numbers: the renderer wraps each line of a 3+ line block in .ln and gives the last number's digit count. A CSS counter in a sticky ::before draws them: never copied, alt text "" so screen readers skip them, the gutter stays put while code scrolls, a wrapped line shows its number once. Terminal blocks get none. */
+/* Line numbers: the renderer wraps each line of a 3+ line block in .ln and gives the last number's
+   digit count. A CSS counter in a sticky ::before draws them: never copied, alt text "" so screen
+   readers skip them, the gutter stays put while code scrolls under it, and a wrapped line shows
+   its number once. Terminal blocks get none: their prompts already mark the commands. */
 .code[data-digits] { --gw: 1ch; --gap: 1.5ch; --g: calc(1rem + var(--gw) + var(--gap)); }
 .code[data-digits="2"] { --gw: 2ch; }
 .code[data-digits="3"] { --gw: 3ch; }
@@ -259,7 +266,10 @@ pre { font-family: var(--ty-mono); font-size: var(--t-sm); letter-spacing: 0; fo
 .code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) pre { background-size: 2rem 100%, 2rem 100%, .75rem 100%, .75rem 100%; }
 .code[data-lang]::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--ty-mono); color: var(--c-text-2); }
 pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.6; overflow-x: auto; tab-size: 4; }
-/* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with the text, the shades stay with the box). With JS the code itself fades at that side (spring.js sets .more-start/.more-end). Wrapped (the wrap key), a long line continues indented under itself. */
+/* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with
+   the text, the shades stay with the box), so a cut line reads as "scrolls", never as cut. With JS
+   the code itself fades out at that side (spring.js sets .more-start/.more-end), so no letter ends
+   on a hard cut. Wrapped (the wrap key), a long line continues indented under itself. */
 .code pre { --shade: color-mix(in srgb, var(--c-text) 20%, transparent); --fade: 4.5rem; margin: 0; border-radius: inherit; background: linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface); background-repeat: no-repeat; }
 .code pre:is(.more-start, .more-end) { mask: linear-gradient(to right, var(--c-text) var(--g, 0px), transparent calc(var(--g, 0px) + var(--m0, 0px) / 4), var(--c-text) calc(var(--g, 0px) + var(--m0, 0px)), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4)); }
 .code pre.more-start { --m0: var(--fade); }
@@ -509,7 +519,12 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
 .index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
 .index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
-/* Footer row: the credit at the start, the footer menu at the end, one mono type for both (equal advances: a font swap moves a word by a fraction of a pixel, #317). Under 640px the menu takes its own line. Menu links are flat nav items, each its text plus --pad a side, so the gap between texts is 2 x --pad in any language; a negative margin puts the first text on the column's start edge and, from 640px, the last on its end edge. */
+/* Footer row: the credit at the start, the footer menu at the end, one type for both (mono, like the
+   brand line: equal advances mean a font swap moves a word by a fraction of a pixel, #317). Under
+   640px the menu takes its own line under the credit. Menu links are flat nav items, each as wide as
+   its text plus --pad a side, keys touching, so the gap between texts is always 2 x --pad in any
+   language; the negative margin puts the first text on the column's start edge and, from 640px, the
+   last on its end edge. */
 .foot-credit, .foot-links { font: var(--t-xs) var(--ty-mono); letter-spacing: 0; }
 /* A --tap line box makes the credit's link a full tap target without breaking the sentence around it. */
 .foot-credit { line-height: var(--tap); overflow-wrap: anywhere; }

@@ -1,7 +1,7 @@
 /* BOOK: long-form reading, essays and serials. A printed page: warm paper (deep ink in the dark),
-   serif with old-style numerals, a title page per post, a drop cap, roman numerals over sections, a contents home.
-   After style.css;
-   type from `[typography.styles.style.book]`.
+   serif text with old-style numerals, a title page for each post, a drop cap, a roman numeral over each section title, a table of contents for a home.
+   Loaded after style.css; its type (Source Serif 4, text and display) comes from the Book font
+   set through `[typography.styles.style.book]`.
 
    Rhythm: one unit, u, is the body line (--ty-line). Every vertical space below is a multiple of
    u/2, so lines of different blocks sit on one grid and a heading is nearer its section than the
@@ -35,14 +35,15 @@
 .post-head .meta > * { margin-inline-end: 0; }
 .post-head .meta > * + *::before { position: static; width: auto; margin: 0 .55em; }
 .post-head .meta > .lang-chips { margin-inline: .6em; }
-/* An item reads in its own direction (style.css), which would put its separator at its far edge: as a flex item it follows the page's direction. */
+/* An item reads in its own direction (style.css), which would put its separator at the item's far edge: as a flex item the separator follows the page's direction instead. */
 .post-head .meta > :not(.byline, .lang-chips) { display: inline-flex; align-items: baseline; }
 .post-head .meta > .byline { margin-inline-start: .9em; }
 .post-head .meta.series { font-style: italic; font-variant-caps: normal; letter-spacing: .02em; }
 .lang-chips a { border: 0; min-height: 0; padding: 0; border-bottom: 1px dotted currentColor; font: inherit; letter-spacing: .02em; color: var(--c-text-2); }
 .lang-chips a::after { inset: -12px -6px; }
 h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-spacing: -.012em; text-wrap: balance; margin-top: var(--u); }
-/* Post page kicker: the same ~.3em gap above the title as a list row; the finger-sized target is an invisible ::after. */
+/* Post page kicker: the same ~.3em gap above the title as a list row. The base 44px link and the
+   title's own top margin made it ~30px; the finger-sized target moves to an invisible ::after. */
 .post-head .kicker a { position: relative; min-height: 0; min-width: 0; }
 .post-head .kicker a::after { content: ""; position: absolute; inset: calc((1lh - var(--tap)) / 2) -12px; }
 .post-head .kicker + h1 { margin-top: 0; }
@@ -114,8 +115,10 @@ figcaption { margin-top: calc(var(--u) * .5); text-align: center; font-style: it
 .thumb { display: none; }
 @media (min-width: 64rem) { .year { display: block; margin-left: 0; } }
 
-/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a wobbling marker
-   stroke (two edge layers of different lengths), a lighter second pass, thinning ends; the underline a tilted pen line. Each fragment of a wrapped highlight gets its own stroke.
+/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
+   stroke whose edges wander (two edge layers repeating at different lengths, so the wobble never
+   lines up), a lighter second pass near the top, and ends that thin out; an underline like a
+   pen line, slightly tilted and thinning at one end. Each fragment of a wrapped highlight gets its own stroke.
    An unknown color stays yellow. */
 mark {
   --mark: var(--c-mark-yellow);
