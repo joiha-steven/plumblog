@@ -13,6 +13,7 @@ mod index;
 mod perf;
 mod plan;
 
+use plumblog_model::ErrorCode;
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
 use plumblog_model::package_index::pick;
@@ -45,13 +46,15 @@ pub const INDEX_CAP: usize = 64 * 1024;
 /// Calls the job makes whatever the ids: the anonymity read, the day mark's read and write, the
 /// installed list, the cache read and the cache write.
 const FIXED_CALLS: u32 = 6;
+/// The `job.run` entry a failed run writes (one D1 call), kept apart like the cache write.
+const FAILURE_ENTRY: u32 = 1;
 /// Below this many spare calls the job does not start (and does not mark the day): it needs the
-/// fixed calls and one id's document read and index fetch.
-pub const MIN_LEFT: u32 = FIXED_CALLS + 2;
+/// fixed calls, the failure entry and one id's document read and index fetch.
+pub const MIN_LEFT: u32 = FIXED_CALLS + FAILURE_ENTRY + 2;
 /// The most calls the job may use in one run (`jobs::run` gives it these, if the run has them):
-/// the fixed calls and about two ids with redirects. More installed themes rotate through the
-/// days, oldest-checked first.
-pub const MAX_CALLS: u32 = 16;
+/// the fixed calls, the failure entry and about two ids with redirects. More installed themes
+/// rotate through the days, oldest-checked first.
+pub const MAX_CALLS: u32 = 16 + FAILURE_ENTRY;
 
 /// The daily check, given `left` subrequests; returns the calls it used.
 pub async fn daily(
@@ -67,14 +70,15 @@ pub async fn daily(
         console_log!("{prefix} package_updates skipped budget left={left}");
         return 0;
     }
-    let mut budget = Budget::new(left, 1);
+    // The cache write and the failure entry are kept back from the ids.
+    let mut budget = Budget::new(left, 1 + FAILURE_ENTRY);
     let wire = Wire::new(|n| {
         env.var(n)
             .ok()
             .map(|v| v.to_string())
             .filter(|s| !s.is_empty())
     });
-    if let Err(e) = run(
+    let ran = run(
         env,
         store,
         &wire,
@@ -83,11 +87,46 @@ pub async fn daily(
         now_ms,
         &mut budget,
     )
-    .await
-    {
-        console_error!("{prefix} package_updates failed: {e}");
+    .await;
+    let fault = match ran {
+        Ok(None) => None,
+        Ok(Some(f)) => Some(("theme", f.id, f.why)),
+        Err(e) => {
+            console_error!("{prefix} package_updates failed: {e}");
+            Some(("run", String::new(), e))
+        }
+    };
+    if let Some((what, id, why)) = fault {
+        // One row for the run, however many ids failed, from the call kept back for it.
+        if budget.spend_reserved() {
+            let fields: Vec<(&str, &str)> = [("what", what), ("id", &id), ("why", &why)]
+                .into_iter()
+                .filter(|(_, v)| !v.is_empty())
+                .collect();
+            let code = ErrorCode::PackageUpdatesFailed;
+            crate::jobs::record_failure(store, scope, PACKAGE_UPDATES_JOB, code, &fields).await;
+        } else {
+            console_error!("{prefix} package_updates failure entry skipped: no call left");
+        }
     }
     budget.used()
+}
+
+/// The first id whose check failed in a run.
+struct Failed {
+    id: String,
+    why: String,
+}
+
+/// The first failed id of `fresh`: a missing update address is no fault, a theme just has none.
+fn first_failure(fresh: &[(String, Found)]) -> Option<Failed> {
+    fresh.iter().find_map(|(id, f)| {
+        let why = f.error.as_deref().filter(|c| *c != "no_update_url")?;
+        Some(Failed {
+            id: id.clone(),
+            why: why.to_owned(),
+        })
+    })
 }
 
 async fn run(
@@ -98,7 +137,7 @@ async fn run(
     scheduled_ms: f64,
     now_ms: u64,
     budget: &mut Budget,
-) -> Result<(), String> {
+) -> Result<Option<Failed>, String> {
     budget.spend();
     let anonymous = store
         .get_setting(ANONYMITY_SETTING)
@@ -106,14 +145,14 @@ async fn run(
         .map_err(|e| format!("anonymity setting: {e}"))?;
     if anonymity::is_on(anonymous.as_deref()) {
         console_log!("{prefix} package_updates skipped anonymity");
-        return Ok(());
+        return Ok(None);
     }
     let bucket = env
         .bucket(BUCKET)
         .map_err(|e| format!("{BUCKET} binding: {e}"))?;
     if !mark_day(env, &bucket, budget, &plan::utc_day(scheduled_ms)).await? {
         console_log!("{prefix} package_updates skipped day");
-        return Ok(());
+        return Ok(None);
     }
     budget.spend();
     let rows = store
@@ -169,7 +208,7 @@ async fn run(
             .map_err(|e| format!("write {CACHE_KEY}: {e}"))?;
     }
     console_log!("{prefix} package_updates checked={checked} updates={updates}");
-    Ok(())
+    Ok(first_failure(&fresh))
 }
 
 /// What reading a theme's stored document gave.

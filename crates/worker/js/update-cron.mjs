@@ -25,6 +25,8 @@ export async function cron(c) {
   } catch (e) {
     if (!(e instanceof Unreachable)) throw e;
     console.error(`${c.log} update: daily check: GitHub unreachable: ${e.message}`);
+    // The wasm logs it for the owner (system log); the day stays marked, tomorrow tries again.
+    return { error: "github_unreachable", detail: e.message };
   }
   return { body: { checked: true } };
 }

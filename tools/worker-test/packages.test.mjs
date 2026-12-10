@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { startWorker } from "./harness.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
-import { r2 } from "./r2.mjs";
+import { cacheKeys, r2 } from "./r2.mjs";
 import { DAILY, NORMAL, cron } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -285,7 +285,17 @@ test("the active theme's document gone from R2: the default renders, 200, logged
     assert.equal(accentOf(html), DEFAULT_ACCENT, path);
     assert.equal(res.headers.get("x-plumblog-package"), null, path);
   }
-  assert.equal((await fetch(assetUrl(docB, "marker.css"))).status, 404);
+  const asset = await fetch(assetUrl(docB, "marker.css"));
+  // A 200 here once came back on CI (#642) with nothing to say where it came from: the failure now names the
+  // Cache API entries for the package files, whether the document is in R2, and the answer's headers.
+  if (asset.status !== 404) {
+    assert.fail(`expected 404, got ${asset.status}: ` + JSON.stringify({
+      url: w.url,
+      cached: cacheKeys(w).filter((k) => k.includes("/_pkg/")),
+      docInR2: r2(w, (db) => db.prepare("SELECT count(*) AS n FROM _mf_objects WHERE key = ?").get(doc).n, null),
+      headers: Object.fromEntries(asset.headers),
+    }));
+  }
   const log = await w.waitLog("theme.package_invalid");
   assert.equal(count(log, "theme.package_invalid"), 1, log);
 });
