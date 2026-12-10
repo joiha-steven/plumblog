@@ -1,0 +1,2 @@
+# why: Spring on right-to-left pages (#636): bidi rules for the meta line, author text and prose blocks, list markers that take the item's direction, Arabic faces scaled with size-adjust, and the Book separator. Measured on the largest inline-CSS configuration against main's theme files: +1,460 B raw.
+theme-css 1463

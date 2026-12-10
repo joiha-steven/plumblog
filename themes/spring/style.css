@@ -81,7 +81,7 @@ img, video { max-width: 100%; height: auto; }
 /* The separator hangs in the gap before its item and is clipped at the line's start, so a line
    that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
 .meta { --sep: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-3rem -3px); }
-.meta > * { position: relative; }
+.meta > * { position: relative; unicode-bidi: plaintext; } /* each item is its own bidi run that reads in its own direction: a Latin date next to an Arabic label must not merge into one run and swap the separator's side */
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
 .meta.series, .comment .meta { --sep: 0px; }
 .comment .meta > * + *::before { content: none; } /* the core thread sheet spaces the meta items itself */
@@ -178,6 +178,28 @@ h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
 :is(.prose, h1, h2, h3):lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
 .excerpt { text-wrap: pretty; }
+
+/* Right-to-left pages. Text from the author takes its own direction: templates give titles, excerpts
+   and the like dir="auto"; post body blocks (rendered by the core, no dir) use plaintext, so a Latin
+   paragraph in an Arabic post reads left to right with its punctuation at the right end. */
+/* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
+/* Text the author wrote takes its own direction (the templates cannot say dir="auto" on every one without every pinned markup changing). */
+:is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline) { unicode-bidi: plaintext; }
+.excerpt, .foot-note { text-align: start; }
+.prose :is(p, h2, h3, h4, h5, h6, figcaption, dt, dd, th, td) { unicode-bidi: plaintext; }
+/* A list item takes its own direction too. The browser's marker follows the list, not the item, so
+   on a right-to-left page it is drawn as the item's first character and takes the item's direction with the text. */
+:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) .prose :is(ul, ol) { list-style: none; padding: 0; }
+:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) .prose li { display: block; unicode-bidi: plaintext; text-align: start; }
+:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) .prose li::before { content: "\2022\00a0\00a0"; color: var(--c-text-2); }
+:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) .prose ol > li::before { content: counter(list-item) ".\00a0\00a0"; }
+/* Arabic system fonts have a small x-height next to Inter: a body line reads about two sizes
+   smaller than the Latin around it. The core's stacks name them ("Geeza Pro", "Noto Naskh Arabic"),
+   so a face of the same name scales the very font the stack reaches, for Arabic-script characters only. */
+@font-face { font-family: "Geeza Pro"; font-weight: 400; src: local("Geeza Pro Regular"), local("GeezaPro"), local("Geeza Pro"); size-adjust: 112%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Geeza Pro"; font-weight: 500 900; src: local("Geeza Pro Bold"), local("GeezaPro-Bold"); size-adjust: 112%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Noto Naskh Arabic"; font-weight: 400 900; src: local("Noto Naskh Arabic"); size-adjust: 112%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) .prose { line-height: 1.85; }
 
 a { transition: color var(--state), text-decoration-color var(--state); }
 
