@@ -2,7 +2,13 @@
 entry 304
 # why: backup-run.mjs records a run that cannot read or start a backup (last_error and one system log row a day, PM review round 4) and its test hooks fail the state read or start on demand. Measured locally with scripts/worker-entry's strip: 12,442 B gzip summed against the 11,900 base: +542, +3 margin. CI's number on the merge wins. #711 then added backup-api.mjs (the owner status read behind GET /api/v1/backup and the MCP tool, 1269 B gzip alone) and CI measured the sum at 13271 B against a cap of 12445 (+826; CI's line is 829, so 545 + 829 = 1374; run 48553987789, job 149184383512, on the merge 0137f22 of c71aa0d9 into main 25b847a0).
 backup-js 1374
-# why: the admin's text area and the system log's label list carry the new `backup_failed` error label (all 7 locales); measured 27193 by CI (run 48526824246, job 149083949260, on the merge c52ccb5 of this PR's head 3359d34f into main 43783879)
-shell 7
-# why: the editor load carries the same shell bytes; measured 192476 by CI (same run 48526824246, same merge c52ccb5 into main 43783879)
-editor-load 11
+# why: the admin's text area and the system log's label list carry the new `backup_failed` error label (all 7 locales); measured 27193 by CI (run 48526824246, job 149083949260, on the merge c52ccb5 of this PR's head 3359d34f into main 43783879) PLUS (the Posts screen's status line, #711): the chunk import, its hash and its text area in screens.ts backupSlot; measured 27270 locally then, CI's total for both is what this line is checked against (shell 7 + 98).
+shell 105
+# why: the editor load carries the same shell bytes; measured 192476 by CI (same run 48526824246, same merge c52ccb5 into main 43783879) PLUS (#711): the same shell bytes; measured 192576 by CI on a merge with main (111). 11 + 111.
+editor-load 122
+# why: the warning banner's modifier (.banner.warn) in components.css, used by the backup status line (#711); measured 24091 by CI on a merge with main
+css 13
+# why: #711's owner-only GET /api/v1/backup route, its reply shape and MCP tool name are in the wasm; measured 4290709 by CI on a merge with main fb8aa4c3
+wasm-raw 2514
+# why: guides/backup.md and guides/restore.md carry the 'on the site itself' lines for the weekly backup; measured 44475 by CI (run 48592055510, job 149314377549, on the merge c0ed14e of #702 head 198c064b into main 59c8ade6), 18 is CI's printed line
+guides-js 18
