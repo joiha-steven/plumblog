@@ -1298,6 +1298,8 @@ host_twice = 'The host "{host}" is listed twice.'
 hosts_too_many = "capabilities.hosts lists {count} hosts; at most {max} are allowed."
 needs_bindings = "It needs Worker bindings ({bindings}), which means server code; ship it bundled."
 host_undeclared = "{path}: names the host {host}, which is not in [capabilities] hosts of plugin.toml."
+inline_scripts_undeclared = "{path}: has {count} inline script(s); the package has {total} in all and declares {declared} in [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts must be a whole number, like 1."
 name_bundled = 'The name "{name}" belongs to a bundled plugin; choose another name.'
 file_missing = "{path} is missing."
 api_malformed = "{file}: api must have min and max, whole numbers from 1; got {got}."
@@ -1824,6 +1826,7 @@ update_url_control = "`update_url` must not contain spaces or control characters
 update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."
 update_url_length = "`update_url` is longer than 512 characters."
 host_invalid = "`[capabilities] hosts` is not valid: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` must be a whole number from 0, like 1; it is {got}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

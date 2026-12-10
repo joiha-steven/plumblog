@@ -7,11 +7,17 @@ inline script a theme or plugin prints. How does an author decide on that instea
 happening by accident?
 
 **Answer.** The manifest declares how many executable inline `<script>` elements the package
-prints: `[capabilities] inline_scripts = N` in `theme.toml` (counted in `templates/`) and
-`plugin.toml` (counted in `partials/`). `blog theme check` and the package check refuse a
-package that prints more than it declares (`package.inline_script`, an error, one per file).
-Scripts with `src`, JSON-LD and speculation rules are not counted: the browser runs none of
-them as code. A number, not a list or a hash, because a list would have to be kept in step with
+writes: `[capabilities] inline_scripts = N` in `theme.toml` (counted in `templates/`) and
+`plugin.toml` (counted in `partials/`). The count is of `<script>` tags in the files: a loop counts
+once, both branches of an `if` count, and a tag that starts with a template expression counts.
+Scripts with `src` and the known data types (JSON-LD, speculation rules, import maps, other
+JSON, `text/plain`) are not counted; every other `type`, a template expression included, is.
+Attributes are parsed, not searched, so text inside a value is not an attribute.
+`blog theme check` refuses a package that writes more than it declares (`package.inline_script`,
+one error per file), and so does the Worker when a package is installed (plugin: `package_problems`,
+theme: the install route), so a hand-made or old-CLI package cannot skip it. A declaration that is
+not a whole number is its own error, never read as 0. A theme or plugin already installed is not
+checked when it loads, and a bad value cannot stop it loading. A number, not a list or a hash, because a list would have to be kept in step with
 every edit of the script text; the number is what an author notices when a second script is
 added. Code in `assets/` needs no declaration. The bundled Spring theme declares its one
 (the flash guard) and the stats and reading-progress plugins one each.

@@ -37,6 +37,8 @@ kinds! {
     HostsTooMany => "hosts.too_many";
     NeedsBindings => "package.needs_bindings";
     HostUndeclared => "package.host_undeclared";
+    InlineScriptsInvalid => "package.inline_scripts_invalid";
+    InlineScriptsUndeclared => "package.inline_scripts_undeclared";
     NameBundled => "package.name_bundled";
     FileMissing => "file.missing";
     ApiMalformed => "api.malformed";

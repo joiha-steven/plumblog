@@ -264,7 +264,11 @@ pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
     files.read("theme.toml").map_or_else(Vec::new, |src| {
         let mut out = check("theme.toml", src, API);
         out.extend(super::text::check(files, src));
-        out.extend(inline_script_findings(files, src, "templates"));
+        out.extend(inline_script_findings(
+            files,
+            ("theme.toml", src),
+            "templates",
+        ));
         out
     })
 }
@@ -290,7 +294,11 @@ pub fn check_plugin(files: &dyn ThemeFiles) -> Vec<Finding> {
     files.read("plugin.toml").map_or_else(Vec::new, |src| {
         let mut out = check("plugin.toml", src, API);
         out.extend(capability_findings(files, src));
-        out.extend(inline_script_findings(files, src, "partials"));
+        out.extend(inline_script_findings(
+            files,
+            ("plugin.toml", src),
+            "partials",
+        ));
         out
     })
 }
@@ -343,16 +351,46 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
     out
 }
 
-/// `[capabilities] inline_scripts` against the inline scripts the package's `dir` (`templates`
-/// for a theme, `partials` for a plugin) prints: one error per file when the package prints more
-/// than it declares. The declaration is a number the author chose, not a list to keep in step.
-fn inline_script_findings(files: &dyn ThemeFiles, src: &str, dir: &str) -> Vec<Finding> {
-    let declared = toml::from_str::<toml::Table>(src)
-        .ok()
-        .and_then(|m| m.get("capabilities")?.get("inline_scripts")?.as_integer())
-        .map_or(0, |n| usize::try_from(n).unwrap_or(0));
+/// `[capabilities] inline_scripts` against the `<script>` tags the package's `dir` (`templates`
+/// for a theme, `partials` for a plugin) writes: one error per file when it has more than the
+/// manifest declares, and one when the declaration is not a whole number. The declaration is a
+/// number the author chose, not a list to keep in step. The Worker holds a new install to the
+/// same rule (`plumblog_render::inline_scripts`).
+fn inline_script_findings(
+    files: &dyn ThemeFiles,
+    (manifest, src): (&str, &str),
+    dir: &str,
+) -> Vec<Finding> {
     let found = plumblog_render::inline_scripts(files, &[dir]);
     let total: usize = found.iter().map(|(_, n)| n).sum();
+    let table = toml::from_str::<toml::Table>(src).unwrap_or_default();
+    let declared = match table
+        .get("capabilities")
+        .and_then(|c| c.get("inline_scripts"))
+    {
+        None => Ok(0),
+        Some(toml::Value::Integer(n)) => u32::try_from(*n)
+            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+            .map_err(|_| n.to_string()),
+        Some(other) => Err(other.to_string()),
+    };
+    let declared = match declared {
+        Ok(n) => n,
+        Err(got) => {
+            return vec![
+                Finding::new(
+                    Level::Error,
+                    Kind::PackageInlineScript,
+                    manifest,
+                    line_of(src, "inline_scripts"),
+                )
+                .what(key!("cli.finding.package.inline_scripts_invalid"))
+                .arg("got", got)
+                .arg("total", total.to_string())
+                .arg("declared", "-".to_owned()),
+            ];
+        }
+    };
     if total <= declared {
         return Vec::new();
     }

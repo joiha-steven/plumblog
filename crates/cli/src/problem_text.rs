@@ -19,6 +19,8 @@ pub fn key_of(kind: ProblemKind) -> Key {
         ProblemKind::HostsTooMany => key!("cli.problem.hosts_too_many"),
         ProblemKind::NeedsBindings => key!("cli.problem.needs_bindings"),
         ProblemKind::HostUndeclared => key!("cli.problem.host_undeclared"),
+        ProblemKind::InlineScriptsInvalid => key!("cli.problem.inline_scripts_invalid"),
+        ProblemKind::InlineScriptsUndeclared => key!("cli.problem.inline_scripts_undeclared"),
         ProblemKind::NameBundled => key!("cli.problem.name_bundled"),
         ProblemKind::FileMissing => key!("cli.problem.file_missing"),
         ProblemKind::ApiMalformed => key!("cli.problem.api_malformed"),

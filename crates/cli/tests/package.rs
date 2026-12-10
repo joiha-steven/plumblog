@@ -737,3 +737,16 @@ fn an_inline_script_is_an_error_until_the_manifest_declares_the_count() {
         "two are more than the one declared"
     );
 }
+
+#[test]
+fn a_wrong_typed_declaration_is_its_own_error_not_zero() {
+    for bad in ["\"1\"", "1.0", "-1", "4294967296", "true"] {
+        let (_t, dir) = hello();
+        edit(&dir, "plugin.toml", |s| {
+            format!("{s}\n[capabilities]\ninline_scripts = {bad}\n")
+        });
+        let got = inline_findings(&dir);
+        assert_eq!(got.len(), 1, "{bad}: {got:?}");
+        assert_eq!(got[0].file, "plugin.toml", "{bad}");
+    }
+}

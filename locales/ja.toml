@@ -1297,6 +1297,8 @@ host_twice = 'ホスト "{host}" が2回書かれています。'
 hosts_too_many = "capabilities.hosts に {count} 件のホストがあります。上限は {max} 件です。"
 needs_bindings = "Worker バインディング（{bindings}）が必要です。これはサーバー側のコードを意味するため、同梱の形で提供してください。"
 host_undeclared = "{path}：ホスト {host} が出てきますが、plugin.toml の [capabilities] hosts にありません。"
+inline_scripts_undeclared = "{path}: インラインスクリプトが {count} 個あります。パッケージ全体では {total} 個で、[capabilities] inline_scripts の宣言は {declared} 個です。"
+inline_scripts_invalid = "[capabilities] inline_scripts は 1 のような整数にしてください。"
 name_bundled = '名前 "{name}" は同梱プラグインのものです。別の名前にしてください。'
 file_missing = "{path} がありません。"
 api_malformed = "{file}：api には1以上の整数の min と max が必要です（現在：{got}）。"
@@ -1823,6 +1825,7 @@ update_url_control = "`update_url`にスペースや制御文字を含めるこ�
 update_url_fragment = "`update_url`に#フラグメントを含めることはできません：「{got}」。"
 update_url_length = "`update_url`が512文字を超えています。"
 host_invalid = "`[capabilities] hosts` が正しくありません：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` は 0 以上の整数（例: 1）にしてください。現在の値: {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

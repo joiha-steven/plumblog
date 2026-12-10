@@ -70,9 +70,10 @@ pub(crate) struct Manifest {
 struct Capabilities {
     #[serde(default)]
     hosts: Vec<String>,
-    /// How many inline scripts its partials print: only `blog theme check` reads it.
+    /// How many inline scripts its partials write: read by `crate::inline_scripts` at install,
+    /// any value here, so a wrong one never stops an installed plugin from loading.
     #[serde(default, rename = "inline_scripts")]
-    _inline_scripts: u32,
+    _inline_scripts: serde_json::Value,
 }
 
 /// A plugin that passed every load check. Whether it is enabled is the site's choice

@@ -39,7 +39,7 @@ pub use data::{
 };
 mod inline_scripts;
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
-pub use inline_scripts::inline_scripts;
+pub use inline_scripts::{inline_scripts, theme_problems as theme_inline_problems};
 /// Labels of a menu's index items (the Worker fills them in, so a theme prints one list).
 pub use keys::{BROWSE_ARCHIVE, BROWSE_SERIES, BROWSE_TAGS, NAV_FEED};
 pub use plugin::{MAX_HOSTS, Plugin, check_host, check_hosts, package_problems, undeclared_hosts};

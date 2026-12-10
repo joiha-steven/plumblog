@@ -1297,6 +1297,8 @@ host_twice = "主機「{host}」重複列了兩次。"
 hosts_too_many = "capabilities.hosts 列了 {count} 個主機，最多允許 {max} 個。"
 needs_bindings = "它需要 Worker 繫結（{bindings}），也就是需要伺服器端程式碼；請改為內建提供。"
 host_undeclared = "{path}：用到了主機 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+inline_scripts_undeclared = "{path}：有 {count} 個內嵌腳本；整個套件共有 {total} 個，[capabilities] inline_scripts 中宣告了 {declared} 個。"
+inline_scripts_invalid = "[capabilities] inline_scripts 必須是整數，例如 1。"
 name_bundled = "名稱「{name}」屬於一個內建外掛，請換一個名稱。"
 file_missing = "缺少 {path}。"
 api_malformed = "{file}：api 必須包含 min 和 max，且是從 1 開始的整數；目前是 {got}。"
@@ -1823,6 +1825,7 @@ update_url_control = "`update_url` 不可包含空格或控制字元：「{got}�
 update_url_fragment = "`update_url` 不可包含 #片段：「{got}」。"
 update_url_length = "`update_url` 超過 512 個字元。"
 host_invalid = "`[capabilities] hosts` 無效：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` 必須是從 0 開始的整數，例如 1；目前為 {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
