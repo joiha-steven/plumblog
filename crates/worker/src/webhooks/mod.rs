@@ -52,8 +52,9 @@ pub const SESSIONS_USED: u32 = 2;
 /// The anonymity sweep at most: its passes, each one batch, and the `job.run` entry it writes
 /// only when it fails (a no-op batch while the mode is off).
 pub const ANONYMITY_USED: u32 = plumblog_store::anonymity::SWEEP_PASSES + 1;
-/// The daily `this_year` write (`jobs::this_year_job`): one statement.
-pub const THIS_YEAR_USED: u32 = 1;
+/// The daily `this_year` write (`jobs::this_year_job`): one statement, and the `job.run` entry
+/// it writes only when it fails.
+pub const THIS_YEAR_USED: u32 = 1 + 1;
 /// The daily jobs together, at most.
 pub const DAILY_JOBS: u32 =
     RETENTION_USED + PRUNE_USED + SESSIONS_USED + ANONYMITY_USED + THIS_YEAR_USED;
@@ -96,8 +97,8 @@ pub const AFTER_RESPONSE: u32 = 2;
 
 /// How many deliveries fit after `used` subrequests: never more than
 /// [`plumblog_webhook::MAX_PER_RUN`]. A normal cron run uses 3 (gate 2, `publish_due` 1), so
-/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run at most 38 before deliveries (publish 5,
-/// upkeep 14, package update check 16 (`package_updates::MAX_CALLS`), salts 3), so 3; a quiet
+/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run at most 42 before deliveries (publish 5,
+/// upkeep 16, package update check 17 (`package_updates::MAX_CALLS`), salts 4), so 2; a quiet
 /// site uses far less and sends more.
 #[must_use]
 pub fn delivery_limit(used: u32) -> u32 {
@@ -426,7 +427,7 @@ mod tests {
             }
         }
         // Publishing costs the same whatever the count; the daily jobs at their most.
-        assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 20);
+        assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 21);
         assert_eq!(GATE_SUBREQUESTS + publish_used(PUBLISH_PER_RUN), 7);
     }
 
@@ -441,7 +442,7 @@ mod tests {
         assert_eq!(PRUNE_USED, plumblog_webhook::PRUNE_PASSES + 1);
         assert_eq!(SESSIONS_USED, 2);
         assert_eq!(ANONYMITY_USED, plumblog_store::anonymity::SWEEP_PASSES + 1);
-        // The anonymity sweep added 4 (its 3 passes and a failure entry), `this_year` 1.
-        assert_eq!(DAILY_JOBS, 15);
+        // The anonymity sweep added 4 (its 3 passes and a failure entry), `this_year` 2.
+        assert_eq!(DAILY_JOBS, 16);
     }
 }

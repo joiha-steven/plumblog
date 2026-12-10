@@ -1,0 +1,1 @@
+- Tests now cover a deploy cut short: migrations applied but the new version not uploaded, and the new version live but the cron step failed. In both the site keeps serving and running `blog deploy` again finishes without repeating a migration.
