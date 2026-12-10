@@ -1,6 +1,6 @@
 # AGENTS.md
 
-How to work on plumblog. What to build, and why, is in `docs/ARCHITECTURE.md`; UI and design rules in `docs/design.md`; read the section you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
+How to work on plumblog. What to build, and why, is in `docs/architecture/` (the index `docs/ARCHITECTURE.md` says which file covers what); UI and design rules in `docs/design.md`; read the file you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
 
 ## Commands
 
@@ -19,7 +19,7 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 - English everywhere except `locales/`. Comments say why, not what. No user-facing string in code or templates, English included (use locale keys); no reader layout in code (page structure belongs to theme templates).
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
-- Decisions go in `docs/ARCHITECTURE.md` (the section) plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md` (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
+- Decisions go in the `docs/architecture/` file they affect plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md` with a `Status: Accepted` (or `Superseded by <file>.md`) line (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
 - Parallel sessions share this machine: kill only processes you started (never `pkill workerd`/`wrangler`), never `git stash`, run one full check at a time, delete your `target/` when idle.
 - Files <= 800 lines, TS/JS functions <= 150 (`scripts/check-code-length`; old offenders in `tools/code-length.txt` may only shrink; never edit the list to lower it, the PM batches that).
 - Small, scoped changes: no renames or refactors outside the task. Generate references from code; never hand-write them. Errors are never silent: a plain message for the user, enough in the log for the next agent.
@@ -49,7 +49,7 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 
 - The PR's required statuses `check` and `fresh` green on a merge with current main (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
 - Bug fix: a test that failed before and passes after. Feature: "do this, see that" steps, including empty, offline and no-permission cases. UI change: skill `ui-review` (shots at its widths, light and dark, en and vi; zoom; Lighthouse 100).
-- Docs in the same PR: the ARCHITECTURE section, the guide, the README line and a `changes/` file for what an owner would notice.
+- Docs in the same PR: the `docs/architecture/` file, the guide, the README line and a `changes/` file for what an owner would notice.
 
 ## Repeat mistakes (each came back in recent PRs; the fix is the check or skill named)
 

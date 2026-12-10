@@ -1,0 +1,1 @@
+- Spring: the language chips under a post title no longer let their hidden screen-reader label run past the page margin on phones (#685).
