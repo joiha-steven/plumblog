@@ -4,7 +4,6 @@
 # "<lines> <path>" is a production file over 800 lines; "<lines> <path> <function>" a TS/JS function over 150.
 
 # Files
-1308 crates/cli/src/cloudflare/client.rs
 1280 crates/cli/src/dump.rs
 1381 crates/cli/src/main.rs
 # why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
@@ -18,7 +17,6 @@
 933 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
-1307 crates/worker/src/api/v1/media.rs
 1040 crates/worker/src/api/v1/settings.rs
 1003 crates/worker/src/d1/posts.rs
 950 crates/worker/src/d1/reader.rs

@@ -189,7 +189,7 @@ const LIST_FROM_TEXT: &str = "posts_fts CROSS JOIN posts p ON p.id = posts_fts.r
 
 /// A listing parameter before it becomes a JS value (which only exists in the Worker), so the
 /// SQL a query makes can be checked natively.
-enum Bind {
+pub(super) enum Bind {
     Text(String),
     Int(i64),
     Flag(bool),
@@ -254,7 +254,7 @@ fn filters(q: &PostQuery, a: &str) -> (Vec<String>, Vec<Bind>) {
 
 /// `WHERE`, `ORDER BY` and parameters of a listing. Only fixed fragments go into the SQL;
 /// every value is a parameter.
-fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
+pub(super) fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
     let (own, mut params) = filters(q, "p");
     let mut wh: Vec<String> = own;
     let fts = match &q.text {
@@ -329,6 +329,10 @@ fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
                 )));
             }
         }
+    }
+    if q.status.is_none() && q.text.is_none() && matches!(q.order, PostOrder::UpdatedDesc) {
+        let (tail, binds) = super::list_arms::per_status(&wh, &params, q.limit);
+        return Ok(("posts p", tail, binds));
     }
     let where_sql = if wh.is_empty() {
         String::new()
@@ -1129,9 +1133,8 @@ mod plans {
 
     /// A page of the admin list on 6,000 posts (3,000 groups in two languages) costs a small
     /// extra for `groups`: one `posts_group_lang` probe per row the query reads. A list with
-    /// only a `kind` filter reads and sorts every post of the kind today (no index for it), the
-    /// admin's usual status filter does not; measured here: 21 rows, plain 270,473 steps,
-    /// grouped 285,474 (+5.5%), the page after a cursor 147,459.
+    /// no status reads the newest 21 of each status (`list_arms`; it once read and sorted every
+    /// post of the kind: 270,473 steps); measured: 21 rows, plain 2,121, grouped 3,238.
     #[test]
     fn grouped_list_page_costs_a_bounded_extra() {
         let c = db();
@@ -1164,15 +1167,15 @@ mod plans {
             "page of {rows} rows: plain {plain} steps, grouped {grouped_rows} rows {grouped} steps"
         );
         assert_eq!((rows, grouped_rows), (21, 21));
-        assert!(grouped * 10 < plain * 12, "{grouped} steps against {plain}");
-        // A later page costs no more than the first.
+        assert!(grouped * 10 < plain * 17, "{grouped} steps against {plain}");
+        // A later page costs about the first (4 status arms, each at most a page).
         q.after = Some(PostCursor {
             key: Some(2_000),
             id: PostId(2_000),
         });
         let (_, deep) = steps(&q);
         println!("deep page grouped {deep} steps");
-        assert!(deep < plain, "{deep} steps against {plain}");
+        assert!(deep < 5_000, "{deep} steps");
     }
 
     /// A search on a 15,000-post site (14,700 published), in SQLite VM steps (they follow D1's
