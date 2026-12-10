@@ -27,9 +27,9 @@ mod data;
 mod env;
 mod pages;
 use data::{
-    AuthorData, Context, HomeData, IndexData, NotFoundData, PostPage, SearchData, ThemeData,
-    YearsData, archive_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
-    series_data,
+    Context, IndexData, NotFoundData, PostPage, SearchData, ThemeData, YearsData, archive_data,
+    author_data, home_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
+    series_data, tag_data,
 };
 pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;

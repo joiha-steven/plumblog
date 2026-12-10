@@ -3,6 +3,7 @@
 
 mod common;
 mod css_cap;
+mod paging;
 mod rtl;
 mod sections;
 
@@ -145,6 +146,7 @@ fn every_page_kind_renders() {
                 posts: &posts,
                 older_url: Some("/page/2".into()),
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -192,6 +194,7 @@ fn every_page_kind_renders() {
                 posts: &posts,
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -217,6 +220,7 @@ fn every_page_kind_renders() {
                 years,
                 older_url: Some("/archive/2026/page/2".into()),
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -267,6 +271,7 @@ fn options_come_from_declarations_and_owner_values() {
                 posts: &[&a],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -347,6 +352,7 @@ fn the_default_width_is_byte_identical_to_unset() {
             posts: &[&a],
             older_url: None,
             newer_url: None,
+            paging: None,
         },
         Body::Post {
             post: &a,
@@ -743,6 +749,7 @@ fn plural_messages_and_missing_keys_in_theme_locales() {
                     posts: &[],
                     older_url: None,
                     newer_url: None,
+                    paging: None,
                 },
             )
             .unwrap()
@@ -836,6 +843,7 @@ fn post_seo_uses_cover_translations_and_absolute_urls() {
                 posts: &[],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -849,6 +857,7 @@ fn post_seo_uses_cover_translations_and_absolute_urls() {
                 posts: &[],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1070,6 +1079,75 @@ fn comment_threads() {
     assert!(!closed.contains("class=\"forget\""));
 }
 
+/// Avatars: a round initial with a tone from the name (the same for one name, either case); a
+/// name with no letter or digit gets none; markup in a name is escaped, never run.
+#[test]
+fn comment_avatars() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let p = post("x", "X", 0, false);
+    let item = |id, author: &str| CommentItem {
+        id,
+        author: author.into(),
+        owner: false,
+        created_at: 1_772_668_800,
+        html: format!("<p>text {id}</p>"),
+        edited: false,
+        reply_to: String::new(),
+        replies: Vec::new(),
+    };
+    let c = Comments {
+        open: false,
+        items: vec![
+            item(1, "Ann"),
+            item(2, "ann"),
+            item(3, "\u{1f389}\u{1f389}"),
+            item(4, "<b>x</b>"),
+        ],
+        count: 4,
+        action_url: "/x/comments".into(),
+        turnstile_key: String::new(),
+        max_length: 5000,
+        name_max_length: 60,
+        max_links: 30,
+        more: false,
+    };
+    let html = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: &p,
+                prev: None,
+                next: None,
+                comments: Some(&c),
+            },
+        )
+        .unwrap();
+    let li = |id: i64| {
+        let from = html.find(&format!("id=\"c{id}\"")).unwrap();
+        let rest = &html[from..];
+        rest[..rest.find("</li>").unwrap()].to_owned()
+    };
+    let tone = |li: &str| {
+        let at = li.find("data-tone=\"").map(|i| i + 11);
+        at.map(|i| li[i..=i].to_owned())
+    };
+    let (ann, lower) = (li(1), li(2));
+    assert!(ann.contains("aria-hidden=\"true\">A</span>"), "{ann}");
+    assert!(tone(&ann).is_some());
+    assert_eq!(tone(&ann), tone(&lower), "one name, one tone");
+    assert!(
+        !li(3).contains("class=\"avatar\""),
+        "an emoji-only name has no avatar"
+    );
+    let markup = li(4);
+    assert!(
+        markup.contains("&lt;b&gt;x&lt;&#x2F;b&gt;") || markup.contains("&lt;b&gt;x&lt;/b&gt;"),
+        "{markup}"
+    );
+    assert!(!markup.contains("<b>x</b>"), "{markup}");
+}
+
 /// The comments script (C3b): inlined once, only with the form, with every hook it reads in the
 /// partial (tools/theme-test/comments.test.mjs mirrors this markup); a closed post carries none.
 #[test]
@@ -1162,6 +1240,7 @@ fn empty_site_description_falls_back_in_meta() {
                     posts: &posts,
                     older_url: None,
                     newer_url: None,
+                    paging: None,
                 },
             )
             .unwrap()
@@ -1183,6 +1262,7 @@ fn empty_site_description_falls_back_in_meta() {
                 posts: &posts,
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1395,6 +1475,7 @@ fn the_footer_menu_prints_its_items_and_nothing_when_empty() {
                     posts: &[&a],
                     older_url: None,
                     newer_url: None,
+                    paging: None,
                 },
             )
             .unwrap()
@@ -1440,6 +1521,7 @@ fn the_header_and_footer_menus_have_distinct_names() {
                 posts: &[&a],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1536,6 +1618,7 @@ fn an_empty_footer_text_prints_no_note_and_no_separator() {
                 posts: &[&a],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1576,6 +1659,7 @@ fn author_page_and_byline() {
                 posts: &[&a],
                 older_url: Some("/author/mai/page/2".into()),
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1653,6 +1737,7 @@ fn render_home(lang: &str, posts: &[&Post]) -> String {
                 posts,
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap()
@@ -1826,6 +1911,7 @@ fn home_has_one_h1_and_pinned_rows_are_h2_and_only_home_says_pinned() {
                 posts: &posts,
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1851,6 +1937,7 @@ fn home_has_one_h1_and_pinned_rows_are_h2_and_only_home_says_pinned() {
             posts: &posts,
             prev_url: None,
             next_url: None,
+            parts: None,
         },
     ] {
         let html = theme.render(&site(), &page("en"), &body).unwrap();
@@ -1875,6 +1962,7 @@ fn a_list_preloads_the_fonts_of_the_languages_it_shows_and_dates_rows_in_its_own
                     posts,
                     older_url: None,
                     newer_url: None,
+                    paging: None,
                 },
             )
             .unwrap()
@@ -1915,6 +2003,7 @@ fn a_missing_page_names_no_canonical_url() {
                 posts: &[&a],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -1941,6 +2030,7 @@ fn a_series_prints_its_own_description_never_the_site_tagline() {
                     posts: &posts,
                     prev_url: None,
                     next_url: None,
+                    parts: None,
                 },
             )
             .unwrap()
@@ -1984,6 +2074,7 @@ fn the_credit_line_is_on_by_default_translated_editable_and_can_be_hidden() {
         posts: &[&a],
         older_url: None,
         newer_url: None,
+        paging: None,
     };
     let credit = "<p class=\"foot-credit\">";
     let href = "<a href=\"https://plumblog.stevensdesk.com\">";
@@ -2047,6 +2138,7 @@ fn the_home_description_line_can_be_hidden_and_meta_keeps_it() {
         posts: &[&a],
         older_url: None,
         newer_url: None,
+        paging: None,
     };
     let on = render_with(&[], "en", &home);
     assert!(
@@ -2616,6 +2708,49 @@ fn the_editor_takes_the_picked_styles_type() {
     let writer = load(&theme_files(), &BTreeMap::new());
     assert!(writer.editor_css().starts_with(":root{--ty-font:Inter"));
     assert_ne!(writer.editor_css(), css);
+}
+
+#[test]
+fn the_editor_takes_magazines_type() {
+    let mut chosen = BTreeMap::new();
+    chosen.insert("style".to_owned(), serde_json::json!("magazine"));
+    let css = load(&theme_files(), &chosen).editor_css().to_owned();
+    assert!(css.contains("Fraunces"), "{css}");
+    assert!(
+        css.contains("@font-face") && css.contains("/theme/assets/fonts/"),
+        "Magazine's faces are not in the admin, so the sheet carries them: {css}"
+    );
+}
+
+/// The system-fonts switch reaches the editor: the picked style's sizes with the system set's
+/// fonts, and no font files to load.
+#[test]
+fn the_editor_follows_the_system_fonts_switch() {
+    let pick = |style: &str, on: bool| {
+        let mut chosen = BTreeMap::new();
+        chosen.insert("style".to_owned(), serde_json::json!(style));
+        chosen.insert("system_fonts".to_owned(), serde_json::json!(on));
+        load(&theme_files(), &chosen).editor_css().to_owned()
+    };
+    for style in ["writer", "book", "magazine"] {
+        let (off, on) = (pick(style, false), pick(style, true));
+        assert_ne!(off, on, "{style}: the switch changes the editor's sheet");
+        assert!(
+            !on.contains("@font-face"),
+            "{style}: system set, no files: {on}"
+        );
+        assert!(
+            on.contains("--ty-font:system-ui") || on.contains("--ty-font:-apple-system"),
+            "{style}: {on}"
+        );
+        // The style's own numbers stay.
+        let size = |css: &str| {
+            css.split("--ty-size:")
+                .nth(1)
+                .map(|r| r.split(';').next().unwrap_or("").to_owned())
+        };
+        assert_eq!(size(&off), size(&on), "{style}");
+    }
 }
 
 /// #746: a list item with its own direction (`dir="auto"`) keeps its marker inside the item when
