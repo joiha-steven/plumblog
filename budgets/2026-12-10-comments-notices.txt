@@ -1,0 +1,6 @@
+# why: C5 owner notices: the cron's notice job and gate, the comment.pending event and its webhook cursor, the admin nav count; measured 4307871 by CI (check shard 1/8 on 3cd68b3a merged with main 2ceaaea5), less the 11 that the main fix (#699) adds for main itself.
+wasm-raw 20095
+# why: the nav's waiting-comments count in the shell; measured 27178 against 27175 by CI on the same merge.
+shell 6
+# why: the same shell bytes counted in the editor-load total; measured 192464 against 192462 by CI on the same merge.
+editor-load 5
