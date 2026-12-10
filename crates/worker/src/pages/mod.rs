@@ -26,7 +26,7 @@ mod stored_toc;
 pub(crate) mod year;
 #[cfg(test)]
 use preview::PREVIEW_MARK;
-pub use preview::preview;
+pub use preview::{editor_type_css, preview};
 
 use crate::d1::D1Store;
 use crate::keys;

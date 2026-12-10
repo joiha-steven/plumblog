@@ -46,7 +46,13 @@ impl Theme {
     /// the core defaults.
     #[must_use]
     pub fn editor_css(&self) -> &str {
-        &self.shared.editor_css
+        // The picked style's own type when it has one (Book's serif), else the theme's.
+        self.look
+            .fonts
+            .as_deref()
+            .and_then(|k| self.shared.style_fonts.get(k))
+            .and_then(|f| f.editor_css.as_deref())
+            .unwrap_or(&self.shared.editor_css)
     }
 
     /// The theme declares `[typography] engine` but was converted by a `blog` that did not run

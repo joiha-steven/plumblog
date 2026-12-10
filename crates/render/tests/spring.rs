@@ -2598,3 +2598,20 @@ fn the_editor_takes_its_type_from_the_themes_declaration() {
     let none = with(&|t| t.replace("engine = 1\nfont_set = \"writer\"", ""));
     assert_eq!(none.editor_css(), "");
 }
+
+#[test]
+fn the_editor_takes_the_picked_styles_type() {
+    let mut chosen = BTreeMap::new();
+    chosen.insert("style".to_owned(), serde_json::json!("book"));
+    let book = load(&theme_files(), &chosen);
+    let css = book.editor_css();
+    assert!(css.contains("Source Serif 4"), "{css}");
+    assert!(
+        css.contains("@font-face") && css.contains("/theme/assets/fonts/"),
+        "Book's faces are not in the admin, so the sheet carries them: {css}"
+    );
+    // Writer, picked or by default, is the theme's own type: the admin has those files.
+    let writer = load(&theme_files(), &BTreeMap::new());
+    assert!(writer.editor_css().starts_with(":root{--ty-font:Inter"));
+    assert_ne!(writer.editor_css(), css);
+}

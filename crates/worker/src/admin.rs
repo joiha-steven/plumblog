@@ -184,10 +184,10 @@ const EDITOR_TYPE: &str = "/admin/editor-type.css";
 async fn editor_type(req: &Request, env: &Env) -> Result<Response> {
     let css = match env.d1("DB") {
         Ok(d1) => {
-            crate::theme_package::prepare(env, &D1Store::new(d1)).await;
-            crate::theme_runtime::current()
-                .map(|t| t.editor_css().to_owned())
-                .unwrap_or_default()
+            let store = D1Store::new(d1);
+            crate::theme_package::prepare(env, &store).await;
+            let db = crate::pages::db_source(&store);
+            crate::pages::editor_type_css(&db).await
         }
         Err(e) => {
             worker::console_error!("admin: D1 binding DB for the editor's type: {e}");

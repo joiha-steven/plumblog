@@ -87,3 +87,7 @@ writes back only `--ty-*` variables in `:root` or `:lang()` rules (at most 64 se
 only. The editor, title and column carry the post's `lang`, so the script's own fonts apply. The shell has no theme CSS.
 
 **Budgets.** Keys `typography-sheet-<name>` (raw bytes of a sheet; text 7,900 B base, measured 7,851) and `typography-set-<name>` (total woff2 bytes of a set; writer 287,000 B base, measured 286,372), checked by `crates/typography/tests/budgets.rs`, which asks `scripts/budget` for the cap; growth goes in `budgets/`.
+
+**The editor follows the picked style.** `/admin/editor-type.css` is built for the theme as the site configured it (`pages::editor_type_css`: the stored options, as a reader page gets them).
+A style with its own `[typography.styles...]` table gives the writing column its type (`fonts.by_style[<option>:<value>]` carries `vars_css` and `editor_baked`, `Theme::editor_css` picks it), so Book's writer sees the serif, and Writer gets the theme's own again.
+The sheet's ETag is its bytes, so a style switch shows at the next open.

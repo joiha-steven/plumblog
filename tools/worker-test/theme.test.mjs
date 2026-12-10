@@ -332,6 +332,22 @@ describe("pushed theme", () => {
     assert.equal(await (await editorType(workers.oldblog)).text(), "");
   });
 
+  test("the editor's type follows the picked style: Book's serif and its faces, then Writer's Inter again", async () => {
+    const w = workers.embedded;
+    const set = (v) => w.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('theme', 'spring', 'style', '"${v}"', 1) ON CONFLICT (owner_kind, owner_id, key) DO UPDATE SET value_json = excluded.value_json`);
+    try {
+      set("book");
+      const book = await (await editorType(w)).text();
+      assert.ok(book.includes("Source Serif 4") && book.includes("@font-face"), book);
+      set("writer");
+      const writer = await (await editorType(w)).text();
+      assert.match(writer, /^:root\{--ty-font:Inter, /, writer);
+      assert.notEqual(book, writer);
+    } finally {
+      w.exec("DELETE FROM extension_options WHERE owner_kind = 'theme' AND owner_id = 'spring' AND key = 'style'");
+    }
+  });
+
   const sheetRules = (css) => css.match(/[^{}]+\{[^{}]*\}/g) ?? [];
   const leaks = (css, words) => words.filter((w) => css.includes(w));
 
