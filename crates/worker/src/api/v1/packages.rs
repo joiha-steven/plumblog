@@ -57,6 +57,15 @@ async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result<()> {
             hash_matches(ctx, &doc.hash, &doc.hash_input()).await?;
             crate::theme_runtime::load_theme(&pid.name, &doc, &r.assets_url())
                 .map_err(package_invalid)?;
+            // A new install must declare its inline scripts; a theme already installed is not
+            // checked again when it loads.
+            let said: Vec<String> = plumblog_render::theme_inline_problems(&doc)
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            if !said.is_empty() {
+                return Err(package_invalid(said.join("; ")));
+            }
         }
         PackageKind::Plugin => {
             let doc = PushedPlugin::parse(text, &pid.name).map_err(package_invalid)?;
