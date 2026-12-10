@@ -71,6 +71,7 @@ hr::before { content: "*  *  *"; white-space: pre; color: var(--c-text-2); }
 .entry-title { font: 500 1.05em/1.4 var(--ty-font); letter-spacing: -.005em; display: flex; gap: .5em; align-items: baseline; }
 .entry-title::after { content: ""; flex: 1; min-width: 2em; border-bottom: 1px dotted var(--c-text-2); transform: translateY(-.3em); }
 .entry .meta { grid-column: 2; grid-row: 1; margin: 0; }
+.entry > .kicker ~ .meta { grid-row: 2; }
 .entry .meta span:not(.lang-badge) { display: none; }
 .entry .excerpt { grid-column: 1 / -1; font-style: italic; font-size: .92em; }
 @media (min-width: 64rem) { .year { display: block; margin-left: 0; } .year-label { position: static; justify-content: center; margin: 0 0 1.5em; } }
