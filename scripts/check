@@ -534,7 +534,7 @@ step "admin contrast: text 4.5:1, focus ring and field edges 3:1 on every surfac
 scripts/check-admin-contrast || fail "admin contrast: text, focus ring and field edges (see scripts/check-admin-contrast for why)"
 
 step "accessibility gate: every allow entry has a why"
-scripts/check-a11y-allow || fail "tools/a11y-allow.json: an entry without a why (above)"
+scripts/check-a11y-allow || fail "tools/a11y-allow.json: an entry is wrong, or the check could not run (the lines above say which)"
 node --test "tools/a11y-test/*.test.mjs" || fail "accessibility gate rules (run: node --test 'tools/a11y-test/*.test.mjs')"
 
 step "motion: themes, plugins and the admin time things with the motion tokens"
