@@ -302,6 +302,15 @@ fn create(
                 &[("reply", printable(&format!("{status} {code}")))],
             ));
         }
+        // No such route: nothing landed, and the site is older than this `blog`.
+        Err(e @ SiteError::RouteMissing) => {
+            return Err(fail(
+                run.cx.text,
+                Code::OwnerRefused,
+                key!("cli.error.owner_refused"),
+                &[("reply", printable(&e.to_string()))],
+            ));
+        }
         // The request may have landed: say so instead of "try again".
         Err(e) => {
             return Err(fail(
