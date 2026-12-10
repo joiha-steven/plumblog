@@ -2,3 +2,5 @@
 shell 23
 # why: the update install route, its offer and download checks, the new fetch of the zip and the plain-text error reasons are Worker code. CI measured on a merge with main (run 48612943795): wasm-raw 4380742 > cap 4375317 (+5425 B), the line CI printed is 5428.
 wasm-raw 5428
+# why: the update route lives in this module (plan, offer and download checks, activation of the new version); measured 7464 by CI on a merge with main (run 48619349036)
+packages 303
