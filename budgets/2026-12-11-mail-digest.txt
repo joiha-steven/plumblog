@@ -1,0 +1,2 @@
+# why: the owner's comment digest builds and sends mail from the Worker (crates/mail message building, the claim and send job); CI measured wasm gzip 1,700,237 B against a 1,694,991 cap on a merge with current main (job 149491826262, head 4dd112ef).
+wasm-gzip 5249
