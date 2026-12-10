@@ -225,6 +225,9 @@ describe("embedded theme", () => {
     const nm = await get(w, "/", { headers: { "if-none-match": etag } });
     assert.equal(nm.status, 304);
     want(nm, "304");
+    const csp = h.res.headers.get("content-security-policy");
+    assert.match(csp, /script-src 'self'/);
+    assert.equal(nm.headers.get("content-security-policy"), csp, "a 304 carries the page's script policy");
     const nf = await read(w, "/no-such-post");
     assert.equal(nf.res.status, 404);
     want(nf.res, "404");

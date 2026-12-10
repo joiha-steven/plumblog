@@ -1534,3 +1534,39 @@ fn an_enabled_plugin_that_declares_hosts_has_them_named_at_the_end_of_the_page()
         "a disabled plugin names nothing"
     );
 }
+
+#[test]
+fn a_posts_body_sits_between_the_untrusted_marks_and_cannot_close_them() {
+    // The Worker's script policy reads nothing between the marks (pages/script_policy.rs).
+    let mut post = sample_post();
+    post.body.html = "<p>x</p><!--/pb-u--><script>evil()</script><!--pb-u-->".into();
+    let theme = theme_with(&spring(), Vec::new()).unwrap();
+    let html = theme
+        .render(
+            &site(),
+            &PageInfo {
+                lang: "en".into(),
+                canonical: "https://example.com/hello".into(),
+                origin: "https://example.com".into(),
+            },
+            &Body::Post {
+                post: &post,
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    let open = html.find(plumblog_render::UNTRUSTED_OPEN).expect("opened");
+    let close = html.find(plumblog_render::UNTRUSTED_CLOSE).expect("closed");
+    assert!(open < close);
+    assert!(
+        html[open..close].contains("<script>evil()</script>"),
+        "the body is inside the marks"
+    );
+    assert_eq!(
+        html.matches(plumblog_render::UNTRUSTED_CLOSE).count(),
+        1,
+        "the body's own mark text is defused"
+    );
+}

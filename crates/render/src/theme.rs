@@ -31,7 +31,7 @@ use data::{
     YearsData, archive_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
     series_data,
 };
-pub use data::{Report, SCRIPT_HOSTS_MARK};
+pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
 
 /// Read-only access to one theme folder (paths relative to it, `/`-separated).

@@ -24,6 +24,21 @@ pub(super) struct ThemeData<'a> {
 /// (read by `pages/script_policy.rs` in the Worker, which removes it).
 pub const SCRIPT_HOSTS_MARK: &str = "<!--pb-script-hosts:";
 
+/// Brackets text that came from a reader or an author (a post's body, a comment): the Worker's
+/// script policy takes no script, handler or URL from inside, so markup that slipped through
+/// the sanitizer is never allowed to run. Whatever is inside that looks like either mark is
+/// defused by [`untrusted`].
+pub const UNTRUSTED_OPEN: &str = "<!--pb-u-->";
+pub const UNTRUSTED_CLOSE: &str = "<!--/pb-u-->";
+
+/// `html` between the two marks, with any mark text inside it defused.
+pub(super) fn untrusted(html: &str) -> String {
+    let safe = html
+        .replace("<!--pb-u", "<!--pb-x")
+        .replace("<!--/pb-u", "<!--/pb-x");
+    format!("{UNTRUSTED_OPEN}{safe}{UNTRUSTED_CLOSE}")
+}
+
 /// One render and what the Worker should log about it.
 #[derive(Debug)]
 pub struct Report {

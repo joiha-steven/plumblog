@@ -209,12 +209,12 @@ impl Theme {
         // the original's, but every string around it is the page's.
         let entry = self.entry_in(post, chrome, zone, sections);
         let description = entry.excerpt.clone();
-        let html = crate::body::html(
+        let html = super::data::untrusted(&crate::body::html(
             &post.body.html,
             &post.media,
             self.image_sizes(),
             post.cover.is_some(),
-        );
+        ));
         let (toc, toc_entries) = toc_tree(&post.body.toc);
         let data = PostData {
             standfirst: post
@@ -376,7 +376,7 @@ impl Theme {
             owner: i.owner,
             date_iso: format!("{year:04}-{month:02}-{day:02}"),
             date_display: self.date_display(lang, (year, month, day), zone),
-            html: &i.html,
+            html: super::data::untrusted(&i.html),
             edited: i.edited,
             reply_to: &i.reply_to,
             replies: i

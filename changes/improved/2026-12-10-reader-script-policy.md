@@ -1,1 +1,1 @@
-- Reader pages now only run the scripts that are on the page itself, so a stray script injected from somewhere else is blocked. Your theme's, your plugins' and your own custom code keep working, and a page with an inline event handler is left without the extra rule.
+- Reader pages now only run the scripts the page itself prints (your theme's, your plugins', your own custom code and the comment form's Turnstile), so a stray script injected from somewhere else is blocked. An inline event handler in custom code no longer runs, so use a script instead.

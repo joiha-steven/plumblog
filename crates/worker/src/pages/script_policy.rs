@@ -1,12 +1,14 @@
 //! The reader pages' script policy (docs/decisions/2026-12-10-reader-script-policy.md): a
-//! `script-src` built from the page's own markup, so a script that is not in what the theme and
-//! plugins printed does not run. Inline scripts are allowed by hash, external ones by origin
-//! (`'self'` for the site's own files), plus the hosts the enabled plugins declare, for a
-//! script such a plugin loads at run time. A page with an inline event handler or a
-//! `javascript:` URL cannot be covered: it gets no policy and the caller logs why, so the page
-//! never breaks. Pure: the Worker sets the header and logs.
+//! `script-src` built from the markup the theme, the plugins and core printed, so a script that
+//! is not in it does not run. Inline scripts are allowed by hash, external ones by origin
+//! (`'self'` for the site's own files), plus the hosts the enabled plugins declare and the
+//! Turnstile script when the comment form uses it. Text from authors and readers (a post's
+//! body, a comment) arrives between the renderer's `UNTRUSTED` marks and is never read for
+//! scripts. The policy always applies: an inline handler, a `javascript:` URL or a script in an
+//! `<svg>` simply does not run, and the caller logs a note so the owner can see why. Pure.
 
 use plumblog_auth::{base64url, sha256::sha256};
+use plumblog_render::{UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 use std::fmt::Write as _;
 
 /// Written by the renderer at the very end of a page when enabled plugins declare hosts
@@ -22,11 +24,15 @@ const MAX_LEN: usize = 1200;
 /// What the policy came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Policy {
-    /// The directive to add to the page's CSP.
-    Set(String),
-    /// No policy for this page, and why (for the log).
+    /// The directive to add to the page's CSP, and what in the page will not run under it (for
+    /// the log).
+    Set(String, Vec<String>),
+    /// No policy for this page, and why (for the log): only a policy too long to carry.
     Skip(String),
 }
+
+/// What Turnstile's widget loads on a comment form that uses it (core's `comments.js`).
+const TURNSTILE: &str = "https://challenges.cloudflare.com";
 
 /// `html` without the trailing hosts comment, and the hosts it named.
 pub fn take_hosts(mut html: String) -> (String, Vec<String>) {
@@ -72,7 +78,10 @@ pub fn prepare(
         return Ok((body, None));
     }
     match policy(&body, &hosts) {
-        Policy::Set(p) => {
+        Policy::Set(p, notes) => {
+            for n in notes {
+                worker::console_warn!("reader.script_policy_blocked path={path} what={n}");
+            }
             h.set(HEADER, &p)?;
             Ok((body, Some(p)))
         }
@@ -87,22 +96,49 @@ pub fn prepare(
 pub fn policy(html: &str, declared: &[String]) -> Policy {
     let mut hashes: Vec<String> = Vec::new();
     let mut origins: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     let mut speculation = false;
+    let mut svg = 0usize;
     let b = html.as_bytes();
     let mut i = 0;
     while let Some(at) = html[i..].find('<').map(|p| p + i) {
         i = at + 1;
+        if html[at..].starts_with(UNTRUSTED_OPEN) {
+            // Authors' and readers' text: nothing in it is read.
+            i = find_ci(html, UNTRUSTED_CLOSE, at).map_or(b.len(), |p| p + UNTRUSTED_CLOSE.len());
+            continue;
+        }
         if html[at..].starts_with("<!--") {
             i = html[at..].find("-->").map_or(b.len(), |p| at + p + 3);
+            continue;
+        }
+        if b[at..]
+            .get(..5)
+            .is_some_and(|x| x.eq_ignore_ascii_case(b"</svg"))
+        {
+            svg = svg.saturating_sub(1);
             continue;
         }
         let Some(tag) = Tag::parse(html, at) else {
             continue;
         };
         i = tag.end;
+        if tag.is("svg") && !html[..tag.end].ends_with("/>") {
+            svg += 1;
+        }
+        if tag
+            .attr("data-turnstile")
+            .is_some_and(|k| !k.trim().is_empty())
+        {
+            origins.push(TURNSTILE.to_owned());
+        }
         if tag.is("script") {
             let close = find_ci(html, "</script", tag.end).unwrap_or(b.len());
             match script(&tag, &html[tag.end..close]) {
+                // An svg script's text is read differently (entities, CDATA): no hash to trust.
+                Script::Inline(_) | Script::Speculation(_) if svg > 0 => {
+                    notes.push("a script inside <svg>".to_owned());
+                }
                 Script::Inline(code) => hashes.push(hash(code)),
                 Script::External(src) => {
                     if let Some(o) = origin(src) {
@@ -120,7 +156,7 @@ pub fn policy(html: &str, declared: &[String]) -> Policy {
         } else if tag.is("style") {
             i = find_ci(html, "</style", tag.end).unwrap_or(b.len());
         } else if let Some(what) = tag.runs_script() {
-            return Policy::Skip(format!("{what} in <{}>", tag.name));
+            notes.push(format!("{what} in <{}>", tag.name));
         }
     }
     origins.extend(declared.iter().map(|h| format!("https://{h}")));
@@ -142,7 +178,9 @@ pub fn policy(html: &str, declared: &[String]) -> Policy {
     if p.len() > MAX_LEN {
         return Policy::Skip(format!("policy of {} bytes is over {MAX_LEN}", p.len()));
     }
-    Policy::Set(p)
+    notes.sort();
+    notes.dedup();
+    Policy::Set(p, notes)
 }
 
 enum Script<'a> {
@@ -322,7 +360,7 @@ mod tests {
     fn set(html: &str, hosts: &[&str]) -> String {
         let hosts: Vec<String> = hosts.iter().map(|h| (*h).to_owned()).collect();
         match policy(html, &hosts) {
-            Policy::Set(p) => p,
+            Policy::Set(p, _) => p,
             Policy::Skip(why) => panic!("skipped: {why}"),
         }
     }
@@ -388,21 +426,61 @@ mod tests {
         assert_eq!(p, "script-src 'self'");
     }
 
+    fn notes(html: &str) -> Vec<String> {
+        match policy(html, &[]) {
+            Policy::Set(_, n) => n,
+            Policy::Skip(why) => panic!("skipped: {why}"),
+        }
+    }
+
     #[test]
-    fn an_event_handler_or_javascript_url_skips_the_page() {
+    fn an_event_handler_or_javascript_url_is_blocked_and_noted_never_allowed() {
         for html in [
             r#"<button onclick="go()">x</button>"#,
             r#"<a href="javascript:void(0)">x</a>"#,
             "<img src=x onerror=alert(1)>",
             "<div ONMOUSEOVER = 'x'>",
         ] {
-            assert!(matches!(policy(html, &[]), Policy::Skip(_)), "{html}");
+            assert_eq!(set(html, &[]), "script-src 'self'", "{html}");
+            assert_eq!(notes(html).len(), 1, "{html}");
         }
         // Attributes that merely start with "on" and are not handlers.
-        assert!(matches!(
-            policy(r#"<a data-one="x" content="y">x</a>"#, &[]),
-            Policy::Set(_)
-        ));
+        assert!(notes(r#"<a data-one="x" content="y">x</a>"#).is_empty());
+    }
+
+    #[test]
+    fn nothing_between_the_untrusted_marks_is_read() {
+        let page = format!(
+            "<p>a</p>{UNTRUSTED_OPEN}<script>evil()</script><img src=x onerror=1><script src=https://evil.example/x.js></script>{UNTRUSTED_CLOSE}<script>ok()</script>"
+        );
+        let p = set(&page, &[]);
+        assert_eq!(p.matches("sha256-").count(), 1, "{p}");
+        assert!(!p.contains("evil"), "{p}");
+        assert!(notes(&page).is_empty());
+        // Never closed: the rest of the page is untrusted too.
+        let open = format!("{UNTRUSTED_OPEN}<script>a()</script>");
+        assert_eq!(set(&open, &[]), "script-src 'self'");
+    }
+
+    #[test]
+    fn a_script_inside_svg_is_not_hashed() {
+        let page = "<svg><script>a()</script></svg><script>b()</script><svg/><script>c()</script>";
+        let p = set(page, &[]);
+        assert_eq!(p.matches("sha256-").count(), 2, "{p}");
+        assert_eq!(notes(page), ["a script inside <svg>"]);
+    }
+
+    #[test]
+    fn the_comment_form_with_turnstile_allows_its_script_and_one_without_does_not() {
+        let with = r#"<form class="comments-form" data-turnstile="0x4AAA"></form>"#;
+        assert_eq!(
+            set(with, &[]),
+            "script-src 'self' https://challenges.cloudflare.com"
+        );
+        assert_eq!(
+            set(r#"<form data-turnstile=""></form>"#, &[]),
+            "script-src 'self'"
+        );
     }
 
     #[test]

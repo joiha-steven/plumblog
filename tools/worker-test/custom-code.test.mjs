@@ -110,13 +110,13 @@ test("off or empty, the reader page is unchanged; set, the code reaches the cach
   assert.ok(!now.csp.includes(hash("bad()")), "script text inside a style block is no script");
   assert.match(now.csp, /^frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self' /);
   assert.doesNotMatch(now.csp, /unsafe/);
-  // Code the policy cannot cover (an inline event handler) gets the page no script policy,
-  // never a page that silently stops working; the code is still on the page.
+  // An inline event handler is not allowed to run: the policy stays, the markup is untouched.
   const handler = '<button onclick="document.title=1">x</button>';
   assert.equal((await setOption("custom-html", "tail", handler)).status, 204);
   const skipped = await page("/");
   assert.ok(skipped.html.includes(handler), "the owner's markup is untouched");
-  assert.doesNotMatch(skipped.csp, /script-src/, skipped.csp);
+  assert.match(skipped.csp, /script-src 'self'/, skipped.csp);
+  assert.doesNotMatch(skipped.csp, /unsafe/, skipped.csp);
   assert.equal((await setOption("custom-html", "tail", script)).status, 204);
 
   // The admin's API gives the code back only as JSON text, never as a page.

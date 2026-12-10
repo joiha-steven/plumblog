@@ -170,12 +170,13 @@ const MEDIA_EDGE_MAX = 10 * 1024 * 1024;
 const notModifiedBy = (req, hit) => {
   const etag = hit.headers.get("etag");
   if (etag === null || !sameTag(req.headers.get("if-none-match"), etag)) return null;
-  const res = notModified(etag);
+  const res = notModified(etag, hit.headers.get(SCRIPT_SRC));
   for (const [k, v] of [["cache-control", hit.headers.get(INTENDED)], ["content-type", hit.headers.get("content-type")]]) if (v) res.headers.set(k, v);
   return res;
 };
 
-const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
+// A 304 carries the page's script policy like the 200 did: `secure` joins it to the CSP.
+const notModified = (etag, scriptSrc) => new Response(null, { status: 304, headers: { etag, [MARK]: "js", ...(scriptSrc ? { [SCRIPT_SRC]: scriptSrc } : {}) } });
 
 /** When a stored this_year (its JSON) stops being live: zone::settled_until, Dec 29 12:00 UTC. */
 const staleAt = (json) => {
@@ -220,7 +221,7 @@ async function cached(req, url, env, ctx, q) {
   if (hit && hit.status >= 300 && hit.status < 400 && url.search !== "") return null;
   if (!hit) return q !== undefined ? [cacheKey, theme] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
-  if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag);
+  if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag, hit.headers.get(SCRIPT_SRC));
   return fromCache(hit);
 }
 
@@ -252,9 +253,10 @@ async function stored(req, env, ctx, key, cacheKey) {
   if (req.method !== "GET" || new TextEncoder().encode(key).length > 1024) return null;
   const inm = req.headers.get("if-none-match");
   if (inm !== null) {
-    const etag = (await env.MEDIA.head(key))?.customMetadata?.etag;
+    const meta = (await env.MEDIA.head(key))?.customMetadata;
+    const etag = meta?.etag;
     if (etag === undefined) return null;
-    if (sameTag(inm, etag)) return notModified(etag);
+    if (sameTag(inm, etag)) return notModified(etag, meta[SCRIPT_SRC]);
   }
   const obj = await env.MEDIA.get(key);
   if (!obj) return null;
