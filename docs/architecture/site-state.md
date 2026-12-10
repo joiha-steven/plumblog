@@ -3,6 +3,7 @@
 ## Site-specific state
 
 - `.env`: `CLOUDFLARE_API_TOKEN` (scoped: Workers, D1, R2; never the global key), `CLOUDFLARE_ACCOUNT_ID`.
+  Every command that reads it first warns on stderr (`cloudflare/envfile.rs`, issue #677) when group or others can read the file (any of mode `0o077`, Unix) or it sits in a git work tree that does not ignore it (`git check-ignore`; no git or an error says nothing). A warning, never a refusal: the run goes on. `blog guide token` says to keep it 0600. A `.env` with no token in it is not judged.
 - `blog` calls the Cloudflare REST API itself (no wrangler for users). Every call is a row in `crates/cli/src/cloudflare/endpoint.rs` with the token permission it needs; `blog guide token` is generated from it. The token is read from the environment or `.env` and never printed or written; the API base is fixed, overridable (`PLUMBLOG_CF_API_BASE`) only to a loopback test server. Only GETs are
   retried. CLI text comes from the `[cli]` locale keys in the language of `--lang`, else `PLUMBLOG_LANG`, else the OS locale, else English; every error line carries a stable code (`crates/cli/src/text.rs`), and `scripts/check` fails on hard-coded text in CLI output or help. clap's English help, version flag and error prose are off: help is rendered from the clap command tree with locale keys, and
   a bad argument prints `cli.args_invalid` with the argument as data (exit 2). The Worker leaves the `[cli]` tables out of the locale text it embeds.

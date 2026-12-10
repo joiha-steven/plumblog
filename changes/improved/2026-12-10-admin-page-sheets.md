@@ -1,0 +1,1 @@
+- The admin downloads less style code on the posts list and the editor: Settings, Media, Stats, System log and Comments load their own styles only when you open them.

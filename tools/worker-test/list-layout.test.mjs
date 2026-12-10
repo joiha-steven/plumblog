@@ -546,7 +546,7 @@ test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1
     const margin = await notes();
     assert.equal(margin.closed.notes.length, 2);
     for (const n of margin.closed.notes) {
-      assert.ok(n.shown && n.float === "right", `608: a note is not in the margin: ${JSON.stringify(n)}`);
+      assert.ok(n.shown && ["right", "inline-end"].includes(n.float), `608: a note is not in the margin: ${JSON.stringify(n)}`);
       assert.ok(n.left >= margin.closed.col[1], `608: a note starts at ${n.left}px, inside the column ending at ${margin.closed.col[1]}px`);
       assert.ok(n.right <= margin.innerWidth, `608: a note ends at ${n.right}px, off screen`);
       assert.ok(n.width >= 160, `608: a note is ${n.width}px wide`);
