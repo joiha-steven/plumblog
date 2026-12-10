@@ -134,26 +134,29 @@ console.log(`info WebKit and the time zone CST6CDT: ${zone} (the admin must cope
 // unstyled, and a sheet that cannot load shows the "could not load" state. Its own context without the service
 // worker, so the test's routes see the request. The sheet is held back 1.2 s; every time Settings' layout
 // appears in the page it must already be styled.
-const sheetCtx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
-const sp = await sheetCtx.newPage();
-await sp.addInitScript(() => {
-  window.__styled = [];
-  new MutationObserver((list) => {
-    for (const m of list) for (const n of m.addedNodes) {
-      const el = n instanceof Element ? (n.matches(".settings") ? n : n.querySelector(".settings")) : null;
-      if (el) window.__styled.push(getComputedStyle(el).display);
-    }
-  }).observe(document, { childList: true, subtree: true });
-});
-await sp.route("**/admin/css/settings-*.css", async (route) => {
-  await new Promise((r) => setTimeout(r, 1200));
-  await route.continue();
-});
-await sp.goto(`${base}/admin/settings`);
-await sp.waitForSelector(".settings", { timeout: 15000 });
-const styled = await sp.evaluate(() => window.__styled);
-check(styled.length > 0 && styled.every((d) => d === "grid"), `Settings is never drawn before its sheet (display at insertion: ${styled.join(",")})`);
-await sheetCtx.close();
+// Settings and Media, so the pattern holds beyond one screen.
+for (const [route, sheet, sel, want] of [["settings", "settings", ".settings", "grid"], ["media", "media", ".media-layout", "grid"]]) {
+  const sheetCtx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+  const sp = await sheetCtx.newPage();
+  await sp.addInitScript((q) => {
+    window.__styled = [];
+    new MutationObserver((list) => {
+      for (const m of list) for (const n of m.addedNodes) {
+        const el = n instanceof Element ? (n.matches(q) ? n : n.querySelector(q)) : null;
+        if (el) window.__styled.push(getComputedStyle(el).display);
+      }
+    }).observe(document, { childList: true, subtree: true });
+  }, sel);
+  await sp.route(`**/admin/css/${sheet}-*.css`, async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  await sp.goto(`${base}/admin/${route}`);
+  await sp.waitForSelector(sel, { timeout: 15000 });
+  const styled = await sp.evaluate(() => window.__styled);
+  check(styled.length > 0 && styled.every((d) => d === want), `${route} is never drawn before its sheet (display at insertion: ${styled.join(",")})`);
+  await sheetCtx.close();
+}
 
 const brokenCtx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
 const bp = await brokenCtx.newPage();

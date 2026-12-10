@@ -5,7 +5,6 @@ import { PERMISSION_ROLES } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { loadArea, t } from "../i18n";
 import { HREF } from "../router";
-import { loadSheet } from "../sheet";
 import { chunkFailed, empty, head, loadingRows } from "../ui";
 
 export function syslogScreen(me: Me, api: Api): Child[] {
@@ -29,7 +28,7 @@ export function syslogScreen(me: Me, api: Api): Child[] {
     body.replaceChildren(loadingRows());
     // settings.ts is loaded here, not imported by screen.ts: a static import would pull it into a
     // shared chunk and add a hop to every Settings section's load.
-    Promise.all([import("./screen"), import("../settings"), loadArea("syslog"), loadArea("settings"), loadSheet("settings"), loadSheet("syslog")]).then(
+    Promise.all([import("./screen"), import("../settings"), loadArea("syslog"), loadArea("settings")]).then(
       ([m, s]) => m.mountSyslog({ find, body, api, nav: s.settingsNav(me.role, "log") }),
       (e: unknown) => {
         body.replaceChildren(chunkFailed("system log", e, load, () => !navigator.onLine));

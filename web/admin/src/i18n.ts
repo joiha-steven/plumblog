@@ -1,4 +1,5 @@
 import { type Boot, type Text, loadAreaText } from "./boot";
+import { loadSheet } from "./sheet";
 
 export type Args = Record<string, string | number>;
 
@@ -25,16 +26,18 @@ export function initI18n(b: Boot, tx: Text, loader: AreaLoader = loadAreaText): 
 
 /**
  * Adds the text of a lazy part (`editor`, `settings`...: the areas of crates/i18n `admin`) to the
- * lookup. Call it beside the part's `import()` and wait for both: a screen drawn before this
- * resolves would show keys. Rejects when the file cannot be fetched.
+ * lookup and loads its page sheet, if it has one (sheet.ts). Call it beside the part's `import()` and wait
+ * for both: a screen drawn before this resolves would show keys or unstyled. Rejects when a file cannot be fetched.
  */
 export function loadArea(area: string): Promise<void> {
   let p = areas.get(area);
   if (p === undefined) {
     const target = strings;
+    const sheet = loadSheet(area);
     const started: Promise<void> = readArea(boot.lang, area).then((tx) => {
       Object.assign(target.messages, tx.messages);
       Object.assign(target.fallback, tx.fallback);
+      return sheet;
     });
     areas.set(area, started);
     started.catch(() => {

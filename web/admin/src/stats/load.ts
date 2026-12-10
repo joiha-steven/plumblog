@@ -5,7 +5,6 @@ import { PERMISSION_ROLES } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { loadArea, t } from "../i18n";
 import { chunkFailed, head, loadingRows } from "../ui";
-import { loadSheet } from "../sheet";
 
 export function statsScreen(me: Me, api: Api, post?: number): Child[] {
   const body = h("div", { class: "stats" });
@@ -13,7 +12,7 @@ export function statsScreen(me: Me, api: Api, post?: number): Child[] {
     const wait = loadingRows(3);
     wait.classList.add("flush");
     body.replaceChildren(wait);
-    Promise.all([import("./screen"), loadArea("stats"), loadSheet("stats")]).then(
+    Promise.all([import("./screen"), loadArea("stats")]).then(
       ([m]) => m.mountStats(body, api, { owner: PERMISSION_ROLES["plugin.manage"].includes(me.role), post }),
       (e: unknown) => {
         body.replaceChildren(chunkFailed("stats", e, load, () => !navigator.onLine));

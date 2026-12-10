@@ -8,9 +8,9 @@
 // price: a text change in one language renames that area's file in all of them, once a deploy.
 // Every language has every area (crates/i18n `admin` writes each, empty or not); a build where
 // one lacks an area fails here instead of shipping a URL that 404s.
-// Used as `node tools/admin-areas.mjs OUT/i18n`.
+// Used as `node tools/admin-areas.mjs OUT/i18n [OUT/css]`.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +24,9 @@ function areaFiles(sub) {
     });
 }
 
-export function hashAreas(dir) {
+// `cssDir` holds the page sheets that load with an area's screen (`<area>.css`, web/admin/src/sheet.ts): their
+// bytes go into that area's hash and the file takes the same name, so the shell needs no map of its own for them.
+export function hashAreas(dir, cssDir) {
   const langs = readdirSync(dir)
     .sort()
     .filter((lang) => statSync(join(dir, lang)).isDirectory());
@@ -40,7 +42,11 @@ export function hashAreas(dir) {
     const h = createHash("sha256");
     // The language name goes in too, so moving text between languages still changes the hash.
     for (const lang of langs) h.update(`${lang}\0`).update(readFileSync(join(dir, lang, `${area}.js`))).update("\0");
-    areas[area] = h.digest("hex").slice(0, 10);
+    const sheet = cssDir && existsSync(join(cssDir, `${area}.css`)) ? join(cssDir, `${area}.css`) : null;
+    if (sheet) h.update("css\0").update(readFileSync(sheet));
+    // A sheet area's hash starts with `s` (not a hex digit), so the shell knows which areas have a sheet without a list.
+    areas[area] = (sheet ? "s" : "") + h.digest("hex").slice(0, 8);
+    if (sheet) renameSync(sheet, join(cssDir, `${area}-${areas[area]}.css`));
     for (const lang of langs) renameSync(join(dir, lang, `${area}.js`), join(dir, lang, `${area}-${areas[area]}.js`));
   }
   return { langs, areas };
@@ -52,5 +58,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("usage: node tools/admin-areas.mjs I18N_DIR");
     process.exit(2);
   }
-  console.log(JSON.stringify(hashAreas(dir)));
+  console.log(JSON.stringify(hashAreas(dir, process.argv[3])));
 }
