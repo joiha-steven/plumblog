@@ -19,7 +19,7 @@
 </nav>
 {%- endif %}
 {%- endmacro %}
-{%- macro entry(post, n, images, level=3, layout="list", latest=false) %}
+{%- macro entry(post, n, images, level=3, layout="list", latest=false, byline=false) %}
 {#- Magazine rows (tag, series, archive pages) are text rows; its home and section fronts are cards. #}
 {%- set grid = layout in ["grid-large", "grid-small", "magazine"] %}
 {#- Eager: the first row, which is one post in the list and the first row of cards in a grid. #}
@@ -56,6 +56,9 @@
 <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
 {%- if post.excerpt %}
 <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
+{%- endif %}
+{%- if byline and n == 1 and layout == "magazine" and post.author %}
+<p class="lead-by" dir="auto">{{ t("post.by") }} {{ post.author.name }}</p>
 {%- endif %}
 <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
 {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
