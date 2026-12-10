@@ -75,6 +75,8 @@ posts = "投稿"
 pages = "固定ページ"
 media = "メディア"
 comments = "コメント"
+# The Comments link's accessible name while comments wait ({name} is the label above, {n} the count); the badge on the icon is hidden from screen readers.
+comments_waiting = "{name}、承認待ち {n} 件"
 stats = "統計"
 # The bottom bar's fifth key on phones: opens the sheet with the rest of the places.
 more = "その他"

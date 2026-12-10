@@ -75,6 +75,8 @@ posts = "Posts"
 pages = "Pages"
 media = "Media"
 comments = "Comments"
+# The Comments link's accessible name while comments wait ({name} is the label above, {n} the count); the badge on the icon is hidden from screen readers.
+comments_waiting = "{name}, {n} waiting"
 stats = "Stats"
 # The bottom bar's fifth key on phones: opens the sheet with the rest of the places.
 more = "More"

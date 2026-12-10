@@ -75,6 +75,8 @@ posts = "文章"
 pages = "页面"
 media = "媒体"
 comments = "评论"
+# The Comments link's accessible name while comments wait ({name} is the label above, {n} the count); the badge on the icon is hidden from screen readers.
+comments_waiting = "{name}，{n} 条待审"
 stats = "统计"
 # The bottom bar's fifth key on phones: opens the sheet with the rest of the places.
 more = "更多"

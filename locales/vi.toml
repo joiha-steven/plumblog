@@ -60,6 +60,8 @@ posts = "Bài viết"
 pages = "Trang"
 media = "Media"
 comments = "Bình luận"
+# The Comments link's accessible name while comments wait ({name} is the label above, {n} the count); the badge on the icon is hidden from screen readers.
+comments_waiting = "{name}, {n} đang chờ"
 stats = "Thống kê"
 # The bottom bar's fifth key on phones: opens the sheet with the rest of the places.
 more = "Thêm"

@@ -354,6 +354,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav a[aria-current="page"], .nav a.is-sel, .nav button[aria-current="true"], .subnav a[aria-current="page"] { color: var(--text); }
 .nav .lbl, .subnav a span { overflow: hidden; text-overflow: ellipsis; }
 .nav .count { margin-left: auto; }
+.nav-badge { display: none; }
 .nav .sub, .subnav a.sub { height: var(--ctl-sub); padding-left: calc(var(--sp-12) + var(--icon) + var(--sp-12)); font: var(--type-small); }
 .nav .sub .dot { width: var(--lamp); height: var(--lamp); border-radius: var(--r-round); background: var(--st-draft); flex: none; margin-left: calc(-1 * (var(--icon) + var(--lamp)) / 2 - var(--sp-12)); margin-right: calc((var(--icon) - var(--lamp)) / 2); }
 .nav .sub .dot.scheduled { background: var(--st-sched); }
@@ -390,6 +391,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
   .nav a, .nav button, .me { width: var(--ctl-rail); height: var(--ctl-rail); justify-content: center; padding: 0; }
   .nav a svg, .me > .i { width: var(--icon-lg); height: var(--icon-lg); }
+  /* Only the waiting-comments count survives here, as a badge on the icon's top right (the icon is centred in its key). */
+  .nav .nav-badge:not([hidden]) { display: grid; place-items: center; position: absolute; top: calc(50% - var(--icon-lg) / 2 - var(--sp-6)); left: calc(50% + var(--icon-lg) / 2 - var(--sp-8)); min-width: var(--sp-16); height: var(--sp-16); padding: 0 var(--sp-4); border-radius: var(--r-pill); background: var(--signal); color: var(--ink-fg); font: var(--fw-semibold) var(--fs-13)/1 var(--ui); pointer-events: none; }
 }
 @media (max-width: 599px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -407,6 +410,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
      Keys (their hover and press) are rounded squares, not pills: a key-wide pill's curve crossed a long label's corners. */
   .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-16); font: var(--type-bar); letter-spacing: var(--ls-title); --lbl-h: var(--fs-11); }
   .nav a .lbl, .me .me-lbl { display: block; overflow: visible; }
+  /* In the bar the icon sits above its label, so the badge follows the icon, not the key's middle. */
+  .nav .nav-badge:not([hidden]) { top: calc((100cqh - var(--icon-lg) - var(--sp-2) - var(--lbl-h)) / 2 - var(--sp-6)); }
   /* The lamp is the icon; the label stays dark enough to read at 10 px. */
   .nav a[aria-current="page"], .me:is([aria-expanded="true"], [aria-current="page"]) { --ov: transparent; background-color: transparent; --raise: var(--sh-none); color: var(--text); }
   /* The selected key's highlight follows its label, not its column: the label plus 4 px each side, centred, so at 320 px the
