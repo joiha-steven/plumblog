@@ -1228,3 +1228,19 @@ fn check_exempts_a_palette_of_role_tokens_but_not_a_color_in_a_rule() {
     assert_eq!(hard.len(), 1, "{f:#?}");
     assert!(hard[0].args.iter().any(|(_, v)| v == "#abcdef"));
 }
+
+/// The exemption is for `styles/*.css` only: the same palette line in the theme's own style.css
+/// is a hard color.
+#[test]
+fn check_does_not_exempt_a_role_token_palette_outside_a_style_sheet() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "style.css", |s| {
+        format!("{s}\n:root {{ --c-bg: light-dark(#f5edda, #12151c); }}\n")
+    });
+    let f = findings(&dir);
+    let n = f
+        .iter()
+        .filter(|x| x.kind.id() == "theme.hard_color" && x.file == "style.css")
+        .count();
+    assert_eq!(n, 1, "{f:#?}");
+}

@@ -638,8 +638,8 @@ for (const draft of ["magazine"]) {
   });
 }
 
-// Book is offered, so the footer row above holds for it too: its sheet may set the footer's type (small caps, a
-// face) but never its layout, or the credit and the menu would leave the column's edges.
+// Book is offered, so the footer row above holds for it too: its sheet may set the footer's type (a
+// face, a size) but never its layout, or the credit and the menu would leave the column's edges.
 test("book: its sheet sets the footer's type only, never its layout", () => {
   const css = readFileSync(new URL("../../themes/spring/styles/book.css", import.meta.url), "utf8");
   const rules = [...css.matchAll(/([^{}]*(?:site-foot|foot-links|foot-credit)[^{}]*)\{([^}]*)\}/g)];

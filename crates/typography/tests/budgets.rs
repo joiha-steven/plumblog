@@ -90,5 +90,5 @@ fn the_writer_set_is_within_its_budget() {
 fn the_book_set_is_within_its_budget() {
     let size = set_size("book");
     println!("typography-set-book: {size} B");
-    check("typography-set-book", 287_000, size);
+    check("typography-set-book", 246_000, size);
 }

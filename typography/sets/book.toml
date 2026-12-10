@@ -1,6 +1,6 @@
 # Book font set. Source Serif 4 (one variable family: its optical sizes give the
-# text cut and the display cut), JetBrains Mono for code. Old-style numerals and small caps stay in the
-# subsets (onum, smcp, c2sc): the Book stylesheet turns them on.
+# text cut and the display cut), JetBrains Mono for code. Old-style numerals stay in the
+# subsets (onum): the Book stylesheet turns them on.
 label = "Book"
 license_note = "Source Serif 4.005 and JetBrains Mono 2.304, SIL Open Font License 1.1."
 install = "themes/spring/assets/fonts"
@@ -88,7 +88,7 @@ name = "greek"
 ranges = "0370-0377 037A-037F 0384-038A 038C 038E-03A1 03A3-03FF 1F00-1FFF"
 
 [features]
-text = ["kern", "liga", "calt", "ccmp", "locl", "mark", "mkmk", "onum", "lnum", "tnum", "pnum", "smcp", "c2sc", "case"]
+text = ["kern", "liga", "calt", "ccmp", "locl", "mark", "mkmk", "onum", "lnum", "tnum", "pnum", "case"]
 mono = ["ccmp", "locl", "mark", "mkmk"]
 
 [[build]]
