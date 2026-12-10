@@ -33,6 +33,10 @@ const SERIES_COLS: &str = "(SELECT s.slug FROM series s WHERE s.id = p.series_id
 const COVER_COLS: &str =
     "m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json, m.mime, m.bytes";
 
+/// The author columns of a listing row, read by `read_row_author`: a `LEFT JOIN users u ON
+/// u.id = p.author_id` (the `users` primary key, once per row of the page).
+const AUTHOR_COLS: &str = "u.id, u.slug, u.display_name";
+
 /// Every reader listing: published posts, never pages.
 pub(super) const LISTED: &str = "p.status = 'published' AND p.kind = 'post'";
 
@@ -193,10 +197,11 @@ pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
     Some(Grouped {
         kind,
         rows: format!(
-            "SELECT {SUMMARY_COLS}, {TAGS_COL}, {COVER_COLS} FROM \
+            "SELECT {SUMMARY_COLS}, {TAGS_COL}, {COVER_COLS}, {AUTHOR_COLS} FROM \
              (SELECT {keys} FROM {from} ORDER BY {inner} LIMIT ? OFFSET ?) k \
              CROSS JOIN posts p ON p.id = k.post_id \
-             LEFT JOIN media m ON m.id = p.cover_media_id ORDER BY {outer}"
+             LEFT JOIN media m ON m.id = p.cover_media_id \
+             LEFT JOIN users u ON u.id = p.author_id ORDER BY {outer}"
         ),
     })
 }
@@ -301,11 +306,12 @@ pub(super) const PACK: i64 = 1024;
 /// tags and covers.
 pub(super) fn rows(from: &str) -> String {
     format!(
-        "SELECT {SUMMARY_COLS}, {TAGS_COL}, {COVER_COLS} FROM \
+        "SELECT {SUMMARY_COLS}, {TAGS_COL}, {COVER_COLS}, {AUTHOR_COLS} FROM \
          (SELECT p.id, p.published_at FROM {from} \
           ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?) k \
          CROSS JOIN posts p ON p.id = k.id \
-         LEFT JOIN media m ON m.id = p.cover_media_id ORDER BY k.published_at DESC, k.id DESC"
+         LEFT JOIN media m ON m.id = p.cover_media_id \
+         LEFT JOIN users u ON u.id = p.author_id ORDER BY k.published_at DESC, k.id DESC"
     )
 }
 
@@ -2186,8 +2192,9 @@ pub(in crate::d1) mod plans {
 
     /// Listings that show each translation group once, on `bilingual_site` (600 groups):
     /// the steps of each page (count + rows), printed (`--nocapture`), against a bound just
-    /// above the measured value: home 1,119 (p1) and 1,239 (p5), tag 1,111, series 1,127, author
-    /// 1,111 (909, 1,029, 901, 917 and 901 before 0042's ordered tag read, about 21 a row; half
+    /// above the measured value: home 1,200 (p1) and 1,320 (p5), tag 1,192, series 1,208, author
+    /// 1,192 (the author join is one `users` primary-key read per row, about 8 steps a row; 1,119, 1,239, 1,111,
+    /// 1,127 and 1,111 before it; 909, 1,029, 901, 917 and 901 before 0042's ordered tag read, about 21 a row; half
     /// the posts with a cover, read with the row: 763, 883, 755, 765 and 755 without), search
     /// 23,806 (23,032 before 0042), `/tag` and `/series` index 21 and 22. The same pages listing one
     /// language only (before) cost: home 2,265 and 2,385, tag 24,346, series 3,974, author
@@ -2197,21 +2204,21 @@ pub(in crate::d1) mod plans {
     fn grouped_listings_read_a_bounded_number_of_rows() {
         let c = bilingual_site();
         let cases = [
-            ("home en p1", ReaderFilter::Home("en"), 0, 1_150),
-            ("home en p5", ReaderFilter::Home("en"), 40, 1_270),
-            ("home vi p1", ReaderFilter::Home("vi"), 0, 1_150),
-            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 1_150),
+            ("home en p1", ReaderFilter::Home("en"), 0, 1_230),
+            ("home en p5", ReaderFilter::Home("en"), 40, 1_350),
+            ("home vi p1", ReaderFilter::Home("vi"), 0, 1_230),
+            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 1_230),
             (
                 "series en p1",
                 ReaderFilter::Series(SeriesId(1), "en"),
                 0,
-                1_150,
+                1_230,
             ),
             (
                 "author en p1",
                 ReaderFilter::Author(plumblog_model::UserId(1), "en"),
                 0,
-                1_150,
+                1_230,
             ),
         ];
         for (name, f, offset, most) in cases {
