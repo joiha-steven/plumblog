@@ -38,6 +38,7 @@ export function hashAreas(dir, cssDir) {
     }
   }
   const areas = {};
+  const claimed = new Set();
   for (const area of names) {
     const h = createHash("sha256");
     // The language name goes in too, so moving text between languages still changes the hash.
@@ -46,12 +47,15 @@ export function hashAreas(dir, cssDir) {
     if (sheet) h.update("css\0").update(readFileSync(sheet));
     // A sheet area's hash starts with `s` (not a hex digit), so the shell knows which areas have a sheet without a list.
     areas[area] = (sheet ? "s" : "") + h.digest("hex").slice(0, 7);
-    if (sheet) renameSync(sheet, join(cssDir, `${area}-${areas[area]}.css`));
+    if (sheet) {
+      renameSync(sheet, join(cssDir, `${area}-${areas[area]}.css`));
+      claimed.add(`${area}-${areas[area]}.css`);
+    }
     for (const lang of langs) renameSync(join(dir, lang, `${area}.js`), join(dir, lang, `${area}-${areas[area]}.js`));
   }
   // A sheet no area claims would never be renamed or loaded: its screen would run without its style, silently.
   if (cssDir) {
-    const unused = readdirSync(cssDir).filter((f) => /^\w+\.css$/.test(f));
+    const unused = readdirSync(cssDir).filter((f) => f.endsWith(".css") && !claimed.has(f));
     if (unused.length) throw new Error(`${cssDir}: page sheet(s) ${unused.join(", ")} match no text area (a sheet is named after its area, crates/i18n admin)`);
   }
   return { langs, areas };

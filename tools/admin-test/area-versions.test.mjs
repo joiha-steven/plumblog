@@ -139,5 +139,6 @@ test("a page sheet that matches no text area fails the build", () => {
   writeFileSync(join(dir, "i18n", "en", "media.js"), "export default {}");
   writeFileSync(join(dir, "css", "media.css"), ".x{}");
   writeFileSync(join(dir, "css", "typo.css"), ".y{}");
-  assert.throws(() => hashAreas(join(dir, "i18n"), join(dir, "css")), /typo\.css match no text area/);
+  writeFileSync(join(dir, "css", "post-list.css"), ".z{}"); // a hyphen must not hide an orphan
+  assert.throws(() => hashAreas(join(dir, "i18n"), join(dir, "css")), /(post-list\.css, typo\.css|typo\.css, post-list\.css) match no text area/);
 });

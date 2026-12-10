@@ -11,7 +11,7 @@ export function loadSheet(name: string): Promise<void> {
     link.rel = "stylesheet";
     link.href = `/admin/css/${name}-${AREA_HASHES.areas[name]}.css`;
     link.onload = ok as () => void;
-    link.onerror = () => fail(link.href);
+    link.onerror = () => fail(new Error(link.href));
     document.head.append(link);
   });
 }
