@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
-import { diff, r2BlobPath, r2Media, report, snapshot } from "./golden-check.mjs";
+import { diff, packagesAppeared, r2BlobPath, r2Media, report, snapshot } from "./golden-check.mjs";
 import { RELEASES, UPGRADE_ADDS, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
