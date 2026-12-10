@@ -55,4 +55,6 @@ blog guide api
 9. Count the files you wrote against the posts the pages returned (the API gives no totals)
    and report any post you skipped and why.
 
+Coming back (`blog guide import`): posts, tags, series, media, redirects and hand-set settings go in through the API. Comments, users, the log and plugin state have no write route: they stay in `export.json`.
+
 Say what was left out in your report; never present a partial export as complete.

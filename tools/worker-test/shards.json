@@ -1,5 +1,5 @@
 {
- "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659); a11y-admin and a11y-reader: measured in CI run 48412063201 of PR #666; backup-dump, backup-life, backup-consistency: local runs on their own PR (#702), not yet a CI mean",
+"source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659); a11y-admin and a11y-reader: measured in CI run 48412063201 of PR #666; backup-dump, backup-life, backup-consistency: local runs on their own PR (#702), not yet a CI mean; export-guide.test.mjs: mean of 4 local runs (16.7 to 18.9 s), not yet a CI mean",
  "times_s": {
   "backup-status.test.mjs": 10.6,
   "a11y-admin.test.mjs": 128.6,
@@ -27,6 +27,7 @@
   "anonymity.test.mjs": 26.1,
   "api-decls.test.mjs": 44.5,
   "api-export.test.mjs": 18.9,
+  "export-guide.test.mjs": 18.0,
   "api-paging.test.mjs": 24.2,
   "api-post-counts.test.mjs": 21.4,
   "api-post-search.test.mjs": 20.6,
@@ -362,7 +363,8 @@
    "webhooks.test.mjs",
    "backup-life.test.mjs",
    "backup-consistency.test.mjs",
-   "scheduled-ties.test.mjs"
+   "scheduled-ties.test.mjs",
+   "export-guide.test.mjs"
   ]
  }
 }
