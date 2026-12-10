@@ -1,6 +1,7 @@
 # why: the two new webhook events in the admin: the event list in the generated model (WEBHOOK_EVENTS) and their labels in webhooks/index.ts; the admin build printed shell 27473 against 27467 on this branch (deterministic, CI measures the same).
 shell 6
 # why (wasm-raw): the comment_events drain job, the two event payloads and the reply_to lookup in the Worker; CI measured worker.wasm raw 4,387,197 B against a 4,375,317 cap on a merge with current main (job 149500185779, head 69cd4f22).
-wasm-raw 11883
+wasm-raw 13707
 # why (wasm-gzip): the same growth, gzipped; CI measured worker.wasm gzip 1,696,429 B against a 1,694,991 cap; the failing check printed add 1441
 wasm-gzip 1441
+# why (wasm-raw +1824): CI job 149576798487 measured worker.wasm raw 4394434 against 4392613 on a merge with current main.
