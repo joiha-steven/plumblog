@@ -66,10 +66,16 @@ async function post(path, params = {}) {
 
 async function until(what, fn, ms = 15_000) {
   const end = Date.now() + ms;
-  for (;;) {
+  // The reads are synchronous SQLite calls that can wait on the Worker's write lock (up to 10 s each), and the
+  // deadline is only looked at between them: a run that timed out says how long its slowest read took, so a
+  // stalled reader (not a Worker that never delivered) shows in the failure itself (CI run 48396590936).
+  let slowest = 0;
+  for (let polls = 1; ; polls++) {
+    const t = Date.now();
     const v = await fn();
+    slowest = Math.max(slowest, Date.now() - t);
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${polls} reads in ${ms} ms plus overrun, slowest read ${slowest} ms`);
     await new Promise((r) => setTimeout(r, 100));
   }
 }
