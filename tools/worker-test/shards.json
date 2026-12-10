@@ -1,6 +1,8 @@
 {
- "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659)",
+ "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659); a11y-admin and a11y-reader: measured in CI run 48412063201 of PR #666",
  "times_s": {
+  "a11y-admin.test.mjs": 128.6,
+  "a11y-reader.test.mjs": 48.8,
   "admin-comments.test.mjs": 29.2,
   "cron-failure.test.mjs": 8.2,
   "scheduled-edges.test.mjs": 11.3,
@@ -161,7 +163,9 @@
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
-  "upgrade.test.mjs": 37.2
+  "upgrade.test.mjs": 37.2,
+  "restore-golden.test.mjs": 36.5,
+  "update-interrupt.test.mjs": 32
  },
  "shards": {
   "1": [],
@@ -191,6 +195,8 @@
    "update-run.test.mjs"
   ],
   "3": [
+   "restore-golden.test.mjs",
+   "a11y-reader.test.mjs",
    "scheduled-edges.test.mjs",
    "admin-encode.test.mjs",
    "admin-head-geometry.test.mjs",
@@ -268,6 +274,7 @@
    "version-rows.test.mjs"
   ],
   "6": [
+   "update-interrupt.test.mjs",
    "admin-media-encode.test.mjs",
    "admin-media.test.mjs",
    "admin-sidebar-cls.test.mjs",
@@ -291,6 +298,7 @@
    "taxonomy-moves.test.mjs"
   ],
   "7": [
+   "a11y-admin.test.mjs",
    "cron-failure.test.mjs",
    "admin-media-tray.test.mjs",
    "admin-settings-upload.test.mjs",

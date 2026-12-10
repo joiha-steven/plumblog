@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Tests scripts/check-migrations-additive on one-file migration folders.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "check-migrations-additive-test: FAIL: $1" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# expect PASS|FAIL SQL [message] [allow JSON]: a folder holding 0001_base.sql (posts, media,
+# settings) and 0100_x.sql with that SQL.
+expect() {
+  rm -rf "$tmp/m"
+  mkdir -p "$tmp/m"
+  # The tables a released Worker reads: made by an earlier file, so never this file's own.
+  printf '%s\n' "CREATE TABLE posts (id INTEGER PRIMARY KEY, slug TEXT, title TEXT, author_id INTEGER);
+CREATE TABLE media (id INTEGER PRIMARY KEY, uploaded_by INTEGER);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT);" > "$tmp/m/0001_base.sql"
+  printf '%s\n' "$2" > "$tmp/m/0100_x.sql"
+  local allow='{"allow": []}'
+  [ -n "${4:-}" ] && allow=$4
+  printf '%s\n' "$allow" > "$tmp/allow.json"
+  out=$(scripts/check-migrations-additive "$tmp/m" "$tmp/allow.json" 2>&1) && rc=0 || rc=$?
+  if [ "$1" = PASS ] && { [ "$rc" -ne 0 ] || [ -n "$out" ]; }; then fail "'$2' should pass silently, got: $out"; fi
+  if [ "$1" = FAIL ] && [ "$rc" -ne 1 ]; then fail "'$2' should fail, rc=$rc: $out"; fi
+  if [ -n "${3:-}" ] && ! grep -qF -- "$3" <<< "$out"; then fail "'$2': expected '$3' in: $out"; fi
+  return 0
+}
+
+# What only adds, or drops only what it makes again.
+expect PASS "ALTER TABLE posts ADD COLUMN note TEXT;"
+expect PASS "CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, k TEXT); CREATE UNIQUE INDEX t_k ON t (k);"
+expect PASS "DROP TRIGGER IF EXISTS a; CREATE TRIGGER IF NOT EXISTS a AFTER INSERT ON posts BEGIN SELECT 1; END;"
+expect PASS "DROP INDEX IF EXISTS i; CREATE INDEX IF NOT EXISTS i ON posts (slug);"
+expect PASS "ALTER TABLE media ADD COLUMN sha TEXT; CREATE UNIQUE INDEX m ON media (uploaded_by, sha);"
+expect PASS "CREATE TABLE tmp_x (id INTEGER); DROP TABLE tmp_x;"
+expect PASS "CREATE TABLE t (id INTEGER); CREATE TRIGGER r BEFORE INSERT ON t BEGIN SELECT RAISE(ABORT, 'x'); END;"
+# Words in comments and strings are not statements.
+expect PASS "-- Rollback: DROP TABLE posts; ALTER TABLE posts DROP COLUMN slug
+/* DROP TABLE users */ INSERT INTO settings (key, value_json) VALUES ('k', 'drop table posts; it''s fine');"
+
+# What the previous Worker would trip on.
+expect FAIL "DROP TABLE posts;" "0100_x.sql: drop table posts"
+expect FAIL "DROP TABLE IF EXISTS \"posts\";" "drop table posts"
+expect FAIL "ALTER TABLE posts DROP COLUMN slug;" "drop column posts.slug"
+expect FAIL "ALTER TABLE posts RENAME TO articles;" "rename table posts"
+expect FAIL "ALTER TABLE posts RENAME COLUMN slug TO path;" "rename column posts.slug"
+expect FAIL "DROP VIEW listing_langs;" "drop view listing_langs"
+expect FAIL "DROP INDEX posts_slug;" "drop index posts_slug"
+expect FAIL "DROP TRIGGER version_posts;" "drop trigger version_posts"
+expect FAIL "CREATE UNIQUE INDEX IF NOT EXISTS posts_title ON posts (title);" "unique index posts_title on posts"
+expect FAIL "ALTER TABLE media ADD COLUMN s INTEGER NOT NULL DEFAULT 0; CREATE UNIQUE INDEX m ON media (uploaded_by, s);" "unique index m on media"
+expect FAIL "CREATE TRIGGER no_x BEFORE INSERT ON posts WHEN NEW.slug = 'x' BEGIN SELECT RAISE(ABORT, 'no'); END;" "raising trigger no_x on posts"
+expect FAIL "DROP TABLE posts;" "the previous release's Worker"
+
+# A table is this file's own only after its CREATE, and only if no earlier file made it (#687).
+expect FAIL "DROP TABLE posts; CREATE TABLE posts (id INTEGER);" "drop table posts"
+expect FAIL "ALTER TABLE posts RENAME TO posts_old; CREATE TABLE posts (id INTEGER NOT NULL); INSERT INTO posts SELECT id FROM posts_old;" "rename table posts"
+expect FAIL "CREATE TABLE IF NOT EXISTS posts (id INTEGER); CREATE UNIQUE INDEX p_t ON posts (title);" "unique index p_t on posts"
+expect FAIL "CREATE TABLE IF NOT EXISTS posts (id INTEGER); CREATE TRIGGER t BEFORE INSERT ON posts BEGIN SELECT RAISE(ABORT, 'x'); END;" "raising trigger t on posts"
+expect FAIL "CREATE UNIQUE INDEX n ON fresh (k); CREATE TABLE fresh (k TEXT);" "unique index n on fresh"
+# A NOT NULL column with no default refuses every INSERT of the previous Worker.
+expect FAIL "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL;" "not null column posts.must without default"
+expect PASS "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL DEFAULT '';"
+expect PASS "CREATE TABLE t (id INTEGER); ALTER TABLE t ADD COLUMN must TEXT NOT NULL;"
+# Only a bare new column in the key exempts a unique index, not one in an expression or WHERE.
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT; CREATE UNIQUE INDEX u ON posts (title) WHERE z IS NULL;" "unique index u on posts"
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT; CREATE UNIQUE INDEX u ON posts (coalesce(z, ''), title);" "unique index u on posts"
+expect PASS "ALTER TABLE posts ADD COLUMN z TEXT; CREATE UNIQUE INDEX u ON posts (title, z DESC);"
+# A trigger body ends at its own END, not a CASE's.
+expect FAIL "CREATE TRIGGER c BEFORE UPDATE ON posts BEGIN SELECT CASE WHEN 1 THEN 1 END; SELECT RAISE(ABORT, 'no'); END;" "raising trigger c on posts"
+expect PASS "CREATE TRIGGER c AFTER UPDATE ON posts BEGIN SELECT CASE WHEN 1 THEN 1 END; END; ALTER TABLE posts ADD COLUMN q TEXT;"
+# A comment is a space, and a quoted identifier is a name, never the start of a string.
+expect FAIL "DROP/**/TABLE posts;" "drop table posts"
+expect FAIL "UPDATE settings SET \"it's\" = 1; DROP TABLE posts;" "drop table posts"
+
+# Review round 2 (#687). The Worker reads views: a drop is a drop, made again or not.
+expect FAIL "DROP VIEW pv; CREATE VIEW pv AS SELECT id FROM posts;" "drop view pv"
+expect FAIL "DROP VIEW IF EXISTS pv; CREATE VIEW IF NOT EXISTS pv AS SELECT id FROM posts;" "drop view pv"
+expect PASS "CREATE VIEW nv AS SELECT id FROM posts; DROP VIEW nv; CREATE VIEW nv AS SELECT slug FROM posts;"
+# A schema before the name changes nothing.
+expect FAIL "ALTER TABLE main.posts DROP COLUMN title;" "drop column posts.title"
+expect FAIL "ALTER TABLE main.posts RENAME TO posts_old;" "rename table posts"
+expect FAIL "ALTER TABLE main.posts RENAME COLUMN title TO headline;" "rename column posts.title"
+expect FAIL "CREATE UNIQUE INDEX main.u ON posts (title);" "unique index u on posts"
+# A generated column is never NULL, so it exempts no unique index.
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT AS (title) VIRTUAL; CREATE UNIQUE INDEX u ON posts (z);" "unique index u on posts"
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT GENERATED ALWAYS AS (title); CREATE UNIQUE INDEX u ON posts (z);" "unique index u on posts"
+# A CHECK in a new column may read the old ones.
+expect FAIL "ALTER TABLE posts ADD COLUMN q TEXT DEFAULT 'a' CHECK (length(title) > 3);" "check in column posts.q"
+expect PASS "CREATE TABLE t (id INTEGER); ALTER TABLE t ADD COLUMN q TEXT CHECK (q <> '');"
+# DEFAULT NULL is no default, and a column named "default" is no DEFAULT.
+expect FAIL "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL DEFAULT NULL;" "not null column posts.must without default"
+expect FAIL "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL REFERENCES \"default\";" "not null column posts.must without default"
+# A TEMP object is gone for the next connection: it does not make one again.
+expect FAIL "DROP TRIGGER tr; CREATE TEMP TRIGGER tr AFTER INSERT ON posts BEGIN SELECT 1; END;" "drop trigger tr"
+expect FAIL "DROP VIEW pv; CREATE TEMP VIEW pv AS SELECT id FROM posts;" "drop view pv"
+# RAISE(IGNORE) drops the previous Worker's write without a word.
+expect FAIL "CREATE TRIGGER ig BEFORE INSERT ON posts BEGIN SELECT RAISE(IGNORE); END;" "raising trigger ig on posts"
+
+# The allow file: a matching entry with a why passes; a stale or why-less one fails.
+expect PASS "DROP TABLE posts;" "" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": "a test"}]}'
+expect FAIL "DROP TABLE posts;" "an entry without file, rule and why" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": " "}]}'
+expect FAIL "SELECT 1;" "matches nothing any more" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": "a test"}]}'
+
+echo "check-migrations-additive-test: ok"
