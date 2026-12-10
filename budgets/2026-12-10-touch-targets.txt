@@ -1,3 +1,4 @@
-# why: every admin control reaches 44 CSS px on touch (#654 follow-up): a centred help-button hit area, a taller version link in the tablet rail, a padded section switch; measured 24149 locally, to be confirmed by CI on a merge with main 45adcdd1
+# why: every admin control reaches 44 CSS px on touch (#654 follow-up): a centred help-button hit area, a taller version link in the tablet rail, a padded section switch; measured 24149 locally, to be confirmed by CI on a merge with main 45adcdd1; theme-css: spring gains the .embed link target and a larger wrap-key hit area (about 60 B raw), measured with the render extensions test
 css 83
 editor-load 85
+theme-css 95
