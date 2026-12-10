@@ -40,9 +40,10 @@ function jpeg(w, h) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
 }
 
-const TOK = { a: newSecret(), a2: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret(), race: newSecret(), mixed: newSecret() };
+const TOK = { a: newSecret(), a2: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret(), race: newSecret(), mixed: newSecret(), reader: newSecret(), reader2: newSecret(), reader3: newSecret(), reader4: newSecret() };
 const SESSION = b64u(randomBytes(32));
 const WRITER_SESSION = b64u(randomBytes(32));
+const IAN_SESSION = b64u(randomBytes(32));
 let w;
 
 before(async () => {
@@ -54,9 +55,13 @@ before(async () => {
       (111, 'rl-sid', 'rl-sid', 'Sid', 'writer', NULL, NULL, ${T}, ${T}),
       (112, 'rl-eve', 'rl-eve', 'Eve', 'writer', NULL, NULL, ${T}, ${T}),
       (113, 'rl-max', 'rl-max', 'Max', 'writer', NULL, NULL, ${T}, ${T}),
-      (114, 'rl-meg', 'rl-meg', 'Meg', 'writer', NULL, NULL, ${T}, ${T});`,
+      (114, 'rl-meg', 'rl-meg', 'Meg', 'writer', NULL, NULL, ${T}, ${T}),
+      (115, 'rl-rae', 'rl-rae', 'Rae', 'writer', NULL, NULL, ${T}, ${T}),
+      (116, 'rl-ray', 'rl-ray', 'Ray', 'writer', NULL, NULL, ${T}, ${T}),
+      (117, 'rl-ian', 'rl-ian', 'Ian', 'writer', NULL, NULL, ${T}, ${T});`,
     `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(SESSION))}, 101, ${T}, ${T + DAY}),
-      (${sq(sha256hex(WRITER_SESSION))}, 102, ${T}, ${T + DAY});`,
+      (${sq(sha256hex(WRITER_SESSION))}, 102, ${T}, ${T + DAY}),
+      (${sq(sha256hex(IAN_SESSION))}, 117, ${T}, ${T + DAY});`,
     `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
       (21, 110, 'bot-a', ${sq(sha256hex(TOK.a))}, 'writer', ${T}, NULL, NULL),
       (20, 110, 'bot-a2', ${sq(sha256hex(TOK.a2))}, 'writer', ${T}, NULL, NULL),
@@ -67,7 +72,11 @@ before(async () => {
       (26, 101, 'owner-cli', ${sq(sha256hex(TOK.owner))}, 'owner', ${T}, NULL, NULL),
       (27, 112, 'encoder', ${sq(sha256hex(TOK.backfill))}, 'writer', ${T}, NULL, NULL),
       (28, 102, 'racer', ${sq(sha256hex(TOK.race))}, 'writer', ${T}, NULL, NULL),
-      (29, 113, 'mixer', ${sq(sha256hex(TOK.mixed))}, 'writer', ${T}, NULL, NULL);`,
+      (29, 113, 'mixer', ${sq(sha256hex(TOK.mixed))}, 'writer', ${T}, NULL, NULL),
+      (30, 115, 'reader', ${sq(sha256hex(TOK.reader))}, 'read', ${T}, NULL, NULL),
+      (31, 115, 'reader-2', ${sq(sha256hex(TOK.reader2))}, 'read', ${T}, NULL, NULL),
+      (32, 116, 'reader-3', ${sq(sha256hex(TOK.reader3))}, 'read', ${T}, NULL, NULL),
+      (33, 117, 'reader-4', ${sq(sha256hex(TOK.reader4))}, 'read', ${T}, NULL, NULL);`,
   ].join("\n");
   w = await startWorker();
   // The sample posts first: seeding them empties the database.
@@ -205,6 +214,54 @@ describe("search", () => {
     }
     assert.equal((await search("pot plain", ip)).status, 429);
     assert.equal((await search("pot token", ip, { authorization: `Bearer ${TOK.a}` })).status, 200, "a valid token");
+  });
+});
+
+describe("token reads (#672)", () => {
+  test("the 301st read from one token in a minute is 429 api.rate_limited, for its user's other tokens and MCP reads too; another user's token still reads; writes are not used up", async () => {
+    await freshWindow(30);
+    for (let i = 0; i < 300; i++) {
+      const r = await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader });
+      assert.equal(r.status, 200, `read ${i + 1}: ${r.text}`);
+    }
+    const over = await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader });
+    assert.equal(over.status, 429, over.text);
+    assert.deepEqual(over.json, { error: "api.rate_limited" });
+    // One count per user: a second token buys no more reads, and an MCP read tool shares it.
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader2 })).status, 429);
+    const mcp = await fetch(`${w.url}/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOK.reader2}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "post_list", arguments: { limit: 1 } } }),
+    }).then((r) => r.text());
+    assert.match(mcp, /api\.rate_limited/);
+    // Another user's token reads.
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader3 })).status, 200);
+    // Reads are counted apart from writes: this user's write budget is untouched.
+    assert.equal(w.query("SELECT COUNT(*) AS n FROM rate_counts WHERE key = 'write:user:115'")[0].n, 0);
+  });
+});
+
+describe("token reads of /media (#672)", () => {
+  test("the 301st /media read with a token in a minute is 429 with Retry-After; a signed-in session is not counted", async () => {
+    await freshWindow(30);
+    w.exec(`INSERT INTO media (id, r2_key, mime, bytes, width, height, created_at) VALUES (950, 'rl-none', 'image/png', 10, 1, 1, ${T})`);
+    const read = (headers) => fetch(`${w.url}/media/950`, { headers }).then(async (r) => (await r.arrayBuffer(), r));
+    for (let i = 0; i < 300; i++) {
+      const r = await read({ authorization: `Bearer ${TOK.reader4}` });
+      assert.notEqual(r.status, 429, `read ${i + 1}`);
+    }
+    const over = await read({ authorization: `Bearer ${TOK.reader4}` });
+    assert.equal(over.status, 429);
+    assert.equal(over.headers.get("retry-after"), "60");
+    // The same count as /api/v1 reads: the user's other route is limited too.
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader4 })).status, 429);
+    // The same user signed in is not a token: its session reads while its token is refused.
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader4 })).status, 429);
+    for (let i = 0; i < 3; i++) assert.notEqual((await read({ cookie: `${COOKIE}=${IAN_SESSION}` })).status, 429);
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { cookie: IAN_SESSION })).status, 200);
+    // A reader with no credentials is never counted, however many.
+    for (let i = 0; i < 310; i++) assert.notEqual((await read({})).status, 429, `anonymous read ${i + 1}`);
   });
 });
 
