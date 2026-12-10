@@ -43,7 +43,7 @@ h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-sp
 .post-head h1::after { content: ""; display: block; width: 6rem; height: 1px; margin: var(--u) auto 0; background: linear-gradient(90deg, transparent, var(--c-text-2) 25%, var(--c-text-2) 75%, transparent); }
 .standfirst { font-style: italic; font-size: 1.12em; max-width: 30em; margin: var(--u) auto 0; color: var(--c-text-2); }
 .cover { margin: calc(var(--u) * 2) 0 0 !important; }
-.cover img { border-radius: 2px; box-shadow: 0 1px 0 var(--c-rule), 0 14px 28px -20px color-mix(in srgb, var(--c-text) 55%, transparent); }
+.cover img { border-radius: 2px; box-shadow: 0 1px 0 var(--c-rule), 0 14px 28px -20px light-dark(color-mix(in srgb, var(--c-text) 55%, transparent), color-mix(in srgb, black 70%, transparent)); }
 .toc { font: var(--t-sm)/1.5 var(--ty-font); }
 @media (min-width: 40rem) { .toc { max-width: 22em; margin-inline: auto; } }
 [dir="rtl"] .toc > ol { border-left: 0; border-right: 2px solid var(--c-rule); }
