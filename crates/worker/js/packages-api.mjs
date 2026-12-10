@@ -10,8 +10,8 @@
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
-import { Fail, checkedDocument, declaredHosts, packageInvalid, sha256 } from "./packages-check.mjs";
-import { checkIdentity, expectIn, readCache, readOffer, updatePlan, withUpdates } from "./packages-update.mjs";
+import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
+import { checkHosts, checkIdentity, documentHostsIn, expectIn, readCache, readOffer, updatePlan, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -132,10 +132,7 @@ const MAX_CONCURRENT_READS = 6;
 async function readHosts(MEDIA, docKey) {
   const obj = await MEDIA.get(docKey);
   if (!obj) throw packageInvalid("the document is not in storage");
-  const doc = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
-  const m = plainObject(doc) && plainObject(doc.files) && typeof doc.files["plugin.toml.json"] === "string" ? JSON.parse(doc.files["plugin.toml.json"]) : null;
-  if (!plainObject(m)) throw packageInvalid("the document has no plugin.toml");
-  return declaredHosts(m);
+  return documentHostsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
 }
 
 /**
@@ -367,8 +364,16 @@ async function zipOpen({ json }, { DB, MEDIA }, body) {
   if (expect) checkIdentity(r.ok, expect);
   const { kind, id, document, files, signer } = r.ok;
   await checkPin(DB, kind, id, signer);
+  // Before any file is stored: a refused plugin update leaves nothing behind.
+  if (expect?.kind === "plugin") checkHosts(document, await replacedHosts(DB, MEDIA, id, expect.from), expect);
   for (const [sha, bytes] of files) await storeBlob(MEDIA, sha, bytes);
   return { kind, document: new TextDecoder("utf-8", { ignoreBOM: true }).decode(document), signer: signer && { keyId: signer.keyId, key: signer.key } };
+}
+
+/** The declared hosts of plugin `id`@`from`, the version an update replaces; `[]` when gone or unreadable. */
+async function replacedHosts(DB, MEDIA, id, from) {
+  const row = await packageRow(DB, "plugin", id, from);
+  return (row && (await documentHosts(MEDIA, row))) ?? [];
 }
 
 // The signer zip_open answered, as the wasm hands it back.

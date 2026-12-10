@@ -287,6 +287,10 @@ stable_codes! {
         // accepted: refused there (`reason`: a status, a redirect to a refused address, a
         // timeout). Nothing was stored.
         PackageDownloadFailed => "package.download_failed",
+        // A plugin update declares outside hosts the version it replaces did not: the owner must
+        // accept exactly those (`accept_hosts`) first. `extra.hosts` lists them. Nothing was
+        // installed or activated.
+        PackageHostsAdded => "package.hosts_added",
     }
 }
 
@@ -743,6 +747,7 @@ mod tests {
         (ErrorCode::PackageNoUpdate, "package.no_update"),
         (ErrorCode::PackageUpdateUnsigned, "package.update_unsigned"),
         (ErrorCode::PackageDownloadFailed, "package.download_failed"),
+        (ErrorCode::PackageHostsAdded, "package.hosts_added"),
     ];
 
     #[test]

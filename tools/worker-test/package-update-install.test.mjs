@@ -237,12 +237,6 @@ test("an answer without a Content-Length is refused before its body is read", as
   await refused(s, 502, "package.download_failed", "no_length");
 });
 
-test("a plugin update is not offered yet: no_update, nothing fetched", async () => {
-  const hits = signed.pub.hits.length;
-  await refused(signed, 409, "package.no_update", undefined, { body: { kind: "plugin", id: "acme/lightbox" } });
-  assert.equal(signed.pub.hits.length, hits);
-});
-
 test("two updates at once install the version once: one answers 200, the other changes nothing", async () => {
   const s = signed;
   const bytes = zip("1.2.0", K);

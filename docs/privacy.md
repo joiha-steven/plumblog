@@ -18,12 +18,12 @@ answer within five seconds, your blog asks GitHub directly, and updates work the
 The counter's code is in `tools/update-counter/`. Its answer is checked like any other: a release
 is installed only if its signed checksum list and files verify, whoever relayed the news of it.
 
-## Asking installed themes for updates
+## Asking installed themes and plugins for updates
 
-*(0.1.2)* A theme can name an update address in its `theme.toml`. If one does, your blog asks that
-address for the theme's update list at most once a day. The request is a plain GET with a fixed
-generic `User-Agent` and nothing about your blog: no cookie, `Referer` or `Origin`. Cloudflare still
-adds the same `CF-Worker` header naming your domain, so the theme's publisher can see it. Anonymity
+*(0.1.2)* A theme or plugin can name an update address in its `theme.toml` or `plugin.toml`. If one
+does, your blog asks that address for its update list at most once a day. The request is a plain GET
+with a fixed generic `User-Agent` and nothing about your blog: no cookie, `Referer` or `Origin`.
+Cloudflare still adds the same `CF-Worker` header naming your domain, so the publisher can see it. Anonymity
 mode turns this check off. Nothing is installed by it; the admin only shows that an update exists.
 When you press Update in the admin, your blog downloads that update's zip from the address the list
 named, the same kind of plain GET.

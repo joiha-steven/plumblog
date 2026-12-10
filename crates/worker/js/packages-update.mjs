@@ -5,7 +5,7 @@
 // the address it cached, never one a request names.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { MAX_ROWS, isSha256, isVersion, packageId, plainObject } from "./packages.mjs";
-import { Fail, sha256 } from "./packages-check.mjs";
+import { Fail, declaredHosts, sha256 } from "./packages-check.mjs";
 
 // crates/worker/src/package_updates/mod.rs CACHE_KEY, read with the same cap.
 const CACHE_KEY = "_plumblog/package-updates/cache.json";
@@ -81,12 +81,54 @@ export async function updatePlan({ json: j }, { DB, MEDIA }) {
   return { rows: rows.map((r) => ({ version: r.version, hash: r.hash, status: r.status })), from, update, signed: row.signed === 1, pinned };
 }
 
-/** zip_open's `expect` as the wasm hands it, or null for a plain upload. */
+// crates/render/src/plugin/hosts.rs MAX_HOSTS: a list the owner accepts is never longer.
+const MAX_HOSTS = 16;
+const hostList = (v) => Array.isArray(v) && v.length <= MAX_HOSTS && v.every((h) => typeof h === "string" && h.length > 0 && h.length <= 253);
+
+/**
+ * zip_open's `expect` as the wasm hands it, or null for a plain upload: the offer, `from` (the
+ * version the update replaces) and, for a plugin, `accept_hosts` (null, or the added hosts the
+ * owner said yes to).
+ */
 export function expectIn(v) {
   if (v == null) return null;
-  const ok = plainObject(v) && (v.kind === "theme" || v.kind === "plugin") && packageId(v.id) && isVersion(v.version) && isSha256(v.sha256) && Number.isSafeInteger(v.size) && v.size > 0;
+  const offer = plainObject(v) && (v.kind === "theme" || v.kind === "plugin") && packageId(v.id) && isVersion(v.version) && isSha256(v.sha256) && Number.isSafeInteger(v.size) && v.size > 0;
+  const ok = offer && isVersion(v.from) && (v.accept_hosts == null || hostList(v.accept_hosts));
   if (!ok) throw new Fail("internal", `packages: bad expect ${JSON.stringify(v)}`);
   return v;
+}
+
+/** `capabilities.hosts` of a package document (its text), as the list shows them. */
+export function documentHostsIn(text) {
+  const doc = JSON.parse(text);
+  const m = plainObject(doc) && plainObject(doc.files) && typeof doc.files["plugin.toml.json"] === "string" ? JSON.parse(doc.files["plugin.toml.json"]) : null;
+  if (!plainObject(m)) throw new Error("the document has no plugin.toml");
+  return declaredHosts(m);
+}
+
+/** The hosts `next` declares that `old` did not, sorted and once each. */
+export const addedHosts = (next, old) => [...new Set(next.filter((h) => !old.includes(h)))].sort();
+
+/**
+ * A plugin update never talks to a new outside host without the owner's yes (issue #456 item
+ * 4): the hosts the update declares that the replaced version (`old`, its declared hosts; `[]`
+ * when it cannot be read, so every host counts as new) did not must be exactly the
+ * `accept_hosts` the owner confirmed, else 409 `package.hosts_added` with them. Removed hosts
+ * need no question; with none added, `accept_hosts` is not looked at.
+ */
+export function checkHosts(document, old, expect) {
+  let next;
+  try {
+    next = documentHostsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(document));
+  } catch (e) {
+    throw offerInvalid("document", `the update's plugin document cannot be read: ${e?.message ?? e}`);
+  }
+  const added = addedHosts(next, old);
+  if (added.length === 0) return;
+  const accepted = expect.accept_hosts == null ? null : [...new Set(expect.accept_hosts)].sort();
+  if (accepted && accepted.length === added.length && accepted.every((h, i) => h === added[i])) return;
+  const asked = accepted ? `; the hosts accepted (${accepted.join(", ") || "none"}) are not those` : "";
+  throw new Fail("package.hosts_added", `${expect.id}@${expect.version} adds outside hosts ${added.join(", ")}${asked}; nothing was installed`, undefined, { hosts: added });
 }
 
 const offerInvalid = (reason, detail) => new Fail("package.invalid", `${detail}; nothing was stored`, undefined, { reason });

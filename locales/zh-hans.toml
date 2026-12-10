@@ -2186,6 +2186,9 @@ update_err_hash = "下载的文件与作者发布的不一致，所以已被拒�
 update_err_size = "下载的文件大小与作者发布的不一致，所以已被拒绝。没有任何改动。"
 update_err_invalid = "这个更新不是本博客能安装的包，所以已被拒绝。没有任何改动。"
 update_err_download = "无法从作者的网站下载更新。请稍后再试。没有任何改动。"
+update_hosts_q = "允许 {id} {version} 连接新的网站吗？"
+update_hosts_hint = "这个更新会连接你现在的版本没有用到的外部网站。启用后，博客页面会从这些网站加载内容并向它们发送数据，你登录时也一样。只有信任它们时才更新。"
+update_hosts_yes = "允许并更新"
 
 [admin.status]
 draft = "草稿"
@@ -3226,6 +3229,7 @@ package_in_use = "未移除主题或插件的这个版本：它正在使用，�
 package_no_update = "更新被拒绝：当前版本没有可用的更新"
 package_update_unsigned = "更新在等待站长确认：这个包没有签名"
 package_download_failed = "更新被拒绝：无法下载它的文件"
+package_hosts_added = "一个插件更新在等待博主同意：它会连接新的外部网站"
 settings_languages_over_budget = "站点语言的修改被拒绝：它会超出某个令牌或账号的每日写入上限"
 settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免费套餐的每日数据库写入次数"
 settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"

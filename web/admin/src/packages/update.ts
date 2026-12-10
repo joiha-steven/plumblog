@@ -3,10 +3,12 @@
  * shown only when the list row carries `update`, the update the daily check found. The question shows the version, the
  * download size and the author's changelog as plain text (never markup: it comes from the author's site). An unsigned
  * package is updated only after the owner says so: the row's `signed: false` says it up front, and a
- * `package.update_unsigned` answer turns the same question into Update anyway.
+ * `package.update_unsigned` answer turns the same question into Update anyway. A plugin update that talks to outside
+ * hosts its version in place does not is refused (`package.hosts_added`, decision 2026-12-10-plugin-updates): the
+ * question then lists those hosts, and its confirm sends the same request again with exactly them as `accept_hosts`.
  */
 
-import type { Api, ApiError } from "../api/client";
+import type { Api, ApiError, JsonBody } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, openPop, toast } from "../ui";
@@ -66,27 +68,27 @@ function sizeText(bytes: number): string {
   return new Intl.NumberFormat(lang, { style: "unit", unit: "megabyte", maximumFractionDigits: mb < 10 ? 1 : 0 }).format(Math.max(mb, 0.1));
 }
 
-/** The question: version, size, What's new as text, the unsigned warning when it applies, and its answer line. */
-function question(r: UpdateRow, offer: Offer, warn: HTMLElement, msg: HTMLElement, buttons: HTMLElement): HTMLElement {
+/** The question's lines: version, size, What's new as text. */
+function offerLines(r: UpdateRow, offer: Offer): HTMLElement[] {
   // Plain text only (`.pk-news` keeps its line breaks): the changelog is the author's words, never markup.
   const news = h("div", { class: "hint pk-news" });
   news.textContent = offer.changelog.trim() || t("admin.packages.update_news_none");
-  return h(
-    "div",
-    { class: "confirm" },
-    h(
-      "div",
-      { class: "confirm-q" },
-      h("strong", {}, t("admin.packages.update_q", { id: r.id, version: offer.version })),
-      h("p", { class: "hint" }, t("admin.packages.update_size", { size: sizeText(offer.size) })),
-      h("p", { class: "hint" }, t("admin.packages.update_hint")),
-      h("strong", {}, t("admin.packages.update_news")),
-      news,
-      warn,
-    ),
-    msg,
-    buttons,
-  );
+  return [
+    h("strong", {}, t("admin.packages.update_q", { id: r.id, version: offer.version })),
+    h("p", { class: "hint" }, t("admin.packages.update_size", { size: sizeText(offer.size) })),
+    h("p", { class: "hint" }, t("admin.packages.update_hint")),
+    h("strong", {}, t("admin.packages.update_news")),
+    news,
+  ];
+}
+
+/** The second question's lines: the outside hosts the update adds, one per line, as text (they come from the author's zip). */
+function hostsLines(r: UpdateRow, offer: Offer, hosts: string[]): HTMLElement[] {
+  return [
+    h("strong", { class: "pk-hosts-q" }, t("admin.packages.update_hosts_q", { id: r.id, version: offer.version })),
+    h("p", { class: "hint" }, t("admin.packages.update_hosts_hint")),
+    h("ul", { class: "pk-hosts" }, ...hosts.map((host) => h("li", {}, host))),
+  ];
 }
 
 /** Opens the question for `r`'s update; Update sends it once, whatever the clicks. */
@@ -96,6 +98,9 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
   const msg = h("div", { class: "auth-alert", role: "alert" });
   const go = h("button", { class: "btn primary", type: "button" }, unsigned ? t("admin.packages.update_anyway") : t("admin.packages.update_yes"));
   const stay = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
+  const q = h("div", { class: "confirm-q" }, ...offerLines(r, offer), warn);
+  // The added hosts the owner was shown and said yes to; null until the server asks.
+  let hosts: string[] | null = null;
   let sending = false;
   go.addEventListener("click", () => {
     if (sending || x.busy()) return;
@@ -103,7 +108,9 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
     sending = true;
     go.disabled = stay.disabled = true;
     const unlock = x.lock();
-    const body = unsigned ? { kind: r.kind, id: r.id, accept_unsigned: true } : { kind: r.kind, id: r.id };
+    const body: JsonBody = { kind: r.kind, id: r.id };
+    if (unsigned) body["accept_unsigned"] = true;
+    if (hosts) body["accept_hosts"] = hosts;
     const end = (): void => {
       sending = false;
       go.disabled = stay.disabled = false;
@@ -126,6 +133,15 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
             go.textContent = t("admin.packages.update_anyway");
             return void (msg.textContent = "");
           }
+          const added = (res.error.hosts ?? []).filter((x): x is string => typeof x === "string");
+          if (res.error.code === "package.hosts_added" && added.length) {
+            // The second question: these hosts, then the same request again with exactly them. Asked again if the
+            // set changed meanwhile, never sent with hosts the owner was not shown.
+            hosts = added;
+            q.replaceChildren(...hostsLines(r, offer, hosts), warn);
+            go.textContent = t("admin.packages.update_hosts_yes");
+            return void (msg.textContent = "");
+          }
           msg.textContent = updateRefusal(res.error, x.offline());
         },
         (e: unknown) => {
@@ -135,7 +151,7 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
       )
       .finally(end);
   });
-  openPop(anchor, question(r, offer, warn, msg, h("div", { class: "btn-row end" }, stay, go)), t("admin.packages.update_q", { id: r.id, version: offer.version }));
+  openPop(anchor, h("div", { class: "confirm" }, q, msg, h("div", { class: "btn-row end" }, stay, go)), t("admin.packages.update_q", { id: r.id, version: offer.version }));
 }
 
 /** The row's Update to X button, or null when the list found no update for it. */
