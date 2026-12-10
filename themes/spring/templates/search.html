@@ -7,21 +7,21 @@
 {% block main %}
 {#- A plain GET form: search works without JS and every result page has its own URL. #}
 <form class="search" role="search" action="{{ site.search_url }}" method="get">
-  <h1 class="search-title"><label for="search_q">{{ t("search.title") }}</label></h1>
-  <div class="search-row">
-    <input class="field" id="search_q" name="q" type="search" value="{{ query }}" enterkeyhint="search" autocomplete="off" spellcheck="false"{% if not query %} autofocus{% endif %}>
-    <button class="btn" type="submit">{{ t("search.submit") }}</button>
-  </div>
+<h1 class="search-title"><label for="search_q">{{ t("search.title") }}</label></h1>
+<div class="search-row">
+<input class="field" id="search_q" name="q" type="search" value="{{ query }}" enterkeyhint="search" autocomplete="off" spellcheck="false"{% if not query %} autofocus{% endif %}>
+<button class="btn" type="submit">{{ t("search.submit") }}</button>
+</div>
 </form>
 {%- if query %}
 <p class="search-count" role="status">
-  {%- if more %}{{ t("search.count_more", count=results | length, query=query) }}
-  {#- i18n: search.count_one search.count_other #}
-  {%- elif results %}{{ t("search.count_one" if results | length == 1 else "search.count_other", count=results | length, query=query) }}
-  {%- else %}{{ t("search.none", query=query) }}{% endif %}</p>
+{%- if more %}{{ t("search.count_more", count=results | length, query=query) }}
+{#- i18n: search.count_one search.count_other #}
+{%- elif results %}{{ t("search.count_one" if results | length == 1 else "search.count_other", count=results | length, query=query) }}
+{%- else %}{{ t("search.none", query=query) }}{% endif %}</p>
 {%- if results %}
 <ol class="posts">
-  {%- for post in results %}{{ entry(post, loop.index, theme.options.list_images, 2) }}{% endfor %}
+{%- for post in results %}{{ entry(post, loop.index, theme.options.list_images, 2) }}{% endfor %}
 </ol>
 {%- endif %}
 {%- else %}

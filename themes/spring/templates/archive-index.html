@@ -7,9 +7,9 @@
 {{- cloud_list(years, ordered=true) }}
 {%- else %}
 <ul class="index-list">
-  {%- for y in years %}
-  <li><a href="{{ y.url }}">{{ y.year }}</a><span class="count">{{ t("browse.posts", count=y.count) }}</span></li>
-  {%- endfor %}
+{%- for y in years %}
+<li><a href="{{ y.url }}">{{ y.year }}</a><span class="count">{{ t("browse.posts", count=y.count) }}</span></li>
+{%- endfor %}
 </ul>
 {%- endif %}
 {% endblock %}
