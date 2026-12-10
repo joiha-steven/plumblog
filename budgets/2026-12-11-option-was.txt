@@ -3,5 +3,5 @@
 wasm-raw 14234
 # why: the `was` rename documentation in the theme guide grew the guides bundle; measured 45410 by CI on a merge with main (job 149538155486), then add 48 more as main drifted (job 149580824308)
 guides-js 78
-# why: the options answer and the `was` check are Worker code, which also grows the gzip size of the wasm; measured 1697863 by CI on a merge with main (job 149553522629)
-wasm-gzip 2875
+# why: the options answer and the `was` check are Worker code, which also grows the gzip size of the wasm; measured 1697863 by CI on a merge with main (job 149553522629), then add 3591 more as main grew (job 149597966020)
+wasm-gzip 6466
