@@ -953,12 +953,14 @@ async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
 // 5 110, `/vi/` 70, tag 70, series 70, author 70; search 3,372; `/tag` and `/series` index 3
 // each. Before (one language, ARCHITECTURE): home 571 and 611 for count + rows, tag 4,560,
 // series 391, author 571, search 2,668, indexes 3.
+// With each row's author (a `users` primary-key read, one row a row; measured by CI on D1):
+// home page 1 85, page 5 125, `/vi/` 86, tag 85, series 83, author 85.
 const BOUND_COUNT: u64 = 2;
-const BOUND_HOME_P1: u64 = 80;
-const BOUND_HOME_P5: u64 = 120;
-const BOUND_TAG: u64 = 80;
-const BOUND_SERIES: u64 = 80;
-const BOUND_AUTHOR: u64 = 80;
+const BOUND_HOME_P1: u64 = 90;
+const BOUND_HOME_P5: u64 = 130;
+const BOUND_TAG: u64 = 90;
+const BOUND_SERIES: u64 = 87;
+const BOUND_AUTHOR: u64 = 90;
 const BOUND_SEARCH: u64 = 3_500;
 const BOUND_INDEX: u64 = 4;
 const BOUND_VERSIONS: u64 = 60;
