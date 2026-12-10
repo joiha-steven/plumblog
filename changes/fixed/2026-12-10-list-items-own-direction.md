@@ -1,0 +1,1 @@
+- In right-to-left posts (Arabic, Hebrew) a list item or table cell written in another script now takes its own direction, so its punctuation and list number sit on the right side. Existing posts pick this up when re-rendered with `blog posts rerender`.
