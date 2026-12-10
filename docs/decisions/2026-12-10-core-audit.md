@@ -26,10 +26,10 @@ Sizes are lines of Rust/TS counted on 2026-12-10 (tests included). Per-feature w
 
 ## Opened issues (one per move worth doing)
 
-1. Measure wasm bytes per feature (twiggy or `cargo bloat`), so every later move has a real number. No code change.
-2. Build-time gate for comments and outgoing webhooks (cargo features, default on), so a site that never uses them ships a smaller Worker.
-3. Serve the bundled default theme from outside the wasm.
-4. Embed only the locales a site needs.
+1. #719: Measure wasm bytes per feature (twiggy or `cargo bloat`), so every later move has a real number. No code change.
+2. #720: Build-time gate for comments and outgoing webhooks (cargo features, default on), so a site that never uses them ships a smaller Worker.
+3. #721: Serve the bundled default theme from outside the wasm.
+4. #722: Embed only the locales a site needs.
 
 ## Not recommended
 
