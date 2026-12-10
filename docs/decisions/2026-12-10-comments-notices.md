@@ -12,7 +12,7 @@ phase C6; this is the part that needs no sending domain.
   a delay of up to 10 minutes (the owner accepted it, 2026-12-10). The daily run skips it (its
   subrequest budget is the daily jobs'); its comments go in the next run.
 - **Nothing is announced twice, nothing is lost.** Each webhook has `comment_cursor`, the newest
-  comment id it was told about (migration 0042, additive: a default). The delivery insert and the
+  comment id it was told about (migration 0043, additive: a default). The delivery insert and the
   cursor move are one D1 batch, each guarded by "the cursor is still what I read", so overlapping
   runs queue it once, and a failed batch moves nothing: the next run tries again (a worker test
   makes the insert fail with a trigger). A webhook starts from the newest comment waiting
