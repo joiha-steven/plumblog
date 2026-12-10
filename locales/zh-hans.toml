@@ -1160,6 +1160,7 @@ media_clean_copy_mismatch = "图片 {id}：清理后的副本 {key} 缺失或与
 media_clean_missing = "在删除旧文件之前已停止：图片当前使用的文件缺失（{list}）。没有删除任何旧文件。请用 blog restore --media 恢复它们，然后再次运行 blog media clean。"
 media_clean_unrecovered = "一个批次中途停止且无法还原（{error}）。运行 {run}，图片 {ids}：部分文章可能仍引用旧文件（{keys}）而显示为损坏；这些文件已保留。请用 blog restore 恢复本次运行所做的备份，然后再次运行 blog media clean。"
 site_api = "站点没有给出 blog 需要的答复：{detail}。"
+site_too_old = "这个博客比当前的 `blog` 命令旧，还没有这项功能。请先运行 `blog deploy` 把博客更新到最新，再试一次。没有改动任何内容。"
 restore_unconfirmed = "没有做任何改动。恢复 {path} 会替换整个数据库（如上所列），并取消正在运行的查询。如果你确实要这样做，请加上 --yes 再运行一次同样的命令。"
 restore_unreadable = "无法读取 {path}：{reason}。没有做任何改动。"
 restore_site_backup_none = "媒体存储桶中（{prefix} 下）没有已完成的每周备份。请开启每周备份插件并等待它首次运行，或从文件恢复。没有做任何改动。"
