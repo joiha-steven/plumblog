@@ -47,7 +47,7 @@ Paths are from the repo root. "Test" names the test that fails if the control go
 | Cache key is version + path, never the query | `crates/worker/src/pages/cache.rs` | `tools/worker-test/entry.test.mjs` "the Cache API key is...", "the query string is not part of the key" |
 | One canonical URL per page | `crates/worker/src/pages/routes.rs` | `crates/worker/src/pages/tests.rs` `routes_parse_to_one_canonical_url`; fuzz target `redirects` |
 
-The reader CSP sets no `script-src`: themes may ship any script and run with the site's trust. Why a script policy cannot help yet: `docs/decisions/2026-12-10-reader-script-policy.md`.
+Reader pages get a `script-src` built from their own markup (inline scripts by hash, external ones by origin, plus enabled plugins' declared hosts): a script that is not in what the theme and plugins printed does not run. An installed theme or plugin is still trusted code and prints what it likes: `docs/decisions/2026-12-10-reader-script-policy.md`.
 
 ### Admin session
 

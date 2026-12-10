@@ -1510,3 +1510,27 @@ fn a_toggle_sheet_and_what_it_reads_are_checked() {
         assert!(err.contains(want), "{from:?}: want {want:?} in {err:?}");
     }
 }
+
+#[test]
+fn an_enabled_plugin_that_declares_hosts_has_them_named_at_the_end_of_the_page() {
+    // The Worker reads this comment for the reader script policy and removes it before serving.
+    let files = edit(&hello(), "plugin.toml", |t| {
+        format!("{t}\n[capabilities]\nhosts = [\"cdn.example.com\"]\n")
+    });
+    let theme = theme_with(&spring(), vec![plugin(&files).unwrap()]).unwrap();
+    let (on, problems) = theme.with_options(&[], &[("hello".into(), vec![])]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let html = home(&on).html;
+    assert!(
+        html.ends_with(&format!(
+            "{}cdn.example.com-->",
+            plumblog_render::SCRIPT_HOSTS_MARK
+        )),
+        "{}",
+        &html[html.len().saturating_sub(120)..]
+    );
+    assert!(
+        !home(&theme).html.contains("pb-script-hosts"),
+        "a disabled plugin names nothing"
+    );
+}

@@ -1,28 +1,30 @@
-# Reader pages get no `script-src` (for now)
+# Reader pages get a script policy built from their own markup
 
-**Question.** Can the reader CSP (`crates/worker/js/entry.mjs`, `secure`) allow only the
-core's and the active theme's own scripts and block the rest?
+**Question.** Can the reader CSP (`crates/worker/js/entry.mjs`, `secure`) allow only the scripts
+a page really prints?
 
-**Answer: not usefully today.**
+**Answer: yes, and it is built where the page is rendered (issue #714).** A theme manifest
+declaring scripts was not needed: the markup already says which scripts a page has.
 
-1. *It would break themes and plugins.* Reader pages carry many inline scripts: the Spring
-   theme's theme-switch and `js` class script, the reading-progress and stats plugins, the
-   comments script, JSON-LD and speculation rules, and the owner's custom code. A
-   `script-src` that allows them needs either a nonce or a hash for each. Pages are stored
-   whole in the Cache API and R2 and sent to many readers, so a per-request nonce would
-   break caching; hashes would have to be computed for every page from whatever a theme
-   or plugin prints, and any theme that builds a script from page data would stop working.
-2. *It would not stop the case that matters.* The risk is an installed theme or plugin that
-   is itself hostile. Its scripts are by definition "the active theme's own", so they would
-   be allowed. A policy only blocks scripts from somewhere else, and Markdown raw HTML is
-   already dropped, so there is little left for it to block.
+- At render, `pages/script_policy.rs` reads the finished page: each inline script becomes a
+  `'sha256-...'`, each external one its origin (`'self'` for the site's own files), speculation
+  rules get the keyword and a hash (Chrome blocks them with the keyword alone), JSON-LD gets
+  nothing. The enabled plugins' declared hosts are added, so a script such a plugin loads at run
+  time keeps working; the renderer hands them over as a comment at the end of the page, which the
+  Worker removes before serving.
+- The directive travels in `x-plumblog-script-src`: set on the wasm answer, kept by the Cache
+  API with the page, written to the R2 copy's metadata, joined to the CSP by entry.mjs and
+  never sent as a header of its own. Cron-made copies carry it too.
+- A page the policy cannot cover (an inline event handler, a `javascript:` URL, a policy over
+  1200 bytes, the R2 metadata limit) gets no policy and a `reader.script_policy_skipped` log
+  line. A page is never served half-working.
 
-**What we did instead.** The admin now says, before the owner can pick a zip, that the
-package can act as them and that "signed" only means the same author as the previous
-version (PR "Package upload warning"). The threat model states the same.
+**What it does and does not do.** It stops a script that is not in the page's markup (a
+Markdown or template bug that lets one through). It does not make an installed theme or plugin
+less trusted: what a package prints is allowed. The upload warning (#713) covers that.
 
-**Plan, if a real script policy is wanted later.** Themes declare their scripts in the
-manifest (files and inline hashes); the render step collects the hashes of every inline
-script it prints; the CSP is built from them and cached with the page; `blog theme check`
-refuses an undeclared inline script. That is a theme-format change, so it is its own
-decision and release. Tracked in a GitHub issue.
+**Checked.** Unit tests in `script_policy.rs`; `entry.test.mjs` (hashes match the page's inline
+scripts, a cache hit carries the policy); `custom-code.test.mjs` (the owner's inline code runs,
+a handler skips the policy); `theme.test.mjs` (a pushed theme cannot add `unsafe-*`); the
+render test for the hosts comment; and a real browser pass over the home, search and post pages
+with no CSP violation.

@@ -537,7 +537,10 @@ describe("pushed theme", () => {
     const w = workers.cspbait;
     const want = (res, what) => {
       assert.equal(res.headers.get("x-plumblog-theme"), tagOf(CSP_BAIT), `${what}: the bait theme served, not the default`);
-      assert.equal(res.headers.get("content-security-policy"), READER_CSP, what);
+      // The base policy a theme cannot change, then the page's own script policy (built from its markup: never unsafe-inline or a wildcard).
+      const csp = res.headers.get("content-security-policy");
+      assert.ok(csp.startsWith(READER_CSP), `${what}: ${csp}`);
+      assert.doesNotMatch(csp.slice(READER_CSP.length), /unsafe|\*|data:/, what);
       assert.equal(res.headers.get("x-frame-options"), "DENY", what);
       assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
       assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);

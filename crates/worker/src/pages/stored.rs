@@ -18,6 +18,7 @@ pub(super) fn stored_copy(
     etag: &str,
     cache_control: &'static str,
     choice: &crate::theme_runtime::Choice,
+    script_src: Option<String>,
 ) -> Result<Option<cache::Stored>> {
     // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
     let Some(id) = crate::version_id(env).filter(|_| content_type != docs::PNG) else {
@@ -40,6 +41,7 @@ pub(super) fn stored_copy(
         theme: choice.served(),
         path: path.to_owned(),
         cf_ray: headers.get("cf-ray")?,
+        script_src,
     }))
 }
 
@@ -74,6 +76,9 @@ pub(super) async fn render_stored(
     else {
         return Ok(None);
     };
+    let (body, script_src) =
+        super::script_policy::prepare(path, content_type, body, &worker::Headers::new())
+            .map_err(|e| e.to_string())?;
     let (store, cache_control) = policy_for(content_type, status, cacheable);
     // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
     if content_type == docs::PNG {
@@ -93,5 +98,6 @@ pub(super) async fn render_stored(
         theme: choice.served(),
         path: path.to_owned(),
         cf_ray: None,
+        script_src,
     }))
 }

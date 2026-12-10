@@ -128,6 +128,11 @@ pub(crate) struct Shared {
     plugins: Vec<PluginInfo>,
 }
 
+// `Report` and the plugin hosts comment live in a child module, so they can read this one's private fields.
+#[path = "theme_hosts.rs"]
+mod hosts;
+pub use hosts::{Report, SCRIPT_HOSTS_MARK};
+
 /// What rendering needs of a loaded plugin (its templates and locales live in `env` and the
 /// `t` function).
 struct PluginInfo {
@@ -142,6 +147,8 @@ struct PluginInfo {
     css: String,
     js: Vec<String>,
     requires: Vec<String>,
+    /// `[capabilities] hosts`: where its scripts may load from at run time (see `script_hosts`).
+    hosts: Vec<String>,
 }
 
 /// One site's option values applied to the theme.
@@ -1010,7 +1017,7 @@ impl Theme {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         Ok(Report {
-            html,
+            html: self.with_script_hosts(html),
             missing: missing.0.take(),
             problems,
         })
@@ -1191,16 +1198,6 @@ struct ThemeData<'a> {
     options: &'a BTreeMap<String, Json>,
     /// The theme's `image_sizes`: the `sizes` of its images.
     image_sizes: &'a str,
-}
-
-/// One render and what the Worker should log about it.
-#[derive(Debug)]
-pub struct Report {
-    pub html: String,
-    /// `(lang, key)` asked for and found in no locale, each once (`i18n.missing_key`).
-    pub missing: Vec<(String, String)>,
-    /// Plugin partials left out of this page, one line each (`plugin.broken ...`).
-    pub problems: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -1507,6 +1504,7 @@ fn partial_env(
             css: p.css,
             js: p.js,
             requires: p.requires,
+            hosts: p.hosts,
         });
         plugin_catalogs.insert(p.name, catalogs);
     }
