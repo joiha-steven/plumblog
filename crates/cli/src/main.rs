@@ -113,7 +113,7 @@ enum Command {
         reset_credentials: bool,
         #[arg(
             long,
-            conflicts_with_all = ["file", "bundle", "build", "allow_other_site", "reset_credentials"]
+            conflicts_with_all = ["file", "allow_other_site", "reset_credentials"]
         )]
         media: bool,
         // clap waives `requires` when the required arg conflicts with one given, so the
@@ -121,7 +121,7 @@ enum Command {
         #[arg(
             long,
             requires = "media",
-            conflicts_with_all = ["file", "bundle", "build", "allow_other_site", "reset_credentials"]
+            conflicts_with_all = ["file", "allow_other_site", "reset_credentials"]
         )]
         from: Option<std::path::PathBuf>,
         #[arg(long, conflicts_with = "build")]
@@ -1037,6 +1037,9 @@ fn restore_command(text: &Text, command: Command) -> Result<String, (Code, Strin
         return restore_reset(text);
     }
     if media {
+        // Accepted so a command line written for the database restore still runs; they are
+        // not used (no migrations run when media is put back), and the owner is told once.
+        print!("{}", media_flags_note(text, bundle.is_some() || build));
         return restore_media(text, &restore::media::Options { from, yes });
     }
     restore(
@@ -1056,6 +1059,15 @@ fn restore_command(text: &Text, command: Command) -> Result<String, (Code, Strin
                 .filter(|v| !v.trim().is_empty()),
         },
     )
+}
+
+/// The line saying `--bundle` / `--build` do nothing with `--media`; empty when neither was given.
+fn media_flags_note(text: &Text, given: bool) -> String {
+    if given {
+        format!("{}\n", text.t(key!("cli.restore.media_flags_unused"), &[]))
+    } else {
+        String::new()
+    }
 }
 
 fn deploy_command(text: &Text, command: Command) -> Result<String, (Code, String)> {
@@ -1645,10 +1657,15 @@ mod tests {
         assert!(parses(&[
             "blog", "restore", "--media", "--from", "/b", "--yes"
         ]));
+        // The flags of the database restore are accepted (and ignored, with a note).
+        let note = |given| media_flags_note(&en(), given);
+        assert!(note(false).is_empty());
+        assert!(note(true).contains("--bundle") && note(true).ends_with('\n'));
+        assert!(parses(&["blog", "restore", "--media", "--bundle", "/b"]));
+        assert!(parses(&["blog", "restore", "--media", "--build", "--yes"]));
         for bad in [
             &["blog", "restore", "x.sql", "--media"][..],
             &["blog", "restore", "--media", "--reset-credentials", "--yes"],
-            &["blog", "restore", "--media", "--build"],
             &["blog", "restore", "--media", "--allow-other-site"],
             &["blog", "restore", "x.sql", "--from", "/b"],
             &["blog", "restore"],

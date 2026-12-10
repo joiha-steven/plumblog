@@ -98,6 +98,9 @@ export const ERROR_CODES = [
   "backup.failed",
   "stats.job_failed",
   "package_updates.failed",
+  "package.no_update",
+  "package.update_unsigned",
+  "package.download_failed",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -751,6 +754,12 @@ export interface Package {
   hash: string;
   status: string;
   installed_at: number;
+  update: PackageUpdate | null;
+}
+export interface PackageUpdate {
+  version: string;
+  size: number;
+  changelog: string;
 }
 export interface PackageList {
   packages: Package[];
@@ -1412,6 +1421,12 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "hash": "string",
     "status": "string",
     "installed_at": "integer",
+    "update": "shape:package_update|null",
+  },
+  "package_update": {
+    "version": "string",
+    "size": "integer",
+    "changelog": "string",
   },
   "package_list": {
     "packages": "shape:package[]",

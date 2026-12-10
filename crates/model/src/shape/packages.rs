@@ -1,9 +1,11 @@
 //! The theme-package shapes, spliced into `SHAPES` by `crate::shape`.
 
-use super::{Prop, Shape, Ty, list, p};
+use super::{Prop, Shape, Ty, list, nullable, p};
 
 /// An installed package version. `status`: `active`, `previous` (what a rollback activates)
-/// or `installed`; `installed_at` in ms.
+/// or `installed`; `installed_at` in ms. `update`: in the list only, on the row the daily check
+/// found an update for (the active one, else the version it checked); absent otherwise, never
+/// null on the wire.
 const PACKAGE_PROPS: &[Prop] = &[
     p("kind", Ty::Str),
     p("id", Ty::Str),
@@ -11,6 +13,15 @@ const PACKAGE_PROPS: &[Prop] = &[
     p("hash", Ty::Str),
     p("status", Ty::Str),
     p("installed_at", Ty::Int),
+    nullable("update", Ty::Shape("package_update")),
+];
+
+/// An update `POST /api/v1/packages/update` can install: its version, the zip's size in bytes
+/// and the publisher's changelog (plain text, at most 4,000 characters).
+const UPDATE_PROPS: &[Prop] = &[
+    p("version", Ty::Str),
+    p("size", Ty::Int),
+    p("changelog", Ty::Str),
 ];
 
 const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];
@@ -19,6 +30,12 @@ pub(super) const PACKAGE: Shape = Shape {
     name: "package",
     extends: None,
     props: PACKAGE_PROPS,
+};
+
+pub(super) const UPDATE: Shape = Shape {
+    name: "package_update",
+    extends: None,
+    props: UPDATE_PROPS,
 };
 
 pub(super) const LIST: Shape = Shape {

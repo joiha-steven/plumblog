@@ -975,6 +975,7 @@ pub const SHAPES: &[Shape] = &[
     backup::OK,
     backup::ERROR,
     packages::PACKAGE,
+    packages::UPDATE,
     packages::LIST,
 ];
 
