@@ -18,7 +18,7 @@ pub(crate) struct Fonts {
     pub(crate) vars_css: Option<String>,
     /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
     #[serde(default)]
-    editor_css: Option<String>,
+    pub(crate) editor_css: Option<String>,
     /// The admin ships this set's font files already: the editor CSS leaves the rules out.
     #[serde(default)]
     editor_baked: bool,
@@ -54,6 +54,14 @@ impl Fonts {
                         .as_ref()
                         .map(|c| c.replace("{{fonts}}", &fonts_url)),
                     vars_css: f.vars_css.clone(),
+                    // A style's variable block is whole (every token the editor reads), so
+                    // the editor's sheet for the style is built from it, as for the theme.
+                    editor_css: Some(crate::editor_css::for_theme(
+                        f.vars_css.as_deref(),
+                        f.faces_css.as_deref(),
+                        f.editor_baked,
+                        &fonts_url,
+                    )),
                     preload: urls(&f.preload),
                     preload_by_lang: f
                         .preload_by_lang

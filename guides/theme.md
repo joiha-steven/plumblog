@@ -29,7 +29,8 @@ write bumps the content version, so cached pages refresh at once.
 ## Making or changing a theme
 
 A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets/`, `locales/`;
-`blog guide contract` lists every rule. Work in the site folder, never in plumblog's `themes/`.
+`blog guide contract` lists every rule. Work in the site folder, never in plumblog's `themes/`. Changing a
+theme someone else made? Its next update replaces your changes: give your copy its own `id` in `theme.toml`.
 
 1. `blog theme new paper` copies the default theme into `paper/` as theme `paper`.
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
@@ -46,8 +47,7 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
    ```
 6. Deploy-based: `blog theme push`, `blog theme rollback` (`--to <id>`), `push --default`.
 
-Every theme file is public: no tokens, keys or private notes (check refuses the obvious ones).
-Deploys keep a pushed theme; on `deploy.theme_unrecoverable` push again (`--theme-default` only
+Every theme file is public: no tokens, keys or private notes (check refuses the obvious ones). Deploys keep a pushed theme; on `deploy.theme_unrecoverable` push again (`--theme-default` only
 if the owner asks). If an installed theme fails to load, the default shows: install a new version.
 
 Rules a theme must keep: colors only through tokens with light and dark values, text colors at

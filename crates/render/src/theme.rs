@@ -133,7 +133,7 @@ pub(crate) struct Shared {
     preload: Vec<String>,
     preload_by_lang: BTreeMap<String, Vec<String>>,
     /// A style choice's own type (`[typography.styles]`), by `option:value`.
-    style_fonts: BTreeMap<String, Fonts>,
+    pub(crate) style_fonts: BTreeMap<String, Fonts>,
     js: Vec<String>,
     catalogs: Arc<Catalogs>,
     plugins: Vec<PluginInfo>,
@@ -159,7 +159,7 @@ struct PluginInfo {
 
 /// One site's option values applied to the theme.
 #[derive(Clone)]
-struct Look {
+pub(crate) struct Look {
     css: String,
     /// A chosen value's `sizes`, replacing the theme's `image_sizes`.
     sizes: Option<String>,
@@ -171,7 +171,7 @@ struct Look {
     js: Vec<String>,
     plugins: Vec<ActivePlugin>,
     /// The picked style choice's key in `Shared::style_fonts`, when it has its own type.
-    fonts: Option<String>,
+    pub(crate) fonts: Option<String>,
 }
 
 /// An enabled plugin as its partials see it (`plugin.name`, `plugin.options`).
@@ -192,7 +192,7 @@ struct ActivePlugin {
 #[derive(Clone)]
 pub struct Theme {
     pub(crate) shared: Arc<Shared>,
-    look: Look,
+    pub(crate) look: Look,
 }
 
 /// Keys one render asked for that exist nowhere, passed to the template `t` function through

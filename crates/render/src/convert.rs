@@ -259,6 +259,7 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
             serde_json::json!({
                 "faces_css": p.faces_css(Scope::All),
                 "vars_css": p.editor_vars(),
+                "editor_baked": style.font_set.as_deref() == Some(plumblog_typography::ADMIN_SET),
                 "preload": preload,
                 "preload_by_lang": preload_by_lang,
             }),
