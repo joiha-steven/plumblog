@@ -7,3 +7,5 @@ wasm-raw 13774
 packages 303
 # why: the guides bundle carries the generated API reference, which lists the new POST /api/v1/packages/update route; measured 45361 by CI on a merge with main (job 149426474241)
 guides-js 30
+# why: the update route and its checks are Worker code, which also grows the gzip size of the wasm; measured 1697878 by CI on a merge with main (job 149547698198)
+wasm-gzip 2890
