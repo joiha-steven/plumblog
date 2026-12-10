@@ -164,6 +164,7 @@
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
   "upgrade.test.mjs": 37.2,
+  "upgrade-window.test.mjs": 20,
   "restore-golden.test.mjs": 36.5,
   "update-interrupt.test.mjs": 32
  },
@@ -221,6 +222,7 @@
   ],
   "4": [
    "folder-redirect-literal.test.mjs",
+   "upgrade-window.test.mjs",
    "admin-comments-threads.test.mjs",
    "admin-comments.test.mjs",
    "admin-posts-strip.test.mjs",

@@ -96,7 +96,7 @@ function jpegHeader(width, height) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
 }
 
-async function uploadMedia(api, m) {
+export async function uploadMedia(api, m) {
   const bytes = m.jpeg_header ? jpegHeader(m.width, m.height) : fixtureFile(m.file);
   // Width and height are for pictures only; a PDF or a video has none.
   const q = new URLSearchParams({ name: m.name, mime: m.mime, ...(m.width ? { width: m.width, height: m.height } : {}), alt: m.alt, sha256: sha256hex(bytes) });

@@ -98,11 +98,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libavif-bin
           python3 -m pip install --user --break-system-packages pillow==11.3.0
-      # upgrade.test.mjs (shard 7, shards.json) starts from signed release assets
+      # The tests that call released() (upgrade, upgrade-window) start from signed release assets
       # (tools/worker-test/fixtures/upgrade/releases.json pins each sha256; the test checks it and
-      # fails on a failed download, so a cache miss elsewhere only costs a download).
+      # fails on a failed download, so a cache miss only costs a download). Which shards run them
+      # is read from shards.json, so a rebalance never leaves one without the cache.
+      - name: Does this shard start from released assets?
+        id: releases
+        if: matrix.shard != 1
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const files = require("./tools/worker-test/shards.json").shards[process.argv[1]] ?? [];
+            if (files.some((f) => fs.readFileSync("tools/worker-test/" + f, "utf8").includes("released("))) console.log("needed=true");
+          ' "${{ matrix.shard }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: matrix.shard == 7
+        if: steps.releases.outputs.needed == 'true'
         with:
           path: ~/.cache/plumblog-releases
           key: releases-${{ hashFiles('tools/worker-test/fixtures/upgrade/releases.json') }}
