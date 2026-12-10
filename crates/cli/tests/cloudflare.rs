@@ -407,7 +407,21 @@ impl TempDir {
         Self(p)
     }
 
+    /// The token file as the guide says to keep it: owner-only (an open one is a warning).
     fn write_env(&self, tok: &str) {
+        self.write_env_mode(tok, 0o600);
+    }
+
+    #[cfg(unix)]
+    fn write_env_mode(&self, tok: &str, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let f = self.0.join(".env");
+        std::fs::write(&f, format!("CLOUDFLARE_API_TOKEN={tok}\n")).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fn write_env_mode(&self, tok: &str, _mode: u32) {
         std::fs::write(self.0.join(".env"), format!("CLOUDFLARE_API_TOKEN={tok}\n")).unwrap();
     }
 }
@@ -429,6 +443,12 @@ fn blog_lang(dir: &TempDir, base: &str, lang: &str) -> Output {
         .env_remove("CLOUDFLARE_API_TOKEN")
         .env_remove("CLOUDFLARE_ACCOUNT_ID")
         .env("PLUMBLOG_CF_API_BASE", base)
+        // The machine's own git configuration must not change what the warning says.
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap()
 }
@@ -511,6 +531,83 @@ fn blog_binary_never_shows_the_token() {
     let dir = TempDir::new();
     let out = blog(&dir, &fake.base);
     assert!(String::from_utf8_lossy(&out.stderr).contains("CLOUDFLARE_API_TOKEN"));
+}
+
+/// Issue #677: an env file other users can read is warned about, in the chosen language, on
+/// stderr, with the run going on and the token nowhere; a 0600 file says nothing.
+#[cfg(unix)]
+#[test]
+fn an_env_file_open_to_others_is_warned_about() {
+    let fake = Fake::start(one_account());
+    let dir = TempDir::new();
+    dir.write_env_mode(GOOD, 0o644);
+    for lang in ["en", "vi"] {
+        let out = blog_lang(&dir, &fake.base, lang);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stderr}");
+        let want = Text::new(lang).t(plumblog_i18n::key!("cli.warn.env_readable"), &[]);
+        assert!(stderr.contains(&want), "{lang}: {stderr}");
+        assert!(want.contains("chmod 600"), "{want}");
+        assert_no_token(&out, &dir, GOOD);
+    }
+    dir.write_env_mode(GOOD, 0o600);
+    let out = blog_lang(&dir, &fake.base, "en");
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    for k in [
+        plumblog_i18n::key!("cli.warn.env_readable"),
+        plumblog_i18n::key!("cli.warn.env_in_git"),
+    ] {
+        assert!(
+            !stderr.contains(&Text::new("en").t(k, &[])),
+            "no warning at 0600: {stderr}"
+        );
+    }
+}
+
+/// Issue #677: inside a git repository that does not ignore `.env`, `blog` says it could be
+/// committed (in the chosen language) and goes on; once git ignores it, it says nothing.
+#[test]
+fn an_env_file_in_a_git_repo_that_does_not_ignore_it_is_warned_about() {
+    let git = |dir: &TempDir, args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir.0)
+            .args(args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    let fake = Fake::start(one_account());
+    let dir = TempDir::new();
+    if !git(&dir, &["init", "-q"]) {
+        eprintln!("SKIPPED an_env_file_in_a_git_repo...: no working git");
+        return;
+    }
+    dir.write_env(GOOD);
+    for lang in ["en", "vi"] {
+        let out = blog_lang(&dir, &fake.base, lang);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stderr}");
+        let want = Text::new(lang).t(plumblog_i18n::key!("cli.warn.env_in_git"), &[]);
+        assert!(stderr.contains(&want), "{lang}: {stderr}");
+        assert_no_token(&out, &dir, GOOD);
+    }
+    std::fs::write(dir.0.join(".gitignore"), ".env\n").unwrap();
+    let out = blog_lang(&dir, &fake.base, "en");
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains(&Text::new("en").t(plumblog_i18n::key!("cli.warn.env_in_git"), &[])),
+        "ignored by git: no warning: {stderr}"
+    );
 }
 
 #[test]

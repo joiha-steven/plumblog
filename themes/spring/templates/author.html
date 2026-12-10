@@ -3,14 +3,14 @@
 {%- block title %}{{ t("post.page_title", title=author.name, site=site.title) }}{% endblock %}
 {% block main %}
 <h1 class="list-title" dir="auto">{{ author.name }}</h1>
-{%- set layout = theme.options.list_layout %}
-<ol class="posts{% if layout != "list" %} cards {{ layout }}{% endif %}">
-  {%- for post in posts %}{{ entry(post, loop.index, theme.options.list_images, 2, layout) }}{% endfor %}
+{%- set layout = "magazine-rows" if theme.options.style == "magazine" else theme.options.list_layout %}
+<ol class="posts{% if layout != "list" %}{% if layout not in ["magazine", "magazine-rows"] %} cards{% endif %} {{ layout }}{% endif %}">
+{%- for post in posts %}{{ entry(post, loop.index, theme.options.list_images, 2, layout) }}{% endfor %}
 </ol>
 {%- if older_url or newer_url %}
 <nav class="older" aria-label="{{ t("home.pages") }}">
-  {%- if newer_url %}<a href="{{ newer_url }}" rel="prev">{{ t("home.newer_posts") }}</a>{% endif %}
-  {%- if older_url %}<a href="{{ older_url }}" rel="next">{{ t("home.older_posts") }}</a>{% endif %}
+{%- if newer_url %}<a href="{{ newer_url }}" rel="prev">{{ t("home.newer_posts") }}</a>{% endif %}
+{%- if older_url %}<a href="{{ older_url }}" rel="next">{{ t("home.older_posts") }}</a>{% endif %}
 </nav>
 {%- endif %}
 {% endblock %}

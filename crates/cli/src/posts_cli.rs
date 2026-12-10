@@ -28,7 +28,8 @@ pub(crate) fn help(c: clap::Command, text: &Text) -> clap::Command {
 
 /// `blog posts rerender`: one line per batch, then a summary.
 pub(crate) fn rerender(text: &Text, dry_run: bool) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {

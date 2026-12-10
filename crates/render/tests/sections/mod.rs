@@ -204,7 +204,11 @@ fn rust_tag() -> Link {
 }
 
 fn nav_html(html: &str) -> &str {
-    let at = html.find("<nav class=\"site-nav\"").expect("site nav");
+    // Magazine draws the same links in its nameplate row (`nav.sections`).
+    let at = html
+        .find("<nav class=\"site-nav\"")
+        .or_else(|| html.find("<nav class=\"sections\""))
+        .expect("site nav");
     let end = html[at..].find("</nav>").unwrap();
     &html[at..at + end]
 }
@@ -231,7 +235,9 @@ fn spring_pages_are_byte_identical_with_no_section_flagged() {
             assert!(!html.contains("kicker\""), "{style}: a kicker");
         }
         assert!(
-            nav_html(&tagged[0]).ends_with("<a href=\"/about\">About</a>\n        "),
+            nav_html(&tagged[0])
+                .trim_end()
+                .ends_with("<a href=\"/about\">About</a>"),
             "{style}: nav is the owner's items only: {}",
             nav_html(&tagged[0])
         );

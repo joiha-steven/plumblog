@@ -1,11 +1,11 @@
-/* BOOK: long-form reading, essays and serials. A printed page: warm paper (deep ink in the dark),
-   serif text with old-style numerals, a title page for each post, a drop cap, a roman numeral over each section title, a table of contents for a home.
-   Loaded after style.css; its type (Source Serif 4, text and display) comes from the Book font
-   set through `[typography.styles.style.book]`.
-
-   Rhythm: one unit, u, is the body line (--ty-line). Every vertical space below is a multiple of
-   u/2, so lines of different blocks sit on one grid and a heading is nearer its section than the
-   text above it (3u above a chapter title, 1u below; 2u above h3, .5u below). */
+/* BOOK: long-form reading. A printed page: warm paper (deep ink in the dark),
+serif text with old-style numerals, a title page for each post,
+a drop cap, a roman numeral over each section title, a table of contents for a home.
+Loaded after style.css; its type (Source Serif 4) comes from the Book font set (`[typography.styles.style.book]`).
+Rhythm: one unit, u, is the body line (--ty-line).
+Every vertical space is a multiple of u/2, so
+lines of different blocks sit on one grid and a heading is nearer its section than the text above it
+(3u above a chapter title, 1u below; 2u above h3, .5u below). */
 :root {
   --u: var(--ty-line);
   --ty-gap: var(--u);
@@ -19,106 +19,101 @@
 }
 
 /* The set title: the name in the display cut over a small ornament; the tools under it. */
-.site-head { justify-content: center; flex-direction: column; gap: 0; padding-top: calc(var(--u) * 1.5); }
-.site-head .site-name { flex: none; overflow: visible; white-space: normal; text-align: center; font: 600 clamp(1.7rem, 1.2rem + 2vw, 2.7rem)/1.15 var(--ty-head-font); }
+.site-head{justify-content:center;flex-direction:column;gap:0;padding-top:calc(var(--u) * 1.5)}
+.site-head .site-name{flex:none;overflow:visible;white-space:normal;text-align:center;font:600 clamp(1.7rem, 1.2rem + 2vw, 2.7rem)/1.15 var(--ty-head-font)}
 .site-head .site-name::after { content: ""; display: block; height: calc(var(--u) * .5); width: 9rem; margin: calc(var(--u) * .5) auto 0; background:
   linear-gradient(var(--c-text-2), var(--c-text-2)) left center / calc(50% - .7rem) 1px no-repeat,
   linear-gradient(var(--c-text-2), var(--c-text-2)) right center / calc(50% - .7rem) 1px no-repeat,
   radial-gradient(circle, var(--c-accent) 2.4px, transparent 3px) center / .6rem .6rem no-repeat; }
-.site-nav { margin: 0; }
-.foot-credit, .foot-links { font: var(--t-sm) var(--ty-font); letter-spacing: .02em; }
-.comments .count { font-family: var(--ty-font); }
+.site-nav{margin:0}
+.foot-credit, .foot-links{font:var(--t-sm) var(--ty-font);letter-spacing:.02em}
+.comments .count{font-family:var(--ty-font)}
 
 /* The title page: a meta line, the title, a rule, an italic standfirst. */
-.post-head { text-align: center; padding-top: var(--u); margin-bottom: calc(var(--u) * 3); }
-.post-head .meta { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; clip-path: none; letter-spacing: .02em; }
-.post-head .meta > * { margin-inline-end: 0; }
-.post-head .meta > * + *::before { position: static; width: auto; margin: 0 .55em; }
-.post-head .meta > .lang-chips { margin-inline: .6em; }
-.post-head .meta > .byline { margin-inline-start: .9em; }
-.post-head .meta.series { font-style: italic; font-variant-caps: normal; letter-spacing: .02em; }
-.lang-chips a { border: 0; min-height: 0; padding: 0; border-bottom: 1px dotted currentColor; font: inherit; letter-spacing: .02em; color: var(--c-text-2); }
-.lang-chips a::after { inset: -12px -6px; }
-h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-spacing: -.012em; text-wrap: balance; margin-top: var(--u); }
-/* Post page kicker: the same ~.3em gap above the title as a list row. The base 44px link and the
-   title's own top margin made it ~30px; the finger-sized target moves to an invisible ::after. */
-.post-head .kicker a { position: relative; min-height: 0; min-width: 0; }
-.post-head .kicker a::after { content: ""; position: absolute; inset: calc((1lh - var(--tap)) / 2) -12px; }
-.post-head .kicker + h1 { margin-top: 0; }
-.post-head h1::after { content: ""; display: block; width: 6rem; height: 1px; margin: var(--u) auto 0; background: linear-gradient(90deg, transparent, var(--c-text-2) 25%, var(--c-text-2) 75%, transparent); }
-.standfirst { font-style: italic; font-size: 1.12em; max-width: 30em; margin: var(--u) auto 0; color: var(--c-text-2); }
-.cover { margin: calc(var(--u) * 2) 0 0 !important; }
+.post-head{text-align:center;padding-top:var(--u);margin-bottom:calc(var(--u) * 3)}
+.post-head .meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;clip-path:none;letter-spacing:.02em}
+.post-head .meta > *{margin-inline-end:0}
+.post-head .meta > * + *::before{position:static;width:auto;margin:0 .55em}
+.post-head .meta > .lang-chips{margin-inline:.6em}
+/* An item reads in its own direction (style.css), which would put its separator at the item's far edge: as a flex item the separator follows the page's direction instead. */
+.post-head .meta > :not(.byline, .lang-chips){display:inline-flex;align-items:baseline}
+.post-head .meta > .byline{margin-inline-start:.9em}
+.post-head .meta.series{font-style:italic;font-variant-caps:normal;letter-spacing:.02em}
+.lang-chips a{border:0;min-height:0;padding:0;border-bottom:1px dotted currentColor;font:inherit;letter-spacing:.02em;color:var(--c-text-2)}
+.lang-chips a::after{inset:-12px -6px}
+h1{font-size:clamp(2.4rem, 1.6rem + 3.4vw, 4rem);line-height:1.1;letter-spacing:-.012em;text-wrap:balance;margin-top:var(--u)}
+/* Post page kicker: the same ~.3em gap above the title as a list row. The base 44px link and the title's own top margin made it ~30px; the finger-sized target moves to an invisible ::after. */
+.post-head .kicker a{position:relative;min-height:0;min-width:0}
+.post-head .kicker a::after{content:"";position:absolute;inset:calc((1lh - var(--tap)) / 2) -12px}
+.post-head .kicker + h1{margin-top:0}
+.post-head h1::after{content:"";display:block;width:6rem;height:1px;margin:var(--u) auto 0;background:linear-gradient(90deg, transparent, var(--c-text-2) 25%, var(--c-text-2) 75%, transparent)}
+.standfirst{font-style:italic;font-size:1.12em;max-width:30em;margin:var(--u) auto 0;color:var(--c-text-2)}
+.cover{margin:calc(var(--u) * 2) 0 0 !important}
 /* Square corners on every image, the print way. */
-.cover img, .prose figure img, video { border-radius: 0; }
-.cover img { box-shadow: 0 1px 0 var(--c-rule), 0 14px 28px -20px light-dark(color-mix(in srgb, var(--c-text) 55%, transparent), color-mix(in srgb, black 70%, transparent)); }
-.toc { font: var(--t-sm)/1.5 var(--ty-font); }
+.cover img, .prose figure img, video{border-radius:0}
+.cover img{box-shadow:0 1px 0 var(--c-rule), 0 14px 28px -20px light-dark(color-mix(in srgb, var(--c-text) 55%, transparent), color-mix(in srgb, black 70%, transparent))}
+.toc{font:var(--t-sm)/1.5 var(--ty-font)}
 /* The contents block is centred as one unit (heading over the list, rule inside), every width. */
-.toc > ol { inline-size: fit-content; max-inline-size: 100%; margin-inline: auto; }
-[dir="rtl"] .toc > ol { border-left: 0; border-right: 2px solid var(--c-rule); }
-.toc h2 { font-style: italic; letter-spacing: 0; margin-bottom: calc(var(--u) * .5); text-align: center; }
+.toc > ol{inline-size:fit-content;max-inline-size:100%;margin-inline:auto}
+.toc h2{font-style:italic;letter-spacing:0;margin-bottom:calc(var(--u) * .5);text-align:center}
 
-/* The page: ragged right (a theme may not set hyphens, and justified text without them leaves rivers),
-   paragraphs indented rather than spaced. */
-.prose { counter-reset: chapter; }
-.prose p { margin: 0; }
-.prose p + p { text-indent: 1.6em; }
-.prose p + :not(p, h2, h3, h4), .prose :not(p, h2, h3, h4) + p { margin-top: var(--u); }
+/* The page: ragged right (a theme may not set hyphens, and justified text without them leaves rivers), paragraphs indented rather than spaced. */
+.prose{counter-reset:chapter}
+.prose p{margin:0}
+.prose p + p{text-indent:1.6em}
+.prose p + :not(p, h2, h3, h4), .prose :not(p, h2, h3, h4) + p{margin-top:var(--u)}
 /* The opening: a drop cap in the accent, three lines tall. */
-.prose:not(:lang(ja)):not(:lang(zh)):not(:lang(ko)):not(:lang(ar)):not(:lang(he)):not(:lang(fa)) > p:first-child::first-letter { float: inline-start; font: 600 4.6em/.74 var(--ty-head-font); padding: .06em .1em 0 0; padding-inline: 0 .1em; color: var(--c-accent); }
-.prose > p:first-child { text-indent: 0; }
+.prose:not(:lang(ja)):not(:lang(zh)):not(:lang(ko)):not(:lang(ar)):not(:lang(he)):not(:lang(fa)) > p:first-child::first-letter{float:inline-start;font:600 4.6em/.74 var(--ty-head-font);padding:.06em .1em 0 0;padding-inline:0 .1em;color:var(--c-accent)}
+.prose > p:first-child{text-indent:0}
 /* Chapters: a roman numeral over each section title; 3u above, 1u below. */
-.prose h2 { counter-increment: chapter; text-align: center; text-wrap: balance; margin: calc(var(--u) * 3) 0 var(--u); }
-.prose h2::before { content: counter(chapter, upper-roman); display: block; margin-bottom: calc(var(--u) * .5); font: 600 .6em/1 var(--ty-font); letter-spacing: .32em; text-indent: .32em; color: var(--c-accent); }
-.prose h3 { font-style: italic; font-weight: 500; margin: calc(var(--u) * 2) 0 calc(var(--u) * .5); }
-.prose h2 + h3 { margin-top: var(--u); }
+.prose h2{counter-increment:chapter;text-align:center;text-wrap:balance;margin:calc(var(--u) * 3) 0 var(--u)}
+.prose h2::before{content:counter(chapter, upper-roman);display:block;margin-bottom:calc(var(--u) * .5);font:600 .6em/1 var(--ty-font);letter-spacing:.32em;text-indent:.32em;color:var(--c-accent)}
+.prose h3{font-style:italic;font-weight:500;margin:calc(var(--u) * 2) 0 calc(var(--u) * .5)}
+.prose h2 + h3{margin-top:var(--u)}
 /* List items a quarter line apart (the one space that is not a multiple of half the line). */
-.prose li { margin-block: 0; }
-.prose li + li, .prose li > :is(ul, ol) { margin-top: calc(var(--u) * .25); }
-blockquote { border: 0; padding: 0 1.6em; font-style: italic; color: var(--c-text-2); }
-hr { width: auto; height: auto; margin: calc(var(--u) * 2) 0; background: none; text-align: center; border: 0; }
-hr::before { content: "\00b7   \00b7   \00b7"; white-space: pre; letter-spacing: .3em; color: var(--c-text-2); }
-.code { background: none; border: 1px solid var(--c-rule); }
-figcaption { margin-top: calc(var(--u) * .5); text-align: center; font-style: italic; }
-.sidenote { font-style: italic; }
-.sidenote-n { font-style: normal; }
-.footnotes { margin-top: calc(var(--u) * 3); padding-top: var(--u); }
-.footnotes li { margin-block: calc(var(--u) * .5); }
+.prose li{margin-block:0}
+.prose li + li, .prose li > :is(ul, ol){margin-top:calc(var(--u) * .25)}
+blockquote{border:0;padding:0 1.6em;font-style:italic;color:var(--c-text-2)}
+hr{width:auto;height:auto;margin:calc(var(--u) * 2) 0;background:none;text-align:center;border:0}
+hr::before{content:"\00b7   \00b7   \00b7";white-space:pre;letter-spacing:.3em;color:var(--c-text-2)}
+.code{background:none;border:1px solid var(--c-rule)}
+figcaption{margin-top:calc(var(--u) * .5);text-align:center;font-style:italic}
+.sidenote{font-style:italic}
+.sidenote-n{font-style:normal}
+.footnotes{margin-top:calc(var(--u) * 3);padding-top:var(--u)}
+.footnotes li{margin-block:calc(var(--u) * .5)}
 
 /* Home: a table of contents. Title, dotted leader, date; the description under it in roman. */
-.intro { text-align: center; font-style: italic; margin: var(--u) auto calc(var(--u) * 2); max-width: 30em; }
-.posts.pinned { margin-bottom: calc(var(--u) * 2); padding-bottom: calc(var(--u) * 2); border-bottom: 1px solid var(--c-rule); }
-.year-label { justify-content: center; text-align: center; margin-bottom: var(--u); font: 600 1.1em/1 var(--ty-head-font); letter-spacing: .14em; font-variant-numeric: oldstyle-nums; }
-.year-label::after { display: none; }
-.year:not(:last-of-type) { margin-bottom: calc(var(--u) * 2); }
-.posts { display: grid; gap: calc(var(--u) * 1.5); }
-.entry { display: grid; grid-template-columns: 1fr auto; column-gap: .5em; align-items: baseline; color: inherit; text-decoration: none; }
-.entry > :not(.thumb) { grid-column: 1 / -1; }
-.entry-title { font: 500 1.12em/1.35 var(--ty-font); letter-spacing: 0; display: flex; gap: .5em; align-items: baseline; grid-column: 1 !important; }
-.entry-title::after { content: ""; flex: 1; min-width: 2em; border-bottom: 1px dotted var(--c-text-2); transform: translateY(-.3em); }
-.entry:hover .entry-title { color: var(--c-accent); }
-.entry .meta { grid-column: 2 !important; grid-row: 1; margin: 0; font-style: italic; font-variant-caps: normal; letter-spacing: 0; }
+.intro{text-align:center;font-style:italic;margin:var(--u) auto calc(var(--u) * 2);max-width:30em}
+.posts.pinned{margin-bottom:calc(var(--u) * 2);padding-bottom:calc(var(--u) * 2);border-bottom:1px solid var(--c-rule)}
+.year-label{justify-content:center;text-align:center;margin-bottom:var(--u);font:600 1.1em/1 var(--ty-head-font);letter-spacing:.14em;font-variant-numeric:oldstyle-nums}
+.year-label::after{display:none}
+.year:not(:last-of-type){margin-bottom:calc(var(--u) * 2)}
+.posts{display:grid;gap:calc(var(--u) * 1.5)}
+.entry{display:grid;grid-template-columns:1fr auto;column-gap:.5em;align-items:baseline;color:inherit;text-decoration:none}
+.entry > :not(.thumb){grid-column:1 / -1}
+.entry-title{font:500 1.12em/1.35 var(--ty-font);letter-spacing:0;display:flex;gap:.5em;align-items:baseline;grid-column:1 !important}
+.entry-title::after{content:"";flex:1;min-width:2em;border-bottom:1px dotted var(--c-text-2);transform:translateY(-.3em)}
+.entry:hover .entry-title{color:var(--c-accent)}
+.entry .meta{grid-column:2 !important;grid-row:1;margin:0;font-style:italic;font-variant-caps:normal;letter-spacing:0}
 /* Unscoped: also matches the post page's kicker and meta; safe only while .post-head is not a grid. */
-.kicker ~ .meta { grid-row: 2; }
-.entry .meta span:not(.lang-badge, .pin) { display: none; }
-.entry .meta { display: flex; gap: .5em; justify-content: flex-end; }
-.entry .meta .pin { order: -1; color: var(--c-accent); }
-.entry .meta .pin::after { content: " \00b7"; }
+.kicker ~ .meta{grid-row:2}
+.entry .meta span:not(.lang-badge, .pin){display:none}
+.entry .meta{display:flex;gap:.5em;justify-content:flex-end}
+.entry .meta .pin{order:-1;color:var(--c-accent)}
+.entry .meta .pin::after{content:" \00b7"}
 /* Phones: the date goes on its own line under the title, so the title keeps the full width. */
 @media (max-width: 30rem) {
-  .entry-title::after { display: none; }
-  .entry-title { grid-column: 1 / -1 !important; }
-  .entry .meta { grid-column: 1 / -1 !important; grid-row: auto; justify-content: flex-start; font-size: .9em; color: var(--c-text-2); }
+  .entry-title::after{display:none}
+  .entry-title{grid-column:1 / -1 !important}
+  .entry .meta{grid-column:1 / -1 !important;grid-row:auto;justify-content:flex-start;font-size:.9em;color:var(--c-text-2)}
 }
-.entry .meta > * { margin: 0; }
-.entry .excerpt { font-size: .93em; line-height: 1.55; margin: calc(var(--u) * .25) 0 0; color: var(--c-text-2); max-width: 30em; }
-.thumb { display: none; }
-@media (min-width: 64rem) { .year { display: block; margin-left: 0; } }
+.entry .meta > *{margin:0}
+.entry .excerpt{font-size:.93em;line-height:1.55;margin:calc(var(--u) * .25) 0 0;color:var(--c-text-2);max-width:30em}
+.thumb{display:none}
+@media (min-width: 64rem){.year{display:block;margin-left:0}}
 
-/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
-   stroke whose edges wander (two edge layers repeating at different lengths, so the wobble never
-   lines up), a lighter second pass near the top, and ends that thin out; an underline like a
-   pen line, slightly tilted and thinning at one end. Each fragment of a wrapped highlight gets its own stroke.
-   An unknown color stays yellow. */
+/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker stroke with wandering edges and a lighter second pass; an underline like a tilted pen line. Each fragment of a wrapped highlight gets its own stroke. An unknown color stays yellow. */
 mark {
   --mark: var(--c-mark-yellow);
   --pass: color-mix(in srgb, var(--mark) 55%, transparent);
@@ -134,7 +129,7 @@ mark {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-mark[data-color="green"] { --mark: var(--c-mark-green); }
-mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+mark[data-color="green"]{--mark:var(--c-mark-green)}
+mark[data-color="pink"]{--mark:var(--c-mark-pink)}
 /* On a marker, links and note numbers keep the text color, so any accent stays readable. */
-mark a, mark a:hover, mark .fnref a { color: inherit; }
+mark a, mark a:hover, mark .fnref a{color:inherit}

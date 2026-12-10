@@ -25,7 +25,7 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
     const names = (): Promise<readonly string[]> =>
       (list ??= getOnce<Zones>(api, "/api/v1/timezones").then((z) => (z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [])));
     // The form's second chunk (images, plan, languages, anonymity, saving, the jump links), fetched beside the values.
-    const more = Promise.all([import("./settings-general-more"), loadArea("general")]).then(
+    const more = Promise.all([import("./settings-general-more"), loadArea("general"), loadArea("genmore")]).then(
       ([m]) => ({ m }),
       (e: unknown) => ({ e }),
     );

@@ -1,13 +1,10 @@
 /* spring theme. Colors come only from --c-* tokens (theme.toml); everything else is here. */
 
-/* Type. How post text is set lives in the core `text` sheet; the fonts and tracking come from the
-   typography engine ([typography] in theme.toml, the "writer" font set), which writes the
-   --ty-* values in front of this sheet. This theme only names them for its chrome. */
+/* Type: post text is set by the core `text` sheet; fonts and tracking come from the typography engine ([typography] in theme.toml), which writes the --ty-* values in front of this sheet. */
 :root {
   --fs: var(--ty-size, clamp(1.0625rem, .95rem + .45vw, 1.1875rem));
   --lh: var(--ty-lh, 1.7);
-  /* One type scale, in steps of the body size (not em, so nesting never compounds). Mono sits one
-     step below the Inter beside it: same x-height, but wider letters read a size larger. */
+  /* One type scale, in steps of the body size (not em, so nesting never compounds). Mono sits one step below the Inter beside it: same x-height, but wider letters read a size larger. */
   --t-xs: calc(var(--fs) * .8125); /* labels on controls, mono beside small text */
   --t-sm: var(--ty-sm, calc(var(--fs) * .875)); /* meta, nav, captions, notes, tables, code */
   --t-md: var(--ty-md, calc(var(--fs) * 1.125)); /* list titles, standfirst */
@@ -33,8 +30,7 @@
   --ctl: 44px;   /* buttons, menu items, icon buttons: 44 for fingers, 36 with a mouse (below) */
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.25rem; --s-6: 1.5rem; --s-7: 2rem;
   --gap-sec: 3rem; --gap-sub: 1.5rem; /* after the post: between sections, and inside one */
-  /* One state system for every control: rest = raised key, hover = lifts, pressed = sinks,
-     selected = latched (keys) or a raised key outlined on four edges (flat items). */
+  /* One state system for every control: rest = raised key, hover = lifts, pressed = sinks, selected = latched (keys) or a raised key outlined on four edges (flat items). */
   --tint-hover: color-mix(in srgb, var(--c-text) 6%, transparent); /* flat items on hover */
   --tint-press: color-mix(in srgb, var(--c-text) 8%, transparent);
   --key: light-dark(var(--c-bg), color-mix(in srgb, var(--c-text) 8%, var(--c-bg))); /* a key face */
@@ -47,12 +43,12 @@
   --features: "cv05", "cv08"; /* l with tail, I with serifs: tells I, l and 1 apart */
   color-scheme: light dark;   /* tokens use light-dark(), so this alone switches the palette */
 }
-@media (hover: hover) and (pointer: fine) { :root { --ctl: 36px; } }
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+@media (hover: hover) and (pointer: fine){:root{--ctl:36px}}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body {
   margin: 0;
   background: var(--c-bg);
@@ -66,478 +62,446 @@ body {
   text-rendering: optimizeLegibility;
   overflow-wrap: break-word;
 }
-::selection { background: color-mix(in srgb, var(--c-accent) 22%, transparent); }
+::selection{background:color-mix(in srgb, var(--c-accent) 22%, transparent)}
 :focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; } /* never removed; follows each control's own shape */
 :where(a):focus-visible { border-radius: var(--r-sm); } /* inline links get a soft box */
-img, video { max-width: 100%; height: auto; }
+img, video{max-width:100%;height:auto}
 
-.wrap { max-width: calc(var(--measure) + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
-/* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the
-   box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
-.skip { --skip-pad: min(1em, var(--gutter)); position: absolute; left: calc(max(var(--gutter), (100% - var(--measure)) / 2) - var(--skip-pad)); top: -4em; padding: .5em var(--skip-pad); background: var(--c-bg); z-index: 2; }
-.skip:focus { top: .5em; }
+.wrap{max-width:calc(var(--measure) + 2 * var(--gutter));margin-inline:auto;padding-inline:var(--gutter)}
+/* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
+.skip{--skip-pad:min(1em, var(--gutter));position:absolute;left:calc(max(var(--gutter), (100% - var(--measure)) / 2) - var(--skip-pad));top:-4em;padding:.5em var(--skip-pad);background:var(--c-bg);z-index:2}
+.skip:focus{top:.5em}
 
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
-/* The separator hangs in the gap before its item and is clipped at the line's start, so a line
-   that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
-.meta { --sep: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-3rem -3px); }
-.meta > * { position: relative; }
+/* The separator hangs in the gap before its item and is clipped at the line's start, so a line that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
+.meta{--sep:1.3em;margin:0;font-size:var(--t-sm);color:var(--c-text-2);font-feature-settings:var(--features), "tnum";clip-path:inset(-3rem -3px)}
+.meta > * { position: relative; unicode-bidi: plaintext; } /* each item is its own bidi run that reads in its own direction: a Latin date next to an Arabic label must not merge into one run and swap the separator's side */
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
-.meta.series, .comment .meta { --sep: 0px; }
+.meta.series, .comment .meta{--sep:0px}
 .comment .meta > * + *::before { content: none; } /* the core thread sheet spaces the meta items itself */
-.meta > :not(:last-child) { margin-inline-end: var(--sep); }
-.meta > * + *::before { content: "\00b7"; position: absolute; inset-inline-end: 100%; width: var(--sep); text-align: center; }
+.meta > :not(:last-child){margin-inline-end:var(--sep)}
+.meta > * + *::before{content:"\00b7";position:absolute;inset-inline-end:100%;width:var(--sep);text-align:center}
 /* Inline and box-less in height (border and padding do not grow a line box), so a badge never moves the rows. */
-.lang-badge { padding: 0 var(--s-1); border: 1px solid currentColor; border-radius: var(--r-sm); font-size: var(--t-xs); }
-/* The meta separator is drawn inside each item; a bordered badge would box it, so the badge
-   takes a gap instead. */
-.meta > .lang-badge::before { content: none; }
+.lang-badge{padding:0 var(--s-1);border:1px solid currentColor;border-radius:var(--r-sm);font-size:var(--t-xs)}
+/* The meta separator is drawn inside each item; a bordered badge would box it, so the badge takes a gap instead. */
+.meta > .lang-badge::before{content:none}
 
 .post-head .meta > :not(.byline) { white-space: nowrap; } /* a line breaks at the separators only */
 
-/* Language chips (entry.html lang_chips): the other languages a post is written in, each an
-   outlined link to that version. Sans and boxed, never the mono grey of the date beside them;
-   each at least 24px tall and, with its padding, wide (WCAG 2.5.8). After a list row they wrap as a line of their own; at
-   the end of the post's meta line they sit inline. */
-.lang-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-2) 0 0; }
-span.lang-chips { display: inline-flex; margin: 0; }
-.lang-chips a { position: relative; display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); font: 500 var(--t-xs)/1 var(--font); color: var(--c-text-2); text-decoration: none; }
-.lang-chips a:hover { color: var(--c-accent); border-color: currentColor; }
+/* Language chips (entry.html lang_chips): sans, outlined links to the other versions of a post, at least 24px tall and wide (WCAG 2.5.8). After a list row they wrap as their own line; at the end of the post's meta line they sit inline. */
+.lang-chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}
+span.lang-chips{display:inline-flex;margin:0}
+.lang-chips a{position:relative;display:inline-flex;align-items:center;min-height:24px;padding:0 var(--s-2);border:1px solid var(--c-border);border-radius:var(--r-sm);font:500 var(--t-xs)/1 var(--font);color:var(--c-text-2);text-decoration:none}
+.lang-chips a:hover{color:var(--c-accent);border-color:currentColor}
 .lang-chips a::after { content: ""; position: absolute; inset: calc((24px - var(--tap)) / 2 - 1px) 0; } /* a finger-sized target on a 24px chip */
 /* The label a screen reader says is clipped to 1px, but its text still lays out in one line past the chip, so near the right edge it ran beyond the page margin (#685). Wrapped in its 1px box it stays at the chip. */
-.lang-chips .vh { white-space: normal; overflow-wrap: anywhere; }
+.lang-chips .vh{white-space:normal;overflow-wrap:anywhere}
 
-/* Site header: one 64px row at every width, ruled off from the page like the footer: the name,
-   then search, light/dark and the menu. Menu items, the index pages and the languages live in the
-   menu panel, so the row never grows or wraps. */
+/* Site header: one 64px row at every width, ruled off like the footer: the name, search, light/dark and the menu (menu items, index pages and languages live in its panel). */
 .site-head { position: relative; display: flex; align-items: center; gap: var(--s-4); padding-block: calc((4rem - var(--tap)) / 2); } /* 64px */
 /* The rule spans the text column, not the gutters, as the footer's does. */
-.site-head::after { content: ""; position: absolute; left: var(--gutter); right: var(--gutter); bottom: 0; height: 1px; background: var(--c-rule); }
-.site-name { display: inline-flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere; font: var(--w-head) var(--t-md)/1.3 var(--ty-head-font); letter-spacing: -.01em; color: var(--c-text); text-decoration: none; }
+.site-head::after{content:"";position:absolute;left:var(--gutter);right:var(--gutter);bottom:0;height:1px;background:var(--c-rule)}
+.site-name{display:inline-flex;align-items:center;min-height:var(--tap);overflow-wrap:anywhere;font:var(--w-head) var(--t-md)/1.3 var(--ty-head-font);letter-spacing:-.01em;color:var(--c-text);text-decoration:none}
 /* A long name ends in an ellipsis; it never wraps or pushes the tools out. */
-.site-head .site-name { display: block; flex: 1 1 0; min-width: 0; line-height: var(--tap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tools { display: flex; align-items: center; gap: var(--s-1); flex: none; font-size: var(--t-sm); }
-.icon-btn { display: inline-grid; place-items: center; width: var(--ctl); height: var(--ctl); flex: none; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; font: inherit; color: var(--c-text-2); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), color var(--state), transform var(--state); }
+.site-head .site-name{display:block;flex:1 1 0;min-width:0;line-height:var(--tap);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tools{display:flex;align-items:center;gap:var(--s-1);flex:none;font-size:var(--t-sm)}
+.icon-btn{display:inline-grid;place-items:center;width:var(--ctl);height:var(--ctl);flex:none;padding:0;border:0;border-radius:var(--r-round);background:transparent;font:inherit;color:var(--c-text-2);cursor:pointer;transition:background-color var(--state), box-shadow var(--state), color var(--state), transform var(--state)}
 /* A 44px finger target around a smaller key with a mouse. */
-.icon-btn::after { content: ""; position: absolute; inset: calc((var(--ctl) - var(--tap)) / 2); border-radius: inherit; }
-.icon-btn { position: relative; }
-.icon-btn:hover, .icon-btn[aria-current="page"] { color: var(--c-text); background: var(--key); box-shadow: var(--raised); }
-.icon-btn:active { color: var(--c-text); background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
+.icon-btn::after{content:"";position:absolute;inset:calc((var(--ctl) - var(--tap)) / 2);border-radius:inherit}
+.icon-btn{position:relative}
+.icon-btn:hover, .icon-btn[aria-current="page"]{color:var(--c-text);background:var(--key);box-shadow:var(--raised)}
+.icon-btn:active{color:var(--c-text);background:var(--c-field);box-shadow:var(--pressed);transform:translateY(var(--sink))}
 /* Latched while its panel is open: down, icon lit in the accent. */
-.icon-btn[aria-expanded="true"], .menu[open] > .icon-btn { color: var(--c-accent); background: var(--c-field); box-shadow: var(--pressed); }
+.icon-btn[aria-expanded="true"], .menu[open] > .icon-btn{color:var(--c-accent);background:var(--c-field);box-shadow:var(--pressed)}
 .icon-btn svg { width: 1.25rem; height: 1.25rem; } /* one fixed size, whatever the text size around it */
 .toggle { display: none; } /* needs JS */
 .js .toggle { display: inline-grid; } /* centred like every icon button */
-.toggle .moon, [data-theme="dark"] .toggle .sun { display: none; }
-[data-theme="dark"] .toggle .moon { display: block; }
+.toggle .moon, [data-theme="dark"] .toggle .sun{display:none}
+[data-theme="dark"] .toggle .moon{display:block}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .toggle .sun { display: none; }
-  :root:not([data-theme="light"]) .toggle .moon { display: block; }
+  :root:not([data-theme="light"]) .toggle .sun{display:none}
+  :root:not([data-theme="light"]) .toggle .moon{display:block}
 }
 
-/* Menu: a popover under the header, right-aligned with the column, over the page so opening it
-   moves nothing (the search panel's recipe). Rows are flat items in the shared state system:
-   hover tints, pressed sinks, where you are is a raised key outlined on all four edges. */
-.menu > summary { list-style: none; }
-.menu > summary::-webkit-details-marker, .menu-sub > summary::-webkit-details-marker { display: none; }
-.menu .i-close, .menu[open] .i-menu { display: none; }
+/* Menu: a popover under the header, right-aligned with the column, over the page so opening it moves nothing. Rows are flat items in the shared state system. */
+.menu > summary{list-style:none}
+.menu > summary::-webkit-details-marker, .menu-sub > summary::-webkit-details-marker{display:none}
+.menu .i-close, .menu[open] .i-menu{display:none}
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
-.menu[open] .i-close { display: block; }
-.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise var(--dur-2) var(--ease); }
-.menu-panel > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-rule); }
-.menu-panel nav { display: grid; gap: 2px; }
-.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--state), box-shadow var(--state), transform var(--state); overflow-wrap: anywhere; }
-.menu-panel a:hover, .menu-sub > summary:hover { color: var(--c-text); background: var(--tint-hover); }
-.menu-panel a:active, .menu-sub > summary:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
-.menu-panel [aria-current] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
+.menu[open] .i-close{display:block}
+.menu-panel{position:absolute;z-index:10;top:calc(100% + var(--s-2));right:var(--gutter);width:min(17rem, calc(100% - 2 * var(--gutter)));padding:6px;border:1px solid var(--c-border);border-radius:var(--r-lg);background:var(--c-bg);box-shadow:var(--pop);font-size:var(--t-sm);animation:rise var(--dur-2) var(--ease)}
+.menu-panel > * + *{margin-top:6px;padding-top:6px;border-top:1px solid var(--c-rule)}
+.menu-panel nav{display:grid;gap:2px}
+.menu-panel a, .menu-panel .langs > span, .menu-sub > summary{position:relative;display:flex;align-items:center;gap:var(--s-3);min-height:var(--ctl);padding:0 var(--s-3);border-radius:var(--r-item);color:var(--c-text);font-weight:500;text-decoration:none;transition:background-color var(--state), box-shadow var(--state), transform var(--state);overflow-wrap:anywhere}
+.menu-panel a:hover, .menu-sub > summary:hover{color:var(--c-text);background:var(--tint-hover)}
+.menu-panel a:active, .menu-sub > summary:active{background:var(--tint-press);box-shadow:var(--pressed);transform:translateY(var(--sink))}
+.menu-panel [aria-current]{color:var(--c-text);background:var(--key);box-shadow:var(--selected)}
 /* Languages: a submenu row that shows the current language and opens in place. */
-.menu-sub > summary { list-style: none; cursor: pointer; }
-.menu-now { margin-left: auto; color: var(--c-text-2); }
-.menu-sub > summary::after { content: ""; flex: none; width: .45em; height: .45em; margin: 0 .15em 0 0; border: solid var(--c-text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--state); }
-.menu-sub[open] > summary::after { transform: rotate(45deg); }
+.menu-sub > summary{list-style:none;cursor:pointer}
+.menu-now{margin-inline-start:auto;color:var(--c-text-2)}
+.menu-sub > summary::after{content:"";flex:none;width:.45em;height:.45em;margin:0 .15em 0 0;border:solid var(--c-text-2);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform var(--state)}
+.menu-sub[open] > summary::after{transform:rotate(45deg)}
 /* Children keep the parent rows' box edges; only their text steps in, as admin nav children do. */
-.menu-sub .langs > a, .menu-sub .langs > span { padding-left: calc(var(--s-3) + var(--s-4)); }
+.menu-sub .langs > a, .menu-sub .langs > span{padding-inline-start:calc(var(--s-3) + var(--s-4))}
 /* Inside the panel the ring is drawn inside the row, so it never meets the panel's edge. */
-.menu-panel a:focus-visible, .menu-sub > summary:focus-visible { outline-offset: -2px; }
-.menu-sub .langs > * { color: var(--c-text-2); }
-.menu-sub .langs > [aria-current] { color: var(--c-text); }
+.menu-panel a:focus-visible, .menu-sub > summary:focus-visible{outline-offset:-2px}
+.menu-sub .langs > *{color:var(--c-text-2)}
+.menu-sub .langs > [aria-current]{color:var(--c-text)}
 
-main { padding-block: clamp(2.5rem, 7vw, 5rem) 4rem; }
+main{padding-block:clamp(2.5rem, 7vw, 5rem) 4rem}
 
 /* Titles use the display cut; h3 and below stay in the text cut. */
-h1, h2, h3, h4 { font-weight: var(--w-head); line-height: 1.25; text-wrap: balance; margin: 0; }
-h1, .feature-title, .entry-title { font-family: var(--ty-head-font); }
-h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
-.prose { --space: var(--ty-gap, calc(var(--fs) * 1.275)); }
-/* CJK: no Latin tracking anywhere. The second list names every selector here and in styles/ that
-   tightens it, so the reset outranks each; a selector that only a style option's markup has is
-   reset in that option's file, so the default page names no option class (the render test holds
-   both complete). */
-:is(:lang(ja), :lang(zh)), :is(h1, .prose h2, .prose h3, .standfirst, .site-name, .feature-title, .entry-title, .entry > .entry-title, .pager a, .related-list a, blockquote, .intro, .year-label):is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+h1, h2, h3, h4{font-weight:var(--w-head);line-height:1.25;text-wrap:balance;margin:0}
+h1, .feature-title, .entry-title{font-family:var(--ty-head-font)}
+h1{font-size:var(--t-xl);line-height:1.12;letter-spacing:-.025em}
+.prose{--space:var(--ty-gap, calc(var(--fs) * 1.275))}
+/* CJK: no Latin tracking. The second list names every selector here and in styles/ that tightens it, so the reset outranks each; an option's own selectors are reset in its file (the render test holds both complete). */
+:is(:lang(ja), :lang(zh)), :is(h1, .prose h2, .prose h3, .standfirst, .site-name, .feature-title, .entry-title, .entry > .entry-title, .pager a, .related-list a, blockquote, .intro, .year-label):is(:lang(ja), :lang(zh)){letter-spacing:0}
 /* Korean breaks between words (spaces), not inside them; a very long word still wraps. */
-:is(.prose, h1, h2, h3):lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
-p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
-.excerpt { text-wrap: pretty; }
+:is(.prose, h1, h2, h3):lang(ko){word-break:keep-all;overflow-wrap:break-word}
+p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code{margin:0 0 var(--space)}
+.excerpt{text-wrap:pretty}
 
-a { transition: color var(--state), text-decoration-color var(--state); }
+/* Right-to-left pages. Author text takes its own direction (plaintext on the elements below and the post body's blocks), so a Latin paragraph in an Arabic post reads left to right. List items keep the list's direction and native markers (the core writes dir="auto" on each <li>: #746). */
+/* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
+:is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline){unicode-bidi:plaintext}
+.excerpt, .foot-note{text-align:start}
+.prose :is(p, h2, h3, h4, h5, h6, figcaption, dt, dd, th, td){unicode-bidi:plaintext}
+/* Arabic system fonts have a small x-height next to Inter: a face of the same name as the stack's ("Geeza Pro", "Noto Naskh Arabic") scales that very font, for Arabic-script characters only. */
+@font-face{font-family:"Geeza Pro";font-weight:400;src:local("Geeza Pro Regular"), local("GeezaPro"), local("Geeza Pro");size-adjust:125%;unicode-range:U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF}
+@font-face{font-family:"Geeza Pro";font-weight:500 900;src:local("Geeza Pro Bold"), local("GeezaPro-Bold");size-adjust:125%;unicode-range:U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF}
+@font-face{font-family:"Noto Naskh Arabic";font-weight:400;src:local("Noto Naskh Arabic");size-adjust:125%;unicode-range:U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF}
+.prose:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)){line-height:1.85}
+
+a{transition:color var(--state), text-decoration-color var(--state)}
 
 /* Lists: spacing and indent are the core's. */
+/* A list item can read another direction than its list (dir="auto", #746): say `start` on the item (Safari resolves an inherited `start` with the parent's direction) and keep its marker inside its first line. */
+.prose li{text-align:start}
+.prose :is(ul, ol):dir(ltr) > li:dir(rtl), .prose :is(ul, ol):dir(rtl) > li:dir(ltr){list-style-position:inside}
 
 /* Task lists: a drawn box in the theme's language, not the browser's. */
-.prose li:has(> label > input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
-.prose li > ul > li:has(> label > input[type="checkbox"]) { margin-left: 0; } /* a nested task stays indented */
+.prose li:has(> label > input[type="checkbox"]){list-style:none;margin-inline-start:-1.4em}
+.prose li > ul > li:has(> label > input[type="checkbox"]) { margin-inline-start: 0; } /* a nested task stays indented */
 /* Centre the box on the first line; flex baseline would sit it on the baseline instead. */
-.prose label:has(> input[type="checkbox"]) { display: inline-flex; gap: .65em; align-items: flex-start; }
-.prose input[type="checkbox"] { appearance: none; -webkit-appearance: none; font: inherit; flex: none; display: inline-grid; place-content: center; width: 1.25em; height: 1.25em; margin: calc((var(--lh) - 1.25) * .5em) 0 0; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-field); box-shadow: var(--inset); }
-.prose input[type="checkbox"]::before { content: ""; width: .55em; height: .3em; margin-top: -.12em; border: solid var(--c-bg); border-width: 0 0 2px 2px; transform: rotate(-45deg) scale(0); transition: transform var(--state); }
+.prose label:has(> input[type="checkbox"]){display:inline-flex;gap:.65em;align-items:flex-start}
+.prose input[type="checkbox"]{appearance:none;-webkit-appearance:none;font:inherit;flex:none;display:inline-grid;place-content:center;width:1.25em;height:1.25em;margin:calc((var(--lh) - 1.25) * .5em) 0 0;border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-field);box-shadow:var(--inset)}
+.prose input[type="checkbox"]::before{content:"";width:.55em;height:.3em;margin-top:-.12em;border:solid var(--c-bg);border-width:0 0 2px 2px;transform:rotate(-45deg) scale(0);transition:transform var(--state)}
 .prose input[type="checkbox"]:checked { background: var(--c-text); border-color: var(--c-text); box-shadow: none; } /* ink, like every selected state */
-.prose input[type="checkbox"]:checked::before { transform: rotate(-45deg) scale(1); }
-.prose label:has(> input:checked) { color: var(--c-text-2); }
+.prose input[type="checkbox"]:checked::before{transform:rotate(-45deg) scale(1)}
+.prose label:has(> input:checked){color:var(--c-text-2)}
 
-/* Alerts (renderer: div.callout[data-kind]): a bar and a label in the kind's color on the code
-   surface (callout-* tokens, checked >= 4.5:1 there); the label text comes from post.html. */
-.callout { --k: var(--c-callout-note); --label: var(--l-callout-note, none); margin: 0 0 var(--space); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--k); border-start-end-radius: var(--r-item); border-end-end-radius: var(--r-item); background: var(--c-surface); }
-.callout[data-kind="tip"] { --k: var(--c-callout-tip); --label: var(--l-callout-tip, none); }
-.callout[data-kind="important"] { --k: var(--c-callout-important); --label: var(--l-callout-important, none); }
-.callout[data-kind="warning"] { --k: var(--c-callout-warning); --label: var(--l-callout-warning, none); }
-.callout[data-kind="caution"] { --k: var(--c-callout-caution); --label: var(--l-callout-caution, none); }
-.callout::before { content: var(--label); display: block; margin-bottom: var(--s-1); font: var(--w-strong) var(--t-sm)/1.5 var(--ty-font); color: var(--k); }
-.callout > :last-child { margin-bottom: 0; }
+/* Alerts (renderer: div.callout[data-kind]): a bar and a label in the kind's color on the code surface (callout-* tokens, checked >= 4.5:1 there); the label text comes from post.html. */
+.callout{--k:var(--c-callout-note);--label:var(--l-callout-note, none);margin:0 0 var(--space);padding:var(--s-3) var(--s-4);border-inline-start:3px solid var(--k);border-start-end-radius:var(--r-item);border-end-end-radius:var(--r-item);background:var(--c-surface)}
+.callout[data-kind="tip"]{--k:var(--c-callout-tip);--label:var(--l-callout-tip, none)}
+.callout[data-kind="important"]{--k:var(--c-callout-important);--label:var(--l-callout-important, none)}
+.callout[data-kind="warning"]{--k:var(--c-callout-warning);--label:var(--l-callout-warning, none)}
+.callout[data-kind="caution"]{--k:var(--c-callout-caution);--label:var(--l-callout-caution, none)}
+.callout::before{content:var(--label);display:block;margin-bottom:var(--s-1);font:var(--w-strong) var(--t-sm)/1.5 var(--ty-font);color:var(--k)}
+.callout > :last-child{margin-bottom:0}
 .callout :not(pre) > code, .callout pre, .callout .code { background: var(--c-bg); } /* the surface is taken: code steps to the page color */
 
 /* Section break: a short centered rule. */
-hr { border: 0; height: 1px; margin: 2.6em auto; width: 4em; background: var(--c-text-2); }
+hr{border:0;height:1px;margin:2.6em auto;width:4em;background:var(--c-text-2)}
 
 /* Code. assets/highlight.js adds the tok-* spans on the reader page (only on posts with code). */
-pre { font-family: var(--ty-mono); font-size: var(--t-sm); letter-spacing: 0; font-feature-settings: normal; }
+pre{font-family:var(--ty-mono);font-size:var(--t-sm);letter-spacing:0;font-feature-settings:normal}
 /* Inline code: a plum tint a step off the page; its size and box are the core's. */
-:not(pre) > code { border-radius: var(--r-sm); background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-code); }
-/* A block: a surface a step off the page, edged by a hairline, and a header row on every block
-   (language left, or nothing; keys right), so blocks line up and the keys never cover code or what
-   sits above the block. Code reads left to right on any page. In light mode the rule alone is too
-   faint to read as an edge, so it takes some of the border. */
-.code { --bar: 2.25rem; position: relative; direction: ltr; border: 1px solid light-dark(color-mix(in srgb, var(--c-border) 45%, var(--c-rule)), var(--c-rule)); border-radius: var(--r-item); background: var(--c-surface); }
-/* A labelled block has a header row (language, keys). A block with no language has none: its keys
-   sit in the code's top corner, their bottom on the first line's (border + pre padding + one
-   line), and highlight.js floats an empty .key-room as wide as them there, so code flows around
-   the keys and is never under them. */
-.code:not([data-lang]) .code-keys { top: calc(1px + 2.45 * var(--t-sm) - var(--h)); }
-.key-room { float: right; height: 1lh; }
-.key-room.is-full { display: block; float: none; }
-/* Line numbers: the renderer wraps each line of a 3+ line block in .ln and gives the last number's
-   digit count. A CSS counter in a sticky ::before draws them: never copied, alt text "" so screen
-   readers skip them, the gutter stays put while code scrolls under it, and a wrapped line shows
-   its number once. Terminal blocks get none: their prompts already mark the commands. */
-.code[data-digits] { --gw: 1ch; --gap: 1.5ch; --g: calc(1rem + var(--gw) + var(--gap)); }
-.code[data-digits="2"] { --gw: 2ch; }
-.code[data-digits="3"] { --gw: 3ch; }
-.code[data-digits="4"] { --gw: 4ch; }
-.code[data-digits="5"] { --gw: 5ch; }
-.code[data-digits] code { display: block; width: max-content; min-width: 100%; counter-reset: ln; }
-.code[data-digits] .is-wrapped code { width: auto; }
-.code[data-digits] .is-wrapped { text-indent: calc(var(--gw) + var(--gap) + 2ch) hanging each-line; }
-.code[data-digits] .ln::before { counter-increment: ln; content: counter(ln); content: counter(ln) / ""; display: inline-block; box-sizing: content-box; position: sticky; left: -1rem; width: var(--gw); margin-left: -1rem; padding: 0 var(--gap) 0 1rem; background: var(--c-surface); color: var(--c-text-2); text-align: right; font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
-.callout .code[data-digits] .ln::before { background: var(--c-bg); }
-/* The left scroll shades would show above and below the gutter: numbered code fades out at the
-   gutter instead (--g in the mask). */
-.code[data-digits] pre { background-size: 0 100%, 2rem 100%, 0 100%, .75rem 100%; }
-.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) { --gw: 0px; --gap: 0px; --g: 0px; }
-.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) .ln::before { content: none; }
-.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) pre { background-size: 2rem 100%, 2rem 100%, .75rem 100%, .75rem 100%; }
-.code[data-lang]::before { content: attr(data-lang); display: block; height: var(--bar); padding: 0 1rem; border-bottom: 1px solid var(--c-rule); font: var(--t-xs)/var(--bar) var(--ty-mono); color: var(--c-text-2); }
-pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-surface); color: var(--c-code); line-height: 1.6; overflow-x: auto; tab-size: 4; }
-/* Scroll edges: a shade shows at a side only while code is hidden past it (the covers scroll with
-   the text, the shades stay with the box), so a cut line reads as "scrolls", never as cut. With JS
-   the code itself fades out at that side (spring.js sets .more-start/.more-end), so no letter ends
-   on a hard cut. Wrapped (the wrap key), a long line continues indented under itself. */
-.code pre { --shade: color-mix(in srgb, var(--c-text) 20%, transparent); --fade: 4.5rem; margin: 0; border-radius: inherit; background: linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface); background-repeat: no-repeat; }
-.code pre:is(.more-start, .more-end) { mask: linear-gradient(to right, var(--c-text) var(--g, 0px), transparent calc(var(--g, 0px) + var(--m0, 0px) / 4), var(--c-text) calc(var(--g, 0px) + var(--m0, 0px)), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4)); }
-.code pre.more-start { --m0: var(--fade); }
-.code pre.more-end { --m1: var(--fade); }
+:not(pre) > code{border-radius:var(--r-sm);background:color-mix(in srgb, var(--c-accent) 10%, var(--c-surface));color:var(--c-code)}
+/* A block: a surface a step off the page with a hairline edge and a header row (language left, keys right), so keys never cover code. Code reads left to right on any page. In light mode the rule takes some of the border to read as an edge. */
+.code{--bar:2.25rem;position:relative;direction:ltr;border:1px solid light-dark(color-mix(in srgb, var(--c-border) 45%, var(--c-rule)), var(--c-rule));border-radius:var(--r-item);background:var(--c-surface)}
+/* A block with no language has no header row: its keys sit in the code's top corner and highlight.js floats an empty .key-room as wide as them, so code flows around the keys. */
+.code:not([data-lang]) .code-keys{top:calc(1px + 2.45 * var(--t-sm) - var(--h))}
+.key-room{float:right;height:1lh}
+.key-room.is-full{display:block;float:none}
+/* Line numbers: the renderer wraps each line of a 3+ line block in .ln. A CSS counter in a sticky ::before draws them: never copied, skipped by screen readers, fixed while code scrolls, shown once per wrapped line. Terminal blocks get none. */
+.code[data-digits]{--gw:1ch;--gap:1.5ch;--g:calc(1rem + var(--gw) + var(--gap))}
+.code[data-digits="2"]{--gw:2ch}
+.code[data-digits="3"]{--gw:3ch}
+.code[data-digits="4"]{--gw:4ch}
+.code[data-digits="5"]{--gw:5ch}
+.code[data-digits] code{display:block;width:max-content;min-width:100%;counter-reset:ln}
+.code[data-digits] .is-wrapped code{width:auto}
+.code[data-digits] .is-wrapped{text-indent:calc(var(--gw) + var(--gap) + 2ch) hanging each-line}
+.code[data-digits] .ln::before{counter-increment:ln;content:counter(ln);content:counter(ln) / "";display:inline-block;box-sizing:content-box;position:sticky;left:-1rem;width:var(--gw);margin-left:-1rem;padding:0 var(--gap) 0 1rem;background:var(--c-surface);color:var(--c-text-2);text-align:right;font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none}
+.callout .code[data-digits] .ln::before{background:var(--c-bg)}
+/* The left scroll shades would show above and below the gutter: numbered code fades out at the gutter instead (--g in the mask). */
+.code[data-digits] pre{background-size:0 100%, 2rem 100%, 0 100%, .75rem 100%}
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]){--gw:0px;--gap:0px;--g:0px}
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) .ln::before{content:none}
+.code:is([data-lang="console"], [data-lang="terminal"], [data-lang="shell-session"]) pre{background-size:2rem 100%, 2rem 100%, .75rem 100%, .75rem 100%}
+.code[data-lang]::before{content:attr(data-lang);display:block;height:var(--bar);padding:0 1rem;border-bottom:1px solid var(--c-rule);font:var(--t-xs)/var(--bar) var(--ty-mono);color:var(--c-text-2)}
+pre{padding:.85em 1rem;border-radius:var(--r-item);background:var(--c-surface);color:var(--c-code);line-height:1.6;overflow-x:auto;tab-size:4}
+/* Scroll edges: a shade shows at a side only while code is hidden past it, so a cut line reads as "scrolls". With JS the code fades out there (spring.js sets .more-start/.more-end). Wrapped, a long line continues indented. */
+.code pre{--shade:color-mix(in srgb, var(--c-text) 20%, transparent);--fade:4.5rem;margin:0;border-radius:inherit;background:linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface);background-repeat:no-repeat}
+.code pre:is(.more-start, .more-end){mask:linear-gradient(to right, var(--c-text) var(--g, 0px), transparent calc(var(--g, 0px) + var(--m0, 0px) / 4), var(--c-text) calc(var(--g, 0px) + var(--m0, 0px)), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4))}
+.code pre.more-start{--m0:var(--fade)}
+.code pre.more-end{--m1:var(--fade)}
 .code pre:focus-visible { mask: none; } /* the fade would eat the focus ring */
-.code pre.is-wrapped { white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 2ch hanging each-line; }
-.tok-keyword, .tok-tag { color: var(--c-syn-keyword); }
-.tok-string { color: var(--c-syn-string); }
-.tok-number, .tok-constant { color: var(--c-syn-number); }
-.tok-function { color: var(--c-syn-function); }
-.tok-type, .tok-builtin { color: var(--c-syn-type); }
-.tok-property, .tok-attr { color: var(--c-syn-property); }
-.tok-punct, .tok-operator { color: var(--c-syn-punct); }
-.tok-comment { color: var(--c-syn-comment); }
+.code pre.is-wrapped{white-space:pre-wrap;overflow-wrap:anywhere;text-indent:2ch hanging each-line}
+.tok-keyword, .tok-tag{color:var(--c-syn-keyword)}
+.tok-string{color:var(--c-syn-string)}
+.tok-number, .tok-constant{color:var(--c-syn-number)}
+.tok-function{color:var(--c-syn-function)}
+.tok-type, .tok-builtin{color:var(--c-syn-type)}
+.tok-property, .tok-attr{color:var(--c-syn-property)}
+.tok-punct, .tok-operator{color:var(--c-syn-punct)}
+.tok-comment{color:var(--c-syn-comment)}
 /* Terminal: the prompt and the output are quieter than the commands; a prompt is never selected. */
-.tok-prompt, .tok-output { color: var(--c-text-2); }
-.tok-prompt { -webkit-user-select: none; user-select: none; }
-/* The keys (wrap, copy): small keys centred in the header row (or the top corner). The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where
-   the copy key begins. */
-.code-keys { --h: 1.75rem; z-index: 1; position: absolute; top: calc((var(--bar) - var(--h)) / 2); right: .5rem; display: flex; gap: calc((var(--tap) - var(--h)) / 2); }
-.embed a { display: flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere; }
-.copy, .wrap-key { position: relative; height: var(--h); padding: 0 .6rem; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--ty-font); color: var(--c-text); cursor: pointer; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
+.tok-prompt, .tok-output{color:var(--c-text-2)}
+.tok-prompt{-webkit-user-select:none;user-select:none}
+/* The keys (wrap, copy): small keys centred in the header row (or the top corner). The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where the copy key begins. */
+.code-keys{--h:1.75rem;z-index:1;position:absolute;top:calc((var(--bar) - var(--h)) / 2);right:.5rem;display:flex;gap:calc((var(--tap) - var(--h)) / 2)}
+.embed a{display:flex;align-items:center;min-height:var(--tap);overflow-wrap:anywhere}
+.copy, .wrap-key{position:relative;height:var(--h);padding:0 .6rem;border:1px solid var(--c-border);border-radius:var(--r-sm);background:var(--key);box-shadow:var(--raised);font:500 var(--t-xs) var(--ty-font);color:var(--c-text);cursor:pointer;transition:background-color var(--state), box-shadow var(--state), transform var(--state)}
 /* 44px finger targets, measured from the border box: the pseudo is placed inside the 1px border. */
-.copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2 - 1px) 0; }
-.wrap-key { display: grid; place-items: center; width: var(--h); padding: 0; color: var(--c-text-2); }
-.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 2px); }
-.wrap-key[hidden] { display: none; }
-.wrap-key svg { width: 1rem; height: 1rem; }
-:is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
-:is(.copy, .wrap-key):active, .wrap-key[aria-pressed="true"] { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); color: var(--c-text); }
-kbd { border-radius: var(--r-sm); }
+.copy::after, .wrap-key::after{content:"";position:absolute;inset:calc((var(--h) - var(--tap)) / 2 - 1px) 0}
+.wrap-key{display:grid;place-items:center;width:var(--h);padding:0;color:var(--c-text-2)}
+.wrap-key::after{inset:calc((var(--h) - var(--tap)) / 2 - 2px)}
+.wrap-key[hidden]{display:none}
+.wrap-key svg{width:1rem;height:1rem}
+:is(.copy, .wrap-key):hover{box-shadow:var(--lifted);transform:translateY(var(--lift))}
+:is(.copy, .wrap-key):active, .wrap-key[aria-pressed="true"]{background:var(--c-field);box-shadow:var(--pressed);transform:translateY(var(--sink));color:var(--c-text)}
+kbd{border-radius:var(--r-sm)}
 
 /* Media */
-figure { margin-inline: 0; }
-video { aspect-ratio: 16 / 9; }
-figure img, video { display: block; width: 100%; border-radius: var(--r-item); background: var(--c-surface); }
-figcaption { margin-top: .7em; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); }
+figure{margin-inline:0}
+video{aspect-ratio:16 / 9}
+figure img, video{display:block;width:100%;border-radius:var(--r-item);background:var(--c-surface)}
+figcaption{margin-top:.7em;font-size:var(--t-sm);line-height:1.55;color:var(--c-text-2)}
 
 
 /* Tables scroll inside their box instead of widening the page. */
-.table, pre { scrollbar-width: thin; scrollbar-color: var(--c-rule) transparent; }
-.table { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); line-height: 1.55; font-feature-settings: var(--features), "tnum"; }
-.table table { margin: 0; }
-th, td { padding: .6em 1em .6em 0; border-bottom: 1px solid var(--c-border); text-align: left; vertical-align: top; }
-th { font-weight: var(--w-strong); border-bottom-color: var(--c-text); white-space: nowrap; }
-/* A table whose head corner is empty labels its rows: the corner keeps the head's line, and
-   row headers stay bold but sit on the body's rules and wrap like data. */
-thead td { border-bottom-color: var(--c-text); }
-tbody th { border-bottom-color: var(--c-rule); white-space: normal; }
-td:last-child, th:last-child { padding-right: 0; }
+.table, pre{scrollbar-width:thin;scrollbar-color:var(--c-rule) transparent}
+.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:var(--t-sm);line-height:1.55;font-feature-settings:var(--features), "tnum"}
+.table table{margin:0}
+th, td{padding:.6em 0;padding-inline:0 1em;border-bottom:1px solid var(--c-border);text-align:start;vertical-align:top}
+th{font-weight:var(--w-strong);border-bottom-color:var(--c-text);white-space:nowrap}
+/* A table whose head corner is empty labels its rows: the corner keeps the head's line, and row headers stay bold but sit on the body's rules and wrap like data. */
+thead td{border-bottom-color:var(--c-text)}
+tbody th{border-bottom-color:var(--c-rule);white-space:normal}
+td:last-child, th:last-child{padding-inline-end:0}
 
 /* Post */
-.post-head { margin-bottom: 2.75em; }
-.post-head .meta { margin-bottom: 1em; }
+.post-head{margin-bottom:2.75em}
+.post-head .meta{margin-bottom:1em}
 /* The series line is a second meta line: same type, --s-2 under the first, no separators. */
-.post-head .meta:has(+ .series) { margin-bottom: var(--s-2); }
-.meta.series > * + *::before { content: none; }
+.post-head .meta:has(+ .series){margin-bottom:var(--s-2)}
+.meta.series > * + *::before{content:none}
 /* Section kicker above a title. */
 .kicker{margin:0 0 .3em;font-size:var(--t-xs);color:var(--c-text-2)}
 .kicker a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:var(--c-accent);text-decoration:none}
-.standfirst { margin: .7em 0 0; font-size: var(--t-md); line-height: 1.55; color: var(--c-text-2); }
+.standfirst{margin:.7em 0 0;font-size:var(--t-md);line-height:1.55;color:var(--c-text-2)}
 /* Cover runs wider than the text on large screens. */
-.cover { margin: 2.25em 0 0; }
-@media (min-width: 60rem) { .cover { margin-inline: -4rem; } }
-.post-foot { margin-top: var(--gap-sec); font-size: var(--t-sm); }
-/* Tags are small pills (the admin's tag shape). Each link is a 44px-high box and the pill is
-   drawn inside it (::before, 2rem high, 1rem radius, so a name that wraps makes a rounded block):
-   rows touch box to box, so the pills sit --tap - 2rem apart and every target is full size. */
-.tags { --pill-inset: calc((var(--tap) - 2rem) / 2); display: flex; flex-wrap: wrap; gap: 0 var(--s-2); padding: 0; margin: 0; list-style: none; font-size: var(--t-xs); line-height: 1.3; }
-.tags a, .tags span { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: calc(var(--pill-inset) + var(--s-1)) var(--s-3); color: var(--c-text-2); text-decoration: none; overflow-wrap: anywhere; transition: color var(--state), transform var(--state); }
-.tags a::before, .tags span::before { content: ""; position: absolute; z-index: -1; inset: var(--pill-inset) 0; border-radius: 1rem; background-color: var(--c-surface); transition: background-image var(--state), box-shadow var(--state); }
-.tags a:hover { color: var(--c-text); }
-.tags a:hover::before { background-image: linear-gradient(var(--tint-press), var(--tint-press)); }
-.tags a:active { transform: translateY(var(--sink)); }
-.tags a:active::before { background-image: linear-gradient(var(--tint-press), var(--tint-press)); box-shadow: var(--pressed); }
-.tags a:focus-visible { outline: none; }
-.tags a:focus-visible::before { outline: 2px solid var(--c-accent); outline-offset: 2px; }
-/* Previous / next: titles set like the home list's, the label in the meta type with an arrow
-   (decoration only: empty alt text, so screen readers hear the label alone). */
-.pager { margin-top: var(--gap-sec); display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-sub); padding-top: var(--gap-sub); border-top: 1px solid var(--c-rule); }
-.pager a { display: block; color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--ty-head-font); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--state); }
-.pager a:hover, .pager span { display: block; margin-bottom: var(--s-1); font-size: var(--t-xs); font-weight: 400; letter-spacing: 0; color: var(--c-text-2); }
-.pager .prev span::before { content: "\2190\00a0" / ""; }
-.pager .next span::after { content: "\00a0\2192" / ""; }
-.pager .prev span:dir(rtl)::before { content: "\2192\00a0" / ""; }
-.pager .next span:dir(rtl)::after { content: "\00a0\2190" / ""; }
-.pager .next { grid-column: 2; text-align: end; }
-@media (max-width: 36rem) { .pager { grid-template-columns: 1fr; } .pager .next { grid-column: 1; } }
+.cover{margin:2.25em 0 0}
+@media (min-width: 60rem){.cover{margin-inline:-4rem}}
+.post-foot{margin-top:var(--gap-sec);font-size:var(--t-sm)}
+/* Tags are small pills (the admin's shape): each link is a 44px box with the pill (::before, 2rem high) drawn inside, so rows touch and every target is full size. */
+.tags{--pill-inset:calc((var(--tap) - 2rem) / 2);display:flex;flex-wrap:wrap;gap:0 var(--s-2);padding:0;margin:0;list-style:none;font-size:var(--t-xs);line-height:1.3}
+.tags a, .tags span{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;min-width:var(--tap);min-height:var(--tap);padding:calc(var(--pill-inset) + var(--s-1)) var(--s-3);color:var(--c-text-2);text-decoration:none;overflow-wrap:anywhere;transition:color var(--state), transform var(--state)}
+.tags a::before, .tags span::before{content:"";position:absolute;z-index:-1;inset:var(--pill-inset) 0;border-radius:1rem;background-color:var(--c-surface);transition:background-image var(--state), box-shadow var(--state)}
+.tags a:hover{color:var(--c-text)}
+.tags a:hover::before{background-image:linear-gradient(var(--tint-press), var(--tint-press))}
+.tags a:active{transform:translateY(var(--sink))}
+.tags a:active::before{background-image:linear-gradient(var(--tint-press), var(--tint-press));box-shadow:var(--pressed)}
+.tags a:focus-visible{outline:none}
+.tags a:focus-visible::before{outline:2px solid var(--c-accent);outline-offset:2px}
+/* Previous / next: titles set like the home list's, the label in the meta type with an arrow (decoration only: empty alt text, so screen readers hear the label alone). */
+.pager{margin-top:var(--gap-sec);display:grid;grid-template-columns:1fr 1fr;gap:var(--gap-sub);padding-top:var(--gap-sub);border-top:1px solid var(--c-rule)}
+.pager a{display:block;color:inherit;text-decoration:none;font:var(--w-head) var(--t-md)/1.35 var(--ty-head-font);letter-spacing:-.012em;text-wrap:pretty;overflow-wrap:anywhere;transition:color var(--state)}
+.pager a:hover, .pager span{display:block;margin-bottom:var(--s-1);font-size:var(--t-xs);font-weight:400;letter-spacing:0;color:var(--c-text-2)}
+.pager .prev span::before{content:"\2190\00a0" / ""}
+.pager .next span::after{content:"\00a0\2192" / ""}
+.pager .prev span:dir(rtl)::before{content:"\2192\00a0" / ""}
+.pager .next span:dir(rtl)::after{content:"\00a0\2190" / ""}
+.pager .next{grid-column:2;text-align:end}
+@media (max-width: 36rem){.pager{grid-template-columns:1fr} .pager .next{grid-column:1}}
 
 /* Footnotes: classic list at the bottom (no JS, print). */
-.footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--c-rule); }
-.footnotes ol { padding-left: 1.4em; }
-.footnotes li { margin-block: .5em; }
-.footnotes p { margin: 0; }
-.fnback { text-decoration: none; margin-left: .3em; }
+.footnotes{margin-top:3em;padding-top:1em;border-top:1px solid var(--c-rule)}
+.footnotes ol{padding-inline-start:1.4em}
+.footnotes li{margin-block:.5em}
+.footnotes p{margin:0}
+.fnback{text-decoration:none;margin-inline-start:.3em}
 
 /* Sidenotes (JS): inline toggle under the sentence on narrow screens... */
-.has-sidenotes .footnotes { display: none; }
-.fnref button { position: relative; font: inherit; font-weight: var(--w-strong); color: var(--c-accent); background: none; border: 0; padding: 0 .1em; cursor: pointer; line-height: 0; }
+.has-sidenotes .footnotes{display:none}
+.fnref button{position:relative;font:inherit;font-weight:var(--w-strong);color:var(--c-accent);background:none;border:0;padding:0 .1em;cursor:pointer;line-height:0}
 .fnref button::after { content: ""; position: absolute; inset: -16px -14px; } /* finger-sized target */
-.fnref button { border-radius: var(--r-pill); transition: background-color var(--state); }
-.fnref button:hover { background: var(--tint-hover); }
-.fnref button[aria-expanded="true"] { color: var(--c-text); background: var(--tint-press); }
-.sidenote { display: none; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); letter-spacing: 0; }
-.sidenote-n { font-weight: var(--w-strong); font-feature-settings: "tnum"; color: var(--c-accent); margin-right: .45em; }
-.sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); animation: rise var(--dur-2) var(--ease); }
+.fnref button{border-radius:var(--r-pill);transition:background-color var(--state)}
+.fnref button:hover{background:var(--tint-hover)}
+.fnref button[aria-expanded="true"]{color:var(--c-text);background:var(--tint-press)}
+.sidenote{display:none;font-size:var(--t-sm);line-height:1.55;color:var(--c-text-2);letter-spacing:0}
+.sidenote-n{font-weight:var(--w-strong);font-feature-settings:"tnum";color:var(--c-accent);margin-inline-end:.45em}
+.sidenote.open{display:block;margin:.6em 0 .9em;padding:var(--s-3) var(--s-4);border-radius:var(--r-item);background:var(--c-surface);animation:rise var(--dur-2) var(--ease)}
 /* ...and in the right margin beside the line where wide screens have room. */
 @media (min-width: 76rem) {
-  .has-sidenotes { --sn-w: min(15rem, calc((100vw - var(--measure) - 2 * var(--gutter)) / 2 - 3.5rem)); }
-  .has-sidenotes .fnref button { pointer-events: none; }
+  .has-sidenotes{--sn-w:min(15rem, calc((100vw - var(--measure) - 2 * var(--gutter)) / 2 - 3.5rem))}
+  .has-sidenotes .fnref button{pointer-events:none}
   /* A footnote cited again points at the note beside its first citation. */
-  .has-sidenotes .fnref button.again { pointer-events: auto; }
-  .sidenote, .sidenote.open { display: block; float: right; clear: right; width: var(--sn-w); margin: .3em calc(-1 * (var(--sn-w) + 2.75rem)) .8em 0; padding: 0 0 0 .8em; border-left: 2px solid var(--c-rule); border-radius: 0; background: none; animation: none; font-size: calc(var(--fs) * .78); }
+  .has-sidenotes .fnref button.again{pointer-events:auto}
+  .sidenote, .sidenote.open{display:block;float:inline-end;clear:inline-end;width:var(--sn-w);margin:.3em 0 .8em;margin-inline:0 calc(-1 * (var(--sn-w) + 2.75rem));padding:0;padding-inline-start:.8em;border-inline-start:2px solid var(--c-rule);border-radius:0;background:none;animation:none;font-size:calc(var(--fs) * .78)}
 }
 
 /* Home: shared pieces; each style lays out the list itself. */
 /* Form controls: the admin recipe. Inset field one step below the page, raised ink button. */
-.field { display: block; width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--c-field); box-shadow: var(--inset); font: inherit; color: var(--c-text); transition: border-color var(--state); }
-.field:hover { border-color: color-mix(in srgb, var(--c-text) 30%, var(--c-border)); }
-.field:focus-visible { outline-offset: 2px; border-radius: var(--r-item); }
-textarea.field { resize: vertical; line-height: 1.55; }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--s-5); border: 1px solid var(--c-text); border-radius: var(--r-item); background: var(--c-text); box-shadow: var(--raised); font: 500 var(--t-sm) var(--ty-font); color: var(--c-bg); cursor: pointer; white-space: nowrap; transition: background-color var(--state), box-shadow var(--state), transform var(--state); }
-.btn:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
-.btn:active { background: color-mix(in srgb, var(--c-text) 82%, var(--c-bg)); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
-.btn:disabled { opacity: .4; cursor: default; box-shadow: none; transform: none; }
+.field{display:block;width:100%;min-height:var(--tap);padding:var(--s-2) var(--s-3);border:1px solid var(--c-border);border-radius:var(--r-item);background:var(--c-field);box-shadow:var(--inset);font:inherit;color:var(--c-text);transition:border-color var(--state)}
+.field:hover{border-color:color-mix(in srgb, var(--c-text) 30%, var(--c-border))}
+.field:focus-visible{outline-offset:2px;border-radius:var(--r-item)}
+textarea.field{resize:vertical;line-height:1.55}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);padding:0 var(--s-5);border:1px solid var(--c-text);border-radius:var(--r-item);background:var(--c-text);box-shadow:var(--raised);font:500 var(--t-sm) var(--ty-font);color:var(--c-bg);cursor:pointer;white-space:nowrap;transition:background-color var(--state), box-shadow var(--state), transform var(--state)}
+.btn:hover{box-shadow:var(--lifted);transform:translateY(var(--lift))}
+.btn:active{background:color-mix(in srgb, var(--c-text) 82%, var(--c-bg));box-shadow:var(--pressed);transform:translateY(var(--sink))}
+.btn:disabled{opacity:.4;cursor:default;box-shadow:none;transform:none}
 
-/* Search panel: a popover under the header, over the page so opening it moves nothing.
-   Lined up with the text column; results come from the search page itself. */
-.site-head { position: relative; }
-.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise var(--dur-2) var(--ease); }
-.search-panel[hidden] { display: none; }
-.search-bar { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1) 0 var(--s-4); }
-.search-bar > svg { flex: none; width: 1.15em; height: 1.15em; color: var(--c-text-2); }
-.search-bar input { flex: 1; min-width: 0; min-height: calc(var(--tap) + var(--s-2)); padding: 0; border: 0; background: none; font: inherit; color: var(--c-text); outline: none; }
-.search-bar input::placeholder { color: var(--c-text-2); opacity: 1; }
+/* Search panel: a popover under the header, over the page so opening it moves nothing. Lined up with the text column; results come from the search page itself. */
+.site-head{position:relative}
+.search-panel{position:absolute;z-index:10;top:calc(100% + var(--s-2));left:var(--gutter);right:var(--gutter);border:1px solid var(--c-border);border-radius:var(--r-lg);background:var(--c-bg);box-shadow:var(--pop);overflow:hidden;animation:rise var(--dur-2) var(--ease)}
+.search-panel[hidden]{display:none}
+.search-bar{display:flex;align-items:center;gap:var(--s-2);padding:0 var(--s-1) 0 var(--s-4)}
+.search-bar > svg{flex:none;width:1.15em;height:1.15em;color:var(--c-text-2)}
+.search-bar input{flex:1;min-width:0;min-height:calc(var(--tap) + var(--s-2));padding:0;border:0;background:none;font:inherit;color:var(--c-text);outline:none}
+.search-bar input::placeholder{color:var(--c-text-2);opacity:1}
 /* Chrome's own clear button is a blue x in neither theme's colours; the panel has a close button. */
-.search-bar input::-webkit-search-cancel-button, .search-row .field::-webkit-search-cancel-button { display: none; }
+.search-bar input::-webkit-search-cancel-button, .search-row .field::-webkit-search-cancel-button{display:none}
 .search-panel:focus-within { border-color: color-mix(in srgb, var(--c-accent) 60%, var(--c-border)); } /* the field's focus ring, drawn on the panel */
-.search-live:not(:empty) { border-top: 1px solid var(--c-rule); }
-.live-list { display: grid; gap: 2px; list-style: none; margin: 0; padding: 6px; }
-.live-list a { display: flex; align-items: baseline; gap: var(--s-4); min-height: var(--tap); padding: var(--s-2) var(--s-3); border-radius: var(--r-item); color: var(--c-text); text-decoration: none; transition: background-color var(--state), transform var(--state); }
-.live-list a:hover, .live-list a:focus-visible { background: var(--tint-hover); }
-.live-list a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
-.live-list a:focus-visible { outline-offset: -2px; }
-.live-title { flex: 1; min-width: 0; font-weight: 500; }
-.live-list .meta { flex: none; font-size: var(--t-xs); }
-.live-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-1) var(--s-4); margin: 0; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
-.live-foot a { display: inline-flex; align-items: center; min-height: var(--tap); }
-.live-note { margin: 0; padding: var(--s-4); font-size: var(--t-sm); color: var(--c-text-2); }
-/* Wider, the panel covers the list's titles but not the dates hanging left of them: the page behind
-   fades, so no date is left beside the panel without its row. */
-@media (min-width: 64.001rem) { :root:has(.search-panel:not([hidden])) main { opacity: .15; } }
+.search-live:not(:empty){border-top:1px solid var(--c-rule)}
+.live-list{display:grid;gap:2px;list-style:none;margin:0;padding:6px}
+.live-list a{display:flex;align-items:baseline;gap:var(--s-4);min-height:var(--tap);padding:var(--s-2) var(--s-3);border-radius:var(--r-item);color:var(--c-text);text-decoration:none;transition:background-color var(--state), transform var(--state)}
+.live-list a:hover, .live-list a:focus-visible{background:var(--tint-hover)}
+.live-list a:active{background:var(--tint-press);box-shadow:var(--pressed);transform:translateY(var(--sink))}
+.live-list a:focus-visible{outline-offset:-2px}
+.live-title{flex:1;min-width:0;font-weight:500}
+.live-list .meta{flex:none;font-size:var(--t-xs)}
+.live-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--s-1) var(--s-4);margin:0;padding:var(--s-2) var(--s-4);border-top:1px solid var(--c-rule);font-size:var(--t-sm);color:var(--c-text-2)}
+.live-foot a{display:inline-flex;align-items:center;min-height:var(--tap)}
+.live-note{margin:0;padding:var(--s-4);font-size:var(--t-sm);color:var(--c-text-2)}
+/* Wider, the panel covers the list's titles but not the dates hanging left of them: the page behind fades, so no date is left beside the panel without its row. */
+@media (min-width: 64.001rem){:root:has(.search-panel:not([hidden])) main{opacity:.15}}
 @media (max-width: 64rem) {
-  /* Phones and tablets: over the header itself. Below it the panel's edge cut the first line of
-     the page. Centred on the header's last 4rem, so it covers the search button and its shadow
-     whole (panel: field tap + s-2, 1px borders). */
-  .search-panel { top: calc(100% - (4rem + var(--tap) + var(--s-2)) / 2 - 1px); }
+  /* Phones and tablets: over the header itself, centred on its last 4rem, so it covers the search button and its shadow whole. */
+  .search-panel{top:calc(100% - (4rem + var(--tap) + var(--s-2)) / 2 - 1px)}
 }
 @media (max-width: 36rem) {
-  .live-list a { flex-direction: column; gap: 0; }
+  .live-list a{flex-direction:column;gap:0}
 }
 
 /* Search page: one field and its button on one row, results in the style's post list. */
-.search-title { margin: 0 0 .6em; }
+.search-title{margin:0 0 .6em}
 /* Tag, archive and 404 pages: a title over the style's post list. */
-.list-title { margin: 0 0 1em; }
-.list-desc { margin: -.4em 0 1.6em; font-size: var(--t-md); line-height: 1.55; color: var(--c-text-2); }
-.list-sub { margin: 2.5em 0 1.2em; font-size: var(--t-md); }
+.list-title{margin:0 0 1em}
+.list-desc{margin:-.4em 0 1.6em;font-size:var(--t-md);line-height:1.55;color:var(--c-text-2)}
+.list-sub{margin:2.5em 0 1.2em;font-size:var(--t-md)}
 /* Archive years: the same flat items; the year you are on is the menu's current item. */
-.older.years { justify-content: flex-start; flex-wrap: wrap; }
-.older.years a[aria-current="page"] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
-.search-row { display: flex; gap: .5em; }
-.search-row .field { flex: 1; min-width: 0; }
-.search-count { margin: 1.4em 0 2.5em; color: var(--c-text-2); }
+.older.years{justify-content:flex-start;flex-wrap:wrap}
+.older.years a[aria-current="page"]{color:var(--c-text);background:var(--key);box-shadow:var(--selected)}
+.search-row{display:flex;gap:.5em}
+.search-row .field{flex:1;min-width:0}
+.search-count{margin:1.4em 0 2.5em;color:var(--c-text-2)}
 
 /* Comments: the section frame, the form fields and the notices; the thread itself (replies, badge, edited mark) is the core `comments` sheet. */
-.comments { --comment-gap: var(--gap-sub); margin-top: var(--gap-sec); padding-top: var(--gap-sub); border-top: 1px solid var(--c-rule); }
+.comments{--comment-gap:var(--gap-sub);margin-top:var(--gap-sec);padding-top:var(--gap-sub);border-top:1px solid var(--c-rule)}
 .comments h2, .related h2 { font-size: var(--t-md); margin: 0 0 var(--gap-sub); } /* one heading gap for every section after the post */
-.comments .count { font: var(--t-sm) var(--ty-mono); color: var(--c-text-2); margin-inline-start: .3em; }
-.comments-empty { color: var(--c-text-2); }
+.comments .count{font:var(--t-sm) var(--ty-mono);color:var(--c-text-2);margin-inline-start:.3em}
+.comments-empty{color:var(--c-text-2)}
 .comment-list ~ .comments-empty { margin: var(--comment-gap) 0 0; } /* after the list: the gap between comments */
-.comment-form { display: grid; gap: 1em; margin-top: var(--gap-sub); }
-.form-row { display: grid; gap: .35em; margin: 0; }
-.form-row label { font-size: var(--t-sm); font-weight: 500; }
-.comment-form > .hint { margin: 0; }
-.form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6em 1em; margin: 0; }
-.hint { font-size: var(--t-sm); color: var(--c-text-2); }
-.notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); border-left: 2px solid var(--c-text-2); }
-.notice.is-error { border-left-color: var(--c-accent); }
+.comment-form{display:grid;gap:1em;margin-top:var(--gap-sub)}
+.form-row{display:grid;gap:.35em;margin:0}
+.form-row label{font-size:var(--t-sm);font-weight:500}
+.comment-form > .hint{margin:0}
+.form-foot{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:0}
+.hint{font-size:var(--t-sm);color:var(--c-text-2)}
+.notice{padding:var(--s-3) var(--s-4);border-radius:var(--r-item);background:var(--c-surface);border-inline-start:2px solid var(--c-text-2)}
+.notice.is-error{border-inline-start-color:var(--c-accent)}
 .comment-compose > .notice { margin: var(--comment-gap) 0; } /* a result line sits at the top of the form, off the thread above it */
 
-.posts { list-style: none; padding: 0; margin: 0; }
-.excerpt { margin: .35em 0 0; color: var(--c-text-2); line-height: 1.6; }
+.posts{list-style:none;padding:0;margin:0}
+.excerpt{margin:.35em 0 0;color:var(--c-text-2);line-height:1.6}
 /* Newer / older pages: flat nav items like the footer's (below), with an arrow (decoration). */
-.older { display: flex; justify-content: space-between; gap: 2px; margin: var(--gap-sec) calc(-1 * var(--s-3)) 0; font-size: var(--t-sm); }
-.older a[rel="next"] { margin-inline-start: auto; }
-.older a[rel="prev"]::before { content: "\2190" / ""; margin-inline-end: var(--s-2); }
-.older a[rel="next"]::after { content: "\2192" / ""; margin-inline-start: var(--s-2); }
-.older a[rel="prev"]:dir(rtl)::before { content: "\2192" / ""; }
-.older a[rel="next"]:dir(rtl)::after { content: "\2190" / ""; }
+.older{display:flex;justify-content:space-between;gap:2px;margin:var(--gap-sec) calc(-1 * var(--s-3)) 0;font-size:var(--t-sm)}
+.older a[rel="next"]{margin-inline-start:auto}
+.older a[rel="prev"]::before{content:"\2190" / "";margin-inline-end:var(--s-2)}
+.older a[rel="next"]::after{content:"\2192" / "";margin-inline-start:var(--s-2)}
+.older a[rel="prev"]:dir(rtl)::before{content:"\2192" / ""}
+.older a[rel="next"]:dir(rtl)::after{content:"\2190" / ""}
 
 /* Footer */
-.site-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5em 1.5em; padding-block: 1.5rem 3rem; font-size: var(--t-sm); color: var(--c-text-2); }
-.site-foot::before { content: ""; flex: 1 0 100%; height: 1px; margin-bottom: 1rem; background: var(--c-rule); }
-.site-foot p { margin: 0; }
-.site-foot a { color: inherit; }
+.site-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5em 1.5em;padding-block:1.5rem 3rem;font-size:var(--t-sm);color:var(--c-text-2)}
+.site-foot::before{content:"";flex:1 0 100%;height:1px;margin-bottom:1rem;background:var(--c-rule)}
+.site-foot p{margin:0}
+.site-foot a{color:inherit}
 
 
 @media print {
-  :root { --ty-size: 11pt; --ty-lh: 1.55; --gutter: 0; color-scheme: light; }
-  body { background: none; }
-  .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .code-keys { display: none !important; }
-  .has-sidenotes .footnotes { display: block; }
-  a { text-decoration: none; }
-  .prose a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; overflow-wrap: anywhere; }
-  pre, figure, table, blockquote { break-inside: avoid; }
-  pre { white-space: pre-wrap; }
-  h2, h3 { break-after: avoid; }
-  main { padding: 0; }
+  :root{--ty-size:11pt;--ty-lh:1.55;--gutter:0;color-scheme:light}
+  body{background:none}
+  .site-head, .site-foot, .skip, .pager, .toggle, .icon-btn, .comment-form, .sidenote, .code-keys{display:none !important}
+  .has-sidenotes .footnotes{display:block}
+  a{text-decoration:none}
+  .prose a[href^="http"]::after{content:" (" attr(href) ")";font-size:.85em;overflow-wrap:anywhere}
+  pre, figure, table, blockquote{break-inside:avoid}
+  pre{white-space:pre-wrap}
+  h2, h3{break-after:avoid}
+  main{padding:0}
 }
 
 /* --- reader: untranslated notice --- */
 /* 2px rule: the same literal .notice and .sidenote use; the file has no border-width token. */
-.untranslated { margin: 0 0 var(--s-5); padding-left: var(--s-3); border-left: 2px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
+.untranslated{margin:0 0 var(--s-5);padding-inline-start:var(--s-3);border-inline-start:2px solid var(--c-rule);font-size:var(--t-sm);color:var(--c-text-2)}
 
 /* --- reader: table of contents --- */
 /* Block gap is 2.5em, the post header's own (running-text rhythm stays in em); control padding uses --s-*. */
 /* Quiet and inline between the post header and the body; never in the margin, so it cannot meet a sidenote. */
-/* One 2px rule on the left holds the list; rows are flat nav items (menu states) whose marker lights
-   the rule under them, and nested rows indent their text, not the rule, so the line stays unbroken. */
-.toc { margin: 0 0 2.5em; font: var(--t-xs)/1.5 var(--ty-mono); letter-spacing: 0; color: var(--c-text-2); }
-.toc h2 { margin: 0 0 var(--s-2); font: inherit; color: var(--c-text); letter-spacing: 0; }
-.toc ol { margin: 0; padding: 0; list-style: none; }
-.toc > ol { border-left: 2px solid var(--c-rule); }
-.toc a { position: relative; display: flex; align-items: center; min-height: var(--ctl); padding: var(--s-1) var(--s-3); border-radius: 0 var(--r-item) var(--r-item) 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; transition: color var(--state), background-color var(--state), box-shadow var(--state), transform var(--state); }
-.toc ol ol a { padding-left: calc(var(--s-3) + var(--s-4)); }
-.toc a::before { content: ""; position: absolute; left: -2px; top: var(--s-1); bottom: var(--s-1); width: 2px; border-radius: 1px; background: transparent; transition: background-color var(--state); }
-.toc a:hover { color: var(--c-text); background: var(--tint-hover); }
-.toc a:hover::before, .toc a:focus-visible::before { background: var(--c-accent); }
-.toc a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
-.toc a:focus-visible { outline-offset: -2px; }
+/* One 2px rule on the left holds the list; rows are flat nav items (menu states) whose marker lights the rule under them, and nested rows indent their text, not the rule, so the line stays unbroken. */
+.toc{margin:0 0 2.5em;font:var(--t-xs)/1.5 var(--ty-mono);letter-spacing:0;color:var(--c-text-2)}
+.toc h2{margin:0 0 var(--s-2);font:inherit;color:var(--c-text);letter-spacing:0}
+.toc ol{margin:0;padding:0;list-style:none}
+.toc > ol{border-inline-start:2px solid var(--c-rule)}
+.toc a{position:relative;display:flex;align-items:center;min-height:var(--ctl);padding:var(--s-1) var(--s-3);border-radius:0 var(--r-item) var(--r-item) 0;color:inherit;text-decoration:none;overflow-wrap:anywhere;transition:color var(--state), background-color var(--state), box-shadow var(--state), transform var(--state)}
+.toc ol ol a{padding-inline-start:calc(var(--s-3) + var(--s-4))}
+.toc a::before{content:"";position:absolute;inset-inline-start:-2px;top:var(--s-1);bottom:var(--s-1);width:2px;border-radius:1px;background:transparent;transition:background-color var(--state)}
+.toc a:hover{color:var(--c-text);background:var(--tint-hover)}
+.toc a:hover::before, .toc a:focus-visible::before{background:var(--c-accent)}
+.toc a:active{background:var(--tint-press);box-shadow:var(--pressed);transform:translateY(var(--sink))}
+.toc a:focus-visible{outline-offset:-2px}
 
 /* --- reader: index pages and related posts --- */
-.index-list { margin: 0 0 var(--space); padding: 0; list-style: none; }
-.index-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-4); border-bottom: 1px solid var(--c-rule); }
-.index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
-.index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
-.index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
-/* Footer row: the credit at the start, the footer menu at the end, one type for both (mono, like the
-   brand line: equal advances mean a font swap moves a word by a fraction of a pixel, #317). Under
-   640px the menu takes its own line under the credit. Menu links are flat nav items, each as wide as
-   its text plus --pad a side, keys touching, so the gap between texts is always 2 x --pad in any
-   language; the negative margin puts the first text on the column's start edge and, from 640px, the
-   last on its end edge. */
-.foot-credit, .foot-links { font: var(--t-xs) var(--ty-mono); letter-spacing: 0; }
+.index-list{margin:0 0 var(--space);padding:0;list-style:none}
+.index-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:var(--s-4);border-bottom:1px solid var(--c-rule)}
+.index-list a{display:inline-flex;flex:1 1 auto;align-items:center;min-width:0;min-height:var(--tap);overflow-wrap:anywhere}
+.index-list .count{font-size:var(--t-sm);color:var(--c-text-2);white-space:nowrap}
+.index-desc{flex:0 0 100%;margin:0 0 var(--s-3);font-size:var(--t-sm);color:var(--c-text-2);overflow-wrap:anywhere}
+/* Footer row: the credit at the start, the menu at the end, both mono (equal advances, #317); under 640px the menu takes its own line. Links are flat items, --pad a side, so the gap between texts is 2 x --pad in any language; the negative margin puts the first text on the column's start edge and, from 640px, the last on its end. */
+.foot-credit, .foot-links{font:var(--t-xs) var(--ty-mono);letter-spacing:0}
 /* A --tap line box makes the credit's link a full tap target without breaking the sentence around it. */
-.foot-credit { line-height: var(--tap); overflow-wrap: anywhere; }
-.foot-credit a { text-decoration: none; }
-.foot-credit a:hover { color: var(--c-text); text-decoration: underline; }
-.foot-links { --pad: .875rem; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--pad)); }
-.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--pad, var(--s-3)); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--state), transform var(--state); }
-.foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
-.foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
-.foot-links a { overflow-wrap: anywhere; }
-.foot-links a[aria-current="page"] { color: var(--c-text); }
+.foot-credit{line-height:var(--tap);overflow-wrap:anywhere}
+.foot-credit a{text-decoration:none}
+.foot-credit a:hover{color:var(--c-text);text-decoration:underline}
+.foot-links{--pad:.875rem;display:flex;flex:1 0 100%;flex-wrap:wrap;margin-inline:calc(-1 * var(--pad))}
+.foot-links a, .older a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:center;padding:0 var(--pad, var(--s-3));border-radius:var(--r-item);text-decoration:none;transition:background-color var(--state), transform var(--state)}
+.foot-links a:hover, .older a:hover{color:var(--c-text);background:var(--tint-hover)}
+.foot-links a:active, .older a:active{background:var(--tint-press);box-shadow:var(--pressed);transform:translateY(var(--sink))}
+.foot-links a{overflow-wrap:anywhere}
+.foot-links a[aria-current="page"]{color:var(--c-text)}
 /* The owner's note sits under the row, in the page's text type. */
-.foot-note { order: 3; flex: 1 0 100%; }
+.foot-note{order:3;flex:1 0 100%}
 @media (min-width: 640px) {
-  .foot-links { flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; }
+  .foot-links{flex:0 1 auto;justify-content:flex-end;margin-inline-start:auto}
 }
-/* Related posts look like the home list's rows: the title, then its date in the meta type. The
-   title's padding makes one line exactly --tap high, so every row has the same rhythm. */
-.related { margin-top: var(--gap-sec); }
-.related-list { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
-.related-list a { display: block; padding-block: calc((var(--tap) - 1.35em) / 2); color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--ty-head-font); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--state); }
-.related-list a:hover { color: var(--c-accent); }
-.related-list time { display: block; font-size: var(--t-xs); color: var(--c-text-2); }
+/* Related posts look like the home list's rows: the title, then its date in the meta type. The title's padding makes one line exactly --tap high, so every row has the same rhythm. */
+.related{margin-top:var(--gap-sec)}
+.related-list{display:grid;gap:var(--s-3);margin:0;padding:0;list-style:none}
+.related-list a{display:block;padding-block:calc((var(--tap) - 1.35em) / 2);color:inherit;text-decoration:none;font:var(--w-head) var(--t-md)/1.35 var(--ty-head-font);letter-spacing:-.012em;text-wrap:pretty;overflow-wrap:anywhere;transition:color var(--state)}
+.related-list a:hover{color:var(--c-accent)}
+.related-list time{display:block;font-size:var(--t-xs);color:var(--c-text-2)}
 
 /* --- reader: author --- */
-/* The byline is its own meta line at every width, --s-2 under the date: a byline that wrapped
-   after the date would start its line with the separator. A name too long for the line breaks. */
-.post-head .byline { display: block; margin-top: var(--s-2); overflow-wrap: anywhere; }
-.post-head .byline::before { content: none; }
-/* 44px targets on lines --s-2 apart. Each link's target is its whole line (the ::after is
-   placed against the line, so a wrapped name keeps flowing after the label): the byline's reaches
-   up from the gap under it, the series' down from its own top, so they meet and never overlap. */
-.post-head .byline, .post-head .series { position: relative; }
-.byline a::after, .series a::after { content: ""; position: absolute; left: 0; right: 0; min-height: var(--tap); }
-.byline a::after { bottom: calc(-1 * var(--s-2)); height: calc(100% + var(--s-2)); }
-.series a::after { top: 0; height: 100%; }
+/* The byline is its own meta line at every width, --s-2 under the date: a byline that wrapped after the date would start its line with the separator. A name too long for the line breaks. */
+.post-head .byline{display:block;margin-top:var(--s-2);overflow-wrap:anywhere}
+.post-head .byline::before{content:none}
+/* 44px targets on lines --s-2 apart: each link's target is its whole line (the ::after is placed against the line); the byline's reaches up, the series' down, so they meet and never overlap. */
+.post-head .byline, .post-head .series{position:relative}
+.byline a::after, .series a::after{content:"";position:absolute;left:0;right:0;min-height:var(--tap)}
+.byline a::after{bottom:calc(-1 * var(--s-2));height:calc(100% + var(--s-2))}
+.series a::after{top:0;height:100%}
