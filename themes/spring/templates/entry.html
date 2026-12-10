@@ -17,7 +17,8 @@
 {%- endif %}
 {%- endmacro %}
 {%- macro entry(post, n, images, level=3, layout="list") %}
-{%- set grid = layout != "list" %}
+{#- Magazine rows (tag, series, archive pages) are text rows; its home and section fronts are cards. #}
+{%- set grid = layout in ["grid-large", "grid-small", "magazine"] %}
 {#- Eager: the first row, which is one post in the list and the first row of cards in a grid. #}
 {%- set eager = n >= 1 and n <= (3 if layout == "grid-large" else 4 if layout == "grid-small" else 1) %}
 {#- A post in another language than the page (a listing's fallback for an untranslated group) says so: lang on its own text, and while the site marks languages (site.mark_languages) hreflang on its link and a badge in the meta line. #}
@@ -38,7 +39,10 @@
         letter, so the rows keep their rhythm. The first card's image is the page's largest. #}
     {%- set img = post.cover if images or grid else none %}
     {%- if img %}
-    {%- if layout == "grid-large" %}
+    {%- if layout == "magazine" %}
+    {#- The lead (the first card) is 60% of the frame's 75rem from 34rem up; the other cards are a third (60rem container) or a half. #}
+    {%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" if n > 1 else "(min-width: 79rem) 720px, (min-width: 38rem) calc((100vw - 4rem) * .6), calc(100vw - 2rem)" %}
+    {%- elif layout == "grid-large" %}
     {%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" %}
     {%- elif layout == "grid-small" %}
     {%- set sizes = "(min-width: 79rem) 282px, (min-width: 64rem) calc((100vw - 8.5rem) / 4), (min-width: 44rem) calc((100vw - 7rem) / 3), calc((100vw - 3rem) / 2)" %}

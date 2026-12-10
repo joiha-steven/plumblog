@@ -364,16 +364,14 @@ fn the_default_width_is_byte_identical_to_unset() {
 
 #[test]
 fn width_wins_over_a_style_that_sets_its_own_measure() {
-    // magazine (a draft, so offered here only) sets --measure 31 x fs; the chosen width must
-    // come after it in the cascade, and the default width keeps the style's own measure.
+    // A style sheet that sets its own --measure (31 x fs; none ships one today, so magazine.css is
+    // swapped for such a sheet here); the chosen width must come after it in the cascade, and the
+    // default width keeps the style's own measure.
     let files: Vec<(String, String)> = theme_files()
         .into_iter()
         .map(|(path, text)| {
-            let text = if path == "theme.toml" {
-                text.replace(
-                    "css = \"styles/magazine.css\", draft = true",
-                    "css = \"styles/magazine.css\"",
-                )
+            let text = if path == "styles/magazine.css" {
+                ":root { --measure: calc(31 * var(--fs)); }".to_owned()
             } else {
                 text
             };
@@ -536,6 +534,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -566,6 +565,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -680,6 +680,7 @@ fn post_flags_reach_templates() {
         ("style.css", ""),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
