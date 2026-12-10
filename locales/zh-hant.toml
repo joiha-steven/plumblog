@@ -33,11 +33,11 @@ last_owner = "網站至少需要一位啟用中的擁有者。請先讓另一位
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短時間內的變更太多，請等一分鐘後再試。"
-daily_write_limit = "這個權杖或帳號今天的變更次數已達上限，UTC 00:00 後即可再次寫入。網站擁有者可以透過 write_daily_rows 設定調高上限，但只能從已登入的工作階段進行。"
+daily_write_limit = "這個權杖或帳號今天的變更次數已達上限，UTC 00:00 後即可再次寫入。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "這個網站每天最多可上傳 {limit}，今天還剩 {left}。額度會在 UTC 00:00 重設。網站擁有者可以透過 upload_daily_bytes 設定調高，但只能從已登入的工作階段進行，不能使用 API 權杖。"
+daily_quota = "這個網站每天最多可上傳 {limit}，今天還剩 {left}。額度會在 UTC 00:00 重設。網站擁有者可以在 設定 > 一般（每日上傳上限）中調高，但只能從已登入的工作階段進行，不能使用 API 權杖。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -2113,6 +2113,9 @@ now_default = "正在使用預設佈景主題。"
 unsigned_q = "要使用未簽署的佈景主題嗎？"
 unsigned_hint = "無法證明 {id} {version} 是誰做的。只有在你信任它的來源時才使用。"
 use_anyway = "仍然使用"
+trust_q = "只上傳你信任的佈景主題"
+trust_hint = "上傳的佈景主題會在你登入期間在部落格上執行，所以它能做你能做的一切：編輯或刪除文章、邀請帳號。「已簽署」只表示它和上一個版本出自同一作者，並不說明作者是誰。"
+choose_file = "選擇檔案"
 stop_q = "要切換回預設佈景主題嗎？"
 stop_hint = "你上傳的佈景主題仍然保留安裝，隨時可以切換回去。"
 uploading = "正在上傳 {name}…"
@@ -2134,6 +2137,8 @@ plugin_stopped = "已停止使用 {id} {version}。想再用時，點它那一�
 plugin_use_again = "再次使用"
 plugin_unsigned_q = "要使用未簽署的外掛程式嗎？"
 plugin_unsigned_hint = "無法證明 {id} {version} 是誰做的，而且外掛程式可以改動部落格的每個頁面。只有在你信任它的來源時才使用。"
+plugin_trust_q = "只上傳你信任的外掛程式"
+plugin_trust_hint = "上傳的外掛程式會在你登入期間在部落格上執行，所以它能做你能做的一切：編輯或刪除文章、邀請帳號。「已簽署」只表示它和上一個版本出自同一作者，並不說明作者是誰。"
 plugin_err_invalid = "這個檔案不是部落格能安裝的外掛程式套件。請用 blog plugin pack 製作後重新上傳。"
 plugin_err_key = "這個外掛程式之前的版本用另一把金鑰簽署，或者這個版本沒有簽署。它沒有被安裝，免得有人冒用作者的名義調包外掛程式。如果作者真的換了金鑰，請他們用新的外掛程式 id 發布。"
 plugin_err_conflict = "另一個使用中的外掛程式同名，或者已經有 16 個外掛程式在使用。請先停止使用一個，再試一次。"

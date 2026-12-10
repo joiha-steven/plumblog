@@ -33,11 +33,11 @@ last_owner = "The site needs at least one active owner. Make another user owner 
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "Too many changes in a short time. Wait a minute, then try again."
-daily_write_limit = "This token or account has made as many changes as it may today. It can write again after 00:00 UTC. The site owner can raise the limit with the setting write_daily_rows, from a signed-in session only."
+daily_write_limit = "This token or account has made as many changes as it may today. It can write again after 00:00 UTC."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
+daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it in Settings > General (Daily upload limit), from a signed-in session only, not with an API token."
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -2116,6 +2116,9 @@ now_default = "Now using the default theme."
 unsigned_q = "Use a theme that isn't signed?"
 unsigned_hint = "Nothing proves who made {id} {version}. Only use it if you trust where it came from."
 use_anyway = "Use it anyway"
+trust_q = "Only upload a theme you trust"
+trust_hint = "An uploaded theme runs on your blog while you are signed in, so it can do anything you can: edit or delete posts, invite accounts. \"Signed\" only means it comes from the same author as the previous version, not who that author is."
+choose_file = "Choose a file"
 stop_q = "Switch back to the default theme?"
 stop_hint = "Your uploaded theme stays installed, so you can switch back to it any time."
 uploading = "Uploading {name}…"
@@ -2137,6 +2140,8 @@ plugin_stopped = "Stopped using {id} {version}. Press Use again on its row to br
 plugin_use_again = "Use again"
 plugin_unsigned_q = "Use a plugin that isn't signed?"
 plugin_unsigned_hint = "Nothing proves who made {id} {version}, and a plugin can change every page of your blog. Only use it if you trust where it came from."
+plugin_trust_q = "Only upload a plugin you trust"
+plugin_trust_hint = "An uploaded plugin runs on your blog while you are signed in, so it can do anything you can: edit or delete posts, invite accounts. \"Signed\" only means it comes from the same author as the previous version, not who that author is."
 plugin_err_invalid = "This file isn't a plugin package a blog can install. Make it with blog plugin pack, then upload it again."
 plugin_err_key = "An earlier version of this plugin was signed with a different key, or this one isn't signed. It wasn't installed, so nobody can slip in a plugin under its author's name. If the author really changed keys, ask them to publish it under a new plugin id."
 plugin_err_conflict = "Another active plugin has the same name, or 16 plugins are already active. Stop using one, then try again."
