@@ -16,6 +16,7 @@ mode() { printf '%s\n' "$@" | check_mode_of; }
 [ "$(mode guides/x.md)" = code ] || fail "guides are embedded: code"
 [ "$(mode locales/vi.toml)" = code ] || fail "locales are embedded: code"
 [ "$(mode docs/ARCHITECTURE.md)" = code ] || fail "ARCHITECTURE.md is read by tests: code"
+[ "$(mode docs/architecture/platform.md)" = code ] || fail "docs/architecture/ is read by tests: code"
 [ "$(mode crates/markdown/tests/fixtures/a.md)" = code ] || fail "a fixture .md is code"
 [ "$(mode docs/a.md crates/worker/src/lib.rs)" = code ] || fail "mixed set is not code"
 [ "$(mode scripts/check)" = code ] || fail "a script is not code"
