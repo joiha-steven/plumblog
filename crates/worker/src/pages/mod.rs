@@ -1486,6 +1486,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             older_url: (offset + slice.posts.len() < slice.total)
                 .then(|| routes::home_in(lang, default, n + 1)),
             newer_url: (n > 1).then(|| routes::home_in(lang, default, n - 1)),
+            paging: routes::paging(n, self.per, slice.total),
         };
         // The header menu is read here, by the pages that print it only.
         self.ensure_menu().await;
@@ -1943,6 +1944,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 older_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::tag_in(lang, default, slug, n + 1)),
                 newer_url: (n > 1).then(|| routes::tag_in(lang, default, slug, n - 1)),
+                paging: routes::paging(n, self.per, slice.total),
             },
             &alternates,
         )
@@ -2067,6 +2069,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 older_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::author_in(lang, default, slug, n + 1)),
                 newer_url: (n > 1).then(|| routes::author_in(lang, default, slug, n - 1)),
+                paging: routes::paging(n, self.per, slice.total),
             },
             &alternates,
         )
@@ -2128,6 +2131,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 prev_url: (n > 1).then(|| routes::series_in(lang, default, slug, n - 1)),
                 next_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::series_in(lang, default, slug, n + 1)),
+                parts: Some(slice.total),
             },
             &alternates,
         )
@@ -2191,6 +2195,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 older_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::archive_in(lang, default, year, n + 1)),
                 newer_url: (n > 1).then(|| routes::archive_in(lang, default, year, n - 1)),
+                paging: routes::paging(n, self.per, slice.total),
             },
             &[],
         )

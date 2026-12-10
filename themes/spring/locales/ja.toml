@@ -23,6 +23,8 @@ pinned = "固定"
 pages = "ページ"
 older_posts = "古い投稿"
 newer_posts = "新しい投稿"
+page_of = "{count}ページ中{number}ページ"
+latest = "最新"
 
 [post]
 page_title = "{title} - {site}"
@@ -157,6 +159,8 @@ title = "#{name}"
 # Paging runs in reading order: earlier parts first.
 earlier_posts = "前のパート"
 later_posts = "次のパート"
+parts_one = "全1回"
+parts_other = "全{count}回"
 
 [archive]
 title = "{year}年の投稿"

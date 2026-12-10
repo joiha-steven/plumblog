@@ -23,6 +23,8 @@ pinned = "고정"
 pages = "페이지"
 older_posts = "이전 글"
 newer_posts = "최신 글"
+page_of = "{count}페이지 중 {number}페이지"
+latest = "최신"
 
 [post]
 page_title = "{title} - {site}"
@@ -157,6 +159,8 @@ title = "#{name}"
 # Paging runs in reading order: earlier parts first.
 earlier_posts = "이전 편"
 later_posts = "다음 편"
+parts_one = "1편"
+parts_other = "{count}편"
 
 [archive]
 title = "{year}년의 글"

@@ -86,7 +86,9 @@ main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
 .posts > li > .lang-chips{margin:.5rem 0 0}
 .list-title{margin:0 0 1.25rem;padding-bottom:.75rem;border-bottom:3px solid var(--c-text);font-size:clamp(2.2rem, 1.2rem + 4vw, 3.75rem);line-height:1.02}
 .list-desc, .search-count{font-family:var(--ty-font)}
-.older{position:relative;margin-top:2rem;padding-top:.5rem}
+.older{position:relative;align-items:center;margin-top:2rem;padding-top:.5rem}
+.older .folio{margin-inline:auto;font:500 var(--t-xs)/1.2 var(--label);letter-spacing:.04em;font-feature-settings:"tnum";color:var(--c-text-2)}
+.kicker .flag{margin-inline-end:.6em;padding:.15em .5em;background:var(--c-accent);color:var(--c-on-accent)}
 .older::before { content: ""; position: absolute; inset: 0 var(--s-3) auto; height: 3px; background: var(--c-text); } /* the rule on the content edges; the links' padding stays outside it */
 .site-foot::before{height:4px;background:var(--c-text)}
 
@@ -121,7 +123,7 @@ blockquote p:last-child{margin-bottom:0}
 .footnotes li { font-size: max(1em, 14.9px); } /* code in a note is .875em of this */
 .comment .badge{font-size:max(calc(var(--ty-size) * .75), 13px)}
 /* No Latin tracking in CJK (the list in style.css names the shared selectors). */
-:is(.sections a, .kicker, .toc h2, .meta, .standing):is(:lang(ja), :lang(zh)){letter-spacing:0}
+:is(.sections a, .kicker, .toc h2, .meta, .standing, .older .folio):is(:lang(ja), :lang(zh)){letter-spacing:0}
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child){font-size:max(.75em, 13px)}
 @media (min-width: 60rem){blockquote{margin-inline:-4rem}}

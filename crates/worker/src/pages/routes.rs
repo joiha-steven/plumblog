@@ -624,3 +624,12 @@ pub fn archive(year: i32, n: usize) -> String {
         format!("/archive/{year}/page/{n}")
     }
 }
+
+/// Which page of a paged list page `n` is, for a list of `total` posts at `per` a page: the
+/// number and the count of pages (at least 1: an empty list is one empty page).
+pub fn paging(n: usize, per: usize, total: usize) -> Option<plumblog_render::Paging> {
+    Some(plumblog_render::Paging {
+        number: u32::try_from(n).ok()?,
+        count: u32::try_from(total.div_ceil(per.max(1)).max(1)).ok()?,
+    })
+}

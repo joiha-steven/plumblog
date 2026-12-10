@@ -35,6 +35,9 @@ pub(super) struct HomeData<'a> {
     pub(super) posts: Vec<EntryData<'a>>,
     pub(super) older_url: Option<&'a str>,
     pub(super) newer_url: Option<&'a str>,
+    /// This page of the list and how many there are; 0 and 0 when the page is not one of a run.
+    pub(super) page_number: u32,
+    pub(super) page_count: u32,
 }
 
 #[derive(Serialize)]
@@ -53,6 +56,7 @@ pub(super) fn series_data<'a>(
     posts: Vec<EntryData<'a>>,
     prev_url: Option<&'a str>,
     next_url: Option<&'a str>,
+    parts: Option<usize>,
 ) -> (PageKind, String, Value) {
     let meta = if description.trim().is_empty() {
         site.description.clone()
@@ -65,6 +69,7 @@ pub(super) fn series_data<'a>(
         posts,
         prev_url,
         next_url,
+        parts: parts.unwrap_or(0),
     };
     (PageKind::Series, meta, ser(data))
 }
@@ -75,6 +80,9 @@ pub(super) struct AuthorData<'a> {
     pub(super) posts: Vec<EntryData<'a>>,
     pub(super) older_url: Option<&'a str>,
     pub(super) newer_url: Option<&'a str>,
+    /// This page of the list and how many there are; 0 and 0 when the page is not one of a run.
+    pub(super) page_number: u32,
+    pub(super) page_count: u32,
 }
 
 #[derive(Serialize)]
@@ -86,6 +94,8 @@ pub(super) struct SeriesData<'a> {
     pub(super) posts: Vec<EntryData<'a>>,
     pub(super) prev_url: Option<&'a str>,
     pub(super) next_url: Option<&'a str>,
+    /// The series' posts in all, whatever page this is; 0 when unknown.
+    pub(super) parts: usize,
 }
 
 #[derive(Serialize)]
@@ -105,6 +115,9 @@ pub(super) struct ArchiveData<'a> {
     pub(super) years: &'a [crate::Link],
     pub(super) older_url: Option<&'a str>,
     pub(super) newer_url: Option<&'a str>,
+    /// This page of the list and how many there are; 0 and 0 when the page is not one of a run.
+    pub(super) page_number: u32,
+    pub(super) page_count: u32,
 }
 
 #[derive(Serialize)]
@@ -151,6 +164,74 @@ pub(super) fn write_error(e: std::fmt::Error) -> minijinja::Error {
     minijinja::Error::new(minijinja::ErrorKind::WriteFailure, e.to_string())
 }
 
+/// The home page's template data; `links` are the older and the newer page.
+pub(super) fn home_data<'a>(
+    site: &Site,
+    posts: Vec<EntryData<'a>>,
+    links: (Option<&'a str>, Option<&'a str>),
+    paging: Option<crate::Paging>,
+) -> (PageKind, String, Value) {
+    let (page_number, page_count) = paging.map_or((0, 0), |p| (p.number, p.count));
+    plain(
+        PageKind::Home,
+        site,
+        HomeData {
+            posts,
+            older_url: links.0,
+            newer_url: links.1,
+            page_number,
+            page_count,
+        },
+    )
+}
+
+/// A tag page's template data; `links` are the older and the newer page.
+pub(super) fn tag_data<'a>(
+    site: &Site,
+    tag: &'a crate::Link,
+    posts: Vec<EntryData<'a>>,
+    links: (Option<&'a str>, Option<&'a str>),
+    paging: Option<crate::Paging>,
+) -> (PageKind, String, Value) {
+    let (page_number, page_count) = paging.map_or((0, 0), |p| (p.number, p.count));
+    plain(
+        PageKind::Tag,
+        site,
+        TagData {
+            tag,
+            is_section: site.sections.iter().any(|s| s.url == tag.url),
+            posts,
+            older_url: links.0,
+            newer_url: links.1,
+            page_number,
+            page_count,
+        },
+    )
+}
+
+/// An author page's template data; `links` are the older and the newer page.
+pub(super) fn author_data<'a>(
+    site: &Site,
+    author: &'a crate::Link,
+    posts: Vec<EntryData<'a>>,
+    links: (Option<&'a str>, Option<&'a str>),
+    paging: Option<crate::Paging>,
+) -> (PageKind, String, Value) {
+    let (page_number, page_count) = paging.map_or((0, 0), |p| (p.number, p.count));
+    plain(
+        PageKind::Author,
+        site,
+        AuthorData {
+            author,
+            posts,
+            older_url: links.0,
+            newer_url: links.1,
+            page_number,
+            page_count,
+        },
+    )
+}
+
 /// The year archive page's template data.
 pub(super) fn archive_data<'a>(
     site: &Site,
@@ -159,7 +240,9 @@ pub(super) fn archive_data<'a>(
     years: &'a [crate::Link],
     older_url: Option<&'a str>,
     newer_url: Option<&'a str>,
+    paging: Option<crate::Paging>,
 ) -> (PageKind, String, Value) {
+    let (page_number, page_count) = paging.map_or((0, 0), |p| (p.number, p.count));
     plain(
         PageKind::Archive,
         site,
@@ -169,6 +252,8 @@ pub(super) fn archive_data<'a>(
             years,
             older_url,
             newer_url,
+            page_number,
+            page_count,
         },
     )
 }
