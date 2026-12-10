@@ -52,6 +52,8 @@ pub fn build(msg_id: &str, event: WebhookEvent, post: &PostInfo, now_ms: i64) ->
             "slug": post.slug,
             "lang": post.lang,
         }),
+        // A comment notice has its own body (`comments::plan`); a post is no part of it.
+        WebhookEvent::CommentPending => json!({}),
         WebhookEvent::PostPublished | WebhookEvent::PostUpdated => {
             let mut data = json!({
                 "post_id": post.post_id.0,

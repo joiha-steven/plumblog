@@ -16,17 +16,35 @@ export const countLabel = (n: number, c: number): string => countText(n, c, t("a
 
 const text = (): string => badgeText(pending, cap, pending === undefined ? "" : countLabel(pending, cap));
 
-export function paint(): void {
-  for (const el of document.querySelectorAll<HTMLElement>(".count[data-pending]")) {
-    el.textContent = text();
-    el.hidden = !pending;
+/** Over this the compact nav's badge says "99+": it is a hint that something waits, and must fit a small dot. */
+const BADGE_MAX = 99;
+
+/**
+ * Paints one nav count and, beside it in the same link, the compact badge (phones and tablets show only that)
+ * and the link's accessible name, which carries the number because the badge itself is hidden from assistive tech.
+ */
+function apply(el: HTMLElement): void {
+  el.textContent = text();
+  el.hidden = !pending;
+  const link = el.closest("a");
+  const dot = link?.querySelector<HTMLElement>(".nav-badge");
+  if (dot) {
+    dot.textContent = pending && pending > BADGE_MAX ? t("admin.comments.count_over", { n: BADGE_MAX }) : String(pending ?? "");
+    dot.hidden = !pending;
+  }
+  if (link) {
+    if (pending) link.setAttribute("aria-label", t("admin.nav.comments_waiting", { name: t("admin.nav.comments"), n: text() }));
+    else link.removeAttribute("aria-label");
   }
 }
 
-/** The badge element for the nav, filled from the last known number. */
+export function paint(): void {
+  for (const el of document.querySelectorAll<HTMLElement>(".count[data-pending]")) apply(el);
+}
+
+/** The count (and its compact twin) for the nav, filled from the last known number once it is in its link. */
 export function badge(el: HTMLElement): HTMLElement {
-  el.textContent = text();
-  el.hidden = !pending;
+  apply(el);
   return el;
 }
 

@@ -9,7 +9,12 @@ pub const POST_KINDS: &[&str] = &["post", "page"];
 /// `CommentStatus` in `crates/store`.
 pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
 /// `WebhookEvent` in `crates/webhook`.
-pub const WEBHOOK_EVENTS: &[&str] = &["post.published", "post.updated", "post.deleted"];
+pub const WEBHOOK_EVENTS: &[&str] = &[
+    "post.published",
+    "post.updated",
+    "post.deleted",
+    "comment.pending",
+];
 /// `DeliveryState` in `crates/store`.
 pub const DELIVERY_STATES: &[&str] = &["waiting", "retrying", "delivered", "failed"];
 /// `plumblog_markdown::WARNING_CODES`.

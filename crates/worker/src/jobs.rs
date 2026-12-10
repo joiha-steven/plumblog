@@ -23,7 +23,7 @@ use crate::d1::D1Store;
 use crate::package_updates::PACKAGE_UPDATES_JOB;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
-use crate::webhooks::{self, PUBLISH_JOB};
+use crate::webhooks::{self, NOTICE_JOB, PUBLISH_JOB};
 
 /// A cron run has no `cf-ray`, so its request id is generated. It only links log lines to
 /// the admin entry, so `Math.random` is enough.
@@ -105,6 +105,13 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     // Test builds: each job logs its own count (`crate::subrequests::lap`).
     crate::subrequests::lap(PUBLISH_JOB, published);
     let mut used = gate + published;
+    // Owner notices for waiting comments, before deliveries so a notice goes out in this run.
+    // Not on the daily slot: its budget is the daily jobs'; those comments go in the next run.
+    if !daily && !webhooks::gate_says_none() {
+        let noticed = webhooks::notice_job(&store, &scope).await;
+        crate::subrequests::lap(NOTICE_JOB, noticed);
+        used += noticed;
+    }
     if daily {
         used += daily_jobs(&store, &scope).await;
         // Installed themes' update indexes, right after the upkeep and in a share of its own: the
