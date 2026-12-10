@@ -464,27 +464,30 @@ pub(super) fn feed_reps() -> String {
 /// row per hit) and the probe only for pages and fallbacks read more on D1 (3,472 rows
 /// against 3,372 on the selftest's site): the probe alone decides a hit as cheaply. CROSS
 /// JOIN fixes the order: without it the planner (no ANALYZE on D1) drives from `posts_admin`
-/// and runs one MATCH per published post. The only TEMP B-TREE is the sort of the hits (a
-/// wide query is cut to `LIMIT` after it); there is no index on `published_at` to avoid it.
+/// and runs one MATCH per published post. The only TEMP B-TREE sorts the kept hits (see `capped`).
 /// Binds the query, the language [`SEARCH_LANG_BINDS`] times, then the limit.
 pub(super) fn search() -> String {
-    format!(
-        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND (p.lang = ? OR NOT EXISTS \
-         (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
-          WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
-          AND o.status = 'published')) \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+    capped(
+        "(p.lang = ? OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+         WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
+         AND o.status = 'published'))",
     )
 }
 
 /// [`search`] for `by_lang`: only posts and pages written in the language, so no group probe.
 /// Binds the query, the language, then the limit.
 pub(super) fn search_native() -> String {
+    capped("p.lang = ?")
+}
+
+/// The newest 1,000 hits by id that pass `filter` (the cap follows the filters), then the page, newest first.
+fn capped(filter: &str) -> String {
     format!(
-        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND p.lang = ? \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+        "SELECT {SUMMARY_COLS} FROM (SELECT k.id, k.published_at FROM (SELECT posts_fts.rowid AS id, p.published_at \
+         FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid WHERE posts_fts MATCH ? \
+         AND p.status = 'published' AND {filter} ORDER BY posts_fts.rowid DESC LIMIT 1000) k \
+         ORDER BY k.published_at DESC, k.id DESC LIMIT ?) s CROSS JOIN posts p ON p.id = s.id \
+         ORDER BY s.published_at DESC, s.id DESC"
     )
 }
 
@@ -1258,9 +1261,11 @@ pub(in crate::d1) mod plans {
         let lines = plan(&c, &sql);
         let all = lines.join("\n");
         println!("search:\n{all}");
-        assert_eq!(
-            lines[0], "SCAN posts_fts VIRTUAL TABLE INDEX 0:M2",
-            "MATCH first:\n{all}"
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "SCAN posts_fts VIRTUAL TABLE INDEX 192:M2"),
+            "MATCH first, newest rowids first (192 = DESC):\n{all}"
         );
         for want in [
             "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
