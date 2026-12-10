@@ -1,8 +1,8 @@
 # why: the admin client passes a refusal's `reason` (package.invalid hash/size) to the update question and the packages block gains Update to X. Printed by the build on a merge with main 6f5ca182: shell 27490 > cap 27467 (+23 B). To confirm by CI.
 shell 23
 # why: the update install route, its offer and download checks, the new fetch of the zip and the plain-text error reasons are Worker code. CI measured on a merge with main (run 48612943795): wasm-raw 4380742 > cap 4375317 (+5425 B), the line CI printed is 5428.
-# why: growth after merging adec43d6 (main's new code and this change interact); CI printed add 5909 on top of 5428 (job 149448201773)
-wasm-raw 11337
+# why: growth after merging adec43d6 (main's new code and this change interact); CI printed add 5909 on top of 5428 (job 149448201773), then add 1969 more on the next main (job 149482334744)
+wasm-raw 13306
 # why: the update route lives in this module (plan, offer and download checks, activation of the new version); measured 7464 by CI on a merge with main (run 48619349036)
 packages 303
 # why: the guides bundle carries the generated API reference, which lists the new POST /api/v1/packages/update route; measured 45361 by CI on a merge with main (job 149426474241)
