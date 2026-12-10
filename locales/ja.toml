@@ -33,11 +33,11 @@ last_owner = "サイトには、有効なオーナーが少なくとも1人必�
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短時間に変更が集中しました。1分ほど待ってから、もう一度お試しください。"
-daily_write_limit = "このトークンまたはアカウントは、本日の変更の上限に達しました。UTCの00:00以降に再び書き込めます。サイトのオーナーは、設定項目のwrite_daily_rowsで上限を引き上げられます（ログイン中のセッションからのみ）。"
+daily_write_limit = "このトークンまたはアカウントは、本日の変更の上限に達しました。UTCの00:00以降に再び書き込めます。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "このサイトで1日にアップロードできるのは最大{limit}で、本日の残りは{left}です。上限はUTCの00:00にリセットされます。サイトのオーナーは、設定項目のupload_daily_bytesで引き上げられます（ログイン中のセッションからのみ。APIトークンでは変更できません）。"
+daily_quota = "このサイトで1日にアップロードできるのは最大{limit}で、本日の残りは{left}です。上限はUTCの00:00にリセットされます。サイトのオーナーは、設定 > 一般（1日のアップロード上限）で引き上げられます（ログイン中のセッションからのみ。APIトークンでは変更できません）。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
