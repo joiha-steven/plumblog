@@ -152,10 +152,10 @@ export async function smallTargets(page) {
       if (r.width < 1 || r.height < 1) continue;
       // Inline link in running text: exempt (WCAG 2.5.8 "inline").
       if (el.matches("a") && cs.display === "inline" && el.closest("p, li, dd, blockquote, figcaption, td")) continue;
-      // A skip link is shown only on focus, a one-off.
       // A focusable scroll region (a wide formula or table) is scrolled by touch, never tapped.
       if (el.matches("[tabindex]") && !el.matches("a, button, input, select, textarea, summary, [role]:not([role=region])")) continue;
-      if (el.matches(".skip, .skip-link, [class*=skip]")) continue;
+      // The skip link shows only on focus, a one-off.
+      if (el.matches("a.skip")) continue;
       if (r.width >= MIN - 0.5 && r.height >= MIN - 0.5) continue;
       el.scrollIntoView({ block: "center", inline: "center" });
       r = el.getBoundingClientRect();
@@ -166,7 +166,8 @@ export async function smallTargets(page) {
         let n = size;
         for (const sign of [-1, 1]) {
           for (let d = 1; d <= MIN; d += 1) {
-            const off = (size / 2 + d - 0.5) * sign;
+            // Hit-testing counts a point up to half a pixel outside the left/top edge as inside, so that side is sampled a whole pixel out and the right/bottom side a quarter pixel short.
+            const off = sign < 0 ? -(size / 2 + d) : size / 2 + d - 0.25;
             if (!hits(el, cx + dx * off, cy + dy * off)) break;
             n++;
           }

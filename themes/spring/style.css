@@ -276,7 +276,7 @@ pre { padding: .85em 1rem; border-radius: var(--r-item); background: var(--c-sur
 /* 44px finger targets, measured from the border box: the pseudo is placed inside the 1px border. */
 .copy::after, .wrap-key::after { content: ""; position: absolute; inset: calc((var(--h) - var(--tap)) / 2 - 1px) 0; }
 .wrap-key { display: grid; place-items: center; width: var(--h); padding: 0; color: var(--c-text-2); }
-.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 1px); }
+.wrap-key::after { inset: calc((var(--h) - var(--tap)) / 2 - 2px); } /* 1px over, so the 44px survives sub-pixel layout; the copy key sits above it */
 .wrap-key[hidden] { display: none; }
 .wrap-key svg { width: 1rem; height: 1rem; }
 :is(.copy, .wrap-key):hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
