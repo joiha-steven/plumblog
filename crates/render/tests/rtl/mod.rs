@@ -222,9 +222,6 @@ fn the_width_sheets_reset_of_the_hanging_date_is_logical_too() {
         .find(|(p, _)| p == "styles/width.css")
         .unwrap()
         .1;
-    assert!(
-        sheet.contains(".entry { margin-inline-start: 0; }"),
-        "{sheet}"
-    );
+    assert!(sheet.contains(".entry{margin-inline-start:0}"), "{sheet}");
     assert!(!sheet.contains("margin-left"), "{sheet}");
 }
