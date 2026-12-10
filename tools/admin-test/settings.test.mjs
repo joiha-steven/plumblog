@@ -412,6 +412,9 @@ test("the Notifications and email block is text with a guide link, not fields", 
   const sec = s.$("[aria-labelledby=set-comments-notify]");
   assert.equal(sec.querySelector("h3").textContent, "Notifications and email");
   assert.ok(sec.querySelector("a[href$='guides/setup.md']"));
+  // The webhook way to hear about waiting comments is a link to Webhooks, in the owner's own words.
+  assert.equal(sec.querySelector("a[href='/admin/settings/webhooks']").textContent, "Set up a webhook");
+  assert.match(sec.textContent, /New comment waiting/);
   assert.equal(sec.querySelectorAll("input, select, textarea, button").length, 0);
 });
 

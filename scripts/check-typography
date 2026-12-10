@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+// Typography rules: scripts/check-typography [ROOT].
+// Why: reader, editor and preview read one source, the engine's --ty-* variables
+// (docs/architecture/engines.md); a literal font name, size or line height for post text is how
+// the three start to disagree. So a theme on the engine names no font family (only var(...)),
+// and the editor's stylesheet sets font, size and leading from variables or inherits them.
+// @font-face rules are exempt: they are where a family is declared. Plugins' CSS is held to the
+// same family rule (no manifest, so no engine to read: a plugin has no business naming a font).
+const { existsSync, readFileSync, readdirSync, statSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+
+const root = resolve(process.argv[2] ?? ".");
+const EDITOR_CSS = "web/admin/css/pages/editor.css";
+const ENGINE = /^\s*engine\s*=\s*1\b/m;
+const KEYWORD = /^(inherit|initial|unset|revert|revert-layer)$/i;
+const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[\w-]+|math|emoji|fangsong)$/i;
+const SKIP_DIRS = new Set(["fonts", "vendor", "node_modules"]);
+const UNIT = /\d(px|rem|em|pt|pc|cm|mm|in|ch|ex|vw|vh|vmin|vmax|%)/i;
+const EDITOR_PROPS = new Set(["font-family", "font", "font-size", "line-height"]);
+
+// Removes each var(...) with its fallback, nesting included.
+function dropVars(v) {
+  let out = "", i = 0;
+  while (i < v.length) {
+    if (/^var\(/i.test(v.slice(i))) {
+      let d = 0;
+      i += 3;
+      do { if (v[i] === "(") d++; if (v[i] === ")") d--; i++; } while (d > 0 && i < v.length);
+      out += " ";
+    } else out += v[i++];
+  }
+  return out;
+}
+// What is left of a font shorthand once variables and function calls (clamp, calc...) are gone:
+// every word must be a number, a length, a weight or style keyword or a generic family.
+function shorthandOk(v) {
+  if (single(v)) return true;
+  let rest = dropVars(v);
+  for (let prev = ""; prev !== rest;) { prev = rest; rest = rest.replace(/[\w-]+\([^()]*\)/g, " "); }
+  return rest.split(/[\s/,]+/).filter(Boolean).every((w) => /^[\d.]+[a-z%]*$/i.test(w) || /^(normal|bold|bolder|lighter|italic|oblique|small-caps)$/i.test(w) || GENERIC.test(w));
+}
+const items = (v) => {
+  const out = [];
+  let d = 0, cur = "";
+  for (const ch of v) {
+    if (ch === "(") d++;
+    if (ch === ")") d--;
+    if (ch === "," && d === 0) { out.push(cur.trim()); cur = ""; } else cur += ch;
+  }
+  return [...out, cur.trim()].filter(Boolean);
+};
+// A value that is one var(...) or a CSS-wide keyword.
+const single = (v) => KEYWORD.test(v) || (/^var\(/i.test(v) && dropVars(v).trim() === "");
+// A family list may hold var(...) items and generic names only.
+const familyOk = (v) => items(v).every((i) => (/^var\(/i.test(i) && dropVars(i).trim() === "") || GENERIC.test(i) || KEYWORD.test(i));
+// A size or leading comes from variables; a literal length (or a bare number with no variable) is the failure.
+const sizeOk = (v) => KEYWORD.test(v) || v === "0" || (/var\(/i.test(v) && !UNIT.test(dropVars(v)) && !/^[\d.]+$/.test(dropVars(v).trim()));
+
+const blank = (t) => t.replace(/[^\n]/g, " ");
+const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/@font-face\s*\{[^}]*\}/g, blank);
+
+// [prop, value, line] of each declaration; selectors and at-rule preludes are skipped.
+function decls(css) {
+  const out = [];
+  let line = 1;
+  for (const piece of strip(css).split(/(?<=[{};])/)) {
+    const m = piece.match(/^\s*([-\w]+)\s*:([^{};]*)[;}]?$/);
+    if (m && !/\{\s*$/.test(piece)) out.push([m[1].toLowerCase(), m[2].replace(/!important/i, "").trim().replace(/\s+/g, " "), line + (piece.match(/^\s*/)[0].split("\n").length - 1)]);
+    line += piece.split("\n").length - 1;
+  }
+  return out;
+}
+
+const FAMILY_WHY = "name no font family: use var(--ty-font), var(--ty-head-font), var(--ty-mono) or a generic such as monospace";
+const problems = [];
+const flag = (file, line, prop, value, why) => problems.push(`${file}:${line}: ${prop}: ${value}: ${why}`);
+
+function cssFiles(dir) {
+  const out = [];
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e);
+    if (statSync(p).isDirectory()) { if (!SKIP_DIRS.has(e)) out.push(...cssFiles(p)); }
+    else if (e.endsWith(".css") && !e.endsWith(".min.css")) out.push(p);
+  }
+  return out;
+}
+
+const themes = join(root, "themes");
+if (existsSync(themes)) {
+  for (const t of readdirSync(themes)) {
+    const manifest = join(themes, t, "theme.toml");
+    if (!existsSync(manifest) || !ENGINE.test(readFileSync(manifest, "utf8"))) continue;
+    for (const file of cssFiles(join(themes, t))) {
+      for (const [prop, value, line] of decls(readFileSync(file, "utf8"))) {
+        if (prop === "font-family" && !familyOk(value)) flag(file.slice(root.length + 1), line, prop, value, FAMILY_WHY);
+        if (prop === "font" && !shorthandOk(value)) flag(file.slice(root.length + 1), line, prop, value, FAMILY_WHY);
+      }
+    }
+  }
+}
+const plugins = join(root, "plugins");
+if (existsSync(plugins)) {
+  for (const file of cssFiles(plugins)) {
+    for (const [prop, value, line] of decls(readFileSync(file, "utf8"))) {
+      if (prop === "font-family" && !familyOk(value)) flag(file.slice(root.length + 1), line, prop, value, FAMILY_WHY);
+    }
+  }
+}
+const editor = join(root, EDITOR_CSS);
+if (existsSync(editor)) {
+  for (const [prop, value, line] of decls(readFileSync(editor, "utf8"))) {
+    const bad = prop === "font-family" ? !familyOk(value) : prop === "font" ? !single(value) : !sizeOk(value);
+    if (EDITOR_PROPS.has(prop) && bad) flag(EDITOR_CSS, line, prop, value, "take it from a variable (--ty-*, --w-*) or inherit it, never a literal");
+  }
+}
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}

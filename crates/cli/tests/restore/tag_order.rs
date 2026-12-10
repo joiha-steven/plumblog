@@ -41,12 +41,13 @@ fn sections(fake: &Fake) -> Vec<String> {
 
 #[test]
 fn a_backup_from_before_0042_restores_in_id_order_with_no_section() {
+    // The site starts before 0042; 0042 and every later migration come in the update.
     let mut old = migrations::bundled();
-    let last = old.pop().unwrap();
-    assert_eq!(
-        last.name, "0042_tag_order.sql",
-        "0042 is the newest migration"
-    );
+    let at = old
+        .iter()
+        .position(|m| m.name == "0042_tag_order.sql")
+        .expect("0042_tag_order.sql is bundled");
+    let newer = old.split_off(at);
     let (fake, dir, bundle) = set_up(&old);
     fake.exec(DB, SEED);
     fake.exec(
@@ -60,11 +61,13 @@ fn a_backup_from_before_0042_restores_in_id_order_with_no_section() {
     );
     // The live site moved on to 0042 and a writer reordered and made a section.
     write_migrations(&bundle, &migrations::bundled());
-    fake.exec(DB, &last.sql);
-    fake.exec(
-        DB,
-        &format!("INSERT INTO d1_migrations (name) VALUES ('{}')", last.name),
-    );
+    for m in &newer {
+        fake.exec(DB, &m.sql);
+        fake.exec(
+            DB,
+            &format!("INSERT INTO d1_migrations (name) VALUES ('{}')", m.name),
+        );
+    }
     fake.exec(
         DB,
         "UPDATE post_tags SET position = 4 - tag_id WHERE post_id = 1; \

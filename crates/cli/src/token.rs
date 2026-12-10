@@ -31,7 +31,7 @@ pub struct Create {
     pub scope: String,
     /// The user the token belongs to; default the only active owner.
     pub login: Option<String>,
-    /// `--expires` as typed: days until it stops working; `None` never.
+    /// `--expires` as typed: days until it stops working; `None` is the default (90 days).
     pub expires: Option<String>,
 }
 
@@ -287,8 +287,8 @@ fn user(run: &Run, db: &Database, login: Option<&str>) -> Result<User, Failure> 
     }
 }
 
-/// Longest `--expires`, in days (100 years): past it, "never" says it better.
-pub const MAX_EXPIRES_DAYS: i64 = 36_500;
+/// Longest `--expires`, in days: what the Worker accepts for a new token.
+pub const MAX_EXPIRES_DAYS: i64 = plumblog_model::api::TOKEN_MAX_TTL_DAYS;
 
 /// What `create` was asked, checked before the lock and any network call, so a typo costs
 /// nothing: the scope and the expiry time (`None` never).
@@ -331,7 +331,7 @@ fn check(c: &Create, cx: &Context) -> Result<Checked, Failure> {
     // Parsed here, not by clap, so every bad value (negative, huge, not a number) gets the
     // translated message.
     let expires = match c.expires.as_deref() {
-        None => None,
+        None => Some(cx.now_ms + plumblog_model::api::TOKEN_DEFAULT_TTL_DAYS * DAY_MS),
         Some(v) => {
             let days = (!v.is_empty() && v.len() <= 6 && v.bytes().all(|b| b.is_ascii_digit()))
                 .then(|| v.parse::<i64>().ok())

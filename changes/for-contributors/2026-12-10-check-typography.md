@@ -1,0 +1,1 @@
+- `scripts/check` refuses a font family named in the CSS of a theme on the typography engine and a literal font, size or line height in the editor's stylesheet, so reader and editor keep one source.
