@@ -2,3 +2,5 @@
 backup-js 1726
 # why: the Posts screen's backup status line shows an "encrypted" note (a locale key and a few lines in web/admin/src/backup); measured 21359 > cap 21310 by CI (run 48660778070, job 149562927602, on the merge 9364315 of 58532d27 into 0fc8d2f4); CI's printed line is 52
 appjs 52
+# why: the setting key `backup_recipient` is hidden from and refused by the settings API (its name and the check in the wasm); measured 4383511 > cap 4383244 by CI (run 48663884935, job 149572051781, on the merge 4d3de24 of e5ba08b4 into d28335b3); CI's printed line is 270
+wasm-raw 270
