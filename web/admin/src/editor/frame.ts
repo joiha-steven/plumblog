@@ -216,7 +216,6 @@ function lineClasses(lines: string[]): string[] {
   let quote = "";
   lines.forEach((l, i) => {
     const c: string[] = [];
-    const trimmed = l.trim();
     if (fence || /^ {0,3}(```|~~~)/.test(l)) {
       const closing = fence && /^ {0,3}(```|~~~)\s*$/.test(l);
       c.push(fence ? (closing ? "cm-code cm-code-last" : "cm-code") : "cm-code cm-code-first");
@@ -229,8 +228,9 @@ function lineClasses(lines: string[]): string[] {
         c.push(quote);
       } else if (/^ {0,3}([-*_])( *\1){2,}\s*$/.test(l) && !lines[i - 1]?.trim()) c.push("cm-hr");
       if (!/^ {0,3}>/.test(l)) quote = "";
-      if (trimmed === "$$" || math) c.push("cm-math");
-      if (trimmed === "$$") math = !math;
+      const dd = l.trim() === "$$";
+      if (dd || math) c.push("cm-math");
+      if (dd) math = !math;
       if (/^\[\^[^\]]+\]:/.test(l)) c.push("cm-fn");
     }
     out.push(c.join(" "));
@@ -350,6 +350,9 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
     say,
   );
   root.replaceChildren(ed);
+  // Whole pixels like the editor's title field (`scrollHeight` rounds), so the body starts on the same
+  // pixel and the page's largest paint does not move when the editor takes over.
+  titleIn.style.height = titleIn.scrollHeight + "px";
   setTimeout(() => (say.textContent = t("admin.editor.loading")));
 
   // Keys do nothing here (nothing in the frame is editable or focusable), so nothing typed

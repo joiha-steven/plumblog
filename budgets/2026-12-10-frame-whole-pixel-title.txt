@@ -1,0 +1,2 @@
+# why: the frame snaps its title block to whole pixels as the editor's title field does (one line in drawFrame), so the two first lines start on the same pixel and the largest paint stays on the frame; measured locally 4130 B gzip against a 4125 cap (+5, a small trim of lineClasses included), +3 margin, still within the 4130 first-round-trip limit.
+frame 8
