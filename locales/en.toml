@@ -1038,6 +1038,10 @@ turnstile_create = "create the Turnstile widget"
 turnstile_list = "list Turnstile widgets"
 turnstile_get = "read the Turnstile widget"
 
+[cli.warn]
+env_readable = "Warning: .env holds your Cloudflare token and other users of this computer can read or change it. Run `chmod 600 .env` so only you can."
+env_in_git = "Warning: .env holds your Cloudflare token and sits in a git repository that does not ignore it, so it could be committed. Add `.env` to .gitignore."
+
 [cli.error]
 rerender_release_mismatch = "Nothing was changed. This blog is {release}, but this folder records the site as serving {serving}, so posts rendered here could differ from what the site renders on save. If the site is on a newer release, run `blog update` first. Then run `blog deploy` (it puts the site on the same release as blog) and run this again."
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
@@ -1835,6 +1839,7 @@ env_token = "<the token>"
 env_account = "<account id, optional when the token sees one account>"
 step_check = "6. Check it:"
 never_share = "Never paste the token into a chat, an issue or a committed file. If it leaks, roll it on the API tokens page."
+keep_private = "Keep the .env file private: run `chmod 600 .env` so only you can read it, and keep it out of git (`.env` in .gitignore). `blog` warns when it is open to other users of the computer."
 
 [admin.settings]
 leave_title = "Leave without saving?"
