@@ -33,11 +33,11 @@ last_owner = "El sitio necesita al menos un propietario activo. Haz propietario 
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "Se han hecho demasiados cambios en poco tiempo. Espera un minuto e inténtalo de nuevo."
-daily_write_limit = "Este token o esta cuenta ha hecho hoy todos los cambios permitidos. Podrá volver a escribir después de las 00:00 UTC. El propietario del sitio puede subir el límite con el ajuste write_daily_rows, solo desde una sesión iniciada."
+daily_write_limit = "Este token o esta cuenta ha hecho hoy todos los cambios permitidos. Podrá volver a escribir después de las 00:00 UTC. El propietario del sitio puede subir este límite, solo desde una sesión iniciada."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "Este sitio admite como máximo {limit} de subidas al día y hoy quedan {left}. El límite se restablece a las 00:00 UTC. El propietario del sitio puede subirlo con el ajuste upload_daily_bytes, solo desde una sesión iniciada, no con un token de API."
+daily_quota = "Este sitio admite como máximo {limit} de subidas al día y hoy quedan {left}. El límite se restablece a las 00:00 UTC. El propietario del sitio puede subirlo en Ajustes > General (Límite diario de subidas), solo desde una sesión iniciada, no con un token de API."
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.

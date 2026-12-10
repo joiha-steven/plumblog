@@ -33,11 +33,11 @@ last_owner = "The site needs at least one active owner. Make another user owner 
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "Too many changes in a short time. Wait a minute, then try again."
-daily_write_limit = "This token or account has made as many changes as it may today. It can write again after 00:00 UTC. The site owner can raise the limit with the setting write_daily_rows, from a signed-in session only."
+daily_write_limit = "This token or account has made as many changes as it may today. It can write again after 00:00 UTC. The site owner can raise this limit, from a signed-in session only."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
+daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it in Settings > General (Daily upload limit), from a signed-in session only, not with an API token."
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
