@@ -11,6 +11,12 @@ fn rtl_post(lang: &str, title: &str, excerpt: &str, body: &str) -> Post {
     p
 }
 
+/// Lists (numbered from 5, nested, task), a table and headings: what a post body holds.
+const RICH: &str = "<h2 id=\"h0\">One</h2><ol start=\"5\"><li>Five</li><li>Six<ul><li>Nested</li></ul></li></ol>\
+<ul class=\"contains-task-list\"><li><label><input type=\"checkbox\" disabled> Task</label></li><li><label><input type=\"checkbox\" checked disabled> Done</label></li></ul>\
+<h2 id=\"h1\">Two</h2><table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>One</td><td>1</td></tr></tbody></table>\
+<h2 id=\"h2\">Three</h2><p>Last paragraph.</p>";
+
 /// Dumps the pages the shots are taken from when `PLUMBLOG_RTL_DUMP` names a directory.
 #[test]
 fn dump_rtl_pages() {
@@ -31,7 +37,18 @@ fn dump_rtl_pages() {
             "<p>\u{5d6}\u{5d4}\u{5d5} \u{5d8}\u{5e7}\u{5e1}\u{5d8} \u{5d0}\u{5e8}\u{5d5}\u{5da} \u{5e9}\u{5de}\u{5e1}\u{5d1}\u{5d9}\u{5e8} \u{5d0}\u{5d9}\u{5da} \u{5d4}\u{5d0}\u{5ea}\u{5e8} \u{5e2}\u{5d5}\u{5d1}\u{5d3}.</p><p>It starts in under a second.</p>",
         ),
     ] {
-        let a = rtl_post(lang, title, excerpt, body);
+        let mut a = rtl_post(lang, title, excerpt, &format!("{body}{RICH}"));
+        a.body.toc = ["One", "Two", "Three"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| plumblog_markdown::TocEntry {
+                level: 2,
+                id: format!("h{i}"),
+                text: (*n).into(),
+            })
+            .collect();
+        let mut english = rtl_post("en", "An English article", "Written in English.", RICH);
+        english.body.toc = a.body.toc.clone();
         for style in ["writer", "book", "magazine"] {
             let files: Vec<(String, String)> = theme_files()
                 .into_iter()
@@ -62,6 +79,20 @@ fn dump_rtl_pages() {
                 )
                 .unwrap();
             std::fs::write(format!("{dir}/{lang}-{style}-post.html"), post_html).unwrap();
+            // An English article on this right-to-left site: it must not take the RTL rules.
+            let en_post = theme
+                .render(
+                    &site(),
+                    &page(lang),
+                    &Body::Post {
+                        post: &english,
+                        prev: None,
+                        next: None,
+                        comments: None,
+                    },
+                )
+                .unwrap();
+            std::fs::write(format!("{dir}/en-on-{lang}-{style}-post.html"), en_post).unwrap();
             let posts = [&a];
             let home = theme
                 .render(
@@ -139,7 +170,12 @@ fn the_sheet_isolates_meta_items_and_prose_blocks() {
         html.contains(".meta > *{position:relative;unicode-bidi:plaintext}"),
         "meta items"
     );
-    assert!(html.contains("unicode-bidi:plaintext"), "prose blocks");
+    assert!(
+        html.contains(
+            ".prose :is(p,h2,h3,h4,h5,h6,figcaption,dt,dd,th,td){unicode-bidi:plaintext}"
+        ),
+        "prose blocks"
+    );
     assert!(html.contains("size-adjust:125%"), "arabic size");
 }
 
@@ -158,4 +194,37 @@ fn the_hanging_date_column_follows_the_page_direction() {
         !html.contains(".entry{margin-left"),
         "no physical margin on the row"
     );
+}
+
+#[test]
+fn lists_keep_native_markers_and_the_rtl_leading_follows_the_articles_own_language() {
+    let html = render_post("ar");
+    // A list item set to `display: block` loses its list-item counter (an <ol> printed 0. 0.)
+    // and padding: 0 flattens nested lists: lists stay native, whatever the page's direction.
+    assert!(!html.contains("li{display:block"), "li display");
+    assert!(!html.contains("li::before"), "drawn markers");
+    // The generous Arabic leading is on the article's own language, not an ancestor's: an
+    // English article on an Arabic site has lang="en" on its <article> and keeps the base.
+    assert!(
+        html.contains(".prose:is(:lang(ar),"),
+        "own-language selector"
+    );
+    assert!(!html.contains(":lang(yi)) .prose"), "ancestor selector");
+}
+
+#[test]
+fn the_width_sheets_reset_of_the_hanging_date_is_logical_too() {
+    // A narrow column keeps the dates inside it; the reset must undo the logical margin, or an
+    // RTL row keeps hanging out of the column.
+    let files = theme_files();
+    let sheet = &files
+        .iter()
+        .find(|(p, _)| p == "styles/width.css")
+        .unwrap()
+        .1;
+    assert!(
+        sheet.contains(".entry { margin-inline-start: 0; }"),
+        "{sheet}"
+    );
+    assert!(!sheet.contains("margin-left"), "{sheet}");
 }
