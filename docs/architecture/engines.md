@@ -68,7 +68,10 @@ take the core default and a finding. Level 1 (`engine = 1`, `font_set`): the eng
 both keys, `font_set` without `engine`, `font` at level 1, a level 0 key it does not read, a size that cannot be drawn, and any unknown key.
 
 **Readability floor and errors.** Findings are warnings with a fix, never refusals: body size under 16 px or outside the set's range, leading outside 1.5-1.9, measure outside 45-80 characters (measure divided by the text family's measured average glyph width), a subset the page language needs that the set does not carry, a shipped family (text, display or mono) with no metric fallback, a level 0
-theme missing its four values. A finding is `{code, params}` and an error a key with values; their words are locale keys, `typography.finding.<code>.what` and `.fix` and `typography.error.*`, in every language. Contrast and wiring into `blog theme check` come later.
+theme missing its four values. A finding is `{code, params}` and an error a key with values; their words are locale keys, `typography.finding.<code>.what` and `.fix` and `typography.error.*`, in every language.
+
+`blog theme check` prints the size, leading and measure findings as `theme.readability` warnings, once for the theme's own `[typography]` and once for each `[typography.styles.<option>.<value>]` (`render::convert::typography_floor`), so a style cannot go under the floor the theme meets; the warning names the table to edit.
+Contrast, light and dark, per style is `theme.contrast` and `theme.style_contrast`.
 
 **At build time, not in the Worker.** The engine never links into the Worker wasm (it was +45 KB gzip when it did). `plumblog_render::convert::file("theme.toml", ..)` (feature `toml`, host only) runs it: a theme with `[typography] engine = 1` and a `font_set` writes `faces_css`, `vars_css`, `preload` and `preload_by_lang` into the `[fonts]` table of its `theme.toml.json` (`{{fonts}}` stands for
 the font folder in the rules; the preload lists are `assets/` paths like a hand-written `[fonts]`). `blog theme check` and `push` convert, and so does the Worker's build script for the bundled Spring; a refused declaration fails there with its key and values. The renderer reads those like any `[fonts]`: faces where `faces.css` stood, the variable block between the core sheets and `style.css`, the
