@@ -11,6 +11,7 @@ import { getOnce } from "../early";
 import { t } from "../i18n";
 import { failed, loadingRows } from "../ui";
 import { confirmDismiss } from "./dismiss";
+import { type AllowPanel, allowPanel } from "./allow";
 import { canCancel, canRollback, openRun } from "./logic";
 import { type End, RUN_PATH, drive, firstBody } from "./run";
 import { type Screen, idleView, runView } from "./screens";
@@ -45,6 +46,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   const section = h("section", { class: "sec cols", "aria-labelledby": "upd-h" }, h("h2", { id: "upd-h" }, t("admin.update.title")), h("p", { class: "hint" }, t("admin.update.intro")), note, body);
   box.replaceChildren(section);
   let panel: TokenPanel | undefined;
+  let allow: AllowPanel | undefined;
   const progress = progressView();
 
   const btn = (cls: string, text: string, act: () => void): HTMLButtonElement => h("button", { class: cls, type: "button", onclick: act }, text);
@@ -98,13 +100,14 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     info = r.value;
     run = openRun(info.run) ? info.run : null;
     panel ??= tokenPanel(api, { remembered: info.remember_token, offline: o.offline });
+    allow ??= allowPanel(api, { allowed: info.admin_updates, offline: o.offline, changed: (on) => ((info!.admin_updates = on), render()) });
     if (run) progress.set(run);
     render();
   }
 
   /** Starts, continues, rolls back or cancels: the token comes from the field, or from the run in progress. */
   function begin(action: "start" | "next" | "rollback" | "cancel", version?: string): void {
-    if (!panel || driving || o.offline()) return;
+    if (!panel || driving || o.offline() || (action === "start" && !info?.admin_updates)) return;
     const token = panel.remembered() ? "" : panel.read() || heldToken;
     if (!panel.remembered() && token === "") return panel.ask(t("admin.update.token_empty"));
     heldToken = token;
@@ -164,9 +167,9 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   function render(): void {
     sync();
     if (loadError) return body.replaceChildren(failed(loadError, () => void load()));
-    if (!info || !panel) return;
+    if (!info || !panel || !allow) return;
     const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, abandonBtn, dismissBtn, checkBtn, reloadBtn };
-    body.replaceChildren(...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));
+    body.replaceChildren(allow.el, ...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));
     sync();
   }
 

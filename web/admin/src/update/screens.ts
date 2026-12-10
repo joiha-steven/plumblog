@@ -37,6 +37,7 @@ export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[]
   const kind = blockKind(i.blocked);
   // A release that failed its safety check is never offered, whatever else the status says.
   if (unsafe(i)) return [...out, here, ...unsafeView(), h("div", { class: "btn-row" }, c.checkBtn)];
+  if (installable(i) && i.latest && !i.admin_updates) return [...out, here, latestView(i.latest), h("p", { class: "hint", role: "status" }, t("admin.update.admin_off"))];
   if (installable(i) && i.latest) {
     c.startBtn.textContent = t("admin.update.start", { version: i.latest.version });
     return [...out, here, latestView(i.latest), p.el, h("div", { class: "btn-row" }, c.startBtn)];
@@ -95,7 +96,8 @@ export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLEl
         restore,
       ];
       if (holdsRestorePoint(r)) out.push(h("div", { class: "btn-row" }, c.dismissBtn));
-      else if (installable(i)) out.push(...askToken(c, p), h("div", { class: "btn-row" }, c.tryBtn));
+      else if (installable(i) && i.admin_updates) out.push(...askToken(c, p), h("div", { class: "btn-row" }, c.tryBtn));
+      else if (installable(i)) out.push(h("p", { class: "hint", role: "status" }, t("admin.update.admin_off")));
       return out.filter((x): x is HTMLElement => x !== null);
     }
   }

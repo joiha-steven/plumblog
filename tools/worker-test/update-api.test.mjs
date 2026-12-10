@@ -29,6 +29,7 @@ const seedSql = [
     `(1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 'owner', '${sha(OWNER_TOKEN)}', 'owner', ${T}, NULL, NULL);`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER_SESSION)}', 1, ${T}, ${T + 86_400_000}), ('${sha(WRITER_SESSION)}', 2, ${T}, ${T + 86_400_000});`,
+  `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
 ].join("\n");
 // A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
 const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
@@ -292,3 +293,34 @@ test("an update that is running blocks token changes (run_busy) and shows in the
 function filesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)]));
 }
+
+test("Allow updates from the admin: off on a new site, session only, and it holds back only a start and a stored token", async () => {
+  // A site that never touched the switch (the others in this file seed it on).
+  const fresh = await startWorker({ seedSql: seedSql.replace(/INSERT INTO settings[^\n]*\n?/, ""), vars: { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: key.pub } });
+  try {
+    const s = await call("GET", "/update", { on: fresh });
+    assert.deepEqual([s.status, s.json.admin_updates], [200, false], s.text);
+    const refused = (r) => assert.deepEqual([r.status, r.json], [403, { error: "update.admin_disabled" }], r.text);
+    refused(await call("POST", "/update/run", { on: fresh, body: { action: "start", version: bump(running, 1), token: CF_TOKEN } }));
+    refused(await call("PUT", "/update/token", { on: fresh, body: { token: CF_TOKEN, remember: true } }));
+    // The ways out stay open: forgetting a token, and every action on a run that already exists.
+    assert.equal((await call("PUT", "/update/token", { on: fresh, body: { remember: false } })).status, 200);
+    for (const action of ["next", "cancel", "rollback", "dismiss", "abandon"]) {
+      const r = await call("POST", "/update/run", { on: fresh, body: { action } });
+      assert.notEqual(r.json?.error, "update.admin_disabled", `${action}: ${r.text}`);
+    }
+    // A token never turns it on; a bad value is a 400; the owner's session does.
+    const viaToken = await call("PUT", "/settings/admin_updates", { on: fresh, token: OWNER_TOKEN, body: { value: true } });
+    assert.deepEqual([viaToken.status, viaToken.json.error], [403, "auth.forbidden"], viaToken.text);
+    assert.equal((await call("PUT", "/settings/admin_updates", { on: fresh, body: { value: "yes" } })).status, 400);
+    assert.equal((await call("PUT", "/settings/admin_updates", { on: fresh, session: WRITER_SESSION, body: { value: true } })).status, 403);
+    assert.equal((await call("PUT", "/settings/admin_updates", { on: fresh, body: { value: true } })).status, 204);
+    assert.equal((await call("GET", "/update", { on: fresh })).json.admin_updates, true);
+    const started = await call("POST", "/update/run", { on: fresh, body: { action: "start", version: bump(running, 1) } });
+    assert.equal(started.json.error, "update.token_missing", "past the switch, the next check answers");
+    assert.equal((await call("PUT", "/settings/admin_updates", { on: fresh, body: { value: false } })).status, 204);
+    refused(await call("POST", "/update/run", { on: fresh, body: { action: "start", version: bump(running, 1), token: CF_TOKEN } }));
+  } finally {
+    await fresh.stop();
+  }
+});

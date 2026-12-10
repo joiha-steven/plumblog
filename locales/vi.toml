@@ -3199,6 +3199,7 @@ update_cannot_cancel = "Không huỷ được bản cập nhật lúc này: nó 
 update_cannot_rollback = "Không có gì để quay lui: bản mới chưa từng được triển khai"
 update_probe_refused = "Lần kiểm tra sức khoẻ không tới được bản mới của lần cập nhật này"
 update_rollback_first = "Hãy quay lui lần cập nhật bị lỗi trước"
+update_admin_disabled = "Một bước bị từ chối: cập nhật từ trang quản trị đang tắt trong Cài đặt > Cập nhật"
 setup_secret_weak = "Mật mã thiết lập quá yếu để tạo chủ blog"
 
 [admin.langs]
@@ -3346,6 +3347,12 @@ unsafe_report = "Báo trên GitHub"
 err_cannot_cancel = "Không huỷ được lần cập nhật này nữa, vì nó đã bắt đầu sửa cơ sở dữ liệu. Hãy bấm Tiếp tục."
 err_cannot_rollback = "Chưa có gì để quay lại: phiên bản mới chưa được cài."
 err_rollback_first = "Hãy quay lại bản cũ hoặc xoá lần cập nhật bị lỗi trước."
+admin_label = "Cho phép cập nhật từ trang quản trị"
+admin_hint = "Trình cập nhật thay đổi mã đang chạy của blog này bằng token Cloudflare của bạn. Nó tắt cho tới khi bạn bật. Bạn luôn có thể cập nhật từ terminal bằng `blog update`."
+admin_off = "Cập nhật từ trang quản trị đang tắt. Hãy bật công tắc để cập nhật tại đây, hoặc chạy `blog update` trong terminal."
+admin_on_toast = "Đã bật cập nhật từ trang quản trị"
+admin_off_toast = "Đã tắt cập nhật từ trang quản trị"
+err_admin_disabled = "Cập nhật từ trang quản trị đang tắt. Hãy bật công tắc phía trên rồi thử lại."
 token_rollback_first = "Lúc này chưa đổi được token. Hãy quay lại bản cũ trước. Nếu đã quay lại rồi, hãy đổi sau khi lần cập nhật kế tiếp xong."
 
 # The typography engine: refused declarations and readability warnings (crates/typography).

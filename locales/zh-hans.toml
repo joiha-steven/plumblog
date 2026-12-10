@@ -3236,6 +3236,7 @@ update_cannot_cancel = "现在无法取消更新：它已开始修改数据库�
 update_cannot_rollback = "没有可回滚的内容：新版本从未部署"
 update_probe_refused = "健康检查没有连上本次更新的新版本"
 update_rollback_first = "请先回滚失败的更新"
+update_admin_disabled = "某一步被拒绝：设置 > 更新 中已关闭从后台更新"
 setup_secret_weak = "设置密钥太弱，无法创建所有者"
 
 [admin.langs]
@@ -3383,6 +3384,12 @@ unsafe_report = "在 GitHub 上反馈"
 err_cannot_cancel = "现在无法取消这次更新，因为它已开始修改数据库。请继续更新。"
 err_cannot_rollback = "暂时没有可回滚的内容：新版本还没有安装。"
 err_rollback_first = "请先回滚或清除失败的更新。"
+admin_label = "允许从后台更新"
+admin_hint = "更新程序会用你的 Cloudflare 令牌修改本博客正在运行的代码。在你开启之前它一直是关闭的。你随时可以在终端用 `blog update` 更新。"
+admin_off = "已关闭从后台更新。打开开关即可在这里更新，或在终端运行 `blog update`。"
+admin_on_toast = "已开启从后台更新"
+admin_off_toast = "已关闭从后台更新"
+err_admin_disabled = "已关闭从后台更新。请打开上面的开关后重试。"
 token_rollback_first = "现在无法更改令牌。请先回滚失败的更新。如果已经回滚，请在下次更新完成后再更改。"
 
 # The typography engine: refused declarations and readability warnings (crates/typography).

@@ -163,3 +163,37 @@ test("rollback_first: a refused start and a refused token change each say so in 
   assert.match(t.box.textContent, new RegExp(T("token_rollback_first").replace(/[.?]/g, "\\$&")));
   assert.match(t.box.textContent, new RegExp(T("remembered")), "the token is still remembered");
 });
+
+test("Allow updates from the admin: off hides the token and the start button and says why; the switch saves alone", async () => {
+  const s = await ready({ i: info({ admin_updates: false }) });
+  const sw = $(s.box, "#upd-allow");
+  assert.equal(sw.checked, false);
+  assert.ok(s.box.textContent.includes(T("admin_label")) && s.box.textContent.includes(T("admin_off")), s.box.textContent);
+  assert.equal(updateBtn(s), undefined, "no start button while off");
+  assert.equal($(s.box, "#upd-token"), null, "no token field while off");
+  assert.ok(s.box.textContent.includes("0.1.2"), "the release and its notes are still shown");
+  sw.click();
+  await settle();
+  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body]), [["/api/v1/settings/admin_updates", { value: true }]]);
+  assert.ok(updateBtn(s) && $(s.box, "#upd-token"), "on: the usual screen");
+  assert.ok(!s.box.textContent.includes(T("admin_off")));
+  $(s.box, "#upd-allow").click();
+  await settle();
+  assert.equal(updateBtn(s), undefined, "off again");
+});
+
+test("Allow updates from the admin: a refused save puts the switch back and says so; offline it cannot be flipped", async () => {
+  const s = await ready({ i: info({ admin_updates: false }), refuse: "auth.forbidden" });
+  $(s.box, "#upd-allow").click();
+  await settle();
+  assert.equal($(s.box, "#upd-allow").checked, false, "the saved value stays");
+  assert.ok($(s.box, "#upd-allow-err") && !$(s.box, "#upd-allow-err").hidden && $(s.box, "#upd-allow-err").textContent === T("err_forbidden"));
+  const o = await ready({ i: info({ admin_updates: false }), offline: true });
+  assert.equal($(o.box, "#upd-allow").disabled, true);
+});
+
+test("Allow updates from the admin: a run found open still continues and can be rolled back while the switch is off", async () => {
+  const s = await ready({ i: info({ admin_updates: false, run: runAt(7) }) });
+  assert.ok(btn(s.box, T("continue")), "Continue stays");
+  assert.ok(btn(s.box, T("rollback")), "Roll back stays");
+});

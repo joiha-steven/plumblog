@@ -65,6 +65,7 @@ const info = (over = {}) => ({
   error: null,
   min_from: null,
   remember_token: false,
+  admin_updates: true,
   batch_files: 5,
   run: null,
   ...over,
@@ -121,6 +122,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
   let dropped = false;
   let cur = i;
   let remembered = i.remember_token;
+  let allowed = i.admin_updates;
   let proofed = false;
   let tries = i.run?.detail?.health_tries ?? 0;
   const calls = [];
@@ -131,7 +133,12 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
       calls.push({ method, path, body: body === undefined ? undefined : structuredClone(body), headers });
       if (gate) await gate;
       const key = `${method} ${path}`;
-      if (key === "GET /api/v1/update") return { ok: true, value: { ...cur, remember_token: remembered } };
+      if (key === "GET /api/v1/update") return { ok: true, value: { ...cur, remember_token: remembered, admin_updates: allowed } };
+      if (key === "PUT /api/v1/settings/admin_updates") {
+        if (refuse) return { ok: false, error: { code: refuse, status: 403 } };
+        allowed = body.value;
+        return { ok: true, value: undefined };
+      }
       if (key === "PUT /api/v1/update/token") {
         if (refuse) return { ok: false, error: { code: refuse, status: 409 } };
         remembered = body.remember;

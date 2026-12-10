@@ -2,7 +2,7 @@
  * The mock's self-update (`/api/v1/update`, Settings > Update): in memory, one step per call as the server does.
  * Flags `?update=`: `uptodate`, `older`, `min_from`, `tool` (no pack), `deploy` (needs a deploy first), `github` (unreachable), `error` (the read fails),
  * `running` (a run found open, at step 5 of 12), `health` (found at the health check, third try), `unsafe` (the newest release failed its safety check), `failed` (found failed after the canary, with a restore point), `timeout` (found failed at health with no migration run: no restore card),
- * `remember` (the server holds a token), `long` (very long notes), `drop` (the connection drops once, at step 5),
+ * `remember` (the server holds a token), `disabled` (the switch "Allow updates from the admin" is off; every other flag has it on), `long` (very long notes), `drop` (the connection drops once, at step 5),
  * `failpre` (a migration fails during the run), `failpost` (the health check fails, after the canary).
  * `?role=writer`: 403. Mock only: no token is checked, none is stored.
  */
@@ -52,6 +52,7 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
   let remembered = flag === "remember";
+  let allowed = flag !== "disabled";
   let at = flag === "running" ? 4 : flag === "stalled" ? 7 : flag === "failed" || flag === "timeout" || flag === "health" ? 9 : -1;
   let dropped = false;
   let proofed = false;
@@ -68,19 +69,24 @@ export function updateMock(params: URLSearchParams) {
       error: flag === "unsafe" ? "signature_invalid" : null,
       min_from: flag === "min_from" ? "0.1.1" : null,
       remember_token: remembered,
+      admin_updates: allowed,
       batch_files: 5,
       run: cleared ? null : flag === "running" ? runAt(4) : flag === "stalled" ? runAt(7, { can_abandon: true }) : flag === "health" ? runAt(9, { detail: { health_tries: tries, health_ms: tries * 3000 } }) : flag === "failed" ? runAt(9, { status: "failed", error: { code: "health_failed", step: "health", detail: "mock" } }) : flag === "timeout" ? runAt(9, { status: "failed", migrated: false, error: { code: "health_timeout", step: "health", detail: "mock" } }) : null,
     };
   };
 
   return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
-    if (!/^\/api\/v1\/update(\/run|\/token|\/probe)?$/.test(path)) return undefined;
+    if (!/^\/api\/v1\/(update(\/run|\/token|\/probe)?|settings\/admin_updates)$/.test(path)) return undefined;
     const mode = params.get("mock");
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 400));
     if (mode === "offline") return fail("network", 0);
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
     if (path === "/api/v1/update") return flag === "error" || mode === "error" ? fail("internal", 500) : { ok: true, value: info() as T };
+    if (path === "/api/v1/settings/admin_updates") {
+      allowed = body?.["value"] === true;
+      return { ok: true, value: undefined as T };
+    }
     if (path === "/api/v1/update/token") {
       remembered = body?.["remember"] === true;
       return { ok: true, value: { remember_token: remembered } as T };
