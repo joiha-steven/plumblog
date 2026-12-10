@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { startWorker } from "./harness.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
-import { cacheKeys, r2 } from "./r2.mjs";
+import { cacheKeys, emptyCache, r2 } from "./r2.mjs";
 import { DAILY, NORMAL, cron } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -276,8 +276,13 @@ test("the active theme's document gone from R2: the default renders, 200, logged
   const doc = `packages/theme/test/paper/1.1.0-${h16(docB)}.json`;
   assert.equal(r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(doc).changes, 0), 1);
   // A new isolate (this one keeps the document in memory).
+  const port = Number(new URL(w.url).port);
   await w.stop({ keepState: true });
-  w = await startWorker({ state: w.state });
+  // The Cache API file stays in the state dir and its keys carry the port: the answer a test above cached
+  // for this file is a HIT (200, `cf-cache-status: HIT`) for any restart that draws the same random port
+  // (#642). Empty it, and restart on the same port every run so that case is the one tested.
+  emptyCache(w);
+  w = await startWorker({ state: w.state, port });
   // A page, a search (which reads the site row itself) and a 404 page.
   for (const [path, status] of [["/", 200], ["/search?q=x", 200], ["/no-such-page", 404]]) {
     const { res, html } = await home(path);
