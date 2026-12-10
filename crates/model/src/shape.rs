@@ -976,6 +976,7 @@ pub const SHAPES: &[Shape] = &[
     update::LATEST,
     update::TOKEN,
     packages::PACKAGE,
+    packages::UPDATE,
     packages::LIST,
 ];
 

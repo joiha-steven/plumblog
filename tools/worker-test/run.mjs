@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { run } from "node:test";
 import { spec, tap } from "node:test/reporters";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseShard, shardOf, timeOf } from "./shards.mjs";
+import { parseShard, shardMap, timeOf } from "./shards.mjs";
 
 // Measured on CI (4 cores, concurrency 3): the files sum to about 6900 s (2026-12-09); the run is
 // CPU-bound, so CI splits it in nine jobs with WORKER_TEST_SHARD=k/9 (shards.mjs): shard 1 none
@@ -26,9 +26,10 @@ const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? (shard === undefined
 const only = process.env.WORKER_TEST_ONLY ? process.env.WORKER_TEST_ONLY.split(",") : undefined;
 
 const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url));
-const files = readdirSync(dir)
-  .filter((f) => f.endsWith(".test.mjs"))
-  .filter((f) => shard === undefined || shardOf(f) === shard)
+const all = readdirSync(dir).filter((f) => f.endsWith(".test.mjs"));
+const shardOfFile = shardMap(all);
+const files = all
+  .filter((f) => shard === undefined || shardOfFile.get(f) === shard)
   .filter((f) => only === undefined || only.includes(f))
   // Longest first (measured, shards.json), so no long file starts last and runs alone past the
   // others; ties and unmeasured files by name.
