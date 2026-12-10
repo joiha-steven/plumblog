@@ -1329,6 +1329,8 @@ host_twice = 'El host "{host}" aparece dos veces.'
 hosts_too_many = "capabilities.hosts lista {count} hosts; el máximo es {max}."
 needs_bindings = "Necesita bindings de Worker ({bindings}), es decir, código de servidor; inclúyelo ya integrado."
 host_undeclared = "{path}: nombra el host {host}, que no está en [capabilities] hosts de plugin.toml."
+inline_scripts_undeclared = "{path}: tiene {count} script(s) en línea; el paquete tiene {total} en total y declara {declared} en [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts debe ser un número entero, como 1."
 name_bundled = 'El nombre "{name}" pertenece a un plugin integrado; elige otro nombre.'
 file_missing = "Falta {path}."
 api_malformed = "{file}: api debe tener min y max, números enteros desde 1; se recibió {got}."
@@ -1826,6 +1828,10 @@ fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o 
 what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
 fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
 
+[cli.finding.package_inline_script]
+what = "{file} imprime {count} script(s) en línea; el paquete imprime {total} en total y declara {declared}."
+fix = "La página de lectura permite todos los scripts en línea que imprime un paquete, así que declara cuántos hay: `[capabilities] inline_scripts = {total}` en el manifiesto. O mueve el código a un archivo en `assets/`, que no necesita declaración."
+
 [cli.finding.package]
 id_missing = "Falta `id`."
 id_type = "`id` debe ser texto como \"jane/spring\", pero es {got}."
@@ -1851,6 +1857,7 @@ update_url_control = "`update_url` no debe contener espacios ni caracteres de co
 update_url_fragment = "`update_url` no debe contener un #fragmento: \"{got}\"."
 update_url_length = "`update_url` tiene más de 512 caracteres."
 host_invalid = "`[capabilities] hosts` no es válido: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` debe ser un número entero desde 0, como 1; es {got}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
