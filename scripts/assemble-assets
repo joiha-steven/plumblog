@@ -46,3 +46,7 @@ mv "$out/admin/_headers" "$out/_headers"
 printf '/theme/spring/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n/plugin/*/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n' "$stamp" "$stamp" >> "$out/_headers"
 # Theme and plugin files are public; the editor's preview frame (an opaque origin) needs CORS for fonts and scripts.
 printf '/theme/*\n  Access-Control-Allow-Origin: *\n/plugin/*\n  Access-Control-Allow-Origin: *\n' >> "$out/_headers"
+# A pushed theme's files (/_theme/<name>/...) are the author's, not ours: an .html or .svg opened
+# directly would run script on the site's origin, so they are sandboxed as /_pkg/ files are (#674).
+# The sandbox only affects a document opened on its own: styles, scripts and fonts still load.
+printf '/_theme/*\n  Content-Security-Policy: sandbox\n' >> "$out/_headers"
