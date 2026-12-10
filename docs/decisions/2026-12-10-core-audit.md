@@ -6,7 +6,7 @@ A working blog needs: write and publish posts and pages, tags, media, the reader
 
 **The constraint that decides most verdicts:** plugins are declarative only (settings, HTML slots, browser JS/CSS, locales; `docs/architecture/plugins.md`). A plugin has no server code. So a feature with a Worker route, a D1 table or a cron step cannot move to a plugin today. Only the part that runs in the reader's browser can. The honest choices are: keep in core, move the browser half to a plugin, gate at build time, or build a server-plugin runtime (large, not recommended).
 
-Sizes are lines of Rust/TS counted on 2026-12-10 (tests included). Per-feature wasm bytes are not measured: the whole Worker is about 4.25 MB raw, 1.66 MB gzip (budgets), and no tool here splits that by feature. Issue 1 below measures it first.
+Sizes are lines of Rust/TS counted on 2026-12-10 (tests included). The whole Worker is about 4.25 MB raw, 1.66 MB gzip (budgets); the split by feature is in "Wasm bytes per feature" below.
 
 | Feature | Where now | Size (lines) | Verdict | Cost to move | Risk |
 |---|---|---|---|---|---|
@@ -24,9 +24,43 @@ Sizes are lines of Rust/TS counted on 2026-12-10 (tests included). Per-feature w
 | Passkeys, invites, several users | `auth`, `api/passkey.rs`, `admin/src/users.ts` | 5,348 (auth crate) | **Keep**: a blog with more than one author needs them; one-owner mode already works with the first. | n/a | n/a |
 | System log and anonymity mode | `crates/syslog`, `log-anonymity.md` | 1,726 | **Keep**: the AI debugs through the log; anonymity is an owner decision. | n/a | n/a |
 
+## Wasm bytes per feature (#719)
+
+`scripts/wasm-bytes` builds the Worker with symbol names and groups `twiggy top` by crate and module, measured 2026-12-10 on `main`. The build has no `wasm-opt` and keeps names, so every number is larger than the shipped wasm (compare the shares, not the bytes). Two limits of reading names: generic code (`core`, `alloc`, serde) is counted under "Runtime and libraries", and a route handler's async state machine is counted under the router, not under the feature it serves, so comments, webhooks and stats routes are in the router row, not in their own.
+
+| Feature | KB | Share |
+|---|---:|---:|
+| Runtime and libraries (core, alloc, serde, url, js bindings) |   1075 |  22.4% |
+| Router and API handlers (all routes, admin and public) |    820 |  17.1% |
+| Theme engine (templates, render) |    667 |  13.9% |
+| Reader pages |    282 |   5.9% |
+| Storage (D1 queries, store traits) |    201 |   4.2% |
+| Markdown |    171 |   3.6% |
+| Math (LaTeX to MathML) |    127 |   2.7% |
+| System log, i18n, model types |    116 |   2.4% |
+| Stats |     88 |   1.8% |
+| Cron jobs, package updates, plugin packages |     83 |   1.7% |
+| Auth and tokens |     63 |   1.3% |
+| Comments |     49 |   1.0% |
+| Outgoing webhooks |     46 |   0.9% |
+| Media |     19 |   0.4% |
+| Code no name rule matched (closures, other crates) |     94 |   2.0% |
+| Data (strings, embedded theme and locales, tables) |    745 |  15.5% |
+| Imports and exports |    158 |   3.3% |
+| **Total counted** |   4806 | 100% |
+
+Left out (stripped in a release): 1913 KB of names, debug and binding metadata.
+
+What it says for the moves above:
+
+- The embedded default theme is about 225 KB (its files, plus the manifest and locale files in JSON form) and the sample posts another 61 KB, of the 745 KB of data: issue #721 can take roughly 5% of the wasm, and every new style adds to it.
+- **The audit was wrong about locales.** Only `en` and `vi` are embedded; the other five languages' reader text is already loaded from `/_i18n/reader.json` (`crates/locales_embed.rs`). Issue #722 can save at most the `vi` reader text, not 1.7 MB.
+- Comments (49 KB) and outgoing webhooks (46 KB) are about 2% of the wasm together, plus their share of the router. A build-time gate (#720) buys that much and no more.
+- The theme engine (minijinja and render, 14%) and the router (17%) are the big parts, and both are the product.
+
 ## Opened issues (one per move worth doing)
 
-1. #719: Measure wasm bytes per feature (twiggy or `cargo bloat`), so every later move has a real number. No code change.
+1. #719: Measure wasm bytes per feature, so every later move has a real number. Done: `scripts/wasm-bytes` and the table above.
 2. #720: Build-time gate for comments and outgoing webhooks (cargo features, default on), so a site that never uses them ships a smaller Worker.
 3. #721: Serve the bundled default theme from outside the wasm.
 4. #722: Embed only the locales a site needs.
