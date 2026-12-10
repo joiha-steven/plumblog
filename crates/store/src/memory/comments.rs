@@ -5,9 +5,9 @@ use plumblog_model::{CommentId, PostId, Result};
 
 use super::{MemoryStore, invalid, next_seq, not_found};
 use crate::{
-    BROWSER_BULK_MAX, Comment, CommentCounts, CommentStatus, CommentStore, Commenter, CommenterId,
-    CommenterStatus, NewComment, NewCommenter, QueuedComment, THREAD_REPLIES_MAX, ThreadsPage,
-    page_len,
+    BROWSER_BULK_MAX, COUNT_CAP, Comment, CommentCounts, CommentStatus, CommentStore, Commenter,
+    CommenterId, CommenterStatus, NewComment, NewCommenter, PendingWindow, QueuedComment,
+    THREAD_REPLIES_MAX, ThreadsPage, page_len,
 };
 
 #[expect(
@@ -170,6 +170,40 @@ impl CommentStore for MemoryStore {
         let more = rows.len() > keep;
         rows.truncate(keep);
         Ok((rows, more))
+    }
+
+    async fn pending_after(&self, after: CommentId, limit: u32) -> Result<PendingWindow> {
+        Ok(self.read(|s| {
+            let mut pending: Vec<&Comment> = s
+                .comments
+                .values()
+                .filter(|c| c.status == CommentStatus::Pending)
+                .collect();
+            pending.sort_by_key(|c| c.id);
+            let waiting = u32::try_from(
+                pending
+                    .len()
+                    .min(usize::try_from(COUNT_CAP).unwrap_or(usize::MAX)),
+            )
+            .unwrap_or(u32::MAX);
+            let items: Vec<QueuedComment> = pending
+                .into_iter()
+                .filter(|c| c.id > after)
+                .take(page_len(limit))
+                .filter_map(|c| {
+                    let p = s.posts.get(&c.post_id)?;
+                    Some(QueuedComment {
+                        comment: c.clone(),
+                        post_lang: p.lang.clone(),
+                        post_slug: p.slug.clone(),
+                        post_title: p.title.clone(),
+                        post_status: p.status,
+                    })
+                })
+                .collect();
+            let waiting = if items.is_empty() { 0 } else { waiting };
+            PendingWindow { items, waiting }
+        }))
     }
 
     async fn list_threads(

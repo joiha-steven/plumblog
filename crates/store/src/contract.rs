@@ -241,6 +241,8 @@ cases! {
     deliveries::deliveries_finish,
     deliveries::deliveries_cascade_and_prune,
     deliveries::webhooks_with_last_delivery,
+    deliveries::comment_notices_move_cursors_once,
+    export::pending_after_reads_only_pending,
     site::log_query_and_cursor,
     site::log_filters,
     site::log_filters_combined_and_paged,

@@ -74,15 +74,16 @@ test("webhook delivery with more due rows than fit: sends what the budget allows
     const runs = assertWithinBudget(jobRuns(w, "webhook_deliveries.send"), "webhook_deliveries.send");
     console.log("webhook_deliveries.send:", JSON.stringify(runs));
     assert.equal(runs.length, entered);
-    // A normal run has 3 calls used before deliveries (gate 2, publish 1): (50 - 3 - 2) / 3 =
-    // 15 claimed, then 5, then none (when run 3 reaches wasm at all).
-    const budgets = [DELIVERY_FIXED + 15 * PER_DELIVERY, DELIVERY_FIXED + 5 * PER_DELIVERY, DELIVERY_FIXED];
+    // A normal run has 4 calls used before deliveries (gate 2, publish 1, the comment notice
+    // job's one webhook read): (50 - 4 - 2) / 3 = 14 claimed, then 6, then none (when run 3
+    // reaches wasm at all).
+    const budgets = [DELIVERY_FIXED + 14 * PER_DELIVERY, DELIVERY_FIXED + 6 * PER_DELIVERY, DELIVERY_FIXED];
     assert.deepEqual(runs.map((r) => r.budgeted), budgets.slice(0, entered));
     // With rows claimed it counts exactly what it calls; with none the claim alone is made,
     // one under the fixed cost it budgets (it does not know that before claiming).
     for (const r of runs.slice(0, 2)) assert.equal(r.counted, r.budgeted, "the delivery job counts exactly what it calls");
     if (entered === 3) assert.equal(runs[2].counted, DELIVERY_FIXED - 1, "nothing due: the claim only");
-    assert.equal((runs[0].counted - runs[1].counted) / 10, PER_DELIVERY, "calls per delivery");
+    assert.equal((runs[0].counted - runs[1].counted) / 8, PER_DELIVERY, "calls per delivery");
     assert.equal(w.query("SELECT count(*) AS n FROM webhook_deliveries WHERE next_at_ms IS NULL")[0].n, 20);
   });
 });

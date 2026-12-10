@@ -99,6 +99,7 @@ pub async fn create_webhook<S: WebhookStore, C: WebhookCrypto>(
             secret: new.secret,
             enabled: new.enabled,
             created_at: new.created_at,
+            comment_cursor: 0,
         },
     })
 }
@@ -128,7 +129,7 @@ pub async fn rotate_secret<S: WebhookStore, C: WebhookCrypto>(
     })
 }
 
-fn msg_id<C: WebhookCrypto>(crypto: &C) -> Result<String> {
+pub(crate) fn msg_id<C: WebhookCrypto>(crypto: &C) -> Result<String> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut b = [0u8; 16];
     crypto.random_bytes(&mut b)?;

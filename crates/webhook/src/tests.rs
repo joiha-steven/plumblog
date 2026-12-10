@@ -279,6 +279,9 @@ impl WebhookStore for NoReads {
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.0.delete_webhook(id).await
     }
+    async fn enqueue_comment_notices(&self, n: &[plumblog_store::CommentNotice]) -> Result<u64> {
+        self.0.enqueue_comment_notices(n).await
+    }
 }
 
 /// The answer is built from the insert: a failing read-back cannot lose the secret, so the
@@ -851,6 +854,9 @@ impl WebhookStore for NoClaims {
     }
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.0.delete_webhook(id).await
+    }
+    async fn enqueue_comment_notices(&self, n: &[plumblog_store::CommentNotice]) -> Result<u64> {
+        self.0.enqueue_comment_notices(n).await
     }
 }
 

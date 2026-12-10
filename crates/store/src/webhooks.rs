@@ -18,6 +18,10 @@ pub struct Webhook {
     pub secret: String,
     pub enabled: bool,
     pub created_at: i64,
+    /// Id of the newest pending comment this webhook was told about (comment phase C5), 0 when
+    /// none. Moved only by [`WebhookStore::enqueue_comment_notices`]; [`WebhookStore::update_webhook`]
+    /// leaves it alone, so an edit from a stale copy cannot make a comment announced twice.
+    pub comment_cursor: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +54,22 @@ pub trait WebhookStore {
     async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook>;
     /// `NotFound`.
     async fn delete_webhook(&self, id: i64) -> Result<()>;
+    /// Queues each notice and moves its webhook's cursor from `from` to `to`, all or nothing: if
+    /// any write fails, no delivery is queued and no cursor moves. A notice whose webhook is
+    /// gone, or no longer holds `from` (another run moved it first), queues nothing and moves
+    /// nothing. Returns how many notices were queued.
+    async fn enqueue_comment_notices(&self, notices: &[CommentNotice]) -> Result<u64>;
+}
+
+/// One webhook's comment notice (comments phase C5): the delivery to queue and the cursor move
+/// that goes with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommentNotice {
+    pub delivery: NewDelivery,
+    /// The webhook's `comment_cursor` the notice was built from.
+    pub from: i64,
+    /// The newest comment id the notice covers: the cursor after it.
+    pub to: i64,
 }
 
 /// Where a delivery stands, derived from its row.

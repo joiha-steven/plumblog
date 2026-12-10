@@ -82,6 +82,13 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     // Test builds: each job logs its own count (`crate::subrequests::lap`).
     crate::subrequests::lap(PUBLISH_JOB, published);
     let mut used = gate + published;
+    // Owner notices for waiting comments, before deliveries so a notice goes out in this run.
+    // Not on the daily slot: its budget is the daily jobs'; those comments go in the next run.
+    if !daily {
+        let noticed = webhooks::notice_job(&store, &scope).await;
+        crate::subrequests::lap(webhooks::NOTICE_JOB, noticed);
+        used += noticed;
+    }
     if daily {
         used += daily_jobs(&store, &scope).await;
         // Installed themes' update indexes, right after the upkeep and in a share of its own: the

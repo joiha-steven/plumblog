@@ -277,6 +277,7 @@ mod tests {
             secret: "v1:sealed-secret-text".into(),
             enabled: true,
             created_at: 9,
+            comment_cursor: 0,
         }
     }
 

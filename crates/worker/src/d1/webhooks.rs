@@ -1,7 +1,7 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{
-    AttemptResult, Delivery, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery, NewWebhook,
-    Webhook, WebhookStore,
+    AttemptResult, CommentNotice, Delivery, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
+    NewWebhook, Webhook, WebhookStore,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -80,7 +80,7 @@ pub(super) fn queue_sql(id_sql: &str) -> String {
     )
 }
 
-const WEBHOOK_COLUMNS: &str = "id, url, events, secret, enabled, created_at";
+const WEBHOOK_COLUMNS: &str = "id, url, events, secret, enabled, created_at, comment_cursor";
 
 fn read_webhook(r: &mut Row) -> Result<Webhook> {
     Ok(Webhook {
@@ -90,6 +90,7 @@ fn read_webhook(r: &mut Row) -> Result<Webhook> {
         secret: r.text()?,
         enabled: r.flag()?,
         created_at: r.int()?,
+        comment_cursor: r.int()?,
     })
 }
 
@@ -150,6 +151,7 @@ impl WebhookStore for D1Store {
                     secret: r.text()?,
                     enabled: r.flag()?,
                     created_at: r.int()?,
+                    comment_cursor: r.int()?,
                 };
                 // A LEFT JOIN with no delivery gives NULL in every `d.` column.
                 let event = r.opt_text()?;
@@ -204,6 +206,45 @@ impl WebhookStore for D1Store {
         }
     }
 
+    // 1 batch: per notice, the delivery insert then the cursor move, both only while the webhook
+    // still holds `from`. D1 runs a batch as one transaction, so a failing statement rolls all
+    // of it back: a notice is queued with its cursor move, or neither happens.
+    async fn enqueue_comment_notices(&self, notices: &[CommentNotice]) -> Result<u64> {
+        if notices.is_empty() {
+            return Ok(0);
+        }
+        let mut stmts = Vec::with_capacity(notices.len() * 2);
+        for n in notices {
+            let d = &n.delivery;
+            stmts.push(self.stmt(
+                "add_comment_notice",
+                "INSERT INTO webhook_deliveries \
+                 (webhook_id, msg_id, event, payload, attempts, next_at_ms, created_at_ms) \
+                 SELECT ?1, ?2, ?3, ?4, 0, ?5, ?5 \
+                 WHERE EXISTS (SELECT 1 FROM webhooks WHERE id = ?1 AND comment_cursor = ?6)",
+                &[
+                    int(d.webhook_id)?,
+                    text(&d.msg_id),
+                    text(&d.event),
+                    text(&d.payload),
+                    int(d.created_at_ms)?,
+                    int(n.from)?,
+                ],
+            )?);
+            stmts.push(self.stmt(
+                "move_comment_cursor",
+                "UPDATE webhooks SET comment_cursor = ?1 WHERE id = ?2 AND comment_cursor = ?3",
+                &[int(n.to)?, int(d.webhook_id)?, int(n.from)?],
+            )?);
+        }
+        let results = self.batch("enqueue_comment_notices", stmts).await?;
+        let mut queued = 0;
+        for pair in results.chunks(2) {
+            queued += Self::changes("add_comment_notice", &pair[0])?;
+        }
+        Ok(queued)
+    }
+
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         let s = self.stmt(
             "delete_webhook",
@@ -220,7 +261,7 @@ impl WebhookStore for D1Store {
 
 /// The list with each webhook's newest delivery; the selftest runs it to read `rows_read`.
 pub(super) fn last_delivery_sql() -> String {
-    "SELECT w.id, w.url, w.events, w.secret, w.enabled, w.created_at, \
+    "SELECT w.id, w.url, w.events, w.secret, w.enabled, w.created_at, w.comment_cursor, \
      d.event, d.created_at_ms, d.attempts, d.next_at_ms, d.last_status, d.last_error \
      FROM webhooks w LEFT JOIN webhook_deliveries d ON d.id = \
      (SELECT id FROM webhook_deliveries WHERE webhook_id = w.id ORDER BY id DESC LIMIT 1) \

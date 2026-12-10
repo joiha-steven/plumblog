@@ -1164,6 +1164,15 @@ impl PostUrls {
             None => format!("{UNSET_ORIGIN}/{lang}{}", routes::post(slug)),
         }
     }
+
+    /// The public origin's address for `path` (an admin screen such as `/admin/comments`).
+    #[must_use]
+    pub fn at(&self, path: &str) -> String {
+        match &self.0 {
+            Some((origin, _)) => format!("{origin}{path}"),
+            None => format!("{UNSET_ORIGIN}{path}"),
+        }
+    }
 }
 
 fn public_origin(settings: &Settings) -> &str {

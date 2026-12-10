@@ -172,6 +172,7 @@ export const WEBHOOK_EVENTS = [
   "post.published",
   "post.updated",
   "post.deleted",
+  "comment.pending",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 

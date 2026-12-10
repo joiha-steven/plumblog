@@ -281,10 +281,13 @@ async function due(t, env, c) {
   c.n++;
   const r = await env.DB.prepare(
     "SELECT content_version v, theme_package tp, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
-      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
+      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, " +
+      // A pending comment above an enabled `comment.pending` webhook's cursor (webhooks::notice_job; its plan twin is in comments/plan_tests.rs).
+      "EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1 AND (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.pending,%' " +
+      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) n, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
-  const why = [r.p && "posts", r.d && "deliveries"].filter(Boolean);
+  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
   if (why.length) return why;

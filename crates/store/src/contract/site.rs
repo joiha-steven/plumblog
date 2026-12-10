@@ -682,6 +682,7 @@ pub async fn webhooks_round_trip<S: Store>(db: &S) -> Check {
         secret: "new".into(),
         enabled: false,
         created_at: T0 + 50,
+        comment_cursor: 0,
     };
     ok("update_webhook", db.update_webhook(&changed).await)?;
     let got = ok("list_webhooks", db.list_webhooks().await)?

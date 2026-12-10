@@ -2,7 +2,7 @@
 //! when a post is open, who may moderate), so the Worker route and a future admin or API
 //! cannot drift apart (docs/ARCHITECTURE.md, Reader site).
 
-use crate::{Post, PostStatus, SettingsStore};
+use crate::{PendingWindow, Post, PostStatus, SettingsStore};
 pub use plumblog_comments::{
     Actor, BODY_MAX, COUNT_CAP, Checked, Comment, CommentCounts, CommentRefs, CommentStatus,
     Commenter, CommenterId, CommenterStatus, LINKS_MAX, Moderation, NAME_MAX, NewComment,
@@ -87,6 +87,10 @@ pub trait CommentStore {
         after: Option<(i64, CommentId)>,
         limit: u32,
     ) -> Result<ThreadsPage>;
+    /// The pending comments with an id above `after`, lowest id first, at most `limit` (capped at
+    /// [`crate::MAX_PAGE`]), each with its post, and how many comments wait in all: what an owner
+    /// notice (comments phase C5) is made of. Reads only the pending rows.
+    async fn pending_after(&self, after: CommentId, limit: u32) -> Result<PendingWindow>;
     /// How many comments hold each status, across all posts, each counted up to
     /// [`COUNT_CAP`] (reads at most that many rows per status).
     async fn count_comments_by_status(&self) -> Result<CommentCounts>;

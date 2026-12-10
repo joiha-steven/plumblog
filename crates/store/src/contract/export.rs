@@ -124,3 +124,67 @@ pub async fn export_pages_past_max_page<S: Store>(db: &S) -> Check {
     eq!("users page 2", (rest.len(), more), (1, false))?;
     Ok(())
 }
+
+/// `pending_after` (the owner notice's read): only pending comments above the cursor, lowest id
+/// first, each with its post, and how many wait in all whatever the cursor.
+pub async fn pending_after_reads_only_pending<S: Store>(db: &S) -> Check {
+    let none = ok("pending_after", db.pending_after(CommentId(0), 10).await)?;
+    eq!("nothing pending", (none.items.len(), none.waiting), (0, 0))?;
+
+    let u = user(db, "alice").await?;
+    let p = save(db, post(u, "en", "p", PostStatus::Published)).await?;
+    let q = save(db, post(u, "vi", "q", PostStatus::Draft)).await?;
+    let mut ids = Vec::new();
+    for (on, status) in [
+        (p, CommentStatus::Approved),
+        (q, CommentStatus::Pending),
+        (p, CommentStatus::Spam),
+        (p, CommentStatus::Pending),
+        (q, CommentStatus::Trashed),
+        (p, CommentStatus::Pending),
+    ] {
+        ids.push(ok(
+            "add_comment",
+            db.add_comment(comment(on, None, status)).await,
+        )?);
+    }
+    let pending = [ids[1], ids[3], ids[5]];
+    let all = ok("pending_after", db.pending_after(CommentId(0), 10).await)?;
+    eq!(
+        "every pending comment, lowest id first",
+        comment_ids_of(&all),
+        pending.to_vec()
+    )?;
+    eq!("all three wait", all.waiting, 3)?;
+    eq!(
+        "each carries its post",
+        all.items
+            .iter()
+            .map(|i| (i.post_slug.as_str(), i.post_lang.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("q", "vi"), ("p", "en"), ("p", "en")],
+    )?;
+    let rest = ok("pending_after", db.pending_after(pending[0], 10).await)?;
+    eq!(
+        "strictly above the cursor",
+        comment_ids_of(&rest),
+        pending[1..].to_vec()
+    )?;
+    eq!("the count ignores the cursor", rest.waiting, 3)?;
+    let one = ok("pending_after", db.pending_after(CommentId(0), 1).await)?;
+    eq!(
+        "a short window",
+        (comment_ids_of(&one), one.waiting),
+        (pending[..1].to_vec(), 3)
+    )?;
+    let past = ok("pending_after", db.pending_after(pending[2], 10).await)?;
+    eq!(
+        "nothing past the last",
+        (past.items.len(), past.waiting),
+        (0, 0)
+    )
+}
+
+fn comment_ids_of(w: &crate::PendingWindow) -> Vec<CommentId> {
+    w.items.iter().map(|i| i.comment.id).collect()
+}

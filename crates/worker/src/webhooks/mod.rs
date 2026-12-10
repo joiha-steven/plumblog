@@ -1,6 +1,7 @@
 //! Outgoing webhooks on the Worker: `WebCrypto`, `fetch`, the `WEBHOOK_KEY` secret, and the
 //! jobs that queue and send deliveries (logic in `plumblog_webhook`).
 
+mod comment_notice;
 pub(crate) mod crypto;
 mod http;
 #[cfg(feature = "contract-tests")]
@@ -19,6 +20,7 @@ use plumblog_webhook::{
 use worker::{Env, console_error, console_log};
 
 use crate::d1::{D1Store, DuePost, PostDelivery};
+pub use comment_notice::{NOTICE_FIXED, NOTICE_JOB, notice_job};
 pub use crypto::WebCrypto;
 pub use http::Fetch;
 
