@@ -7,10 +7,10 @@
 {{- cloud_list(items) }}
 {%- else %}
 <ul class="index-list">
-  {%- for item in items %}
-  <li><a href="{{ item.url }}" dir="auto">{{ item.name }}</a><span class="count">{{ t("browse.posts", count=item.count) }}</span>
-    {%- if item.description %}<p class="index-desc" dir="auto">{{ item.description }}</p>{% endif %}</li>
-  {%- endfor %}
+{%- for item in items %}
+<li><a href="{{ item.url }}" dir="auto">{{ item.name }}</a><span class="count">{{ t("browse.posts", count=item.count) }}</span>
+{%- if item.description %}<p class="index-desc" dir="auto">{{ item.description }}</p>{% endif %}</li>
+{%- endfor %}
 </ul>
 {%- endif %}
 {% endblock %}

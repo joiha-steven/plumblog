@@ -1,18 +1,11 @@
-{#- One markup for every post row (home, search, archives); each style lays it out its own way.
-    Imported without context, so the caller passes `n` (the row's place on the page, from 1; 0
-    for a list that never loads eagerly), `images` (theme option list_images), the heading
-    `level` that follows its page outline and the `layout` (theme option list_layout). #}
-{#- The other languages a post is written in, as outlined chips linking to each version; never the
-    one shown. A list row is one link, so its chips follow the row instead of sitting in it (a link
-    cannot hold a link). Each chip's code is for the eye; its name, "Also in:" then the language's
-    own name in its own language, is what a screen reader says. Nothing for a post in one language.
-    `tag` is the wrapper: "p" after a list row, "span" at the end of the post's meta line. #}
+{#- One markup for every post row (home, search, archives); each style lays it out its own way. Imported without context, so the caller passes `n` (the row's place on the page, from 1; 0 for a list that never loads eagerly), `images` (theme option list_images), the heading `level` that follows its page outline and the `layout` (theme option list_layout). #}
+{#- The other languages a post is written in, as outlined chips linking to each version, never the one shown. A list row is one link, so its chips follow the row (a link cannot hold a link). The chip's code is for the eye; its name ("Also in:" and the language's own name) is what a screen reader says. `tag` is the wrapper: "p" after a list row, "span" in the post's meta line. #}
 {%- macro lang_chips(versions, tag="p") %}
 {%- set others = versions | rejectattr("current") | list %}
 {%- if others %}{% if tag == "span" %}<span class="lang-chips">{% else %}<p class="lang-chips">{% endif %}
-  {#- i18n: lang_labels.also -#}
-  {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
-  {%- for v in others %}{% set short = t("lang_short." ~ v.lang) %}<a href="{{ v.url }}" hreflang="{{ v.lang }}"><span aria-hidden="true" lang="{{ v.lang }}">{{ v.lang | upper if short == "lang_short." ~ v.lang else short }}</span><span class="vh">{{ t("lang_labels.also") }} <span lang="{{ v.lang }}">{{ v.name }}</span></span></a>{% endfor -%}
+{#- i18n: lang_labels.also -#}
+{#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
+{%- for v in others %}{% set short = t("lang_short." ~ v.lang) %}<a href="{{ v.url }}" hreflang="{{ v.lang }}"><span aria-hidden="true" lang="{{ v.lang }}">{{ v.lang | upper if short == "lang_short." ~ v.lang else short }}</span><span class="vh">{{ t("lang_labels.also") }} <span lang="{{ v.lang }}">{{ v.name }}</span></span></a>{% endfor -%}
 {% if tag == "span" %}</span>{% else %}</p>{% endif %}
 {%- endif %}
 {%- endmacro %}
@@ -26,48 +19,40 @@
 {%- set marked = other and site.mark_languages %}
 {%- set lang_attr = (' lang="' ~ post.lang ~ '"') if other else '' %}
 <li>
-  <a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if marked %} hreflang="{{ post.lang }}"{% endif %}>
-    {#- The post's cover, in the same sizes and formats as on the post page. `sizes` is the
-        writer thumb (6rem, 4.5rem on phones); one value is enough for the draft styles too
-        (book 8.5rem, magazine at most 10rem): the smallest stored size is 480w, which covers
-        10rem at 3x, so no style would pick a different file. alt is empty: the link is named by the title
-        beside it, and the picture adds nothing to that name. Only the page's first row loads
-        eagerly. It comes first in the row, so a style can float it and let the text wrap under it;
-        every style places it itself (grid cells, or order in the cards). #}
-    {#- A grid card always has a picture (grid.css widths: the 75rem list, 3 or 4 columns of
-        1.5rem gaps, a 2rem gutter from 50rem); a card without a cover shows the title's first
-        letter, so the rows keep their rhythm. The first card's image is the page's largest. #}
-    {%- set img = post.cover if images or grid else none %}
-    {%- if img %}
-    {%- if layout == "magazine" %}
-    {#- The lead (the first card) is 60% of the frame's 75rem from 34rem up; the other cards are a third (60rem container) or a half. #}
-    {%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" if n > 1 else "(min-width: 79rem) 720px, (min-width: 38rem) calc((100vw - 4rem) * .6), calc(100vw - 2rem)" %}
-    {%- elif layout == "grid-large" %}
-    {%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" %}
-    {%- elif layout == "grid-small" %}
-    {%- set sizes = "(min-width: 79rem) 282px, (min-width: 64rem) calc((100vw - 8.5rem) / 4), (min-width: 44rem) calc((100vw - 7rem) / 3), calc((100vw - 3rem) / 2)" %}
-    {%- else %}
-    {%- set sizes = "(max-width: 34rem) 4.5rem, 6rem" %}
-    {%- endif %}
-    <span class="thumb">{% if img.sources %}<picture>{% for s in img.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ sizes }}">{% endfor %}{% endif %}<img src="{{ img.src }}"{% if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %} width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}"{% if grid and n == 1 %} fetchpriority="high"{% endif %} decoding="async">{% if img.sources %}</picture>{% endif %}</span>
-    {%- elif grid %}
-    <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
-    {%- endif %}
-    {#- Plain text: a row is one link. #}
-    {%- if post.primary_tag and post.primary_tag.is_section %}
-    <span class="kicker">{{ post.primary_tag.name }}</span>
-    {%- endif %}
-    <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
-    {%- if post.excerpt %}
-    <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
-    {%- endif %}
-    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
-      {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
-      {%- if marked and not post.versions %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif -%}
-      {#- Pinned means something on the home page only, where pinned posts lead. #}
-      {%- if post.pinned and page.kind == "home" %}<span class="pin">{{ t("home.pinned") }}</span>{% endif -%}
-      <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
-  </a>
-  {{- lang_chips(post.versions) }}
+<a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if marked %} hreflang="{{ post.lang }}"{% endif %}>
+{#- The post's cover, in the post page's sizes and formats. `sizes` is the writer thumb (6rem, 4.5rem on phones); one value serves the other styles too (the smallest stored size, 480w, covers 10rem at 3x). alt is empty: the title beside it names the link. Only the page's first row loads eagerly. It comes first in the row, so a style can float it. #}
+{#- A grid card always has a picture (grid.css widths: the 75rem list, 3 or 4 columns of 1.5rem gaps, a 2rem gutter from 50rem); a card without a cover shows the title's first letter, so the rows keep their rhythm. The first card's image is the page's largest. #}
+{%- set img = post.cover if images or grid else none %}
+{%- if img %}
+{%- if layout == "magazine" %}
+{#- The lead (the first card) is 60% of the frame's 75rem from 34rem up; the other cards are a third (60rem container) or a half. #}
+{%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" if n > 1 else "(min-width: 79rem) 720px, (min-width: 38rem) calc((100vw - 4rem) * .6), calc(100vw - 2rem)" %}
+{%- elif layout == "grid-large" %}
+{%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" %}
+{%- elif layout == "grid-small" %}
+{%- set sizes = "(min-width: 79rem) 282px, (min-width: 64rem) calc((100vw - 8.5rem) / 4), (min-width: 44rem) calc((100vw - 7rem) / 3), calc((100vw - 3rem) / 2)" %}
+{%- else %}
+{%- set sizes = "(max-width: 34rem) 4.5rem, 6rem" %}
+{%- endif %}
+<span class="thumb">{% if img.sources %}<picture>{% for s in img.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ sizes }}">{% endfor %}{% endif %}<img src="{{ img.src }}"{% if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %} width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}"{% if grid and n == 1 %} fetchpriority="high"{% endif %} decoding="async">{% if img.sources %}</picture>{% endif %}</span>
+{%- elif grid %}
+<span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
+{%- endif %}
+{#- Plain text: a row is one link. #}
+{%- if post.primary_tag and post.primary_tag.is_section %}
+<span class="kicker">{{ post.primary_tag.name }}</span>
+{%- endif %}
+<h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
+{%- if post.excerpt %}
+<p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
+{%- endif %}
+<p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+{#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
+{%- if marked and not post.versions %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif -%}
+{#- Pinned means something on the home page only, where pinned posts lead. #}
+{%- if post.pinned and page.kind == "home" %}<span class="pin">{{ t("home.pinned") }}</span>{% endif -%}
+<span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
+</a>
+{{- lang_chips(post.versions) }}
 </li>
 {%- endmacro %}
