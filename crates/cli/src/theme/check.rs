@@ -411,6 +411,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     out.extend(push_document_finding(files, &default));
     if let Some(m) = &manifest {
         out.extend(super::palette::findings(src, m, files));
+        out.extend(super::readability::findings(src));
     }
     out.extend(size_findings(&theme, &view, manifest.as_ref()));
     out.extend(asset_name_findings(files));

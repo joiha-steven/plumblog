@@ -1,7 +1,10 @@
 //! The one policy for which URLs the Worker may fetch for a writer: a webhook's address and a
 //! package's `update_url` (and each redirect hop of it) both go through [`check`]. Checked when a webhook is saved and again before every
-//! send, on the URL text alone (no DNS: names are resolved by Cloudflare's fetch, which does
-//! not reach private networks; this guard stops what can be seen in the text).
+//! send, on the URL text alone. There is no DNS step: a Worker cannot pin the address its own
+//! `fetch` connects to, so a lookup before the send could be answered differently by the lookup
+//! in the send (DNS rebinding) and would be no control (decision
+//! 2026-12-10-ssrf-no-dns-step). Names are resolved by Cloudflare's `fetch`, which does not
+//! reach private networks; this guard stops every address written in the text, in any form.
 //!
 //! The parser is deliberately narrower than the WHATWG URL parser `fetch` uses, so the two
 //! cannot disagree about the host: anything outside printable ASCII, a backslash, a percent
@@ -248,13 +251,17 @@ fn public_v4(ip: Ipv4Addr) -> bool {
 }
 
 /// Only global unicast (`2000::/3`), minus documentation (`2001:db8::/32`), Teredo
-/// (`2001::/32`) and 6to4 (`2002::/16`), which tunnel to IPv4 addresses. Everything else is
+/// (`2001::/32`, inside the protocol block `2001::/23`) and 6to4 (`2002::/16`), which tunnel to IPv4 addresses, and documentation `3fff::/20`. Everything else is
 /// refused: `::`, `::1`, IPv4-mapped and -compatible forms, NAT64, ULA (`fc00::/7`, incl. the
 /// AWS metadata address `fd00:ec2::254`), link-local and multicast.
 fn public_v6(ip: Ipv6Addr) -> bool {
     let s = ip.segments();
     let global = s[0] & 0xe000 == 0x2000;
-    let tunnel_or_doc = (s[0] == 0x2001 && (s[1] == 0 || s[1] == 0x0db8)) || s[0] == 0x2002;
+    // 2001::/23 is IETF protocol assignments (Teredo, benchmarking, ORCHID, AS112...), 2001:db8::/32
+    // and 3fff::/20 documentation, 2002::/16 6to4.
+    let tunnel_or_doc = (s[0] == 0x2001 && (s[1] < 0x0200 || s[1] == 0x0db8))
+        || s[0] == 0x2002
+        || (s[0] == 0x3fff && s[1] & 0xf000 == 0);
     global && !tunnel_or_doc
 }
 
@@ -428,6 +435,85 @@ mod tests {
             ("https://intranet./", SingleLabel),
         ] {
             assert_eq!(check(url, Policy::Production), Err(why), "{url}");
+        }
+    }
+
+    /// Every way to write a private, loopback, link-local or metadata address is refused: the
+    /// reason differs (not public, or a form the parser will not interpret), the answer does not.
+    #[test]
+    fn every_form_of_a_private_address_is_refused() {
+        for url in [
+            // Decimal, octal, hex and short IPv4 (WHATWG would read each as an address).
+            "https://2130706433/",
+            "https://017700000001/",
+            "https://0x7f000001/",
+            "https://0x7f.0x0.0x0.0x1/",
+            "https://0177.0.0.1/",
+            "https://127.1/",
+            "https://0/",
+            "https://2852039166/",
+            "https://0xa9fea9fe/",
+            "https://169.254.169.254./",
+            "https://10.0.0.1./",
+            // IPv6 holding an IPv4 address, in every spelling, any case.
+            "https://[::ffff:127.0.0.1]/",
+            "https://[::FFFF:7F00:1]/",
+            "https://[0:0:0:0:0:ffff:7f00:1]/",
+            "https://[0000:0000:0000:0000:0000:ffff:7f00:0001]/",
+            "https://[::ffff:a00:1]/",
+            "https://[::ffff:a9fe:a9fe]/",
+            "https://[::ffff:0:127.0.0.1]/",
+            "https://[::ffff:169.254.169.254]/",
+            "https://[64:ff9b::a9fe:a9fe]/",
+            "https://[64:ff9b:1::a9fe:a9fe]/",
+            "https://[2002:a9fe:a9fe::1]/",
+            // IPv6 loopback, unspecified, link-local, unique-local, metadata, documentation.
+            "https://[0:0:0:0:0:0:0:1]/",
+            "https://[::1]:443/",
+            "https://[fe80::a9fe:a9fe]/",
+            "https://[fd00:ec2::254]/",
+            "https://[fdff::1]/",
+            "https://[3fff::1]/",
+            "https://[3fff:fff::1]/",
+            "https://[2001:2::1]/",
+            "https://[2001:10::1]/",
+            "https://[2001:1::1]/",
+            // Names that only exist inside a network or name a metadata service.
+            "https://metadata.google.internal/",
+            "https://LocalHost./",
+            "https://a.b.localhost/",
+        ] {
+            assert!(check(url, Policy::Production).is_err(), "{url} was allowed");
+        }
+    }
+
+    /// The limit, pinned: a public-looking name is never resolved, so a name that points at a
+    /// private address is not seen here. Cloudflare's `fetch` is the control for that
+    /// (docs/decisions/2026-12-10-ssrf-no-dns-step.md). If this test ever fails because a
+    /// resolver was added, update that decision.
+    #[test]
+    fn a_name_is_not_resolved() {
+        for url in [
+            "https://127.0.0.1.nip.io/",
+            "https://169-254-169-254.sslip.io/",
+            "https://localtest.me/",
+        ] {
+            assert!(check(url, Policy::Production).is_ok(), "{url}");
+        }
+    }
+
+    /// Public addresses next to the refused ones stay allowed, so the ranges are not too wide.
+    #[test]
+    fn public_neighbours_stay_allowed() {
+        for url in [
+            "https://[2001:200::1]/",
+            "https://[2606:4700:4700::1111]/",
+            "https://[3ffe::1]/",
+            "https://[3fff:1000::1]/",
+            "https://1.1.1.1/",
+            "https://8.8.8.8/",
+        ] {
+            assert!(check(url, Policy::Production).is_ok(), "{url}");
         }
     }
 

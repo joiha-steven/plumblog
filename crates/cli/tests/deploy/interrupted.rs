@@ -16,6 +16,8 @@ fn migrations_applied_then_upload_fails_the_old_version_serves_and_a_rerun_finis
     fake.fail_on(&format!("POST {WORKERS}/versions"), Failure::Status(500));
     let r = deploy(&fake, &dir, &bundle);
     assert_eq!(code(&r), Code::HttpFailed, "{}", r.out);
+    // The line the re-run must not print is printed here, so its absence below means something.
+    assert!(r.out.contains("Database migrations applied"), "{}", r.out);
     // The migration is in D1, the old version still takes the traffic.
     assert_eq!(
         log_rows(&fake, "system.migration"),
@@ -42,13 +44,17 @@ fn migrations_applied_then_upload_fails_the_old_version_serves_and_a_rerun_finis
         "{}",
         r2.out
     );
-    assert_eq!(applied(&fake, &last), 1, "D1 still holds it once");
+    assert_eq!(
+        applied(&fake, &last),
+        1,
+        "D1 holds it once (its name is UNIQUE)"
+    );
     assert_eq!(serving(&fake), V2);
     assert_eq!(active(&fake), V2);
     assert_eq!(
         log_rows(&fake, "system.migration"),
         [last],
-        "applied once only"
+        "the log lists it once"
     );
     let rec2 = load(&dir).deploys.last().unwrap().clone();
     assert_eq!(rec2.outcome, "deployed");
@@ -63,6 +69,7 @@ fn deployed_then_cron_fails_serves_the_new_version_and_a_rerun_finishes() {
     fake.fail_on(&format!("PUT {WORKERS}/schedules"), Failure::Status(500));
     let r = deploy(&fake, &dir, &bundle);
     assert_eq!(code(&r), Code::CronFailed);
+    assert!(r.out.contains("Database migrations applied"), "{}", r.out);
     assert!(
         r.result
             .as_ref()

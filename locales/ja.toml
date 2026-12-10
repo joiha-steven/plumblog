@@ -1164,6 +1164,7 @@ media_clean_copy_mismatch = "画像{id}：クリーンアップ済みのコピ�
 media_clean_missing = "古いファイルを削除する前に止まりました：画像が現在使っているファイルが見つかりません（{list}）。古いファイルは1つも削除していません。blog restore --mediaで戻してから、blog media cleanをもう一度実行してください。"
 media_clean_unrecovered = "バッチが途中で止まり、元に戻せませんでした（{error}）。実行{run}、画像{ids}：一部の投稿がまだ古いファイル（{keys}）を参照していて、画像が壊れて表示される場合があります。それらのファイルは残してあります。この実行で取ったバックアップをblog restoreで復元してから、blog media cleanをもう一度実行してください。"
 site_api = "サイトから、blogに必要な応答が返されませんでした：{detail}。"
+site_too_old = "このブログは、今お使いの `blog` コマンドより古く、その機能にまだ対応していません。`blog deploy` でブログを更新してから、もう一度お試しください。何も変更していません。"
 restore_unconfirmed = "何も変更していません。{path}を復元すると、上に挙げたとおり、データベース全体が置き換えられ、実行中のクエリが取り消されます。それで構わない場合は、同じコマンドに--yesを付けてもう一度実行してください。"
 restore_unreadable = "{path}を読み取れません：{reason}。何も変更していません。"
 restore_site_backup_none = "メディアバケット（{prefix} 以下）に完了した週次バックアップがありません。週次バックアッププラグインをオンにして最初の実行を待つか、ファイルから復元してください。何も変更していません。"
@@ -1661,6 +1662,9 @@ fix = "このシートの`:root`にある`--c-{fg}`または`--c-{bg}`（スタ�
 [cli.finding.theme_style_color]
 what = "スタイルの色`--c-{name}`は16進数の色でも、2色の`light-dark()`でもないため、コントラストを確認できません。"
 fix = "`:root`に`--c-{name}: light-dark(#rrggbb, #rrggbb)`と書いてください。混ぜた色や計算した色はパレットではなくルールに書きます。"
+
+[cli.finding.theme_readability]
+fix = "theme.toml の {table} にある `size`、`leading`、`measure` を、上に示した範囲内に収めてください。"
 
 [cli.finding.theme_css_size]
 what = "スタイルシートの圧縮後のサイズは{size} KBで、上限は{max} KBです。"
