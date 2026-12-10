@@ -282,7 +282,7 @@ pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
 /// # Errors
 ///
 /// `RateLimited` over the minute's limit.
-async fn read_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
+pub(crate) async fn read_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
     let Principal::Token { user, .. } = p else {
         return Ok(());
     };

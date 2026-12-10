@@ -192,6 +192,21 @@ test("the default expiry is 90 days and there is no never option", async () => {
   assert.ok(![...form.querySelectorAll("#tok-exp option")].some((o) => /never/i.test(o.textContent)), "no never option");
 });
 
+test("the longest choices stay inside the Worker's 365-day cap even with a fast clock, and the date picker stops a year out", async () => {
+  const { el, calls } = setup();
+  const form = await openForm(el);
+  const date = $(form, "#tok-date");
+  assert.ok(date.max, "the date picker has a max");
+  assert.ok(new Date(`${date.max}T23:59:59`).getTime() < Date.now() + 365 * DAY, "its last day is inside the cap");
+  type($(form, "input[type=text]"), "Agent");
+  $(form, "select").value = "365";
+  $(form, "select").dispatchEvent(new win.Event("change", { bubbles: true }));
+  submit(form);
+  await settle();
+  const at = Number(calls.find((c) => c.method === "POST").body.expires_at);
+  assert.ok(at < Date.now() + 365 * DAY - 30_000, "a minute of room for a clock ahead of the server's");
+});
+
 test("create asks to confirm it's you: password or passkey, and no request without a password", async () => {
   const { el, calls } = setup();
   const form = await openForm(el);

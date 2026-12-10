@@ -1,6 +1,6 @@
 # Rate limits and the write table
 
-- API token reads (#672, decision 2026-12-10-token-reads-and-lifetime): every `GET` of `/api/v1` and every MCP read tool, called with an API token, asks the `WRITE_LIMIT` binding on its own
+- API token reads (#672, decision 2026-12-10-token-reads-and-lifetime): every `GET` of `/api/v1`, every MCP read tool and every `/media/<id>` read, called with an API token, asks the `WRITE_LIMIT` binding on its own
   key `read:user:<id>` (`limits::read_key`, `v1::read_limit`): the plan's write numbers (300 per 60 s, 600 on paid), one count per user whatever its tokens, apart from the writes' key. Over:
   429 `api.rate_limited`, `Retry-After: 60`, logged like a write refusal. Sessions are not counted (the admin loads many lists at once; a session is not a standing credential). No D1 count,
   which would cost a row written per read, so on the Free plan, where the binding never refuses (#197), reads of a leaked token are bounded only by Cloudflare's own request limits; a missing

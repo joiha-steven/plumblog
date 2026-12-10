@@ -260,6 +260,11 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
             console_error!("[{}] media {}: {why}", rid.as_str(), id.0);
             empty(404)
         }
+        Err(Fail::Limited) => {
+            let mut res = empty(429)?;
+            res.headers_mut().set("retry-after", "60")?;
+            Ok(res)
+        }
         Err(Fail::Broken(why)) => {
             console_error!("[{}] media {} failed: {why}", rid.as_str(), id.0);
             empty(500)
@@ -268,6 +273,8 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
 }
 
 enum Fail {
+    /// An API token over its user's read limit (`v1::read_limit`): 429, `Retry-After: 60`.
+    Limited,
     /// Logged, answered with the one empty 404.
     NotFound(String),
     /// The row's R2 object is gone (removed outside the API): logged as an error, 404.
@@ -286,8 +293,15 @@ async fn find(ctx: &Ctx, req: &Request, id: MediaId) -> std::result::Result<(Med
     let rid = ctx.request_id.as_str();
     let signed_in = match resolve_read_only(ctx, req).await {
         Ok(Principal::Anonymous { .. }) => false,
-        // Any signed-in user or token reads drafts on `/api/v1` (`read`); so here too.
-        Ok(p) => p.require_read().is_ok(),
+        // Any signed-in user or token reads drafts on `/api/v1` (`read`); so here too, and a
+        // token's reads count against the same per-user limit as there.
+        Ok(p) => {
+            if let Err(e) = crate::api::v1::read_limit(ctx, &p).await {
+                console_warn!("[{rid}] media {}: {e}", id.0);
+                return Err(Fail::Limited);
+            }
+            p.require_read().is_ok()
+        }
         // A bad token only loses what it could have opened: the public answer is the same.
         Err(e) if e.code == ErrorCode::Unauthenticated => {
             console_warn!("[{rid}] media {}: {e}; answering as anonymous", id.0);
