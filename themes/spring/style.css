@@ -182,8 +182,8 @@ p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 v
 /* Right-to-left pages. Text from the author takes its own direction: the elements named below and
    the post body's blocks (rendered by the core, no dir) use plaintext, so a Latin paragraph in an
    Arabic post reads left to right with its punctuation at the right end. List items keep the list's
-   direction and native markers: a marker cannot follow an item's own direction (the core would have
-   to write dir="auto" on each <li>). */
+   direction and native markers: a marker cannot follow an item's own direction (the core has to
+   write dir="auto" on each <li>: #746). */
 /* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
 :is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline) { unicode-bidi: plaintext; }
 .excerpt, .foot-note { text-align: start; }
