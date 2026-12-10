@@ -139,6 +139,60 @@ export interface Tools {
   toggleFocus(): void;
 }
 
+const headingMenu = (c: ToolsCtx, btn: HTMLElement): void => {
+  const levels: [number, string, string, string][] = [
+    [0, "\u00b6", t("admin.editor.heading.paragraph"), "paragraph"],
+    [1, "H1", t("admin.editor.heading.h1"), "h1"],
+    [2, "H2", t("admin.editor.heading.h2"), "h2"],
+    [3, "H3", t("admin.editor.heading.h3"), "h3"],
+    [4, "H4", t("admin.editor.heading.h4"), "h4"],
+  ];
+  const menu = h(
+    "div",
+    { role: "menu" },
+    ...levels.map(([n, mark, label, id]) =>
+      h(
+        "button",
+        { class: "menu-item", type: "button", role: "menuitem", onclick: () => (closePop(false), heading(c.view(), n)) },
+        h("span", { class: "ico" }, mark),
+        h("span", {}, label),
+        kbd(id),
+      ),
+    ),
+  );
+  menu.addEventListener("mousedown", (e) => e.preventDefault());
+  openPop(btn, menu, toolName("heading"), { below: true, ...c.dropBubble(btn) });
+};
+
+const highlightMenu = (c: ToolsCtx, btn: HTMLElement): void => {
+  const view = c.view();
+  // The color already on the selection shows as selected; picking it again removes it.
+  const current = highlightAt(view);
+  const pots = h(
+    "div",
+    { class: "pots", role: "menu", "aria-label": toolName("highlight") },
+    ...HIGHLIGHTS.map((col) => {
+      // i18n: admin.editor.color.yellow admin.editor.color.green admin.editor.color.pink
+      const name = t(`admin.editor.color.${col}`);
+      const pot = h("button", {
+        class: "pot",
+        type: "button",
+        role: "menuitemradio",
+        "aria-checked": String(col === current),
+        "aria-label": name,
+        title: name,
+        onclick: () => (closePop(false), highlight(view, col)),
+      });
+      pot.style.setProperty("--pot-color", `var(--hl-${col})`);
+      return pot;
+    }),
+  );
+  pots.addEventListener("mousedown", (e) => e.preventDefault());
+  // A pointer leaves focus in the text (keys and menus never take it): it stays there, so no
+  // focus ring shows on a pot nobody tabbed to. From the keyboard, focus moves to the pots.
+  openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus, ...c.dropBubble(btn) });
+};
+
 export function createTools(c: ToolsCtx): Tools {
   /** Routine notices (a mode turned on or off) are for screen readers only; a toast is for errors. */
   const status = h("span", { class: "sr", role: "status" });
@@ -157,58 +211,6 @@ export function createTools(c: ToolsCtx): Tools {
     const view = c.view();
     const head = view.state.selection.main.head;
     BLOCKS.find((b) => b.id === id)?.run(view, head, head);
-  };
-  const headingMenu = (btn: HTMLElement) => {
-    const levels: [number, string, string, string][] = [
-      [0, "\u00b6", t("admin.editor.heading.paragraph"), "paragraph"],
-      [1, "H1", t("admin.editor.heading.h1"), "h1"],
-      [2, "H2", t("admin.editor.heading.h2"), "h2"],
-      [3, "H3", t("admin.editor.heading.h3"), "h3"],
-      [4, "H4", t("admin.editor.heading.h4"), "h4"],
-    ];
-    const menu = h(
-      "div",
-      { role: "menu" },
-      ...levels.map(([n, mark, label, id]) =>
-        h(
-          "button",
-          { class: "menu-item", type: "button", role: "menuitem", onclick: () => (closePop(false), heading(c.view(), n)) },
-          h("span", { class: "ico" }, mark),
-          h("span", {}, label),
-          kbd(id),
-        ),
-      ),
-    );
-    menu.addEventListener("mousedown", (e) => e.preventDefault());
-    openPop(btn, menu, toolName("heading"), { below: true, ...c.dropBubble(btn) });
-  };
-  const highlightMenu = (btn: HTMLElement) => {
-    const view = c.view();
-    // The color already on the selection shows as selected; picking it again removes it.
-    const current = highlightAt(view);
-    const pots = h(
-      "div",
-      { class: "pots", role: "menu", "aria-label": toolName("highlight") },
-      ...HIGHLIGHTS.map((col) => {
-        // i18n: admin.editor.color.yellow admin.editor.color.green admin.editor.color.pink
-        const name = t(`admin.editor.color.${col}`);
-        const pot = h("button", {
-          class: "pot",
-          type: "button",
-          role: "menuitemradio",
-          "aria-checked": String(col === current),
-          "aria-label": name,
-          title: name,
-          onclick: () => (closePop(false), highlight(view, col)),
-        });
-        pot.style.setProperty("--pot-color", `var(--hl-${col})`);
-        return pot;
-      }),
-    );
-    pots.addEventListener("mousedown", (e) => e.preventDefault());
-    // A pointer leaves focus in the text (keys and menus never take it): it stays there, so no
-    // focus ring shows on a pot nobody tabbed to. From the keyboard, focus moves to the pots.
-    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus, ...c.dropBubble(btn) });
   };
   const moreMenu = (btn: HTMLElement) => {
     const hidden = TOOLS.flat().filter((x) => x.id !== "heading" && !c.toolbar.querySelector<HTMLElement>(`[data-tool="${x.id}"]`)?.offsetParent);
@@ -250,11 +252,11 @@ export function createTools(c: ToolsCtx): Tools {
   const runTool = (id: string, btn?: HTMLElement) => {
     const view = c.view();
     const actions: Record<string, () => void> = {
-      heading: () => btn && headingMenu(btn),
+      heading: () => btn && headingMenu(c, btn),
       bold: () => wrap(view, "**"),
       italic: () => wrap(view, "*"),
       strike: () => wrap(view, "~~"),
-      highlight: () => (btn ? highlightMenu(btn) : highlight(view, HIGHLIGHTS[0])),
+      highlight: () => (btn ? highlightMenu(c, btn) : highlight(view, HIGHLIGHTS[0])),
       underline: () => wrap(view, "++"),
       code: () => wrap(view, "`"),
       link: () => c.linkPrompt(view, btn),

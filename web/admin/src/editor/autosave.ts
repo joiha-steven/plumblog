@@ -81,6 +81,22 @@ const paint = (slots: HTMLElement[], text: string, quiet: boolean): void => {
   }
 };
 
+/** The fields changed against the server copy, as a draft keeps them; undefined when none. */
+const metaOf = (c: SaveCtx): Meta | undefined => {
+  const m = diffFields(c.fields, c.st.server?.[2] ?? NO_FIELDS);
+  return Object.keys(m).length ? m : undefined;
+};
+
+/** Another page created the post from this new-post key: opens it (this copy moved along); false when not. */
+async function openMoved(key: string): Promise<boolean> {
+  const moved = key.includes(":new-") ? await followMoved(key) : undefined;
+  if (moved === undefined) return false;
+  console.warn(`admin editor: ${key} became post ${moved} in another page; opening it`);
+  history.replaceState(history.state, "", editHref(moved));
+  go(editHref(moved));
+  return true;
+}
+
 export function createAutosave(c: SaveCtx): Autosave {
   const { st } = c;
   let own: { key: string; rev: number } | undefined;
@@ -115,17 +131,12 @@ export function createAutosave(c: SaveCtx): Autosave {
     if (s) st.q = st.q.then(() => dropDraft(s.key, s.rev));
     return st.q;
   };
-  /** The fields changed against the server copy, as a draft keeps them; undefined when none. */
-  const metaNow = (): Meta | undefined => {
-    const m = diffFields(c.fields, st.server?.[2] ?? NO_FIELDS);
-    return Object.keys(m).length ? m : undefined;
-  };
   /**
    * Where the writer is typing (tidy.ts leaves those lines), focused or not: a switch of tab or
    * app takes the focus between a space and the next word, and saves on the way out.
    */
   const typingAt = (): number[] => c.view().state.selection.ranges.map((r) => r.head);
-  const snapshot = (): Omit<Draft, "rev"> => ({ title: c.titleIn.value, body: c.view().state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now(), meta: metaNow() });
+  const snapshot = (): Omit<Draft, "rev"> => ({ title: c.titleIn.value, body: c.view().state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now(), meta: metaOf(c) });
   const saveNow = async (): Promise<SaveResult> => {
     const view = c.view();
     // Trailing spaces go first (tidy.ts), so this save carries it: never on the line being typed,
@@ -146,10 +157,8 @@ export function createAutosave(c: SaveCtx): Autosave {
     const res = await job;
     if (res === "saved") landed();
     if (paused) {
-      if (res === "failed") {
-        setSaved(t("admin.editor.not_saved"));
-        toast(t("admin.editor.not_saved_hint"), 6000);
-      } else setSaved(here());
+      if (res === "failed") notSaved();
+      else setSaved(here());
       return res;
     }
     if (res === "conflict") {
@@ -157,19 +166,12 @@ export function createAutosave(c: SaveCtx): Autosave {
       // This text is not in the draft yet: it goes to the side copy now, not at the next key.
       await saveNow();
       // Another page created the post from this new-post key: open it, this copy moved along.
-      const moved = st.key.includes(":new-") ? await followMoved(st.key) : undefined;
-      if (moved !== undefined) {
-        console.warn(`admin editor: ${st.key} became post ${moved} in another page; opening it`);
-        history.replaceState(history.state, "", editHref(moved));
-        go(editHref(moved));
-        return res;
-      }
+      if (await openMoved(st.key)) return res;
       choices.otherTab();
       return res;
     }
     if (res === "failed") {
-      setSaved(t("admin.editor.not_saved"));
-      toast(t("admin.editor.not_saved_hint"), 6000);
+      notSaved();
       return res;
     }
     st.rev++;
@@ -178,6 +180,10 @@ export function createAutosave(c: SaveCtx): Autosave {
     if (c.mode !== "write" && c.root.isConnected) c.preview();
     c.sync()?.changed();
     return res;
+  };
+  const notSaved = () => {
+    setSaved(t("admin.editor.not_saved"));
+    toast(t("admin.editor.not_saved_hint"), 6000);
   };
   const dirty = () => {
     clearTimeout(saveTimer);
