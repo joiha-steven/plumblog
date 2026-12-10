@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
 import { contentVersion, r2Row, versionId } from "./r2.mjs";
-import { NORMAL, cron, dueDeliveries, gate, gateRuns } from "./subreq.mjs";
+import { NORMAL, assertWithinBudget, cron, dueDeliveries, gate, gateRuns, jobRuns } from "./subreq.mjs";
 
 /** A receiver that keeps every body it was sent. */
 function recorder() {
@@ -249,5 +249,6 @@ describe("comment notices: where a webhook starts, and what the cron spends", ()
     const g2 = await fire();
     assert.match(g2.why, /comments/);
     assert.equal(spent(), before + 1, "the notice job ran");
+    assertWithinBudget(jobRuns(w, "comments.notify"), "comments.notify");
   });
 });
