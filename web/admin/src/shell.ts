@@ -5,8 +5,7 @@ import { PERMISSION_ROLES, ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
-import { canModerate } from "./comments/logic";
-import { badge } from "./comments/pending";
+import { canModerate, pendingBadge } from "./comments/logic";
 import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
 import { seg, versionLink } from "./seg";
@@ -66,7 +65,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
   const commentsLink = () => {
     const count = h("span", { class: "count", "data-pending": "" });
     const item = link("comments", "comments", t("admin.nav.comments"), count, h("span", { class: "nav-badge", "aria-hidden": "true", hidden: "" }));
-    badge(count);
+    pendingBadge?.badge(count);
     return item;
   };
   // Only a signed-in sidebar has counts and tags: the API needs the session.

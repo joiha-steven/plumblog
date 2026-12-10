@@ -34,7 +34,7 @@ pub use core_css::core_css_names;
 pub use core_js::core_js_len;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
-    Link, NavItem, PageInfo, Post, PrimaryTag, RelatedPost, SectionLink, SeriesRef, Site,
+    Link, NavItem, PageInfo, Paging, Post, PrimaryTag, RelatedPost, SectionLink, SeriesRef, Site,
     SiteIndexes, SiteLanguage, UNSET_ORIGIN, YearItem,
 };
 mod inline_scripts;
