@@ -184,6 +184,14 @@ impl Sample {
         v
     }
 
+    /// Which page `n` is of `total` posts, for the pager's "Page n of m".
+    fn paging(&self, n: usize, total: usize) -> Option<plumblog_render::Paging> {
+        Some(plumblog_render::Paging {
+            number: u32::try_from(n).ok()?,
+            count: u32::try_from(total.div_ceil(self.per_page.max(1)).max(1)).ok()?,
+        })
+    }
+
     fn slice(
         &self,
         all: &[&Post],
@@ -369,6 +377,7 @@ impl Route<'_> {
             posts: &posts,
             older_url,
             newer_url,
+            paging: self.sample.paging(n, all.len()),
         }))
     }
 
@@ -393,6 +402,7 @@ impl Route<'_> {
             posts: &refs,
             older_url,
             newer_url,
+            paging: self.sample.paging(n, posts.len()),
         }))
     }
 
@@ -428,6 +438,7 @@ impl Route<'_> {
             years,
             older_url,
             newer_url,
+            paging: self.sample.paging(n, posts.len()),
         }))
     }
 

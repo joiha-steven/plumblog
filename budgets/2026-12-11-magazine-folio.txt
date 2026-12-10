@@ -1,0 +1,2 @@
+# why: the Magazine folio, Latest flag and series parts locale keys (7 languages) ship in the guides bundle; measured 44506 by CI run 48602694292 on a merge with main
+guides-js 49
