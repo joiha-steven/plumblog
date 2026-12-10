@@ -160,7 +160,7 @@ pub(super) async fn sign_in(
     ctx.syslog(ctx.event(EventKind::SignIn, Some(user.id)).subject(how))
         .await;
     let reply = user_reply(status, user).with_cookie(cookie);
-    Ok(match limit::device_cookie(ctx).await {
+    Ok(match limit::device_cookie(ctx, user.id).await {
         Some(device) => reply.with_device_cookie(device),
         None => reply,
     })
@@ -597,7 +597,7 @@ pub async fn logout_others(ctx: &Ctx, p: &Principal) -> Result<Reply> {
         200,
         object(&[("ended", Out::Int(i64::try_from(ended).unwrap_or(i64::MAX)))]),
     );
-    if owner && let Some(c) = limit::device_cookie(ctx).await {
+    if owner && let Some(c) = limit::device_cookie(ctx, user.id).await {
         return Ok(reply.with_device_cookie(c));
     }
     Ok(reply)
