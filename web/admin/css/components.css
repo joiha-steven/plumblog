@@ -27,11 +27,12 @@ svg.i { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke:
 .hint { font: var(--type-small); color: var(--faint); }
 .label, .field > label, .lab > label { font: var(--type-label); color: var(--muted); }
 .lab { display: flex; align-items: center; min-width: 0; }
-.lab.between { justify-content: space-between; }
+.lab.between { justify-content: space-between; gap: calc(var(--ctl-chip) - var(--icon) - var(--sp-4)); } /* a wrapped label ends clear of the switch: the help button's touch area reaches this far right */
 .lab > label.opt { font: var(--type-body); color: var(--text); }
-/* The drawn icon is 16 px, 4 px from the label; the 44 px touch area is a pseudo-element that starts at the icon's top-left and reaches right and down, so it never covers the label. Hover and the focus ring stay around the icon. */
+/* The drawn icon is 16 px, 4 px from the label; the touch area (44 on touch, 24 with a mouse) is a pseudo-element that starts at the label's edge and reaches right, centred on the icon's height. A row holding one is itself that tall, so the area stays inside its own row and never covers the field above or below. Hover and the focus ring stay around the icon. */
 .ib.sm.help-btn { position: relative; width: var(--icon); height: var(--icon); margin-inline-start: var(--sp-4); }
-.ib.sm.help-btn::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; width: var(--ctl-chip); height: var(--ctl-chip); }
+.ib.sm.help-btn::after { content: ""; position: absolute; inset-block-start: calc((var(--icon) - var(--ctl-chip)) / 2); inset-inline-start: calc(var(--sp-4) * -1); width: var(--ctl-chip); height: var(--ctl-chip); }
+.lab:has(> .help-btn, > * > .help-btn) { min-height: var(--ctl-chip); }
 .ib.sm.help-btn svg { width: var(--icon); height: var(--icon); }
 .help-panel { padding: var(--sp-8) var(--sp-12); border: 1px solid var(--line); border-radius: var(--r-10); background-color: var(--field); color: var(--muted); font: var(--type-small); }
 .help-panel > p { margin: 0; }
@@ -324,7 +325,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
    the version are one block (.site-id), centred against the mark, so the header is no taller than the name alone was. */
 .site-id { display: grid; min-width: 0; line-height: var(--lh-tight); }
 .site-id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ver { display: block; font: var(--type-meta); line-height: var(--lh-tight); color: var(--faint); text-decoration: none; margin-top: var(--sp-4); }
+.ver { position: relative; display: block; font: var(--type-meta); line-height: var(--lh-tight); color: var(--faint); text-decoration: none; margin-top: var(--sp-4); }
 /* A phone's tap area (44 px) without moving the text: padding out, margin back in. */
 .auth-id .ver { justify-self: start; padding: var(--sp-16) var(--sp-12); margin: calc(var(--sp-16) * -1 + var(--sp-4)) calc(var(--sp-12) * -1) calc(var(--sp-16) * -1); }
 @media (hover: hover) { .ver:hover { color: var(--text); text-decoration: underline; } }
@@ -387,7 +388,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   /* Mark over version, sized to both; the mark's middle at the header's middle (the side pads the top by sp-12). */
   .site { padding: calc(var(--head-h) / 2 - var(--sp-12) - var(--mark-size) / 2) 0 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }
-  .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
+  .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; padding-block: calc((var(--ctl-rail) - 1lh) / 2); margin-block: calc((1lh - var(--ctl-rail)) / 2); } /* a 44px target over the mark, text where it was */
   .nav a, .nav button, .me { width: var(--ctl-rail); height: var(--ctl-rail); justify-content: center; padding: 0; }
   .nav a svg, .me > .i { width: var(--icon-lg); height: var(--icon-lg); }
 }

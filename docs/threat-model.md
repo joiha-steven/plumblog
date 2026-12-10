@@ -102,7 +102,13 @@ Reads have no per-token limit and a token may never expire: #672.
 | HMAC-signed body; secret sealed under `WEBHOOK_KEY` | `crates/webhook/src/sign.rs`, `crates/webhook/src/deliver.rs` | `tools/worker-test/webhooks.test.mjs` "success: one signed request..." |
 | Bounded retries and count | `crates/webhook/src/retry.rs` | `crates/webhook/src/retry.rs` `schedule_is_10_min_1_h_6_h_then_done`; `tools/worker-test/webhooks-api.test.mjs` "at most 15 webhooks..." |
 
-The policy reads the URL text and does no DNS lookup: #673.
+The policy reads the URL text and does no DNS lookup, on purpose: a Worker cannot make `fetch`
+connect to an address it looked up first, so a lookup before the send could be answered
+differently by the send (DNS rebinding) and would give a check that looks stronger than it is.
+Every address written in the URL, in any form (decimal, octal, hex, IPv4-mapped IPv6, NAT64, 6to4,
+documentation and protocol ranges), is refused. A public name that points at a private address
+is not seen by the policy; what stops it is Cloudflare's `fetch`, which does not reach private
+networks. That is a platform property we do not control. Decision 2026-12-10-ssrf-no-dns-step.
 
 ### Uploads and media
 
@@ -205,7 +211,5 @@ trusted browsers. The file is not encrypted: #676.
 Each is an open issue; close it with a control and a test, then move the row above.
 
 - #672: no per-token rate limit on API or MCP reads, and tokens may never expire.
-- #673: the outgoing-fetch SSRF policy does no DNS check; a public name that resolves to a private
-  address relies on Cloudflare's fetch never reaching private networks.
 - #676: backups are plain SQL; a copy that leaves the owner's machine exposes password hashes.
 - #677: `blog` does not check who can read the env file that holds the Cloudflare token.
