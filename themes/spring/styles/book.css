@@ -11,11 +11,11 @@
   --ty-gap: var(--u);
   --features: "onum", "liga";
   --ty-lg: calc(var(--ty-size) * 1.45); /* chapter titles */
-  /* Paper and ink; every pair measured: text 13.5:1 and 12.7:1, secondary 5.7:1 and 7.2:1, accent 7.1:1 and 8.7:1. */
+  /* Paper and ink; every pair measured: text 13.5:1 and 12.7:1, secondary 5.7:1 and 7.2:1, accent 7.1:1 and 8.7:1, code comments on surface 4.54:1; `blog theme check` holds each pair to 4.5:1. */
   --c-bg: light-dark(#f5edda, #12151c); --c-text: light-dark(#2b2118, #ddd7c8); --c-text-2: light-dark(#6b5a46, #a8a293);
   --c-rule: light-dark(#d8c9a8, #2d3342); --c-surface: light-dark(#ece0c6, #1a1e28); --c-field: light-dark(#efe4cc, #0d1016);
   --c-accent: light-dark(#8c2f1b, #e2a58a); --c-on-accent: light-dark(#fbf5e8, #1b120d); --c-border: light-dark(#8c7b61, #6f7486);
-  --c-code: light-dark(#3a2e22, #d8d2c3);
+  --c-code: light-dark(#3a2e22, #d8d2c3); --c-syn-comment: light-dark(#6b6168, #958b93);
 }
 
 /* The set title: the name in the display cut over a small ornament; the tools under it. */
@@ -40,6 +40,11 @@
 .lang-chips a { border: 0; min-height: 0; padding: 0; border-bottom: 1px dotted currentColor; font: inherit; letter-spacing: .02em; color: var(--c-text-2); }
 .lang-chips a::after { inset: -12px -6px; }
 h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-spacing: -.012em; text-wrap: balance; margin-top: var(--u); }
+/* Post page kicker: the same ~.3em gap above the title as a list row. The base 44px link and the
+   title's own top margin made it ~30px; the finger-sized target moves to an invisible ::after. */
+.post-head .kicker a { position: relative; min-height: 0; min-width: 0; }
+.post-head .kicker a::after { content: ""; position: absolute; inset: calc((1lh - var(--tap)) / 2) -12px; }
+.post-head .kicker + h1 { margin-top: 0; }
 .post-head h1::after { content: ""; display: block; width: 6rem; height: 1px; margin: var(--u) auto 0; background: linear-gradient(90deg, transparent, var(--c-text-2) 25%, var(--c-text-2) 75%, transparent); }
 .standfirst { font-style: italic; font-size: 1.12em; max-width: 30em; margin: var(--u) auto 0; color: var(--c-text-2); }
 .cover { margin: calc(var(--u) * 2) 0 0 !important; }

@@ -98,7 +98,7 @@ enum Command {
         out: Option<std::path::PathBuf>,
     },
     Restore {
-        #[arg(required_unless_present_any = ["reset_credentials", "media"])]
+        #[arg(required_unless_present_any = ["reset_credentials", "media", "from_site_backup"])]
         file: Option<std::path::PathBuf>,
         #[arg(long)]
         yes: bool,
@@ -127,6 +127,14 @@ enum Command {
         build: bool,
         #[arg(long)]
         allow_other_site: bool,
+        // A run of the weekly backup plugin; bare, the newest finished one.
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "",
+            conflicts_with_all = ["file", "reset_credentials", "media"]
+        )]
+        from_site_backup: Option<String>,
     },
     Update {
         #[arg(long, conflicts_with = "check")]
@@ -371,6 +379,10 @@ fn restore_help(c: clap::Command, text: &Text) -> clap::Command {
         .mut_arg("from", |a| {
             a.help(t(key!("cli.restore.from_help")))
                 .value_name(leak(t(key!("cli.restore.from_value"))))
+        })
+        .mut_arg("from_site_backup", |a| {
+            a.help(t(key!("cli.restore.from_site_backup_help")))
+                .value_name(leak(t(key!("cli.restore.from_site_backup_value"))))
         })
 }
 
@@ -981,6 +993,7 @@ fn restore_command(text: &Text, command: Command) -> Result<String, (Code, Strin
         bundle,
         build,
         allow_other_site,
+        from_site_backup,
     } = command
     else {
         return Ok(String::new());
@@ -1000,6 +1013,7 @@ fn restore_command(text: &Text, command: Command) -> Result<String, (Code, Strin
             build,
             release: None,
             allow_other_site,
+            from_site_backup,
         },
     )
 }
@@ -1598,6 +1612,33 @@ mod tests {
             &["blog", "restore", "--media", "--allow-other-site"],
             &["blog", "restore", "x.sql", "--from", "/b"],
             &["blog", "restore"],
+        ] {
+            assert!(!parses(bad), "{bad:?}");
+        }
+    }
+
+    /// `--from-site-backup` takes an optional run and replaces the file.
+    #[test]
+    fn restore_from_site_backup_takes_an_optional_run() {
+        let parses = |argv: &[&str]| command(&en()).try_get_matches_from(argv).is_ok();
+        assert!(parses(&["blog", "restore", "--from-site-backup", "--yes"]));
+        assert!(parses(&[
+            "blog",
+            "restore",
+            "--from-site-backup",
+            "20261206T030000Z",
+            "--yes"
+        ]));
+        for bad in [
+            &["blog", "restore", "x.sql", "--from-site-backup"][..],
+            &["blog", "restore", "--from-site-backup", "--media"],
+            &[
+                "blog",
+                "restore",
+                "--from-site-backup",
+                "--reset-credentials",
+                "--yes",
+            ],
         ] {
             assert!(!parses(bad), "{bad:?}");
         }

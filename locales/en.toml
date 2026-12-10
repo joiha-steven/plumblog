@@ -902,6 +902,8 @@ reset_credentials_help = "Only sign everyone out, revoke every API token and del
 media_help = "Put the media files from the backup folder back into R2, instead of restoring the database: only files the database lists and R2 lacks; a file R2 has is never overwritten"
 from_help = "Backup folder to read the media from, with --media (default: backups/ in this folder)"
 from_value = "DIR"
+from_site_backup_help = "Restore from the weekly backup plugin's copy in the media bucket instead of a file: the newest finished run, or the run named (YYYYMMDDTHHMMSSZ). It is checked and saved to backups/ first"
+from_site_backup_value = "RUN"
 media_start = "Checking the media in {dir}/media/ against the database"
 media_plan = "Media plan: {ready} files ({bytes} bytes) are in the backup and verified; {missing} are missing from the backup; {failed} failed."
 media_unlisted = "{count} files in the backup are not listed by the database; they are left alone."
@@ -952,6 +954,18 @@ reason_row_unreadable = "a row of d1_migrations or settings cannot be read"
 reason_no_counts = "it does not end with the row counts blog writes, so it is cut short or was not made by blog backup or blog deploy"
 counts_ok = "Checked: all {tables} tables hold at least the {rows} rows the file has."
 counts_pruned = "Fewer rows than the file in tables the site empties of expired rows by itself ({tables}): expected while the site runs, nothing is lost."
+counts_reconciled = "Fewer rows than the file in {tables}: this weekly backup was read over many hours, and its last step removed rows of these tables whose parent was deleted meanwhile. Every other table was checked as usual."
+site_backup_fetching = "Downloading weekly backup {run}: {parts} parts, {bytes} bytes."
+site_backup_saved = "Checked against its manifest and saved as {file}; blog restore {file} restores this same copy later."
+site_backup_kept = "{file} already holds this weekly backup; using it."
+site_reason_unreadable = "its manifest.json cannot be read ({detail})"
+site_reason_format = "its manifest.json is format {format} for run {other}, not format 1 for this run"
+site_reason_unverified = "its manifest.json does not say the run was verified"
+site_reason_part_name = "its manifest.json lists {part} ({bytes} bytes), which is not a part the plugin writes"
+site_reason_part_missing = "{part} is missing from R2"
+site_reason_part_mismatch = "{part} is {got} bytes with SHA-256 {sha}..., but the manifest says {want} bytes, {want_sha}..."
+site_reason_totals = "the parts add up to {got} bytes, but the manifest says {want}"
+site_reason_rows = "the row counts in the file differ from the manifest (file / manifest): {tables}"
 sequence_warning = "Warning: the database did not accept raising its id counters ({detail}). The restore stands, but new posts, media or log entries may get ids that were used before the restore, which links or webhooks may still name."
 reason_upload_not_https = "the upload link Cloudflare gave is not https"
 reason_upload_no_reply = "the upload link did not answer"
@@ -1149,6 +1163,10 @@ media_clean_unrecovered = "A batch stopped partway and could not be put back ({e
 site_api = "The site did not give the answer blog needed: {detail}."
 restore_unconfirmed = "Nothing was changed. Restoring {path} replaces the whole database, as listed above, and cancels running queries. If that is what you want, run the same command again with --yes."
 restore_unreadable = "Cannot read {path}: {reason}. Nothing was changed."
+restore_site_backup_none = "No finished weekly backup in the media bucket (under {prefix}). Turn on the weekly backup plugin and wait for its first run, or restore from a file. Nothing was changed."
+restore_site_backup_missing = "No finished weekly backup named {run}. Finished runs: {runs}. Nothing was changed."
+restore_site_backup_corrupt = "Weekly backup {run} failed its check: {reason}. Nothing was changed or saved; try an older run (blog restore --from-site-backup <run>)."
+restore_site_backup_unwritable = "Cannot save the weekly backup to {path}: {reason}. Nothing was changed."
 restore_not_a_backup = "{path} is not a database backup made by blog: {reason}. Nothing was changed."
 restore_redirect_chain = "{path} has a folder redirect {from} -> {to} that sends every visitor into the folder of another one, {into}. The site refuses that, so the backup was edited by hand: fix or remove one of the two rules in the file and run the restore again. Nothing was changed."
 restore_other_site = "{path} is a backup of another site (its site id is {theirs}, this site's is {ours}). Nothing was changed. Only if this site should become a copy of that one, run again with --allow-other-site."
@@ -1632,6 +1650,14 @@ fix = "Add `{name}` to [colors.{missing}] in theme.toml; both modes define the s
 [cli.finding.theme_contrast]
 what = "Low contrast in {mode} mode: `{fg}` on `{bg}` is {ratio}:1, below {need}:1."
 fix = "Change `{fg}` or `{bg}` in [colors.{mode}] (or the option that overrides it) until the ratio is at least {need}:1."
+
+[cli.finding.theme_style_contrast]
+what = "Low contrast in {mode} mode with this style: `--c-{fg}` on `--c-{bg}` is {ratio}:1, below {need}:1."
+fix = "Change `--c-{fg}` or `--c-{bg}` in this sheet's `:root` (or in [colors.{mode}] of theme.toml, for a color the style does not set) until the ratio is at least {need}:1."
+
+[cli.finding.theme_style_color]
+what = "Style color `--c-{name}` is not a hex color or `light-dark()` of two, so its contrast is not checked."
+fix = "Write it as `--c-{name}: light-dark(#rrggbb, #rrggbb)` in `:root`; mixed or computed colors belong in rules, not in the palette."
 
 [cli.finding.theme_css_size]
 what = "The stylesheet is {size} KB compressed; the limit is {max} KB."

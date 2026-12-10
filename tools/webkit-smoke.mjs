@@ -105,6 +105,10 @@ await page.waitForSelector(".cm-content");
 // admin, and CI's slower runner hit it while the fast Mac did not.
 await page.waitForFunction(() => !document.querySelector('.tools[aria-busy="true"]'));
 await page.waitForLoadState("networkidle");
+// The toast and popover chunk is asked for after the first paint, which can fall after the idle
+// window above on a slow runner; leaving while it is in flight makes WebKit cancel it and the admin log
+// "failed to load" (runs 48436614457, 48422563329, 48398819899). Wait until it has fully arrived.
+await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => e.name.includes("/chunks/ui-extra") && e.responseEnd > 0), null, { timeout: 15000 });
 const tools = await page.locator(".tools").first().boundingBox();
 check(!!tools && tools.y >= 0 && tools.y + tools.height <= 700 + 1, "editor and its toolbar draw inside the screen");
 
