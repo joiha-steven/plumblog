@@ -142,8 +142,8 @@ test("canary: the touch-target check fails on a 43px button, on a hit area a nei
     assert.deepEqual((await smallTargets(page)).map((t) => t.text), ["small43"], "43x43 fails");
     await page.setContent(doc('<button id="ok">ok24</button>'));
     assert.deepEqual(await smallTargets(page), [], "24px with a 44px ::after passes");
-    // The same button, its area covered by a later positioned neighbour (a code block over a key).
-    await page.setContent(doc('<button id="cov">cov24</button><div id="cover" style="top:36px;height:20px;z-index:5"></div>'));
+    // The same button, only its overhang covered (below it, 66-76px) by a positioned neighbour: a code block over a key.
+    await page.setContent(doc('<button id="cov">cov24</button><div id="cover" style="top:66px;height:10px;z-index:5"></div>'));
     assert.deepEqual((await smallTargets(page)).map((t) => t.text), ["cov24"], "a covered hit area fails");
   } finally {
     await page.close();

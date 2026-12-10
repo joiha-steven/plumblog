@@ -1,4 +1,6 @@
-# why: every admin control reaches 44 CSS px on touch (#654 follow-up): a centred help-button hit area, a taller version link in the tablet rail, a padded section switch; measured 24149 locally, to be confirmed by CI on a merge with main 45adcdd1; theme-css: spring gains the .embed link target and a larger wrap-key hit area (about 60 B raw), measured with the render extensions test
-css 83
+# why: every admin control and Spring reader control reaches 44 CSS px on touch (#654 follow-up): a help-button hit area kept in its own row, a taller version link in the tablet rail, a padded section switch, a 44px video-link line and wrap key. Measured by CI run 48523216470 on a merge with main 9acb10a6: admin css 24076 -> 24161 (+85), editor-load 192544, Spring theme-css 57143 -> 57239 (+96), wasm gzip 1661731 -> 1661866 (+135) and raw 4290356 -> 4290467 (+111) because the theme CSS is embedded in the wasm.
+css 88
 editor-load 85
-theme-css 95
+theme-css 99
+wasm-gzip 138
+wasm-raw 114
