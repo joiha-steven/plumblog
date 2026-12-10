@@ -82,6 +82,10 @@ fn spring_with(extra: &str) -> Vec<(String, String)> {
 }
 
 fn home(files: &[(String, String)], style: &str) -> String {
+    home_stored(files, &[("style".to_owned(), format!("\"{style}\""))])
+}
+
+fn home_stored(files: &[(String, String)], stored: &[(String, String)]) -> String {
     let theme = Theme::load(
         &runtime(files.iter().map(|(a, b)| (a, b))),
         None,
@@ -89,9 +93,8 @@ fn home(files: &[(String, String)], style: &str) -> String {
         "/theme/assets",
     )
     .unwrap();
-    let stored = vec![("style".to_owned(), format!("\"{style}\""))];
     theme
-        .with_options(&stored, &[])
+        .with_options(stored, &[])
         .0
         .render(
             &site(),
@@ -148,6 +151,7 @@ fn the_converter_writes_a_whole_block_for_each_style() {
         "[typography.styles.style.book]\nfont_set = \"book\"",
         "[unused]\nfont_set = \"book\"",
     );
+    let plain = plain.replace("[typography.styles.system_fonts.true]", "[unused_system]");
     let json = plumblog_i18n::toml_to_json(&plain).unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&plumblog_render::convert::with_typography(&plain, &json).unwrap())
@@ -469,4 +473,124 @@ fn style_tables_without_an_engine_or_under_two_options_are_refused_in_words() {
     let json = plumblog_i18n::toml_to_json(&two).unwrap();
     let err = plumblog_render::convert::with_typography(&two, &json).unwrap_err();
     assert!(err.contains("typography.error.one_style_option"), "{err}");
+}
+
+/// The theme's system-fonts toggle lies over the picked style: Book keeps its sizes, loses its serif and
+/// its font files; Writer and a theme with the toggle off are unchanged.
+#[test]
+fn system_fonts_replaces_the_set_and_keeps_the_styles_sizes() {
+    let render = |style: &str, system: bool| {
+        home_stored(
+            &theme_files(),
+            &[
+                ("style".to_owned(), format!("\"{style}\"")),
+                ("system_fonts".to_owned(), system.to_string()),
+            ],
+        )
+    };
+    let book = render("book", false);
+    let book_system = render("book", true);
+    assert!(book.contains("Source Serif 4"));
+    assert!(!book_system.contains("Source Serif 4"), "no Book serif");
+    assert!(!book_system.contains("/fonts/"), "no font file is linked");
+    assert!(
+        book_system.contains("--ty-lh:1.65"),
+        "Book's leading stays: {book_system}"
+    );
+    let writer_system = render("writer", true);
+    assert!(!writer_system.contains("/fonts/"));
+    assert!(writer_system.contains("system-ui"));
+}
+
+/// The type of every Spring style, as a table generated from the theme (`typography/generated/spring-type.txt`,
+/// linked from docs/design.md): the numbers cannot be hand-typed and drift. Refresh with
+/// `UPDATE_GENERATED=1 cargo test -p plumblog-render --test style_fonts`.
+#[test]
+fn the_spring_type_table_is_generated_from_the_theme() {
+    let src = theme_files()
+        .into_iter()
+        .find(|(p, _)| p == "theme.toml")
+        .unwrap()
+        .1;
+    let json = plumblog_i18n::toml_to_json(&src).unwrap();
+    let out: serde_json::Value =
+        serde_json::from_str(&plumblog_render::convert::with_typography(&src, &json).unwrap())
+            .unwrap();
+    let var = |css: &str, name: &str| {
+        let at = css
+            .find(&format!("{name}:"))
+            .map_or("", |i| &css[i + name.len() + 1..]);
+        at.split(';').next().unwrap_or("").to_owned()
+    };
+    let font = |css: &str| {
+        var(css, "--ty-font")
+            .split(',')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    };
+    let row = |name: &str, css: &str| {
+        format!(
+            "| {name} | {} | `{}` | {} | {} em |\n",
+            font(css),
+            var(css, "--ty-size"),
+            var(css, "--ty-lh"),
+            var(css, "--ty-measure")
+                .trim_start_matches("calc(")
+                .trim_end_matches(" * var(--ty-size))"),
+        )
+    };
+    let mut want = String::from(
+        "GENERATED from themes/spring/theme.toml (UPDATE_GENERATED=1 cargo test -p plumblog-render --test style_fonts). Markdown table.\n\
+         | Style | Body font | Body size | Leading | Measure |\n|---|---|---|---|---|\n",
+    );
+    want.push_str(&row(
+        "Writer (default)",
+        out["fonts"]["editor_css"].as_str().unwrap(),
+    ));
+    for (key, f) in out["fonts"]["by_style"].as_object().unwrap() {
+        let name = key
+            .replace("style:", "")
+            .replace("+system_fonts:true", " + system fonts");
+        let name = if let Some(rest) = name.strip_prefix(" + ") {
+            format!("Writer + {rest}")
+        } else {
+            name
+        };
+        let name = name[..1].to_uppercase() + &name[1..];
+        want.push_str(&row(&name, f["vars_css"].as_str().unwrap()));
+    }
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../typography/generated/spring-type.txt");
+    if std::env::var_os("UPDATE_GENERATED").is_some() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap_or_default(),
+        want,
+        "stale: run UPDATE_GENERATED=1 cargo test -p plumblog-render --test style_fonts"
+    );
+}
+
+#[test]
+fn a_toggle_table_for_an_option_that_is_not_a_toggle_is_refused() {
+    let src = theme_files()
+        .into_iter()
+        .find(|(p, _)| p == "theme.toml")
+        .unwrap()
+        .1;
+    assert!(plumblog_render::convert::typography_errors(&src).is_empty());
+    let bad = src.replace(
+        "[typography.styles.system_fonts.true]",
+        "[typography.styles.width.true]",
+    );
+    assert!(
+        plumblog_render::convert::typography_errors(&bad)
+            .iter()
+            .any(
+                |e| matches!(e, plumblog_typography::Error::StyleNotOffered(k) if k == "width:true")
+            ),
+        "a number option cannot carry a toggle table"
+    );
 }

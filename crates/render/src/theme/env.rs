@@ -310,6 +310,23 @@ pub(super) fn raw_values(
         .collect()
 }
 
+/// A toggle that is on may carry its own type over the picked style's (`system_fonts`).
+fn toggled_fonts(
+    shared: &Shared,
+    fonts: Option<String>,
+    values: &BTreeMap<String, Json>,
+) -> Option<String> {
+    let base = fonts.clone().unwrap_or_default();
+    shared
+        .schema
+        .decls
+        .iter()
+        .filter(|(k, d)| d.kind == FieldType::Toggle && values[*k].as_bool() == Some(true))
+        .map(|(t, _)| format!("{base}+{t}:true"))
+        .find(|k| shared.style_fonts.contains_key(k))
+        .or(fonts)
+}
+
 /// Applies stored values: options, color tokens, the chosen style, enabled plugins.
 pub(super) fn look(
     shared: &Shared,
@@ -320,8 +337,7 @@ pub(super) fn look(
     let (values, mut problems) = shared.schema.resolve(&owner, stored);
 
     let (mut colors, s, st) = (shared.colors.clone(), &shared.schema, &shared.styles);
-    let mut styles = Vec::new();
-    let mut sheets = Vec::new();
+    let (mut styles, mut sheets) = (Vec::new(), Vec::new());
     let (mut sizes, mut fonts) = (None, None);
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
@@ -359,6 +375,7 @@ pub(super) fn look(
             _ => {}
         }
     }
+    let fonts = toggled_fonts(shared, fonts, &values);
 
     let mut active = Vec::new();
     let mut plugin_css = String::new();

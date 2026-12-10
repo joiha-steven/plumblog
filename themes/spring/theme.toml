@@ -36,6 +36,11 @@ size = [18, 20]
 leading = 1.65
 measure = 30
 
+# System fonts for any style: the styles' own sizes and leading, the device's fonts (the engine's
+# "system" set writes no font files, so nothing is preloaded or downloaded).
+[typography.styles.system_fonts.true]
+font_set = "system"
+
 [js]
 # Theme toggle, sidenotes, copy-code button. Deferred; every page works fully without it.
 files = ["assets/spring.js"]
@@ -122,6 +127,13 @@ type = "toggle"
 group = "look"
 label = "options.list_images"
 help = "options.list_images_help"
+default = false
+
+[options.system_fonts]
+type = "toggle"
+group = "look"
+label = "options.system_fonts"
+help = "options.system_fonts_help"
 default = false
 
 [options.show_description]
