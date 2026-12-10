@@ -19,9 +19,10 @@ fn is_data_type(t: &str) -> bool {
     ) || t.ends_with("json")
 }
 
-/// `(path, count)` of the `<script>` tags that can run code and have no `src` in each `.html`
-/// file under `dirs` (the top-level folders to read, e.g. `templates` for a theme, `partials`
-/// for a plugin), in path order.
+/// `(path, count)` of the `<script>` tags that can run code and have no `src` in each file under
+/// `dirs` (the top-level folders to read, e.g. `templates` for a theme, `partials` for a
+/// plugin), in path order. Every file counts, whatever its extension: the template engine
+/// loads each one under `templates/`, so any of them can be pulled in by an include.
 #[must_use]
 pub fn inline_scripts(files: &dyn ThemeFiles, dirs: &[&str]) -> Vec<(String, usize)> {
     let mut paths = files.paths();
@@ -29,10 +30,7 @@ pub fn inline_scripts(files: &dyn ThemeFiles, dirs: &[&str]) -> Vec<(String, usi
     let mut out = Vec::new();
     for path in paths {
         let top = path.split('/').next().unwrap_or_default();
-        let html = std::path::Path::new(path)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("html"));
-        if !dirs.contains(&top) || !html {
+        if !dirs.contains(&top) {
             continue;
         }
         let n = files.read(path).map_or(0, count);
@@ -59,9 +57,15 @@ fn count(text: &str) -> usize {
         }
         let (attrs, end) = attributes(&text[start..]);
         from = start + end;
+        // A `{% %}` block inside the tag may add or drop `src` or `type`, so the tag is counted.
+        let conditional = text[start..from].contains("{%");
+        // The browser reads the first `type`; a later one changes nothing.
         let src = attrs.iter().any(|(k, _)| k == "src");
-        let data = attrs.iter().any(|(k, v)| k == "type" && is_data_type(v));
-        if !src && !data {
+        let data = attrs
+            .iter()
+            .find(|(k, _)| k == "type")
+            .is_some_and(|(_, v)| is_data_type(v));
+        if conditional || (!src && !data) {
             n += 1;
         }
     }
@@ -260,9 +264,37 @@ mod tests {
             got,
             [
                 ("templates/a.html".to_owned(), 1),
-                ("templates/b.html".to_owned(), 2)
+                ("templates/b.html".to_owned(), 2),
+                // Every file the engine loads as a template, not only `.html`.
+                ("templates/d.txt".to_owned(), 1)
             ]
         );
+    }
+
+    #[test]
+    fn only_the_first_type_counts() {
+        assert_eq!(
+            n("<script type=\"text/plain\" type=\"module\">a()</script>"),
+            0
+        );
+        assert_eq!(
+            n("<script type=\"module\" type=\"text/plain\">a()</script>"),
+            1
+        );
+    }
+
+    #[test]
+    fn a_src_or_type_inside_a_template_block_does_not_hide_the_tag() {
+        assert_eq!(
+            n("<script {% if x %}src=\"/a.js\"{% endif %}>a()</script>"),
+            1
+        );
+        assert_eq!(
+            n("<script {% if x %}type=\"text/plain\"{% endif %}>a()</script>"),
+            1
+        );
+        // An expression inside a value is still a value.
+        assert_eq!(n("<script src=\"{{ u }}\"></script>"), 0);
     }
 
     #[test]

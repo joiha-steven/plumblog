@@ -22,5 +22,7 @@ every edit of the script text; the number is what an author notices when a secon
 added. Code in `assets/` needs no declaration. The bundled Spring theme declares its one
 (the flash guard) and the stats and reading-progress plugins one each.
 
+**Counting.** Every file under `templates/` or `partials/` is read (the engine loads them all, so an include can pull in a `.txt`). Only the first `type` of a tag counts, as in a browser. A tag with a `{% %}` block inside it counts, since the block may add or drop `src` or `type`.
+
 **Not covered.** Handlers and `javascript:` URLs (the policy already blocks them), scripts a
 template builds with jinja at run time, and what a declared script does.
