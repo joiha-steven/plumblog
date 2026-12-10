@@ -57,9 +57,11 @@ struct Verified {
 }
 
 /// The tables the plugin's orphan cleanup deletes from, when the dump ends with it: the
-/// marker line, then only `DELETE FROM <table>` statements without string literals before the
-/// trailer's comment lines; otherwise none. A post holding the marker line inside its text is
-/// followed by more than that, so it never counts. Only these tables may come back short.
+/// marker line, then `DELETE FROM <table>` statements without string literals, then only
+/// `CREATE` statements (the job writes indexes, views and triggers after the cleanup, so no
+/// trigger fires on it) before the trailer's comment lines; otherwise none. A post holding the
+/// marker line inside its text is followed by more than that, so it never counts. Only these
+/// tables may come back short.
 #[must_use]
 pub fn reconciled(text: &str) -> Vec<String> {
     let Some(at) = text.rfind(RECONCILE) else {
@@ -68,9 +70,19 @@ pub fn reconciled(text: &str) -> Vec<String> {
     let Ok(sts) = statements(&text[at + RECONCILE.len()..]) else {
         return Vec::new();
     };
+    let deletes = sts
+        .iter()
+        .take_while(|st| is_word(st.first(), "DELETE"))
+        .count();
+    if !sts[deletes..]
+        .iter()
+        .all(|st| is_word(st.first(), "CREATE"))
+    {
+        return Vec::new();
+    }
     let mut tables = Vec::new();
-    for st in &sts {
-        let target = (is_word(st.first(), "DELETE") && is_word(st.get(1), "FROM"))
+    for st in &sts[..deletes] {
+        let target = is_word(st.get(1), "FROM")
             .then(|| table_at(st, 2))
             .flatten();
         match target {
@@ -420,6 +432,17 @@ mod tests {
              NULL AND \"p\" NOT IN (SELECT \"id\" FROM \"t\");\n{end}"
         );
         assert_eq!(reconciled(&ok), ["c"]);
+        // As the job writes it: indexes and triggers after the cleanup.
+        let schema = ok.replace(
+            &format!("\n{end}"),
+            &format!(
+                "\nCREATE INDEX i ON c (p);\nCREATE TRIGGER g AFTER INSERT ON t BEGIN DELETE \
+                 FROM c WHERE p = 'x'; END;\n{end}"
+            ),
+        );
+        assert_eq!(reconciled(&schema), ["c"]);
+        let late = format!("{schema}DELETE FROM \"d\" WHERE 1;\n");
+        assert!(reconciled(&late.replace(end, "")).is_empty());
         assert!(reconciled(&format!("x;{RECONCILE}{end}")).is_empty());
         assert!(reconciled(&format!("INSERT INTO t VALUES(1);\n{end}")).is_empty());
         // The marker line inside a post's text: what follows is not only deletes.

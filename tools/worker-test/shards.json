@@ -172,7 +172,8 @@
   "update-interrupt.test.mjs": 32,
   "backup-life.test.mjs": 28.6,
   "backup-dump.test.mjs": 27,
-  "backup-consistency.test.mjs": 18
+  "backup-consistency.test.mjs": 18,
+  "scheduled-ties.test.mjs": 9.8
  },
  "shards": {
   "1": [],
@@ -360,7 +361,8 @@
    "version-moves.test.mjs",
    "webhooks.test.mjs",
    "backup-life.test.mjs",
-   "backup-consistency.test.mjs"
+   "backup-consistency.test.mjs",
+   "scheduled-ties.test.mjs"
   ]
  }
 }

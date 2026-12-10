@@ -3,9 +3,11 @@
 // D1 import does) and is compared table by table with the site's D1. Small parts and runs, so the
 // sample site takes many cron runs and the edits below land mid-dump.
 import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { after, describe, test } from "node:test";
 
-import { compare, done, enable, finished, keys, runUntil, SMALL, START, state } from "./backup-lib.mjs";
+import { compare, done, enable, finished, keys, PREFIX, runUntil, SMALL, START, state } from "./backup-lib.mjs";
+import { r2Body, r2Row } from "./r2.mjs";
 import { seedSample, startWorker } from "./harness.mjs";
 
 describe("weekly backup: the dump", () => {
@@ -84,5 +86,17 @@ describe("weekly backup: the dump", () => {
     assert.equal(copy.prepare("SELECT count(*) n FROM post_tags").get().n, links, "every other link kept");
     assert.ok(b.manifest.rows.post_tags === links + 1, "the late link is counted as written, the restore warns about it");
     assert.equal(copy.prepare("PRAGMA foreign_key_check").all().length, 0);
+    // crates/cli/tests/restore/site_backup.rs restores this very copy through `blog restore
+    // --from-site-backup`; `BLESS=1` writes it there (fixtures/site-backup/, the run's objects).
+    if (process.env.BLESS) bless(w, b.manifest);
   });
 });
+
+function bless(w, manifest) {
+  const dir = new URL("./fixtures/site-backup/", import.meta.url);
+  rmSync(dir, { recursive: true, force: true });
+  // Flat: repo paths are lowercase, run ids are not; the manifest names the run.
+  mkdirSync(dir, { recursive: true });
+  for (const p of manifest.parts) writeFileSync(new URL(p.name, dir), r2Body(w, r2Row(w, `${PREFIX}${manifest.run}/${p.name}`)));
+  writeFileSync(new URL("manifest.json", dir), JSON.stringify(manifest, null, 1) + "\n");
+}

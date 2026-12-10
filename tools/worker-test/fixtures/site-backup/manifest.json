@@ -1,0 +1,56 @@
+{
+ "format": 1,
+ "run": "20261128T044200Z",
+ "site_id": null,
+ "started_at": 1795840920,
+ "finished_at": 1795846320,
+ "keep_applied": 4,
+ "bytes": 136786,
+ "parts": [
+  {
+   "name": "part-00001.sql",
+   "bytes": 19223,
+   "sha256": "7468bbbdb85248095889d2e087eeaed10be8922d8f16d0161ac9d0974cd72a0d"
+  },
+  {
+   "name": "part-00002.sql",
+   "bytes": 24829,
+   "sha256": "02740220a2e6ad6456c5cb5cbf5328954ec7e5376c4398c53ef656619a34de60"
+  },
+  {
+   "name": "part-00003.sql",
+   "bytes": 1573,
+   "sha256": "54478400f72ad62d4c9ca136f979c78b2045ba25791383d1ac4eb0a085409e1b"
+  },
+  {
+   "name": "part-00004.sql",
+   "bytes": 91161,
+   "sha256": "0d695b350289879b9e7ffd764f06bf2861abe8c89a1f5d8b177876f785630b74"
+  }
+ ],
+ "rows": {
+  "d1_migrations": 41,
+  "site": 1,
+  "users": 1,
+  "tags": 8,
+  "posts": 10,
+  "posts_fts": 10,
+  "post_tags": 16,
+  "settings": 8,
+  "plugins": 1,
+  "tag_counts": 9,
+  "listing": 11,
+  "tag_listing": 16,
+  "listing_counts": 13
+ },
+ "sequences": {
+  "d1_migrations": 41,
+  "posts": 11,
+  "tags": 15,
+  "users": 1
+ },
+ "verified": {
+  "at": 1795846320,
+  "ok": true
+ }
+}

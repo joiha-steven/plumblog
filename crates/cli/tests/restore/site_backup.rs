@@ -653,3 +653,131 @@ fn an_empty_sites_weekly_backup_restores() {
     );
     assert_same(&before, &snapshot(&fake));
 }
+
+/// Every row of every table of `conn` (virtual tables with their rowid), sorted, by table.
+fn table_rows(conn: &Connection) -> BTreeMap<String, Vec<String>> {
+    let tables = strings(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+         AND name NOT LIKE '_cf_%' AND name NOT LIKE 'posts_fts_%'",
+    );
+    tables
+        .into_iter()
+        .map(|t| {
+            let cols = if t == "posts_fts" { "rowid, *" } else { "*" };
+            let mut stmt = conn
+                .prepare(&format!("SELECT {cols} FROM {}", q(&t)))
+                .unwrap();
+            let n = stmt.column_count();
+            let mut rows: Vec<String> = stmt
+                .query_map([], |r| {
+                    (0..n)
+                        .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .unwrap()
+                .map(|r| format!("{:?}", r.unwrap()))
+                .collect();
+            rows.sort();
+            (t, rows)
+        })
+        .collect()
+}
+
+/// The files of `dir`, sorted.
+fn files_in(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    v.sort();
+    v
+}
+
+/// End to end: a copy the Worker's own job made (tools/worker-test/backup-dump.test.mjs writes
+/// it with `BLESS=1`: a post added mid-dump, its tag link reconciled away), put in R2 as the
+/// job left it and restored by the whole command; every table then holds what the copy imports
+/// to, apart from what the restore itself changes.
+#[test]
+fn the_jobs_own_copy_restores_through_the_command() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/worker-test/fixtures/site-backup");
+    // Flat (repo paths are lowercase): the manifest names the run.
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("manifest.json")).unwrap())
+            .unwrap();
+    let run = manifest["run"].as_str().unwrap().to_string();
+    let mut text = String::new();
+    for f in files_in(&root) {
+        let name = f.file_name().unwrap().to_str().unwrap().to_string();
+        let body = std::fs::read_to_string(&f).unwrap();
+        put_object(&fake, &format!("_plumblog/backups/{run}/{name}"), &body);
+        if name.starts_with("part-") {
+            text.push_str(&body);
+        }
+    }
+    assert!(
+        text.contains("\n-- reconcile\n"),
+        "the job's orphan cleanup"
+    );
+    let o = Options {
+        allow_other_site: true,
+        ..site_opts(&bundle, &run, true)
+    };
+    let r = restore_with(&fake, &dir, &o);
+    ok(&r);
+    assert!(
+        r.out.contains("Fewer rows than the file in post_tags"),
+        "the reconciled link only warns: {}",
+        r.out
+    );
+    let copy = Connection::open_in_memory().unwrap();
+    // One transaction, as D1 import runs it: keys are checked at the end.
+    copy.execute_batch(&format!("BEGIN;\n{text}\nCOMMIT;"))
+        .unwrap();
+    let want = table_rows(&copy);
+    let got = table_rows(&fake.state().sqlite[DB]);
+    assert_eq!(
+        want.keys().collect::<Vec<_>>(),
+        got.keys().collect::<Vec<_>>()
+    );
+    // Derived tables the heal every restore runs rebuilds (crates/cli/src/listing.rs, the tag
+    // counters): the copy's are as read, so they still hold the late post's listing row (no key
+    // to `posts`) and count its reconciled tag link (the cleanup runs before the triggers
+    // exist). The restore drops that row and counts one link fewer; nothing else differs.
+    let healed = ["listing", "tag_listing", "listing_counts", "tag_counts"];
+    for (t, rows) in &want {
+        if !CHANGED_BY_RESTORE.contains(&t.as_str()) && !healed.contains(&t.as_str()) {
+            assert_eq!(rows, &got[t], "table {t}");
+        }
+    }
+    let diff = |t: &str| {
+        let gone = want[t].iter().filter(|r| !got[t].contains(r)).count();
+        let added = got[t].iter().filter(|r| !want[t].contains(r)).count();
+        (gone, added)
+    };
+    assert_eq!(diff("listing"), (1, 0), "only the late post's row dropped");
+    assert_eq!(diff("tag_listing").1, 0, "no listing row added");
+    // Counters change in place: each changed one is a row gone and a row added. The late post
+    // touched its language's, its author's and its tag's.
+    for t in ["listing_counts", "tag_counts"] {
+        let (gone, added) = diff(t);
+        assert!(
+            gone == added && gone <= 3,
+            "{t}: {gone} rows gone, {added} added"
+        );
+    }
+    let orphans = fake.sql(
+        DB,
+        "SELECT count(*) AS n FROM listing WHERE post_id NOT IN (SELECT id FROM posts)",
+    );
+    assert_eq!(orphans[0]["n"], 0);
+    for r in &got["settings"] {
+        assert!(
+            want["settings"].contains(r),
+            "a setting the copy lacks: {r}"
+        );
+    }
+    assert!(want["posts"].len() > 1 && !want["post_tags"].is_empty());
+}

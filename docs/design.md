@@ -1,7 +1,7 @@
 # Design rules
 
 How plumblog looks and feels, for the reader themes and the admin. What each feature does, and
-why, is in `docs/ARCHITECTURE.md`; how to review a UI change is skill `ui-review`. Each rule is
+why, is in `docs/ARCHITECTURE.md` (the index of `docs/architecture/`); how to review a UI change is skill `ui-review`. Each rule is
 stated here once; other files link to it.
 
 ## Checks
