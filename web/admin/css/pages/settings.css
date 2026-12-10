@@ -25,48 +25,6 @@
   .save-bar::after { content: ""; position: absolute; inset-inline: 0; top: 100%; height: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); background: var(--surface); }
 }
 
-/* Account and settings: the page gutter around plain sections; one passkey per row; the add form is a quiet panel. */
-.acct, .settings-box { padding: var(--stack) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
-.acct-kv { display: grid; gap: var(--sp-12); }
-.pk-list { display: grid; }
-.pk { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
-.pk:first-child { border-top: 0; padding-top: 0; }
-.pk-main { flex: 1; min-width: 0; display: grid; gap: var(--sp-2); }
-.pk-name { font: var(--type-item-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-meta { display: flex; flex-wrap: wrap; column-gap: var(--sp-8); font: var(--type-meta); color: var(--muted); }
-.pk-meta > span + span::before { content: "\00b7"; margin-inline-end: var(--sp-8); }
-.acct-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding: var(--sp-16); border-radius: var(--r-16); background: var(--field); border: 1px solid var(--line); }
-.reauth { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
-.reauth-seg { display: flex; }
-.reauth-pop .reauth { margin-top: var(--sp-4); }
-.confirm-q { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); overflow-wrap: anywhere; }
-.confirm-text { overflow-wrap: anywhere; font: var(--type-body); }
-@media (max-width: 599px) {
-  .pk-meta { flex-direction: column; }
-  .pk-meta > span + span::before { content: none; }
-}
-
-/* Appearance and Plugins: installed themes and plugins, one passkey-style row each. The name line is one control
-   tall and the trailing item (badge, switch) sits on it, so both share a centre line however long the text below is. */
-.ext { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; row-gap: var(--sp-2); }
-/* The text lines span the full row under the name, so every row wraps at the same measure whether or not it has
-   a badge or a switch; only the name line shares its width with the trailing item. */
-.ext > .pk-main { display: contents; }
-.ext .pk-main > * { grid-column: 1 / -1; }
-.ext .pk-main > .pk-name { grid-column: 1; grid-row: 1; line-height: var(--ctl); }
-.ext > .pk-end { grid-column: 2; grid-row: 1; }
-.ext-ver { margin-inline-start: var(--sp-8); font: var(--type-mono); color: var(--muted); }
-.ext-id { font: var(--type-mono); }
-/* The id and author are short: one line with the dot on phones too (the passkey rows stack theirs). */
-.ext .pk-meta { flex-direction: row; }
-.ext .pk-meta > span + span::before { content: "\00b7"; margin-inline-end: var(--sp-8); }
-.ext-desc { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
-.pk-end { display: flex; align-items: center; flex: none; min-height: var(--ctl); }
-.pk-end .usr-tag { margin-inline-start: 0; }
-/* An uploaded package's id can be long: it wraps, and its version moves to the next line instead of being cut off. */
-.ext[data-pkg] .pk-main > .pk-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-8); min-height: var(--ctl); line-height: var(--lh-snug); white-space: normal; overflow-wrap: anywhere; }
-.ext[data-pkg] .ext-ver { margin-inline-start: 0; }
-
 /* General's jump list: under "General" in the section list from 1024 px, a row of links on top of the form below that.
    Headings land clear of the edge when jumped to. */
 .jump a { text-decoration: none; }

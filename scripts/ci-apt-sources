@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# CI only: make `apt-get update` see the Ubuntu archive, then leave the lists fresh.
+# Why: some ubuntu-26.04 runner images come up with only the Microsoft source, so every
+# `apt-get install` of an Ubuntu package fails ("Unable to locate package", runs 48540266934 and
+# 48545819752). When no Ubuntu index shows up after the update, this prints what apt was given
+# and writes the official deb822 source (archive.ubuntu.com, security.ubuntu.com) from the
+# image's own release name and keyring. No third-party source. Fails if still missing.
+set -euo pipefail
+
+update() {
+  local try
+  for try in 1 2 3; do
+    sudo apt-get update && return 0
+    [ "$try" = 3 ] || sleep 10
+  done
+  echo "ci-apt-sources: apt-get update kept failing" >&2
+  return 1
+}
+
+has_ubuntu() {
+  local policy
+  policy=$(apt-cache policy)
+  grep -q 'o=Ubuntu' <<< "$policy"
+}
+
+update
+if has_ubuntu; then
+  echo "ci-apt-sources: the Ubuntu index is present"
+  exit 0
+fi
+
+echo "ci-apt-sources: no Ubuntu index after apt-get update; apt was given:"
+ls -la /etc/apt/sources.list /etc/apt/sources.list.d 2>&1 || true
+grep -rHv '^#' /etc/apt/sources.list /etc/apt/sources.list.d 2>&1 | grep -v ':$' | head -60 || true
+
+# shellcheck disable=SC1091
+codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+[ -f "$keyring" ] || { echo "ci-apt-sources: $keyring is missing" >&2; exit 1; }
+if [ "$(dpkg --print-architecture)" = amd64 ]; then
+  main=http://archive.ubuntu.com/ubuntu
+  security=http://security.ubuntu.com/ubuntu
+else
+  main=http://ports.ubuntu.com/ubuntu-ports
+  security=$main
+fi
+sudo tee /etc/apt/sources.list.d/ubuntu-ci.sources > /dev/null << EOF
+Types: deb
+URIs: $main
+Suites: $codename $codename-updates $codename-backports
+Components: main universe restricted multiverse
+Signed-By: $keyring
+
+Types: deb
+URIs: $security
+Suites: $codename-security
+Components: main universe restricted multiverse
+Signed-By: $keyring
+EOF
+echo "ci-apt-sources: wrote /etc/apt/sources.list.d/ubuntu-ci.sources for $codename"
+update
+has_ubuntu || { echo "ci-apt-sources: the Ubuntu index is still missing" >&2; exit 1; }
+echo "ci-apt-sources: the Ubuntu index is present now"

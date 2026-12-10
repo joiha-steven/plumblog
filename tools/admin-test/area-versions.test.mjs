@@ -66,7 +66,7 @@ test("a shell keeps asking for its own build's area text after a deploy changed 
 
   const url1 = v1.shell.areaUrl("en", "editor");
   const url2 = v2.shell.areaUrl("en", "editor");
-  assert.match(url1, /^\/admin\/i18n\/en\/editor-[0-9a-f]{10}\.js$/);
+  assert.match(url1, /^\/admin\/i18n\/en\/editor-[0-9a-f]{7}\.js$/);
   assert.notEqual(url1, url2, "a changed area must get a new URL, or an old tab is served the new text");
   assert.equal(v1.shell.areaUrl("en", "settings"), v2.shell.areaUrl("en", "settings"), "an unchanged area keeps its URL (and its cache)");
   // One hash per area serves every language, so a change in English renames the Vietnamese file too.
@@ -95,7 +95,7 @@ test("the shell's map names each area once, whatever the number of languages", a
   const v = await buildAdmin("v4", "Publish");
   assert.deepEqual(Object.keys(v.hashes), ["langs", "areas"]);
   assert.ok(v.hashes.langs.includes("en") && v.hashes.langs.includes("vi"));
-  for (const hash of Object.values(v.hashes.areas)) assert.match(hash, /^[0-9a-f]{10}$/);
+  for (const hash of Object.values(v.hashes.areas)) assert.match(hash, /^s?[0-9a-f]{7}$/);
   for (const lang of v.hashes.langs) {
     for (const [area, hash] of Object.entries(v.hashes.areas)) {
       assert.ok(existsSync(join(v.out, "i18n", lang, `${area}-${hash}.js`)), `${lang}/${area}-${hash}.js`);
@@ -113,4 +113,32 @@ test("a language missing an area fails the build", () => {
   writeFileSync(join(dir, "en", "media.js"), "export default {};");
   writeFileSync(join(dir, "vi", "editor.js"), "export default {};");
   assert.throws(() => hashAreas(dir), /vi: areas editor differ from en's editor, media/);
+});
+
+test("a page sheet joins its area's hash: marked with an s, renamed, and changed when its CSS changes", () => {
+  const make = (name, css) => {
+    const dir = join(tmp, name);
+    mkdirSync(join(dir, "i18n", "en"), { recursive: true });
+    mkdirSync(join(dir, "css"), { recursive: true });
+    for (const a of ["media", "editor"]) writeFileSync(join(dir, "i18n", "en", `${a}.js`), `export default {a:"${a}"}`);
+    writeFileSync(join(dir, "css", "media.css"), css);
+    return { dir, hashes: hashAreas(join(dir, "i18n"), join(dir, "css")) };
+  };
+  const a = make("sheet-a", ".x{color:red}");
+  const b = make("sheet-b", ".x{color:blue}");
+  assert.match(a.hashes.areas.media, /^s[0-9a-f]{7}$/);
+  assert.match(a.hashes.areas.editor, /^[0-9a-f]{7}$/, "an area without a sheet has no marker");
+  assert.ok(existsSync(join(a.dir, "css", `media-${a.hashes.areas.media}.css`)));
+  assert.notEqual(a.hashes.areas.media, b.hashes.areas.media, "same text, different CSS: a new name, so the immutable cache cannot serve the old sheet");
+});
+
+test("a page sheet that matches no text area fails the build", () => {
+  const dir = join(tmp, "orphan");
+  mkdirSync(join(dir, "i18n", "en"), { recursive: true });
+  mkdirSync(join(dir, "css"), { recursive: true });
+  writeFileSync(join(dir, "i18n", "en", "media.js"), "export default {}");
+  writeFileSync(join(dir, "css", "media.css"), ".x{}");
+  writeFileSync(join(dir, "css", "typo.css"), ".y{}");
+  writeFileSync(join(dir, "css", "post-list.css"), ".z{}"); // a hyphen must not hide an orphan
+  assert.throws(() => hashAreas(join(dir, "i18n"), join(dir, "css")), /(post-list\.css, typo\.css|typo\.css, post-list\.css) match no text area/);
 });
