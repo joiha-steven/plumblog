@@ -122,10 +122,11 @@ before(async () => {
   await new Promise((ok) => stub.listen(0, "127.0.0.1", ok));
   const stubUrl = `http://127.0.0.1:${stub.address().port}/verify`;
 
-  const [bobPw, wendyPw, doraPw] = await Promise.all([
+  const [bobPw, wendyPw, doraPw, erinPw] = await Promise.all([
     stretch(SITE_B, "Bob", "bob pass"),
     stretch(SITE_B, "wendy", "wendy pass"),
     stretch(SITE_B, "dora", "dora pass"),
+    stretch(SITE_B, "erin", "erin pass"),
   ]);
   const seedB = [
     `INSERT INTO settings (key, value_json, updated_at) VALUES ('site_id', ${sq(JSON.stringify(SITE_B))}, ${T}),
@@ -133,7 +134,8 @@ before(async () => {
     `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
       (1, 'Bob', 'bob', 'Bob', 'owner', ${sq(serverHash(bobPw))}, NULL, ${T}, ${T}),
       (2, 'wendy', 'wendy', 'Wendy', 'writer', ${sq(serverHash(wendyPw))}, NULL, ${T}, ${T}),
-      (3, 'dora', 'dora', 'Dora', 'writer', ${sq(serverHash(doraPw))}, ${T - 1000}, ${T}, ${T});`,
+      (3, 'dora', 'dora', 'Dora', 'writer', ${sq(serverHash(doraPw))}, ${T - 1000}, ${T}, ${T}),
+      (4, 'erin', 'erin', 'Erin', 'writer', ${sq(serverHash(erinPw))}, NULL, ${T}, ${T});`,
     `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
       (${sq(sha256hex(S.wendy))}, 2, ${T}, ${T + 29 * DAY}),
       (${sq(sha256hex(S.expired))}, 1, ${T - 31 * DAY}, ${T - 1000}),
@@ -280,15 +282,16 @@ describe("fresh site", () => {
     assert.equal(r.cookieCount, 2);
     assert.match(
       r.deviceCookie,
-      /^__Host-plumblog_device=\d{13}\.[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=34560000$/,
+      /^__Host-plumblog_device=\d{13}\.\d+\.[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=34560000$/,
     );
     const [key] = fresh.query("SELECT value_json FROM settings WHERE key = 'device_key'");
     assert.match(JSON.parse(key.value_json), /^[A-Za-z0-9_-]{43}$/);
-    const [at, mac] = r.deviceCookie.split(";")[0].split("=")[1].split(".");
+    const [at, uid, mac] = r.deviceCookie.split(";")[0].split("=")[1].split(".");
+    assert.equal(Number(uid), fresh.query("SELECT id FROM users WHERE slug = 'owner'")[0].id, "names the account it was issued to");
     const want = createHmac("sha256", Buffer.from(JSON.parse(key.value_json), "base64url"))
-      .update(`plumblog-device:${at}`)
+      .update(`plumblog-device:${at}:${uid}`)
       .digest("base64url");
-    assert.equal(mac, want, "HMAC-SHA256 of the issue time");
+    assert.equal(mac, want, "HMAC-SHA256 of the issue time and the account");
     const failed = await api(fresh, "POST", "/api/auth/login", { body: { login: "owner", password: wrong() }, ip: "203.0.113.39" });
     assert.equal(failed.deviceCookie, null, "a failed sign-in sets none");
     const next = tokenOf(r.setCookie);
@@ -565,6 +568,42 @@ describe("seeded site", () => {
     assertError(await bobLogin({ ip, extra: { turnstile_token: "pass" } }), 429, "auth.locked");
     const locks = seeded.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'auth.sign_in_locked'")[0].n;
     assert.ok(locks >= 1);
+  });
+
+  test("a stranger's wrong passwords lock a login, but not a browser that signed in before", async () => {
+    const erinPw = await stretch(SITE_B, "erin", "erin pass");
+    const login = (ip, device, extra = {}) =>
+      api(seeded, "POST", "/api/auth/login", {
+        body: { login: "erin", password: erinPw, ...extra },
+        ip,
+        headers: device ? { cookie: device } : {},
+      });
+    const first = await login("192.0.2.70");
+    assert.equal(first.status, 200, first.text);
+    const device = first.deviceCookie.split(";")[0];
+    // A stranger from 20 addresses (Turnstile solved) locks the login for everyone else.
+    for (let i = 0; i < 20; i++) {
+      const r = await api(seeded, "POST", "/api/auth/login", {
+        body: { login: "erin", password: wrong(), turnstile_token: "pass" },
+        ip: `198.51.101.${10 + i}`,
+      });
+      assertError(r, 401, "auth.invalid_credentials");
+    }
+    assertError(await login("192.0.2.71", null, { turnstile_token: "pass" }), 429, "auth.locked");
+    // The owner's own browser still gets in, and its failures stay on its own budget.
+    const ok = await login("192.0.2.72", device, { turnstile_token: "pass" });
+    assert.equal(ok.status, 200, ok.text);
+    // A cookie issued to another account opens no separate budget for this login.
+    const bob = await bobLogin({ ip: "192.0.2.74" });
+    assert.equal(bob.status, 200, bob.text);
+    const bobDevice = bob.deviceCookie.split(";")[0];
+    assertError(await login("192.0.2.75", bobDevice, { turnstile_token: "pass" }), 429, "auth.locked");
+    // The same cookie spelled with leading zeros is no cookie, so it cannot open a second budget.
+    const [at, uid, mac] = device.split("=")[1].split(".");
+    assertError(await login("192.0.2.76", `__Host-plumblog_device=${at}.0${uid}.${mac}`, { turnstile_token: "pass" }), 429, "auth.locked");
+    assertError(await login("192.0.2.77", `__Host-plumblog_device=0${at}.${uid}.${mac}`, { turnstile_token: "pass" }), 429, "auth.locked");
+    // A made-up device cookie is no use.
+    assertError(await login("192.0.2.73", "__Host-plumblog_device=1.AAAA", { turnstile_token: "pass" }), 429, "auth.locked");
   });
 
   test("renewal: under half the lifetime left renews once, same token, full Max-Age", async () => {
