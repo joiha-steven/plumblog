@@ -1158,7 +1158,12 @@ fn a_style_s_font_files_must_exist() {
     let (_t, dir) = fresh_theme("t");
     edit(&dir, "theme.toml", |s| {
         let s = s.replacen("font_set = \"writer\"", "font_set = \"system\"", 1);
-        format!("{s}\n[typography.styles.style.magazine]\nfont_set = \"writer\"\n")
+        // Spring's own Magazine table points at its set: point it at writer's instead.
+        s.replacen(
+            "[typography.styles.style.magazine]\nfont_set = \"magazine\"",
+            "[typography.styles.style.magazine]\nfont_set = \"writer\"",
+            1,
+        )
     });
     assert!(
         !findings(&dir)

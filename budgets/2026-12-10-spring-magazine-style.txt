@@ -1,0 +1,2 @@
+# why: Spring's Magazine style. Its font set is 329,432 B of woff2 in all: Source Serif 4 and Inter are the files Book and Writer already ship (counted again here because the set lists them, so the number is the set's, not new bytes on disk), and Fraunces adds 38,308 B (latin, vietnamese, latin-ext). A reader loads only the cuts a page uses: the serif text and italic, Fraunces latin and Inter latin, about 105 KB for English. Measured by the typography budget test (typography-set-magazine: 329432 B) against the 287,000 base, plus 3.
+typography-set-magazine 42435
