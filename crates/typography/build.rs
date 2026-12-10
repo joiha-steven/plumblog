@@ -102,6 +102,17 @@ fn core_defaults(css: &str) -> serde_json::Value {
         "h3_track": get("--ty-h3-track"),
         "strong": int("--ty-strong"),
         "head": int("--ty-head"),
+        "elements": {
+            "h2_size": get("--ty-lg"),
+            "h3_style": get("--ty-h3-style"),
+            "h3_weight": get("--ty-h3-weight"),
+            "h3_font": get("--ty-h3-font"),
+            "quote_font": get("--ty-quote-font"),
+            "quote_weight": get("--ty-quote-weight"),
+            "quote_size": get("--ty-quote-size"),
+            "quote_lh": get("--ty-quote-lh"),
+            "caption_font": get("--ty-caption-font"),
+        },
     })
 }
 

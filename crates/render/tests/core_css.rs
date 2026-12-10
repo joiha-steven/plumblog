@@ -92,7 +92,8 @@ fn the_text_sheet_styles_what_the_renderer_writes() {
 fn the_text_sheet_stays_small() {
     let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
     println!("text sheet inlined: {added} bytes");
-    assert!(added < 5600, "{added}");
+    // 5600 before the element tokens (h3 look, quote, caption font) joined the sheet: +111 B.
+    assert!(added < 5720, "{added}");
 }
 
 /// The classes the renderer writes for room beyond the column (`figure.wide|full`, `.code.wide`,

@@ -1,0 +1,3 @@
+# why: element tokens (h2 size, h3 look, quote, caption font) move from the Book and Magazine stylesheets into the engine so the editor reads the same values; the text sheet carries their defaults and the four rules that read them. Copied from the budget test run on this tree.
+typography-sheet-text 616
+theme-css 458

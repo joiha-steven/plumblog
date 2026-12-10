@@ -3442,6 +3442,7 @@ font_at_level1 = "`font` is for themes without the engine. With `engine` the fon
 level0_unversioned = "`font`, `size`, `leading` and `measure` need `level0 = 1` beside them, so the core knows which contract the theme follows."
 level0_field = "`{field}` is not read at level 0. Level 0 takes `font`, `size`, `leading` and `measure`."
 bad_size = "`size` or `size_ramp` cannot be drawn: sizes and widths must grow from the first number to the second."
+bad_element = "`{field}` is out of range or is not a word the engine knows."
 style_not_offered = "`[typography.styles]` has a table for `{style}`, which is not a choice of any option this theme offers. Check the option and value names."
 styles_need_engine = "`[typography.styles]` needs `engine = 1` in the `[typography]` of the theme itself: a style can only change what the engine sets."
 one_style_option = "Only one option can carry style type. Keep the `[typography.styles.<option>.<value>]` tables under a single option."

@@ -10,7 +10,6 @@ lines of different blocks sit on one grid and a heading is nearer its section th
   --u: var(--ty-line);
   --ty-gap: var(--u);
   --features: "onum", "liga";
-  --ty-lg: calc(var(--ty-size) * 1.45); /* chapter titles */
   /* Paper and ink; every pair measured: text 13.5:1 and 12.7:1, secondary 5.7:1 and 7.2:1, accent 7.1:1 and 8.7:1, code comments on surface 4.54:1; `blog theme check` holds each pair to 4.5:1. */
   --c-bg: light-dark(#f5edda, #12151c); --c-text: light-dark(#2b2118, #ddd7c8); --c-text-2: light-dark(#6b5a46, #a8a293);
   --c-rule: light-dark(#d8c9a8, #2d3342); --c-surface: light-dark(#ece0c6, #1a1e28); --c-field: light-dark(#efe4cc, #0d1016);
@@ -68,7 +67,7 @@ h1{font-size:clamp(2.4rem, 1.6rem + 3.4vw, 4rem);line-height:1.1;letter-spacing:
 /* Chapters: a roman numeral over each section title; 3u above, 1u below. */
 .prose h2{counter-increment:chapter;text-align:center;text-wrap:balance;margin:calc(var(--u) * 3) 0 var(--u)}
 .prose h2::before{content:counter(chapter, upper-roman);display:block;margin-bottom:calc(var(--u) * .5);font:600 .6em/1 var(--ty-font);letter-spacing:.32em;text-indent:.32em;color:var(--c-accent)}
-.prose h3{font-style:italic;font-weight:500;margin:calc(var(--u) * 2) 0 calc(var(--u) * .5)}
+.prose h3{margin:calc(var(--u) * 2) 0 calc(var(--u) * .5)}
 .prose h2 + h3{margin-top:var(--u)}
 /* List items a quarter line apart (the one space that is not a multiple of half the line). */
 .prose li{margin-block:0}

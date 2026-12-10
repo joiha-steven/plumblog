@@ -35,6 +35,9 @@ font_set = "book"
 size = [18, 20]
 leading = 1.65
 measure = 30
+h2_size = 1.45   # chapter titles
+h3_style = "italic"
+h3_weight = 500
 
 # Magazine: a serif body (Source Serif 4) under Fraunces headlines, Inter for the small labels.
 [typography.styles.style.magazine]
@@ -42,6 +45,13 @@ font_set = "magazine"
 size = [17, 19]
 leading = 1.7
 measure = 32
+h3_font = "head"
+quote_font = "head"   # the pull quote: headline face, bold, fluid from 24 to 32.8 px
+quote_weight = 700
+quote_size = [24, 32.8]
+quote_size_ramp = [342.8571, 971.4286]
+quote_lh = 1.2
+caption_font = "label"
 
 # System fonts for any style: the styles' own sizes and leading, the device's fonts (the engine's
 # "system" set writes no font files, so nothing is preloaded or downloaded).

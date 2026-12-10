@@ -3,7 +3,7 @@
 
 use crate::set::Metrics;
 use crate::size::Ramp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -18,6 +18,7 @@ pub struct Profile {
     pub measure_em: f64,
     pub track: Track,
     pub weights: Weights,
+    pub elements: Elements,
     /// Every face of the set (files relative to its fonts folder), so the editor can load them.
     pub faces: Vec<ProfileFace>,
     /// Measured metrics by family name (the families the set measures).
@@ -45,6 +46,22 @@ pub struct Track {
 pub struct Weights {
     pub strong: u32,
     pub head: u32,
+}
+
+/// How a style sets a few elements beyond the body: each is the CSS value the reader's `--ty-*`
+/// variable takes (the text sheet's defaults change nothing), so the editor reads the same values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Elements {
+    /// `--ty-lg`, the h2 size.
+    pub h2_size: String,
+    pub h3_style: String,
+    pub h3_weight: String,
+    pub h3_font: String,
+    pub quote_font: String,
+    pub quote_weight: String,
+    pub quote_size: String,
+    pub quote_lh: String,
+    pub caption_font: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -1,0 +1,1 @@
+- Book and Magazine now carry their chapter titles, subheads, pull quotes and caption fonts as engine settings, so the editor shows them the way the published page does.

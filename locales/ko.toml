@@ -3440,6 +3440,7 @@ font_at_level1 = "`font`는 엔진을 쓰지 않는 테마용입니다. `engine`
 level0_unversioned = "`font`, `size`, `leading`, `measure`에는 `level0 = 1`을 함께 적어야 코어가 테마가 따르는 규약을 알 수 있습니다."
 level0_field = "레벨 0에서는 `{field}`을(를) 읽지 않습니다. 레벨 0은 `font`, `size`, `leading`, `measure`만 받습니다."
 bad_size = "`size` 또는 `size_ramp`를 그릴 수 없습니다. 크기와 너비는 첫 번째 숫자에서 두 번째 숫자로 커져야 합니다."
+bad_element = "`{field}`이(가) 범위를 벗어났거나 엔진이 모르는 값입니다."
 style_not_offered = "`[typography.styles]`에 `{style}` 표가 있지만 이 테마의 어떤 옵션에도 없는 선택입니다. 옵션과 값 이름을 확인하세요."
 styles_need_engine = "`[typography.styles]`는 테마 자체의 `[typography]`에 `engine = 1`이 있어야 합니다. 스타일은 엔진이 정하는 값만 바꿀 수 있습니다."
 one_style_option = "스타일 글꼴은 옵션 하나에만 둘 수 있습니다. `[typography.styles.<옵션>.<값>]` 표를 한 옵션 아래에 모으세요."
