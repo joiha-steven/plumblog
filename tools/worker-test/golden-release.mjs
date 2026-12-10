@@ -229,6 +229,11 @@ export function mirrorR2(objects, state, config) {
   }
 }
 
+/** Creates `state`'s local D1 with the release's own migrations, as `blog setup` would (no fake API needed). */
+export function migrateRelease(rel, state) {
+  wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], bundleConfig(rel.bundle));
+}
+
 /** Starts the released Worker on `state` with the release's assets; its origin moves to its local URL. */
 export function startRelease(rel, state, vars, seedSql) {
   return startWorker({ state, config: bundleConfig(rel.bundle), main: rel.bundle.worker, assets: rel.bundle.assets, vars, seedSql });

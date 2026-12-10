@@ -1174,6 +1174,7 @@ media_clean_copy_mismatch = "Ảnh {id}: bản đã làm sạch {key} bị thi�
 media_clean_missing = "Đã dừng trước khi xoá tệp cũ: một số tệp mà ảnh đang dùng bị thiếu ({list}). Chưa tệp cũ nào bị xoá. Hãy đưa chúng về bằng blog restore --media, rồi chạy lại blog media clean."
 media_clean_unrecovered = "Một đợt bị dừng giữa chừng và không đưa về như cũ được ({error}). Lần chạy {run}, các ảnh {ids}: một số bài có thể vẫn ghi tên tệp cũ ({keys}) và hiện ảnh hỏng; các tệp đó vẫn được giữ. Hãy khôi phục bản sao lưu lần chạy này đã tạo bằng blog restore, rồi chạy lại blog media clean."
 site_api = "Blog không trả lời đúng như lệnh blog cần: {detail}."
+site_too_old = "Blog này cũ hơn lệnh `blog` đang dùng nên chưa có tính năng đó. Chạy `blog deploy` để đưa blog lên bản mới, rồi thử lại. Chưa có gì bị thay đổi."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."
 restore_site_backup_none = "Kho media chưa có bản sao lưu hằng tuần nào chạy xong (dưới {prefix}). Hãy bật plugin sao lưu hằng tuần và chờ lần chạy đầu, hoặc khôi phục từ tệp. Chưa có gì thay đổi."
@@ -1670,6 +1671,9 @@ fix = "Đổi `--c-{fg}` hoặc `--c-{bg}` trong `:root` của file này (hoặc
 [cli.finding.theme_style_color]
 what = "Màu `--c-{name}` của style không phải mã hex hay `light-dark()` của hai mã hex, nên không kiểm được độ tương phản."
 fix = "Viết thành `--c-{name}: light-dark(#rrggbb, #rrggbb)` trong `:root`; màu pha hay màu tính ra thì đặt trong rule, không đặt trong bảng màu."
+
+[cli.finding.theme_readability]
+fix = "Sửa `size`, `leading` hoặc `measure` trong {table} của theme.toml cho tới khi giá trị nằm trong khoảng nêu ở trên."
 
 [cli.finding.theme_css_size]
 what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."

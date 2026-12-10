@@ -1192,6 +1192,7 @@ media_clean_copy_mismatch = "이미지 {id}: 정리한 사본 {key}이 없거나
 media_clean_missing = "오래된 파일을 삭제하기 전에 멈췄어요: 이미지가 지금 쓰는 파일이 없어요({list}). 오래된 파일은 하나도 삭제하지 않았어요. blog restore --media로 되돌린 뒤 blog media clean을 다시 실행해 주세요."
 media_clean_unrecovered = "배치가 중간에 멈췄고 되돌리지 못했어요({error}). 실행 {run}, 이미지 {ids}: 일부 글이 아직 오래된 파일({keys})을 가리켜서 이미지가 깨져 보일 수 있어요. 그 파일은 남겨 두었어요. 이번 실행이 만든 백업을 blog restore로 복원한 뒤 blog media clean을 다시 실행해 주세요."
 site_api = "사이트가 blog에 필요한 답을 주지 않았어요: {detail}."
+site_too_old = "이 블로그는 지금 쓰는 `blog` 명령보다 오래된 버전이라 아직 그 기능이 없어요. `blog deploy`로 블로그를 최신으로 올린 뒤 다시 시도하세요. 아무것도 바꾸지 않았어요."
 restore_unconfirmed = "아무것도 바꾸지 않았어요. {path} 파일로 복원하면 위에 나온 대로 데이터베이스 전체가 바뀌고 실행 중인 쿼리가 취소돼요. 정말 하려는 거라면 같은 명령에 --yes를 붙여 다시 실행해 주세요."
 restore_unreadable = "{path} 파일을 읽을 수 없어요: {reason}. 아무것도 바꾸지 않았어요."
 restore_site_backup_none = "미디어 버킷({prefix} 아래)에 완료된 주간 백업이 없어요. 주간 백업 플러그인을 켜고 첫 실행을 기다리거나 파일에서 복원하세요. 아무것도 바꾸지 않았어요."
@@ -1689,6 +1690,9 @@ fix = "대비가 {need}:1 이상이 될 때까지 이 시트의 `:root`에 있�
 [cli.finding.theme_style_color]
 what = "스타일 색상 `--c-{name}`이 16진수 색상도, 두 색의 `light-dark()`도 아니어서 대비를 확인하지 않아요."
 fix = "`:root`에 `--c-{name}: light-dark(#rrggbb, #rrggbb)`로 쓰세요. 섞거나 계산한 색은 팔레트가 아니라 규칙에 써요."
+
+[cli.finding.theme_readability]
+fix = "theme.toml의 {table}에서 `size`, `leading`, `measure`를 위에 표시된 범위 안으로 조정하세요."
 
 [cli.finding.theme_css_size]
 what = "스타일시트가 압축 후 {size} KB예요. 한도는 {max} KB예요."

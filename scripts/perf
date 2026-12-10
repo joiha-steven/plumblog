@@ -38,6 +38,8 @@ run --release -p plumblog-worker every_page_renders
 run --release -p plumblog-worker stats_perf
 run --release -p plumblog-worker clean_stage_perf
 run --release -p plumblog-worker package_updates_perf
+# Query cost at 1.7k / 8.5k / 15k posts (VM steps, rows, us): the large-blog baseline table.
+cargo test -q --release -p plumblog-worker baseline_table -- --ignored --nocapture --test-threads=1 > "$log.base" 2>&1 && cat "$log.base" >> "$log"; rm -f "$log.base"
 # The analytics hit (POST /_pb/hit) is plain JS (entry.mjs, stats.mjs): timed in Node with fake bindings.
 out=$(mktemp)
 node tools/perf/hit.mjs > "$out" 2>&1

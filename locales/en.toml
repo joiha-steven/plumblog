@@ -1193,6 +1193,7 @@ media_clean_copy_mismatch = "Image {id}: the cleaned copy {key} was missing or n
 media_clean_missing = "Stopped before deleting old files: files that images use now are missing ({list}). No old file was deleted. Put them back with blog restore --media, then run blog media clean again."
 media_clean_unrecovered = "A batch stopped partway and could not be put back ({error}). Run {run}, images {ids}: some posts may still name their old files ({keys}) and show them broken; those files are kept. Restore the backup this run took with blog restore, then run blog media clean again."
 site_api = "The site did not give the answer blog needed: {detail}."
+site_too_old = "This blog is older than this `blog` command and does not have that feature yet. Run `blog deploy` to bring the blog up to date, then try again. Nothing was changed."
 restore_unconfirmed = "Nothing was changed. Restoring {path} replaces the whole database, as listed above, and cancels running queries. If that is what you want, run the same command again with --yes."
 restore_unreadable = "Cannot read {path}: {reason}. Nothing was changed."
 restore_site_backup_none = "No finished weekly backup in the media bucket (under {prefix}). Turn on the weekly backup plugin and wait for its first run, or restore from a file. Nothing was changed."
@@ -1690,6 +1691,9 @@ fix = "Change `--c-{fg}` or `--c-{bg}` in this sheet's `:root` (or in [colors.{m
 [cli.finding.theme_style_color]
 what = "Style color `--c-{name}` is not a hex color or `light-dark()` of two, so its contrast is not checked."
 fix = "Write it as `--c-{name}: light-dark(#rrggbb, #rrggbb)` in `:root`; mixed or computed colors belong in rules, not in the palette."
+
+[cli.finding.theme_readability]
+fix = "Edit `size`, `leading` or `measure` in {table} of theme.toml until the value sits inside the range named above."
 
 [cli.finding.theme_css_size]
 what = "The stylesheet is {size} KB compressed; the limit is {max} KB."
