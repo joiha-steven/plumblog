@@ -13,6 +13,8 @@ feature that can change the running Worker.
   the health probe, and every way out of a run or a stored token (`next`, `cancel`, `rollback`,
   `dismiss`, `abandon`, `remember: false`). Switching off in the middle of a run therefore
   never strands it.
+- The switch covers changing the blog's running code with the Cloudflare token. It does not cover
+  `POST /api/v1/packages/update` (a theme update from its author, same power as uploading the zip).
 - The check is in the wasm (`api/v1/update.rs`), before the JS module is loaded, so a refusal
   costs one settings read and no module import.
 - Settings > Update shows the switch first, with one sentence on what the updater can do and

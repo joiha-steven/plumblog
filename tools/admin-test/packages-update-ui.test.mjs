@@ -1,0 +1,198 @@
+// Update to X on an uploaded package's row (web/admin/src/packages/update.ts) in happy-dom against a fake Api: the button
+// only when the list found an update, the question with the changelog as plain text, the unsigned path, the refusals in
+// plain words, nothing sent offline, and one request however many clicks.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://localhost/admin/settings/appearance" });
+for (const k of ["document", "Node", "HTMLElement", "Blob", "File", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
+  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
+  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
+document.documentElement.lang = "en";
+
+const en = {};
+{
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"').replace(/\\u00a0/g, "\u00a0");
+  }
+}
+
+const root = new URL("../../", import.meta.url);
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({
+  stdin: {
+    contents: `export { mountPackages } from ${JSON.stringify(src("packages/index.ts"))};
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra();
+
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const NEWS = "Fixed the footer.\nNew: dark mode.\n<script>window.pwned = 1</script><b>bold</b>";
+const OFFER = { version: "1.3.0", size: 2 * 1024 * 1024, changelog: NEWS };
+const row = (id, version, status, signed = true, update) => ({ kind: "theme", id, version, hash: "a".repeat(64), status, installed_at: 1, signed, ...(update ? { update } : {}) });
+const ROWS = [row("ink/paper", "1.2.0", "active", true, OFFER), row("ink/paper", "1.1.0", "previous"), row("studio/harbor", "0.3.0", "installed", false)];
+const AFTER = [row("ink/paper", "1.3.0", "active"), row("ink/paper", "1.2.0", "previous"), row("ink/paper", "1.1.0", "installed"), ROWS[2]];
+const UPDATE = "POST /api/v1/packages/update";
+const no = (code, status, extra = {}) => ({ ok: false, error: { code, status, ...extra } });
+
+/** Mounts the panel over `rows`; `answers[UPDATE]` is a list of answers given in turn (a function: called, to hold one). */
+async function mount(rows = ROWS, answers = [], { offline = false } = {}) {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
+  m.closePop(false);
+  document.body.replaceChildren();
+  const calls = [];
+  const changed = { n: 0 };
+  const api = {
+    call: async (method, path, body) => {
+      calls.push([method, path, body]);
+      if (method === "GET") return { ok: true, value: { packages: structuredClone(rows) } };
+      const a = answers.shift() ?? { ok: true, value: { packages: structuredClone(AFTER) } };
+      return typeof a === "function" ? a() : a;
+    },
+    putBlob: async () => no("internal", 500),
+  };
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.mountPackages(box, api, { kind: "theme", offline: () => offline, changed: () => changed.n++ });
+  await settle();
+  return { box, calls, changed, sent: () => calls.filter((c) => `${c[0]} ${c[1]}` === UPDATE) };
+}
+const button = (box, text) => [...box.querySelectorAll("button")].find((b) => b.textContent === text);
+const confirmBtn = (box, text) => [...box.querySelectorAll(".confirm button")].find((b) => b.textContent === text);
+const alertText = (box) => box.querySelector(".confirm [role=alert]")?.textContent ?? "";
+
+test("Update to X only on the row the list found an update for", async () => {
+  const { box } = await mount();
+  const buttons = [...box.querySelectorAll("button")].filter((b) => /^Update to /.test(b.textContent));
+  assert.deepEqual(buttons.map((b) => [b.closest(".pk").dataset.pkg, b.textContent]), [["ink/paper@1.2.0", "Update to 1.3.0"]]);
+  const none = await mount(ROWS.map(({ update, ...r }) => r));
+  assert.equal(button(none.box, "Update to 1.3.0"), undefined);
+});
+
+test("the question shows the version, the size and the changelog as plain text", async () => {
+  const { box, sent } = await mount();
+  button(box, "Update to 1.3.0").click();
+  await settle();
+  const q = box.querySelector(".confirm");
+  assert.match(q.textContent, /Update ink\/paper to 1\.3\.0\?/);
+  assert.match(q.textContent, /Download size: 2 MB/);
+  assert.match(q.textContent, /What's new/);
+  const news = q.querySelector(".pk-news");
+  assert.equal(news.textContent, NEWS, "the changelog verbatim, line breaks kept");
+  assert.equal(news.querySelector("script, b"), null, "markup in a changelog stays text");
+  assert.equal(window.pwned, undefined);
+  assert.equal(q.querySelector(".auth-alert:not([role])").hidden, true, "no unsigned warning for a signed theme");
+  assert.equal(sent().length, 0, "nothing sent before Update");
+});
+
+test("Update sends only the package, draws the new list and says so", async () => {
+  const { box, sent, changed } = await mount();
+  button(box, "Update to 1.3.0").click();
+  await settle();
+  confirmBtn(box, "Update").click();
+  await settle();
+  assert.deepEqual(sent(), [["POST", "/api/v1/packages/update", { kind: "theme", id: "ink/paper" }]]);
+  assert.equal(box.querySelector(".confirm"), null, "the question closed");
+  assert.equal(changed.n, 1);
+  assert.equal(button(box, "Update to 1.3.0"), undefined);
+  assert.equal(document.activeElement.closest(".pk")?.dataset.pkg, "ink/paper@1.3.0");
+});
+
+test("an unsigned package: the question warns and sends accept_unsigned", async () => {
+  const unsigned = [row("studio/harbor", "0.3.0", "active", false, { version: "0.4.0", size: 900, changelog: "" })];
+  const { box, sent } = await mount(unsigned);
+  button(box, "Update to 0.4.0").click();
+  await settle();
+  const q = box.querySelector(".confirm");
+  assert.match(q.textContent, /isn't signed/);
+  assert.match(q.textContent, /The author didn't say what changed/);
+  confirmBtn(box, "Update anyway").click();
+  await settle();
+  assert.deepEqual(sent()[0][2], { kind: "theme", id: "studio/harbor", accept_unsigned: true });
+});
+
+test("package.update_unsigned turns the question into Update anyway; the second click accepts", async () => {
+  const { box, sent } = await mount(ROWS, [no("package.update_unsigned", 409)]);
+  button(box, "Update to 1.3.0").click();
+  await settle();
+  confirmBtn(box, "Update").click();
+  await settle();
+  assert.equal(sent().length, 1);
+  assert.match(box.querySelector(".confirm").textContent, /isn't signed/);
+  confirmBtn(box, "Update anyway").click();
+  await settle();
+  assert.deepEqual(sent()[1][2], { kind: "theme", id: "ink/paper", accept_unsigned: true });
+});
+
+test("refusals are said in plain words, in the question", async () => {
+  const cases = [
+    [no("package.no_update", 409), /no update for this version anymore/],
+    [no("package.key_changed", 409), /isn't signed with the same key/],
+    [no("package.invalid", 400, { reason: "hash" }), /doesn't match what the author published/],
+    [no("package.invalid", 400, { reason: "size" }), /isn't the size the author published/],
+    [no("package.invalid", 400, { reason: "asset_missing" }), /isn't a package this blog can install/],
+    [no("package.download_failed", 502, { reason: "status_404" }), /couldn't be downloaded/],
+    [no("auth.forbidden", 403), new RegExp(en["admin.state.no_permission_hint"].slice(0, 20))],
+    [no("network", 0), new RegExp(en["admin.state.network_title"])],
+  ];
+  for (const [answer, want] of cases) {
+    const { box } = await mount(ROWS, [answer]);
+    button(box, "Update to 1.3.0").click();
+    await settle();
+    confirmBtn(box, "Update").click();
+    await settle();
+    assert.match(alertText(box), want, answer.error.code);
+    assert.equal(confirmBtn(box, "Update").disabled, false, "the question can be tried again");
+  }
+});
+
+test("offline: nothing is sent", async () => {
+  const { box, sent } = await mount(ROWS, [], { offline: true });
+  button(box, "Update to 1.3.0").click();
+  await settle();
+  confirmBtn(box, "Update").click();
+  await settle();
+  assert.equal(sent().length, 0);
+  assert.match(alertText(box), new RegExp(en["admin.state.network_title"]));
+});
+
+test("a double click sends one update", async () => {
+  let release;
+  const held = () => new Promise((r) => (release = () => r({ ok: true, value: { packages: structuredClone(AFTER) } })));
+  const { box, sent } = await mount(ROWS, [held]);
+  button(box, "Update to 1.3.0").click();
+  await settle();
+  const go = confirmBtn(box, "Update");
+  go.click();
+  go.click();
+  go.dispatchEvent(new window.Event("click"));
+  await settle();
+  assert.equal(sent().length, 1);
+  assert.equal(go.disabled, true, "off while the update runs");
+  release();
+  await settle();
+  assert.equal(sent().length, 1);
+});

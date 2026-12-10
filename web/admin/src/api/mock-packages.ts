@@ -12,6 +12,10 @@
  * `plugins-empty` (no uploaded plugins).
  * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
  * `package.in_use` for one in use or previous, and answers the list.
+ * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text);
+ * POST `/packages/update` installs and uses it, or `?update=` refuses: `none` (`package.no_update`), `unsigned`
+ * (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`), `hash` / `size` (`package.invalid`
+ * with that reason), `download` (`package.download_failed`).
  * `?role=writer`: 403 on every route.
  */
 
@@ -27,6 +31,7 @@ interface Row {
   signed: boolean;
   stopped?: boolean;
   hosts?: string[];
+  update?: { version: string; size: number; changelog: string };
 }
 
 const DAY = 86_400_000;
@@ -41,6 +46,11 @@ const row = (id: string, version: string, status: Row["status"], ago: number, si
   ...(hosts ? { hosts } : {}),
 });
 const LONG = ["telemetry-collector.eu-west-1.long-example-host.com", "assets.cdn.very-long-subdomain-name.example.org", "api.example.com", "fonts.example.net", "images.example-media-platform.io", "reports.internal-analytics.example.co.uk", "static.example.com", "hooks.example.dev"];
+const UPDATE = {
+  version: "1.3.0",
+  size: 1_843_200,
+  changelog: "New: a dark mode that follows the reader's system setting.\nFixed: long titles no longer overflow on phones.\n\n<script>alert('this stays text')</script>",
+};
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
 export function packagesMock(params: URLSearchParams) {
@@ -49,7 +59,7 @@ export function packagesMock(params: URLSearchParams) {
     flag === "empty"
       ? []
       : flag === "active"
-        ? [row("ink/paper", "1.2.0", "active", 1), row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
+        ? [{ ...row("ink/paper", "1.2.0", "active", 1), update: UPDATE }, row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
         : [row("ink/paper", "1.2.0", "previous", 1, flag !== "unsigned"), row("ink/paper", "1.1.0", "installed", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)];
   const plugins: Row[] =
     flag === "plugins-empty"
@@ -73,6 +83,7 @@ export function packagesMock(params: URLSearchParams) {
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
     if (method === "PUT" && path === "/api/v1/packages/plugins/active") return activatePlugin<T>(body as JsonBody | undefined);
+    if (method === "POST" && path === "/api/v1/packages/update") return update<T>(body as JsonBody | undefined);
     if (method === "DELETE") return remove<T>(path);
     return undefined;
   };
@@ -86,6 +97,20 @@ export function packagesMock(params: URLSearchParams) {
     if (at.status !== "installed") return fail("package.in_use", 409);
     rows = rows.filter((r) => r !== at);
     return list<T>();
+  }
+
+  /** As the server: the offer installed and used, the old version previous; or the refusal `?update=` names. */
+  function update<T>(body: JsonBody | undefined): Result<T> {
+    const from = rows.find((r) => r.kind === body?.["kind"] && r.id === body?.["id"] && r.update);
+    const refuse = params.get("update");
+    if (!from?.update || refuse === "none") return fail("package.no_update", 409);
+    if (refuse === "unsigned" && body?.["accept_unsigned"] !== true) return fail("package.update_unsigned", 409);
+    if (refuse === "key") return fail("package.key_changed", 409);
+    if (refuse === "hash" || refuse === "size") return fail("package.invalid", 400, { reason: refuse });
+    if (refuse === "download") return fail("package.download_failed", 502, { reason: "status_404" });
+    const { update: offer, ...old } = from;
+    rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind)];
+    return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version });
   }
 
   function upload<T>(file: Blob): Result<T> {

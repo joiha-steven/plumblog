@@ -64,7 +64,9 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateRollbackFirst
         | ErrorCode::PackageIncomplete
         | ErrorCode::PackageKeyChanged
-        | ErrorCode::PackageInUse => 409,
+        | ErrorCode::PackageInUse
+        | ErrorCode::PackageNoUpdate
+        | ErrorCode::PackageUpdateUnsigned => 409,
         ErrorCode::InviteInvalid | ErrorCode::MediaCleanUpdateBlog => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,
@@ -94,6 +96,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         // The receiver (or the Cloudflare API) failed, not this server.
         // A release that fails its checks came from GitHub as it is: not the caller's input.
         ErrorCode::WebhookDeliveryFailed
+        | ErrorCode::PackageDownloadFailed
         | ErrorCode::UpdateCloudflareError
         | ErrorCode::UpdateGithubUnreachable
         | ErrorCode::UpdateSignatureInvalid
