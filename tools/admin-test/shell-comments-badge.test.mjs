@@ -21,6 +21,7 @@ const out = await build({
   stdin: {
     contents: `export * from ${JSON.stringify(new URL("web/admin/src/shell.ts", root).pathname)};
       export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};
+      export { havePending } from ${JSON.stringify(new URL("web/admin/src/comments/logic.ts", root).pathname)};
       export * as pending from ${JSON.stringify(new URL("web/admin/src/comments/pending.ts", root).pathname)};`,
     resolveDir: new URL("web/admin/src/", root).pathname,
     loader: "ts",

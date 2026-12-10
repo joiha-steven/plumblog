@@ -1,3 +1,9 @@
+import { h } from "../dom";
+import { t } from "../i18n";
+import { ago } from "../lists";
+import { HREF, editHref } from "../router";
+import type { Meta, Text } from "./meta";
+
 /**
  * Drafts kept in this browser (IndexedDB), so writing survives a closed tab, a crash or no
  * network (docs/ARCHITECTURE.md, Admin and editor). A draft is dropped once the server holds
@@ -22,12 +28,6 @@ export interface Draft {
   /** The post fields (tags, series, cover, excerpt, word goal) the writer changed against the server copy (meta.ts); absent: none. */
   meta?: Meta | undefined;
 }
-
-import { h } from "../dom";
-import { t } from "../i18n";
-import { ago } from "../lists";
-import { HREF, editHref } from "../router";
-import type { Meta, Text } from "./meta";
 
 /** The editor's saving state, shared with index.ts. */
 export interface EdState {
@@ -476,8 +476,7 @@ export function isDraft(v: unknown): v is Draft {
   );
 }
 
-/** The posts list's strip of kept drafts (at most 3): here, not in the shell, since only this chunk is fetched beside the list's data. */
-/** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
+/** Where a kept draft opens: its post, or the editor with the draft id that finds it again (the posts list's strip lives here, not in the shell: only this chunk is fetched beside the list's data). */
 const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
 
 /** Drafts kept only in this browser, as the strip's content; none (or a failed read, logged) draws nothing. */

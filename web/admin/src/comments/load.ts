@@ -5,7 +5,7 @@ import { type Child, h } from "../dom";
 import { loadArea, t } from "../i18n";
 import { HREF } from "../router";
 import { chunkFailed, empty, head, loadingRows } from "../ui";
-import { canModerate } from "./logic";
+import { canModerate, havePending } from "./logic";
 
 export function lock(): HTMLElement {
   return empty({
@@ -26,7 +26,10 @@ export function commentsScreen(me: Me, api: Api): Child[] {
     body.replaceChildren(loadingRows());
     // The count module is its own chunk (out of the shell) that the screen imports: asked beside it, not after it.
     Promise.all([import("./screen"), import("./pending"), loadArea("comments")]).then(
-      ([m]) => m.mountComments(body, api, { offline: () => !navigator.onLine }),
+      ([m, p]) => {
+        havePending(p); // the nav drawn when the writer leaves paints its count at once
+        m.mountComments(body, api, { offline: () => !navigator.onLine });
+      },
       (e: unknown) => {
         body.replaceChildren(chunkFailed("comments", e, load, () => !navigator.onLine));
       },

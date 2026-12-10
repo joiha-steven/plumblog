@@ -6,7 +6,7 @@ import { loadText, readBoot } from "./boot";
 import { followSiteTitle } from "./settings-title";
 import { helpPair } from "./help";
 import { browserZone } from "./zone-clock";
-import { canModerate } from "./comments/logic";
+import { canModerate, havePending } from "./comments/logic";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
 import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
@@ -14,7 +14,7 @@ import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
-import { havePending, knownRole, rememberRole, reveal, shell } from "./shell";
+import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
 import { afterPaint, chunkFailed, closePop, failed, followNetwork, head, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
@@ -197,7 +197,8 @@ async function load(): Promise<void> {
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */
 async function signedOut(kind: "signin" | "setup" | "invite" | "reset"): Promise<void> {
   rememberRole(null);
-  void import("./comments/pending").then((p) => p.clearAppBadge(), () => undefined);
+  // After the sign-in page has painted: the installed app's icon badge is a hint, never on the first paint's path.
+  afterPaint(() => void import("./comments/pending").then((p) => p.clearAppBadge()).catch((e: unknown) => console.error("admin: clearing the app badge failed", e)));
   try {
     const [{ mountAuth }] = await Promise.all([import("./auth/screens"), loadArea("auth")]);
     mountAuth({ root, api, kind, site: boot.site, query: params });
