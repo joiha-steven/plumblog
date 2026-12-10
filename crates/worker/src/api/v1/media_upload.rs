@@ -603,10 +603,12 @@ pub async fn complete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
 /// - it reads the object after the delete: it fails before writing an item.
 ///
 /// A row delete that fails keeps the object too (the row is still there for a retry or the cron).
-/// Returns the R2 and D1 calls made, for the cron.
-async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> u32 {
+/// Returns the R2 and D1 calls made, for the cron, and whether a step that should work failed
+/// (a refused abort is not one: a merged upload has no parts left to abort).
+async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> Dropped {
     let open = u.media_id.is_none();
     let mut calls = 1;
+    let mut failed = false;
     if open {
         calls += 1;
         crate::subrequests::count();
@@ -624,44 +626,69 @@ async fn drop_upload(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -
                 calls += 1;
                 release(store, rid, u.day, (u.bytes - stored).max(0)).await;
             }
-            calls += sweep_orphan(store, r2, rid, u).await;
+            let swept = sweep_orphan(store, r2, rid, u).await;
+            calls += swept.calls;
+            failed |= swept.failed;
         }
         Ok(_) => {}
-        Err(e) => fail(rid, u.id, format_args!("row delete failed: {e}")),
+        Err(e) => {
+            fail(rid, u.id, format_args!("row delete failed: {e}"));
+            failed = true;
+        }
     }
-    calls
+    Dropped { calls, failed }
+}
+
+/// What cleaning up one upload cost, and whether a step failed.
+struct Dropped {
+    calls: u32,
+    failed: bool,
 }
 
 /// The last step of [`drop_upload`]: deletes the object under `u`'s key when no item names it.
-/// Returns the calls made (item lookup, head, delete).
-async fn sweep_orphan(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> u32 {
+/// Returns the calls made (item lookup, head, delete) and whether one failed.
+async fn sweep_orphan(store: &D1Store, r2: &Bucket, rid: &str, u: &MediaUpload) -> Dropped {
+    let done = |calls| Dropped {
+        calls,
+        failed: false,
+    };
     match store.media_id_by_key(&u.r2_key).await {
         Ok(None) => {}
         Ok(Some(id)) => {
             let kept = format_args!("object {} is media {}'s, kept", u.r2_key, id.0);
             info(rid, u.id, kept);
-            return 1;
+            return done(1);
         }
         Err(e) => {
             fail(rid, u.id, format_args!("item lookup: {e}"));
-            return 1;
+            return Dropped {
+                calls: 1,
+                failed: true,
+            };
         }
     }
     crate::subrequests::count();
     match r2.head(u.r2_key.clone()).await {
         Ok(Some(_)) => {}
-        Ok(None) => return 2,
+        Ok(None) => return done(2),
         Err(e) => {
             fail(rid, u.id, format_args!("R2 head {}: {e}", u.r2_key));
-            return 2;
+            return Dropped {
+                calls: 2,
+                failed: true,
+            };
         }
     }
     crate::subrequests::count();
-    if delete_object(r2, rid, u).await {
+    let deleted = delete_object(r2, rid, u).await;
+    if deleted {
         let had = format_args!("merged object {} had no item; deleted", u.r2_key);
         warn(rid, u.id, had);
     }
-    3
+    Dropped {
+        calls: 3,
+        failed: !deleted,
+    }
 }
 
 /// `DELETE /api/v1/media/uploads/{id}`.
@@ -685,6 +712,17 @@ const SWEEP_AFTER_MS: i64 = UPLOAD_PARTS_TTL_MS + 60 * 60 * 1000;
 /// Most uploads one run cleans: the rest wait for the next run.
 const MAX_PER_RUN: u32 = 8;
 
+/// The cleanup's failure row in the system log (one D1 call, counted by the caller): the
+/// owner learns of it where they look, not only in the Worker log. `uploads` is how many
+/// uploads failed, when it is per-upload.
+async fn failed(store: &D1Store, scope: &Scope, code: ErrorCode, uploads: u32) -> u32 {
+    let count = uploads.to_string();
+    let fields = [("failed", count.as_str())];
+    let fields = if uploads > 0 { &fields[..] } else { &[] };
+    crate::jobs::record_failure(store, scope, UPLOADS_JOB, code, fields).await;
+    1
+}
+
 /// The cron's cleanup: uploads created more than [`SWEEP_AFTER_MS`] ago, oldest first, as many
 /// as `budget` subrequests allow: an unfinished one is aborted (its R2 parts removed, the bytes of
 /// parts never stored given back, a merged object no item names deleted), a completed one loses
@@ -698,7 +736,8 @@ pub async fn cleanup(
 ) -> u32 {
     let prefix = scope.log_prefix();
     let rid = prefix.as_str();
-    let room = budget.saturating_sub(1) / PER_UPLOAD;
+    // One call for the stale read, one kept for the failure entry.
+    let room = budget.saturating_sub(2) / PER_UPLOAD;
     let limit = room.min(MAX_PER_RUN);
     if limit == 0 {
         return 0;
@@ -707,7 +746,7 @@ pub async fn cleanup(
         Ok(old) => old,
         Err(e) => {
             worker::console_error!("{rid} job.run {UPLOADS_JOB}: {e}");
-            return 1;
+            return 1 + failed(store, scope, e.code, 0).await;
         }
     };
     let mut used = 1;
@@ -718,12 +757,14 @@ pub async fn cleanup(
         Ok(r2) => r2,
         Err(e) => {
             worker::console_error!("{rid} job.run {UPLOADS_JOB}: no R2 binding MEDIA: {e}");
-            return used;
+            return used + failed(store, scope, ErrorCode::Storage, 0).await;
         }
     };
-    let (mut aborted, mut done) = (0, 0);
+    let (mut aborted, mut done, mut failures) = (0, 0, 0);
     for u in &old {
-        used += drop_upload(store, &r2, rid, u).await;
+        let dropped = drop_upload(store, &r2, rid, u).await;
+        used += dropped.calls;
+        failures += u32::from(dropped.failed);
         if u.media_id.is_none() {
             aborted += 1;
         } else {
@@ -731,5 +772,8 @@ pub async fn cleanup(
         }
     }
     worker::console_log!("{rid} job.run {UPLOADS_JOB} aborted={aborted} completed_removed={done}");
+    if failures > 0 {
+        used += failed(store, scope, ErrorCode::Storage, failures).await;
+    }
     used
 }

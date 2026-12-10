@@ -1,0 +1,1 @@
+- `blog restore` works again on Cloudflare: it stopped at the very first step with "not authorized: SQLITE_AUTH" because the step that plans the table drops looked at a table D1 keeps for itself.
