@@ -10,6 +10,7 @@
 //! `<post>?comment=pending#comments`. Every refusal is a 303 to
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
+pub(crate) mod browser_sql;
 #[cfg(test)]
 mod origin_tests;
 mod own;

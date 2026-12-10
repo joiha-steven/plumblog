@@ -4,17 +4,20 @@
 //! a difference (an approved comment shows on the post page at once).
 
 use plumblog_auth::base64url;
+use plumblog_comments::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, trust::EDIT_WINDOW_MS};
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, ErrorCode, Result};
-use plumblog_store::comment::moderate;
+use plumblog_store::comment::{moderate, set_browser_status};
 use plumblog_store::{
-    Actor, CommentStatus, CommentStore, Moderation, PostStatus, PostStore, QueuedComment,
+    Actor, BROWSER_BULK_MAX, CommentStatus, CommentStore, CommenterId, CommenterStatus, Moderation,
+    PostStatus, PostStore, QueuedComment, SettingsStore, TURNSTILE_SITE_KEY,
 };
 use plumblog_syslog::Scope;
 
 use super::Input;
 use super::invalid;
-use crate::api::body::{Out, object};
+use crate::api::body::{Out, json_string, object};
+use crate::api::site;
 use crate::api::{Ctx, Principal, Reply};
 
 const STATUSES: &str = "pending, approved, spam or trashed";
@@ -77,6 +80,10 @@ fn item_json(q: &QueuedComment, url: Option<String>, hidden: bool, thread_more: 
         ("body_html", Out::Str(html)),
         ("status", Out::Str(c.status.as_str().to_owned())),
         ("created_at", Out::Int(c.created_at)),
+        (
+            "commenter_id",
+            c.links.commenter_id.map_or(Out::Null, |i| Out::Int(i.0)),
+        ),
         (
             "parent_id",
             c.parent_id.map_or(Out::Null, |i| Out::Int(i.0)),
@@ -181,7 +188,7 @@ async fn run(ctx: &Ctx, p: &Principal, id: CommentId, action: Moderation) -> Res
     let user = p.user()?;
     let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
     let now = u64::try_from(ctx.now).unwrap_or(0);
-    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let report = |m: &str| log_failure(ctx.request_id.as_str(), m);
     let actor = Actor {
         id: user.id,
         role: user.role,
@@ -209,7 +216,7 @@ pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let user = p.user()?;
     let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
     let now = u64::try_from(ctx.now).unwrap_or(0);
-    let report = |m: &str| worker::console_error!("[{}] {m}", ctx.request_id.as_str());
+    let report = |m: &str| log_failure(ctx.request_id.as_str(), m);
     let actor = Actor {
         id: user.id,
         role: user.role,
@@ -248,6 +255,96 @@ pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         comment: c,
     };
     Ok(Reply::json(201, item_json(&q, url, false, false)))
+}
+
+/// `GET /api/v1/comments/setup`: Turnstile's state (the first missing piece, from the real
+/// settings and secret) and the limits the Worker enforces, for the read-only Comments settings.
+pub async fn setup(ctx: &Ctx, _p: &Principal, _input: &Input) -> Result<Reply> {
+    let key = ctx.store.get_setting(TURNSTILE_SITE_KEY).await?;
+    let has_key = key.is_some_and(|v| json_string(&v).is_some_and(|k| !k.is_empty()));
+    let has_secret = ctx
+        .env
+        .secret("TURNSTILE_SECRET")
+        .is_ok_and(|s| !s.to_string().is_empty());
+    let has_origin = site::configured(ctx).await.is_ok_and(|s| s.is_some());
+    let state = match (has_key, has_secret, has_origin) {
+        (false, _, _) => "site_key",
+        (_, false, _) => "secret",
+        (_, _, false) => "origin",
+        _ => "ready",
+    };
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("turnstile", Out::Str(state.to_owned())),
+            ("edit_minutes", Out::Int(EDIT_WINDOW_MS / 60_000)),
+            ("rate_count", Out::Int(COMMENTS_PER_WINDOW)),
+            ("rate_minutes", Out::Int(COMMENTS_WINDOW_MS / 60_000)),
+        ]),
+    ))
+}
+
+/// `GET /api/v1/commenters/{id}`: the browser's trust state and how many of its comments wait.
+pub async fn commenter(ctx: &Ctx, _p: &Principal, input: &Input) -> Result<Reply> {
+    let id = CommenterId(input.id());
+    let c = ctx.store.commenter(id).await?;
+    let pending = ctx.store.count_pending_of(id).await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("id", Out::Int(c.id.0)),
+            ("status", Out::Str(c.status.as_str().to_owned())),
+            ("created_at", Out::Int(c.created_at)),
+            ("pending", Out::Int(i64::from(pending))),
+            ("bulk_max", Out::Int(i64::from(BROWSER_BULK_MAX))),
+        ]),
+    ))
+}
+
+/// The one place a failed audit write is logged: a single copy of the `format!` machinery
+/// instead of one inlined into every moderation handler.
+#[inline(never)]
+fn log_failure(request_id: &str, m: &str) {
+    worker::console_error!("[{request_id}] {m}");
+}
+
+/// `PUT /api/v1/commenters/{id}/status` `{status, bulk?}`: 200. Trusts, blocks or resets one
+/// browser; `bulk` also moves that browser's pending comments (and no other row).
+pub async fn set_commenter(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let status = CommenterStatus::parse(input.str("status").unwrap_or_default())
+        .ok_or_else(|| invalid("status", "new, trusted or blocked"))?;
+    let user = p.user()?;
+    let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
+    let now = u64::try_from(ctx.now).unwrap_or(0);
+    let report = |m: &str| log_failure(ctx.request_id.as_str(), m);
+    let actor = Actor {
+        id: user.id,
+        role: user.role,
+    };
+    let done = set_browser_status(
+        &ctx.store,
+        &scope,
+        Some(actor),
+        CommenterId(input.id()),
+        status,
+        input.bool("bulk").unwrap_or(false),
+        now,
+        report,
+    )
+    .await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("id", Out::Int(done.commenter.id.0)),
+            (
+                "status",
+                Out::Str(done.commenter.status.as_str().to_owned()),
+            ),
+            ("moved", Out::Int(i64::from(done.moved))),
+            ("pending", Out::Int(i64::from(done.pending))),
+            ("bulk_max", Out::Int(i64::from(BROWSER_BULK_MAX))),
+        ]),
+    ))
 }
 
 /// `PUT /api/v1/comments/{id}/status` `{status}`: 204.

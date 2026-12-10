@@ -7,7 +7,7 @@ import { lang, langs, t } from "./i18n";
 import { editHref } from "./router";
 import { failed, limitText } from "./ui";
 
-export const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan"] as const;
+export const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "anonymity", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan"] as const;
 export type Key = (typeof KEYS)[number];
 export type Values = Record<Key, string>;
 
@@ -41,8 +41,6 @@ export function toText(stored: Record<string, unknown>): Values {
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
     // No row: UTC for readers, and each browser's own zone in this admin.
     site_timezone: str("site_timezone"),
-    // On unless stored as `false`, as the Worker reads it.
-    site_comments: stored["site_comments"] === false ? "false" : "true",
     // Off unless stored as `true`; only the owner's switch writes it.
     anonymity: stored["anonymity"] === true ? "true" : "false",
     upload_daily_bytes: capText(stored["upload_daily_bytes"]),

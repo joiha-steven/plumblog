@@ -34,6 +34,11 @@ pub const CODE_LISTS: &[CodeList] = &[
         values: COMMENT_STATUSES,
     },
     CodeList {
+        constant: "COMMENTER_STATUSES",
+        ty: "CommenterStatus",
+        values: COMMENTER_STATUSES,
+    },
+    CodeList {
         constant: "WEBHOOK_EVENTS",
         ty: "WebhookEvent",
         values: WEBHOOK_EVENTS,
@@ -282,6 +287,8 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
     p("body_html", Ty::Str),
     p("status", Ty::Code("COMMENT_STATUSES")),
     p("created_at", Ty::Int),
+    // The browser that wrote it (`null` for the old kind); `GET /api/v1/commenters/{id}` says more.
+    nullable("commenter_id", Ty::Int),
     // The thread root this one answers, and the comment it answers; `null` for a root.
     nullable("parent_id", Ty::Int),
     nullable("reply_to_id", Ty::Int),
@@ -292,6 +299,36 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
     p("hidden", Ty::Bool),
     // On a thread's root: the thread has more replies than the page returned.
     p("thread_more", Ty::Bool),
+];
+
+/// `GET /api/v1/comments/setup`: `turnstile` is `ready`, or the first missing piece (`site_key`,
+/// `secret`, `origin`); the limits are the ones the Worker enforces.
+const COMMENT_SETUP: &[Prop] = &[
+    p("turnstile", Ty::Str),
+    p("edit_minutes", Ty::Int),
+    p("rate_count", Ty::Int),
+    p("rate_minutes", Ty::Int),
+];
+
+/// A browser that comments (`GET /api/v1/commenters/{id}`): its trust state and how many of its
+/// comments wait. `pending` counts up to `bulk_max + 1`, so more than `bulk_max` means "more than
+/// one move takes".
+const COMMENTER: &[Prop] = &[
+    p("id", Ty::Int),
+    p("status", Ty::Code("COMMENTER_STATUSES")),
+    p("created_at", Ty::Int),
+    p("pending", Ty::Int),
+    p("bulk_max", Ty::Int),
+];
+
+/// The answer to `PUT /api/v1/commenters/{id}/status`: the browser now, how many pending
+/// comments moved with it, and how many are still pending.
+const COMMENTER_CHANGE: &[Prop] = &[
+    p("id", Ty::Int),
+    p("status", Ty::Code("COMMENTER_STATUSES")),
+    p("moved", Ty::Int),
+    p("pending", Ty::Int),
+    p("bulk_max", Ty::Int),
 ];
 
 const COMMENT_QUEUE_PAGE: &[Prop] = &[
@@ -720,6 +757,21 @@ pub const SHAPES: &[Shape] = &[
         name: "comment_queue_page",
         extends: None,
         props: COMMENT_QUEUE_PAGE,
+    },
+    Shape {
+        name: "comment_setup",
+        extends: None,
+        props: COMMENT_SETUP,
+    },
+    Shape {
+        name: "commenter",
+        extends: None,
+        props: COMMENTER,
+    },
+    Shape {
+        name: "commenter_change",
+        extends: None,
+        props: COMMENTER_CHANGE,
     },
     Shape {
         name: "comment_counts",

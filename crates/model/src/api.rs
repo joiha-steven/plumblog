@@ -463,6 +463,9 @@ pub enum RouteId {
     CommentQueue,
     CommentCounts,
     CommentReply,
+    CommentSetup,
+    CommenterShow,
+    CommenterSetStatus,
     CommentModerate,
     CommentDelete,
     WebhookList,
@@ -1307,6 +1310,43 @@ pub const ROUTES: &[Route] = &[
         &[path("id"), req("body", Type::Str)],
         201,
         "comment_queue_item",
+    ),
+    // What the admin's Comments settings show as read-only facts: whether Turnstile is fully set
+    // up (and the first missing piece) and the limits the Worker enforces, so no number is typed
+    // into a locale file.
+    route(
+        RouteId::CommentSetup,
+        Method::Get,
+        "/api/v1/comments/setup",
+        SETTINGS,
+        &[],
+        200,
+        "comment_setup",
+    ),
+    // One browser behind comments: its trust state and how many of its comments wait.
+    route(
+        RouteId::CommenterShow,
+        Method::Get,
+        "/api/v1/commenters/{id}",
+        MODERATE,
+        ID,
+        200,
+        "commenter",
+    ),
+    // `status`: `new` (reset), `trusted` or `blocked`. With `bulk`, a block sends that browser's
+    // pending comments to spam and a trust approves them (at most 500 per call); no other row.
+    route(
+        RouteId::CommenterSetStatus,
+        Method::Put,
+        "/api/v1/commenters/{id}/status",
+        MODERATE,
+        &[
+            path("id"),
+            req("status", Type::Str),
+            opt("bulk", Type::Bool),
+        ],
+        200,
+        "commenter_change",
     ),
     // `status`: `approved`, `spam` or `trashed`. Approving shows it on the post page at once.
     route(

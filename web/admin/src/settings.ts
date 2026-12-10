@@ -9,7 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { loadArea, t } from "./i18n";
 import { HREF } from "./router";
-import { redirectsSection, updateSection, usersSection, webhooksSection } from "./settings-sections";
+import { commentsSection, redirectsSection, updateSection, usersSection, webhooksSection } from "./settings-sections";
 import { holdLeave } from "./settings-leave";
 import { fadeEdges } from "./settings-tabs";
 import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
@@ -27,6 +27,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "users", href: "/admin/settings/users", label: () => t("admin.settings.users"), permission: "user.manage" },
   { key: "appearance", href: "/admin/settings/appearance", label: () => t("admin.settings.appearance"), permission: "theme.manage" },
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
+  { key: "comments", href: "/admin/settings/comments", label: () => t("admin.settings.comments"), permission: "settings.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
   { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
   { key: "update", href: "/admin/settings/update", label: () => t("admin.update.title"), permission: "settings.manage" },
@@ -88,6 +89,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   holdLeave(wrap);
   if (active === "general") generalSection(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);
+  else if (active === "comments") commentsSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
   else if (active === "redirects") redirectsSection(content, api, o);
   else if (active === "update") updateSection(content, api, o);
