@@ -1,0 +1,1 @@
+- Keep option keys stable between versions. An update keeps the values owners set under each key, and a rollback finds them again. A renamed key starts at its default for every owner, and a dropped one is ignored but kept, so name a rename in the changelog the update question shows (#456).
