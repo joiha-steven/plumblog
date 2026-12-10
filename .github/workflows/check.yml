@@ -23,14 +23,14 @@ permissions:
   actions: read
 
 jobs:
-  # Eight jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
+  # Nine jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
   # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
-  # then scripts/perf; shards 2 to 8 each build and run a seventh of the Worker test files, balanced
+  # then scripts/perf; shards 2 to 9 each build and run an eighth of the Worker test files, balanced
   # on measured time, each held under 75% of the cap (shards.json, rebalance.mjs, #288). Every step runs in exactly one job. Three
   # test shards ran ~570 s against the 600 s cap (2026-12-05); four reached 530 s on main and cut
-  # PR runs at the cap (2026-12-07); seven keep each under 75%: on 2026-12-09 times six projected 390 s, but the same files ran 0.8 to 1.27 times that on different runners (489 s).
+  # PR runs at the cap (2026-12-07); eight keep each under 75% (nine jobs since 2026-12-11: seven reached 340 to 530 s on one run, shards.json sums 1290 s each): on 2026-12-09 times six projected 390 s, but the same files ran 0.8 to 1.27 times that on different runners (489 s).
   shard:
-    name: check shard ${{ matrix.shard }}/8
+    name: check shard ${{ matrix.shard }}/9
     runs-on: ubuntu-latest
     # A hung Worker test must fail fast, not hold the PR for hours: worker-test stops itself after
     # 10 min per shard (tools/worker-test/run.mjs). Shard 1 (the rest of scripts/check, then
@@ -41,9 +41,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
-      WORKER_TEST_SHARD: ${{ matrix.shard }}/8
+      WORKER_TEST_SHARD: ${{ matrix.shard }}/9
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         # The PR merge commit and its parents: scripts/check-code-length judges raises against
@@ -91,8 +91,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/budget-vs-main
       # media-gps.test.mjs and anonymity.test.mjs decode uploaded images with Pillow and avifdec and fail in CI
-      # (`CI` is set) when either is missing; any of shards 2 to 8 may run it.
-      - name: Image decoders for the Worker tests (shards 2 to 8)
+      # (`CI` is set) when either is missing; any of shards 2 to 9 may run it.
+      - name: Image decoders for the Worker tests (shards 2 to 9)
         if: matrix.shard != 1
         run: |
           # Some runner images give apt only the Microsoft source; the script restores the Ubuntu one.
@@ -117,7 +117,7 @@ jobs:
         with:
           path: ~/.cache/plumblog-releases
           key: releases-${{ hashFiles('tools/worker-test/fixtures/upgrade/releases.json') }}
-      - name: Worker tests (shards 2 to 8)
+      - name: Worker tests (shards 2 to 9)
         if: matrix.shard != 1
         run: scripts/worker-test
       # The real CPU budgets, for the log. Over-budget never fails (wall time on a shared runner
