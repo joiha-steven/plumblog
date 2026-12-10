@@ -2,3 +2,5 @@
 wasm-gzip 9308
 # why (wasm-raw): the mail digest's message building and send job in the Worker; CI job 149575754558 measured worker.wasm raw 4409506 against 4380730 on a merge with current main.
 wasm-raw 28779
+# why (appjs): the comment digest settings in the admin shell; CI job 149611051320 measured app.js gzip 21301 against 21300 on a merge with current main.
+appjs 4
