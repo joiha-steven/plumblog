@@ -1,6 +1,6 @@
-// The CI shards (shards.mjs) run every test file exactly once between them, shards.json names
-// every file with its measured time and only files that exist, and every test shard's wall time
-// stays under 75% of the 600 s cap (#288). rebalance.mjs, which writes shards.json, is checked here
+// The CI shards (shards.mjs) run every test file exactly once between them (a file not in
+// shards.json still runs: feature PRs never edit it), shards.json names only files that exist
+// with their measured time, and every test shard's wall time stays under 75% of the 600 s cap (#288). rebalance.mjs, which writes shards.json, is checked here
 // too, and that no file starts its Workers concurrently.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { assign, KEEP_APART, parseTimes, SLOTS, wallTime } from "./rebalance.mjs";
-import { listed, parseShard, SHARD_COUNT, shardOf } from "./shards.mjs";
+import { DEFAULT_S, listed, parseShard, SHARD_COUNT, shardMap, shardOf } from "./shards.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(here).filter((f) => f.endsWith(".test.mjs"));
@@ -31,10 +31,8 @@ test("shards.json lists each file once and only files that exist", () => {
   assert.deepEqual(l.filter((f) => !files.includes(f)), [], "listed but missing: remove from shards.json");
 });
 
-test("every test file is listed in shards.json with a measured time", () => {
-  const l = new Set(listed());
-  assert.deepEqual(files.filter((f) => !l.has(f)), [], `not in any shard: ${REBALANCE}`);
-  assert.deepEqual(files.filter((f) => typeof table.times_s[f] !== "number"), [], `no time in times_s: ${REBALANCE}`);
+test("times_s names only files that exist, and every listed file has a time", () => {
+  assert.deepEqual(listed().filter((f) => typeof table.times_s[f] !== "number"), [], `no time in times_s: ${REBALANCE}`);
   assert.deepEqual(Object.keys(table.times_s).filter((f) => !files.includes(f)), [], "times_s names a file that is gone: remove it");
 });
 
@@ -42,7 +40,7 @@ test("every test shard's wall time is at most 75% of the 600 s cap; shard 1 has 
   assert.deepEqual(table.shards["1"], [], "shard 1 runs the rest of scripts/check");
   const walls = Object.entries(table.shards)
     .filter(([k]) => k !== "1")
-    .map(([k, list]) => [k, wallTime(list, (f) => table.times_s[f] ?? 0)]);
+    .map(([k]) => [k, wallTime(files.filter((f) => shardOf(f) === Number(k)), (f) => table.times_s[f] ?? DEFAULT_S)]);
   const over = walls.filter(([, s]) => s > HEADROOM * CAP_S);
   assert.deepEqual(over, [], `shard wall times ${walls.map(([k, s]) => `${k}: ${s.toFixed(0)} s`).join(", ")}: ${REBALANCE}, or add a shard (check.yml's matrix and --shards)`);
 });
@@ -61,12 +59,23 @@ test("KEEP_APART pairs never share a shard", () => {
   for (const [a, b] of KEEP_APART) assert.notEqual(shardOf(a), shardOf(b), `${a} and ${b}`);
 });
 
-test("an unlisted file gets a stable test shard, never shard 1", () => {
-  for (const name of ["brand-new-file.test.mjs", "a.test.mjs", "zz-other.test.mjs"]) {
-    const k = shardOf(name);
-    assert.ok(k >= 2 && k <= SHARD_COUNT, `${name}: ${k}`);
-    assert.equal(shardOf(name), k);
-  }
+test("an unlisted file runs in exactly one test shard, never shard 1, and the pick is stable", () => {
+  const names = [...files, "brand-new-file.test.mjs", "a-new.test.mjs"];
+  const m = shardMap(names);
+  for (const n of ["brand-new-file.test.mjs", "a-new.test.mjs"]) assert.ok(m.get(n) >= 2 && m.get(n) <= SHARD_COUNT, `${n}: ${m.get(n)}`);
+  assert.deepEqual([...shardMap(names)], [...m], "same input, same shards");
+  // The union of the shards is every file once, listed or not.
+  const per = Array.from({ length: SHARD_COUNT }, (_, i) => names.filter((n) => m.get(n) === i + 1));
+  assert.deepEqual(per.flat().sort(), [...names].sort());
+});
+
+test("unlisted files go, by name, to the test shard with the smallest total, lowest number on a tie", () => {
+  const shards = { 1: [], 2: ["big.test.mjs"], 3: ["small.test.mjs"], 4: [] };
+  const t = { "big.test.mjs": 100, "small.test.mjs": 10 };
+  const m = shardMap(["big.test.mjs", "small.test.mjs", "b.test.mjs", "a.test.mjs", "c.test.mjs"], shards, (f) => t[f] ?? 60);
+  // a -> 4 (empty), b -> 3 (10 vs 60), c -> 4 (60 vs 70).
+  assert.deepEqual([m.get("a.test.mjs"), m.get("b.test.mjs"), m.get("c.test.mjs")], [4, 3, 4]);
+  assert.equal(m.get("big.test.mjs"), 2);
 });
 
 test("rebalance reads run.mjs's table from a CI log, and stops at its end", () => {
