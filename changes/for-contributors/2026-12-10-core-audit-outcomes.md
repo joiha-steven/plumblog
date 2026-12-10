@@ -1,0 +1,1 @@
+- The core audit is finished. With the wasm measured, the three size moves (default theme out of the wasm, fewer embedded locales, a build gate for comments and webhooks) were each closed as not worth their cost, with the numbers in `docs/decisions/2026-12-10-core-audit.md`.

@@ -1,0 +1,1 @@
+- `scripts/wasm-bytes` splits the Worker wasm by feature (it needs `twiggy`) and the table is in `docs/decisions/2026-12-10-core-audit.md`. Only `en` and `vi` reader text is in the wasm, the other languages already load from `/_i18n/reader.json`.
