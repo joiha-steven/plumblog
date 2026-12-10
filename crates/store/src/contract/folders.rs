@@ -81,3 +81,30 @@ pub async fn folder_redirects_round_trip<S: Store>(db: &S) -> Check {
         MAX_FOLDER_RULES - 1,
     )
 }
+
+/// A plain row whose path ends in `/*` (saved before folder redirects, #690) lives apart from
+/// the rules: deleting the rule leaves it, `delete_redirect` of that path removes it and bumps.
+pub async fn literal_star_row_is_a_plain_redirect<S: Store>(db: &S) -> Check {
+    ok("put /old/*", db.put_redirect("/old/*", "/tag/*", T0).await)?;
+    ok(
+        "put rule /old/",
+        db.put_folder_redirect(None, "/old/", "/tag/*", T0).await,
+    )?;
+    ok(
+        "delete rule /old/",
+        db.delete_folder_redirect("/old/").await,
+    )?;
+    eq!(
+        "the plain row survives the rule's delete",
+        ok("find", db.find_redirect("/old/*").await)?,
+        Some("/tag/*".to_owned()),
+    )?;
+    let v = version(db).await?;
+    ok("delete /old/*", db.delete_redirect("/old/*").await)?;
+    version_is(db, "deleting the plain row bumps", v + 1).await?;
+    eq!(
+        "the plain row is gone",
+        ok("find", db.find_redirect("/old/*").await)?,
+        None,
+    )
+}
