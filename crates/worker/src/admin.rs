@@ -156,7 +156,14 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
             (plum_icon(BRAND_PLATE, true), "image/svg+xml; charset=utf-8")
         }
         _ => (
-            shell(&lang, &site.title, &nonce, ADMIN_PRELOAD, uses_faces(&path)),
+            shell(
+                &lang,
+                &site.title,
+                &nonce,
+                ADMIN_PRELOAD,
+                uses_faces(&path),
+                is_editor(&path),
+            ),
             "text/html; charset=utf-8",
         ),
     };
@@ -318,7 +325,14 @@ fn text(lang: &str, key: Key, site: &str) -> String {
 /// screens, the pages that use the reading face) depend on the route. `chunks` are the
 /// entry's static imports (scripts/admin-build): named here, the browser fetches them beside
 /// app.js instead of after it. Every page needs them all, signed in or not.
-fn shell(lang: &str, site: &str, nonce: &str, chunks: &[&str], faces: bool) -> String {
+fn shell(
+    lang: &str,
+    site: &str,
+    nonce: &str,
+    chunks: &[&str],
+    faces: bool,
+    editor: bool,
+) -> String {
     // `<` escaped so the JSON cannot close its script element.
     let boot = boot_json(lang, site, nonce).replace('<', "\\u003c");
     format!(
@@ -332,11 +346,13 @@ fn shell(lang: &str, site: &str, nonce: &str, chunks: &[&str], faces: bool) -> S
 <link rel=\"icon\" href=\"/admin/icon.svg\" type=\"image/svg+xml\">\n\
 <link rel=\"apple-touch-icon\" href=\"{TOUCH_ICON}\">\n\
 <link rel=\"stylesheet\" href=\"/admin/app.css\">\n\
+{type_sheet}\
 <script type=\"module\" src=\"/admin/app.js\"></script>\n\
 <link rel=\"modulepreload\" href=\"/admin/i18n/{lang}.js\">\n\
 {chunks}{fonts}<script id=\"boot\" type=\"application/json\">{boot}</script>\n\
 </head>\n<body>\n<div id=\"app\"></div>\n<noscript>{noscript}</noscript>\n</body>\n</html>\n",
         chunks = chunk_preloads(chunks),
+        type_sheet = if editor { EDITOR_TYPE_LINK } else { "" },
         fonts = if faces {
             font_preloads(lang)
         } else {
@@ -356,6 +372,16 @@ fn chunk_preloads(chunks: &[&str]) -> String {
     }
     out
 }
+
+/// The editor opens on /admin/posts/<id|new>; the posts list is /admin/posts.
+fn is_editor(path: &str) -> bool {
+    path.starts_with("/admin/posts/")
+}
+
+/// The editor's type sheet, requested with the shell instead of after the type chunk has run (a request
+/// that waited one round trip behind `app.js`, #229). `media="not all"` keeps it off the render path: the
+/// browser fetches it at once, `editor/type.ts` adopts the link and sets `media` to `all`.
+const EDITOR_TYPE_LINK: &str = "<link rel=\"stylesheet\" href=\"/admin/editor-type.css\" media=\"not all\" data-editor-type>\n";
 
 /// Whether a page sets text in the writing faces: the editor and the sign-in story. Other
 /// pages use system fonts, and preloading 50 KB of faces there only competes with the
@@ -410,7 +436,8 @@ use crate::mark::escape;
 #[cfg(test)]
 mod tests {
     use super::{
-        boot_json, csp, is_auth_page, is_file, manifest, pick_lang, pick_lang_in, shell, uses_faces,
+        boot_json, csp, is_auth_page, is_editor, is_file, manifest, pick_lang, pick_lang_in, shell,
+        uses_faces,
     };
 
     #[test]
@@ -484,7 +511,7 @@ mod tests {
 
     #[test]
     fn the_shell_is_one_page_whose_json_cannot_break_out() {
-        let html = shell("vi", "</script><b>\"x\"", "n0", &[], true);
+        let html = shell("vi", "</script><b>\"x\"", "n0", &[], true, false);
         assert!(html.starts_with("<!doctype html>\n<html lang=\"vi\""));
         assert!(
             !html.contains("</script><b>"),
@@ -498,12 +525,30 @@ mod tests {
     }
 
     #[test]
+    fn only_the_editor_shell_requests_its_type_sheet() {
+        for p in ["/admin/posts/12", "/admin/posts/new"] {
+            assert!(is_editor(p), "{p}");
+        }
+        for p in ["/admin/", "/admin/posts", "/admin/pages", "/admin/signin"] {
+            assert!(!is_editor(p), "{p}");
+        }
+        let with = shell("en", "S", "n0", &[], true, true);
+        assert_eq!(with.matches("editor-type.css").count(), 1);
+        // Off the render path: the editor adopts it and turns it on (editor/type.ts).
+        assert!(
+            with.contains("href=\"/admin/editor-type.css\" media=\"not all\" data-editor-type>")
+        );
+        assert!(!shell("en", "S", "n0", &[], true, false).contains("editor-type.css"));
+    }
+
+    #[test]
     fn the_shell_preloads_the_chunks_it_is_given() {
         let html = shell(
             "en",
             "S",
             "n0",
             &["/admin/chunks/a-1.js", "/admin/chunks/b-2.js"],
+            false,
             false,
         );
         assert!(html.contains("<link rel=\"modulepreload\" href=\"/admin/chunks/a-1.js\">\n"));
@@ -523,15 +568,15 @@ mod tests {
                 "<link rel=\"preload\" href=\"/admin/fonts/{f}.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>"
             )
         };
-        let en = shell("en", "S", "n0", &[], true);
+        let en = shell("en", "S", "n0", &[], true, false);
         assert!(en.contains(&link("inter-latin")) && en.contains(&link("inter-display-latin")));
         assert!(!en.contains("vietnamese"));
-        let vi = shell("vi", "S", "n0", &[], true);
+        let vi = shell("vi", "S", "n0", &[], true, false);
         assert!(
             vi.contains(&link("inter-vietnamese"))
                 && vi.contains(&link("inter-display-vietnamese"))
         );
-        assert!(!shell("en", "S", "n0", &[], false).contains("fonts/"));
+        assert!(!shell("en", "S", "n0", &[], false, false).contains("fonts/"));
     }
 
     #[test]
@@ -594,7 +639,7 @@ mod tests {
             "{\"lang\":\"vi\",\"langs\":[\"en\",\"vi\"],\"site\":\"S\",\"nonce\":\"n0\"}"
         );
         assert!(
-            shell("vi", "S", "n0", &[], true)
+            shell("vi", "S", "n0", &[], true, false)
                 .contains("<link rel=\"modulepreload\" href=\"/admin/i18n/vi.js\">")
         );
     }
