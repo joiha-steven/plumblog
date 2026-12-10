@@ -63,6 +63,26 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
   load();
 }
 
+/**
+ * The weekly backup's status line on its row (backup/index.ts, its own chunk), drawn after the first paint
+ * and again after each switch; empty while the plugin is off. Null for any other plugin.
+ */
+function backupNote(api: Api, p: PluginInfo, canManage: boolean): ((() => void) & { el: HTMLElement }) | null {
+  if (p.name !== "weekly-backup" || !canManage) return null;
+  const el = h("div", { "aria-live": "polite" });
+  el.hidden = true;
+  const draw = (): void => {
+    if (!p.enabled) {
+      el.hidden = true;
+      el.replaceChildren();
+      return;
+    }
+    void Promise.all([import("../backup/index"), loadArea("backup")]).then(([m]) => m.mountNote(el, api)).catch((e: unknown) => console.error("admin: the backup status code failed to load", e));
+  };
+  afterPaint(draw);
+  return Object.assign(draw, { el });
+}
+
 const pluginsHint = (): HTMLElement => h("p", { class: "hint" }, ...withCode((a) => t("admin.options.plugins_add", a), { folder: "plugins/", command: "blog deploy" }));
 
 function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement {
@@ -72,6 +92,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
     const err = h("span", { class: "err", role: "alert" });
     err.hidden = true;
+    const note = backupNote(api, p, canManage);
     // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
     const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name });
     const me = { sw, busy: false, p };
@@ -103,6 +124,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
         if (r.ok) {
           p.enabled = want;
           p.disabled_reason = null;
+          note?.();
         } else {
           // The server may have kept part of it (a disable stays off while its marker is still to
           // remove): show the row as it now reports, or the old state if that cannot be read.
@@ -120,7 +142,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
         follow();
       })();
     });
-    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra: err, end: h("label", { class: "sw-hit" }, sw) });
+    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra: note ? h("div", {}, note.el, err) : err, end: h("label", { class: "sw-hit" }, sw) });
   });
   // A switch cannot be flipped while its write is out or the connection is down.
   let seen = false;

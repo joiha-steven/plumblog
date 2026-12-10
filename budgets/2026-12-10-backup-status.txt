@@ -1,0 +1,6 @@
+# why: #658 the Posts screen asks for the weekly backup's status after the first paint (screens.ts backupSlot: the chunk import, its hash and its text area); measured 27270 locally on the engine branch merged with main 0d7900f6, CI number still to copy
+shell 98
+# why: the editor load carries the same shell bytes; measured 192555 locally, as above
+editor-load 96
+# why: the warning banner's modifier (.banner.warn) in components.css; measured 24091 locally, as above
+css 13

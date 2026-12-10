@@ -3,6 +3,7 @@
 //! route, checks its access and input against the table, then calls the handler. Session
 //! cookie or API token alike, except routes marked `session_only` (user admin).
 
+mod backup;
 // The file lives with the rest of the comment code (`comments/`); declared here so its private
 // helpers (`super::`) resolve as before.
 #[path = "../../comments/api.rs"]
@@ -585,6 +586,7 @@ async fn dispatch_admin(
         RouteId::UpdateToken => update::handle(ctx, p, "token", input).await,
         RouteId::UpdateRun => update::handle(ctx, p, "run", input).await,
         RouteId::UpdateProbe => update::handle(ctx, p, "probe", input).await,
+        RouteId::BackupStatus => backup::status(ctx, p).await,
         _ => Err(Error::new(ErrorCode::RouteNotFound, "not an admin route")),
     }
 }

@@ -46,6 +46,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::UpdateProbe => None,
         RouteId::Me => Some("me"),
         RouteId::MediaUncleaned => Some("media_uncleaned"),
+        RouteId::BackupStatus => Some("backup_status"),
         RouteId::CommentList => Some("comment_list"),
         RouteId::CommentQueue => Some("comment_queue"),
         RouteId::CommentCounts => Some("comment_counts"),

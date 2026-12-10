@@ -17,6 +17,8 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 - **`blog backup`**: a dump without deploying, plus every media file (pictures with their sizes,
   PDF, Office, ZIP, text, video) from R2 to `backups/media/<r2 key>`, installed themes to `backups/packages/`. Long rows go in pieces under
   D1's 100,000-byte statement limit; a row added during the copy brings the rows it points to.
+- **Weekly backup plugin** (Settings > Plugins): the site copies its database (no media) into its own R2 weekly. Its row shows the
+  last good copy; Posts warns when one failed or none finished in 9 days; `GET /api/v1/backup` (`plugin.manage`) says the same.
 
 ```sh
 blog backup
@@ -27,12 +29,11 @@ at a time and resumes: `backups/media/manifest.json` has each file's size and SH
 fetches only what is missing or changed. A file that fails the size the database records, or R2's
 checksum, is not saved; the run goes on and exits 1 (`backup.incomplete`) with a list: run it
 again. A file not in R2 (`backup.object_missing`) also exits 1; if all are missing, check the
-token's R2 permission (`blog guide token`) or the bucket. Each run records itself as the site's
-`last_backup` setting (`at`, `database`, `media` counts or null, `complete`) and in
-`site.local.toml`; only `blog backup` writes it.
+token's R2 permission (`blog guide token`) or the bucket. Each run records itself as the site's `last_backup`
+setting (`at`, `database`, `media` counts or null, `complete`) and in `site.local.toml`; only `blog backup` writes it.
 
-Copy `backups/` off this machine and keep it private: it holds password hashes and drafts.
-Moving to another account or domain starts with a backup: `blog guide move`.
+Copy `backups/` off this machine and keep it private: it holds password hashes and drafts. Moving to another
+account or domain starts with a backup: `blog guide move`; restoring one: `blog guide restore`.
 
 ## Schedule it
 
@@ -56,5 +57,3 @@ A Mac that sleeps skips cron; launchd runs a missed job on wake. Save as
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>3</integer></dict>
 </dict></plist>
 ```
-
-Restoring from a backup: `blog guide restore`.
