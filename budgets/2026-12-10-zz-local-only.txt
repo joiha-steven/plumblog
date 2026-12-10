@@ -1,0 +1,4 @@
+# why: local-only slack for this machine gzip (never committed)
+shell 120
+editor-load 300
+css 100

@@ -4,3 +4,5 @@ wasm-raw 20095
 shell 6
 # why: the same shell bytes counted in the editor-load total; measured 192464 against 192462 by CI on the same merge.
 editor-load 5
+# why: the cron's notice gate in entry.mjs (one EXISTS query sets a globalThis flag before the wasm runs, so the notice job skips its read when nothing waits); measured 5189 by CI (check shard 1/8, run 48475671657, e30bbd99 merged with main).
+entry 206
