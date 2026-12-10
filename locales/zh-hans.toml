@@ -907,6 +907,7 @@ from_help = "配合 --media，读取媒体的备份文件夹（默认：当前�
 from_value = "DIR"
 from_site_backup_help = "从媒体存储桶中每周备份插件的副本恢复，而不是从文件恢复：最新一次完成的运行，或指定的运行（YYYYMMDDTHHMMSSZ）。会先校验并保存到 backups/"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media 不使用 --bundle 和 --build：放回媒体文件不会运行迁移，所以没有要读取的安装包。忽略它们并继续。"
 media_start = "正在对照数据库检查 {dir}/media/ 中的媒体"
 media_plan = "媒体计划：备份中有 {ready} 个文件（{bytes} 字节）且已校验；备份中缺少 {missing} 个；{failed} 个失败。"
 media_unlisted = "备份中有 {count} 个文件数据库没有列出；它们不会被改动。"
@@ -1301,6 +1302,8 @@ host_twice = "主机“{host}”重复列出了两次。"
 hosts_too_many = "capabilities.hosts 列出了 {count} 个主机，最多允许 {max} 个。"
 needs_bindings = "它需要 Worker 绑定（{bindings}），也就是需要服务器端代码；请改为内置提供。"
 host_undeclared = "{path}：用到了主机 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+inline_scripts_undeclared = "{path}：有 {count} 个内联脚本；整个包共有 {total} 个，[capabilities] inline_scripts 中声明了 {declared} 个。"
+inline_scripts_invalid = "[capabilities] inline_scripts 必须是整数，例如 1。"
 name_bundled = "名称“{name}”属于一个内置插件，请换一个名称。"
 file_missing = "缺少 {path}。"
 api_malformed = "{file}：api 必须包含 min 和 max，且是从 1 开始的整数；当前是 {got}。"
@@ -1798,6 +1801,10 @@ fix = "请把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此插件不能作为包安装：它需要 Worker 绑定。"
 fix = "`requires` 意味着服务器代码，而包不会携带服务器代码。该插件仍可随博客一起内置发布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 输出了 {count} 个内联脚本；整个包共输出 {total} 个，声明了 {declared} 个。"
+fix = "阅读页面会允许包输出的每个内联脚本，所以请声明数量：在清单中写 `[capabilities] inline_scripts = {total}`。或者把代码移到 `assets/` 中的文件，这样不需要声明。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必须是类似 \"jane/spring\" 的文本，但得到的是 {got}。"
@@ -1823,6 +1830,7 @@ update_url_control = "`update_url` 不能包含空格或控制字符：“{got}�
 update_url_fragment = "`update_url` 不能包含 #片段：“{got}”。"
 update_url_length = "`update_url` 超过了 512 个字符。"
 host_invalid = "`[capabilities] hosts` 无效：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` 必须是从 0 开始的整数，例如 1；当前为 {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

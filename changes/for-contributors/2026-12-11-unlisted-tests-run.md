@@ -1,0 +1,1 @@
+- A new worker test file no longer needs an entry in `tools/worker-test/shards.json`: it runs on the lightest test shard until the PM rebalances, so feature PRs stop conflicting on that file.

@@ -908,6 +908,7 @@ from_help = "Backup folder to read the media from, with --media (default: backup
 from_value = "DIR"
 from_site_backup_help = "Restore from the weekly backup plugin's copy in the media bucket instead of a file: the newest finished run, or the run named (YYYYMMDDTHHMMSSZ). It is checked and saved to backups/ first"
 from_site_backup_value = "RUN"
+media_flags_unused = "--bundle and --build are not used with --media: putting media back runs no migrations, so there is no bundle to read. Carrying on without them."
 media_start = "Checking the media in {dir}/media/ against the database"
 media_plan = "Media plan: {ready} files ({bytes} bytes) are in the backup and verified; {missing} are missing from the backup; {failed} failed."
 media_unlisted = "{count} files in the backup are not listed by the database; they are left alone."
@@ -1302,6 +1303,8 @@ host_twice = 'The host "{host}" is listed twice.'
 hosts_too_many = "capabilities.hosts lists {count} hosts; at most {max} are allowed."
 needs_bindings = "It needs Worker bindings ({bindings}), which means server code; ship it bundled."
 host_undeclared = "{path}: names the host {host}, which is not in [capabilities] hosts of plugin.toml."
+inline_scripts_undeclared = "{path}: has {count} inline script(s); the package has {total} in all and declares {declared} in [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts must be a whole number, like 1."
 name_bundled = 'The name "{name}" belongs to a bundled plugin; choose another name.'
 file_missing = "{path} is missing."
 api_malformed = "{file}: api must have min and max, whole numbers from 1; got {got}."
@@ -1799,6 +1802,10 @@ fix = "Add it to [capabilities] hosts in plugin.toml (hosts = [\"{host}\"]), or 
 what = "This plugin cannot be installed as a package: it needs Worker bindings."
 fix = "`requires` means server code, which a package never carries. The plugin can still ship bundled with the blog."
 
+[cli.finding.package_inline_script]
+what = "{file} prints {count} inline script(s); the package prints {total} in all and declares {declared}."
+fix = "The reader page allows every inline script a package prints, so declare how many there are: `[capabilities] inline_scripts = {total}` in the manifest. Or move the code to a file in `assets/`, which needs no declaration."
+
 [cli.finding.package]
 id_missing = "`id` is missing."
 id_type = "`id` must be text like \"jane/spring\", got {got}."
@@ -1824,6 +1831,7 @@ update_url_control = "`update_url` must not contain spaces or control characters
 update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."
 update_url_length = "`update_url` is longer than 512 characters."
 host_invalid = "`[capabilities] hosts` is not valid: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` must be a whole number from 0, like 1; it is {got}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
