@@ -16,7 +16,7 @@ use plumblog_store::{
 use plumblog_syslog::{Event, EventKind, LogSink, Scope, Severity};
 
 use crate::{
-    Created, HttpError, LEASE_MS, Policy, PostInfo, Run, Secret, Sender, WebhookCrypto,
+    Birth, Created, HttpError, LEASE_MS, Policy, PostInfo, Run, Secret, Sender, WebhookCrypto,
     WebhookEvent, WebhookHttp, b64, create_webhook, enqueue, prune_job, rotate_secret,
 };
 
@@ -209,7 +209,10 @@ fn create(db: &MemoryStore, c: &FakeCrypto, events: &[WebhookEvent]) -> Created 
         URL,
         events,
         Policy::Production,
-        T,
+        Birth {
+            now_ms: T,
+            comment_cursor: 0,
+        },
     ))
     .unwrap()
 }
@@ -279,6 +282,9 @@ impl WebhookStore for NoReads {
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.0.delete_webhook(id).await
     }
+    async fn enqueue_comment_notices(&self, n: &[plumblog_store::CommentNotice]) -> Result<u64> {
+        self.0.enqueue_comment_notices(n).await
+    }
 }
 
 /// The answer is built from the insert: a failing read-back cannot lose the secret, so the
@@ -293,7 +299,10 @@ fn create_needs_no_read_back() {
         URL,
         &[WebhookEvent::PostPublished],
         Policy::Production,
-        T,
+        Birth {
+            now_ms: T,
+            comment_cursor: 0,
+        },
     ))
     .unwrap();
     assert!(made.secret.starts_with("whsec_"), "{}", made.secret);
@@ -349,7 +358,10 @@ fn create_refuses_and_saves_nothing() {
             url,
             events,
             Policy::Production,
-            T,
+            Birth {
+                now_ms: T,
+                comment_cursor: 0,
+            },
         ))
         .unwrap_err();
         assert_eq!(e.code, code, "{raw:?} {url}");
@@ -370,7 +382,10 @@ fn unicode_host_is_refused_asking_for_punycode_and_punycode_is_saved() {
             url,
             &all,
             Policy::Production,
-            T,
+            Birth {
+                now_ms: T,
+                comment_cursor: 0,
+            },
         ))
     };
     let e = make("https://b\u{fc}cher.example/hook").unwrap_err();
@@ -851,6 +866,9 @@ impl WebhookStore for NoClaims {
     }
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.0.delete_webhook(id).await
+    }
+    async fn enqueue_comment_notices(&self, n: &[plumblog_store::CommentNotice]) -> Result<u64> {
+        self.0.enqueue_comment_notices(n).await
     }
 }
 

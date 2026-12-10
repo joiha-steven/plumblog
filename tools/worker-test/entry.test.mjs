@@ -185,12 +185,34 @@ describe("embedded theme", () => {
     }
   });
 
+  test("a reader page's CSP allows exactly its own inline scripts by hash; a cache hit says the same", async () => {
+    const hashes = (html) =>
+      [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+        .filter((m) => !/type\s*=\s*["']?(application\/ld\+json)/i.test(m[0].slice(0, m[0].indexOf(">"))) && !/\ssrc\s*=/i.test(m[0].slice(0, m[0].indexOf(">"))))
+        .map((m) => `'sha256-${createHash("sha256").update(m[1]).digest("base64")}'`);
+    const policy = (res) => /(?:^|; )(script-src [^;]+)/.exec(res.headers.get("content-security-policy") ?? "")?.[1];
+    const miss = await read(w, "/?fresh=scriptsrc");
+    const p = policy(miss.res);
+    assert.ok(p?.startsWith("script-src 'self'"), `miss: ${miss.res.headers.get("content-security-policy")}`);
+    const inline = hashes(miss.body);
+    assert.ok(inline.length > 0, "the default theme prints an inline script");
+    for (const h of inline) assert.ok(p.includes(h), `${h} missing from ${p}`);
+    assert.ok(p.includes("'inline-speculation-rules'"), "speculation rules stay allowed");
+    const h = await hit(w, "/");
+    assert.equal(h.res.headers.get(MARK), "js");
+    const again = policy(h.res);
+    assert.ok(again?.startsWith("script-src 'self'"), "the cached copy carries the policy");
+    for (const x of hashes(h.body)) assert.ok(again.includes(x), `cached: ${x}`);
+  });
+
   test("security headers on wasm answers, cache hits, 304s and 404s; the admin keeps its own", async () => {
     const want = (res, what) => {
       assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);
       assert.equal(res.headers.get("x-frame-options"), "DENY", what);
       assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
-      assert.equal(res.headers.get("content-security-policy"), "frame-ancestors 'none'; object-src 'none'; base-uri 'self'", what);
+      // A page's policy adds a script-src of its own after these (see the next test); the rest has none.
+      assert.match(res.headers.get("content-security-policy"), /^frame-ancestors 'none'; object-src 'none'; base-uri 'self'(; script-src [^;]+)?$/, what);
+      assert.equal(res.headers.get("x-plumblog-script-src"), null, `${what}: the carrier header is never sent`);
       // wrangler dev is http: HSTS is for https only.
       assert.equal(res.headers.get("strict-transport-security"), null, what);
     };
@@ -203,6 +225,9 @@ describe("embedded theme", () => {
     const nm = await get(w, "/", { headers: { "if-none-match": etag } });
     assert.equal(nm.status, 304);
     want(nm, "304");
+    const csp = h.res.headers.get("content-security-policy");
+    assert.match(csp, /script-src 'self'/);
+    assert.equal(nm.headers.get("content-security-policy"), csp, "a 304 carries the page's script policy");
     const nf = await read(w, "/no-such-post");
     assert.equal(nf.res.status, 404);
     want(nf.res, "404");

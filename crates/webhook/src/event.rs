@@ -11,6 +11,9 @@ stable_codes! {
         PostPublished => "post.published",
         PostUpdated => "post.updated",
         PostDeleted => "post.deleted",
+        // A summary of comments waiting for the owner, at most one per webhook per cron run
+        // (`comments::plan`); never sent from the reader's request.
+        CommentPending => "comment.pending",
     }
 }
 
@@ -52,6 +55,7 @@ mod tests {
                 (WebhookEvent::PostPublished, "post.published"),
                 (WebhookEvent::PostUpdated, "post.updated"),
                 (WebhookEvent::PostDeleted, "post.deleted"),
+                (WebhookEvent::CommentPending, "comment.pending"),
             ]
         );
     }
@@ -78,6 +82,7 @@ mod tests {
             secret: String::new(),
             enabled: true,
             created_at: 0,
+            comment_cursor: 0,
         };
         assert!(wants(&w, WebhookEvent::PostPublished));
         assert!(wants(&w, WebhookEvent::PostDeleted));

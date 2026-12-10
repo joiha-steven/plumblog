@@ -4,7 +4,7 @@
 //! the system log or the Worker log.
 
 use plumblog_auth::api_token;
-use plumblog_model::{Error, ErrorCode, Permission, Result, TokenScope};
+use plumblog_model::{Error, ErrorCode, Permission, Result, TokenScope, api};
 use plumblog_store::{ApiToken, NewToken, TokenStore};
 use plumblog_syslog::EventKind;
 
@@ -35,15 +35,25 @@ fn token_json(t: &ApiToken, secret: Option<&str>) -> String {
 }
 
 /// `expires_at`: UTC milliseconds as a decimal string (request bodies are flat strings), in
-/// the future. Absent = never expires.
+/// the future, at most `TOKEN_MAX_TTL_DAYS` ahead. Absent = `TOKEN_DEFAULT_TTL_DAYS` from now:
+/// a token never lasts forever.
 fn expires_at(value: Option<&str>, now: i64) -> Result<Option<i64>> {
-    let Some(v) = value else { return Ok(None) };
+    const DAY_MS: i64 = 86_400_000;
+    let Some(v) = value else {
+        return Ok(Some(now + api::TOKEN_DEFAULT_TTL_DAYS * DAY_MS));
+    };
     if v.is_empty() || v.len() > 16 || !v.bytes().all(|b| b.is_ascii_digit()) {
         return Err(invalid("expires_at: UTC milliseconds as a decimal string"));
     }
     let at: i64 = v.parse().map_err(|_| invalid("expires_at: out of range"))?;
     if at <= now {
         return Err(invalid("expires_at: in the past"));
+    }
+    if at > now + api::TOKEN_MAX_TTL_DAYS * DAY_MS {
+        return Err(invalid(format!(
+            "expires_at: more than {} days ahead",
+            api::TOKEN_MAX_TTL_DAYS
+        )));
     }
     Ok(Some(at))
 }

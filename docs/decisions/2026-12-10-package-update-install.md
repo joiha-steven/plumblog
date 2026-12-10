@@ -32,3 +32,6 @@ accept_unsigned?}`. Themes now; every step takes the kind, and the cache key of 
   click. When the owner switched away meanwhile, the update stays installed.
 - **A failed download** is 502 `package.download_failed` with the fetch's code as `reason`; the
   whole route is owner session only (a token cannot install code from the internet).
+- **Not behind "Allow updates from the admin".** That switch guards changing the Worker's own code
+  with the Cloudflare token; this route has the power of uploading a theme zip in the admin.
+- **A refused load leaves its files in R2**, as the upload route does; nothing points at them.

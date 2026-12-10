@@ -35,6 +35,8 @@ pub struct Stored {
     pub theme: Option<&'static str>,
     pub path: String,
     pub cf_ray: Option<String>,
+    /// The page's script policy ([`super::script_policy`]), carried in the object's metadata.
+    pub script_src: Option<String>,
 }
 
 pub enum Lookup {
@@ -197,6 +199,9 @@ pub(super) async fn put_r2(env: &Env, s: &Stored, body: Vec<u8>) -> worker::Resu
     ]);
     if let Some((name, t)) = s.theme.map(crate::theme_runtime::served_header) {
         meta.insert(name.to_owned(), t.to_owned());
+    }
+    if let Some(v) = &s.script_src {
+        meta.insert(super::script_policy::HEADER.to_owned(), v.clone());
     }
     crate::subrequests::count();
     env.bucket(&bucket_name(env))?

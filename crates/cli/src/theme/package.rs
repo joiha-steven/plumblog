@@ -92,7 +92,7 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "typography",
         Use::Optional,
         Use::No,
-        "Typography engine: a font set and size overrides.",
+        "Type, one of two ways: `engine = 1` with a `font_set` (the engine writes fonts, sizes and fallbacks; `size`, `leading`, `measure` override), or `level0 = 1` with your own `font`, `size`, `leading`, `measure` (no files written). `blog theme check` warns under the readability floor.",
     ),
     (
         "font_license",

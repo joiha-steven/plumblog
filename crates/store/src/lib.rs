@@ -22,6 +22,7 @@ mod log;
 mod media;
 mod media_upload;
 pub mod memory;
+mod pending;
 mod posts;
 mod reader;
 mod redirects;
@@ -42,6 +43,7 @@ pub use comments::{
     CommentRefs, CommentStatus, CommentStore, Commenter, CommenterId, CommenterStatus, Moderation,
     NewComment, NewCommenter, QueuedComment, THREAD_REPLIES_MAX, ThreadsPage,
 };
+pub use pending::PendingWindow;
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{
@@ -94,8 +96,8 @@ pub use taxonomy::{
 };
 pub use users::{Admin, NewUser, ProfileUpdate, SiteHead, SiteStore, User, UserStore};
 pub use webhooks::{
-    AttemptResult, Delivery, DeliveryState, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
-    NewWebhook, Webhook, WebhookStore,
+    AttemptResult, CommentNotice, Delivery, DeliveryState, DeliveryStore, LastDelivery,
+    MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook, WebhookStore,
 };
 
 /// Largest page any list query returns, so one request cannot read a whole table.

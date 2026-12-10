@@ -1,0 +1,2 @@
+# why: the admin client passes a refusal's `reason` (package.invalid hash/size) to the update question and the packages block gains Update to X. Printed by the build on a merge with main 6f5ca182: shell 27490 > cap 27467 (+23 B). To confirm by CI.
+shell 23

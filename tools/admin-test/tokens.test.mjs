@@ -181,13 +181,43 @@ test("create sends the trimmed name, the scope and the expiry as a decimal ms st
   assert.ok(Math.abs(Number(post.body.expires_at) - (before + 30 * DAY)) < 5000);
 });
 
-test("never expires leaves expires_at out", async () => {
+test("the default expiry is 90 days and there is no never option", async () => {
   const { el, calls } = setup();
   const form = await openForm(el);
   type($(form, "input[type=text]"), "Agent");
   submit(form);
   await settle();
-  assert.equal("expires_at" in calls.find((c) => c.method === "POST").body, false);
+  const at = Number(calls.find((c) => c.method === "POST").body.expires_at);
+  assert.ok(Math.abs(at - (Date.now() + 90 * DAY)) < 5000, "90 days by default");
+  assert.ok(![...form.querySelectorAll("#tok-exp option")].some((o) => /never/i.test(o.textContent)), "no never option");
+});
+
+test("In 1 year keeps a day of room under the Worker's 365-day cap, for a clock that has drifted ahead", async () => {
+  const { el, calls } = setup();
+  const form = await openForm(el);
+  type($(form, "input[type=text]"), "Agent");
+  $(form, "select").value = "365";
+  $(form, "select").dispatchEvent(new win.Event("change", { bubbles: true }));
+  submit(form);
+  await settle();
+  const at = Number(calls.find((c) => c.method === "POST").body.expires_at);
+  assert.ok(at < Date.now() + 365 * DAY - 12 * 3600_000, "a day of room");
+});
+
+test("the date picker stops at a day the form itself accepts, whatever the time of day", async () => {
+  const { el, calls } = setup();
+  const form = await openForm(el);
+  const date = $(form, "#tok-date");
+  assert.ok(date.max, "the date picker has a max");
+  type($(form, "input[type=text]"), "Agent");
+  $(form, "select").value = "custom";
+  $(form, "select").dispatchEvent(new win.Event("change", { bubbles: true }));
+  type(date, date.max);
+  submit(form);
+  await settle();
+  const post = calls.find((c) => c.method === "POST");
+  assert.ok(post, "the picker's last day is sent, not refused by the form");
+  assert.ok(Number(post.body.expires_at) < Date.now() + 365 * DAY, "inside the Worker's cap");
 });
 
 test("create asks to confirm it's you: password or passkey, and no request without a password", async () => {

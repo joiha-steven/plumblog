@@ -62,6 +62,13 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       h("span", { class: "lbl" }, label),
       ...extra,
     );
+  // The waiting count twice: beside the label on wide screens, and as a badge on the icon where the nav is compact (css picks one).
+  const commentsLink = () => {
+    const count = h("span", { class: "count", "data-pending": "" });
+    const item = link("comments", "comments", t("admin.nav.comments"), count, h("span", { class: "nav-badge", "aria-hidden": "true", hidden: "" }));
+    badge(count);
+    return item;
+  };
   // Only a signed-in sidebar has counts and tags: the API needs the session.
   const side = me ? sideNav(screen) : undefined;
   const meButton = h(
@@ -126,7 +133,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         link("tags", "tag", t("admin.nav.tags")),
         link("series", "series", t("admin.nav.series")),
         // Content first (posts, pages, comments, media), then the site's own screens (Stats sits above Settings).
-        as && canModerate(as) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
+        as && canModerate(as) ? commentsLink() : null,
         link("media", "media", t("admin.nav.media")),
         link("stats", "stats", t("admin.nav.stats")),
         owner ? link("settings", "settings", t("admin.nav.settings")) : null,

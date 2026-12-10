@@ -11,7 +11,7 @@
 {%- if posts %}
 <h2 class="list-sub">{{ t("notfound.recent") }}</h2>
 <ol class="posts">
-  {%- for post in posts %}{{ entry(post, 0, theme.options.list_images) }}{% endfor %}
+{%- for post in posts %}{{ entry(post, 0, theme.options.list_images) }}{% endfor %}
 </ol>
 {%- endif %}
 {% endblock %}

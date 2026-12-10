@@ -87,6 +87,8 @@ function eventName(e: WebhookEvent): string {
       return t("admin.webhooks.event_updated");
     case "post.deleted":
       return t("admin.webhooks.event_deleted");
+    case "comment.pending":
+      return t("admin.webhooks.event_comment_pending");
   }
 }
 

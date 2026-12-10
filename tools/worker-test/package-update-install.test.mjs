@@ -243,6 +243,49 @@ test("a plugin update is not offered yet: no_update, nothing fetched", async () 
   assert.equal(signed.pub.hits.length, hits);
 });
 
+test("two updates at once install the version once: one answers 200, the other changes nothing", async () => {
+  const s = signed;
+  const bytes = zip("1.2.0", K);
+  s.pub.routes["/paper/1.2.0.zip"] = serve(bytes);
+  await s.publish(offer("1.2.0", bytes));
+  const before = contentVersion(s.w);
+  const both = await Promise.all([s.update(), s.update()]);
+  const codes = both.map((r) => r.status).sort();
+  assert.ok(codes[0] === 200 && (codes[1] === 200 || codes[1] === 409), `statuses ${codes}`);
+  const rows = s.w.query("SELECT version, status FROM packages WHERE id = 'test/paper' ORDER BY version").map((r) => [r.version, r.status]);
+  assert.deepEqual(rows.filter(([v]) => v === "1.2.0"), [["1.2.0", "active"]], "one 1.2.0 row, active");
+  assert.equal(rows.filter(([, st]) => st === "active").length, 1, "one active version");
+  assert.equal(rows.filter(([, st]) => st === "previous").length, 1, "one previous version");
+  assert.equal(contentVersion(s.w), before + 1, "pages roll over once");
+});
+
+test("a body shorter than its declared Content-Length is refused and nothing is written", async () => {
+  const s = signed;
+  const bytes = zip("1.3.0", K);
+  s.pub.routes["/paper/1.3.0.zip"] = (_req, res) => {
+    // Raw socket: the connection ends after half the body the header promised.
+    res.socket.write(`HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ncontent-length: ${bytes.length}\r\n\r\n`);
+    res.socket.end(bytes.subarray(0, bytes.length >> 1));
+  };
+  await s.publish(offer("1.3.0", bytes));
+  const r = await s.update();
+  assert.ok(r.status >= 400, r.text);
+  assert.ok(!s.state().rows.some((x) => x.version === "1.3.0"), "no 1.3.0 row");
+});
+
+test("bytes sent beyond the declared Content-Length are never read: exactly the offered zip is installed", async () => {
+  const s = signed;
+  const bytes = zip("1.3.0", K);
+  s.pub.routes["/paper/1.3.0.zip"] = (_req, res) => {
+    res.socket.write(`HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ncontent-length: ${bytes.length}\r\n\r\n`);
+    res.socket.end(Buffer.concat([bytes, Buffer.alloc(4096, 1)]));
+  };
+  await s.publish(offer("1.3.0", bytes));
+  const r = await s.update();
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.packages.find((p) => p.version === "1.3.0").status, "active");
+});
+
 test("anonymity mode: no update is installed, and nothing is fetched from the publisher", async () => {
   const s = signed;
   const on = await call(s.w, "PUT", "/settings/anonymity", { body: { value: true } });

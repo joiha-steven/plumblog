@@ -508,5 +508,5 @@ test("a row from before body_html is rendered from its Markdown", async () => {
       "UPDATE site SET content_version = content_version + 1",
   );
   const section = commentsOf(await (await get("/notes-from-da-lat")).text());
-  assert.match(section, /<div class="comment-body" dir="auto"><p><em>null html<\/em><\/p>/);
+  assert.match(section, /<div class="comment-body" dir="auto">(?:<!--pb-u-->)?<p><em>null html<\/em><\/p>/);
 });

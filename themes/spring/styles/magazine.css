@@ -1,5 +1,4 @@
-/* MAGAZINE: a heavy nameplate, one lead story over a grid of cards under bold rules; Fraunces
-   headlines, Source Serif 4 body, Inter labels (the set's fonts). No text under 13px. */
+/* MAGAZINE: a heavy nameplate, one lead story over a grid of cards under bold rules; Fraunces headlines, Source Serif 4 body, Inter labels (the set's fonts). No text under 13px. */
 :root {
   --label: var(--ty-label-font, Inter, Inter-fallback, system-ui, sans-serif); /* from the Magazine set's `label` stack */
   --features: "liga", "lnum";
@@ -49,10 +48,10 @@ main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
 .thumb{display:block;width:100%;aspect-ratio:3 / 2;border-radius:var(--r-md);overflow:hidden;background:var(--c-surface)}
 .thumb img{display:block;width:100%;height:100%;object-fit:cover;transition:transform var(--dur-2) var(--ease)}
 .entry:hover .thumb img{transform:scale(var(--zoom))}
-@container (min-width: 56rem){.posts { grid-template-columns:repeat(2, minmax(0, 1fr));}}
+@container (min-width: 56rem){.posts{grid-template-columns:repeat(2, minmax(0, 1fr))}}
 .posts.magazine{--cols:1;grid-template-columns:repeat(var(--cols), minmax(0, 1fr));gap:2.5rem 1.5rem}
-@container (min-width: 34rem){.posts.magazine { --cols:2;}}
-@container (min-width: 60rem){.posts.magazine { --cols:3;}}
+@container (min-width: 34rem){.posts.magazine{--cols:2}}
+@container (min-width: 60rem){.posts.magazine{--cols:3}}
 .posts.magazine > li{padding:1rem 0 0;border-top:3px solid var(--c-text)}
 .magazine .entry{gap:.6rem}
 .magazine .entry > .thumb{order:-1;margin-bottom:.4rem}
@@ -111,7 +110,7 @@ blockquote p:last-child{margin-bottom:0}
 .footnotes{border-top:3px solid var(--c-text)}
 .toc{margin:0 0 2.5em;padding:1rem 1.25rem 1.25rem;border-top:4px solid var(--c-text);background:var(--c-surface);font:var(--t-sm)/1.4 var(--label);color:var(--c-text)}
 .toc h2{margin:0 0 .25rem;font:700 var(--t-xs)/1.2 var(--label);letter-spacing:.05em;color:var(--c-accent)}
-.toc > ol{counter-reset:toc;border-left:0}
+.toc > ol{counter-reset:toc;border-inline-start:0}
 .toc > ol > li{counter-increment:toc}
 .toc > ol > li > a::after{content:counter(toc, decimal-leading-zero);order:-1;flex:none;width:2.2em;font-weight:700;font-size:var(--t-xs);color:var(--c-accent)}
 .pager{border-top:3px solid var(--c-text)}
@@ -125,7 +124,7 @@ blockquote p:last-child{margin-bottom:0}
 :is(.sections a, .kicker, .toc h2, .meta, .standing):is(:lang(ja), :lang(zh)){letter-spacing:0}
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child){font-size:max(.75em, 13px)}
-@media (min-width: 60rem){blockquote { margin-inline:-4rem;}}
+@media (min-width: 60rem){blockquote{margin-inline:-4rem}}
 /* A 12-column grid; rows of four, the last 1, 2 or 3 rows of three (count mod 4 = 3, 2, 1 -> the last 3, 6, 9 links), so rows differ by one link at most, for 1 to 23 links. 1, 2, 4, 5 are special. */
 @media (max-width:48rem){
   .sections{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0 .875rem;padding-inline:0}
@@ -135,13 +134,9 @@ blockquote p:last-child{margin-bottom:0}
   .sections:has(>:nth-child(5):last-child)>:nth-child(n+4){grid-column:span 6}
   .sections:has(>:only-child:first-child)>:only-child{grid-column:span 12}
 }
-@media (max-width: 30rem){.site-head .site-name { font-size:clamp(2.2rem, 11vw, 3rem);}}
+@media (max-width: 30rem){.site-head .site-name{font-size:clamp(2.2rem, 11vw, 3rem)}}
 
-/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
-   stroke whose edges wander (two edge layers repeating at different lengths, so the wobble never
-   lines up), a lighter second pass near the top, and ends that thin out; an underline like a
-   pen line, slightly tilted and thinning at one end. Each fragment of a wrapped highlight gets its own stroke.
-   An unknown color stays yellow. */
+/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker stroke with wandering edges and a lighter second pass; an underline like a tilted pen line. Each fragment of a wrapped highlight gets its own stroke. An unknown color stays yellow. */
 mark {
   --mark: var(--c-mark-yellow);
   --pass: color-mix(in srgb, var(--mark) 55%, transparent);

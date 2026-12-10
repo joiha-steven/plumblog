@@ -1,71 +1,62 @@
-/* Writer (default style). Text first, one quiet grid, metadata in mono like a writing app.
-   Loaded after style.css; only layout and type live here, controls are shared. */
+/* Writer (default style). Text first, one quiet grid, metadata in mono like a writing app. Loaded after style.css; only layout and type live here, controls are shared. */
 
 /* The name is set in mono one step above the menu, so it leads the row (mono ships at 400 only). */
 main { --row-gap: 2.1em; } /* space between post rows */
-.site-name { font: 400 var(--fs)/1 var(--ty-mono); letter-spacing: -.01em; }
-.meta, .related-list time, .pager span { font: var(--t-xs)/1.5 var(--ty-mono); letter-spacing: 0; }
-.meta { --sep: 1.7em; }
-.meta > * + *::before { content: "/"; opacity: .55; }
+.site-name{font:400 var(--fs)/1 var(--ty-mono);letter-spacing:-.01em}
+.meta, .related-list time, .pager span{font:var(--t-xs)/1.5 var(--ty-mono);letter-spacing:0}
+.meta{--sep:1.7em}
+.meta > * + *::before{content:"/";opacity:.55}
 
 /* Post */
-h1 { font-size: clamp(1.875rem, 1.4rem + 1.6vw, 2.375rem); line-height: 1.18; letter-spacing: -.022em; }
-.post-head { margin-bottom: 2.5em; }
-.post-head .meta { margin-bottom: 1.1em; }
-.standfirst { font-size: var(--t-md); line-height: 1.55; margin-top: .9em; }
-.cover { margin-top: 2em; }
-:root { --ty-h2-track: -.016em; --ty-h3-track: -.01em; }
-blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
+h1{font-size:clamp(1.875rem, 1.4rem + 1.6vw, 2.375rem);line-height:1.18;letter-spacing:-.022em}
+.post-head{margin-bottom:2.5em}
+.post-head .meta{margin-bottom:1.1em}
+.standfirst{font-size:var(--t-md);line-height:1.55;margin-top:.9em}
+.cover{margin-top:2em}
+:root{--ty-h2-track:-.016em;--ty-h3-track:-.01em}
+blockquote{border-inline-start-color:var(--c-border);color:var(--c-text-2)}
 
-/* Home: every post is one row of the same grid, dates in a narrow mono column. Rows are
-   separated by space, not rules. Pinned posts come first and say so in the date column. */
-.intro { margin: 0 0 3em; color: var(--c-text-2); }
+/* Home: every post is one row of the same grid, dates in a narrow mono column. Rows are separated by space, not rules. Pinned posts come first and say so in the date column. */
+.intro{margin:0 0 3em;color:var(--c-text-2)}
 .year-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* kept for screen readers */
-/* minmax(0, 1fr), not 1fr: a 1fr track grows to the row's longest word (a pasted URL), and the rows
-   share it, so one such word pushed every row past a phone's edge (spring audit 2026-12-09, B1).
-   The date column fits the longest shipped date on one line ("14 thg 12, 2024": 15 mono
-   characters of .6em at --t-xs), so no date wraps at any width (each date style sizes it again:
-   date-full.css, date-short.css). It is set here, on the list, for the chips after each row. */
-.posts { --date-w: calc(var(--t-xs) * 9); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--row-gap); }
+/* minmax(0, 1fr), not 1fr: a 1fr track grows to the row's longest word (a pasted URL) and pushed every row past a phone's edge. The date column fits the longest shipped date on one line ("14 thg 12, 2024": 15 mono characters of .6em at --t-xs; each date style sizes it again). It is set on the list, for the chips after each row. */
+.posts{--date-w:calc(var(--t-xs) * 9);display:grid;grid-template-columns:minmax(0, 1fr);gap:var(--row-gap)}
 /* Year groups and the pinned list continue the same rhythm: one row gap between every row. */
-.posts.pinned, .year:not(:last-of-type) { margin-bottom: var(--row-gap); }
-.entry { display: grid; grid-template-columns: var(--date-w) minmax(0, 1fr); column-gap: 1.25rem; text-decoration: none; color: inherit; }
+.posts.pinned, .year:not(:last-of-type){margin-bottom:var(--row-gap)}
+.entry{display:grid;grid-template-columns:var(--date-w) minmax(0, 1fr);column-gap:1.25rem;text-decoration:none;color:inherit}
 /* pretty, not the heading default balance: the title runs as wide as the excerpt below it. */
-.entry > .entry-title { grid-column: 2; font: var(--w-head) var(--t-md)/1.35 var(--ty-head-font); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--state); }
-.entry > .excerpt { grid-column: 2; font-size: var(--t-sm); }
+.entry > .entry-title{grid-column:2;font:var(--w-head) var(--t-md)/1.35 var(--ty-head-font);letter-spacing:-.012em;text-wrap:pretty;transition:color var(--state)}
+.entry > .excerpt{grid-column:2;font-size:var(--t-sm)}
 /* Unscoped: these also match the post page's kicker and meta; safe only while .post-head is not a grid. */
 .kicker{grid-area:1/2}
 /* A word longer than the column breaks inside itself instead of leaving it. */
-.entry > :is(.entry-title, .excerpt) { overflow-wrap: anywhere; }
-.entry > .meta { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; margin-top: .3em; }
+.entry > :is(.entry-title, .excerpt){overflow-wrap:anywhere}
+.entry > .meta{grid-column:1;grid-row:1 / span 2;display:flex;flex-direction:column;margin-top:.3em}
 .kicker~.meta{grid-row:2/span 2}
-.entry > .meta > * + *::before { content: none; }
-.entry > .meta > .lang-badge { align-self: flex-start; margin: .3em 0 0; }
-.entry > .meta > * { white-space: nowrap; }
-.entry .pin { color: var(--c-text); }
-.entry .read { display: none; }
-.entry:hover > .entry-title { color: var(--c-accent); }
+.entry > .meta > * + *::before{content:none}
+.entry > .meta > .lang-badge{align-self:flex-start;margin:.3em 0 0}
+.entry > .meta > *{white-space:nowrap}
+.entry .pin{color:var(--c-text)}
+.entry .read{display:none}
+.entry:hover > .entry-title{color:var(--c-accent)}
 /* Images are an owner option; when on, every row gets the same small 4:3 picture on the right. */
-.thumb { grid-column: 3; grid-row: 1 / span 2; width: 6rem; aspect-ratio: 4 / 3; margin-inline-start: 1.25rem; border-radius: var(--r-item); overflow: hidden; background: var(--c-surface); }
-.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.entry:has(.thumb) { grid-template-columns: var(--date-w) minmax(0, 1fr) auto; }
-/* A row's language chips follow it, lined up with its title (the date column hangs in the margin
-   from 64rem, and is gone on phones). */
-@media (34rem < width < 64rem) { .posts > li > .lang-chips { margin-inline-start: calc(var(--date-w) + 1.25rem); } }
+.thumb{grid-column:3;grid-row:1 / span 2;width:6rem;aspect-ratio:4 / 3;margin-inline-start:1.25rem;border-radius:var(--r-item);overflow:hidden;background:var(--c-surface)}
+.thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.entry:has(.thumb){grid-template-columns:var(--date-w) minmax(0, 1fr) auto}
+/* A row's language chips follow it, lined up with its title (the date column hangs in the margin from 64rem, and is gone on phones). */
+@media (34rem < width < 64rem){.posts > li > .lang-chips{margin-inline-start:calc(var(--date-w) + 1.25rem)}}
 /* Wide screens: the date column hangs in the margin so titles line up with post text. */
 @media (min-width: 64rem) {
-  .entry { margin-inline-start: calc(-1 * (var(--date-w) + 1.25rem)); }
+  .entry{margin-inline-start:calc(-1 * (var(--date-w) + 1.25rem))}
 }
-/* Phones: one column, date under the excerpt. A picture floats at the inline end: the title and
-   excerpt run beside it and then under it at full width, so a short title leaves no gap and a long
-   excerpt keeps the width of the rows without one. */
+/* Phones: one column, date under the excerpt. A picture floats at the inline end: the title and excerpt run beside it and then under it at full width, so a short title leaves no gap and a long excerpt keeps the width of the rows without one. */
 @media (max-width: 34rem) {
-  .entry { grid-template-columns: minmax(0, 1fr); }
-  .entry:has(.thumb) { display: flow-root; }
-  .entry > .entry-title, .entry > .excerpt, .entry > .kicker { grid-column: 1; }
-  .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
-  .entry > .meta > * + *::before { content: "/"; }
-  .entry > .meta > .lang-badge { align-self: center; margin: 0; }
-  .entry > .meta > .lang-badge::before { content: none; }
-  .thumb { float: inline-end; width: 4.5rem; margin: .2em 0 .25rem; margin-inline-start: 1rem; }
+  .entry{grid-template-columns:minmax(0, 1fr)}
+  .entry:has(.thumb){display:flow-root}
+  .entry > .entry-title, .entry > .excerpt, .entry > .kicker{grid-column:1}
+  .entry > .meta{grid-column:1;grid-row:auto;flex-direction:row;margin-top:.5em}
+  .entry > .meta > * + *::before{content:"/"}
+  .entry > .meta > .lang-badge{align-self:center;margin:0}
+  .entry > .meta > .lang-badge::before{content:none}
+  .thumb{float:inline-end;width:4.5rem;margin:.2em 0 .25rem;margin-inline-start:1rem}
 }

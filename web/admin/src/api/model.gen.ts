@@ -92,6 +92,7 @@ export const ERROR_CODES = [
   "update.cannot_rollback",
   "update.probe_refused",
   "update.rollback_first",
+  "update.admin_disabled",
   "setup.secret_weak",
   "section.limit_reached",
   "stats.job_failed",
@@ -178,6 +179,7 @@ export const WEBHOOK_EVENTS = [
   "post.published",
   "post.updated",
   "post.deleted",
+  "comment.pending",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -705,6 +707,7 @@ export interface UpdateStatus {
   remember_token: boolean;
   batch_files: number | null;
   run: unknown | null;
+  admin_updates: boolean;
 }
 export interface UpdateRunning {
   version: string;
@@ -1347,6 +1350,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "remember_token": "boolean",
     "batch_files": "integer|null",
     "run": "json|null",
+    "admin_updates": "boolean",
   },
   "update_running": {
     "version": "string",
