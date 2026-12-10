@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Summarize a `wrangler tail --format json` capture from a drill: outcomes, CPU time, log lines.
+   scripts/drill-tail-summary tail.jsonl   (steps: .claude/skills/throwaway-site/SKILL.md)
+The capture is a stream of pretty-printed JSON objects, not one per line."""
+import collections, json, sys
+
+dec, text, i, rows = json.JSONDecoder(), open(sys.argv[1]).read(), 0, []
+while True:
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i >= len(text):
+        break
+    try:
+        obj, i = dec.raw_decode(text, i)
+    except ValueError:
+        break  # a capture cut mid-object when the tail was killed
+    rows.append(obj)
+
+outcomes = collections.Counter(r.get("outcome") for r in rows)
+cpu = sorted(r.get("cpuTime") or 0 for r in rows)
+print(f"events={len(rows)} outcomes={dict(outcomes)}")
+if cpu:
+    print(f"cpuTime ms: p50={cpu[len(cpu) // 2]} p95={cpu[int(len(cpu) * .95)]} max={cpu[-1]} (Free plan limit 10)")
+for r in rows:
+    ev = r.get("event") or {}
+    what = (ev.get("request") or {}).get("url") or ev.get("cron") or ev.get("scheduledTime") or "?"
+    over = (r.get("cpuTime") or 0) > 10 or r.get("outcome") not in ("ok", None)
+    logs = [" ".join(map(str, l.get("message", []))) for l in r.get("logs", [])]
+    if over or "cron" in ev or "cron" in str(what) or any("job." in l or "deploy." in l or "theme." in l for l in logs):
+        print(f"{r.get('outcome')} cpu={r.get('cpuTime')} wall={r.get('wallTime')} {str(what)[-60:]}")
+        for l in logs:
+            print("   ", l[:200])
+        for e in r.get("exceptions", []):
+            print("    EXC", str(e)[:200])
