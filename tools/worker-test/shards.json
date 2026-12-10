@@ -5,6 +5,7 @@
   "a11y-reader.test.mjs": 48.8,
   "admin-comments.test.mjs": 29.2,
   "cron-failure.test.mjs": 8.2,
+  "cron-job-failures.test.mjs": 19.7,
   "scheduled-edges.test.mjs": 11.3,
   "admin-comments-threads.test.mjs": 20,
   "admin-encode.test.mjs": 40.4,
@@ -356,6 +357,7 @@
    "version-moves.test.mjs",
    "webhooks.test.mjs",
    "scheduled-ties.test.mjs",
+   "cron-job-failures.test.mjs",
    "export-guide.test.mjs"
   ]
  }

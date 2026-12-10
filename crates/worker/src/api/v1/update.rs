@@ -69,12 +69,24 @@ fn set(o: &Object, key: &str, v: &JsValue) {
     let _ = Reflect::set(o, &key.into(), v);
 }
 
+/// Subject of the daily check's failure row in the system log. Not lapped like the jobs of
+/// `jobs::run`: its calls are the JS module's, which no hand count sees.
+pub const UPDATE_CHECK_SUBJECT: &str = "update.daily_check";
+
 /// The daily update check (the cron's daily run; update-cron.mjs): at most once a UTC day, it
 /// asks for the newest release (counted as `via=cron`) and refreshes the cache the admin reads.
-/// Last in the run and best effort: nothing here may fail the cron, so a failure is only logged.
-/// Its calls are not in the run's hand count (`webhooks::SUBREQUESTS`), which is why it comes after
-/// every counted job; a run that spent the cap loses this check for the day.
-pub async fn daily_check(env: &worker::Env, request_id: &str, scheduled_ms: f64) {
+/// Last in the run and best effort: nothing here may fail the cron. A failure goes to the Worker
+/// log and, when the run's hand count has `left` a call (`webhooks::SUBREQUESTS`), to the system
+/// log as one `job.run` row; the JS module's own calls are not in that count, so a run that spent
+/// the cap loses this check, and its row, for the day. Returns the calls the row used (0 or 1).
+pub async fn daily_check(
+    env: &worker::Env,
+    store: &crate::d1::D1Store,
+    scope: &plumblog_syslog::Scope,
+    scheduled_ms: f64,
+    left: u32,
+) -> u32 {
+    let request_id = scope.request_id().as_str();
     let var = |n: &str| {
         env.var(n)
             .ok()
@@ -94,16 +106,33 @@ pub async fn daily_check(env: &worker::Env, request_id: &str, scheduled_ms: f64)
     set(&handed, "running", &running);
     set(&handed, "release_key", &key.into());
     set_test(&handed, test);
-    match lazy_js::call(env, "update", &handed, None).await {
-        Ok(out) => {
-            if let Some(e) = lazy_js::field(&out, "error").as_string() {
-                let detail = lazy_js::field(&out, "detail")
-                    .as_string()
-                    .unwrap_or_default();
-                worker::console_error!("[{request_id}] update.daily_check: {e}: {detail}");
+    let failure = match lazy_js::call(env, "update", &handed, None).await {
+        Ok(out) => lazy_js::field(&out, "error").as_string().map(|e| {
+            let detail = lazy_js::field(&out, "detail")
+                .as_string()
+                .unwrap_or_default();
+            worker::console_error!("[{request_id}] update.daily_check: {e}: {detail}");
+            if e == "github_unreachable" {
+                ErrorCode::UpdateGithubUnreachable
+            } else {
+                ErrorCode::Internal
             }
+        }),
+        Err(e) => {
+            worker::console_error!("[{request_id}] update.daily_check: {e}");
+            Some(ErrorCode::Internal)
         }
-        Err(e) => worker::console_error!("[{request_id}] update.daily_check: {e}"),
+    };
+    match failure {
+        Some(code) if left > 0 => {
+            crate::jobs::record_failure(store, scope, UPDATE_CHECK_SUBJECT, code, &[]).await;
+            1
+        }
+        Some(_) => {
+            worker::console_error!("[{request_id}] update.daily_check: no call left for its entry");
+            0
+        }
+        None => 0,
     }
 }
 
