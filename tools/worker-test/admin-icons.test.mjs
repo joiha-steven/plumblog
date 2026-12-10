@@ -71,6 +71,23 @@ async function fresh(old) {
   assert.fail(`icons not uploaded: ${JSON.stringify(s)}\n${w.log().slice(-2000)}`);
 }
 
+/**
+ * Click Save and wait until the Worker has answered the settings write. The "Saved" toast of an
+ * earlier save lives 2.6 s, so on a slow machine it is still up and proves nothing about this one.
+ */
+async function saveAndWait(page, save, writes = 1) {
+  const answered = [];
+  const on = (r) => /\/api\/v1\/settings\//.test(r.url()) && r.request().method() !== "GET" && answered.push(r.status());
+  page.on("response", on);
+  await save.click();
+  const until = Date.now() + 15_000;
+  while (answered.length < writes && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  page.off("response", on);
+  assert.equal(answered.length, writes, `settings writes answered: ${answered}`);
+  assert.ok(answered.every((c) => c < 300), `settings writes: ${answered}`);
+  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor();
+}
+
 /** Width and height from a PNG's IHDR. */
 function pngSize(buf) {
   assert.equal(buf.subarray(0, 8).toString("latin1"), "\x89PNG\r\n\x1a\n");
@@ -185,8 +202,7 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   await choose.nth(0).click();
   await page.locator(`.libpop .covers button[aria-label="A plum"]`).click();
   assert.equal(await page.locator("#set-site_icon").inputValue(), src);
-  await save.click();
-  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
+  await saveAndWait(page, save);
   const icon = await fresh(start.hash);
   assert.ok(icon.sizes.every((x) => x.src.includes(src)), JSON.stringify(icon.sizes));
   assert.match(await home(), new RegExp(`<link rel="icon" href="${re(src)}">`));
@@ -203,8 +219,12 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   await page.locator(".img-card img").waitFor();
   const box = await page.locator(".img-card").boundingBox();
   assert.ok(Math.abs(box.width / box.height - 1.91) < 0.02, `card ratio ${box.width / box.height}`);
-  await save.click();
-  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
+  // A slow Worker (a loaded CI machine): the icon's "Saved" toast (2.6 s) is still up, so it proves nothing about this save.
+  await page.route("**/api/v1/settings/site_image", async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  await saveAndWait(page, save);
   assert.match(await home(), new RegExp(`og:image" content="${re(at(src))}"`));
 
   // A bad address: named on the field, nothing saved.
@@ -219,8 +239,7 @@ test("Settings sets the site icon and social image from Media, redraws the PNG i
   // Clearing both goes back to the plum mark and no social image.
   await page.locator("#set-site_icon").fill("");
   await page.locator("#set-site_image").fill("");
-  await save.click();
-  await page.locator(".toast").getByText(tx("admin.settings.saved")).waitFor(); // the Save row is gone with the last edit
+  await saveAndWait(page, save, 2);
   await fresh(icon.hash);
   assert.deepEqual(await touchIcon(), PLUM_180);
   const after = await stored();

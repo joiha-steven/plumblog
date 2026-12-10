@@ -881,6 +881,8 @@ reset_credentials_help = "Chỉ đăng xuất mọi người, thu hồi mọi to
 media_help = "Đưa các tệp ảnh trong thư mục sao lưu trở lại R2, thay cho khôi phục cơ sở dữ liệu: chỉ những tệp cơ sở dữ liệu có ghi mà R2 chưa có; tệp R2 đã có thì không bao giờ bị ghi đè"
 from_help = "Thư mục sao lưu để đọc ảnh, dùng với --media (mặc định: backups/ trong thư mục này)"
 from_value = "THƯ_MỤC"
+from_site_backup_help = "Khôi phục từ bản sao của plugin sao lưu hằng tuần trong kho media thay vì từ tệp: lần chạy xong mới nhất, hoặc lần chạy được nêu tên (YYYYMMDDTHHMMSSZ). Bản sao được kiểm tra và lưu vào backups/ trước"
+from_site_backup_value = "LẦN_CHẠY"
 media_start = "Đang đối chiếu ảnh trong {dir}/media/ với cơ sở dữ liệu"
 media_plan = "Kế hoạch cho ảnh: {ready} tệp ({bytes} byte) có trong bản sao lưu và đã kiểm tra; {missing} tệp không có trong bản sao lưu; {failed} tệp lỗi."
 media_unlisted = "{count} tệp trong bản sao lưu không được cơ sở dữ liệu ghi tên; chúng được để nguyên."
@@ -931,6 +933,18 @@ reason_row_unreadable = "có một dòng của d1_migrations hoặc settings kh�
 reason_no_counts = "tệp không kết thúc bằng số dòng mà blog ghi, nên tệp bị cắt dở hoặc không do blog backup hay blog deploy tạo ra"
 counts_ok = "Đã kiểm: cả {tables} bảng có đủ {rows} dòng như trong tệp."
 counts_pruned = "Một số bảng có ít dòng hơn trong tệp ({tables}), nhưng đây là các bảng trang tự dọn dòng hết hạn, nên điều này là bình thường khi trang đang chạy và không mất gì."
+counts_reconciled = "Một số bảng có ít dòng hơn trong tệp ({tables}): bản sao lưu hằng tuần này được đọc trong nhiều giờ, và bước cuối của nó đã bỏ các dòng của những bảng này có dòng cha bị xoá trong lúc đó. Mọi bảng khác vẫn được kiểm như thường."
+site_backup_fetching = "Đang tải bản sao lưu hằng tuần {run}: {parts} phần, {bytes} byte."
+site_backup_saved = "Đã kiểm tra khớp với manifest và lưu thành {file}; sau này blog restore {file} khôi phục đúng bản này."
+site_backup_kept = "{file} đã chứa đúng bản sao lưu hằng tuần này; dùng luôn tệp đó."
+site_reason_unreadable = "không đọc được manifest.json của nó ({detail})"
+site_reason_format = "manifest.json của nó là định dạng {format} cho lần chạy {other}, không phải định dạng 1 cho lần chạy này"
+site_reason_unverified = "manifest.json của nó không ghi là lần chạy đã được kiểm tra"
+site_reason_part_name = "manifest.json của nó liệt kê {part} ({bytes} byte), không phải phần do plugin ghi"
+site_reason_part_missing = "R2 không có {part}"
+site_reason_part_mismatch = "{part} có {got} byte, SHA-256 {sha}..., nhưng manifest ghi {want} byte, {want_sha}..."
+site_reason_totals = "các phần cộng lại được {got} byte, nhưng manifest ghi {want}"
+site_reason_rows = "số dòng trong tệp khác với manifest (tệp / manifest): {tables}"
 sequence_warning = "Lưu ý: cơ sở dữ liệu không nhận việc nâng bộ đếm id ({detail}). Bản khôi phục vẫn giữ nguyên, nhưng bài, tệp hay dòng nhật ký mới có thể nhận lại id đã dùng trước khi khôi phục, mà liên kết hoặc webhook có thể vẫn đang trỏ tới."
 reason_upload_not_https = "đường dẫn tải lên mà Cloudflare đưa không dùng https"
 reason_upload_no_reply = "đường dẫn tải lên không trả lời"
@@ -1123,6 +1137,10 @@ media_clean_unrecovered = "Một đợt bị dừng giữa chừng và không đ
 site_api = "Trang không trả lời như blog cần: {detail}."
 restore_unconfirmed = "Chưa có gì thay đổi. Khôi phục {path} sẽ thay toàn bộ cơ sở dữ liệu như liệt kê phía trên, và huỷ các truy vấn đang chạy. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 restore_unreadable = "Không đọc được {path}: {reason}. Chưa có gì thay đổi."
+restore_site_backup_none = "Kho media chưa có bản sao lưu hằng tuần nào chạy xong (dưới {prefix}). Hãy bật plugin sao lưu hằng tuần và chờ lần chạy đầu, hoặc khôi phục từ tệp. Chưa có gì thay đổi."
+restore_site_backup_missing = "Không có bản sao lưu hằng tuần nào chạy xong tên {run}. Các lần đã chạy xong: {runs}. Chưa có gì thay đổi."
+restore_site_backup_corrupt = "Bản sao lưu hằng tuần {run} không qua được kiểm tra: {reason}. Chưa có gì thay đổi hay được lưu; hãy thử một lần chạy cũ hơn (blog restore --from-site-backup <run>)."
+restore_site_backup_unwritable = "Không lưu được bản sao lưu hằng tuần vào {path}: {reason}. Chưa có gì thay đổi."
 restore_not_a_backup = "{path} không phải bản sao lưu cơ sở dữ liệu do blog tạo: {reason}. Chưa có gì thay đổi."
 restore_redirect_chain = "{path} có luật chuyển hướng thư mục {from} -> {to} đưa mọi người đọc vào thư mục của một luật khác, {into}. Trang không cho phép điều đó, nên bản sao lưu đã bị sửa tay: hãy sửa hoặc xoá một trong hai luật trong tệp rồi chạy khôi phục lại. Chưa có gì thay đổi."
 restore_other_site = "{path} là bản sao lưu của một trang khác (mã trang của nó là {theirs}, của trang này là {ours}). Chưa có gì thay đổi. Chỉ khi bạn muốn trang này thành bản sao của trang kia, chạy lại kèm --allow-other-site."
@@ -1605,6 +1623,14 @@ fix = "Thêm `{name}` vào [colors.{missing}] trong theme.toml; hai chế độ 
 [cli.finding.theme_contrast]
 what = "Độ tương phản thấp ở chế độ {mode}: `{fg}` trên `{bg}` chỉ {ratio}:1, dưới {need}:1."
 fix = "Đổi `{fg}` hoặc `{bg}` trong [colors.{mode}] (hoặc tuỳ chọn ghi đè nó) cho tới khi đạt ít nhất {need}:1."
+
+[cli.finding.theme_style_contrast]
+what = "Độ tương phản thấp ở chế độ {mode} với style này: `--c-{fg}` trên `--c-{bg}` chỉ {ratio}:1, dưới {need}:1."
+fix = "Đổi `--c-{fg}` hoặc `--c-{bg}` trong `:root` của file này (hoặc trong [colors.{mode}] của theme.toml, với màu style không tự đặt) cho tới khi đạt ít nhất {need}:1."
+
+[cli.finding.theme_style_color]
+what = "Màu `--c-{name}` của style không phải mã hex hay `light-dark()` của hai mã hex, nên không kiểm được độ tương phản."
+fix = "Viết thành `--c-{name}: light-dark(#rrggbb, #rrggbb)` trong `:root`; màu pha hay màu tính ra thì đặt trong rule, không đặt trong bảng màu."
 
 [cli.finding.theme_css_size]
 what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
