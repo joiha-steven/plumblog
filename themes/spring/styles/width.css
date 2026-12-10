@@ -9,7 +9,7 @@
 /* writer hangs the list dates 9 x t-xs + 1.25rem (~10rem) into the left margin from 64rem:
    keep them in the column until that fits beside it with the gutter. */
 @media (min-width: 64rem) and (max-width: calc({value}px + 24rem)) {
-  .entry { margin-left: 0; }
+  .entry { margin-inline-start: 0; }
 }
 /* Margin sidenotes (style.css, from 76rem) are (screen - column - 4rem) / 2 - 3.5rem wide:
    below column + 31rem that is under 10rem, so keep the inline toggles of narrow screens. */
