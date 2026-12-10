@@ -196,9 +196,9 @@ p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 v
 /* Arabic system fonts have a small x-height next to Inter: a body line reads about two sizes
    smaller than the Latin around it. The core's stacks name them ("Geeza Pro", "Noto Naskh Arabic"),
    so a face of the same name scales the very font the stack reaches, for Arabic-script characters only. */
-@font-face { font-family: "Geeza Pro"; font-weight: 400; src: local("Geeza Pro Regular"), local("GeezaPro"), local("Geeza Pro"); size-adjust: 112%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
-@font-face { font-family: "Geeza Pro"; font-weight: 500 900; src: local("Geeza Pro Bold"), local("GeezaPro-Bold"); size-adjust: 112%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
-@font-face { font-family: "Noto Naskh Arabic"; font-weight: 400 900; src: local("Noto Naskh Arabic"); size-adjust: 112%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Geeza Pro"; font-weight: 400; src: local("Geeza Pro Regular"), local("GeezaPro"), local("Geeza Pro"); size-adjust: 125%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Geeza Pro"; font-weight: 500 900; src: local("Geeza Pro Bold"), local("GeezaPro-Bold"); size-adjust: 125%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Noto Naskh Arabic"; font-weight: 400 900; src: local("Noto Naskh Arabic"); size-adjust: 125%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
 :is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) .prose { line-height: 1.85; }
 
 a { transition: color var(--state), text-decoration-color var(--state); }

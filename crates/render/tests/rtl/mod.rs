@@ -75,6 +75,19 @@ fn dump_rtl_pages() {
                 )
                 .unwrap();
             std::fs::write(format!("{dir}/{lang}-{style}-home.html"), home).unwrap();
+            // The reverse: a right-to-left post listed on a left-to-right (English) site.
+            let on_en = theme
+                .render(
+                    &site(),
+                    &page("en"),
+                    &Body::Home {
+                        posts: &posts,
+                        older_url: None,
+                        newer_url: None,
+                    },
+                )
+                .unwrap();
+            std::fs::write(format!("{dir}/{lang}-on-en-{style}-home.html"), on_en).unwrap();
         }
     }
 }
@@ -127,5 +140,22 @@ fn the_sheet_isolates_meta_items_and_prose_blocks() {
         "meta items"
     );
     assert!(html.contains("unicode-bidi:plaintext"), "prose blocks");
-    assert!(html.contains("size-adjust:112%"), "arabic size");
+    assert!(html.contains("size-adjust:125%"), "arabic size");
+}
+
+#[test]
+fn the_hanging_date_column_follows_the_page_direction() {
+    // Writer hangs the list dates into the margin; a physical `margin-left` pushed the whole row
+    // out of the column on an RTL page (the excerpt started 159 px outside it). The margin is
+    // logical, so the date hangs on the side the page starts from.
+    let html = render_post("ar");
+    assert!(
+        html.contains(".entry{margin-inline-start:calc(-1 * (var(--date-w) + 1.25rem))}")
+            || html.contains("margin-inline-start:calc(-1 * (var(--date-w) + 1.25rem))"),
+        "hanging date margin"
+    );
+    assert!(
+        !html.contains(".entry{margin-left"),
+        "no physical margin on the row"
+    );
 }
