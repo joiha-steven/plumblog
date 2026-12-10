@@ -1291,3 +1291,32 @@ fn check_does_not_exempt_a_role_token_palette_outside_a_style_sheet() {
         .count();
     assert_eq!(n, 1, "{f:#?}");
 }
+
+#[test]
+fn check_flags_a_style_whose_type_is_under_the_readability_floor() {
+    let (_t, dir) = fresh_theme("t");
+    assert!(
+        !findings(&dir)
+            .iter()
+            .any(|x| x.kind == Kind::ThemeReadability),
+        "the bundled styles meet the floor"
+    );
+    edit(&dir, "theme.toml", |s| {
+        s.replacen("leading = 1.65", "leading = 1.2", 1).replacen(
+            "size = [18, 20]",
+            "size = [13, 14]",
+            1,
+        )
+    });
+    let f = findings(&dir);
+    let hits: Vec<_> = f
+        .iter()
+        .filter(|x| x.kind == Kind::ThemeReadability)
+        .collect();
+    assert!(
+        hits.len() >= 2
+            && hits.iter().all(|x| x.level == Level::Warning
+                && x.args.contains(&("style", "style:book".to_owned()))),
+        "{f:?}"
+    );
+}

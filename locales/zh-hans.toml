@@ -1658,6 +1658,10 @@ fix = "请修改此样式表 `:root` 中的 `--c-{fg}` 或 `--c-{bg}`（样式�
 what = "样式颜色 `--c-{name}` 既不是十六进制颜色，也不是两种颜色的 `light-dark()`，因此无法检查其对比度。"
 fix = "请在 `:root` 中写成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或计算出的颜色应写在规则里，而不是调色板中。"
 
+[cli.finding.theme_readability]
+what = "{table} 中的字体低于可读性下限：请查看上方给出的范围。"
+fix = "修改 theme.toml 中 {table} 的 `size`、`leading` 或 `measure`，使数值落在上方给出的范围内。"
+
 [cli.finding.theme_css_size]
 what = "样式表压缩后为 {size} KB，上限是 {max} KB。"
 fix = "请删除未使用的规则，或把大多数读者用不到的样式移到由选项选择的样式文件中。"

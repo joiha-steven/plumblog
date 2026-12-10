@@ -1658,6 +1658,10 @@ fix = "Cambia `--c-{fg}` o `--c-{bg}` en el `:root` de esta hoja (o en [colors.{
 what = "El color de estilo `--c-{name}` no es un color hexadecimal ni un `light-dark()` de dos, así que no se comprueba su contraste."
 fix = "Escríbelo como `--c-{name}: light-dark(#rrggbb, #rrggbb)` en `:root`; los colores mezclados o calculados van en las reglas, no en la paleta."
 
+[cli.finding.theme_readability]
+what = "Tipografía por debajo del mínimo de legibilidad en {table}: mira el rango medido arriba."
+fix = "Edita `size`, `leading` o `measure` en {table} de theme.toml hasta que el valor quede dentro del rango indicado arriba."
+
 [cli.finding.theme_css_size]
 what = "La hoja de estilos pesa {size} KB comprimida; el límite es {max} KB."
 fix = "Quita reglas sin usar, o mueve los estilos que la mayoría de los lectores no necesita a un archivo de estilos elegido mediante una opción."

@@ -1,0 +1,1 @@
+- `blog theme check` now warns (`theme.readability`) when body size, line height or line length falls outside the readable range, for the theme and for each style that sets its own type.

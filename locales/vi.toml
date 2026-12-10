@@ -1639,6 +1639,10 @@ fix = "Đổi `--c-{fg}` hoặc `--c-{bg}` trong `:root` của file này (hoặc
 what = "Màu `--c-{name}` của style không phải mã hex hay `light-dark()` của hai mã hex, nên không kiểm được độ tương phản."
 fix = "Viết thành `--c-{name}: light-dark(#rrggbb, #rrggbb)` trong `:root`; màu pha hay màu tính ra thì đặt trong rule, không đặt trong bảng màu."
 
+[cli.finding.theme_readability]
+what = "Chữ dưới ngưỡng dễ đọc trong {table}: xem khoảng đo ở trên."
+fix = "Sửa `size`, `leading` hoặc `measure` trong {table} của theme.toml cho tới khi giá trị nằm trong khoảng nêu ở trên."
+
 [cli.finding.theme_css_size]
 what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Bỏ các quy tắc không dùng, hoặc chuyển phần ít người cần sang tệp kiểu do một tuỳ chọn chọn."
