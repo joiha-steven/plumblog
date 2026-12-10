@@ -9,7 +9,7 @@ use plumblog_auth::{Crypto, device};
 use plumblog_model::{Error, ErrorCode, Result, UserId};
 use plumblog_store::{
     ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, SettingsStore, SetupStore,
-    TURNSTILE_SITE_KEY,
+    TURNSTILE_SITE_KEY, UserStore,
 };
 use plumblog_syslog::EventKind;
 use worker::wasm_bindgen::JsValue;
@@ -56,7 +56,19 @@ impl Keys {
     ///
     /// Crypto errors pass through.
     pub async fn new(ctx: &Ctx, login: &str) -> Result<Self> {
-        Self::build(ctx, Some(ratelimit::login_key(login))).await
+        // A browser that signed in as this very account before counts on its own budget for the
+        // login, so a stranger's wrong passwords (which lock the shared per-login key) cannot
+        // keep the owner out. The cookie names its account under its MAC, so one from another
+        // account (or none) gets no separate budget; a stolen one only gets its own 5 tries
+        // per window. Looked up only when a cookie is sent.
+        let mut subject = ratelimit::login_key(login);
+        if ctx.device.is_some()
+            && let Some(user) = ctx.store.find_user_by_login(login).await?
+            && let Some(device) = known_device_value(ctx, Some(user.id)).await
+        {
+            subject = format!("{subject}\ndevice:{device}");
+        }
+        Self::build(ctx, Some(subject)).await
     }
 
     /// Re-authentication of a signed-in user (current password or passkey): the user and the
@@ -420,12 +432,24 @@ fn decode_device_key(json: &str) -> Result<Vec<u8>> {
 /// 2026-12-03-auth-hardening.md). Costs one settings read, and only for a request
 /// that sent the cookie. A failed read is logged and the browser counted like any other.
 async fn known_device(ctx: &Ctx) -> bool {
-    let Some(value) = ctx.device.as_deref() else {
-        return false;
-    };
+    known_device_value(ctx, None).await.is_some()
+}
+
+/// The cookie value when it is valid (see [`known_device`]); with `user`, only when it was
+/// issued to that account. For keying a per-browser budget.
+async fn known_device_value(ctx: &Ctx, user: Option<UserId>) -> Option<String> {
+    let value = ctx.device.as_deref()?;
+    let ok = verified_device(ctx, value, user).await;
+    ok.then(|| value.to_owned())
+}
+
+async fn verified_device(ctx: &Ctx, value: &str, user: Option<UserId>) -> bool {
     match stored_device_key(ctx).await {
         Ok(Some(key)) => {
-            let ok = device::verify(&key, value, ctx.now);
+            let ok = match user {
+                Some(u) => device::named(&key, value, ctx.now) == Some(u.0),
+                None => device::verify(&key, value, ctx.now),
+            };
             if !ok {
                 worker::console_warn!(
                     "[{}] known-device cookie refused (expired, or another key)",
@@ -448,7 +472,7 @@ async fn known_device(ctx: &Ctx) -> bool {
 /// The `Set-Cookie` of a fresh known-device cookie, for a successful sign-in. The site's key is
 /// made on the first one. A failure is logged and the sign-in goes on without the cookie: it
 /// only spares the browser the site-wide cap later.
-pub async fn device_cookie(ctx: &Ctx) -> Option<String> {
+pub async fn device_cookie(ctx: &Ctx, user: UserId) -> Option<String> {
     let key = async {
         if let Some(k) = stored_device_key(ctx).await? {
             return Ok(k);
@@ -459,7 +483,7 @@ pub async fn device_cookie(ctx: &Ctx) -> Option<String> {
         decode_device_key(&ctx.store.ensure_device_key(&json, ctx.now).await?)
     };
     match key.await {
-        Ok(k) => Some(device::set_cookie(&device::value(&k, ctx.now))),
+        Ok(k) => Some(device::set_cookie(&device::value(&k, ctx.now, user.0))),
         Err(e) => {
             worker::console_error!(
                 "[{}] known-device cookie not issued: {e}",

@@ -1,9 +1,9 @@
 # Plugin writing
 
 Write a new plugin: a small, optional reader feature in HTML, CSS and JavaScript, never server
-code. Start from a sample in `plugins/`: `reading-progress` (inline script, `choice` option),
-`back-to-top` (deferred JS, translated label, `toggle`), `external-links` (a partial that hands
-settings and text to a deferred script). Using plugins: `blog guide plugin`.
+code. Start from a sample in `plugins/`: `reading-progress`, `back-to-top` (deferred JS, `toggle`),
+`external-links` (partial plus script). Using plugins: `blog guide plugin`. The samples are AGPL-3.0
+like the core, so a copy starts under that license (not legal advice).
 
 ```text
 plugins/<name>/
