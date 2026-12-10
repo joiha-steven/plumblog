@@ -1659,7 +1659,6 @@ what = "スタイルの色`--c-{name}`は16進数の色でも、2色の`light-da
 fix = "`:root`に`--c-{name}: light-dark(#rrggbb, #rrggbb)`と書いてください。混ぜた色や計算した色はパレットではなくルールに書きます。"
 
 [cli.finding.theme_readability]
-what = "{table} の文字が読みやすさの下限を下回っています。上の測定範囲を確認してください。"
 fix = "theme.toml の {table} にある `size`、`leading`、`measure` を、上に示した範囲内に収めてください。"
 
 [cli.finding.theme_css_size]

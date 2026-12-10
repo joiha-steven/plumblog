@@ -1660,7 +1660,6 @@ what = "Style color `--c-{name}` is not a hex color or `light-dark()` of two, so
 fix = "Write it as `--c-{name}: light-dark(#rrggbb, #rrggbb)` in `:root`; mixed or computed colors belong in rules, not in the palette."
 
 [cli.finding.theme_readability]
-what = "Type below the readability floor in {table}: see the measured range above."
 fix = "Edit `size`, `leading` or `measure` in {table} of theme.toml until the value sits inside the range named above."
 
 [cli.finding.theme_css_size]

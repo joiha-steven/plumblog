@@ -1659,7 +1659,6 @@ what = "스타일 색상 `--c-{name}`이 16진수 색상도, 두 색의 `light-d
 fix = "`:root`에 `--c-{name}: light-dark(#rrggbb, #rrggbb)`로 쓰세요. 섞거나 계산한 색은 팔레트가 아니라 규칙에 써요."
 
 [cli.finding.theme_readability]
-what = "{table}의 글자가 가독성 기준 미만입니다. 위에 표시된 범위를 확인하세요."
 fix = "theme.toml의 {table}에서 `size`, `leading`, `measure`를 위에 표시된 범위 안으로 조정하세요."
 
 [cli.finding.theme_css_size]

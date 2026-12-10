@@ -1659,7 +1659,6 @@ what = "樣式顏色 `--c-{name}` 既不是十六進位顏色，也不是兩種�
 fix = "請在 `:root` 中寫成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或計算出的顏色應寫在規則裡，而不是調色盤中。"
 
 [cli.finding.theme_readability]
-what = "{table} 中的字體低於可讀性下限：請查看上方給出的範圍。"
 fix = "修改 theme.toml 中 {table} 的 `size`、`leading` 或 `measure`，使數值落在上方給出的範圍內。"
 
 [cli.finding.theme_css_size]

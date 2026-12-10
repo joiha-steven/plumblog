@@ -113,7 +113,7 @@ pub fn typography_errors(src: &str) -> Vec<plumblog_typography::Error> {
 
 /// The readability floor's findings (size, leading, measure) for the theme's own type (`None`)
 /// and for each style that brings its own (`option:value`), so a style cannot slip under the
-/// floor the theme meets. Empty when the declaration is absent or refused (that is
+/// floor the theme meets (level 0 themes too: their four values are checked). Empty when the declaration is absent or refused (that is
 /// [`typography_errors`]'s to say).
 #[must_use]
 pub fn typography_floor(src: &str) -> Vec<(Option<String>, Vec<plumblog_typography::Finding>)> {
@@ -126,7 +126,6 @@ pub fn typography_floor(src: &str) -> Vec<(Option<String>, Vec<plumblog_typograp
     };
     decls
         .into_iter()
-        .filter(|(_, d)| d.engine.is_some())
         .filter_map(|(style, d)| {
             let prepared = Prepared::new(&d, "{{fonts}}").ok()?;
             // The numbers do not depend on the page language.

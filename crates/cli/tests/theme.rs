@@ -1320,3 +1320,25 @@ fn check_flags_a_style_whose_type_is_under_the_readability_floor() {
         "{f:?}"
     );
 }
+
+#[test]
+fn check_flags_a_level_0_theme_under_the_readability_floor() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let start = s.find("[typography]").unwrap();
+        let end = s[start..].find("\n[js]").unwrap() + start;
+        format!(
+            "{}[typography]\nlevel0 = 1\nfont = \"serif\"\nsize = [12, 13]\nleading = 1.1\nmeasure = 30\n{}",
+            &s[..start],
+            &s[end..]
+        )
+    });
+    let f = findings(&dir);
+    assert!(
+        f.iter()
+            .filter(|x| x.kind == Kind::ThemeReadability)
+            .count()
+            >= 2,
+        "{f:?}"
+    );
+}

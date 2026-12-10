@@ -308,7 +308,9 @@ impl Kind {
     fn file_keys(self) -> (Key, Key) {
         match self {
             Self::ThemeReadability => (
-                key!("cli.finding.theme_readability.what"),
+                // Every finding names its own sentence (`Finding::what`, the engine's); this one only
+                // stands for the kind.
+                key!("typography.finding.size_out_of_range.what"),
                 key!("cli.finding.theme_readability.fix"),
             ),
             Self::FileSecretName => (
