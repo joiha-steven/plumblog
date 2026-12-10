@@ -268,6 +268,12 @@ stable_codes! {
         // The site already has `plumblog_store::MAX_SECTIONS` sections (tags flagged as
         // sections): unflag one first. Nothing was saved.
         SectionLimit => "section.limit_reached",
+        // A nightly statistics job failed (system log only): the rollup of finished days or the
+        // cleanup of old visitor salts. Today's numbers are live; the job tries again.
+        StatsJobFailed => "stats.job_failed",
+        // The daily check for theme updates failed (system log only): a database or R2 error, or
+        // a theme's update index that could not be fetched. Nothing is installed or changed.
+        PackageUpdatesFailed => "package_updates.failed",
     }
 }
 
@@ -718,6 +724,8 @@ mod tests {
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
         (ErrorCode::SectionLimit, "section.limit_reached"),
+        (ErrorCode::StatsJobFailed, "stats.job_failed"),
+        (ErrorCode::PackageUpdatesFailed, "package_updates.failed"),
     ];
 
     #[test]
