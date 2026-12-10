@@ -11,6 +11,7 @@ export function lazyMocks(params: URLSearchParams): Handler {
   const chunks: [string, () => Promise<Handler>][] = [
     ["/api/v1/webhooks", () => import("./mock-webhooks").then((m) => m.webhooksMock(params) as Handler)],
     ["/api/v1/update", () => import("./mock-update").then((m) => m.updateMock(params) as Handler)],
+    ["/api/v1/settings/admin_updates", () => import("./mock-update").then((m) => m.updateMock(params) as Handler)],
     ["/api/v1/stats", () => import("./mock-stats").then((m) => m.statsMock(params))],
     ["/api/v1/comments/", () => import("./mock-comments").then((m) => m.commentsMock(params) as Handler)],
     ["/api/v1/packages", () => import("./mock-packages").then((m) => m.packagesMock(params) as Handler)],

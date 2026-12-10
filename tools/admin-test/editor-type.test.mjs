@@ -16,14 +16,15 @@ const fake = {
     setAttribute(k, v) { this.attrs[k] = v; },
     remove() { if (head.includes(this)) head.splice(head.indexOf(this), 1); },
   }),
-  querySelectorAll: () => head.filter((l) => "data-editor-type" in l.attrs),
+  documentElement: {},
+  querySelectorAll: (q) => head.filter((l) => (q.includes("faces") ? "data-editor-faces" : "data-editor-type") in l.attrs),
   querySelector: () => head.find((l) => "data-editor-type" in l.attrs) ?? null,
 };
 const handlers = {};
 globalThis.addEventListener = (ev, f) => (handlers[ev] ??= []).push(f);
 const fire = (ev, arg) => handlers[ev]?.forEach((f) => f(arg));
 Object.defineProperty(globalThis, "document", { value: fake, configurable: true, writable: true });
-const { editorTypeReady, startEditorType } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const { editorTypeReady, startEditorType, faces } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
 const links = () => [...head];
 const settle = (link, event) => link[event]();
@@ -199,4 +200,32 @@ test("back from the back/forward cache, the page is alive again: a failed sheet 
     console.error = log;
   }
   assert.equal(errors.length, 1, "a real failure after the page came back says so");
+});
+
+// The theme's font rules (faces): linked after the first paint, the old link kept until the new one is in.
+const faceLinks = () => head.filter((l) => "data-editor-faces" in l.attrs);
+const withFaces = (on) => (globalThis.getComputedStyle = () => ({ getPropertyValue: () => (on ? "1" : "") }));
+
+test("faces: no link without --ed-faces, one with it, and a second mount replaces it only when it has loaded", () => {
+  withFaces(false);
+  faces();
+  assert.equal(faceLinks().length, 0);
+  withFaces(true);
+  faces();
+  assert.equal(faceLinks().length, 1);
+  faceLinks()[0].onload();
+  faces(); // the next open
+  assert.equal(faceLinks().length, 2, "the old one stays while the new one loads: no fallback type in between");
+  faceLinks()[1].onload();
+  assert.equal(faceLinks().length, 1);
+});
+
+test("faces: offline (the new link fails) keeps the working one, and a style with no font rules drops it", () => {
+  const kept = faceLinks()[0];
+  faces();
+  faceLinks()[1].onerror();
+  assert.deepEqual(faceLinks(), [kept]);
+  withFaces(false);
+  faces();
+  assert.equal(faceLinks().length, 0);
 });

@@ -2196,7 +2196,7 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     }
     // List markers stay inside the column.
     assert!(
-        css.contains("margin-block:0 var(--ty-gap);padding-left:1.4em"),
+        css.contains("margin-block:0 var(--ty-gap);padding-inline-start:1.4em"),
         "{css}"
     );
 }
@@ -2599,6 +2599,23 @@ fn the_editor_takes_its_type_from_the_themes_declaration() {
     // No `[typography]` at all: the editor keeps the core defaults.
     let none = with(&|t| t.replace("engine = 1\nfont_set = \"writer\"", ""));
     assert_eq!(none.editor_css(), "");
+}
+
+#[test]
+fn the_editor_takes_the_picked_styles_type() {
+    let mut chosen = BTreeMap::new();
+    chosen.insert("style".to_owned(), serde_json::json!("book"));
+    let book = load(&theme_files(), &chosen);
+    let css = book.editor_css();
+    assert!(css.contains("Source Serif 4"), "{css}");
+    assert!(
+        css.contains("@font-face") && css.contains("/theme/assets/fonts/"),
+        "Book's faces are not in the admin, so the sheet carries them: {css}"
+    );
+    // Writer, picked or by default, is the theme's own type: the admin has those files.
+    let writer = load(&theme_files(), &BTreeMap::new());
+    assert!(writer.editor_css().starts_with(":root{--ty-font:Inter"));
+    assert_ne!(writer.editor_css(), css);
 }
 
 /// #746: a list item with its own direction (`dir="auto"`) keeps its marker inside the item when

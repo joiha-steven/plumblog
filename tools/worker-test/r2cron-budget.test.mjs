@@ -52,10 +52,14 @@ test("a post rendered without its comments (not cacheable) is never stored, is m
     for (let i = 0; i < 100 && failedReads() < expected; i++) await sleep(50);
     const reads = failedReads();
     assert.equal(reads, expected, "one failed comment read per render so far (reader + each post)");
+    // The gate's one query names the comments table (the notice check), so it is given back for
+    // that run; the wasm would only fail to read it again, which is what this run must not do.
+    w.exec("ALTER TABLE comments_gone RENAME TO comments");
     const before = snapshot(w);
     await cron(w);
     assert.equal((await gate(w, runs + 1)).idle, true, "the run after done is idle");
     assert.deepEqual(snapshot(w), before);
+    w.exec("ALTER TABLE comments RENAME TO comments_gone");
     // A reader still gets the post, rendered.
     const again = await read(w, posts[1]);
     assert.equal(again.res.status, 200);

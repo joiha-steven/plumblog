@@ -119,7 +119,8 @@ describe("tokens", () => {
       assert.deepEqual(Object.keys(r.json), ["id", "name", "scope", "created_at", "expires_at", "revoked_at", "token"]);
       assert.equal(r.json.name, name);
       assert.equal(r.json.scope, scope);
-      assert.equal(r.json.expires_at, null);
+      // No expiry asked for: 90 days from now, never forever (#672).
+      assert.ok(Math.abs(r.json.expires_at - (Date.now() + 90 * DAY)) < 60_000, `default expiry: ${r.json.expires_at}`);
       assert.equal(r.json.revoked_at, null);
       assert.equal(r.setCookie, null);
       made[name] = r.json;
@@ -127,7 +128,7 @@ describe("tokens", () => {
       const rows = w.query(`SELECT name, scope, token_hash FROM api_tokens WHERE id = ${r.json.id}`);
       assert.deepEqual(rows, [{ name, scope, token_hash: sha256hex(r.json.token) }]);
     }
-    const until = T + 30 * DAY;
+    const until = T + 364 * DAY; // inside the 365-day limit
     const r = await create(S.owner, { name: "Claude \u0111\u1ecdc", scope: "read", expires_at: String(until) });
     assert.equal(r.status, 201, r.text);
     assert.equal(r.json.expires_at, until);
@@ -162,6 +163,9 @@ describe("tokens", () => {
       { name: "x", scope: "read", expires_at: "tomorrow" },
       { name: "x", scope: "read", expires_at: "-1" },
       { name: "x", scope: "read", expires_at: "99999999999999999999" },
+      // Past the longest life a new token may have (365 days).
+      { name: "x", scope: "read", expires_at: String(Date.now() + 366 * DAY) },
+      { name: "x", scope: "read", expires_at: String(Date.now() + 3650 * DAY) },
       { name: "x", scope: "read", user_id: "1" },
       `{"name":"x","scope":"read","expires_at":${T + DAY}}`,
     ]) {

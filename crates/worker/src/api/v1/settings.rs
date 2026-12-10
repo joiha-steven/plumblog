@@ -113,7 +113,10 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let mut value = input.json("value").unwrap_or_default();
     // Anything but a JSON bool would read as off (`anonymity::is_on`): refuse it, so a typo
     // never leaves the owner believing the mode is on.
-    if key == api::ANONYMITY_SETTING && value != "true" && value != "false" {
+    if (key == api::ANONYMITY_SETTING || key == api::ADMIN_UPDATES_SETTING)
+        && value != "true"
+        && value != "false"
+    {
         return Err(invalid("value", "true or false"));
     }
     crate::pages::menu::bad_value(key, &value).map_or(Ok(()), |why| Err(invalid("value", why)))?;

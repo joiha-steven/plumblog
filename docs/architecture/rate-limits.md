@@ -1,5 +1,11 @@
 # Rate limits and the write table
 
+- API token reads (#672, decision 2026-12-10-token-reads-and-lifetime): every `GET` of `/api/v1`, every MCP read tool and every `/media/<id>` read, called with an API token, asks the `WRITE_LIMIT` binding on its own
+  key `read:user:<id>` (`limits::read_key`, `v1::read_limit`): the plan's write numbers (300 per 60 s, 600 on paid), one count per user whatever its tokens, apart from the writes' key. Over:
+  429 `api.rate_limited`, `Retry-After: 60`, logged like a write refusal. Sessions are not counted (the admin loads many lists at once; a session is not a standing credential). No D1 count,
+  which would cost a row written per read, so on the Free plan, where the binding never refuses (#197), reads of a leaked token are bounded only by Cloudflare's own request limits; a missing
+  binding allows. A token minted by `POST /api/auth/tokens` or `blog token create` expires after `api::TOKEN_DEFAULT_TTL_DAYS` (90) when no expiry is named, and at most
+  `api::TOKEN_MAX_TTL_DAYS` (365) ahead is accepted (400 `input.invalid`); tokens made before keep their own expiry (or none) until revoked.
 - Rate limits (`plumblog_model::api::RateLimit::all`, numbers from the plan table, `crates/worker/src/limits.rs`; `blog deploy` declares both bindings with the numbers of the plan it resolved, so a binding keeps the numbers of the last deploy and a plan change in Settings reaches the limiter only after the next `blog deploy`, which `blog deploy` says in one line; the D1 minute counter reads the
   plan on every write): Cloudflare's Workers Rate Limiting binding, which counts per data centre and approximately, in fixed windows. `SEARCH_LIMIT` 30 per 60 s per client (60 on the paid plan) on anonymous searches wasm answers (`pages/search_limit.rs`); cache hits, answered by entry.mjs before wasm, are never counted. Every miss is counted; one over the limit is still answered when its session
   or API token validates (`resolve_read_only`, only then, so a search under the limit costs no D1 read), so a forged `Cookie` or `Authorization` header is refused like any other. Key `search:` + hex SHA-256 of the address prefix (IPv4 /32, IPv6 /64, `plumblog_auth::ratelimit::ip_key`); the address is never stored or logged. Over: 429, `Retry-After: 60`, `Cache-Control: no-store` (so neither cache

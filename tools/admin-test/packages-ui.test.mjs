@@ -369,3 +369,13 @@ test("Upload first says the package can act as the owner, and what 'signed' mean
   confirmBtn(box, "Choose a file").click();
   assert.equal(dialogs, 1);
 });
+
+test("the list says an edited copy needs its own id: the same words with no theme installed and with some", async () => {
+  for (const rows of [[], ROWS]) {
+    const { box } = await mount(rows);
+    const hint = box.querySelector("#pkg-fork-theme");
+    assert.equal(hint.textContent, en["admin.packages.fork_hint"]);
+    assert.match(hint.textContent, /own id \(author\/name\)/);
+    assert.ok(hint.classList.contains("hint"));
+  }
+});

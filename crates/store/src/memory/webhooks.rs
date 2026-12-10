@@ -2,8 +2,8 @@ use plumblog_model::{Error, ErrorCode, Result};
 
 use super::{MemoryStore, conflict, count, invalid, next_rowid, not_found};
 use crate::{
-    AttemptResult, Delivery, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery, NewWebhook,
-    Webhook, WebhookStore, page_len,
+    AttemptResult, CommentNotice, Delivery, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
+    NewWebhook, Webhook, WebhookStore, page_len,
 };
 
 fn limit() -> Error {
@@ -33,6 +33,7 @@ impl WebhookStore for MemoryStore {
                     secret: webhook.secret,
                     enabled: webhook.enabled,
                     created_at: webhook.created_at,
+                    comment_cursor: webhook.comment_cursor,
                 },
             );
             Ok(id)
@@ -77,6 +78,7 @@ impl WebhookStore for MemoryStore {
                 .ok_or_else(|| not_found("webhook", webhook.id))?;
             *w = Webhook {
                 created_at: w.created_at,
+                comment_cursor: w.comment_cursor.max(webhook.comment_cursor),
                 ..webhook.clone()
             };
             Ok(())
@@ -101,6 +103,41 @@ impl WebhookStore for MemoryStore {
                 .ok_or_else(|| not_found("webhook", id))?;
             s.deliveries.retain(|_, d| d.webhook_id != id);
             Ok(())
+        })
+    }
+
+    async fn enqueue_comment_notices(&self, notices: &[CommentNotice]) -> Result<u64> {
+        // One write closure: it either does all of it or nothing, as the D1 batch does.
+        self.write(|s| {
+            let mut queued = 0;
+            for n in notices {
+                let d = &n.delivery;
+                let Some(w) = s.webhooks.get_mut(&d.webhook_id) else {
+                    continue;
+                };
+                if w.comment_cursor != n.from {
+                    continue;
+                }
+                w.comment_cursor = n.to;
+                let id = next_rowid(&s.deliveries);
+                s.deliveries.insert(
+                    id,
+                    Delivery {
+                        id,
+                        webhook_id: d.webhook_id,
+                        msg_id: d.msg_id.clone(),
+                        event: d.event.clone(),
+                        payload: d.payload.clone(),
+                        attempts: 0,
+                        next_at_ms: Some(d.created_at_ms),
+                        last_status: None,
+                        last_error: None,
+                        created_at_ms: d.created_at_ms,
+                    },
+                );
+                queued += 1;
+            }
+            Ok(queued)
         })
     }
 }

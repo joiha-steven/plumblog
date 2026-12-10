@@ -374,7 +374,7 @@ pub(crate) struct CommentItemData<'a> {
     pub tone: u8,
     pub date_iso: String,
     pub date_display: String,
-    pub html: &'a str,
+    pub html: String,
     pub edited: bool,
     pub reply_to: &'a str,
     pub replies: Vec<CommentItemData<'a>>,

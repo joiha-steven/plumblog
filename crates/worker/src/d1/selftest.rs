@@ -763,6 +763,7 @@ async fn webhook_list_bounded(db: &D1Store) -> Result<(), String> {
             secret: "v1:x:y".to_owned(),
             enabled: true,
             created_at: 1,
+            comment_cursor: 0,
         };
         db.create_webhook(w).await.map_err(e)?;
     }

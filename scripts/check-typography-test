@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Tests scripts/check-typography on a tiny fake tree.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail() { echo "check-typography-test: FAIL: $1" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# expect PASS|FAIL KIND CONTENT [message]: KIND theme (engine theme css), asset (css under a theme's assets/), plugin, plain (a theme with no engine) or editor.
+expect() {
+  rm -rf "$tmp/root"
+  case $2 in
+    theme) mkdir -p "$tmp/root/themes/t"; printf 'engine = 1\n' > "$tmp/root/themes/t/theme.toml"; f=$tmp/root/themes/t/style.css ;;
+    asset) mkdir -p "$tmp/root/themes/t/assets"; printf 'engine = 1\n' > "$tmp/root/themes/t/theme.toml"; f=$tmp/root/themes/t/assets/a.css ;;
+    plugin) mkdir -p "$tmp/root/plugins/p/assets"; f=$tmp/root/plugins/p/assets/a.css ;;
+    plain) mkdir -p "$tmp/root/themes/t"; : > "$tmp/root/themes/t/theme.toml"; f=$tmp/root/themes/t/style.css ;;
+    editor) mkdir -p "$tmp/root/web/admin/css/pages"; f=$tmp/root/web/admin/css/pages/editor.css ;;
+  esac
+  printf '%s\n' "$3" > "$f"
+  out=$(scripts/check-typography "$tmp/root" 2>&1) && rc=0 || rc=$?
+  if [ "$1" = PASS ] && { [ "$rc" -ne 0 ] || [ -n "$out" ]; }; then fail "$2 '$3' should pass silently, got: $out"; fi
+  if [ "$1" = FAIL ] && [ "$rc" -ne 1 ]; then fail "$2 '$3' should fail, rc=$rc: $out"; fi
+  if [ -n "${4:-}" ] && ! grep -qF -- "$4" <<< "$out"; then fail "$2 '$3': expected '$4' in: $out"; fi
+  return 0
+}
+
+expect PASS theme 'h1 { font-family: var(--ty-head-font); }'
+expect PASS theme '@font-face { font-family: "Inter"; src: url(a.woff2); }'
+expect PASS theme '.a { font-size: 13px; }'
+expect FAIL theme 'body { font-family: "Inter", sans-serif; }' 'name no font family'
+expect FAIL theme '.a { color: red; font: 14px/1.5 Georgia; }' 'font:'
+expect PASS plain 'body { font-family: Georgia, serif; }'
+expect PASS editor '.cm-line { font-family: var(--ty-font); font-size: var(--ty-size); line-height: var(--ty-lh); }'
+expect PASS editor '.cm-editor { font-family: inherit !important; line-height: 0; }'
+expect FAIL editor '.cm-line { font-size: 17px; }' 'font-size'
+expect FAIL editor '.cm-line { line-height: 1.6; }' 'line-height'
+expect FAIL editor '.cm-line { font-family: "Inter"; }' 'font-family'
+# A var() beside a literal family is still a literal family.
+expect FAIL theme 'body { font-family: Georgia, var(--x); }' 'name no font family'
+expect PASS theme 'body { font-family: var(--ty-font), system-ui, sans-serif; }'
+expect PASS theme '.a { font: 600 clamp(1rem, 2vw, 2rem)/1.2 var(--ty-head-font); }'
+expect FAIL theme '.a { font: 14px Georgia; }' 'name no font family'
+expect FAIL theme '.a { font: 14px/1.4 "Inter", var(--x); }' 'name no font family'
+expect FAIL asset '.a { font-family: Georgia; }' 'name no font family'
+expect PASS asset '@font-face { font-family: Georgia; src: url(a.woff2); }'
+expect FAIL plugin '.a { font-family: Georgia; }' 'name no font family'
+expect PASS plugin '.a { font-family: var(--ty-mono); }'
+expect FAIL editor '.a { font: 14px var(--ty-font); }' 'font:'
+expect PASS editor '.a { font: var(--type-small); }'
+expect FAIL editor '.a { font-family: Georgia, var(--ty-font); }' 'font-family'
+expect FAIL editor '.a { font-size: max(17px, var(--x)); }' 'font-size'
+expect PASS editor '.a { font-size: calc(var(--ty-size) * 2); line-height: var(--ty-lh); }'
+echo "check-typography-test: ok"

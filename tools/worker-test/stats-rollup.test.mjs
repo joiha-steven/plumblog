@@ -178,6 +178,8 @@ test("a back-fill covers the last 7 finished days only, newest first, as the bud
   // points are marked at once.
   assert.deepEqual(siteDays(), [iso(D - 6 * DAY), iso(D - DAY), iso(D - 4 * DAY), iso(D - 2 * DAY), iso(D)].sort());
   assert.match(w.log(), /stats\.rollup deferred 2 days: budget/);
+  // No webhook listens for comments: the gate's query said so, the notice job never ran.
+  assert.equal(jobRuns(w, "comments.notify").length, 0, "the notice job spends nothing on a site without a subscriber");
   await run(first + 10 * MIN);
   const all = Array.from({ length: 7 }, (_, k) => iso(D - k * DAY)).sort();
   assert.deepEqual(siteDays(), all, "every day of the window, none older");

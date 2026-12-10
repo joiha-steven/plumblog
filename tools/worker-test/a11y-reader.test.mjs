@@ -104,6 +104,44 @@ for (const style of STYLES) {
   });
 }
 
+// The reader script policy (decision 2026-12-10-reader-script-policy): the same pages of every
+// style, with the page's own CSP enforced (no bypass), raise no violation, and the post page,
+// whose comment form uses Turnstile, allows its script.
+test("script policy: no CSP violation on any page of any style, Turnstile allowed on the post", async () => {
+  const seen = [];
+  for (const style of STYLES) {
+    await setStyle(style);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+    await context.route((u) => !["127.0.0.1", "localhost"].includes(u.hostname), (r) => r.abort());
+    await context.addInitScript(() => {
+      window.__csp = [];
+      document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const page = await context.newPage();
+    try {
+      for (const [name, path, status] of pages) {
+        const res = await page.goto(`${worker.url}${path}`, { waitUntil: "load" });
+        assert.equal(res.status(), status, path);
+        const csp = res.headers()["content-security-policy"] ?? "";
+        assert.match(csp, /script-src 'self'/, `${style} ${name}: ${csp}`);
+        assert.doesNotMatch(csp, /unsafe/, `${style} ${name}`);
+        if (name === "post") assert.match(csp, /https:\/\/challenges\.cloudflare\.com/, `${style}: the comment form's Turnstile script is allowed`);
+        // The form loads Turnstile when focused. The request is aborted above (no network in the
+        // test); a CSP block would fire before that, so wait for the script element to settle.
+        if (name === "post") {
+          await page.locator("#c_body").focus();
+          const el = await page.waitForSelector('script[src*="challenges.cloudflare.com"]', { state: "attached" });
+          await el.evaluate((s) => new Promise((done) => { s.addEventListener("error", done); s.addEventListener("load", done); setTimeout(done, 5000); }));
+        }
+        for (const v of await page.evaluate(() => window.__csp)) seen.push(`${style} ${name}: ${v}`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  assert.deepEqual(seen, [], "CSP violations");
+});
+
 // Touch targets (issue #654 follow-up): a finger needs 44 x 44 CSS px. A touch context makes the pages
 // answer `(pointer: coarse)`; every visible link, button and field of every page of every style is
 // probed (a11y-lib.mjs smallTargets). Widths: the narrowest phone, a usual one, a tablet.

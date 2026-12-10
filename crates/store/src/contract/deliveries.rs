@@ -3,7 +3,7 @@
 use plumblog_model::ErrorCode;
 
 use super::kit::{Check, Got, T0, eq, fails, ok};
-use crate::{AttemptResult, Delivery, NewDelivery, NewWebhook, Store};
+use crate::{AttemptResult, CommentNotice, Delivery, NewDelivery, NewWebhook, Store};
 
 async fn webhook<S: Store>(db: &S, url: &str) -> Got<i64> {
     ok(
@@ -14,6 +14,7 @@ async fn webhook<S: Store>(db: &S, url: &str) -> Got<i64> {
             secret: "v1:x:y".into(),
             enabled: true,
             created_at: T0,
+            comment_cursor: 0,
         })
         .await,
     )
@@ -318,4 +319,88 @@ pub async fn webhooks_with_last_delivery<S: Store>(db: &S) -> Check {
         .map(|d| d.state()),
         Some(crate::DeliveryState::Retrying),
     )
+}
+
+fn notice(webhook_id: i64, msg: &str, from: i64, to: i64) -> CommentNotice {
+    CommentNotice {
+        delivery: NewDelivery {
+            event: "comment.pending".into(),
+            ..delivery(webhook_id, msg, 500)
+        },
+        from,
+        to,
+    }
+}
+
+async fn cursor_of<S: Store>(db: &S, id: i64) -> Got<i64> {
+    ok("list_webhooks", db.list_webhooks().await)?
+        .into_iter()
+        .find(|w| w.id == id)
+        .map(|w| w.comment_cursor)
+        .ok_or_else(|| "webhook missing".into())
+}
+
+/// A notice is queued together with its cursor move, once: the same notice again (its `from` is
+/// stale now), a gone webhook and an edit of the webhook leave cursors and deliveries alone.
+pub async fn comment_notices_move_cursors_once<S: Store>(db: &S) -> Check {
+    let a = webhook(db, "https://a.example").await?;
+    let b = webhook(db, "https://b.example").await?;
+    eq!(
+        "a new webhook has not been told of any comment",
+        cursor_of(db, a).await?,
+        0
+    )?;
+    let n = ok(
+        "enqueue",
+        db.enqueue_comment_notices(&[notice(a, "n1", 0, 7), notice(b, "n2", 0, 9)])
+            .await,
+    )?;
+    eq!("both queued", n, 2)?;
+    eq!("a's cursor", cursor_of(db, a).await?, 7)?;
+    eq!("b's cursor", cursor_of(db, b).await?, 9)?;
+    let claimed = ok("claim", db.claim_deliveries(1_000, 2_000, 10).await)?;
+    eq!(
+        "the two notices are queued with their event",
+        claimed
+            .iter()
+            .map(|d| (d.webhook_id, d.event.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(a, "comment.pending"), (b, "comment.pending")],
+    )?;
+    // The same notice again: the cursor is past `from`, so nothing is queued or moved. A
+    // gone webhook is skipped without failing the others.
+    let gone = b.max(a) + 1000;
+    let n = ok(
+        "enqueue again",
+        db.enqueue_comment_notices(&[
+            notice(a, "n3", 0, 7),
+            notice(gone, "n4", 0, 3),
+            notice(b, "n5", 9, 12),
+        ])
+        .await,
+    )?;
+    eq!("only b's fresh notice", n, 1)?;
+    eq!("a stays", cursor_of(db, a).await?, 7)?;
+    eq!("b moves on", cursor_of(db, b).await?, 12)?;
+    eq!(
+        "no empty call",
+        ok("none", db.enqueue_comment_notices(&[]).await)?,
+        0
+    )?;
+    // Editing a webhook from a stale copy must not take its cursor back.
+    let mut stale = ok("list", db.list_webhooks().await)?
+        .into_iter()
+        .find(|w| w.id == a)
+        .ok_or("webhook missing")?;
+    stale.comment_cursor = 0;
+    stale.enabled = false;
+    ok("update", db.update_webhook(&stale).await)?;
+    eq!("an edit leaves the cursor", cursor_of(db, a).await?, 7)?;
+    // Switching a webhook back on raises it to the newest waiting comment, and only ever up.
+    stale.comment_cursor = 40;
+    ok("update", db.update_webhook(&stale).await)?;
+    eq!("a higher cursor is kept", cursor_of(db, a).await?, 40)?;
+    stale.comment_cursor = 12;
+    ok("update", db.update_webhook(&stale).await)?;
+    eq!("a lower one is not", cursor_of(db, a).await?, 40)
 }

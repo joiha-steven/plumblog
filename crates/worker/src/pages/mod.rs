@@ -17,6 +17,7 @@ mod readiness;
 pub(crate) mod routes;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod sample;
+mod script_policy;
 mod search;
 mod search_limit;
 mod sections;
@@ -26,7 +27,7 @@ mod stored_toc;
 pub(crate) mod year;
 #[cfg(test)]
 use preview::PREVIEW_MARK;
-pub use preview::preview;
+pub use preview::{editor_type_css, preview};
 
 use crate::d1::D1Store;
 use crate::keys;
@@ -372,7 +373,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             cacheable,
         } => {
             let h = Headers::new();
-            h.set("content-type", content_type)?;
+            let (body, script_src) = script_policy::prepare(&path, content_type, body, &h)?;
             // Server-Timing lets local runs and DevTools see render cost; on Cloudflare the
             // clock stands still while code runs, so it reads 0 there.
             h.set("server-timing", &format!("render;dur={render_ms}"))?;
@@ -393,6 +394,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
                     &etag,
                     cache_control,
                     &choice,
+                    script_src,
                 )?
             } else {
                 None
@@ -631,7 +633,7 @@ async fn live<S: ExtSource + SearchSource>(
         }
     };
     let h = Headers::new();
-    h.set("content-type", content_type)?;
+    let (body, _) = script_policy::prepare(path, content_type, body, &h)?;
     let keep = status == 200 && cacheable;
     h.set(
         "cache-control",
@@ -1164,6 +1166,15 @@ impl PostUrls {
         match &self.0 {
             Some((origin, default)) => format!("{origin}{}", routes::post_in(lang, default, slug)),
             None => format!("{UNSET_ORIGIN}/{lang}{}", routes::post(slug)),
+        }
+    }
+
+    /// The public origin's address for `path` (an admin screen such as `/admin/comments`).
+    #[must_use]
+    pub fn at(&self, path: &str) -> String {
+        match &self.0 {
+            Some((origin, _)) => format!("{origin}{path}"),
+            None => format!("{UNSET_ORIGIN}{path}"),
         }
     }
 }

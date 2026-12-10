@@ -34,8 +34,11 @@ interface Token {
   revoked_at: number | null;
 }
 
-type Expiry = "never" | "30" | "90" | "365" | "custom";
-const EXPIRIES: readonly Expiry[] = ["never", "30", "90", "365", "custom"];
+// No "never": the Worker gives every new token an expiry (api::TOKEN_DEFAULT_TTL_DAYS, at most
+// api::TOKEN_MAX_TTL_DAYS ahead), so the list offers the ones it accepts.
+type Expiry = "30" | "90" | "365" | "custom";
+const EXPIRIES: readonly Expiry[] = ["30", "90", "365", "custom"];
+const MAX_DAYS = 365;
 
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
 
@@ -44,10 +47,24 @@ function scopeName(s: ListedScope): string {
   return s === "read" ? t("admin.tokens.scope_read") : s === "writer" ? t("admin.tokens.scope_writer") : t("admin.tokens.scope_owner");
 }
 
+/** A local calendar day as `YYYY-MM-DD`, what a date input holds. */
+function dayIso(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** The expiry as the API wants it (decimal ms string), or a mistake. A day under the Worker's cap, so a clock that has drifted ahead of the server's is not refused. */
+function expiryAt(expiry: Expiry, date: string): { at?: string } | { err: string } {
+  const cap = Date.now() + (MAX_DAYS - 1) * DAY;
+  if (expiry !== "custom") return { at: String(Math.min(Date.now() + Number(expiry) * DAY, cap)) };
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  // The end of the chosen day in the writer's own time zone.
+  const ms = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59).getTime() : Number.NaN;
+  return Number.isFinite(ms) && ms > Date.now() && ms <= cap ? { at: String(ms) } : { err: t("admin.tokens.err_date") };
+}
+
 function expiryName(e: Expiry): string {
   switch (e) {
-    case "never":
-      return t("admin.tokens.exp_never");
     case "30":
       return t("admin.tokens.exp_30");
     case "90":
@@ -219,25 +236,21 @@ export function mountTokens(me: Me, api: Api): HTMLElement {
     const nameErr = h("span", { class: "tok-err", id: "tok-name-err" });
     name.el.append(nameErr);
     let scope: Scope = "read";
-    let expiry: Expiry = "never";
+    let expiry: Expiry = "90";
     const when = field({ id: "tok-date", label: t("admin.tokens.exp_date"), type: "date", autocomplete: "off", compact: true });
     when.el.hidden = true;
+    when.input.min = dayIso(Date.now());
+    // The end of this day is still under `expiryAt`'s cap, so every day the picker offers is accepted.
+    when.input.max = dayIso(Date.now() + (MAX_DAYS - 2) * DAY);
     const select = h("select", { class: "select", id: "tok-exp" }, ...EXPIRIES.map((e) => h("option", { value: e }, expiryName(e))));
+    select.value = expiry;
     select.addEventListener("change", () => {
       expiry = select.value as Expiry;
       when.el.hidden = expiry !== "custom";
     });
     const scopes = seg(t("admin.tokens.scope"), allowed, scope, scopeName, (v) => (scope = v));
 
-    /** The expiry as the API wants it (decimal ms string), or undefined for never, or a mistake. */
-    const expiresAt = (): { at?: string } | { err: string } => {
-      if (expiry === "never") return {};
-      if (expiry !== "custom") return { at: String(Date.now() + Number(expiry) * DAY) };
-      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(when.input.value);
-      // The end of the chosen day in the writer's own time zone.
-      const ms = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59).getTime() : Number.NaN;
-      return Number.isFinite(ms) && ms > Date.now() ? { at: String(ms) } : { err: t("admin.tokens.err_date") };
-    };
+    const expiresAt = () => expiryAt(expiry, when.input.value);
 
     /** Name and expiry mistakes, named before anything is sent (and before the password is asked for). */
     const validate = (): { text: string; at: HTMLInputElement; err?: HTMLElement } | undefined => {

@@ -70,13 +70,17 @@ const SECURITY = [
   ["referrer-policy", "strict-origin-when-cross-origin"],
 ];
 const HSTS = "max-age=31536000";
+const SCRIPT_SRC = "x-plumblog-script-src";
 function secure(res, url, env, req) {
   const csp = res.headers.get("content-security-policy");
   // An answer whose CSP names its own frame-ancestors (the admin's draft preview, framed by
   // the editor: 'self') decides framing; X-Frame-Options DENY would override it.
   const framed = csp !== null && /(^|;)\s*frame-ancestors\s/i.test(csp);
   const add = SECURITY.filter(([k]) => !res.headers.has(k) && !(framed && k === "x-frame-options"));
-  if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"]);
+  // The script policy a reader page's render made from its own markup (pages/script_policy.rs),
+  // carried by this header through the Cache API and the R2 copy; it joins the CSP and is never sent.
+  const scriptSrc = res.headers.get(SCRIPT_SRC);
+  if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" + (scriptSrc ? `; ${scriptSrc}` : "")]);
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
   // The version serving this answer, set over any other value: never stored with a cached copy
   // (`put` runs before this), so a cache or R2 hit names who sent it, not who rendered it.
@@ -84,10 +88,11 @@ function secure(res, url, env, req) {
   if (req?.headers.get("origin") === "null" && /^(GET|HEAD)$/.test(req.method) && (url.pathname === "/search" || isLangSearch(url.pathname))) add.push(["access-control-allow-origin", "*"]);
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id === "string") add.push(["x-plumblog-version", id]);
-  if (add.length === 0) return res;
+  if (add.length === 0 && scriptSrc === null) return res;
   // Cache API answers have immutable headers; a copy shares the body stream.
   const out = new Response(res.body, res);
   for (const [k, v] of add) out.headers.set(k, v);
+  out.headers.delete(SCRIPT_SRC);
   return out;
 }
 
@@ -165,12 +170,13 @@ const MEDIA_EDGE_MAX = 10 * 1024 * 1024;
 const notModifiedBy = (req, hit) => {
   const etag = hit.headers.get("etag");
   if (etag === null || !sameTag(req.headers.get("if-none-match"), etag)) return null;
-  const res = notModified(etag);
+  const res = notModified(etag, hit.headers.get(SCRIPT_SRC));
   for (const [k, v] of [["cache-control", hit.headers.get(INTENDED)], ["content-type", hit.headers.get("content-type")]]) if (v) res.headers.set(k, v);
   return res;
 };
 
-const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
+// A 304 carries the page's script policy like the 200 did: `secure` joins it to the CSP.
+const notModified = (etag, scriptSrc) => new Response(null, { status: 304, headers: { etag, [MARK]: "js", ...(scriptSrc ? { [SCRIPT_SRC]: scriptSrc } : {}) } });
 
 /** When a stored this_year (its JSON) stops being live: zone::settled_until, Dec 29 12:00 UTC. */
 const staleAt = (json) => {
@@ -215,7 +221,7 @@ async function cached(req, url, env, ctx, q) {
   if (hit && hit.status >= 300 && hit.status < 400 && url.search !== "") return null;
   if (!hit) return q !== undefined ? [cacheKey, theme] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
-  if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag);
+  if (etag !== null && sameTag(req.headers.get("if-none-match"), etag)) return notModified(etag, hit.headers.get(SCRIPT_SRC));
   return fromCache(hit);
 }
 
@@ -247,15 +253,16 @@ async function stored(req, env, ctx, key, cacheKey) {
   if (req.method !== "GET" || new TextEncoder().encode(key).length > 1024) return null;
   const inm = req.headers.get("if-none-match");
   if (inm !== null) {
-    const etag = (await env.MEDIA.head(key))?.customMetadata?.etag;
+    const meta = (await env.MEDIA.head(key))?.customMetadata;
+    const etag = meta?.etag;
     if (etag === undefined) return null;
-    if (sameTag(inm, etag)) return notModified(etag);
+    if (sameTag(inm, etag)) return notModified(etag, meta[SCRIPT_SRC]);
   }
   const obj = await env.MEDIA.get(key);
   if (!obj) return null;
   const m = obj.customMetadata ?? {};
   const res = new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "" } });
-  for (const k of ["etag", "cache-control", "x-plumblog-theme", "x-plumblog-package"]) if (m[k] !== undefined) res.headers.set(k, m[k]);
+  for (const k of ["etag", "cache-control", "x-plumblog-theme", "x-plumblog-package", SCRIPT_SRC]) if (m[k] !== undefined) res.headers.set(k, m[k]);
   put(ctx, cacheKey, res);
   res.headers.set("x-plumblog-cache", "store");
   res.headers.set(MARK, "js");
@@ -274,19 +281,25 @@ async function due(t, env, c) {
   const m = Math.floor((t % 864e5) / 6e4);
   if (!(m < 190 || m >= 200)) return ["daily"];
   // The stats rollup's runs (stats::rollup) once `blog stats connect` ran; the wasm checks the
-  // plugin and missing days itself (one D1 query), so the gate makes no call for it.
-  if (m >= 20 && m < 90 && env.STATS_READ_TOKEN) return ["stats"];
+  // plugin and missing days itself (one D1 query). The gate still makes its one query then, so
+  // the wasm knows whether a comment notice is due and spends nothing of the rollup's share on it.
+  const stats = m >= 20 && m < 90 && env.STATS_READ_TOKEN;
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id !== "string") throw new Error("no version id");
   c.n++;
   const r = await env.DB.prepare(
     "SELECT content_version v, theme_package tp, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
-      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
+      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, " +
+      // A pending comment above an enabled `comment.pending` webhook's cursor (webhooks::notice_job; its plan twin is in comments/plan_tests.rs).
+      "EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1 AND (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.pending,%' " +
+      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) n, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
-  const why = [r.p && "posts", r.d && "deliveries"].filter(Boolean);
+  c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
+  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
+  if (stats) return ["stats", ...why];
   if (why.length) return why;
   // pages::cache::bucket_name: test builds may name another bucket.
   const bucket = env[(env.PLUMBLOG_CONTRACT_TESTS && env.PLUMBLOG_TEST_PAGE_BUCKET) || "MEDIA"];
@@ -413,6 +426,7 @@ export default class extends WorkerEntrypoint {
       why = ["error"];
     }
     console.log(`cron.gate ${why.length ? `due ${why}` : "idle"} calls=${c.n}`);
+    globalThis.__plumblogCommentsDue = c.comments === undefined ? "" : c.comments ? "yes" : "no";
     if (why.length) return run(this.ctx, this.env, "cron", (app) => app.scheduled(event));
   }
 }

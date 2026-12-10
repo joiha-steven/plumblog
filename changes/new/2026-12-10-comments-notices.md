@@ -1,0 +1,1 @@
+- Comments: a webhook can listen for "New comment waiting" and gets one short summary (at most every 10 minutes) of the comments waiting for your review: who, a plain-text excerpt, and a link to the queue. A new guide, `blog guide comments`, explains it and why Telegram and Discord need a small relay.

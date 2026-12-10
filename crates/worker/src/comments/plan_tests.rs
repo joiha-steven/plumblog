@@ -258,3 +258,86 @@ fn a_browser_press_seeks_the_commenter_index() {
         );
     }
 }
+
+/// The owner notice's reads (comments phase C5) touch only the partial `comments_pending_id`
+/// index and the posts' primary key: a pending window and the pending count never walk
+/// `comments_status`, `comments_post` or the table, however many approved comments there are.
+/// The count scans the partial index itself (bounded by its LIMIT); nothing else may scan.
+fn only_pending_index(lines: &[String]) {
+    assert!(
+        lines.iter().any(|l| l.contains("comments_pending_id")),
+        "no pending index: {lines:?}"
+    );
+    for l in lines {
+        // The capped count reads the partial index into a subquery (at most its LIMIT rows).
+        if l.starts_with("SCAN")
+            && !l.contains("comments_pending_id")
+            && !l.starts_with("SCAN (subquery")
+        {
+            panic!("scans something else than the partial index: {l}: {lines:?}");
+        }
+        assert!(
+            !l.contains("comments_status") && !l.contains("comments_post"),
+            "walks a whole-table index: {l}"
+        );
+    }
+}
+
+#[test]
+fn the_pending_window_reads_only_the_pending_index() {
+    let c = db();
+    let lines = plan_numbered(&c, super::notice_sql::PENDING_AFTER_SQL, 3);
+    only_pending_index(&lines);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("SEARCH c USING") && l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("SEARCH p USING INTEGER PRIMARY KEY")),
+        "{lines:?}"
+    );
+}
+
+/// The cron gate's twin of the notice read (`crates/worker/js/entry.mjs`, `due`): is there a
+/// pending comment above some subscribed webhook's cursor? Same index, one row at most.
+#[test]
+fn the_gates_pending_check_reads_only_the_pending_index() {
+    let c = db();
+    let sql = "SELECT EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1 \
+               AND (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.pending,%' \
+               AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id \
+               WHERE c.status = 'pending' AND c.id > w.comment_cursor))";
+    let lines = plan(&c, sql);
+    assert!(
+        lines.iter().any(|l| l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+    for l in &lines {
+        assert!(
+            !l.contains("comments_status") && !l.contains("comments_post"),
+            "walks a whole-table index: {l}"
+        );
+    }
+}
+
+/// Where a webhook that starts listening begins (`newest_pending`): the last entry of the
+/// partial index, not a scan of the table.
+#[test]
+fn the_newest_pending_id_reads_the_pending_index_end() {
+    let c = db();
+    let lines = plan(&c, super::notice_sql::NEWEST_PENDING_SQL);
+    assert!(
+        lines.iter().any(|l| l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.starts_with("SCAN comments") || l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+}

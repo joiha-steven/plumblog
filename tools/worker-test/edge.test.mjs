@@ -95,11 +95,13 @@ test("local hosts stay on http (wrangler dev has no TLS)", async () => {
   }
 });
 
-test("reader pages: a CSP that blocks plugins and <base>, framing denied, no script rule", async () => {
+test("reader pages: a CSP that blocks plugins and <base>, framing denied, scripts limited to the page's own", async () => {
   const res = await fetch(`${w.url}/`);
   await res.text();
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get("content-security-policy"), "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  const csp = res.headers.get("content-security-policy");
+  assert.match(csp, /^frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self' /);
+  assert.doesNotMatch(csp, /unsafe/);
 });
 
 test("static files: nosniff and HSTS from _headers, their own Cache-Control kept", async () => {

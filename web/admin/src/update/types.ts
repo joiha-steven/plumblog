@@ -89,6 +89,8 @@ export interface UpdateInfo {
   error: string | null;
   min_from: string | null;
   remember_token: boolean;
+  /** The owner's switch "Allow updates from the admin": while false the server refuses a start. */
+  admin_updates: boolean;
   /** Asset files per upload step on the Free plan; null on a paid plan (the whole bucket). */
   batch_files: number | null;
   run: Run | null;
