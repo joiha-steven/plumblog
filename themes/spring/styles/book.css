@@ -35,6 +35,8 @@
 .post-head .meta > * { margin-inline-end: 0; }
 .post-head .meta > * + *::before { position: static; width: auto; margin: 0 .55em; }
 .post-head .meta > .lang-chips { margin-inline: .6em; }
+/* An item reads in its own direction (style.css), which would put its separator at the item's far edge: as a flex item the separator follows the page's direction instead. */
+.post-head .meta > :not(.byline, .lang-chips) { display: inline-flex; align-items: baseline; }
 .post-head .meta > .byline { margin-inline-start: .9em; }
 .post-head .meta.series { font-style: italic; font-variant-caps: normal; letter-spacing: .02em; }
 .lang-chips a { border: 0; min-height: 0; padding: 0; border-bottom: 1px dotted currentColor; font: inherit; letter-spacing: .02em; color: var(--c-text-2); }
@@ -54,7 +56,6 @@ h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-sp
 .toc { font: var(--t-sm)/1.5 var(--ty-font); }
 /* The contents block is centred as one unit (heading over the list, rule inside), every width. */
 .toc > ol { inline-size: fit-content; max-inline-size: 100%; margin-inline: auto; }
-[dir="rtl"] .toc > ol { border-left: 0; border-right: 2px solid var(--c-rule); }
 .toc h2 { font-style: italic; letter-spacing: 0; margin-bottom: calc(var(--u) * .5); text-align: center; }
 
 /* The page: ragged right (a theme may not set hyphens, and justified text without them leaves rivers),
