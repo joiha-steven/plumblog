@@ -142,6 +142,10 @@ pub const TABLES: &[(&str, Class)] = &[
     ("log_claims", Class::Hidden(LOGS)),
     ("login_failures", Class::Hidden(SIGN_IN)),
     (
+        "mail_state",
+        Class::Hidden("the owner digest's claim and last-sent time; admin only"),
+    ),
+    (
         "media",
         Class::Reader(Rule {
             watched: &[
