@@ -1,0 +1,1 @@
+- The editor's first screen needs fewer requests before it can show your text.

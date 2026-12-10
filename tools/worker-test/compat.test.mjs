@@ -276,17 +276,18 @@ describe("client compatibility with v0.1.1", () => {
     });
     after(async () => themed?.stop());
 
-    test("this tree's `blog theme check` names the two lines a v0.1.1 theme lacks (id, api) and passes once they are added", () => {
+    test("this tree's `blog theme check` names the lines a v0.1.1 theme lacks (id, api, its inline script's declaration) and passes once they are added", () => {
       const check = () => spawnSync(cli.blog, ["--lang", "en", "theme", "check", dir], { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
       const first = check();
       const text = `${first.stdout}${first.stderr}`;
       assert.notEqual(first.status, 0, text);
       // Only the package fields are errors (the Worker loads such a theme as it is, next test); each has a Fix line.
-      assert.deepEqual([...text.matchAll(/^error \[([\w.]+)\]/gm)].map((m) => m[1]).filter((c) => c !== "theme.check_failed"), ["package.id", "package.api"], text);
+      assert.deepEqual([...text.matchAll(/^error \[([\w.]+)\]/gm)].map((m) => m[1]).filter((c) => c !== "theme.check_failed"), ["package.id", "package.api", "package.inline_script"], text);
       assert.match(text, /Fix: Set id = /);
       assert.match(text, /Fix: Set api = /);
+      assert.match(text, /inline_scripts = 1/);
       const manifest = join(dir, "theme.toml");
-      writeFileSync(manifest, `id = "tester/oldtheme"\napi = { min = 1, max = 1 }\n${readFileSync(manifest, "utf8")}`);
+      writeFileSync(manifest, `id = "tester/oldtheme"\napi = { min = 1, max = 1 }\n${readFileSync(manifest, "utf8")}\n[capabilities]\ninline_scripts = 1\n`);
       const fixed = check();
       assert.equal(fixed.status, 0, `${fixed.stdout}${fixed.stderr}`);
     });
