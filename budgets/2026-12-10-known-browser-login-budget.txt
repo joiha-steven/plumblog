@@ -1,2 +1,2 @@
-# why: a browser that signed in before counts password attempts on its own per-login key (the cookie value joins the key), so a stranger's wrong passwords cannot lock the owner out of their own login. About 1 KB of Worker code: reading the verified cookie value and building the key. CI measured 4,289,209 B raw against 4,288,198 on a merge with main (+1,014 B after #699's budget).
-wasm-raw 1014
+# why: a browser that signed in before counts password attempts on its own per-login key (the cookie joins the key), so a stranger's wrong passwords cannot lock the owner out of their own login. The cookie now names the account it was issued to under its signature (one spelling per time and account), and the login is looked up to check that it matches. CI measured 4,290,531 B raw against 4,289,628 on a merge with main, 1,920 B over the base in total (1,014 for the per-browser key, 906 for the account binding).
+wasm-raw 1920
