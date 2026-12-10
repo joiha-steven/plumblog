@@ -4301,7 +4301,7 @@
     {
       "expect": {
         "count": 3,
-        "sha256": "bbfac7d1e62363ee3dd7128b44b37e47400761928734803d41a853684bac398c"
+        "sha256": "1930abeca217dd565a1b79b2613e3b33a81991e0084d0873c956b250ae00722b"
       },
       "input": {
         "migration": "0046_comment_events.sql"

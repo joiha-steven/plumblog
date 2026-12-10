@@ -399,7 +399,27 @@ fn the_comment_events_trigger_reads_only_the_webhooks_table() {
         1,
         "an edit, or approved to approved, is not a new event"
     );
+    // The Worker's own status statement locks editing at the first approval: a second approval
+    // after trash or spam is not announced again.
+    let set = "UPDATE comments SET status = ?1, edit_locked = CASE WHEN status != 'approved' AND ?1 = 'approved' THEN 1 ELSE edit_locked END WHERE id = ?2";
+    c.execute_batch("INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (5, 1, 'A', 'b', 'pending', 0), (4, 1, 'A', 'b', 'spam', 0)")
+        .unwrap();
+    c.execute(set, rusqlite::params!["approved", 5]).unwrap();
+    assert_eq!(rows(&c), 2, "first approval");
+    c.execute(set, rusqlite::params!["trashed", 5]).unwrap();
+    c.execute(set, rusqlite::params!["approved", 5]).unwrap();
+    assert_eq!(
+        rows(&c),
+        2,
+        "approved, trashed, approved is still one event"
+    );
+    c.execute(set, rusqlite::params!["approved", 4]).unwrap();
+    assert_eq!(
+        rows(&c),
+        3,
+        "spam to approved, a comment never announced, is"
+    );
     c.execute_batch("UPDATE webhooks SET enabled = 0; INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (3, 1, 'A', 'b', 'approved', 0)")
         .unwrap();
-    assert_eq!(rows(&c), 1, "a paused webhook does not listen");
+    assert_eq!(rows(&c), 3, "a paused webhook does not listen");
 }

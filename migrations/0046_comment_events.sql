@@ -22,8 +22,11 @@ BEGIN
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
 
+-- `edit_locked` is set by the first approval (insert as approved, or the status update) and never
+-- cleared, so approved -> trashed or spam -> approved again is not announced a second time.
 CREATE TRIGGER IF NOT EXISTS comment_events_update AFTER UPDATE OF status ON comments
   WHEN NEW.status = 'approved' AND OLD.status IS NOT 'approved'
+    AND OLD.edit_locked = 0
     AND EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1
       AND ((',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.approved,%'
         OR (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.replied,%'))

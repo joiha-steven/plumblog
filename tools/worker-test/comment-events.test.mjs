@@ -62,7 +62,10 @@ describe("comment events", () => {
     );
     return w.query("SELECT max(id) id FROM comments")[0].id;
   };
-  const approve = (...ids) => w.exec(`UPDATE comments SET status = 'approved' WHERE id IN (${ids.join(",")})`);
+  // The statement the Worker's moderation runs (d1.rs set_comment_status): the first approval locks the author's edit right.
+  const setStatus = (status, ...ids) =>
+    w.exec(`UPDATE comments SET status = '${status}', edit_locked = CASE WHEN status != 'approved' AND '${status}' = 'approved' THEN 1 ELSE edit_locked END WHERE id IN (${ids.join(",")})`);
+  const approve = (...ids) => setStatus("approved", ...ids);
   const outbox = () => w.query("SELECT comment_id FROM comment_events ORDER BY id").map((r) => r.comment_id);
   const deliveries = (event) => w.query(`SELECT id FROM webhook_deliveries WHERE event = '${event}'`).length;
   const logged = async (re) => {
@@ -140,6 +143,20 @@ describe("comment events", () => {
     await fire();
     assert.equal(recv.got.length, before);
     assert.deepEqual(outbox(), []);
+  });
+
+  test("approved, trashed, approved again is announced once, not twice", async () => {
+    await settle();
+    const before = recv.got.length;
+    const id = comment("Flip", "approve me twice");
+    approve(id);
+    setStatus("trashed", id);
+    setStatus("spam", id);
+    approve(id);
+    assert.deepEqual(outbox(), [id], "one row for the first approval only");
+    await fire();
+    assert.equal(recv.got.length, before + 1);
+    assert.equal(events("comment.approved").filter((m) => m.data.comment.id === id).length, 1);
   });
 
   test("a burst of 25 approvals is queued ten per run, each once, within the budget", async () => {
