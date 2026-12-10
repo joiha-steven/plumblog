@@ -205,6 +205,10 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
     pauses,
     runs: () => calls.filter((c) => c.path === "/api/v1/update/run"),
     reloaded: () => reloaded,
+    setInfo: (o) => {
+      if ("admin_updates" in o) allowed = o.admin_updates;
+      cur = { ...cur, ...o };
+    },
     hold: () => {
       let release;
       gate = new Promise((r) => (release = r));

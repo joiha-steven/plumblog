@@ -29,7 +29,13 @@ export interface Screen {
 /** The panel again where an action needs a token this page does not hold. */
 const askToken = (c: Screen, p: TokenPanel): HTMLElement[] => (p.remembered() || c.heldToken !== "" || c.driving ? [] : [p.el]);
 
+/** With the switch off, a token the server still holds (sites from before the switch) can be forgotten. */
 export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
+  const out = idleBody(c, i, p);
+  return !i.admin_updates && p.remembered() ? [...out, p.el] : out;
+}
+
+function idleBody(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
   const out: HTMLElement[] = [];
   const here = h("p", {}, t("admin.update.current", { version: i.running.version }));
   const trouble = c.lost ? t("admin.update.lost_idle", { version: i.running.version }) : c.refused ? callText(c.refused) : null;

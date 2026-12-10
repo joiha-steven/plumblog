@@ -197,3 +197,24 @@ test("Allow updates from the admin: a run found open still continues and can be 
   assert.ok(btn(s.box, T("continue")), "Continue stays");
   assert.ok(btn(s.box, T("rollback")), "Roll back stays");
 });
+
+test("Allow updates from the admin: off with a token still remembered, the owner can forget it", async () => {
+  const s = await ready({ i: info({ admin_updates: false, remember_token: true }) });
+  assert.equal(updateBtn(s), undefined);
+  assert.ok(s.box.textContent.includes(T("remembered")), "says the token is remembered");
+  btn(s.box, T("forget")).click();
+  await settle();
+  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body]), [["/api/v1/update/token", { remember: false }]]);
+});
+
+test("Allow updates from the admin: a start refused as admin_disabled reads the switch again", async () => {
+  const s = await ready({ i: info({ admin_updates: true }), refuse: "update.admin_disabled" });
+  // Another tab turned it off: the next read says so.
+  s.setInfo({ admin_updates: false });
+  paste(s);
+  updateBtn(s).click();
+  await settle();
+  await settle();
+  assert.equal($(s.box, "#upd-allow").checked, false, "the switch follows the server");
+  assert.equal(updateBtn(s), undefined, "no Start while off");
+});

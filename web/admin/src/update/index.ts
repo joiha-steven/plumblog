@@ -100,6 +100,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     info = r.value;
     run = openRun(info.run) ? info.run : null;
     panel ??= tokenPanel(api, { remembered: info.remember_token, offline: o.offline });
+    allow?.set(info.admin_updates);
     allow ??= allowPanel(api, { allowed: info.admin_updates, offline: o.offline, changed: (on) => ((info!.admin_updates = on), render()) });
     if (run) progress.set(run);
     render();
@@ -159,7 +160,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
       if (end.error.code === "network") lost = true;
       else refused = end.error;
       // A refused step may mean the run stalled: read it again so "Stop this update" can appear without a reload.
-      if (end.error.code === "update.run_busy") void load(true);
+      if (end.error.code === "update.run_busy" || end.error.code === "update.admin_disabled") void load(true);
     } else if (!(end.run.status === "failed" && canRollback(end.run))) heldToken = "";
     render();
   }

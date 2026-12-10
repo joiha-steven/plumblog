@@ -12,6 +12,8 @@ export const ALLOW_PATH = "/api/v1/settings/admin_updates";
 
 export interface AllowPanel {
   el: HTMLElement;
+  /** The server's value, read again: the switch follows it. */
+  set: (allowed: boolean) => void;
 }
 
 export interface AllowOptions {
@@ -66,5 +68,11 @@ export function allowPanel(api: Api, o: AllowOptions): AllowPanel {
       o.changed(want);
     });
   });
-  return { el };
+  return {
+    el,
+    set: (v) => {
+      saved = v;
+      sw.checked = v;
+    },
+  };
 }
