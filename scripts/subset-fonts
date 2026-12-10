@@ -138,7 +138,8 @@ def build_set(name):
         if old.name in mine:
             old.unlink()
     for s in data["source"]:
-        if not s.get("measure_only"):
+        # A release with no license file in its zip (Fraunces) has its text committed by hand.
+        if not s.get("measure_only") and "license" in s:
             (out_dir / s["license_out"]).write_bytes(zips[s["name"]].read(s["license"]))
 
     files, measured = [], {}

@@ -133,7 +133,7 @@ test("the default theme's declarations match its theme.toml", async () => {
   assert.deepEqual([by.excerpt_words.min, by.excerpt_words.max, by.excerpt_words.step], [0, 120, 5]);
   assert.equal(by.excerpt_words.default, 55);
   assert.equal(by.accent.token, "accent");
-  assert.deepEqual(by.style.choices.map((c) => c.value), ["writer", "book"], "draft styles (magazine) are not offered");
+  assert.deepEqual(by.style.choices.map((c) => c.value), ["writer", "book", "magazine"], "draft styles are not offered (none ships)");
   assert.equal(by.sidenotes.label, localeText("en", "sidenotes"));
   assert.deepEqual(d.groups.map((g) => g.key).sort(), ["look", "reading"]);
   // Writers read it as they read the values.
