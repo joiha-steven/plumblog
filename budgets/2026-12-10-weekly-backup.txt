@@ -2,3 +2,7 @@
 entry 304
 # why: backup-run.mjs records a run that cannot read or start a backup (last_error and one system log row a day, PM review round 4) and its test hooks fail the state read or start on demand. Measured locally with scripts/worker-entry's strip: 12,442 B gzip summed against the 11,900 base: +542, +3 margin. CI's number on the merge wins.
 backup-js 545
+# why: the admin's text area and the system log's label list carry the new `backup_failed` error label (all 7 locales); measured 27193 by CI on a merge with current main
+shell 7
+# why: the editor load carries the same shell bytes; measured 192476 by CI on a merge with current main
+editor-load 11
