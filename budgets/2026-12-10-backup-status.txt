@@ -4,3 +4,5 @@ shell 98
 editor-load 96
 # why: the warning banner's modifier (.banner.warn) in components.css; measured 24091 locally, as above
 css 13
+# why: #658 the owner-only GET /api/v1/backup route, its reply shape and MCP tool name are in the wasm; measured 4290709 by CI on a merge with main fb8aa4c3
+wasm-raw 2514
