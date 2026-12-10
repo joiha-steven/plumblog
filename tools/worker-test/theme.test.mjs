@@ -64,6 +64,9 @@ function assetsWith(name, themeJson) {
   const at = join(dir, "_theme", name);
   mkdirSync(at, { recursive: true });
   cpSync(join(SPRING, "assets"), join(at, "assets"), { recursive: true });
+  // Active types a theme author could ship (#674): opened directly they must not run on the site's origin.
+  writeFileSync(join(at, "assets", "active.html"), "<script>document.title = 'ran'</script>");
+  writeFileSync(join(at, "assets", "active.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
   if (themeJson !== null) writeFileSync(join(at, "theme.json"), themeJson);
   return dir;
 }
@@ -284,6 +287,14 @@ describe("pushed theme", () => {
     const font = html.match(/\/_theme\/paper\/assets\/fonts\/[a-z-]+\.woff2/)?.[0];
     assert.ok(font, "fonts load from the pushed theme's assets");
     assert.equal((await fetch(workers.pushed.url + font)).status, 200, font);
+    // Every pushed file is served sandboxed, as /_pkg/ files are (#674); the font above still loads.
+    for (const path of [font, "/_theme/paper/assets/active.html", "/_theme/paper/assets/active.svg", "/_theme/paper/assets/license.txt"]) {
+      const r = await fetch(workers.pushed.url + path);
+      await r.arrayBuffer();
+      assert.equal(r.status, 200, path);
+      assert.equal(r.headers.get("content-security-policy"), "sandbox", path);
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff", path);
+    }
     assert.match(res.headers.get("etag"), /-t[0-9a-f]{16}-/, "ETag names the theme");
     // blog deploy's smoke check reads this to confirm the pushed theme is the one serving.
     assert.equal(res.headers.get("x-plumblog-theme"), tagOf(themeJson("paper")));
