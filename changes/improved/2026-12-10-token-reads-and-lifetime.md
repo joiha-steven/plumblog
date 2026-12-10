@@ -1,0 +1,1 @@
+- API tokens now expire: 90 days by default, 365 at most (`blog token create --expires`, the admin, the API). Reads made with a token are rate limited per user. Tokens made before keep their own expiry.

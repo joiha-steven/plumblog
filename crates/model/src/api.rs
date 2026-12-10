@@ -798,6 +798,12 @@ const INVITE_CREATE: &[Field] = &[req("role", Type::Str), opt("expires_at", Type
 pub const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// The longest expiry an invite may have: an unused link is a standing way in.
 pub const INVITE_MAX_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// How many days an API token works when its creator names no expiry (the admin, `POST
+/// /api/auth/tokens` and `blog token create` alike).
+pub const TOKEN_DEFAULT_TTL_DAYS: i64 = 90;
+/// The most days ahead a new API token may expire: a leaked token stops working by itself.
+/// Tokens made before this limit keep their own expiry (or none) until the owner revokes them.
+pub const TOKEN_MAX_TTL_DAYS: i64 = 365;
 /// The most unused invites `GET /api/v1/invites` answers (the newest): far more than an owner
 /// keeps pending, and a bound on one answer however many accumulate.
 pub const INVITE_LIST_MAX: u32 = 500;

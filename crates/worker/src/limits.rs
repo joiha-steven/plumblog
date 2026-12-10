@@ -89,14 +89,22 @@ pub fn write_key(user_id: i64) -> String {
     format!("write:user:{user_id}")
 }
 
+/// The read key of a user's API tokens (REST and MCP reads): a leaked read token must not read
+/// everything at Cloudflare's request rate. One count for all the user's tokens, kept apart
+/// from [`write_key`] so reads never use up the writes.
+pub fn read_key(user_id: i64) -> String {
+    format!("read:user:{user_id}")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{search_key, write_key};
+    use super::{read_key, search_key, write_key};
     use plumblog_auth::ratelimit::ip_key;
 
     #[test]
     fn keys_have_their_namespace() {
         assert_eq!(write_key(3), "write:user:3");
+        assert_eq!(read_key(3), "read:user:3");
         assert_eq!(search_key("ab12"), "search:ab12");
     }
 
