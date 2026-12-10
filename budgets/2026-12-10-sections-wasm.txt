@@ -1,2 +1,2 @@
-# why: sections in the worker: the tag `section` flag and the Owner-only sections routes (PATCH /tags/{id} with `section`, GET/PUT /tags/sections) with their D1 writes, the ordered tag reads, `site.sections` and `primary_tag` for the reader and search. CI measured 1,657,086 B gzip (deployed form) at aad26fcb against a cap of 1,650,246; twiggy summary in the PR body (tag_update +7.9 KB code, section_set +4.6 KB, rodata +3.5 KB; the sort-free tag read saved 3.9 KB); +3 margin.
-wasm-gzip 6843
+# why: sections in the worker (see the PR body for the twiggy summary); CI measured 1,661,925 B gzip at 1ead69ef against the cap of 1,660,927 that already held 6,843 B from this file, after merging main; +3 margin.
+wasm-gzip 7844
