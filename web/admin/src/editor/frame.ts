@@ -82,7 +82,7 @@ export async function openEditor(c: Ctx): Promise<void> {
     seen.observe({ type: "largest-contentful-paint", buffered: true });
   });
   try {
-    const [{ mountEditor }] = await Promise.all([import("./index"), loadArea("editor"), loadArea("tags")]);
+    const [{ mountEditor }] = await Promise.all([import("./index"), loadArea("frame"), loadArea("editor"), loadArea("tags")]);
     if (!c.live()) return;
     await mountEditor({ ...c, post, lang, start: frame.start });
   } catch (e) {
@@ -136,14 +136,14 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
       resolve(v);
     };
     const bad = (e: unknown) => {
-      console.error(`admin editor frame: reading the local draft ${key} failed; drawing without body text`, e);
+      console.error(`admin frame: draft ${key} unreadable, no body drawn`, e);
       end("unknown");
     };
     const refused = (e: unknown) => {
-      console.error(`admin editor frame: opening the local drafts failed; drawing the server copy as the editor will`, e);
+      console.error("admin frame: drafts store refused, server copy drawn", e);
       end(undefined);
     };
-    const timer = setTimeout(() => bad(new Error(`no answer within ${DRAFT_WAIT} ms`)), DRAFT_WAIT);
+    const timer = setTimeout(() => bad(new Error("no answer in 300 ms")), DRAFT_WAIT);
     try {
       let created = false;
       const req = indexedDB.open("plumblog-admin", 2);
