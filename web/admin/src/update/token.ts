@@ -58,7 +58,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   );
   const rememberRow = h(
     "div",
-    { class: "field" },
+    { class: "field upd-remember" },
     h("div", { class: "lab between acts" }, h("label", { class: "opt", for: "upd-remember" }, t("admin.update.remember_label")), h("label", { class: "sw-hit", for: "upd-remember" }, sw)),
     h("span", { class: "hint", id: "upd-remember-hint" }, t("admin.update.remember_hint")),
   );

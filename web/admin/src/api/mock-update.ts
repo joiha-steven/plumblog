@@ -2,7 +2,7 @@
  * The mock's self-update (`/api/v1/update`, Settings > Update): in memory, one step per call as the server does.
  * Flags `?update=`: `uptodate`, `older`, `min_from`, `tool` (no pack), `deploy` (needs a deploy first), `github` (unreachable), `error` (the read fails),
  * `running` (a run found open, at step 5 of 12), `health` (found at the health check, third try), `unsafe` (the newest release failed its safety check), `failed` (found failed after the canary, with a restore point), `timeout` (found failed at health with no migration run: no restore card),
- * `remember` (the server holds a token), `disabled` (the switch "Allow updates from the admin" is off; every other flag has it on), `long` (very long notes), `drop` (the connection drops once, at step 5),
+ * `remember` (the server holds a token), `disabled_remember` (the same with a token still held), `disabled` (the switch "Allow updates from the admin" is off; every other flag has it on), `long` (very long notes), `drop` (the connection drops once, at step 5),
  * `failpre` (a migration fails during the run), `failpost` (the health check fails, after the canary).
  * `?role=writer`: 403. Mock only: no token is checked, none is stored.
  */
@@ -51,8 +51,8 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
 
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
-  let remembered = flag === "remember";
-  let allowed = flag !== "disabled";
+  let remembered = flag === "remember" || flag === "disabled_remember";
+  let allowed = flag !== "disabled" && flag !== "disabled_remember";
   let at = flag === "running" ? 4 : flag === "stalled" ? 7 : flag === "failed" || flag === "timeout" || flag === "health" ? 9 : -1;
   let dropped = false;
   let proofed = false;
