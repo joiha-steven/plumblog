@@ -166,13 +166,20 @@ for (const [name, path] of [["home", "/"], ["post", "/rich"]]) {
 // the number of sections made here.
 // Vietnamese, as escapes: source files stay ASCII.
 const LONG = "Ghi ch\u00e9p du l\u1ecbch v\u00e0 nhi\u1ebfp \u1ea3nh \u1edf mi\u1ec1n B\u1eafc";
-let sectionTags;
-for (const count of [1, 3, 4, 5, 6, 8, 9, 11]) for (const long of [false, true]) {
-  test(`the section row with ${count} sections${long ? " and a long name" : ""}: no sideways scroll, even rows`, async () => {
+let sectionTags, menuSet = -1;
+// [menu items, sections]; the row adds Tags, Series and Archive: 3 to 23 links in all (23 is the most a site can show).
+const ROWS = [[0, 0], [0, 2], [0, 3], [0, 4], [0, 5], [0, 7], [0, 8], [0, 11], [4, 9], [8, 6], [8, 7], [8, 8], [8, 9], [8, 10], [8, 11], [8, 12]];
+for (const [menu, count] of ROWS) for (const long of count === 5 || count === 12 ? [false, true] : [false]) {
+  test(`the section row with ${menu} menu items and ${count} sections${long ? " and a long name" : ""}: no sideways scroll, even rows`, async () => {
     if (!sectionTags) {
-      sectionTags = await Promise.all(Array.from({ length: 11 }, (_, i) => api("POST", "/tags", { slug: `sec-${i + 1}`, name: `Section ${i + 1}` })));
-      // A section shows in the row only once a post in the language carries it.
-      await api("POST", "/posts", { lang: "en", slug: "sectioned", status: "published", published_at: Date.UTC(2023, 0, 1), title: "Sectioned", markdown: "Words.", tags: sectionTags.map((t) => t.id) });
+      sectionTags = await Promise.all(Array.from({ length: 12 }, (_, i) => api("POST", "/tags", { slug: `sec-${i + 1}`, name: `Section ${i + 1}` })));
+      const series = await api("POST", "/series", { slug: "a-series", title: "A series" });
+      // A section shows in the row only once a post in the language carries it; so does the Series link.
+      await api("POST", "/posts", { lang: "en", slug: "sectioned", status: "published", published_at: Date.UTC(2023, 0, 1), title: "Sectioned", markdown: "Words.", tags: sectionTags.map((t) => t.id), series_id: series.id, series_position: 1 });
+    }
+    if (menuSet !== menu) {
+      await api("PUT", "/settings/site_menu", { value: Array.from({ length: menu }, (_, i) => ({ label: `Menu ${i + 1}`, url: `/m${i + 1}` })) });
+      menuSet = menu;
     }
     await api("PATCH", `/tags/${sectionTags[0].id}`, { name: long ? LONG : "Section 1" });
     await api("PUT", "/tags/sections", { ids: sectionTags.slice(0, count).map((t) => t.id) });
@@ -195,7 +202,8 @@ for (const count of [1, 3, 4, 5, 6, 8, 9, 11]) for (const long of [false, true])
             return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, left, right, rows: [...rows.values()] };
           });
           const sizes = m.rows.map((r) => r.n), total = sizes.reduce((a, b) => a + b, 0);
-          const at = `${count} sections (${total} links), ${width}px: rows ${JSON.stringify(sizes)}`;
+          const at = `${menu} menu + ${count} sections (${total} links), ${width}px: rows ${JSON.stringify(sizes)}`;
+          assert.equal(total, menu + count + 3, `${at}: the row holds ${menu + count + 3} links (menu, sections, Tags, Series, Archive)`);
           assert.ok(m.overflow <= 0, `${at}: the page scrolls sideways by ${m.overflow}px`);
           assert.ok(m.rows.every((r) => r.right <= m.right + 0.5 && r.left >= m.left - 0.5), `${at}: a link leaves the row`);
           assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `${at}: rows differ by more than one link`);

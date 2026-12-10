@@ -136,24 +136,19 @@ blockquote p:last-child { margin-bottom: 0; }
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child) { font-size: max(.75em, 13px); }
 @media (min-width: 60rem) { blockquote { margin-inline: -4rem; } }
-/* On a phone and a tablet the links sit in a 12-column grid, in rows that differ by at most one link (7 links: 4 + 3; 10: 4 + 3 + 3), so none ends with a lone link; a long name wraps inside its link. Rows are fixed per link count up to 16, then run in fours. */
-@media (max-width: 48rem) {
-  .sections { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 .875rem; padding-inline: 0; }
-  .sections > a { grid-column: span 3; letter-spacing: .04em; }
-  .sections:has(> :nth-child(1):last-child) > :nth-child(n+1) { grid-column: span 12; }
-  .sections:has(> :nth-child(2):last-child) > :nth-child(n+1) { grid-column: span 6; }
-  .sections:has(> :nth-child(3):last-child) > :nth-child(n+1) { grid-column: span 4; }
-  .sections:has(> :nth-child(4):last-child) > :nth-child(n+1) { grid-column: span 6; }
-  .sections:has(> :nth-child(5):last-child) > :nth-child(n+1) { grid-column: span 4; }
-  .sections:has(> :nth-child(5):last-child) > :nth-child(n+4) { grid-column: span 6; }
-  .sections:has(> :nth-child(6):last-child) > :nth-child(n+1) { grid-column: span 4; }
-  .sections:has(> :nth-child(7):last-child) > :nth-child(n+5) { grid-column: span 4; }
-  .sections:has(> :nth-child(9):last-child) > :nth-child(n+1) { grid-column: span 4; }
-  .sections:has(> :nth-child(10):last-child) > :nth-child(n+5) { grid-column: span 4; }
-  .sections:has(> :nth-child(11):last-child) > :nth-child(n+9) { grid-column: span 4; }
-  .sections:has(> :nth-child(13):last-child) > :nth-child(n+5) { grid-column: span 4; }
-  .sections:has(> :nth-child(14):last-child) > :nth-child(n+9) { grid-column: span 4; }
-  .sections:has(> :nth-child(15):last-child) > :nth-child(n+13) { grid-column: span 4; }
+/* On a phone and a tablet the links sit in a 12-column grid whose rows differ by at most one link (7 links: 4+3, 10: 4+3+3), up to the 23 a site can show; a long name wraps in its link. */
+@media (max-width:48rem){
+  .sections{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0 .875rem;padding-inline:0}
+  .sections>a{grid-column:span 3;letter-spacing:.04em}
+  .sections:is(:has(>:nth-child(3):last-child),:has(>:nth-child(5):last-child),:has(>:nth-child(6):last-child),:has(>:nth-child(9):last-child))>:nth-child(n+1){grid-column:span 4}
+  .sections:is(:has(>:nth-child(2):last-child),:has(>:nth-child(4):last-child))>:nth-child(n+1){grid-column:span 6}
+  .sections:has(>:nth-child(1):last-child)>:nth-child(n+1){grid-column:span 12}
+  .sections:has(>:nth-child(5):last-child)>:nth-child(n+4){grid-column:span 6}
+  .sections:is(:has(>:nth-child(7):last-child),:has(>:nth-child(10):last-child),:has(>:nth-child(13):last-child))>:nth-child(n+5){grid-column:span 4}
+  .sections:is(:has(>:nth-child(11):last-child),:has(>:nth-child(14):last-child),:has(>:nth-child(17):last-child))>:nth-child(n+9){grid-column:span 4}
+  .sections:is(:has(>:nth-child(15):last-child),:has(>:nth-child(18):last-child),:has(>:nth-child(21):last-child))>:nth-child(n+13){grid-column:span 4}
+  .sections:is(:has(>:nth-child(19):last-child),:has(>:nth-child(22):last-child))>:nth-child(n+17){grid-column:span 4}
+  .sections:has(>:nth-child(23):last-child)>:nth-child(n+21){grid-column:span 4}
 }
 @media (max-width: 30rem) { .site-head .site-name { font-size: clamp(2.2rem, 11vw, 3rem); } }
 
