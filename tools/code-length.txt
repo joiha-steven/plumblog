@@ -5,7 +5,6 @@
 
 # Files
 909 crates/cli/src/backup.rs
-1308 crates/cli/src/cloudflare/client.rs
 1280 crates/cli/src/dump.rs
 1381 crates/cli/src/main.rs
 1093 crates/cli/src/media_clean_run.rs
@@ -20,7 +19,6 @@
 933 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
-1307 crates/worker/src/api/v1/media.rs
 1040 crates/worker/src/api/v1/settings.rs
 1003 crates/worker/src/d1/posts.rs
 950 crates/worker/src/d1/reader.rs
