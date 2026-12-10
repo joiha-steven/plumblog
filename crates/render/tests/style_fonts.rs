@@ -737,3 +737,99 @@ fn a_toggle_table_for_an_option_that_is_not_a_toggle_is_refused() {
         "a number option cannot carry a toggle table"
     );
 }
+
+/// Reader and editor read one source: for every style, with the system-fonts switch off and on, a
+/// `--ty-*` variable the reader sets has the same value in the editor's sheet, and the editor
+/// carries the font tokens (a token the editor sets but the reader keeps at the text sheet's
+/// default is not compared: the editor's block is whole).
+#[test]
+fn the_editor_and_the_reader_set_the_same_type_variables_for_every_style() {
+    let tokens = [
+        "--ty-font",
+        "--ty-head-font",
+        "--ty-mono",
+        "--ty-size",
+        "--ty-lh",
+        "--ty-measure",
+        "--ty-track",
+    ];
+    for style in ["writer", "book", "magazine"] {
+        for on in [false, true] {
+            let stored = [
+                ("style".to_owned(), format!("\"{style}\"")),
+                ("system_fonts".to_owned(), on.to_string()),
+            ];
+            let files = theme_files();
+            let theme = Theme::load(
+                &runtime(files.iter().map(|(a, b)| (a, b))),
+                None,
+                Vec::new(),
+                "/theme/assets",
+            )
+            .unwrap();
+            let theme = theme.with_options(&stored, &[]).0;
+            let editor = theme.editor_css().to_owned();
+            let reader = home_stored(&files, &stored);
+            for token in tokens {
+                let (r, e) = (
+                    last_screen_root_token(&reader, token),
+                    last_screen_root_token(&editor, token),
+                );
+                if ["--ty-font", "--ty-head-font", "--ty-mono"].contains(&token) {
+                    assert!(!e.is_empty(), "{style} system={on}: editor lacks {token}");
+                }
+                // Never vacuous: a format change that hides these from the reader fails here.
+                if ["--ty-font", "--ty-size"].contains(&token) {
+                    assert!(!r.is_empty(), "{style} system={on}: reader lacks {token}");
+                }
+                if !r.is_empty() {
+                    assert_eq!(r, e, "{style} system={on}: {token} differs");
+                }
+            }
+        }
+    }
+}
+
+/// A token's value in the last `:root{}` block that sets it outside print rules (the engine's
+/// block follows the core defaults), with the minifier's spelling undone (no spaces or brackets, `0.5` as `.5`).
+fn last_screen_root_token(css: &str, token: &str) -> String {
+    let screen = strip_print(css);
+    let mut out = String::new();
+    for block in screen.split(":root{").skip(1) {
+        let body = block.split('}').next().unwrap_or("");
+        let found = body
+            .split(';')
+            .find_map(|d| d.trim().strip_prefix(&format!("{token}:")));
+        if let Some(v) = found {
+            let squeezed: String = v.chars().filter(|c| !c.is_whitespace()).collect();
+            // The minifier adds `calc(...)` inside clamp: compare without calls and brackets.
+            out = squeezed
+                .replace("calc", "")
+                .replace(['(', ')'], "")
+                .replace(",0.", ",.")
+                .replace("+0.", "+.")
+                .replace("*0.", "*.");
+        }
+    }
+    out
+}
+
+fn strip_print(css: &str) -> String {
+    let mut out = String::new();
+    let mut rest = css;
+    while let Some(i) = rest.find("@media print{") {
+        out.push_str(&rest[..i]);
+        let mut depth = 0;
+        let mut end = rest.len();
+        for (j, c) in rest[i..].char_indices() {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            if depth == 0 && c == '}' {
+                end = i + j + 1;
+                break;
+            }
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}

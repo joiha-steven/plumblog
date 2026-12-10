@@ -2618,6 +2618,49 @@ fn the_editor_takes_the_picked_styles_type() {
     assert_ne!(writer.editor_css(), css);
 }
 
+#[test]
+fn the_editor_takes_magazines_type() {
+    let mut chosen = BTreeMap::new();
+    chosen.insert("style".to_owned(), serde_json::json!("magazine"));
+    let css = load(&theme_files(), &chosen).editor_css().to_owned();
+    assert!(css.contains("Fraunces"), "{css}");
+    assert!(
+        css.contains("@font-face") && css.contains("/theme/assets/fonts/"),
+        "Magazine's faces are not in the admin, so the sheet carries them: {css}"
+    );
+}
+
+/// The system-fonts switch reaches the editor: the picked style's sizes with the system set's
+/// fonts, and no font files to load.
+#[test]
+fn the_editor_follows_the_system_fonts_switch() {
+    let pick = |style: &str, on: bool| {
+        let mut chosen = BTreeMap::new();
+        chosen.insert("style".to_owned(), serde_json::json!(style));
+        chosen.insert("system_fonts".to_owned(), serde_json::json!(on));
+        load(&theme_files(), &chosen).editor_css().to_owned()
+    };
+    for style in ["writer", "book", "magazine"] {
+        let (off, on) = (pick(style, false), pick(style, true));
+        assert_ne!(off, on, "{style}: the switch changes the editor's sheet");
+        assert!(
+            !on.contains("@font-face"),
+            "{style}: system set, no files: {on}"
+        );
+        assert!(
+            on.contains("--ty-font:system-ui") || on.contains("--ty-font:-apple-system"),
+            "{style}: {on}"
+        );
+        // The style's own numbers stay.
+        let size = |css: &str| {
+            css.split("--ty-size:")
+                .nth(1)
+                .map(|r| r.split(';').next().unwrap_or("").to_owned())
+        };
+        assert_eq!(size(&off), size(&on), "{style}");
+    }
+}
+
 /// #746: a list item with its own direction (`dir="auto"`) keeps its marker inside the item when
 /// it differs from the list's, so the marker never hangs in the margin the list has no indent on.
 #[test]
