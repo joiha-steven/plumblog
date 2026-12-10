@@ -7,7 +7,7 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 
 ## What already exists
 
-- **Time Travel**: D1 can return to any minute of the last 7 days (free plan). Every
+- **Time Travel**: D1 can return to any minute of the last 7 days (30 on Workers Paid). Every
   `blog deploy` and `blog backup` records a bookmark in `site.local.toml`.
 - **SQL dumps**: `blog` reads the database page by page into `backups/<utc>-<database>.sql`
   (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index,
