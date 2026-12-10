@@ -21,6 +21,7 @@ use worker::{Env, console_error, console_log, js_sys};
 use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
 use crate::package_updates::PACKAGE_UPDATES_JOB;
+use crate::package_updates::auto::AUTO_JOB;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
 use crate::webhooks::{self, NOTICE_JOB, PUBLISH_JOB};
@@ -73,7 +74,7 @@ pub(crate) async fn record_failure(
 async fn auto_updates(env: &Env, store: &D1Store, scope: &Scope, used: u32) -> u32 {
     let left = webhooks::SUBREQUESTS.saturating_sub(used);
     let counted = crate::package_updates::auto::run(env, store, scope, left).await;
-    crate::subrequests::lap(crate::package_updates::auto::AUTO_JOB, counted);
+    crate::subrequests::lap(AUTO_JOB, counted);
     counted
 }
 
