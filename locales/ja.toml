@@ -1632,6 +1632,14 @@ fix = "theme.tomlの[colors.{missing}]に`{name}`を追加してください。�
 what = "{mode}モードのコントラストが低すぎます：`{bg}`上の`{fg}`は{ratio}:1で、{need}:1を下回っています。"
 fix = "[colors.{mode}]の`{fg}`または`{bg}`（またはそれを上書きするオプション）を、比率が{need}:1以上になるまで変更してください。"
 
+[cli.finding.theme_style_contrast]
+what = "このスタイルの{mode}モードでコントラストが低すぎます：`--c-{bg}`上の`--c-{fg}`は{ratio}:1で、{need}:1を下回っています。"
+fix = "このシートの`:root`にある`--c-{fg}`または`--c-{bg}`（スタイルが設定しない色はtheme.tomlの[colors.{mode}]）を、比率が{need}:1以上になるまで変更してください。"
+
+[cli.finding.theme_style_color]
+what = "スタイルの色`--c-{name}`は16進数の色でも、2色の`light-dark()`でもないため、コントラストを確認できません。"
+fix = "`:root`に`--c-{name}: light-dark(#rrggbb, #rrggbb)`と書いてください。混ぜた色や計算した色はパレットではなくルールに書きます。"
+
 [cli.finding.theme_css_size]
 what = "スタイルシートの圧縮後のサイズは{size} KBで、上限は{max} KBです。"
 fix = "使われていないルールを削除するか、ほとんどの読者に必要ないスタイルを、オプションで選ぶスタイルファイルに移してください。"

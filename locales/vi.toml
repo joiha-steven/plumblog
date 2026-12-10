@@ -1606,6 +1606,14 @@ fix = "Thêm `{name}` vào [colors.{missing}] trong theme.toml; hai chế độ 
 what = "Độ tương phản thấp ở chế độ {mode}: `{fg}` trên `{bg}` chỉ {ratio}:1, dưới {need}:1."
 fix = "Đổi `{fg}` hoặc `{bg}` trong [colors.{mode}] (hoặc tuỳ chọn ghi đè nó) cho tới khi đạt ít nhất {need}:1."
 
+[cli.finding.theme_style_contrast]
+what = "Độ tương phản thấp ở chế độ {mode} với style này: `--c-{fg}` trên `--c-{bg}` chỉ {ratio}:1, dưới {need}:1."
+fix = "Đổi `--c-{fg}` hoặc `--c-{bg}` trong `:root` của file này (hoặc trong [colors.{mode}] của theme.toml, với màu style không tự đặt) cho tới khi đạt ít nhất {need}:1."
+
+[cli.finding.theme_style_color]
+what = "Màu `--c-{name}` của style không phải mã hex hay `light-dark()` của hai mã hex, nên không kiểm được độ tương phản."
+fix = "Viết thành `--c-{name}: light-dark(#rrggbb, #rrggbb)` trong `:root`; màu pha hay màu tính ra thì đặt trong rule, không đặt trong bảng màu."
+
 [cli.finding.theme_css_size]
 what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Bỏ các quy tắc không dùng, hoặc chuyển phần ít người cần sang tệp kiểu do một tuỳ chọn chọn."

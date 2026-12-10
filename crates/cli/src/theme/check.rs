@@ -2,7 +2,6 @@
 //! uses (never a second copy of its rules), then what only a folder check can see: contrast,
 //! size, rendering every page kind, files that must not be public.
 
-use super::contrast;
 use super::files::{DirFiles, Embedded, MAX_FILE, MAX_TEXT};
 use super::finding::{Finding, Kind, Level};
 use super::hardtext;
@@ -172,7 +171,7 @@ fn locate(detail: &str) -> (String, Option<usize>) {
     (file, line)
 }
 
-fn has_ext(path: &str, ext: &str) -> bool {
+pub(super) fn has_ext(path: &str, ext: &str) -> bool {
     std::path::Path::new(path)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(ext))
@@ -200,7 +199,7 @@ fn locate_in(files: &DirFiles, detail: &str) -> (String, Option<usize>) {
     (file, line)
 }
 
-fn line_of(src: &str, section: &str, key: &str) -> Option<usize> {
+pub(super) fn line_of(src: &str, section: &str, key: &str) -> Option<usize> {
     let mut in_section = false;
     for (n, l) in src.lines().enumerate() {
         let t = l.trim();
@@ -213,7 +212,7 @@ fn line_of(src: &str, section: &str, key: &str) -> Option<usize> {
     None
 }
 
-fn tokens(manifest: &toml::Table, mode: &str) -> BTreeMap<String, String> {
+pub(super) fn tokens(manifest: &toml::Table, mode: &str) -> BTreeMap<String, String> {
     manifest
         .get("colors")
         .and_then(|c| c.get(mode))
@@ -224,81 +223,6 @@ fn tokens(manifest: &toml::Table, mode: &str) -> BTreeMap<String, String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// Text pairs a theme's palette must keep readable (WCAG AA, 4.5:1): `(text, background)`.
-fn pairs(palette: &BTreeMap<String, String>) -> Vec<(String, String)> {
-    let mut v = vec![
-        ("text".to_owned(), "bg".to_owned()),
-        ("text-2".to_owned(), "bg".to_owned()),
-        ("accent".to_owned(), "bg".to_owned()),
-        ("on-accent".to_owned(), "accent".to_owned()),
-        ("text".to_owned(), "surface".to_owned()),
-        ("code".to_owned(), "surface".to_owned()),
-    ];
-    v.extend(
-        palette
-            .keys()
-            .filter(|k| k.starts_with("syn-") || k.starts_with("callout-"))
-            .map(|k| (k.clone(), "surface".to_owned())),
-    );
-    // Highlighter colors are optional (browsers draw `mark` themselves); text sits on them,
-    // and so can the accent (a link or note number inside a highlight).
-    for k in palette.keys().filter(|k| k.starts_with("mark-")) {
-        v.push(("text".to_owned(), k.clone()));
-        v.push(("accent".to_owned(), k.clone()));
-    }
-    v
-}
-
-fn contrast_findings(src: &str, manifest: &toml::Table) -> Vec<Finding> {
-    let mut out = Vec::new();
-    for mode in ["light", "dark"] {
-        let mut palette = tokens(manifest, mode);
-        // A `color` option names the token it overrides; its default is what ships.
-        let mut origin: BTreeMap<String, String> = BTreeMap::new();
-        if let Some(opts) = manifest.get("options").and_then(toml::Value::as_table) {
-            for (name, o) in opts {
-                let (Some(token), Some(v)) = (
-                    o.get("token").and_then(toml::Value::as_str),
-                    o.get("default")
-                        .and_then(|d| d.get(mode))
-                        .and_then(toml::Value::as_str),
-                ) else {
-                    continue;
-                };
-                palette.insert(token.to_owned(), v.to_owned());
-                origin.insert(token.to_owned(), name.clone());
-            }
-        }
-        for (fg, bg) in pairs(&palette) {
-            let (Some(a), Some(b)) = (
-                palette.get(&fg).and_then(|s| contrast::parse_hex(s)),
-                palette.get(&bg).and_then(|s| contrast::parse_hex(s)),
-            ) else {
-                continue;
-            };
-            let r = contrast::ratio(a, b);
-            if r < 4.5 {
-                let line = match origin.get(&fg).or_else(|| origin.get(&bg)) {
-                    Some(opt) => line_of(src, &format!("options.{opt}"), "default")
-                        .or_else(|| line_of(src, &format!("options.{opt}"), "token")),
-                    // A highlighter pair is fixed by changing the highlighter color.
-                    None if bg.starts_with("mark-") => line_of(src, &format!("colors.{mode}"), &bg),
-                    None => line_of(src, &format!("colors.{mode}"), &fg),
-                };
-                out.push(
-                    Finding::new(Level::Error, Kind::ThemeContrast, "theme.toml", line)
-                        .arg("mode", mode)
-                        .arg("fg", fg)
-                        .arg("bg", bg)
-                        .arg("ratio", format!("{r:.2}"))
-                        .arg("need", "4.5"),
-                );
-            }
-        }
-    }
-    out
 }
 
 fn dark_token_findings(src: &str, manifest: &toml::Table) -> Vec<Finding> {
@@ -486,7 +410,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
     // What a push carries must load on its own: the Worker never sees the folder.
     out.extend(push_document_finding(files, &default));
     if let Some(m) = &manifest {
-        out.extend(contrast_findings(src, m));
+        out.extend(super::palette::findings(src, m, files));
     }
     out.extend(size_findings(&theme, &view, manifest.as_ref()));
     out.extend(asset_name_findings(files));
