@@ -111,7 +111,7 @@ blockquote p:last-child{margin-bottom:0}
 .footnotes{border-top:3px solid var(--c-text)}
 .toc{margin:0 0 2.5em;padding:1rem 1.25rem 1.25rem;border-top:4px solid var(--c-text);background:var(--c-surface);font:var(--t-sm)/1.4 var(--label);color:var(--c-text)}
 .toc h2{margin:0 0 .25rem;font:700 var(--t-xs)/1.2 var(--label);letter-spacing:.05em;color:var(--c-accent)}
-.toc > ol{counter-reset:toc;border-left:0}
+.toc > ol{counter-reset:toc;border-inline-start:0}
 .toc > ol > li{counter-increment:toc}
 .toc > ol > li > a::after{content:counter(toc, decimal-leading-zero);order:-1;flex:none;width:2.2em;font-weight:700;font-size:var(--t-xs);color:var(--c-accent)}
 .pager{border-top:3px solid var(--c-text)}

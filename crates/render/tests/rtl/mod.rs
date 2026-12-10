@@ -228,3 +228,24 @@ fn the_width_sheets_reset_of_the_hanging_date_is_logical_too() {
     );
     assert!(!sheet.contains("margin-left"), "{sheet}");
 }
+
+#[test]
+fn the_style_sheets_use_no_physical_sides() {
+    // Magazine's contents list reset its left border, which is the wrong side on an RTL page.
+    // Every style sheet speaks in start/end, so one rule serves both directions.
+    for (path, css) in theme_files()
+        .iter()
+        .filter(|(p, _)| p.starts_with("styles/"))
+    {
+        for physical in [
+            "margin-left",
+            "margin-right",
+            "padding-left",
+            "padding-right",
+            "border-left",
+            "border-right",
+        ] {
+            assert!(!css.contains(physical), "{path} uses {physical}");
+        }
+    }
+}

@@ -53,7 +53,7 @@ code, kbd { font-family: var(--ty-mono); letter-spacing: 0; font-feature-setting
 html mark code { background: color-mix(in srgb, var(--c-bg) 55%, transparent); }
 kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width: 2px; border-radius: .25em; }
 
-blockquote { margin-inline: 0; padding-left: 1.2em; border-left: 2px solid var(--c-text); }
+blockquote { margin-inline: 0; padding-inline-start: 1.2em; border-inline-start: 2px solid var(--c-text); }
 blockquote > :last-child { margin-bottom: 0; }
 
 :is(.prose, .comment-body) :is(ul, ol) { margin-block: 0 var(--ty-gap); padding-left: 1.4em; }
