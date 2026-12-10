@@ -34,7 +34,6 @@ import type { Sync } from "./sync";
 import { wordCount } from "./goal";
 import { createPreview } from "./preview";
 import { postOnce } from "../early";
-import { editorTypeReady } from "./type";
 import { chunkFailed, failed } from "../ui";
 import { createAutosave, lastSave, tidied } from "./autosave";
 import { createBubble } from "./bubble";
@@ -86,7 +85,8 @@ export async function openDirect(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
-  await editorTypeReady(c.live);
+  // A dynamic import, not a static one: type.ts then stays in its own chunk, which main.ts asks for at boot (a static import here made it a chunk shared with the editor, one more round trip before its sheet, #229).
+  await import("./type").then((m) => m.editorTypeReady(c.live));
   try {
     await mountEditor({ ...c, post, lang: post ? c.lang : ((await c.site)?.lang ?? c.lang) });
   } catch (e) {
