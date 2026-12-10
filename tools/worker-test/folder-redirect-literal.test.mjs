@@ -36,6 +36,10 @@ async function api(method, path, body) {
   return { status: res.status, raw };
 }
 const plainRow = (from) => worker.query(`SELECT from_path FROM redirects WHERE from_path = '${from}'`).length;
+// The system log's entries for a removed plain row (detail: subject, then key<TAB>value lines).
+// The request's own fields (via, client) come between the subject and these two lines.
+const plainLog = (from) =>
+  worker.query("SELECT detail FROM system_log WHERE kind = 'content.changed'").filter(({ detail }) => detail.startsWith(`${from}\n`) && detail.endsWith("\naction\tredirect.delete\nrow\tplain")).length;
 const reader = (path) => fetch(`${worker.url}${path}`, { redirect: "manual" });
 
 test("the seeded rows redirect the literal path, as on v0.1.1", async () => {
@@ -49,6 +53,7 @@ test("DELETE of a folder-shaped from also removes the plain row", async () => {
   const r = await api("DELETE", `/redirects?from=${encodeURIComponent("/old-folder/*")}`);
   assert.equal(r.status, 204, r.raw);
   assert.equal(plainRow("/old-folder/*"), 0, "the plain row is gone");
+  assert.equal(plainLog("/old-folder/*"), 1, "the system log names the plain row");
   assert.notEqual((await reader("/old-folder/*")).status, 301, "the reader no longer redirects");
 });
 
@@ -56,6 +61,7 @@ test("an edit into a folder rule replaces the plain row", async () => {
   const r = await api("PUT", "/redirects", { from: "/older/*", to: "/tag/*", replaces: "/older/*" });
   assert.equal(r.status, 204, r.raw);
   assert.equal(plainRow("/older/*"), 0, "the plain row is gone");
+  assert.equal(plainLog("/older/*"), 1, "the system log names the plain row");
   assert.deepEqual(worker.query("SELECT from_prefix, to_path FROM redirect_prefixes"), [{ from_prefix: "/older/", to_path: "/tag/*" }]);
   const hop = await reader("/older/news");
   assert.equal(hop.status, 301, "the folder rule answers");
@@ -66,6 +72,16 @@ test("an edit into an exact row replaces the plain row", async () => {
   const r = await api("PUT", "/redirects", { from: "/oldest", to: "/", replaces: "/oldest/*" });
   assert.equal(r.status, 204, r.raw);
   assert.equal(plainRow("/oldest/*"), 0, "the plain row is gone");
+  assert.equal(plainLog("/oldest/*"), 1, "the system log names the plain row");
   assert.equal(plainRow("/oldest"), 1, "the new exact row");
   assert.notEqual((await reader("/oldest/*")).status, 301, "the reader no longer redirects the old path");
+});
+
+test("deleting a rule with no plain row logs no plain delete", async () => {
+  const put = await api("PUT", "/redirects", { from: "/fresh/*", to: "/tag/*" });
+  assert.equal(put.status, 204, put.raw);
+  const r = await api("DELETE", `/redirects?from=${encodeURIComponent("/fresh/*")}`);
+  assert.equal(r.status, 204, r.raw);
+  assert.equal(plainLog("/fresh/*"), 0);
+  assert.equal(worker.query("SELECT 1 FROM redirect_prefixes WHERE from_prefix = '/fresh/'").length, 0, "the rule is gone");
 });

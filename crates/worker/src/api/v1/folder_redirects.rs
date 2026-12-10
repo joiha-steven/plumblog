@@ -7,6 +7,7 @@ use plumblog_store::{
     FolderRedirectStore, RedirectStore, SettingsStore, default_lang, folder_conflict, folder_rule,
     folders_of, is_folder_rule,
 };
+use plumblog_syslog::EventKind;
 
 use super::{Principal, changed, invalid};
 use crate::api::body::{Out, object};
@@ -67,7 +68,7 @@ pub async fn put(
         .put_folder_redirect(old.as_deref(), &folder, &target, ctx.now)
         .await?;
     if let Some(rule) = replaces.filter(|r| is_folder_rule(r)) {
-        drop_literal(ctx, rule).await?;
+        drop_literal(ctx, p, rule).await?;
     }
     match replaces {
         Some(exact) if !is_folder_rule(exact) => {
@@ -99,15 +100,27 @@ pub async fn rules_except(ctx: &Ctx, replaces: Option<&str>) -> Result<Vec<(Stri
 /// A folder-shaped `from` may also be one plain `redirects` row: saved before folder redirects
 /// existed (v0.1.1, or the previous Worker during an update window), it matched only its own
 /// literal path. Whatever removes or edits the rule removes that row too, or nothing could
-/// (#690). Absent is Ok.
-async fn drop_literal(ctx: &Ctx, from: &str) -> Result<()> {
-    ctx.store.delete_redirect(from).await
+/// (#690). Absent is Ok and logs nothing; a removed row logs its own `redirect.delete`, marked
+/// `row = plain`, so the system log tells it apart from the rule's.
+async fn drop_literal(ctx: &Ctx, p: &Principal, from: &str) -> Result<()> {
+    if ctx.store.find_redirect(from).await?.is_none() {
+        return Ok(());
+    }
+    ctx.store.delete_redirect(from).await?;
+    ctx.syslog(
+        p.event(ctx, EventKind::ContentChanged)
+            .subject(from)
+            .field("action", "redirect.delete")
+            .field("row", "plain"),
+    )
+    .await;
+    Ok(())
 }
 
 /// After an exact row replaced a folder rule (`replaces` ends in `/*`): the rule goes.
 pub async fn drop_replaced(ctx: &Ctx, p: &Principal, replaces: &str) -> Result<()> {
     if let Some(folder) = folder_of(replaces) {
-        drop_literal(ctx, replaces).await?;
+        drop_literal(ctx, p, replaces).await?;
         ctx.store.delete_folder_redirect(&folder).await?;
         changed(ctx, p, "redirect.delete", replaces).await;
     }
@@ -117,7 +130,7 @@ pub async fn drop_replaced(ctx: &Ctx, p: &Principal, replaces: &str) -> Result<(
 /// `DELETE` of a folder rule; absent is Ok, like an exact row.
 pub async fn delete(ctx: &Ctx, p: &Principal, from: &str) -> Result<Reply> {
     let folder = folder_of(from).ok_or_else(|| invalid("from", "a folder like /category/*"))?;
-    drop_literal(ctx, from).await?;
+    drop_literal(ctx, p, from).await?;
     ctx.store.delete_folder_redirect(&folder).await?;
     changed(ctx, p, "redirect.delete", from).await;
     Ok(Reply::empty())
