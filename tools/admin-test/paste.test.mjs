@@ -297,7 +297,8 @@ test("the converter reads a parsed copy and never writes HTML into the page", ()
   const dir = new URL("../../web/admin/src/editor/", import.meta.url);
   const risky = /innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|eval\(|new Function/;
   const conv = readFileSync(new URL("paste-md.ts", dir), "utf8");
-  const editor = readFileSync(new URL("index.ts", dir), "utf8");
+  // The paste handler lives in pictures.ts (split out of index.ts).
+  const editor = readFileSync(new URL("pictures.ts", dir), "utf8");
   assert.doesNotMatch(conv, risky);
   assert.doesNotMatch(editor, risky);
   assert.match(editor, /new DOMParser\(\)\.parseFromString\(html, "text\/html"\)/);
