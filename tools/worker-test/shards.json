@@ -162,7 +162,8 @@
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
-  "upgrade.test.mjs": 37.2
+  "upgrade.test.mjs": 37.2,
+  "upgrade-window.test.mjs": 20
  },
  "shards": {
   "1": [],
@@ -216,6 +217,7 @@
    "tokens.test.mjs"
   ],
   "4": [
+   "upgrade-window.test.mjs",
    "admin-comments-threads.test.mjs",
    "admin-comments.test.mjs",
    "admin-posts-strip.test.mjs",
