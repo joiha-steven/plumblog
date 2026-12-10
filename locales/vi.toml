@@ -1624,6 +1624,14 @@ fix = "Thêm `{name}` vào [colors.{missing}] trong theme.toml; hai chế độ 
 what = "Độ tương phản thấp ở chế độ {mode}: `{fg}` trên `{bg}` chỉ {ratio}:1, dưới {need}:1."
 fix = "Đổi `{fg}` hoặc `{bg}` trong [colors.{mode}] (hoặc tuỳ chọn ghi đè nó) cho tới khi đạt ít nhất {need}:1."
 
+[cli.finding.theme_style_contrast]
+what = "Độ tương phản thấp ở chế độ {mode} với style này: `--c-{fg}` trên `--c-{bg}` chỉ {ratio}:1, dưới {need}:1."
+fix = "Đổi `--c-{fg}` hoặc `--c-{bg}` trong `:root` của file này (hoặc trong [colors.{mode}] của theme.toml, với màu style không tự đặt) cho tới khi đạt ít nhất {need}:1."
+
+[cli.finding.theme_style_color]
+what = "Màu `--c-{name}` của style không phải mã hex hay `light-dark()` của hai mã hex, nên không kiểm được độ tương phản."
+fix = "Viết thành `--c-{name}: light-dark(#rrggbb, #rrggbb)` trong `:root`; màu pha hay màu tính ra thì đặt trong rule, không đặt trong bảng màu."
+
 [cli.finding.theme_css_size]
 what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Bỏ các quy tắc không dùng, hoặc chuyển phần ít người cần sang tệp kiểu do một tuỳ chọn chọn."
@@ -1854,7 +1862,7 @@ timezone_anon_hint = "Khi bật chế độ ẩn danh, site chạy theo giờ UT
 section_privacy = "Riêng tư"
 anonymity = "Chế độ ẩn danh"
 anonymity_hint = "Để lại ít dấu vết nhất về bạn."
-help_anonymity = "Không ghi lịch sử đăng nhập, nhật ký hệ thống chỉ giữ 7 ngày gần nhất. Khoá truy cập được lưu mà không có tên thiết bị hay lần dùng cuối. Mã truy cập đã thu hồi và lời mời đã dùng bị xoá. Site chạy theo giờ UTC, ngày công khai chỉ ghi ngày. Ảnh tải lên bị gỡ thông tin ẩn như vị trí và được đặt tên ngẫu nhiên."
+help_anonymity = "Không ghi lịch sử đăng nhập, nhật ký hệ thống chỉ giữ 7 ngày gần nhất. Khoá truy cập được lưu mà không có tên thiết bị hay lần dùng cuối. Mã truy cập đã thu hồi và lời mời đã dùng bị xoá. Site chạy theo giờ UTC, ngày công khai chỉ ghi ngày. Ảnh tải lên bị gỡ thông tin ẩn như vị trí và được đặt tên ngẫu nhiên. Khi chế độ này bật, chỉ thêm được ảnh và tệp văn bản thường (TXT, CSV): PDF, tệp Office, video, tệp nén và SVG có thể chứa tên hay vị trí của bạn mà không gỡ được."
 anonymity_clean = { other = "{count} ảnh bạn tải lên trước đó vẫn còn giữ thông tin ẩn. Chạy `blog media clean` để dọn sạch." }
 anonymity_title = "Bật chế độ ẩn danh?"
 anonymity_text = "Những thứ sau bị xoá vĩnh viễn: lịch sử đăng nhập, nhật ký cũ hơn 7 ngày, mã truy cập đã thu hồi, lời mời đã dùng, tên và lần dùng cuối của khoá truy cập, múi giờ của site. Nhật ký lớn sẽ được dọn xong trong vòng một ngày. Ảnh đã tải lên vẫn giữ thông tin ẩn. Muốn làm sạch ảnh nào, hãy xoá rồi tải lại ảnh đó."

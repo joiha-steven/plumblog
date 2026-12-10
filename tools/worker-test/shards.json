@@ -169,7 +169,8 @@
   "upgrade.test.mjs": 37.2,
   "upgrade-window.test.mjs": 20,
   "restore-golden.test.mjs": 36.5,
-  "update-interrupt.test.mjs": 32
+  "update-interrupt.test.mjs": 32,
+  "scheduled-ties.test.mjs": 9.8
  },
  "shards": {
   "1": [],
@@ -354,6 +355,7 @@
    "token-cache.test.mjs",
    "version-moves.test.mjs",
    "webhooks.test.mjs",
+   "scheduled-ties.test.mjs",
    "cron-job-failures.test.mjs"
   ]
  }
