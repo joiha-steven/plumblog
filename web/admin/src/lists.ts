@@ -358,7 +358,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   // place of the loading rows, so nothing on screen is pushed. Only a read slower than the list's data
   // plus LOCAL_WAIT_MS (counted from the data, so a slow network cannot use it up) fills it late.
   const strip = h("section", { class: "device" });
-  const read = import("./editor/drafts").then((m) => m.deviceStrip(o.user, o.drafts ?? m.listDrafts));
+  const read = Promise.all([import("./editor/kept"), import("./editor/drafts")]).then(([k, d]) => k.deviceStrip(o.user, o.drafts ?? d.listDrafts, ago));
   // Too late for the first rows: drawn when it comes.
   let late = false;
   void read.then((kids) => late && strip.replaceChildren(...kids)).catch((e: unknown) => console.error("admin list: drawing the kept drafts failed", e));
