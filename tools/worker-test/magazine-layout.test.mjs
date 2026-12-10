@@ -269,3 +269,28 @@ test("a Magazine series page says how many parts the series has, whatever the pa
     await api("PUT", "/settings/site_per_page", { value: 10 });
   }
 });
+
+test("the Magazine lead names its author, read with the list row, and only while the site shows authors", async () => {
+  try {
+    for (const [show, want] of [[true, 1], [false, 0]]) {
+      await option("show_author", show);
+      const page = await open("/", 1440);
+      try {
+        const got = await page.evaluate(() => ({
+          by: [...document.querySelectorAll(".lead-by")].map((e) => e.textContent),
+          inLead: document.querySelector(".posts > li:first-child .lead-by") !== null,
+          linked: document.querySelector(".lead-by a") !== null,
+        }));
+        assert.equal(got.by.length, want, `show_author ${show}: ${JSON.stringify(got)}`);
+        if (want) {
+          assert.match(got.by[0], /^By \S/, "the name follows the By label");
+          assert.ok(got.inLead && !got.linked, "on the lead row, as plain text");
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await option("show_author", true);
+  }
+});

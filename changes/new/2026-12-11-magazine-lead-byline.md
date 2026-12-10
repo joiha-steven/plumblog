@@ -1,0 +1,1 @@
+- Spring's Magazine style now names the author under the lead story's deck when the site shows authors. List rows carry their author, read with the row at no extra query.
