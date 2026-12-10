@@ -1,2 +1,3 @@
-# why: list items can read in another direction than their list (#746): two Spring rules keep an item's text alignment and its marker inside the item. Measured locally on the largest inline-CSS configuration against main's theme file (+134 B raw); replaced by CI's number when its run finishes.
+# why: dir="auto" on list items and table cells (#746) adds a little renderer code and two Spring rules that keep an item's alignment and marker inside it (theme-css +134 B raw measured against main's theme file; the theme is embedded in the Worker). wasm-raw is CI's own line from the failing check on a merge with main cef2a077 (+292 B over the cap that already holds #740's lines); CI's growth table for this run compared against a main older than #740, so its theme-css and wasm figures include #740's growth and are not used.
 theme-css 137
+wasm-raw 295
