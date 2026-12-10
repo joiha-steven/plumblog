@@ -164,6 +164,9 @@ pub(crate) struct TagData<'a> {
     pub posts: Vec<EntryData<'a>>,
     pub older_url: Option<&'a str>,
     pub newer_url: Option<&'a str>,
+    /// This page of the list and how many there are; 0 and 0 when the page is not one of a run.
+    pub page_number: u32,
+    pub page_count: u32,
 }
 
 /// Links to the tag, series and archive index pages (`/tag`, `/series`, `/archive`).
@@ -281,12 +284,21 @@ pub struct Post {
     pub author: Option<AuthorRef>,
 }
 
+/// Which page of a paged list a page is: `number` of `count`, both counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paging {
+    pub number: u32,
+    pub count: u32,
+}
+
 /// What a page shows; picks the template.
 pub enum Body<'a> {
     Home {
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     Post {
         post: &'a Post,
@@ -300,6 +312,8 @@ pub enum Body<'a> {
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     /// An author page: `author.name` is the display name, `author.url` its first page.
     Author {
@@ -307,6 +321,8 @@ pub enum Body<'a> {
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     /// A series page: `series.url` is its first page; `description` may be empty.
     Series {
@@ -316,6 +332,8 @@ pub enum Body<'a> {
         /// Reading order: the page before and the page after.
         prev_url: Option<String>,
         next_url: Option<String>,
+        /// How many posts the series has in all (the page shows one page of them); `None` when unknown.
+        parts: Option<usize>,
     },
     Archive {
         year: i32,
@@ -323,6 +341,8 @@ pub enum Body<'a> {
         years: Vec<Link>,
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     /// `/tag`: every tag of the page's language, in the order given.
     TagIndex {
