@@ -1,5 +1,6 @@
-# why: seven cron jobs now record their failures in the system log (job.run rows, two new error codes, the update check's unreachable result); the Worker grows: measured wasm-gzip 1665439 and wasm-raw 4298368 by CI on a merge with main 21faa1ca (run of head 39cbc40f; growth against main ed3f30e6, the latest sizes CI had); the two codes' admin messages grow the shell's error list: shell 27186 against 27175 and editor-load 192465 against 192462, measured by CI's admin build at 0522d8b4
+# why: seven cron jobs now record their failures in the system log (job.run rows, two new error codes, the update check's unreachable result); the Worker grows: measured wasm-gzip 1665439 and wasm-raw 4298368 by CI on a merge with main 21faa1ca (run of head 39cbc40f; growth against main ed3f30e6, the latest sizes CI had); the two codes' admin messages grow the shell's error list: shell 27186 against 27175 and editor-load 192465 against 192462, measured by CI's admin build at 0522d8b4; update-cron.mjs returns the unreachable result instead of swallowing it: update-js 33567 against main 42e77e01's 33552
 wasm-gzip 4349
 wasm-raw 9936
 shell 14
 editor-load 6
+update-js 18
