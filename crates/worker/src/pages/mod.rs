@@ -889,7 +889,7 @@ async fn route(
         footer: Some(footer),
         menu: RefCell::new(None),
         menu_read: Cell::new(false),
-        sections: RefCell::new(Vec::new()),
+        sections: RefCell::new((String::new(), Vec::new())),
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
@@ -1225,8 +1225,8 @@ struct Pages<'a, S> {
     /// Whether the menu was asked for in this request: it is read at most once, and only by a
     /// page that prints it (`ensure_menu`), so redirects, feeds and 404s pay nothing.
     menu_read: Cell<bool>,
-    /// The sections, read with the menu (`ensure_sections`); empty until then.
-    sections: RefCell<Vec<source::Tag>>,
+    /// The sections with posts in a language, read with the menu (`ensure_sections`); empty until then.
+    sections: RefCell<(String, Vec<source::Tag>)>,
     /// The same for every site language, read on demand by the pages that link other
     /// languages' index pages.
     all_presence: RefCell<Option<Vec<IndexPresence>>>,
@@ -1262,17 +1262,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         if self.menu_read.replace(true) {
             return;
         }
-        self.ensure_sections().await;
         let s = self.settings;
-        let (Some(footer), false) = (&self.footer, s.menu.is_empty() && s.footer_menu.is_empty())
-        else {
-            return;
+        let reps = s.one_language();
+        let lang = match &self.footer {
+            Some(f) if !reps => f.lang.as_str(),
+            _ => s.lang.as_str(),
         };
-        let reps = self.settings.one_language();
-        let lang = if reps {
-            self.settings.lang.as_str()
-        } else {
-            footer.lang.as_str()
+        self.ensure_sections(lang, reps).await;
+        let (Some(_), false) = (&self.footer, s.menu.is_empty() && s.footer_menu.is_empty()) else {
+            return;
         };
         match menu::read(
             self.src,
@@ -1400,7 +1398,13 @@ impl<S: ReaderSource> Pages<'_, S> {
         });
         let (mut site, info) = other.unwrap_or_else(|| (self.site.clone(), self.info.clone()));
         site.indexes = indexes;
-        site.sections = sections::links(&self.sections.borrow(), menu_lang, &self.settings.lang);
+        {
+            let read = self.sections.borrow();
+            // Only the language they were read for: another's tag pages may not exist.
+            if read.0 == menu_lang {
+                site.sections = sections::links(&read.1, menu_lang, &self.settings.lang);
+            }
+        }
         (site.nav, site.footer_nav) = self.navs((lang, menu_lang), body, &site);
         // The original shown under another language's address (the not-translated page) names
         // the original as its canonical.

@@ -50,13 +50,29 @@ pub(super) async fn read(
         .collect())
 }
 
+/// The sections that have a published post in `lang` (as a tag's page does: one without would
+/// be a 404), in the owner's order. Two small queries: the flagged tags (at most 12, on
+/// `tags_section`) and their counter rows by primary key, the read the menu's tags use.
+pub(super) async fn visible<S: ReaderSource>(
+    src: &S,
+    lang: &str,
+    reps: bool,
+) -> plumblog_model::Result<Vec<Tag>> {
+    let all = src.sections().await?;
+    if all.is_empty() {
+        return Ok(all);
+    }
+    let ids: Vec<plumblog_model::TagId> = all.iter().map(|t| t.id).collect();
+    src.menu_tags(lang, &ids, reps).await
+}
+
 impl<S: ReaderSource> Pages<'_, S> {
-    /// Reads the sections: 1 small indexed query (`tags_section`, at most 12 rows), by the
-    /// pages that print a menu (`ensure_menu`), so redirects, feeds and 404s pay nothing. A
-    /// failed read is logged, leaves the list empty and keeps the page out of the cache.
-    pub(super) async fn ensure_sections(&self) {
-        match self.src.sections().await {
-            Ok(found) => *self.sections.borrow_mut() = found,
+    /// Reads the sections that have posts in `lang`, by the pages that print a menu
+    /// (`ensure_menu`), so redirects, feeds and 404s pay nothing. A failed read is logged,
+    /// leaves the list empty and keeps the page out of the cache.
+    pub(super) async fn ensure_sections(&self, lang: &str, reps: bool) {
+        match visible(self.src, lang, reps).await {
+            Ok(found) => *self.sections.borrow_mut() = (lang.to_owned(), found),
             Err(e) => {
                 warn(&format!("sections.read_failed detail={e}"));
                 self.complete.set(false);

@@ -40,8 +40,8 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 - Tags and series are ids: find or create them first (`/api/v1/tags`, `/api/v1/series`; lists are
   paged, follow `next_cursor`; tags by display name, series by slug; every row has `posts`, its
   published count, and `sort=posts` lists the most used first). Past the admin's first 1,000 tag suggestions, Create picks the existing tag.
-- A post's `tags` keep their order: the first is its primary section. Sections (menus, kickers) are
-  tags the owner flags (owner role only): `PATCH /api/v1/tags/{id}` `{"section":true}`; order `PUT /api/v1/tags/sections`.
+- A post's `tags` keep their order: the first is its primary section. The owner flags sections (`PATCH /api/v1/tags/{id}`
+  `{"section":true}`; order `PUT /api/v1/tags/sections`): one name in all languages, shown once it has a post there.
 - Delete: `POST /api/v1/posts/{id}/trash` (undo with `/restore`); `DELETE` only from the trash and only when the owner asked.
 - The answer may carry `warnings` (for example `markdown.math_invalid`): fix and save again.
 

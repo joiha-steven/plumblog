@@ -176,10 +176,13 @@ impl TaxonomyStore for MemoryStore {
                 p.version += 1;
                 published |= p.status == PostStatus::Published;
             }
-            let was_section = s
-                .tags
-                .remove(&from)
-                .is_some_and(|t| t.section_order.is_some());
+            // The merged tag keeps the section flag if either was a section: `into` takes
+            // `from`'s place unless it is one already.
+            let from_order = s.tags.remove(&from).and_then(|t| t.section_order);
+            let was_section = from_order.is_some();
+            if let Some(t) = s.tags.get_mut(&into).filter(|t| t.section_order.is_none()) {
+                t.section_order = from_order;
+            }
             s.tag_keys.remove(&from);
             if published || was_section {
                 s.bump();

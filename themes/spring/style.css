@@ -306,8 +306,8 @@ td:last-child, th:last-child { padding-right: 0; }
 .post-head .meta:has(+ .series) { margin-bottom: var(--s-2); }
 .meta.series > * + *::before { content: none; }
 /* Section kicker above a title. */
-.kicker{margin:0;font-size:var(--t-xs);color:var(--c-text-2)}
-.kicker a{padding:1.1em 1em;margin:0 -1em;color:var(--c-accent);text-decoration:none}
+.kicker{margin:0 0 .3em;font-size:var(--t-xs);color:var(--c-text-2)}
+.kicker a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:var(--c-accent);text-decoration:none}
 .standfirst { margin: .7em 0 0; font-size: var(--t-md); line-height: 1.55; color: var(--c-text-2); }
 /* Cover runs wider than the text on large screens. */
 .cover { margin: 2.25em 0 0; }

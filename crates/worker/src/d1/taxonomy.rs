@@ -268,6 +268,14 @@ impl TaxonomyStore for D1Store {
                 )?,
                 // A post that has both keeps its one link to `into` (`MERGE_LINKS_SQL`).
                 self.stmt("merge_tags_links", MERGE_LINKS_SQL, &[f.clone(), i])?,
+                // The merged tag keeps the section flag if either was a section: `into` takes
+                // `from`'s place unless it is one already (no change when `from` is plain).
+                self.stmt(
+                    "merge_tags_section",
+                    "UPDATE tags SET section_order = (SELECT section_order FROM tags WHERE id = ?1) \
+                     WHERE id = ?2 AND section_order IS NULL",
+                    &[f.clone(), bound(into.0)],
+                )?,
                 // The FK cascade removes `from`'s links.
                 // A section's list entry goes with it (before the delete reads its flag).
                 self.bump_if_section(from)?,

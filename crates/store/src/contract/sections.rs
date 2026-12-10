@@ -180,10 +180,10 @@ pub async fn sections_bump_the_version<S: Store>(db: &S) -> Check {
 }
 
 /// A section tag keeps its flag through a rename (a new slug included); deleting it removes it
-/// from the sections; merging `from` away leaves `into` as it was.
+/// from the sections; a merge keeps the flag if either tag had it (`into` takes `from`'s place).
 pub async fn sections_survive_rename_delete_merge<S: Store>(db: &S) -> Check {
     site_languages(db).await?;
-    let ids = many(db, 4).await?;
+    let ids = many(db, 5).await?;
     ok("set", db.set_sections(&[ids[0], ids[1], ids[2]]).await)?;
     let order = flag(db, ids[1]).await?;
     let v = version(db).await?;
@@ -210,20 +210,28 @@ pub async fn sections_survive_rename_delete_merge<S: Store>(db: &S) -> Check {
     eq!("deleted is out", sections(db).await?, vec![ids[1], ids[2]])?;
     version_is(db, "delete of a section", v + 1).await?;
     let v = v + 1;
-    // `into` unflagged stays unflagged, `from` flagged is gone.
+    // A merged tag keeps the section flag if either was a section: unflagged `into` takes the
+    // flagged `from`'s place.
     ok(
         "merge section into plain",
         db.merge_tags(ids[1], ids[3], T0).await,
     )?;
     eq!(
-        "from gone, into not a section",
+        "from gone, into takes its place",
         sections(db).await?,
-        vec![ids[2]]
+        vec![ids[3], ids[2]]
     )?;
     version_is(db, "merge of a section", v + 1).await?;
+    // Both sections: `into` keeps its own place.
     ok(
-        "merge plain into section",
+        "merge section into section",
         db.merge_tags(ids[3], ids[2], T0).await,
     )?;
-    eq!("into keeps its flag", sections(db).await?, vec![ids[2]])
+    eq!("into keeps its flag", sections(db).await?, vec![ids[2]])?;
+    // A plain `from` changes nothing about a section `into`.
+    ok(
+        "merge plain into section",
+        db.merge_tags(ids[4], ids[2], T0).await,
+    )?;
+    eq!("still the one section", sections(db).await?, vec![ids[2]])
 }
