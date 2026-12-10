@@ -1,0 +1,2 @@
+# why: editor/index.ts split into seven modules (#615): context objects and module boundaries cost bytes the minifier cannot fold. Measured locally against main 4267f421: editor 135693 -> 136339 (+646), editor load 192541 -> 193186 (+645); the other parts unchanged.
+editor-load 636
