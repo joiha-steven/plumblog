@@ -33,7 +33,7 @@ last_owner = "사이트에는 활성 소유자가 한 명 이상 있어야 해�
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "짧은 시간에 변경이 너무 많아요. 1분 뒤에 다시 시도해 주세요."
-daily_write_limit = "이 토큰이나 계정은 오늘 변경할 수 있는 한도를 모두 썼어요. 00:00 UTC 이후에 다시 쓸 수 있어요. 사이트 소유자는 이 한도를 올릴 수 있고, 로그인한 세션에서만 가능해요."
+daily_write_limit = "이 토큰이나 계정은 오늘 변경할 수 있는 한도를 모두 썼어요. 00:00 UTC 이후에 다시 쓸 수 있어요."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".

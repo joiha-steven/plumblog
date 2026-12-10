@@ -33,7 +33,7 @@ last_owner = "網站至少需要一位啟用中的擁有者。請先讓另一位
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短時間內的變更太多，請等一分鐘後再試。"
-daily_write_limit = "這個權杖或帳號今天的變更次數已達上限，UTC 00:00 後即可再次寫入。網站擁有者可以調高這個上限，但只能從已登入的工作階段進行。"
+daily_write_limit = "這個權杖或帳號今天的變更次數已達上限，UTC 00:00 後即可再次寫入。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".

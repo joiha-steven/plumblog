@@ -34,7 +34,7 @@ multilang_off = "Nhiều ngôn ngữ đang tắt, nên mọi bài đều ở ng�
 
 [error.api]
 rate_limited = "Quá nhiều thao tác trong một lúc. Chờ một phút rồi thử lại nhé."
-daily_write_limit = "Token hay tài khoản này đã dùng hết số lần được phép thay đổi trong hôm nay. Có thể ghi tiếp sau 00:00 UTC. Chủ blog có thể nâng giới hạn này, nhưng chỉ khi đã đăng nhập."
+daily_write_limit = "Token hay tài khoản này đã dùng hết số lần được phép thay đổi trong hôm nay. Có thể ghi tiếp sau 00:00 UTC."
 
 [error.media]
 daily_quota = "Mỗi ngày blog này nhận tối đa {limit} dữ liệu tải lên, hôm nay còn {left}. Giới hạn đặt lại lúc 00:00 UTC. Chủ blog có thể nâng giới hạn này ở Cài đặt > Chung (Giới hạn tải lên mỗi ngày), chỉ khi đã đăng nhập, không đổi được bằng API token."
@@ -584,7 +584,7 @@ seen_version = "/healthz trả lời bằng phiên bản {got}, không phải {w
 seen_theme_default = "/ được dựng bằng giao diện mặc định, không phải giao diện đã tải lên {want} (gói cũ, hoặc tệp giao diện không được phục vụ)"
 seen_theme_still = "/ vẫn được dựng bằng giao diện đã tải lên {got}, không phải giao diện mặc định"
 seen_theme_other = "/ được dựng bằng giao diện {got}, không phải {want}"
-fast_path_unseen = "Cảnh báo (deploy.fast_path_unseen): trang web trả lời, nhưng trong thời gian cho phép chưa có trang nào được phục vụ từ đường cache nhanh. Có thể cache còn nguội, hoặc yêu cầu rơi vào trung tâm dữ liệu khác. Bản triển khai vẫn giữ; nếu mọi trang vẫn chậm, hãy kiểm tra PLUMBLOG_THEME_TAG có khớp giao diện không."
+fast_path_unseen = "Cảnh báo (deploy.fast_path_unseen): blog trả lời, nhưng trong thời gian cho phép chưa có trang nào được phục vụ từ đường cache nhanh. Có thể cache còn nguội, hoặc yêu cầu rơi vào trung tâm dữ liệu khác. Bản triển khai vẫn giữ; nếu mọi trang vẫn chậm, hãy kiểm tra PLUMBLOG_THEME_TAG có khớp giao diện không."
 tag_doc_missing = "theme.json không nằm trong các tệp phiên bản này tải lên"
 tag_doc_changed = "theme.json đã đổi sau khi được liệt kê để tải lên"
 log_failed = "Lưu ý: không ghi được lần đưa lên này vào nhật ký hệ thống của blog: {error}"
@@ -765,7 +765,7 @@ from_help = "Ngày đầu, YYYY-MM-DD (mặc định: 7 ngày đã chốt trư�
 to_help = "Ngày cuối, YYYY-MM-DD, không sau hôm nay (mặc định: hôm qua)"
 post_help = "Xem một bài (mã số của bài): các ngày và mức độ đọc"
 json_help = "In số liệu dạng JSON, cho script"
-show_off = "Plugin thống kê đang tắt nên chưa có gì để hiện. Bật nó trong trang quản trị (Plugin); `blog guide analytics` có hướng dẫn."
+show_off = "Plugin thống kê đang tắt nên chưa có gì để hiện. Bật nó trong trang quản trị (Tiện ích); `blog guide analytics` có hướng dẫn."
 show_none = "Chưa có ngày nào đã chốt có thống kê từ {from} đến {to}. Lượt chạy ban đêm thêm ngày hôm qua ngay sau nửa đêm UTC."
 show_range = "Thống kê {from} đến {to}, chỉ các ngày đã chốt ({days} trên {of} ngày)."
 show_totals = "Người đọc {visitors} (người quay lại ở ngày khác được tính lại), lượt xem {views}. Đo được độ đọc ở {measured} lượt xem; trong đó {ended} đọc đến cuối. Thời gian đọc thực, trung vị: {median}."
@@ -883,7 +883,7 @@ file_value = "TỆP"
 yes_help = "Xác nhận: cơ sở dữ liệu sẽ bị thay bằng nội dung của tệp (với --media: các tệp ảnh R2 chưa có sẽ được tải lên)"
 bundle_help = "Lấy các bước nâng cấp cơ sở dữ liệu (migration) chạy sau khi nạp từ thư mục gói phát hành này, thay cho gói blog tự tải về"
 build_help = "Dựng gói trong kho mã plumblog và dùng các migration của nó (dành cho người đóng góp mã)"
-allow_other_site_help = "Khôi phục cả bản sao lưu của một blog khác (mã trang khác nhau)"
+allow_other_site_help = "Khôi phục cả bản sao lưu của một blog khác (mã blog khác nhau)"
 reset_credentials_help = "Chỉ đăng xuất mọi người, thu hồi mọi token API và xoá lời mời chưa dùng cùng các mã dùng một lần, như bước cuối của lần khôi phục (để làm xong một lần khôi phục mà bước này bị lỗi); cần --yes"
 media_help = "Đưa các tệp ảnh trong thư mục sao lưu trở lại R2, thay cho khôi phục cơ sở dữ liệu: chỉ những tệp cơ sở dữ liệu có ghi mà R2 chưa có; tệp R2 đã có thì không bao giờ bị ghi đè"
 from_help = "Thư mục sao lưu để đọc ảnh, dùng với --media (mặc định: backups/ trong thư mục này)"
@@ -1106,7 +1106,7 @@ backup_row_invalid = "Dòng media {id}: {reason}. Các tệp của dòng này kh
 backup_media_unwritable = "Không ghi được {path}: {reason}. Hãy sửa rồi chạy lại blog backup: lệnh sẽ làm tiếp từ chỗ dừng."
 backup_incomplete = "Bản sao lưu chưa đầy đủ: {failed} tệp bị lỗi và {missing} tệp bị thiếu (đã chép {objects} tệp). Các dòng phía trên nói rõ tệp nào; chạy lại blog backup để thử lại."
 backup_missing = "Bản sao lưu chưa đầy đủ: {missing} tệp mà cơ sở dữ liệu ghi nhận không có trong R2 ({list}), {failed} tệp bị lỗi, đã chép {objects} tệp. Nếu tệp nào cũng thiếu thì nhiều khả năng quyền R2 của token, bucket hoặc đường dẫn tệp bị sai, chứ không phải tệp đã mất. Hãy kiểm tra lại rồi chạy lại blog backup."
-admin_reset_foreign = "Chưa có gì thay đổi. Worker {worker} hoặc cơ sở dữ liệu của nó không mang dấu của thư mục này (biến {binding} và mã trang mà blog setup đã ghi), nên có thể đó là trang của người khác. Hãy chạy `blog setup` trong thư mục này một lần (lệnh không đổi gì đã có, chỉ ghi lại các dấu), rồi thử lại. Sau `blog restore --allow-other-site`, cơ sở dữ liệu mang mã trang và địa chỉ (origin) của trang kia: hãy chạy `blog setup --change-origin` (chạy `blog setup` không thôi sẽ bị từ chối vì đổi origin), lệnh này ghi lại mã trang và đặt lại origin của trang này."
+admin_reset_foreign = "Chưa có gì thay đổi. Worker {worker} hoặc cơ sở dữ liệu của nó không mang dấu của thư mục này (biến {binding} và mã blog mà blog setup đã ghi), nên có thể đó là trang của người khác. Hãy chạy `blog setup` trong thư mục này một lần (lệnh không đổi gì đã có, chỉ ghi lại các dấu), rồi thử lại. Sau `blog restore --allow-other-site`, cơ sở dữ liệu mang mã trang và địa chỉ (origin) của trang kia: hãy chạy `blog setup --change-origin` (chạy `blog setup` không thôi sẽ bị từ chối vì đổi origin), lệnh này ghi lại mã trang và đặt lại origin của trang này."
 admin_reset_unmarked = "Chưa có gì thay đổi. Worker {worker} chưa có biến {binding} (được dựng bằng bản blog cũ, hoặc đã quay về một bản trước khi có biến này), nên thư mục này chưa chứng minh được trang là của nó. Hãy chạy `blog setup` trong thư mục này (lệnh ghi lại dấu), rồi `blog deploy` (chỉ lần deploy mới đưa dấu lên Worker), rồi thử lại."
 admin_reset_unconfirmed = "Chưa có gì thay đổi. Nếu đúng ý bạn, chạy lại đúng lệnh đó kèm --yes."
 admin_reset_ambiguous = "Chưa có gì thay đổi. Blog có nhiều chủ ({list}): chọn người cần đặt lại bằng --login."
@@ -1419,7 +1419,7 @@ problem_hint = "Sửa các lỗi bên dưới rồi tải lại trang. Đây cũ
 about = "Đưa giao diện lên blog: kiểm tra, rồi đưa lên một phiên bản mới mang giao diện đó (tự quay lại nếu kiểm tra blog không đạt)"
 dir_help = "Thư mục giao diện (được kiểm tra trước; có lỗi là dừng)"
 default_help = "Quay về giao diện mặc định"
-pushing = "Đang tải giao diện lên {name} {version} ({hash})."
+pushing = "Đang tải lên giao diện {name} {version} ({hash})."
 default = "Đang chuyển về giao diện mặc định."
 
 [cli.theme.install]
@@ -1448,10 +1448,10 @@ target_value = "ID@VERSION"
 default_help = "Chuyển về giao diện mặc định đi kèm plumblog"
 default = "Đang dùng giao diện mặc định"
 err_target = "\"{target}\" không phải id@version. Viết như ban/giao-dien@1.2.0."
-err_not_installed = "Phiên bản giao diện này chưa được cài trên trang. Xem `blog theme installed`."
+err_not_installed = "Phiên bản giao diện này chưa được cài trên blog. Xem `blog theme installed`."
 
 [cli.theme.installed]
-about = "Liệt kê các giao diện đã cài trên trang"
+about = "Liệt kê các giao diện đã cài trên blog"
 empty = "Blog chưa cài giao diện nào."
 col_id = "Giao diện"
 col_version = "Phiên bản"
@@ -1531,7 +1531,7 @@ too_large = "lớn hơn {max} byte"
 not_utf8 = "không phải văn bản UTF-8"
 bad_name = "tên \"{name}\" trong theme.toml không phải tên giao diện hợp lệ (chữ thường, chữ số, _ và -, bắt đầu bằng một chữ cái)"
 copy_holds_other = "{path} đang chứa một giao diện khác ({hash})"
-served_not_utf8 = "{path} trên trang không phải văn bản UTF-8"
+served_not_utf8 = "{path} trên blog không phải văn bản UTF-8"
 served_other = "blog đang phục vụ giao diện {served}, nhưng bản ghi đưa lên ghi {recorded}"
 document_too_large = "theme.json sẽ nặng {size} byte; giới hạn là {max} (Worker sẽ không tải nó)"
 
@@ -1570,7 +1570,7 @@ no_hosts = "Plugin này không khai trang ngoài nào."
 signed = "Đã ký bằng khoá {key}."
 unsigned = "File zip này chưa ký, nên không có gì chứng minh ai làm ra nó. Plugin chạy trên mọi trang của blog: chỉ cài plugin từ người bạn tin."
 not_active = "Plugin chưa được dùng. Dùng nó bằng `blog plugin use {id}@{version}`."
-active = "Đang dùng phiên bản này. Bật plugin trong Cài đặt > Plugin nếu chưa bật."
+active = "Đang dùng phiên bản này. Bật plugin trong Cài đặt > Tiện ích nếu chưa bật."
 err_folder = "{path} là thư mục. Đóng gói trước bằng `blog plugin pack`, rồi cài file zip."
 err_forbidden = "Blog không nhận token này, hoặc token không được quản lý plugin (cần quyền theme.manage và plugin.manage). Dùng token chủ blog tạo bằng `blog token create`."
 
@@ -1581,11 +1581,11 @@ off_help = "Thôi dùng plugin này (ghi id); các phiên bản vẫn được g
 off_value = "ID"
 off = "Đã thôi dùng {id}. Dùng lại bằng `blog plugin use`."
 err_target = "\"{target}\" không phải id@version. Viết như ban/plugin-cua-ban@1.2.0."
-err_not_installed = "Phiên bản plugin này chưa được cài trên trang. Xem `blog plugin installed`."
+err_not_installed = "Phiên bản plugin này chưa được cài trên blog. Xem `blog plugin installed`."
 err_conflict = "Blog không dùng được plugin này: một plugin đang dùng khác trùng tên, hoặc đã dùng đủ 16 plugin. Thôi dùng một plugin bằng `blog plugin use --off <id>` (xem `blog plugin installed`)."
 
 [cli.plugin.installed]
-about = "Liệt kê các plugin đã cài trên trang"
+about = "Liệt kê các plugin đã cài trên blog"
 empty = "Blog chưa cài plugin nào."
 col_id = "Plugin"
 
@@ -3359,7 +3359,7 @@ fix = "Thêm `[typography]` vào theme.toml: `level0 = 1` cùng `font`, `size`, 
 
 [typography.finding.level0_incomplete]
 what = "Giao diện chưa khai báo `{field}`."
-fix = "Khai báo `font`, `size`, `leading` và `measure` trong `[typography]` cùng `level0 = 1`, để trình soạn khớp với theme."
+fix = "Khai báo `font`, `size`, `leading` và `measure` trong `[typography]` cùng `level0 = 1`, để trình soạn khớp với giao diện."
 
 [typography.error]
 unknown_set = "`font_set = \"{set}\"` không phải bộ chữ có trong phiên bản này."

@@ -33,7 +33,7 @@ last_owner = "El sitio necesita al menos un propietario activo. Haz propietario 
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "Se han hecho demasiados cambios en poco tiempo. Espera un minuto e inténtalo de nuevo."
-daily_write_limit = "Este token o esta cuenta ha hecho hoy todos los cambios permitidos. Podrá volver a escribir después de las 00:00 UTC. El propietario del sitio puede subir este límite, solo desde una sesión iniciada."
+daily_write_limit = "Este token o esta cuenta ha hecho hoy todos los cambios permitidos. Podrá volver a escribir después de las 00:00 UTC."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
