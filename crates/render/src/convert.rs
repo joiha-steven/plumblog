@@ -51,11 +51,16 @@ fn declarations(
     let one = |t: toml::Table| {
         Declaration::deserialize(toml::Value::Table(t)).map_err(|e| format!("[typography]: {e}"))
     };
-    let mut out = vec![(None, one(base.clone())?)];
-    let Some(styles) = styles else { return Ok(out) };
+    let mut tables = vec![(None, base.clone())];
+    let Some(styles) = styles else {
+        return Ok(vec![(None, one(base)?)]);
+    };
     let by_option = styles
         .as_table()
         .ok_or("[typography.styles]: a table is expected")?;
+    // A table for a toggle that is on (`[typography.styles.system_fonts.true]`) lies over the theme's own:
+    // the key is `+<option>:true`. The renderer lays its font tokens over whatever style is picked.
+    let mut toggles = Vec::new();
     for (option, values) in by_option {
         let values = values
             .as_table()
@@ -64,12 +69,34 @@ fn declarations(
             let over = over.as_table().ok_or(format!(
                 "[typography.styles.{option}.{value}]: a table is expected"
             ))?;
+            if value == "true" {
+                toggles.push((option, over));
+                continue;
+            }
             let mut merged = base.clone();
             merged.extend(over.clone());
-            out.push((Some(format!("{option}:{value}")), one(merged)?));
+            tables.push((Some(format!("{option}:{value}")), merged));
         }
     }
-    Ok(out)
+    for (option, over) in toggles {
+        let mut merged = base.clone();
+        merged.extend(over.clone());
+        tables.push((Some(format!("+{option}:true")), merged));
+    }
+    tables.into_iter().map(|(k, t)| Ok((k, one(t)?))).collect()
+}
+
+/// Whether `key` (`option:true`) names a toggle the theme's `[options.<option>]` declares.
+fn toggle_offered(manifest: &toml::Table, key: &str) -> bool {
+    key.split_once(':').is_some_and(|(option, value)| {
+        value == "true"
+            && manifest
+                .get("options")
+                .and_then(|o| o.get(option))
+                .and_then(|o| o.get("type"))
+                .and_then(toml::Value::as_str)
+                == Some("toggle")
+    })
 }
 
 /// Whether `key` (`option:value`) names a choice the theme's `[options.<option>]` offers, so a
@@ -124,7 +151,7 @@ pub fn typography_floor(src: &str) -> Vec<(Option<String>, Vec<plumblog_typograp
     let Some(Ok(decls)) = table.get("typography").map(declarations) else {
         return Vec::new();
     };
-    decls
+    let all: Vec<_> = decls
         .into_iter()
         .filter_map(|(style, d)| {
             let prepared = Prepared::new(&d, "{{fonts}}").ok()?;
@@ -144,6 +171,20 @@ pub fn typography_floor(src: &str) -> Vec<(Option<String>, Vec<plumblog_typograp
                 .collect();
             Some((style, found))
         })
+        .collect();
+    // A toggle's table over a style (`book+system_fonts:true`) says nothing new when it carries
+    // the same numbers: the style's own finding already names them.
+    all.iter()
+        .filter(|(k, f)| {
+            let Some((base, _)) = k.as_deref().and_then(|k| k.rsplit_once('+')) else {
+                return true;
+            };
+            let base = (!base.is_empty()).then(|| base.to_owned());
+            all.iter()
+                .find(|(b, _)| *b == base)
+                .is_none_or(|(_, bf)| format!("{bf:?}") != format!("{f:?}"))
+        })
+        .cloned()
         .collect()
 }
 
@@ -161,11 +202,22 @@ fn style_shape(
     decls: &[(Option<String>, plumblog_typography::Declaration)],
 ) -> Vec<plumblog_typography::Error> {
     use plumblog_typography::Error;
-    let keys: Vec<&String> = decls.iter().filter_map(|(k, _)| k.as_ref()).collect();
-    if keys.is_empty() {
+    let all: Vec<&String> = decls.iter().filter_map(|(k, _)| k.as_ref()).collect();
+    if all.is_empty() {
         return Vec::new();
     }
+    // `<other>+<toggle>:true`: the toggle's table over another; the toggle must be offered.
+    let (combined, keys): (Vec<&String>, Vec<&String>) =
+        all.into_iter().partition(|k| k.contains('+'));
     let mut out = Vec::new();
+    for key in combined {
+        let toggle = key.rsplit_once('+').map(|(_, t)| t).unwrap_or_default();
+        if !toggle_offered(manifest, toggle) {
+            out.push(plumblog_typography::Error::StyleNotOffered(
+                toggle.to_owned(),
+            ));
+        }
+    }
     if decls[0].1.engine.is_none() {
         out.push(Error::StylesNeedEngine);
     }
@@ -182,6 +234,24 @@ fn style_shape(
             .map(|k| Error::StyleNotOffered(k.clone())),
     );
     out
+}
+
+/// The first `:root{...}` block of a variable sheet cut to its font tokens: what a toggle's set
+/// lays over a style's type (sizes, leading and measure stay the style's).
+fn font_tokens(vars: &str) -> String {
+    let block = vars
+        .strip_prefix(":root{")
+        .and_then(|r| r.split_once('}'))
+        .map_or("", |(b, _)| b);
+    let keep: Vec<&str> = block
+        .split(';')
+        .filter(|d| {
+            ["--ty-font:", "--ty-head-font:", "--ty-mono:"]
+                .iter()
+                .any(|k| d.starts_with(k))
+        })
+        .collect();
+    format!(":root{{{};}}", keep.join(";"))
 }
 
 /// The engine's refusal as the `[typography]: key params` line a caller reports.
@@ -253,6 +323,14 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         .filter_map(|(k, d)| Some((k.as_ref()?, d)))
     {
         let p = Prepared::new(style, "{{fonts}}").map_err(|e| refused(&e))?;
+        if key.starts_with('+') {
+            // A toggle swaps the font set only: the font tokens, no faces, no preload.
+            by_style.insert(
+                key.clone(),
+                serde_json::json!({ "vars_css": font_tokens(p.vars_css()) }),
+            );
+            continue;
+        }
         let (preload, preload_by_lang) = preload_lists(&p);
         by_style.insert(
             key.clone(),

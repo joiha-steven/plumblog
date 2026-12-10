@@ -45,7 +45,8 @@ impl Fonts {
     pub(crate) fn for_styles(&self, asset: &dyn Fn(&str) -> String) -> BTreeMap<String, Fonts> {
         let urls = |v: &[String]| v.iter().map(|p| asset(p)).collect::<Vec<_>>();
         let fonts_url = asset("assets/fonts");
-        self.by_style
+        let mut map: BTreeMap<String, Fonts> = self
+            .by_style
             .iter()
             .map(|(key, f)| {
                 let fonts = Fonts {
@@ -72,7 +73,36 @@ impl Fonts {
                 };
                 (key.clone(), fonts)
             })
-            .collect()
+            .collect();
+        self.add_toggled_editor_sheets(&mut map, &fonts_url);
+        map
+    }
+
+    /// The editor's sheet for a style with a font-set toggle on: the style's own variables (the
+    /// theme's when none) and the toggle's font tokens after them, no font rules (the admin has
+    /// the system set's files: none). Stored under the look's key (`style+toggle:true`), read
+    /// only by `Theme::editor_css`.
+    fn add_toggled_editor_sheets(&self, map: &mut BTreeMap<String, Fonts>, fonts_url: &str) {
+        let overlays: Vec<(String, String)> = map
+            .iter()
+            .filter(|(k, _)| k.starts_with('+'))
+            .filter_map(|(k, f)| Some((k.clone(), f.vars_css.clone()?)))
+            .collect();
+        let bases: Vec<(String, Option<String>)> =
+            std::iter::once((String::new(), self.editor_css.clone()))
+                .chain(
+                    map.iter()
+                        .filter(|(k, _)| !k.starts_with('+'))
+                        .map(|(k, f)| (k.clone(), f.vars_css.clone())),
+                )
+                .collect();
+        for (over, tokens) in &overlays {
+            for (style, vars) in &bases {
+                let both = format!("{}{tokens}", vars.as_deref().unwrap_or_default());
+                let sheet = crate::editor_css::for_theme(Some(&both), None, true, fonts_url);
+                map.entry(format!("{style}{over}")).or_default().editor_css = Some(sheet);
+            }
+        }
     }
 }
 
@@ -84,4 +114,15 @@ pub(crate) fn faces_of<'a>(own: Option<&'a Fonts>, theme: &'a str) -> &'a str {
 /// The picked style's whole variable block (after the theme's), or nothing.
 pub(crate) fn vars_of(own: Option<&Fonts>) -> &str {
     own.and_then(|f| f.vars_css.as_deref()).unwrap_or_default()
+}
+
+/// A look's font key split in the picked style's (`option:value`) and a toggle's (`+toggle:true`,
+/// laid over the style: its set replaces the style's fonts, the style's numbers stay).
+pub(crate) fn split_key(key: Option<&str>) -> (Option<&str>, Option<&str>) {
+    let Some(key) = key else { return (None, None) };
+    match key.find('+') {
+        Some(0) => (None, Some(key)),
+        Some(i) => (Some(&key[..i]), Some(&key[i..])),
+        None => (Some(key), None),
+    }
 }

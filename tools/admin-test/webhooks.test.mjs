@@ -356,6 +356,16 @@ test("creating sends the url and the events in API order, shows the secret once,
   assert.ok(!s.box.textContent.includes("whsec_SECRET"));
 });
 
+test("a webhook can ask for waiting comments, named in plain words, and it is sent as comment.pending", async () => {
+  const s = await ready();
+  const form = await addForm(s);
+  assert.ok(form.textContent.includes(T("event_comment_pending")), "the option is offered with its own words");
+  type($(form, "input[type=url]"), "https://new.example.com/h");
+  tickBox(form, "comment.pending");
+  await submit(form);
+  assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/webhooks", body: { url: "https://new.example.com/h", events: ["comment.pending"] } }]);
+});
+
 test("an empty address or no event is caught before any call, under its field", async () => {
   const s = await ready();
   const form = await addForm(s);

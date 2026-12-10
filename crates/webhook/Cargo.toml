@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+plumblog-comments.workspace = true
 plumblog-model.workspace = true
 plumblog-syslog.workspace = true
 plumblog-store.workspace = true

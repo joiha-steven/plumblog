@@ -11,7 +11,7 @@ import { after, before, describe, test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
 import { contentVersion, r2Row, renameR2, versionId } from "./r2.mjs";
-import { DAILY, NORMAL, createHook, cron, duePosts, gate, gateRuns, receiver } from "./subreq.mjs";
+import { DAILY, NORMAL, createHook, cron, duePosts, gate, gateRuns, jobRuns, receiver } from "./subreq.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The pre-render's done marker: the version, then `-y` while a stored this_year is live (pages::year). */
@@ -123,7 +123,7 @@ describe("cron gate", () => {
     await untilDone(w);
   });
 
-  test("the stats rollup window loads the wasm with no gate call once the read token is set; the wasm checks the days", async () => {
+  test("the stats rollup window loads the wasm once the read token is set, after the gate's one query; the wasm checks the days", async () => {
     // A non-hex account id: the wasm's rollup refuses it before any fetch (stats::client), so
     // this file never calls the real SQL API.
     const stats = { STATS_ACCOUNT_ID: "not-an-account", STATS_READ_TOKEN: "t", PLUMBLOG_SITE_ID: "dev" };
@@ -131,8 +131,10 @@ describe("cron gate", () => {
     const later = DAILY - 100 * 60_000; // 01:32, past the window
     await fresh(stats);
     assert.deepEqual(await fire(w, later), { idle: true, why: "", calls: 2 }, "past the window");
-    assert.deepEqual(await fire(w, window), { idle: false, why: "stats", calls: 0 }, "due before any call");
+    // One D1 query (no R2 head): it tells the wasm no comment notice is due.
+    assert.deepEqual(await fire(w, window), { idle: false, why: "stats", calls: 1 }, "due, after the one query");
     assert.equal(await wasmLoaded(w), true);
+    assert.equal(jobRuns(w, "comments.notify").length, 0, "no comment.pending subscriber: the notice job is skipped, no read");
     assert.match(w.log(), /stats\.rollup skipped: STATS_ACCOUNT_ID missing or malformed/);
     await fresh({ ...stats, STATS_READ_TOKEN: "" });
     assert.equal((await fire(w, window)).idle, true, "no read token: the window is not a reason");

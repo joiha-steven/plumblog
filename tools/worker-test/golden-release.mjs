@@ -27,9 +27,11 @@ export const RELEASES = JSON.parse(readFileSync(join(ROOT, "tools/worker-test/fi
 // the owner's data; diff() reports anything else new. 0041: comments by signed-in commenters.
 // 0033/0037: packages; a release before them has none, and the test asserts none appear.
 // 0042: tags.section_order, NULL for every old tag.
+// 0043: webhooks.comment_cursor, the newest waiting comment at upgrade (0 when none waits).
 export const UPGRADE_ADDS = {
   ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
   "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",
+  "webhook comment_cursor": "0043_comment_notices.sql: a new column; an old webhook starts at the newest waiting comment (0 when none)",
   "site packages": "0033_packages.sql, 0037_plugin_packages.sql: the release had no packages",
 };
 

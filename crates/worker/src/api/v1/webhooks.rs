@@ -7,7 +7,7 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{LastDelivery, Webhook, WebhookStore};
 use plumblog_syslog::EventKind;
-use plumblog_webhook::{Policy, WebhookEvent, create_webhook, rotate_secret, ssrf};
+use plumblog_webhook::{Birth, Policy, WebhookEvent, create_webhook, rotate_secret, ssrf};
 
 use super::Input;
 use super::invalid;
@@ -147,6 +147,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let events = parse_events(input)?;
     let pol = policy(&ctx.env);
     let raw = key(ctx).await?;
+    let cursor = crate::webhooks::start_cursor(&ctx.store, &events).await?;
     let made = create_webhook(
         &ctx.store,
         &WebCrypto,
@@ -154,7 +155,10 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         url,
         &events,
         pol,
-        ctx.now,
+        Birth {
+            now_ms: ctx.now,
+            comment_cursor: cursor,
+        },
     )
     .await
     .map_err(|e| {
@@ -198,6 +202,10 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let enabled = input.bool("enabled").unwrap_or(w.enabled);
     if w.enabled != enabled {
         w.enabled = enabled;
+        if enabled {
+            // Back on: what waited meanwhile is not announced as news (the cursor only rises).
+            w.comment_cursor = crate::webhooks::start_cursor(&ctx.store, &events(&w)).await?;
+        }
         ctx.store.update_webhook(&w).await?;
         let action = if enabled {
             "webhook.enable"
@@ -277,6 +285,7 @@ mod tests {
             secret: "v1:sealed-secret-text".into(),
             enabled: true,
             created_at: 9,
+            comment_cursor: 0,
         }
     }
 
