@@ -5,7 +5,7 @@ import { PERMISSION_ROLES, ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
-import { canModerate } from "./comments/logic";
+import { canModerate, pendingBadge } from "./comments/logic";
 import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
 import { seg, versionLink } from "./seg";
@@ -42,10 +42,6 @@ export function knownRole(): Role | undefined {
  * existing frame is kept and the new page waits hidden for `reveal`. `role` stands in for `me`
  * (the last known role) when the account check has not answered or failed.
  */
-/** The pending-count module once it has loaded (main.ts, after the first paint): a nav drawn later paints its count at once. */
-let pendingBadge: typeof import("./comments/pending") | undefined;
-export const havePending = (m: typeof import("./comments/pending")): void => void (pendingBadge = m);
-
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
   const as = me?.role ?? role;
   const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
