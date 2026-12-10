@@ -9,6 +9,8 @@
 .pk-name { font: var(--type-item-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-meta { display: flex; flex-wrap: wrap; column-gap: var(--sp-8); font: var(--type-meta); color: var(--muted); }
 .pk-meta > span + span::before { content: "\00b7"; margin-inline-end: var(--sp-8); }
+/* An update's changelog: the author's plain text, line breaks kept; a long one scrolls inside the question. */
+.pk-news { white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 40vh; overflow-y: auto; }
 .acct-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding: var(--sp-16); border-radius: var(--r-16); background: var(--field); border: 1px solid var(--line); }
 .reauth { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
 .reauth-seg { display: flex; }

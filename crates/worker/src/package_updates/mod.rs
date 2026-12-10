@@ -7,11 +7,11 @@
 //! would tell the publisher this site exists), and the request carries nothing of the site
 //! (`fetch`). Best effort: a failure is logged with a code and cached for the id, never raised.
 
-mod fetch;
+pub(crate) mod fetch;
 mod index;
 #[cfg(test)]
 mod perf;
-mod plan;
+pub(crate) mod plan;
 
 use plumblog_model::ErrorCode;
 use plumblog_model::api::ANONYMITY_SETTING;

@@ -118,6 +118,7 @@
 | PUT | `/api/v1/packages/blobs/{sha}` | token or session, `theme.manage` | write counter |
 | POST | `/api/v1/packages/themes` | token or session, `theme.manage` | write counter |
 | POST | `/api/v1/packages/zip` | token or session, `theme.manage` | write counter |
+| POST | `/api/v1/packages/update` | session, `theme.manage` | write counter |
 | PUT | `/api/v1/packages/themes/active` | token or session, `theme.manage` | write counter |
 | PUT | `/api/v1/packages/plugins/active` | token or session, `plugin.manage` | write counter |
 | DELETE | `/api/v1/packages/themes/{author}/{name}/{version}` | token or session, `theme.manage` | write counter |
