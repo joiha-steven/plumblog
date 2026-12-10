@@ -598,6 +598,10 @@ describe("seeded site", () => {
     assert.equal(bob.status, 200, bob.text);
     const bobDevice = bob.deviceCookie.split(";")[0];
     assertError(await login("192.0.2.75", bobDevice, { turnstile_token: "pass" }), 429, "auth.locked");
+    // The same cookie spelled with leading zeros is no cookie, so it cannot open a second budget.
+    const [at, uid, mac] = device.split("=")[1].split(".");
+    assertError(await login("192.0.2.76", `__Host-plumblog_device=${at}.0${uid}.${mac}`, { turnstile_token: "pass" }), 429, "auth.locked");
+    assertError(await login("192.0.2.77", `__Host-plumblog_device=0${at}.${uid}.${mac}`, { turnstile_token: "pass" }), 429, "auth.locked");
     // A made-up device cookie is no use.
     assertError(await login("192.0.2.73", "__Host-plumblog_device=1.AAAA", { turnstile_token: "pass" }), 429, "auth.locked");
   });

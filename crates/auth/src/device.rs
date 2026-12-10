@@ -1,9 +1,10 @@
 //! The known-device cookie (docs/decisions/2026-12-03-auth-hardening.md): set at
 //! every successful sign-in, it marks a browser that signed in before. Such a browser is not
 //! counted by the site-wide sign-in cap, so a flood from many addresses cannot lock its owner
-//! out; it still counts against the per-address and per-login limits. The value is the issue
-//! time and an HMAC-SHA256 of it under a per-site key that never leaves the Worker, so it cannot
-//! be forged without that key. It names no user: it only says "this browser signed in here".
+//! out; it still counts against the per-address limit and, for the account it names, a per-login
+//! limit of its own. The value is the issue time, the id of the account it was issued to and an
+//! HMAC-SHA256 of both under a per-site key that never leaves the Worker, so it cannot be forged
+//! or moved to another account without that key.
 
 use crate::base64url;
 use crate::sha256::sha256;
@@ -62,7 +63,14 @@ fn parts(value: &str) -> Option<(i64, Option<i64>, &str)> {
     if it.next().is_some() {
         return None;
     }
-    let digits = |s: &str| !s.is_empty() && s.len() <= 16 && s.bytes().all(|b| b.is_ascii_digit());
+    // No leading zeros: each (time, account) has exactly one spelling, so a value cannot be
+    // respelled into a second sign-in budget.
+    let digits = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 16
+            && s.bytes().all(|b| b.is_ascii_digit())
+            && (s == "0" || !s.starts_with('0'))
+    };
     if !digits(at) {
         return None;
     }
@@ -172,6 +180,17 @@ mod tests {
             "another account's id on the same MAC"
         );
         assert_eq!(named(&key, &format!("{now}.5.{mac}"), now), None);
+        assert_eq!(
+            named(&key, &format!("{now}.04.{mac}"), now),
+            None,
+            "zero-padded id"
+        );
+        assert_eq!(
+            named(&key, &format!("0{now}.4.{mac}"), now),
+            None,
+            "zero-padded time"
+        );
+        assert!(!verify(&key, &format!("{now}.004.{mac}"), now));
         for bad in [
             "",
             ".",
