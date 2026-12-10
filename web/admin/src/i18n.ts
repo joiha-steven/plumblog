@@ -33,11 +33,10 @@ export function loadArea(area: string): Promise<void> {
   let p = areas.get(area);
   if (p === undefined) {
     const target = strings;
-    const sheet = loadSheet(area);
-    const started: Promise<void> = readArea(boot.lang, area).then((tx) => {
+    // Both start at once; the first failure rejects and `all` handles the other, so offline logs one error.
+    const started: Promise<void> = Promise.all([readArea(boot.lang, area), loadSheet(area)]).then(([tx]) => {
       Object.assign(target.messages, tx.messages);
       Object.assign(target.fallback, tx.fallback);
-      return sheet;
     });
     areas.set(area, started);
     started.catch(() => {

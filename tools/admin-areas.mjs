@@ -45,9 +45,14 @@ export function hashAreas(dir, cssDir) {
     const sheet = cssDir && existsSync(join(cssDir, `${area}.css`)) ? join(cssDir, `${area}.css`) : null;
     if (sheet) h.update("css\0").update(readFileSync(sheet));
     // A sheet area's hash starts with `s` (not a hex digit), so the shell knows which areas have a sheet without a list.
-    areas[area] = (sheet ? "s" : "") + h.digest("hex").slice(0, 8);
+    areas[area] = (sheet ? "s" : "") + h.digest("hex").slice(0, 7);
     if (sheet) renameSync(sheet, join(cssDir, `${area}-${areas[area]}.css`));
     for (const lang of langs) renameSync(join(dir, lang, `${area}.js`), join(dir, lang, `${area}-${areas[area]}.js`));
+  }
+  // A sheet no area claims would never be renamed or loaded: its screen would run without its style, silently.
+  if (cssDir) {
+    const unused = readdirSync(cssDir).filter((f) => /^\w+\.css$/.test(f));
+    if (unused.length) throw new Error(`${cssDir}: page sheet(s) ${unused.join(", ")} match no text area (a sheet is named after its area, crates/i18n admin)`);
   }
   return { langs, areas };
 }

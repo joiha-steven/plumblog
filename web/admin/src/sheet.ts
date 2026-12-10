@@ -5,14 +5,13 @@
  * load rejects into the screen's "could not load" state and is asked for again on retry.
  */
 export function loadSheet(name: string): Promise<void> {
-  // Tests build without the map: their DOM has no stylesheets to wait for.
-  if (typeof AREA_HASHES === "undefined" || AREA_HASHES.areas[name]?.[0] !== "s") return Promise.resolve();
+  if (AREA_HASHES.areas[name]?.[0] !== "s") return Promise.resolve();
   return new Promise<void>((ok, fail) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = `/admin/css/${name}-${AREA_HASHES.areas[name]}.css`;
-    link.onload = () => ok();
-    link.onerror = () => fail(new Error(link.href));
+    link.onload = ok as () => void;
+    link.onerror = () => fail(link.href);
     document.head.append(link);
   });
 }

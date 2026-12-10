@@ -206,3 +206,40 @@ test("offline in a Settings section: that section says it could not load, the re
   await settle();
   assert.ok(!box.querySelector("[role=alert] > .empty"));
 });
+
+test("an area with a page sheet waits for the sheet; offline, text and sheet both failing reject once and leave nothing unhandled", async () => {
+  const was = globalThis.AREA_HASHES;
+  globalThis.AREA_HASHES = { langs: ["en"], areas: { users: "s1234567" } };
+  const appended = [];
+  const head = document.head;
+  const realAppend = head.append.bind(head);
+  head.append = (link) => appended.push(link);
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    // Online: the screen's promise stays pending until the sheet's load event.
+    m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, CORE, loader().fn);
+    let done = false;
+    const p = m.loadArea("users").then(() => (done = true));
+    await settle();
+    assert.equal(appended.length, 1);
+    assert.equal(appended[0].getAttribute("href"), "/admin/css/users-s1234567.css");
+    assert.equal(done, false, "not ready before the sheet has loaded");
+    appended[0].dispatchEvent(new win.Event("load"));
+    await p;
+    assert.equal(done, true);
+    // Offline: both fail, the area rejects once, and the second failure is not an unhandled rejection.
+    m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, CORE, loader(() => true).fn);
+    const q = m.loadArea("users");
+    await settle();
+    appended[1].dispatchEvent(new win.Event("error"));
+    await assert.rejects(q);
+    await settle();
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    head.append = realAppend;
+    globalThis.AREA_HASHES = was;
+  }
+});
