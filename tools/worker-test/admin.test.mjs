@@ -147,7 +147,7 @@ test("each language's UI text is a static module with English behind it", async 
 
 test("each area's UI text is a hashed, immutable module per language, listed in the service worker and named in the shell", async () => {
   const sw = await (await fetch(`${worker.url}/admin/sw.js`)).text();
-  const listed = [...sw.matchAll(/\/admin\/i18n\/([\w-]+)\/(\w+)-([0-9a-f]{10})\.js/g)].map((m) => [m[1], m[2], m[0], m[3]]);
+  const listed = [...sw.matchAll(/\/admin\/i18n\/([\w-]+)\/(\w+)-(s?[0-9a-f]{7})\.js/g)].map((m) => [m[1], m[2], m[0], m[3]]);
   const langs = [...new Set(listed.map(([l]) => l))].sort();
   const areas = [...new Set(listed.map(([, a]) => a))].sort();
   // Every language the build has a locale file for (`zh-hans` has a hyphen).
@@ -183,9 +183,19 @@ test("each area's UI text is a hashed, immutable module per language, listed in 
   const html = await (await fetch(`${worker.url}/admin/`)).text();
   const shellFiles = ["/admin/app.js", ...[...html.matchAll(/rel="modulepreload" href="(\/admin\/chunks\/[^"]+)"/g)].map((m) => m[1])];
   const shellJs = (await Promise.all(shellFiles.map(async (f) => (await fetch(worker.url + f)).text()))).join("\n");
-  assert.ok(shellJs.includes(named("en", "editor").match(/-([0-9a-f]{10})\.js$/)[1]), "the shell embeds the editor area's hash");
+  assert.ok(shellJs.includes(named("en", "editor").match(/-(s?[0-9a-f]{7})\.js$/)[1]), "the shell embeds the editor area's hash");
   const old = await fetch(`${worker.url}/admin/i18n/en/editor.js`);
   assert.equal(old.status, 404);
+  // A page sheet carries its area's hash (an `s` marks the area), is precached and cached for a year (#587).
+  const sheets = [...sw.matchAll(/\/admin\/css\/(\w+)-(s[0-9a-f]{7})\.css/g)];
+  assert.ok(sheets.some((m) => m[1] === "settings") && sheets.some((m) => m[1] === "media"), "the service worker lists the page sheets");
+  for (const [path, name, hash] of sheets) {
+    assert.ok(named("en", name).includes(`-${hash}.js`), `${name}: the sheet and the text share one hash`);
+    const res = await fetch(`${worker.url}${path}`);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get("content-type"), /css/, path);
+    assert.equal(res.headers.get("cache-control"), "public, max-age=31536000, immutable", path);
+  }
 });
 
 test("hashed chunks (the editor) are cached for a year", async () => {
