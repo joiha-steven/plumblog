@@ -1041,6 +1041,10 @@ turnstile_create = "Turnstileウィジェットを作成する"
 turnstile_list = "Turnstileウィジェットを一覧表示する"
 turnstile_get = "Turnstileウィジェットを読み取る"
 
+[cli.warn]
+env_readable = "警告: .env にCloudflareのトークンがあり、このコンピューターの他のユーザーも読み取りや変更ができます。`chmod 600 .env` を実行して、自分だけがアクセスできるようにしてください。"
+env_in_git = "警告: .env にCloudflareのトークンがあり、このファイルを無視しないgitリポジトリの中にあるため、コミットされる恐れがあります。`.env` を .gitignore に追加してください。"
+
 [cli.error]
 rerender_release_mismatch = "何も変更していません。このblogは{release}ですが、このフォルダーの記録ではサイトが配信しているのは{serving}です。そのため、ここでレンダリングした投稿が、サイトが保存時にレンダリングするものと異なる可能性があります。サイトのほうが新しいリリースなら、先に`blog update`を実行してください。そのあと`blog deploy`を実行し（サイトがblogと同じリリースになります）、もう一度これを実行してください。"
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
@@ -1838,6 +1842,7 @@ env_token = "<the token>"
 env_account = "<account id, optional when the token sees one account>"
 step_check = "6. 動作を確認します："
 never_share = "トークンをチャット、issue、コミットするファイルに貼り付けないでください。漏えいした場合は、APIトークンのページで再発行してください。"
+keep_private = ".env ファイルは非公開にしてください。`chmod 600 .env` で自分だけが読めるようにし、gitには入れないでください(.gitignore に `.env` を追加)。他のユーザーが読める状態だと `blog` が警告します。"
 
 [admin.settings]
 leave_title = "保存せずに移動しますか？"

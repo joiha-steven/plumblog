@@ -1041,6 +1041,10 @@ turnstile_create = "crear el widget de Turnstile"
 turnstile_list = "listar los widgets de Turnstile"
 turnstile_get = "leer el widget de Turnstile"
 
+[cli.warn]
+env_readable = "Aviso: .env contiene tu token de Cloudflare y otros usuarios de este ordenador pueden leerlo o modificarlo. Ejecuta `chmod 600 .env` para que solo tú puedas."
+env_in_git = "Aviso: .env contiene tu token de Cloudflare y está en un repositorio git que no lo ignora, así que podría confirmarse. Añade `.env` a .gitignore."
+
 [cli.error]
 rerender_release_mismatch = "No se cambió nada. Este blog es la versión {release}, pero según esta carpeta el sitio sirve {serving}, así que las entradas generadas aquí podrían no coincidir con lo que el sitio genera al guardar. Si el sitio tiene una versión más reciente, ejecuta primero `blog update`. Luego ejecuta `blog deploy` (deja el sitio en la misma versión que blog) y vuelve a ejecutar esto."
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
@@ -1838,6 +1842,7 @@ env_token = "<the token>"
 env_account = "<account id, optional when the token sees one account>"
 step_check = "6. Compruébalo:"
 never_share = "No pegues nunca el token en un chat, una incidencia ni un archivo que vayas a confirmar en git. Si se filtra, renuévalo en la página de tokens de API."
+keep_private = "Mantén privado el archivo .env: ejecuta `chmod 600 .env` para que solo tú puedas leerlo y no lo subas a git (`.env` en .gitignore). `blog` avisa cuando otros usuarios del ordenador pueden leerlo."
 
 [admin.settings]
 leave_title = "¿Salir sin guardar?"

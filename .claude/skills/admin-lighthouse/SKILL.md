@@ -110,3 +110,7 @@ time: here removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s, more
   locale and the icons. Lantern counts every request that ends before the observed LCP (about 150 ms real), so a request a screen
   makes at once after its first paint (chips, zone, counts) still costs; `afterPaint` (ui.ts) moves such work behind the LCP.
   Starting a screen's reads at boot (`startEarly`) added a request to the first wave and made Settings 0.2 s slower: measure each.
+- The editor page (`/admin/posts/<id>`, `vi`) has a cliff at `app.js` ~21,900 B transferred (gzip + ~450 B of headers): past it the simulated shell
+  ends one round trip later (+150 ms LCP, #587), because the preloaded fonts share the bandwidth. To find such a threshold, run `-G` (artifacts in
+  `latest-run/`), load them with `LanternLargestContentfulPaint` and edit `encodedDataLength` of one request in the devtools log; 5 runs per side, medians.
+
