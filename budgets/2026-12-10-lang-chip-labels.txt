@@ -1,0 +1,2 @@
+# why: the chips' screen-reader label wraps inside its 1px box (one rule in style.css); measured by CI (render extensions test, run on 6fb64c6e merged with main): spring + back-to-top with cloud/frame/full 58108 bytes against cap 58055, so +54 and the +3 margin.
+theme-css 57
