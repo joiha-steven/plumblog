@@ -1611,6 +1611,8 @@ off = "{id} 사용을 멈췄습니다. `blog plugin use`로 다시 쓸 수 있�
 err_target = "\"{target}\"은(는) id@version 형식이 아닙니다. you/my-plugin@1.2.0처럼 쓰세요."
 err_not_installed = "그 플러그인 버전은 사이트에 설치되어 있지 않습니다. `blog plugin installed`를 보세요."
 err_conflict = "활성화할 수 없습니다. 같은 이름의 다른 플러그인이 활성화되어 있거나, 이미 플러그인 16개가 활성화되어 있습니다. `blog plugin use --off <id>`로 하나의 사용을 멈추세요 (`blog plugin installed` 참고)."
+accept_hosts_help = "이 버전이 추가하는 외부 사이트를 허용해요 (쉼표로 구분, 사이트가 알려 준 그대로)"
+err_hosts = "{target}은(는) 지금 쓰는 버전이 쓰지 않는 외부 사이트와 통신해요: {hosts}. 아무것도 바꾸지 않았어요. 믿을 수 있다면 `blog plugin use {target} --accept-hosts {list}`를 실행하세요."
 
 [cli.plugin.installed]
 about = "사이트에 설치된 플러그인 목록을 보여 줍니다"
@@ -2189,6 +2191,8 @@ update_err_download = "작성자의 사이트에서 업데이트를 내려받지
 update_hosts_q = "{id} {version}이(가) 새 사이트와 통신하도록 허용할까요?"
 update_hosts_hint = "이 업데이트는 지금 버전이 쓰지 않는 외부 사이트와 통신해요. 사용하기 시작하면 블로그 페이지가 이 사이트들에서 내용을 불러오고 데이터를 보내요. 로그인해 있을 때도 마찬가지예요. 믿을 수 있을 때만 업데이트하세요."
 update_hosts_yes = "허용하고 업데이트"
+use_hosts_hint = "이 버전은 지금 쓰는 버전이 쓰지 않는 외부 사이트와 통신해요. 사용하기 시작하면 블로그 페이지가 이 사이트들에서 내용을 불러오고 데이터를 보내요. 로그인해 있을 때도 마찬가지예요. 믿을 수 있을 때만 바꾸세요."
+use_hosts_yes = "허용하고 사용"
 
 [admin.status]
 draft = "초안"

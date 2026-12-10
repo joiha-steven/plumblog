@@ -173,8 +173,9 @@ fn same_package(document: &str, id: &str, version: &str) -> Result<()> {
 }
 
 /// `accept_hosts`: absent (null), or a list of at most [`MAX_HOSTS`] hostnames the owner said
-/// yes to after a `package.hosts_added`; anything else is refused before any work.
-fn accepted_hosts(input: &Input) -> Result<JsValue> {
+/// yes to after a `package.hosts_added`; anything else is refused before any work. Also read by
+/// `PUT .../plugins/active` (packages.rs), which asks the same question.
+pub(super) fn accepted_hosts(input: &Input) -> Result<JsValue> {
     if !input.has("accept_hosts") {
         return Ok(JsValue::NULL);
     }

@@ -1611,6 +1611,8 @@ off = "{id} の使用をやめました。`blog plugin use` で戻せます。"
 err_target = "\"{target}\" は id@version の形ではありません。you/my-plugin@1.2.0 のように書いてください。"
 err_not_installed = "そのバージョンのプラグインはサイトにインストールされていません。`blog plugin installed` を見てください。"
 err_conflict = "有効にできません。同じ名前の別のプラグインが有効になっているか、すでに 16 個のプラグインが有効です。`blog plugin use --off <id>` でどれかの使用をやめてください(`blog plugin installed` を参照)。"
+accept_hosts_help = "このバージョンが追加する外部サイトを許可します（カンマ区切り、サイトが示したとおりに）"
+err_hosts = "{target} は、今使っているバージョンが使っていない外部サイトと通信します：{hosts}。何も切り替えていません。信頼できる場合は `blog plugin use {target} --accept-hosts {list}` を実行してください。"
 
 [cli.plugin.installed]
 about = "サイトにインストールされたプラグインを一覧表示します"
@@ -2189,6 +2191,8 @@ update_err_download = "作者のサイトから更新をダウンロードでき
 update_hosts_q = "{id} {version} に新しいサイトとの通信を許可しますか？"
 update_hosts_hint = "この更新は、今のバージョンが使っていない外部サイトと通信します。使い始めると、ブログのページはこれらのサイトから読み込み、データを送ります（サインイン中も同じです）。信頼できる場合だけ更新してください。"
 update_hosts_yes = "許可して更新"
+use_hosts_hint = "このバージョンは、今使っているバージョンが使っていない外部サイトと通信します。使い始めると、ブログのページはこれらのサイトから読み込み、データを送ります（サインイン中も同じです）。信頼できる場合だけ切り替えてください。"
+use_hosts_yes = "許可して使う"
 
 [admin.status]
 draft = "下書き"

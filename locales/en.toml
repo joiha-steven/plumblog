@@ -1612,6 +1612,8 @@ off = "Stopped using {id}. Go back to it with `blog plugin use`."
 err_target = "\"{target}\" is not id@version. Write it like you/my-plugin@1.2.0."
 err_not_installed = "That plugin version is not installed on the site. See `blog plugin installed`."
 err_conflict = "The site can't make it active: another active plugin has the same name, or 16 plugins are active already. Stop using one with `blog plugin use --off <id>` (see `blog plugin installed`)."
+accept_hosts_help = "Allow the outside sites this version adds (comma-separated, exactly as the site listed them)"
+err_hosts = "{target} talks to outside sites the version you use now doesn't: {hosts}. Nothing was switched. If you trust them, run `blog plugin use {target} --accept-hosts {list}`."
 
 [cli.plugin.installed]
 about = "List the plugins installed on the site"
@@ -2192,6 +2194,8 @@ update_err_download = "The update couldn't be downloaded from the author's site.
 update_hosts_q = "Let {id} {version} talk to new sites?"
 update_hosts_hint = "This update talks to outside sites the version you have now doesn't. Once it's in use, your blog's pages load from them and send data to them, while you're signed in too. Only update if you trust them."
 update_hosts_yes = "Allow and update"
+use_hosts_hint = "This version talks to outside sites the version you use now doesn't. Once it's in use, your blog's pages load from them and send data to them, while you're signed in too. Only switch if you trust them."
+use_hosts_yes = "Allow and use"
 [admin.status]
 draft = "Draft"
 scheduled = "Scheduled"
