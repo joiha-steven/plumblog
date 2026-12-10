@@ -1164,6 +1164,7 @@ media_clean_copy_mismatch = "Imagen {id}: la copia limpia {key} faltaba o no era
 media_clean_missing = "Se detuvo antes de eliminar archivos antiguos: faltan archivos que las imágenes usan ahora ({list}). No se eliminó ningún archivo antiguo. Recupéralos con blog restore --media y ejecuta blog media clean de nuevo."
 media_clean_unrecovered = "Un lote se detuvo a medias y no se pudo deshacer ({error}). Ejecución {run}, imágenes {ids}: algunas entradas pueden nombrar aún sus archivos antiguos ({keys}) y mostrarlos rotos; esos archivos se conservan. Restaura la copia de seguridad que hizo esta ejecución con blog restore y ejecuta blog media clean de nuevo."
 site_api = "El sitio no dio la respuesta que blog necesitaba: {detail}."
+site_too_old = "Este blog es más antiguo que este comando `blog` y todavía no tiene esa función. Ejecuta `blog deploy` para actualizar el blog y vuelve a intentarlo. No se cambió nada."
 restore_unconfirmed = "No se cambió nada. Restaurar {path} reemplaza toda la base de datos, como se detalla arriba, y cancela las consultas en curso. Si eso es lo que quieres, ejecuta el mismo comando de nuevo con --yes."
 restore_unreadable = "No se puede leer {path}: {reason}. No se cambió nada."
 restore_site_backup_none = "No hay ninguna copia semanal terminada en el bucket de medios (en {prefix}). Activa el plugin de copia semanal y espera a su primera ejecución, o restaura desde un archivo. No se cambió nada."
@@ -1661,6 +1662,9 @@ fix = "Cambia `--c-{fg}` o `--c-{bg}` en el `:root` de esta hoja (o en [colors.{
 [cli.finding.theme_style_color]
 what = "El color de estilo `--c-{name}` no es un color hexadecimal ni un `light-dark()` de dos, así que no se comprueba su contraste."
 fix = "Escríbelo como `--c-{name}: light-dark(#rrggbb, #rrggbb)` en `:root`; los colores mezclados o calculados van en las reglas, no en la paleta."
+
+[cli.finding.theme_readability]
+fix = "Edita `size`, `leading` o `measure` en {table} de theme.toml hasta que el valor quede dentro del rango indicado arriba."
 
 [cli.finding.theme_css_size]
 what = "La hoja de estilos pesa {size} KB comprimida; el límite es {max} KB."
