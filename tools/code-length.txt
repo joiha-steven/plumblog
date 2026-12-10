@@ -5,7 +5,6 @@
 
 # Files
 909 crates/cli/src/backup.rs
-1308 crates/cli/src/cloudflare/client.rs
 # why: #491 a deploy records its release, so `blog posts rerender` knows the renderer the site serves (+1).
 2087 crates/cli/src/deploy.rs
 1280 crates/cli/src/dump.rs
@@ -24,7 +23,6 @@
 933 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
-1307 crates/worker/src/api/v1/media.rs
 1477 crates/worker/src/api/v1/posts.rs
 1040 crates/worker/src/api/v1/settings.rs
 1003 crates/worker/src/d1/posts.rs
