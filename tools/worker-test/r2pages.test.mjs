@@ -116,6 +116,8 @@ describe("R2 page store", () => {
     assert.deepEqual(JSON.parse(row.custom_metadata), {
       etag: miss.res.headers.get("etag"),
       "cache-control": miss.res.headers.get("cache-control"),
+      // The page's script policy rides in the metadata, so an R2 hit sends the same CSP (next test).
+      "x-plumblog-script-src": /; (script-src .+)$/.exec(miss.res.headers.get("content-security-policy"))[1],
     });
   });
 
