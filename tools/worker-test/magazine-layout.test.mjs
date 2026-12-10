@@ -137,6 +137,7 @@ for (const [name, path] of [["home", "/"], ["post", "/rich"]]) {
       await option("list_layout", "list");
       const page = await open(path, width);
       try {
+        if (path === "/rich") assert.ok(await page.$("figure > figcaption"), "the post renders a figure with a caption");
         const small = await page.evaluate(() => {
           const out = new Set();
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -159,13 +160,15 @@ for (const [name, path] of [["home", "/"], ["post", "/rich"]]) {
   }
 }
 
-// The section row wraps: whatever the number of links and however long a name, the page never scrolls
-// sideways and every wrapped row is filled edge to edge on a phone and a tablet (no ragged or lone link).
+// The section row on a phone and a tablet: whatever the number of links and however long a name, the
+// page never scrolls sideways, the links split into rows that differ by at most one link, and no row
+// ends with a lone link. The row also holds the index pages (Tags, Archive), so the totals differ from
+// the number of sections made here.
 // Vietnamese, as escapes: source files stay ASCII.
 const LONG = "Ghi ch\u00e9p du l\u1ecbch v\u00e0 nhi\u1ebfp \u1ea3nh \u1edf mi\u1ec1n B\u1eafc";
 let sectionTags;
-for (const count of [3, 5, 6, 8, 11]) for (const long of [false, true]) {
-  test(`the section row at ${count} links${long ? " with a long name" : ""}: no sideways scroll, rows filled`, async () => {
+for (const count of [1, 3, 4, 5, 6, 8, 9, 11]) for (const long of [false, true]) {
+  test(`the section row with ${count} sections${long ? " and a long name" : ""}: no sideways scroll, even rows`, async () => {
     if (!sectionTags) {
       sectionTags = await Promise.all(Array.from({ length: 11 }, (_, i) => api("POST", "/tags", { slug: `sec-${i + 1}`, name: `Section ${i + 1}` })));
       // A section shows in the row only once a post in the language carries it.
@@ -191,11 +194,13 @@ for (const count of [3, 5, 6, 8, 11]) for (const long of [false, true]) {
             }
             return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, left, right, rows: [...rows.values()] };
           });
-          const at = `${count} links, ${width}px`;
+          const sizes = m.rows.map((r) => r.n), total = sizes.reduce((a, b) => a + b, 0);
+          const at = `${count} sections (${total} links), ${width}px: rows ${JSON.stringify(sizes)}`;
           assert.ok(m.overflow <= 0, `${at}: the page scrolls sideways by ${m.overflow}px`);
           assert.ok(m.rows.every((r) => r.right <= m.right + 0.5 && r.left >= m.left - 0.5), `${at}: a link leaves the row`);
-          assert.ok(m.rows.length <= Math.ceil((count + 3) / 2), `${at}: ${m.rows.length} rows`);
-          if (m.rows.length > 1) assert.ok(m.rows.every((r) => r.right - r.left >= m.right - m.left - 1.5), `${at}: a row is not filled edge to edge: ${JSON.stringify(m.rows)}`);
+          assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `${at}: rows differ by more than one link`);
+          if (sizes.length > 1) assert.ok(sizes.at(-1) >= 2, `${at}: the last row is a lone link`);
+          if (sizes.length > 1) assert.ok(m.rows.every((r) => r.right - r.left >= m.right - m.left - 1.5), `${at}: a row is not filled edge to edge`);
         } finally {
           await page.close();
         }
