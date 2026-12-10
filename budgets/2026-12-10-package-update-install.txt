@@ -4,3 +4,5 @@ shell 23
 wasm-raw 5428
 # why: the update route lives in this module (plan, offer and download checks, activation of the new version); measured 7464 by CI on a merge with main (run 48619349036)
 packages 303
+# why: the guides bundle carries the generated API reference, which lists the new POST /api/v1/packages/update route; measured 45361 by CI on a merge with main (job 149426474241)
+guides-js 30
