@@ -41,12 +41,8 @@ export const fieldsOf = (p: Pick<PostSummary, "tags" | "series_id" | "cover_medi
 
 export const textOf = (p: Post): Text => [p.title, p.markdown, fieldsOf(p)];
 
-const sorted = (a: number[]): number[] => [...new Set(a)].sort((x, y) => x - y);
-const sameTags = (a: number[], b: number[]): boolean => {
-  const x = sorted(a);
-  const y = sorted(b);
-  return x.length === y.length && x.every((v, i) => v === y[i]);
-};
+/** The order is part of a post's tags (the first is the primary one), so a reorder alone is a change. */
+const sameTags = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** The fields that differ, with `a`'s values. */
 export function diffFields(a: Fields, b: Fields): Meta {

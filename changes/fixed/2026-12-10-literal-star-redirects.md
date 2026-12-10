@@ -1,0 +1,1 @@
+- Before 0.1.2, a redirect from a path like `/old/*` was saved as one plain address. Once folder redirects came in, it looked like a folder rule but could not be deleted or edited. Deleting or editing it now removes it (#690).

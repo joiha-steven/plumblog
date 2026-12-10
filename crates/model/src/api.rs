@@ -432,6 +432,8 @@ pub enum RouteId {
     PostDelete,
     TagList,
     TagTop,
+    TagSections,
+    TagSectionsSet,
     TagGet,
     TagCreate,
     TagUpdate,
@@ -638,6 +640,8 @@ const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of 
 const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
 const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
+
+const TAG_UPDATE_NOTE: &str = "`section` needs `settings.manage` (sections are site-wide navigation like the menu): a body carrying it from a role without it is 403 `auth.forbidden` and nothing is written. The call is all or nothing: flagging the 13th section is 409 `section.limit_reached` and a `name` or `slug` in the same body is not applied.";
 
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
@@ -978,6 +982,24 @@ pub const ROUTES: &[Route] = &[
         "tag_top",
     ),
     route(
+        RouteId::TagSections,
+        Method::Get,
+        "/api/v1/tags/sections",
+        Access::Read,
+        &[],
+        200,
+        "section_list",
+    ),
+    route(
+        RouteId::TagSectionsSet,
+        Method::Put,
+        "/api/v1/tags/sections",
+        SETTINGS,
+        &[req("ids", Type::IntList)],
+        200,
+        "section_list",
+    ),
+    route(
         RouteId::TagGet,
         Method::Get,
         "/api/v1/tags/{id}",
@@ -995,15 +1017,24 @@ pub const ROUTES: &[Route] = &[
         201,
         "tag",
     ),
-    route(
-        RouteId::TagUpdate,
-        Method::Patch,
-        "/api/v1/tags/{id}",
-        WRITE,
-        &[path("id"), opt("slug", Type::Str), opt("name", Type::Str)],
-        200,
-        "tag",
-    ),
+    Route {
+        also: &[Permission::ManageSettings],
+        note: TAG_UPDATE_NOTE,
+        ..route(
+            RouteId::TagUpdate,
+            Method::Patch,
+            "/api/v1/tags/{id}",
+            WRITE,
+            &[
+                path("id"),
+                opt("slug", Type::Str),
+                opt("name", Type::Str),
+                opt("section", Type::Bool),
+            ],
+            200,
+            "tag",
+        )
+    },
     route(
         RouteId::TagDelete,
         Method::Delete,

@@ -27,6 +27,7 @@ mod posts;
 mod reader;
 mod redirects;
 pub mod search;
+mod sections;
 mod settings;
 mod signin;
 mod taxonomy;
@@ -64,7 +65,8 @@ pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use media_upload::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
 pub use posts::{
     GroupLang, MAX_WORD_GOAL, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder,
-    PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
+    PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, ordered_tag_ids,
+    valid_client_id,
 };
 pub use reader::{
     READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor,
@@ -78,6 +80,7 @@ pub use redirects::{
     follow_redirects, from_is_live, normalize_from, normalize_to, other_spelling, post_key,
     rows_for,
 };
+pub use sections::{check_section_ids, section_limit};
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY,
@@ -88,8 +91,8 @@ pub use signin::{
     UPDATE_PROBE_KEY, is_internal_setting, public_settings, setting_moves_version, setup_hash_json,
 };
 pub use taxonomy::{
-    NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW,
-    TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
+    MAX_SECTIONS, NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES,
+    TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
 pub use users::{Admin, NewUser, ProfileUpdate, SiteHead, SiteStore, User, UserStore};
 pub use webhooks::{

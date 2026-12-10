@@ -334,6 +334,12 @@ pub trait ReaderSource {
     async fn menu_tags(&self, _lang: &str, _ids: &[TagId], _reps: bool) -> Result<Vec<Tag>> {
         Ok(Vec::new())
     }
+    /// The sections (tags the owner flagged as sections), in the owner's order. 1 query on a
+    /// small partial index; asked by the pages that print a menu. The default has none, for
+    /// sources without a store.
+    async fn sections(&self) -> Result<Vec<Tag>> {
+        Ok(Vec::new())
+    }
     /// Every published version of each of `ids`' translation groups, as `(asked id, version)`:
     /// the main menu's pages. 1 query; asked only while the menu has pages. The default has
     /// none, for sources without a store.

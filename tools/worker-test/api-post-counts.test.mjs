@@ -133,8 +133,8 @@ test("tags/top: posts per tag (kind post, not trashed), most first; any signed-i
   checkShape(SHAPES, lists, "tag_top", top.json);
   assert.deepEqual(top.json, {
     tags: [
-      { id: top.json.tags[0]?.id, slug: "t", name: "T", posts: 1, capped: false },
-      { id: t2.json.id, slug: "u", name: "U", posts: 1, capped: false },
+      { id: top.json.tags[0]?.id, slug: "t", name: "T", posts: 1, capped: false, section: false, section_order: null },
+      { id: t2.json.id, slug: "u", name: "U", posts: 1, capped: false, section: false, section_order: null },
     ],
     more: true,
   });

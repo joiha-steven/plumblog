@@ -26,13 +26,13 @@ fn read_tags(name: &'static str, r: &mut Row) -> Result<Vec<ReaderTag>> {
     let mut tags = Vec::new();
     for item in list.iter() {
         let cells = item.dyn_into::<Array>().map_err(|_| bad())?;
-        let id = cells.get(0).as_f64().ok_or_else(bad)?;
+        // The id is checked, not kept: the SQL already gives the post's order.
+        cells.get(0).as_f64().ok_or_else(bad)?;
         let slug = cells.get(1).as_string().ok_or_else(bad)?;
         let name = cells.get(2).as_string().ok_or_else(bad)?;
-        tags.push((id, ReaderTag { slug, name }));
+        tags.push(ReaderTag { slug, name });
     }
-    tags.sort_by(|a, b| a.0.total_cmp(&b.0));
-    Ok(tags.into_iter().map(|(_, t)| t).collect())
+    Ok(tags)
 }
 
 /// The cover columns (`sql::post`, listings); all NULL (so `None`) without a cover.

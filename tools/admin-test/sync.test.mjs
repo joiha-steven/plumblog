@@ -1119,10 +1119,10 @@ test("two lost updates in a row: a 409 against either of them asks nothing", asy
 
 // ---- post fields (tags, series, cover, excerpt: editor/meta.ts) ride with the text ----
 
-/** A server answer that holds what an update sent, fields included (tags as the server keeps them, sorted). */
+/** A server answer that holds what an update sent, fields included (tags as the server keeps them: in the order sent, the first is the primary section). */
 const withFields = (p, input) => ({
   ...p,
-  tags: input.tags ? [...new Set(input.tags)].sort((a, b) => a - b) : p.tags,
+  tags: input.tags ? [...new Set(input.tags)] : p.tags,
   series_id: "series_id" in input ? input.series_id : p.series_id,
   cover_media_id: "cover_media_id" in input ? input.cover_media_id : p.cover_media_id,
   ...("excerpt" in input ? { excerpt: input.excerpt, excerpt_auto: input.excerpt === "" } : {}),
@@ -1140,7 +1140,7 @@ test("fields: an autosave carries only the changed fields on the same version; t
   const sent = api.calls.filter((c) => c[0] === "update");
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0][2], { expected_version: 4, title: "T", markdown: "x", tags: [5, 2], series_id: 1 });
-  assert.equal(rows.has("1:post-3"), false, "the server holds text and fields (tag order does not count): draft dropped");
+  assert.equal(rows.has("1:post-3"), false, "the server holds text and fields (tag order counts now): draft dropped");
   assert.equal(e.said.at(-1), "admin.editor.saved");
 });
 

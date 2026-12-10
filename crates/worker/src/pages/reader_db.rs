@@ -165,34 +165,6 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
     }
 }
 
-/// What `site_menu_tags` must be; the API's 400 message and the reader's log line.
-pub const MENU_TAGS_EXPECTED: &str = "an array of up to 6 distinct positive tag ids";
-
-/// The tag ids of a `site_menu_tags` value, in order; `None` when it is not a JSON array of
-/// at most [`plumblog_model::api::MAX_MENU_TAGS`] distinct positive integers. The one rule the
-/// API checks a write with and the reader reads it by.
-#[must_use]
-pub fn parse_menu_tags(value_json: &str) -> Option<Vec<TagId>> {
-    use plumblog_auth::json::{Value, parse_document};
-    let doc = format!("{{\"v\":{value_json}}}");
-    let mut members = parse_document(doc.as_bytes(), doc.len()).ok()?;
-    let (Some((_, Value::Arr(items))), true) = (members.pop(), members.is_empty()) else {
-        return None;
-    };
-    if items.len() > plumblog_model::api::MAX_MENU_TAGS {
-        return None;
-    }
-    let mut ids = Vec::new();
-    for item in items {
-        let Value::Int(n) = item else { return None };
-        if n < 1 || ids.contains(&TagId(n)) {
-            return None;
-        }
-        ids.push(TagId(n));
-    }
-    Some(ids)
-}
-
 /// An image setting: `/media/...` or an absolute https URL without markup-breaking
 /// characters. Empty means unset; anything else is logged and ignored.
 fn image_url(key: &str, value: Option<String>) -> Option<String> {
@@ -683,6 +655,11 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore + FolderRedi
                 name: t.name,
             })
             .collect())
+    }
+
+    // 1 query, on `tags_section`.
+    async fn sections(&self) -> Result<Vec<Tag>> {
+        super::sections::read(self.0).await
     }
 
     // 1 query, by `posts_group_lang` (none for no ids).

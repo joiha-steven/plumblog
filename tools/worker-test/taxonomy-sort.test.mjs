@@ -79,7 +79,7 @@ test("tags: every row has posts, default order unchanged", async () => {
   assert.equal(r.status, 200);
   assert.deepEqual(slugs(r), ["a", "b", "c", "d", "e"]);
   assert.deepEqual(counts(r), [1, 2, 3, 2, 0]);
-  assert.deepEqual(Object.keys(r.json.tags[0]), ["id", "slug", "name", "posts"]);
+  assert.deepEqual(Object.keys(r.json.tags[0]), ["id", "slug", "name", "section", "section_order", "posts"]);
   const named = await call("GET", "/api/v1/tags?sort=name");
   assert.deepEqual(named.json, r.json);
 });

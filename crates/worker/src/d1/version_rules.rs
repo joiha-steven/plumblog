@@ -204,7 +204,8 @@ pub const TABLES: &[(&str, Class)] = &[
     (
         "post_tags",
         Class::Reader(Rule {
-            watched: &["post_id", "tag_id"],
+            // `position` (0042): the order readers see, the first being the primary section.
+            watched: &["post_id", "tag_id", "position"],
             ignored: &[],
             insert: Some(LIVE_NEW),
             update: Some(LINK_UPDATE),
@@ -316,7 +317,8 @@ pub const TABLES: &[(&str, Class)] = &[
     (
         "tags",
         Class::Reader(Rule {
-            watched: &["slug", "name"],
+            // `section_order` (0042): a section's place in the site's section list.
+            watched: &["slug", "name", "section_order"],
             // Derived from the name, which is watched; `blog` backfills it and bumps once.
             ignored: &["id", "sort_key"],
             // New: in no post yet. Only pages of published posts show a tag.

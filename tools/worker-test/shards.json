@@ -66,6 +66,7 @@
   "entry.test.mjs": 161.6,
   "feeds.test.mjs": 26.3,
   "first-run.test.mjs": 151.2,
+  "folder-redirect-literal.test.mjs": 8.1,
   "folder-redirects.test.mjs": 28.6,
   "globalcap.test.mjs": 47.7,
   "harness.test.mjs": 289.4,
@@ -135,6 +136,7 @@
   "scheduled-on-time.test.mjs": 40.2,
   "search-cache.test.mjs": 29.9,
   "search.test.mjs": 23.9,
+  "sections.test.mjs": 23,
   "series.test.mjs": 24,
   "shards.test.mjs": 0.1,
   "site-timezone.test.mjs": 24.9,
@@ -221,6 +223,7 @@
    "tokens.test.mjs"
   ],
   "4": [
+   "folder-redirect-literal.test.mjs",
    "upgrade-window.test.mjs",
    "admin-comments-threads.test.mjs",
    "admin-comments.test.mjs",
@@ -324,6 +327,7 @@
    "stats.test.mjs",
    "syslog.test.mjs",
    "this-year.test.mjs",
+   "sections.test.mjs",
    "upgrade.test.mjs"
   ],
   "8": [

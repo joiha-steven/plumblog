@@ -4278,6 +4278,17 @@
     },
     {
       "expect": {
+        "count": 14,
+        "sha256": "457e85537a1656b7833bafb9b9c61bf88147abcfa2f3000323d71cd40a32c470"
+      },
+      "input": {
+        "migration": "0042_tag_order.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0042_tag_order.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

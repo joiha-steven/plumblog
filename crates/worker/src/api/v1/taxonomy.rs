@@ -10,11 +10,11 @@ use super::{Input, Principal, invalid};
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply, fields};
 
-const MAX_NAME: usize = 100;
+pub(super) const MAX_NAME: usize = 100;
 const MAX_DESCRIPTION: usize = 2000;
 
 /// Not blank, no control characters (newlines only where `multiline`).
-fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
+pub(super) fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
     if !multiline && v.trim().is_empty() {
         return Err(invalid(field, "empty"));
     }
@@ -28,12 +28,12 @@ fn text(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
     Ok(())
 }
 
-fn slug(v: &str) -> Result<()> {
+pub(super) fn slug(v: &str) -> Result<()> {
     fields::slug(v).map_err(|e| e.at("slug"))
 }
 
 /// A slug another row holds is `Conflict` on `slug`.
-fn slug_conflict(e: Error) -> Error {
+pub(super) fn slug_conflict(e: Error) -> Error {
     if e.code == ErrorCode::Conflict {
         e.at("slug")
     } else {
@@ -41,7 +41,7 @@ fn slug_conflict(e: Error) -> Error {
     }
 }
 
-async fn log(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64) {
+pub(super) async fn log(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64) {
     ctx.syslog(
         p.event(ctx, EventKind::ContentChanged)
             .subject(subject)
@@ -51,11 +51,22 @@ async fn log(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64) {
     .await;
 }
 
-fn tag_json(t: &Tag) -> String {
+/// `section` / `section_order`: a section is a tag flagged as one; the order is its place.
+fn section_out(order: Option<i64>) -> [(&'static str, Out); 2] {
+    [
+        ("section", Out::Bool(order.is_some())),
+        ("section_order", order.map_or(Out::Null, Out::Int)),
+    ]
+}
+
+pub(super) fn tag_json(t: &Tag) -> String {
+    let [flag, order] = section_out(t.section_order);
     object(&[
         ("id", Out::Int(t.id.0)),
         ("slug", Out::Str(t.slug.clone())),
         ("name", Out::Str(t.name.clone())),
+        flag,
+        order,
     ])
 }
 
@@ -132,7 +143,7 @@ fn list_json(key: &str, items: &[String], next: Option<&str>) -> String {
     ])
 }
 
-async fn tag(ctx: &Ctx, id: i64) -> Result<Tag> {
+pub(super) async fn tag(ctx: &Ctx, id: i64) -> Result<Tag> {
     ctx.store.get_tag(TagId(id)).await
 }
 
@@ -210,10 +221,13 @@ pub async fn tag_top(ctx: &Ctx) -> Result<Reply> {
     let items: Vec<String> = used
         .iter()
         .map(|u| {
+            let [flag, order] = section_out(u.tag.section_order);
             object(&[
                 ("id", Out::Int(u.tag.id.0)),
                 ("slug", Out::Str(u.tag.slug.clone())),
                 ("name", Out::Str(u.tag.name.clone())),
+                flag,
+                order,
                 ("posts", Out::Int(u.posts)),
                 ("capped", Out::Bool(u.capped)),
             ])
@@ -249,26 +263,48 @@ pub async fn tag_create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     Ok(Reply::json(201, tag_json(&t)))
 }
 
-pub async fn tag_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
-    p.require(Permission::WritePost)?;
-    let mut t = tag(ctx, input.id()).await?;
-    if let Some(s) = input.str("slug") {
-        // An unchanged slug is not re-checked: one stored under the old rule stays.
-        if s != t.slug {
-            slug(s)?;
+fn sections_json(all: &[Tag]) -> String {
+    let items: Vec<String> = all.iter().map(tag_json).collect();
+    object(&[("sections", Out::Raw(format!("[{}]", items.join(","))))])
+}
+
+/// `GET /api/v1/tags/sections`: the sections in order, 1 query.
+pub async fn section_list(ctx: &Ctx) -> Result<Reply> {
+    Ok(Reply::json(
+        200,
+        sections_json(&ctx.store.list_sections().await?),
+    ))
+}
+
+/// `PUT /api/v1/tags/sections` `{"ids": [...]}`: exactly these tags are the sections, in this
+/// order. An unknown id is 400 on `ids`, a repeat too, over the cap 409 `section.limit_reached`.
+pub async fn section_set(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    p.require(Permission::ManageSettings)?;
+    let ids: Vec<TagId> = input
+        .ints("ids")
+        .unwrap_or_default()
+        .into_iter()
+        .map(TagId)
+        .collect();
+    ctx.store.set_sections(&ids).await.map_err(|e| {
+        if e.code == ErrorCode::NotFound {
+            invalid("ids", "unknown tag id")
+        } else {
+            e
         }
-        t.slug = s.to_owned();
-    }
-    if let Some(n) = input.str("name") {
-        text("name", n, MAX_NAME, false)?;
-        t.name = n.to_owned();
-    }
-    ctx.store
-        .update_tag(&t, ctx.now)
-        .await
-        .map_err(slug_conflict)?;
-    log(ctx, p, "tag.update", &t.name, t.id.0).await;
-    Ok(Reply::json(200, tag_json(&t)))
+    })?;
+    log(
+        ctx,
+        p,
+        "tag.sections",
+        "sections",
+        i64::try_from(ids.len()).unwrap_or(0),
+    )
+    .await;
+    Ok(Reply::json(
+        200,
+        sections_json(&ctx.store.list_sections().await?),
+    ))
 }
 
 fn usage_json(posts: i64) -> String {

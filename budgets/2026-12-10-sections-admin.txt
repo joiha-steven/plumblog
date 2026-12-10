@@ -1,0 +1,4 @@
+# why: Sections in the admin (Tags screen: Section switch, ordered sections block, Owner-only note; post editor: primary tag label and move keys), measured by CI on this PR (84080e07): shell +17, editor load +294, css +160, each +3 here. No per-page CSS chunk exists in the build, so the page CSS was trimmed instead; the chip move code is its own lazy chunk (editor/tag-move.ts).
+shell 20
+editor-load 297
+css 163

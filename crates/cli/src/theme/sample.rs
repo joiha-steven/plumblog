@@ -87,6 +87,7 @@ fn make_post(name: &str, text: &str, site_lang: &str, own_lang: bool) -> (Post, 
                 url: format!("/tag/{t}"),
             })
             .collect(),
+        primary_tag: None,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),
@@ -141,6 +142,7 @@ impl Sample {
             day_only: false,
             this_year: None,
             nav: Vec::new(),
+            sections: Vec::new(),
             // Filled per page with the theme's labels (`Route::render`).
             footer_nav: Vec::new(),
             // The footer links are shown, so the check renders them.

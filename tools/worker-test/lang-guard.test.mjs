@@ -45,9 +45,9 @@ before(async () => {
      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at, series_id, series_position)
      SELECT i, 'post', (i + 1) / 2, CASE WHEN i % 2 = 0 THEN 'fr' ELSE 'en' END, 'c' || i, 'published', ${T - DAY} + i, 1,
             'Post ' || i, 'Words.', '<p>Words.</p>', ${T}, ${T}, CASE WHEN i % 3 = 0 THEN 1 END, i FROM s;
-     INSERT OR IGNORE INTO post_tags SELECT id, id % 50 + 1 FROM posts;
-     INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 50 + 1 FROM posts;
-     INSERT OR IGNORE INTO post_tags SELECT id, (id * 13) % 50 + 1 FROM posts;`,
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % 50 + 1 FROM posts;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 7) % 50 + 1 FROM posts;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 13) % 50 + 1 FROM posts;`,
   );
 });
 after(async () => {

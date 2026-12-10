@@ -8,7 +8,14 @@ pub struct Tag {
     pub id: TagId,
     pub slug: String,
     pub name: String,
+    /// `Some` for a section (a tag flagged as one): its place among the sections, lowest first.
+    /// `update_tag` never writes it; use [`TaxonomyStore::set_tag_section`] and
+    /// [`TaxonomyStore::set_sections`].
+    pub section_order: Option<i64>,
 }
+
+/// Most tags that can be sections at once (the site's menu and home sections stay short).
+pub const MAX_SECTIONS: usize = 12;
 
 /// A row of `series`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,8 +145,21 @@ pub trait TaxonomyStore {
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)>;
     /// `NotFound`. Removes the tag from every post and bumps their `version` (an editor
     /// holding the old version must reload); bumps the content version if any of those
-    /// posts is published.
+    /// posts is published, or if the tag was a section.
     async fn delete_tag(&self, id: TagId) -> Result<()>;
+    /// The sections (tags with a `section_order`) ordered by `(section_order, id)`. 1 query,
+    /// on `tags_section`.
+    async fn list_sections(&self) -> Result<Vec<Tag>>;
+    /// Flags (`on`: appended after the last section) or unflags (the other orders stay) a
+    /// tag. `NotFound`; `SectionLimit` when it would be the [`MAX_SECTIONS`] + 1st, checked in
+    /// the same write. Already in the wanted state: nothing is written. A change bumps the
+    /// content version, even for a tag with no published post, in the same atomic step.
+    async fn set_tag_section(&self, id: TagId, on: bool) -> Result<()>;
+    /// Makes exactly these tags the sections, in this order (orders 1, 2, ...), and clears
+    /// every other. `InvalidInput` on a repeated id; `NotFound` on an unknown id;
+    /// `SectionLimit` over [`MAX_SECTIONS`]. All or nothing. Same order and flags as now:
+    /// nothing is written; else the content version is bumped in the same step.
+    async fn set_sections(&self, ids: &[TagId]) -> Result<()>;
 
     /// `Conflict` on a duplicate slug.
     async fn create_series(&self, series: NewSeries) -> Result<SeriesId>;

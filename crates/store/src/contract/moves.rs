@@ -301,12 +301,7 @@ pub async fn tag_merge_moves_links<S: Store>(db: &S) -> Check {
             tags(pc).await?,
             tags(pd).await?
         ),
-        (
-            crate::contract::kit::asc(&[into, keep]),
-            vec![into],
-            vec![into],
-            vec![into]
-        )
+        (vec![into, keep], vec![into], vec![into], vec![into])
     )?;
     eq!(
         "versions: the moved posts only",
@@ -442,6 +437,7 @@ pub async fn taxon_slug_change_redirects<S: Store>(db: &S) -> Check {
         id: t,
         slug: slug.to_owned(),
         name: "Rust".to_owned(),
+        section_order: None,
     };
     ok("same slug", db.update_tag(&rename("rust"), 5).await)?;
     eq!("no rows for an unchanged slug", lines(db).await?.len(), 0)?;
@@ -461,6 +457,7 @@ pub async fn taxon_slug_change_redirects<S: Store>(db: &S) -> Check {
                 id: draft_tag,
                 slug: "drafty".to_owned(),
                 name: "dr".to_owned(),
+                section_order: None,
             },
             9,
         )
@@ -513,6 +510,7 @@ pub async fn taxon_rename_refusals_write_nothing<S: Store>(db: &S) -> Check {
         id: t,
         slug: slug.to_owned(),
         name: "Rust".to_owned(),
+        section_order: None,
     };
     let taken = tag(db, "taken").await?;
     let count = lines(db).await?.len();
@@ -523,6 +521,7 @@ pub async fn taxon_rename_refusals_write_nothing<S: Store>(db: &S) -> Check {
                 id: taken,
                 slug: "rust".to_owned(),
                 name: "x".to_owned(),
+                section_order: None,
             },
             11,
         )
@@ -546,6 +545,7 @@ pub async fn taxon_rename_refusals_write_nothing<S: Store>(db: &S) -> Check {
                 id: TagId(taken.0 + 100),
                 slug: "q".to_owned(),
                 name: "q".to_owned(),
+                section_order: None,
             },
             13,
         )
@@ -568,6 +568,7 @@ pub async fn taxon_rename_with_a_stale_slug_retries<S: Store>(db: &S) -> Check {
         id: t,
         slug: slug.to_owned(),
         name: "T".to_owned(),
+        section_order: None,
     };
     let sr = |slug: &str| Series {
         id: s,

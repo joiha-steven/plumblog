@@ -49,6 +49,10 @@
     {%- elif grid %}
     <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
     {%- endif %}
+    {#- Plain text: a row is one link. #}
+    {%- if post.primary_tag and post.primary_tag.is_section %}
+    <span class="kicker">{{ post.primary_tag.name }}</span>
+    {%- endif %}
     <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
     {%- if post.excerpt %}
     <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>

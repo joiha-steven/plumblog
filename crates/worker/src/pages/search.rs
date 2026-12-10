@@ -37,6 +37,14 @@ pub trait SearchSource {
     ) -> std::result::Result<Vec<PostSummary>, String> {
         self.search(lang, query, limit).await
     }
+    /// The tags among `ids` (1 query), for the hits' primary tags. The default has none, for
+    /// sources without a store.
+    async fn tags_by_ids(
+        &self,
+        _ids: &[plumblog_model::TagId],
+    ) -> std::result::Result<Vec<plumblog_store::Tag>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// The query as shown and searched: whitespace runs as one space, trimmed, at most
@@ -71,7 +79,11 @@ impl<S: super::source::ReaderSource> Pages<'_, S> {
         };
         let more = found.len() > RESULT_LIMIT;
         found.truncate(RESULT_LIMIT);
-        let posts: Vec<Post> = found.iter().map(|s| to_render(s, self.settings)).collect();
+        let tags = tags_of(from, &found).await?;
+        let posts: Vec<Post> = found
+            .iter()
+            .map(|s| to_render(s, self.settings, &tags))
+            .collect();
         let refs: Vec<&Post> = posts.iter().collect();
         // The header menu is read here, by the pages that print it only.
         self.ensure_menu().await;
@@ -88,8 +100,40 @@ impl<S: super::source::ReaderSource> Pages<'_, S> {
     }
 }
 
-/// A search hit as a list entry. Tags are left out: their names would cost a second query.
-fn to_render(s: &PostSummary, settings: &Settings) -> Post {
+/// The tags of the hits' first tag ids: 1 more query, none when no hit has a tag. Only the
+/// primary tag is shown on a hit, so only that one is read.
+pub(super) async fn tags_of(
+    from: &impl SearchSource,
+    found: &[PostSummary],
+) -> std::result::Result<Vec<plumblog_store::Tag>, String> {
+    let firsts: Vec<plumblog_model::TagId> = found
+        .iter()
+        .filter_map(|s| s.tag_ids.first().copied())
+        .collect();
+    let ids = plumblog_store::ordered_tag_ids(&firsts);
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    from.tags_by_ids(&ids).await
+}
+
+/// A search hit as a list entry. Only its primary tag is filled (`tags` stays empty).
+pub(super) fn to_render(
+    s: &PostSummary,
+    settings: &Settings,
+    tags: &[plumblog_store::Tag],
+) -> Post {
+    let default_lang = settings.lang.as_str();
+    let taxon_lang = if settings.one_language() {
+        default_lang
+    } else {
+        s.lang.as_str()
+    };
+    let primary = s
+        .tag_ids
+        .first()
+        .and_then(|id| tags.iter().find(|t| t.id == *id))
+        .map(|t| super::sections::primary_tag(&t.slug, &t.name, taxon_lang, default_lang));
     Post {
         url: settings.post_url(&s.lang, &s.slug),
         title: s.title.clone(),
@@ -103,6 +147,7 @@ fn to_render(s: &PostSummary, settings: &Settings) -> Post {
             ..Rendered::default()
         },
         tags: Vec::new(),
+        primary_tag: primary,
         cover: None,
         thumb: None,
         media: std::collections::BTreeMap::default(),

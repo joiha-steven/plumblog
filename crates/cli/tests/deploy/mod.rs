@@ -1938,7 +1938,7 @@ const TAXON_SITE: &str = "\
       (3, 'post', 3, 'en', 'p3', 'published', 1, 900, 't', 'm', 'h', 1, 1, NULL), \
       (4, 'post', 4, 'vi', 'p4', 'draft', NULL, 900, 't', 'm', 'h', 1, 1, 1), \
       (5, 'page', 5, 'vi', 'p5', 'published', 1, 900, 't', 'm', 'h', 1, 1, 1); \
-    INSERT INTO post_tags VALUES (1, 1), (1, 2), (2, 1), (3, 1), (4, 1), (5, 1);";
+    INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1), (1, 2), (2, 1), (3, 1), (4, 1), (5, 1);";
 
 fn taxon_counts(fake: &Fake) -> Vec<String> {
     fake.sql(

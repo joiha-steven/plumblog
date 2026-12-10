@@ -53,6 +53,9 @@
     {%- if post.series %}
     <p class="meta series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
     {%- endif %}
+    {%- if post.primary_tag and post.primary_tag.is_section %}
+    <p class="kicker"><a href="{{ post.primary_tag.url }}">{{ post.primary_tag.name }}</a></p>
+    {%- endif %}
     <h1>{{ post.title }}</h1>
     {#- Only an excerpt the owner wrote: an automatic one is the first paragraph, shown right below. #}
     {%- if post.standfirst %}

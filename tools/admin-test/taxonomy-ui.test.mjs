@@ -69,6 +69,8 @@ function fakeApi(answers) {
     calls,
     call: async (method, path, body) => {
       calls.push({ method, path, body });
+      // The Tags screen also reads the sections; these tests are not about them.
+      if (path === "/api/v1/tags/sections" && method === "GET" && answers[`${method} ${path}`] === undefined) return { ok: true, value: { sections: [] } };
       const a = answers[`${method} ${path.replace(/\?.*/, "")}`];
       if (a === undefined) throw new Error(`unexpected ${method} ${path}`);
       return typeof a === "function" ? a(path, body) : a;

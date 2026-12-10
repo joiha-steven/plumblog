@@ -26,8 +26,10 @@ export const RELEASES = JSON.parse(readFileSync(join(ROOT, "tools/worker-test/fi
 // What this tree's migrations add to rows the release made, and why that is not a change to
 // the owner's data; diff() reports anything else new. 0041: comments by signed-in commenters.
 // 0033/0037: packages; a release before them has none, and the test asserts none appear.
+// 0042: tags.section_order, NULL for every old tag.
 export const UPGRADE_ADDS = {
   ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
+  "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",
   "site packages": "0033_packages.sql, 0037_plugin_packages.sql: the release had no packages",
 };
 

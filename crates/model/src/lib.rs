@@ -265,6 +265,9 @@ stable_codes! {
         UpdateProbeRefused => "update.probe_refused",
         UpdateRollbackFirst => "update.rollback_first",
         SetupSecretWeak => "setup.secret_weak",
+        // The site already has `plumblog_store::MAX_SECTIONS` sections (tags flagged as
+        // sections): unflag one first. Nothing was saved.
+        SectionLimit => "section.limit_reached",
     }
 }
 
@@ -714,6 +717,7 @@ mod tests {
         (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
+        (ErrorCode::SectionLimit, "section.limit_reached"),
     ];
 
     #[test]

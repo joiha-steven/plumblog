@@ -45,9 +45,9 @@ before(async () => {
      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
        VALUES (9001, 'post', 9001, 'vi', 'c1', 'published', ${T - DAY}, 1, 'Clash', 'Words.', '<p>Words.</p>', ${T}, ${T}),
        (9002, 'page', 9002, 'fr', 'c3', 'published', ${T - DAY}, 1, 'Page', 'Words.', '<p>Words.</p>', ${T}, ${T});
-     INSERT OR IGNORE INTO post_tags SELECT id, id % 20 + 1 FROM posts;
-     INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 20 + 1 FROM posts;
-     INSERT OR IGNORE INTO post_tags SELECT id, (id * 13) % 20 + 1 FROM posts;`,
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % 20 + 1 FROM posts;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 7) % 20 + 1 FROM posts;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 13) % 20 + 1 FROM posts;`,
   );
 });
 after(async () => {
@@ -227,7 +227,7 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   const frozenRows = () => rows("SELECT * FROM listing WHERE lang <> 'en' ORDER BY grp, lang") + rows("SELECT * FROM tag_listing WHERE lang <> 'en' ORDER BY grp, lang, tag_id") + rows("SELECT * FROM listing_counts WHERE lang <> 'en' ORDER BY kind, lang, key_id");
   const frozen = frozenRows();
   w.exec(`UPDATE posts SET published_at = ${T} WHERE id IN (11, 12); UPDATE posts SET status = 'trashed', trashed_from = 'published' WHERE id = 21;
-    DELETE FROM post_tags WHERE post_id = 31; INSERT OR IGNORE INTO post_tags VALUES (32, 5), (32, 6);`);
+    DELETE FROM post_tags WHERE post_id = 31; INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (32, 5), (32, 6);`);
   assert.equal(frozenRows(), frozen, "no trigger maintains frozen rows");
   assert.notDeepEqual(tables(), built);
 
@@ -304,11 +304,11 @@ test("turning on again costs what changed while off: the bound holds D1's rows w
   await flip("off", "multilang off before 60 edits");
   w.exec(`UPDATE posts SET title = title || ' (edited)' WHERE id BETWEEN 101 AND 115;
     DELETE FROM post_tags WHERE post_id BETWEEN 201 AND 215;
-    INSERT OR IGNORE INTO post_tags SELECT id, (id * 3) % 20 + 1 FROM posts WHERE id BETWEEN 201 AND 215;
+    INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 3) % 20 + 1 FROM posts WHERE id BETWEEN 201 AND 215;
     WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 15)
       INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
       SELECT 9100 + i, 'post', 9100 + i, CASE WHEN i % 3 = 0 THEN 'vi' ELSE 'en' END, 'n' || i, 'published', ${T} + i, 1, 'New', 'Words.', '<p>Words.</p>', ${T}, ${T} FROM s;
-    INSERT OR IGNORE INTO post_tags SELECT id, id % 20 + 1 FROM posts WHERE id BETWEEN 9101 AND 9115;
+    INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % 20 + 1 FROM posts WHERE id BETWEEN 9101 AND 9115;
     UPDATE posts SET status = 'trashed', trashed_from = 'published' WHERE id BETWEEN 301 AND 315;`);
   const sixty = await flip("by_lang", "multilang on after 60 edits");
   assert.ok(sixty.read < 10_000, `60 edits read ${sixty.read} rows, not the whole languages`);

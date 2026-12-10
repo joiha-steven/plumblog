@@ -77,6 +77,7 @@ impl TaxonomyStore for MemoryStore {
                     id,
                     slug: slug.to_owned(),
                     name: name.to_owned(),
+                    section_order: None,
                 },
             );
             Ok(id)
@@ -96,11 +97,20 @@ impl TaxonomyStore for MemoryStore {
             }
             let langs = s.tag_langs(tag.id);
             s.redirect_taxon("tag", langs, &old, &tag.slug, now);
-            s.tags.insert(tag.id, tag.clone());
+            // A rename never changes the section flag or order.
+            let section_order = s.tags.get(&tag.id).and_then(|t| t.section_order);
+            s.tags.insert(
+                tag.id,
+                Tag {
+                    section_order,
+                    ..tag.clone()
+                },
+            );
             s.tag_keys.insert(tag.id, tag_sort_key(&tag.name));
-            if s.posts
-                .values()
-                .any(|p| p.status == PostStatus::Published && p.tag_ids.contains(&tag.id))
+            if section_order.is_some()
+                || s.posts
+                    .values()
+                    .any(|p| p.status == PostStatus::Published && p.tag_ids.contains(&tag.id))
             {
                 s.bump();
             }
@@ -156,16 +166,25 @@ impl TaxonomyStore for MemoryStore {
             s.redirect_taxon("tag", langs, &src, &dst, now);
             let mut published = false;
             for p in s.posts.values_mut().filter(|p| p.tag_ids.contains(&from)) {
-                p.tag_ids.retain(|t| *t != from);
-                p.tag_ids.push(into);
-                p.tag_ids.sort_unstable();
-                p.tag_ids.dedup();
+                // `into` takes `from`'s place, unless the post already has it.
+                let had = p.tag_ids.contains(&into);
+                p.tag_ids.retain(|t| *t != from || !had);
+                p.tag_ids
+                    .iter_mut()
+                    .filter(|t| **t == from)
+                    .for_each(|t| *t = into);
                 p.version += 1;
                 published |= p.status == PostStatus::Published;
             }
-            s.tags.remove(&from);
+            // The merged tag keeps the section flag if either was a section: `into` takes
+            // `from`'s place unless it is one already.
+            let from_order = s.tags.remove(&from).and_then(|t| t.section_order);
+            let was_section = from_order.is_some();
+            if let Some(t) = s.tags.get_mut(&into).filter(|t| t.section_order.is_none()) {
+                t.section_order = from_order;
+            }
             s.tag_keys.remove(&from);
-            if published {
+            if published || was_section {
                 s.bump();
             }
             Ok(())
@@ -204,13 +223,17 @@ impl TaxonomyStore for MemoryStore {
     // Mirrors the D1 statement step by step, so both stores pick the same tags.
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
         Ok(self.read(|s| {
-            // The newest links: posts by id descending, each post's tags descending; only
-            // posts of kind post outside the trash count.
+            // The newest links: posts by id descending, each post's tags by id descending (the
+            // primary key, not the post's order); only posts of kind post outside the trash count.
             let window: Vec<TagId> = s
                 .posts
                 .values()
                 .rev()
-                .flat_map(|p| p.tag_ids.iter().rev().map(move |t| (p, *t)))
+                .flat_map(|p| {
+                    let mut ids = p.tag_ids.clone();
+                    ids.sort_unstable_by(|a, b| b.cmp(a));
+                    ids.into_iter().map(move |t| (p, t))
+                })
                 .take(TOP_TAG_WINDOW)
                 .filter(|(p, _)| listed(p))
                 .map(|(_, t)| t)
@@ -340,9 +363,9 @@ impl TaxonomyStore for MemoryStore {
 
     async fn delete_tag(&self, id: TagId) -> Result<()> {
         self.write(|s| {
-            s.tags.remove(&id).ok_or_else(|| not_found("tag", id.0))?;
+            let gone = s.tags.remove(&id).ok_or_else(|| not_found("tag", id.0))?;
             s.tag_keys.remove(&id);
-            let mut published = false;
+            let mut published = gone.section_order.is_some();
             // post_tags.tag_id is ON DELETE CASCADE.
             for p in s.posts.values_mut().filter(|p| p.tag_ids.contains(&id)) {
                 p.tag_ids.retain(|t| *t != id);
@@ -354,6 +377,19 @@ impl TaxonomyStore for MemoryStore {
             }
             Ok(())
         })
+    }
+
+    async fn list_sections(&self) -> Result<Vec<Tag>> {
+        Ok(self.read(State::sections))
+    }
+
+    async fn set_tag_section(&self, id: TagId, on: bool) -> Result<()> {
+        self.write(|s| s.set_tag_section(id, on))
+    }
+
+    async fn set_sections(&self, ids: &[TagId]) -> Result<()> {
+        crate::check_section_ids(ids)?;
+        self.write(|s| s.set_sections(ids))
     }
 
     async fn create_series(&self, series: NewSeries) -> Result<SeriesId> {

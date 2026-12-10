@@ -206,7 +206,7 @@ fn a_published_post_edit_bumps_once_and_a_draft_edit_never() {
         "draft"
     );
     assert_eq!(
-        moved(&c, "INSERT INTO post_tags VALUES (55, 2)"),
+        moved(&c, "INSERT INTO post_tags (post_id, tag_id) VALUES (55, 2)"),
         0,
         "a draft's tag"
     );
@@ -225,7 +225,7 @@ fn a_published_post_edit_bumps_once_and_a_draft_edit_never() {
         1
     );
     assert_eq!(
-        moved(&c, "INSERT INTO post_tags VALUES (2, 2)"),
+        moved(&c, "INSERT INTO post_tags (post_id, tag_id) VALUES (2, 2)"),
         1,
         "a live post's tag"
     );

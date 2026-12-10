@@ -1035,9 +1035,9 @@ pub async fn post_stale_equal_save<S: Store>(db: &S) -> Check {
     let stored = ok("get_post", db.get_post(id).await)?;
     eq!("edited to version 2", stored.version, 2)?;
     let v = version(db).await?;
-    // The retry: version 1 again, same content (tags in another order, repeated).
+    // The retry: version 1 again, same content (a tag repeated: dropped, order kept).
     let mut retry = edit.clone();
-    retry.tag_ids = vec![t1, t2, t1];
+    retry.tag_ids = vec![t2, t1, t2];
     retry.now = T0 + 5;
     eq!(
         "stale equal save",
@@ -1060,6 +1060,14 @@ pub async fn post_stale_equal_save<S: Store>(db: &S) -> Check {
     other.markdown = "# someone else".into();
     fails(
         "stale, other markdown",
+        db.save_post(other).await,
+        ErrorCode::Conflict,
+    )?;
+    // The same tags in another order: another primary section, so another change.
+    let mut other = edit.clone();
+    other.tag_ids = vec![t1, t2];
+    fails(
+        "stale, tags reordered",
         db.save_post(other).await,
         ErrorCode::Conflict,
     )?;

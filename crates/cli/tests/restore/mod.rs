@@ -3,6 +3,7 @@
 //! (SQLite), pending migrations re-applied, and failed uploads and imports.
 
 mod keys;
+mod tag_order;
 
 use super::{GOOD, TempDir, client};
 use crate::deploy::{FakeClock, make_bundle, write_migrations};

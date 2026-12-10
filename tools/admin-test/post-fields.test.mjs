@@ -272,14 +272,16 @@ test("excerpt placeholder: the automatic excerpt, else the generic line; height 
 
 test("meta: diff and merge of the fields a draft keeps", () => {
   const base = { tags: [1, 2], series_id: null, cover_media_id: 3, excerpt: "", word_goal: null };
-  assert.deepEqual(M.diffFields({ ...base, tags: [2, 1] }, base), {}, "tag order does not count");
+  assert.deepEqual(M.diffFields({ ...base, tags: [1, 2] }, base), {});
+  // The first tag is the primary one, so a reorder alone is a change and is sent in its order.
+  assert.deepEqual(M.diffFields({ ...base, tags: [2, 1] }, base), { tags: [2, 1] }, "tag order counts");
   assert.deepEqual(M.diffFields({ ...base, series_id: 4, excerpt: "x" }, base), { series_id: 4, excerpt: "x" });
   assert.deepEqual(M.diffFields({ ...base, cover_media_id: null }, base), { cover_media_id: null });
   assert.deepEqual(M.applyMeta(base, { series_id: 4 }), { ...base, series_id: 4 });
   assert.deepEqual(M.applyMeta(base, { tags: ["x"], series_id: "2", excerpt: 5 }), base, "a malformed stored draft changes nothing");
   assert.deepEqual(M.applyMeta(base, undefined), base);
-  const p = { title: "T", markdown: "b", tags: [2, 1], series_id: null, cover_media_id: 3, excerpt: "Auto text", excerpt_auto: true };
-  assert.deepEqual(M.fieldsOf(p), { ...base, tags: [2, 1] }, "an automatic excerpt reads as empty");
+  const p = { title: "T", markdown: "b", tags: [1, 2], series_id: null, cover_media_id: 3, excerpt: "Auto text", excerpt_auto: true };
+  assert.deepEqual(M.fieldsOf(p), base, "an automatic excerpt reads as empty");
   assert.equal(M.fieldsOf({ ...p, excerpt_auto: false }).excerpt, "Auto text");
   assert.equal(M.sameText(["T", "b", base], M.textOf(p)), true);
   assert.equal(M.sameText(["T", "b", { ...base, excerpt: "x" }], M.textOf(p)), false);

@@ -22,8 +22,10 @@ mod posts;
 mod reader;
 mod reps;
 mod reset;
+mod sections;
 mod signin;
 mod site;
+mod tag_order;
 mod uploads;
 mod user_writes;
 
@@ -136,6 +138,14 @@ cases! {
     moves::taxon_post_counts,
     moves::tag_usage_is_not_capped,
     moves::tag_merge_moves_links,
+    tag_order::tag_order_kept_on_save,
+    tag_order::tag_reorder_is_a_change,
+    tag_order::tag_merge_and_delete_keep_order,
+    sections::sections_flag_and_order,
+    sections::sections_set_replaces,
+    sections::sections_cap,
+    sections::sections_bump_the_version,
+    sections::sections_survive_rename_delete_merge,
     moves::series_merge_appends_in_order,
     moves::taxon_slug_change_redirects,
     moves::taxon_rename_refusals_write_nothing,
@@ -204,6 +214,7 @@ cases! {
     find::redirect_paths_are_canonical,
     find::redirect_owner_row_rename_trash_no_loop,
     folders::folder_redirects_round_trip,
+    folders::literal_star_row_is_a_plain_redirect,
     first_run::generated_keys_round_trip,
     first_run::setup_by_secret_creates_first_owner_once,
     first_run::setup_by_secret_keeps_a_stored_origin,
