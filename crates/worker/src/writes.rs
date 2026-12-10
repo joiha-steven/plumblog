@@ -405,7 +405,8 @@ mod tests {
 
     #[test]
     fn architecture_table_matches_the_code() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/ARCHITECTURE.md");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture/rate-limits.md");
         let doc = std::fs::read_to_string(&path).unwrap();
         let start = doc
             .find(BEGIN)

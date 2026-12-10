@@ -171,9 +171,11 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         used += uploads;
     }
     // The update check counts this site once a day and refreshes the release the admin reads.
-    // Last, outside the hand count: it only runs when everything above had its share.
+    // Last, outside the hand count (the JS module's own calls); only its failure row, one D1 call,
+    // is counted, and only when a call is left.
     if daily {
-        crate::api::v1::update::daily_check(env, scope.request_id().as_str(), scheduled_ms).await;
+        let left = webhooks::SUBREQUESTS.saturating_sub(used);
+        used += crate::api::v1::update::daily_check(env, &store, &scope, scheduled_ms, left).await;
     }
     // Test builds: the calls this run made next to the jobs' own count (the gate's reserve
     // included), which tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to

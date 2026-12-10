@@ -12,10 +12,11 @@ import { dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { makeKey, startFake } from "./fake-update.mjs";
 import { startWorker } from "./harness.mjs";
 import { themeDoc } from "./package-theme.mjs";
 import { startAeFake, wrapperSource } from "./stats-fake.mjs";
-import { DAILY, assertWithinBudget, cron, duePosts, jobRuns, subrequests } from "./subreq.mjs";
+import { DAILY, assertWithinBudget, cron, duePosts, jobRuns, subrequests, withinBudget } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
@@ -30,12 +31,13 @@ const owner = `plb_${randomBytes(32).toString("base64url")}`;
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const CODE = /^[a-z_]+(\.[a-z_]+)*$/;
 
-let w, fake, publisher, bare;
+let w, fake, publisher, bare, updates;
 let runs = 0;
 let day = 0;
 
 before(async () => {
   fake = await startAeFake({ account: ACCOUNT, token: TOKEN, dataset: "plumblog_dev" });
+  updates = await startFake();
   publisher = createServer((_req, res) => res.writeHead(404).end("no"));
   await new Promise((ok) => publisher.listen(0, "127.0.0.1", ok));
   const dir = mkdtempSync(join(process.env.WORKER_TEST_RUN_DIR ?? tmpdir(), "plumblog-jobfail-"));
@@ -53,6 +55,8 @@ before(async () => {
       STATS_READ_TOKEN: TOKEN,
       PLUMBLOG_SITE_ID: "dev",
       PLUMBLOG_TEST_AE_URL: fake.url,
+      PLUMBLOG_TEST_UPDATE_BASE: updates.url,
+      PLUMBLOG_TEST_RELEASE_KEY: makeKey().pub,
       PLUMBLOG_TEST_PACKAGE_BASE: `http://127.0.0.1:${publisher.address().port}`,
     },
   });
@@ -67,6 +71,7 @@ after(async () => {
   await w?.stop();
   await bare?.stop();
   await fake?.close();
+  await updates?.close();
   await new Promise((done) => (publisher?.closeAllConnections(), publisher ? publisher.close(done) : done()));
 });
 
@@ -76,7 +81,7 @@ const rows = (world, subject) => world.query(`SELECT error_code, request_id, det
 /** Runs the cron at `time` and waits for its last line; the log is complete when this returns. */
 async function run(world, count, time) {
   await cron(world, time);
-  await subrequests(world, count);
+  return subrequests(world, count);
 }
 
 /** Runs normal crons until the pre-render is done: until then it takes every call the daily run leaves. */
@@ -86,17 +91,19 @@ async function settled() {
 }
 
 /** One failing run of `job` on a fresh UTC day: exactly one coded row, the rest of the run done. */
-async function failing(job, { code, time = DAILY + ++day * DAY } = {}) {
+async function failing(job, { code, lapped = true, time = DAILY + ++day * DAY } = {}) {
   w.exec(`INSERT INTO system_log (at_ms, request_id, kind, detail) VALUES (${T - 120 * DAY}, 'seed-old-${day}', 'system.deploy', 'older than 90 days')`);
   const before = rows(w, job).length;
-  await run(w, ++runs, time);
+  const whole = await run(w, ++runs, time);
   const fresh = rows(w, job).slice(before);
   assert.equal(fresh.length, 1, `${job}: ${JSON.stringify(fresh)}`);
   assert.match(fresh[0].error_code ?? "", CODE, "an error code the admin has a message for");
   if (code) assert.equal(fresh[0].error_code, code);
   assert.match(fresh[0].request_id, /^job-[0-9a-f]+$/, "the id that finds the Worker log line");
-  assertWithinBudget(jobRuns(w, job), job);
-  console.log(`${job} failing run: ${JSON.stringify(jobRuns(w, job).at(-1))}`);
+  // The update check is not lapped (its calls are the JS module's): the whole run is held instead.
+  if (lapped) assertWithinBudget(jobRuns(w, job), job);
+  else withinBudget(whole, job);
+  console.log(`${job} failing run: ${JSON.stringify(lapped ? jobRuns(w, job).at(-1) : whole)}`);
   return fresh[0];
 }
 
@@ -124,6 +131,38 @@ test("media.uploads: a failing cleanup is logged and the daily run goes on", asy
     await failing("media.uploads", { code: "store.failed" });
   } finally {
     w.exec("ALTER TABLE media_uploads_off RENAME TO media_uploads");
+  }
+});
+
+test("media.uploads: uploads whose cleanup fails are one row for the run, with their count", async () => {
+  await settled();
+  const user = w.query("SELECT id FROM users LIMIT 1")[0].id;
+  for (const n of [1, 2]) {
+    w.exec(
+      `INSERT INTO media_uploads (user_id, r2_key, r2_upload_id, mime, stored_mime, name, bytes, part_bytes, parts, day, created_at) VALUES (${user}, 'media/stale-${n}', 'none', 'application/pdf', 'application/pdf', 's${n}.pdf', 100, 100, 1, 0, ${T - 3 * DAY})`,
+    );
+  }
+  w.exec("CREATE TRIGGER fail_upload_delete BEFORE DELETE ON media_uploads BEGIN SELECT RAISE(ABORT, 'forced'); END");
+  let row;
+  try {
+    row = await failing("media.uploads", { code: "store.failed" });
+  } finally {
+    w.exec("DROP TRIGGER fail_upload_delete");
+  }
+  assert.match(row.detail, /failed\t2/, "the count of uploads that failed");
+  assert.equal(w.query("SELECT count(*) n FROM media_uploads")[0].n, 2, "kept for the next run");
+  await run(w, ++runs, DAILY + ++day * DAY);
+  assert.equal(w.query("SELECT count(*) n FROM media_uploads")[0].n, 0, "the next run cleans them");
+  assert.equal(rows(w, "media.uploads").length, 2, "a clean run writes no row");
+});
+
+test("update.daily_check: GitHub and the counter both down is one row for the run", async () => {
+  updates.state.counter.mode = "down";
+  updates.state.release = "down";
+  try {
+    await failing("update.daily_check", { code: "update.github_unreachable", lapped: false });
+  } finally {
+    updates.state.release = null;
   }
 });
 
