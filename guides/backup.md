@@ -31,7 +31,8 @@ token`). Each run records itself in the `last_backup` setting and in `site.local
   its media bucket (`_plumblog/backups/<run>/`, the newest 4 kept), no computer needed; the database
   only, not the media. `blog restore --from-site-backup` brings one back (`blog guide restore`).
   A copy takes 1 to 4 days at 15,000 posts (free plan): each table is as of its own moment, rows
-  pointing to one added later are dropped, so it is consistent but may miss edits made meanwhile.
+  pointing to one added later are dropped, so it is consistent but may miss edits made meanwhile. The plugin's row
+  shows the last good copy; Posts warns when one failed or none finished in 9 days (`GET /api/v1/backup`).
 
 Copy `backups/` off this machine and keep it private (password hashes, drafts). Moving: `blog guide move`.
 
@@ -56,5 +57,3 @@ A Mac that sleeps skips cron; launchd runs a missed job on wake. Save as
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>3</integer></dict>
 </dict></plist>
 ```
-
-Restoring from a backup: `blog guide restore`.

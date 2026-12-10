@@ -3276,6 +3276,23 @@ restore_reserved = "未能恢复：博客现在已将这篇文章的链接留作
 find = "按标签筛选"
 find_ph = "按标签筛选"
 
+[admin.backup]
+note_none = "还没有备份。第一次备份在 UTC 03:20 之后开始，分小步进行，需要几个小时。"
+note_dump = "正在备份（开始于 {when}）：目前已保存 {n} 个部分。"
+note_verify = "正在检查新备份：已读回 {done}/{total} 个部分。"
+note_ok = "上次备份：{when}，{size}。"
+note_failed = "上次备份失败了（{when}）。"
+note_stale = "已超过 9 天没有完成任何备份。"
+note_unread = "无法读取备份状态。请刷新页面重试。"
+reason_failed = "因出错而停止。"
+reason_schema_changed = "复制过程中数据库发生了变化，很可能是因为更新。"
+reason_verify_failed = "读回的副本与网站不一致。"
+reason_row_too_large = "有一个条目太大，无法复制。"
+banner_failed = "每周备份失败了（{when}）。"
+banner_stale = "已超过 9 天没有完成每周备份。"
+banner_todo = "详细信息见系统日志。如果现在就需要一份副本，请在你的电脑上运行 {command}。否则明天会再试一次。"
+banner_log = "打开系统日志"
+
 [admin.update]
 title = "更新"
 intro = "在这里把博客更新到最新版本。你的文章和设置都会保留。"

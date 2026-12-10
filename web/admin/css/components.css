@@ -576,6 +576,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A banner that asks: its buttons wrap under the text on narrow screens. */
 .banner.choice { flex-wrap: wrap; }
 .banner.choice .grow { flex: 1 1 var(--pop-w); }
+/* A banner that warns (the weekly backup failed): the error tint, words and an action carry it, not color alone. */
+.banner.warn { background: var(--st-err-bg); color: var(--st-err); margin-block-end: var(--sp-16); }
 
 /* ===== Sections: plain blocks separated by hairlines, no cards ===== */
 .sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding-bottom: var(--sp-32); margin-bottom: var(--sp-32); border-bottom: 1px solid var(--line); max-width: var(--measure); }
