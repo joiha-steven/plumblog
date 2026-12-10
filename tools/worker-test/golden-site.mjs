@@ -95,7 +95,7 @@ function jpegHeader(width, height) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
 }
 
-async function uploadMedia(api, m) {
+export async function uploadMedia(api, m) {
   const bytes = m.jpeg_header ? jpegHeader(m.width, m.height) : fixtureFile(m.file);
   const q = new URLSearchParams({ name: m.name, mime: m.mime, width: m.width, height: m.height, alt: m.alt, sha256: sha256hex(bytes) });
   const item = (await api.ok("POST", `/api/v1/media?${q}`, { raw: bytes })).json;

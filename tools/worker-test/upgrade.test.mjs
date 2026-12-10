@@ -158,10 +158,7 @@ for (const release of RELEASES) {
       assert.equal(Object.keys(afterSnap).filter((k) => k.startsWith("revision ")).length, revisions, "revisions");
       assert.equal(afterSnap[`plugin ${SITE.plugins[0]}`]?.enabled, 1, "the plugin stays enabled");
       assert.equal(afterSnap["webhook 1"]?.url, SITE.webhooks[0].url, "the webhook");
-      if (!("site packages" in beforeSnap)) {
-        assert.deepEqual(afterSnap["site packages"], { label: "", theme_package: null, plugin_packages: null }, "no package appears");
-        assert.ok(!Object.keys(afterSnap).some((k) => k.startsWith("package ")), "no package appears");
-      }
+      assert.deepEqual(packagesAppeared(beforeSnap, afterSnap), [], "no package appears");
       assert.ok(afterSnap["passkey 1"], "the passkey");
       const feeds = Object.entries(afterSnap).filter(([k]) => /^feed \/(\w\w\/)?feed\./.test(k));
       for (const p of [pho, en]) {

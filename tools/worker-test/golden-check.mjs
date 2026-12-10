@@ -282,6 +282,19 @@ export function diff(before, after, added = {}) {
   return lines;
 }
 
+/**
+ * Where the release before had no packages (no "site packages" object), the lines saying one
+ * appeared after: an active theme or plugin package, or a package row. Empty when none did.
+ */
+export function packagesAppeared(before, after) {
+  if ("site packages" in before) return [];
+  const site = after["site packages"];
+  const lines = [];
+  if (site && (site.label !== "" || site.theme_package !== null || site.plugin_packages !== null)) lines.push(`site packages: ${JSON.stringify(site)}`);
+  for (const key of Object.keys(after)) if (key.startsWith("package ")) lines.push(`${key}: new after`);
+  return lines;
+}
+
 /** A report for a person: what was compared and every difference. */
 export function report(title, snap, lines) {
   const kinds = {};
