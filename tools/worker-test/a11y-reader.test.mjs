@@ -126,8 +126,13 @@ test("script policy: no CSP violation on any page of any style, Turnstile allowe
         assert.match(csp, /script-src 'self'/, `${style} ${name}: ${csp}`);
         assert.doesNotMatch(csp, /unsafe/, `${style} ${name}`);
         if (name === "post") assert.match(csp, /https:\/\/challenges\.cloudflare\.com/, `${style}: the comment form's Turnstile script is allowed`);
-        // The form loads Turnstile when focused; the request is aborted above, a CSP block is not.
-        if (name === "post") await page.locator("#c_body").first().focus().catch(() => {});
+        // The form loads Turnstile when focused. The request is aborted above (no network in the
+        // test); a CSP block would fire before that, so wait for the script element to settle.
+        if (name === "post") {
+          await page.locator("#c_body").focus();
+          const el = await page.waitForSelector('script[src*="challenges.cloudflare.com"]', { state: "attached" });
+          await el.evaluate((s) => new Promise((done) => { s.addEventListener("error", done); s.addEventListener("load", done); setTimeout(done, 5000); }));
+        }
         for (const v of await page.evaluate(() => window.__csp)) seen.push(`${style} ${name}: ${v}`);
       }
     } finally {

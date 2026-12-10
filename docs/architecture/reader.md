@@ -14,7 +14,7 @@ each inline script (speculation rules also get `'inline-speculation-rules'`), th
 plugins declare (the renderer ends the page with a comment naming them, which the Worker removes) and Turnstile when the comment form
 uses it. Text from authors and readers (a post's body, a comment) sits between `<!--pb-u-->` marks the policy never reads, so a script
 that got past the sanitizer is not allowed to run. An inline handler, a `javascript:` URL or a script in an `<svg>` is blocked and
-logged (`reader.script_policy_blocked`); a policy over 1200 bytes (the R2 metadata limit) is not carried and logged (`reader.script_policy_skipped`).
+logged (`reader.script_policy_blocked`); a policy over 1200 bytes (the R2 metadata limit) still applies, but that page gets no R2 copy.
 It travels as `x-plumblog-script-src` through the Cache API and the R2 copy's metadata, on 304s too; entry.mjs joins it to the CSP and never
 sends the header. No style CSP. A theme cannot change these headers: templates only make the body (a `<meta http-equiv>` in it can only add a policy in the browser, never loosen the header), and no theme or plugin file sets response headers (`tools/worker-test/theme.test.mjs`, "a pushed theme cannot loosen"). Static assets (`/theme/...`, admin files) are served by Cloudflare
 before the Worker and get only the `_headers` rules: a `/*` rule (admin-build) gives every one `X-Content-Type-Options: nosniff` and `Strict-Transport-Security: max-age=31536000` and sets no `Cache-Control`, so the per-path cache rules keep theirs. A plain `http://` request to the Worker answers 301 to the same `https://` URL on the default port (308 for other methods, which keeps the method)

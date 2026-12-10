@@ -21,9 +21,9 @@ declaring scripts was not needed: the markup already says which scripts a page h
   sanitizer is therefore not allowed.
 - The policy always applies. An inline handler, a `javascript:` URL or a script inside an `<svg>`
   (whose text the browser reads differently) is not allowed to run and a
-  `reader.script_policy_blocked` log line names it, so the owner can find the cause. The one
-  page that gets no policy is a policy over 1200 bytes (the R2 metadata limit), logged as
-  `reader.script_policy_skipped`.
+  `reader.script_policy_blocked` log line names it, so the owner can find the cause. The one exception
+  is a policy over 1200 bytes, which cannot ride in an R2 object's metadata: it still
+  applies on live and Cache API answers, and that page just gets no R2 copy.
 - The directive travels in `x-plumblog-script-src`: set on the wasm answer, kept by the Cache
   API with the page, written to the R2 copy's metadata, joined to the CSP by entry.mjs (304s
   included) and never sent as a header of its own. Cron-made copies carry it too.

@@ -24,6 +24,9 @@ pub(super) fn stored_copy(
     let Some(id) = crate::version_id(env).filter(|_| content_type != docs::PNG) else {
         return Ok(None);
     };
+    if super::script_policy::too_long_for_r2(script_src.as_ref()) {
+        return Ok(None);
+    }
     let headers = req.headers();
     let credentials = headers.has("cookie")? || headers.has("authorization")?;
     let key = cache::store_key(&id, version, &choice.key_tag(), path);
@@ -79,6 +82,9 @@ pub(super) async fn render_stored(
     let (body, script_src) =
         super::script_policy::prepare(path, content_type, body, &worker::Headers::new())
             .map_err(|e| e.to_string())?;
+    if super::script_policy::too_long_for_r2(script_src.as_ref()) {
+        return Ok(None);
+    }
     let (store, cache_control) = policy_for(content_type, status, cacheable);
     // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
     if content_type == docs::PNG {

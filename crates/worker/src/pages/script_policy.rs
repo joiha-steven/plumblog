@@ -18,8 +18,14 @@ pub const HOSTS_MARK: &str = plumblog_render::SCRIPT_HOSTS_MARK;
 /// The header that carries the policy from the render to entry.mjs (and through the Cache API
 /// and the R2 copy); entry.mjs adds it to the Content-Security-Policy and never sends it.
 pub const HEADER: &str = "x-plumblog-script-src";
-/// R2 keeps 2 KiB of custom metadata per object: a longer policy is not carried.
+/// R2 keeps 2 KiB of custom metadata per object: a page whose policy is longer is kept in the
+/// Cache API (headers) and rendered again on an R2 miss, but gets no R2 copy ([`too_long_for_r2`]).
 const MAX_LEN: usize = 1200;
+
+/// Whether the page's policy cannot ride in an R2 copy's metadata, so it gets no R2 copy.
+pub fn too_long_for_r2(policy: Option<&String>) -> bool {
+    policy.is_some_and(|p| p.len() > MAX_LEN)
+}
 
 /// What the policy came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -27,8 +33,6 @@ pub enum Policy {
     /// The directive to add to the page's CSP, and what in the page will not run under it (for
     /// the log).
     Set(String, Vec<String>),
-    /// No policy for this page, and why (for the log): only a policy too long to carry.
-    Skip(String),
 }
 
 /// What Turnstile's widget loads on a comment form that uses it (core's `comments.js`).
@@ -85,10 +89,6 @@ pub fn prepare(
             h.set(HEADER, &p)?;
             Ok((body, Some(p)))
         }
-        Policy::Skip(why) => {
-            worker::console_warn!("reader.script_policy_skipped path={path} why={why}");
-            Ok((body, None))
-        }
     }
 }
 
@@ -105,7 +105,9 @@ pub fn policy(html: &str, declared: &[String]) -> Policy {
         i = at + 1;
         if html[at..].starts_with(UNTRUSTED_OPEN) {
             // Authors' and readers' text: nothing in it is read.
-            i = find_ci(html, UNTRUSTED_CLOSE, at).map_or(b.len(), |p| p + UNTRUSTED_CLOSE.len());
+            i = html[at..]
+                .find(UNTRUSTED_CLOSE)
+                .map_or(b.len(), |p| at + p + UNTRUSTED_CLOSE.len());
             continue;
         }
         if html[at..].starts_with("<!--") {
@@ -174,9 +176,6 @@ pub fn policy(html: &str, declared: &[String]) -> Policy {
     for o in &origins {
         p.push(' ');
         p.push_str(o);
-    }
-    if p.len() > MAX_LEN {
-        return Policy::Skip(format!("policy of {} bytes is over {MAX_LEN}", p.len()));
     }
     notes.sort();
     notes.dedup();
@@ -361,7 +360,6 @@ mod tests {
         let hosts: Vec<String> = hosts.iter().map(|h| (*h).to_owned()).collect();
         match policy(html, &hosts) {
             Policy::Set(p, _) => p,
-            Policy::Skip(why) => panic!("skipped: {why}"),
         }
     }
 
@@ -429,7 +427,6 @@ mod tests {
     fn notes(html: &str) -> Vec<String> {
         match policy(html, &[]) {
             Policy::Set(_, n) => n,
-            Policy::Skip(why) => panic!("skipped: {why}"),
         }
     }
 
@@ -457,6 +454,11 @@ mod tests {
         assert_eq!(p.matches("sha256-").count(), 1, "{p}");
         assert!(!p.contains("evil"), "{p}");
         assert!(notes(&page).is_empty());
+        // The mark is matched exactly, the way the renderer defuses it: another case closes nothing.
+        let upper = format!(
+            "{UNTRUSTED_OPEN}<script>a()</script><!--/PB-U--><script>b()</script>{UNTRUSTED_CLOSE}<script>c()</script>"
+        );
+        assert_eq!(set(&upper, &[]).matches("sha256-").count(), 1);
         // Never closed: the rest of the page is untrusted too.
         let open = format!("{UNTRUSTED_OPEN}<script>a()</script>");
         assert_eq!(set(&open, &[]), "script-src 'self'");
@@ -491,7 +493,10 @@ mod tests {
         for i in 0..40 {
             let _ = write!(many, "<script>x{i}()</script>");
         }
-        assert!(matches!(policy(&many, &[]), Policy::Skip(_)));
+        assert!(
+            too_long_for_r2(Some(&set(&many, &[]))),
+            "over R2's metadata limit, still a policy"
+        );
     }
 
     #[test]
