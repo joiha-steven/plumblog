@@ -112,6 +112,7 @@ pub(super) fn partial_env(
             css: p.css,
             js: p.js,
             requires: p.requires,
+            hosts: p.hosts,
         });
         plugin_catalogs.insert(p.name, catalogs);
     }

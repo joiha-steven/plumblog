@@ -309,8 +309,13 @@ describe("the name demo is reserved", () => {
 describe("the demo bar", () => {
   test("shows only while DEMO_MODE is set, even with the plugin switched on", async () => {
     for (const w of [on, off]) w.exec(`INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('demo-bar', 1, NULL, ${T}) ON CONFLICT (id) DO UPDATE SET enabled = 1;`);
-    const shown = await (await fetch(on.url + "/")).text();
+    const shownRes = await fetch(on.url + "/");
+    const shown = await shownRes.text();
     assert.ok(shown.includes('class="demo-bar"'), "flag on: the bar is there");
+    // The plugin declares github.com as a host: the page's script policy allows it, and the
+    // hosts comment the renderer ends the page with is never served.
+    assert.match(shownRes.headers.get("content-security-policy"), /script-src [^;]*https:\/\/github\.com/);
+    assert.ok(!shown.includes("pb-script-hosts"), "the hosts comment is removed");
     const hidden = await (await fetch(off.url + "/")).text();
     assert.ok(!hidden.includes("demo-bar"), "flag off: no bar and no stylesheet");
     const zero = await startWorker({ vars: { DEMO_MODE: "0" } });
