@@ -5,7 +5,7 @@ description: Cut a plumblog release vX.Y.Z - dry run, release PR (version and CH
 
 # Cut a release
 
-What a release contains and why: `docs/ARCHITECTURE.md`, Release. The workflow is
+What a release contains and why: `docs/architecture/release.md`. The workflow is
 `.github/workflows/release.yml`: a tag `vX.Y.Z` on main builds, signs and uploads a DRAFT release.
 `workflow_dispatch` is a dry run: it builds everything, signs nothing, creates nothing.
 
@@ -16,7 +16,7 @@ the PM, and quote the answer. A pushed tag or a published release is public at o
 
 - `release/minisign.pub` holds `PLACEHOLDER` until the signing key exists, and the workflow refuses
   a tag push until then: `grep -qx PLACEHOLDER release/minisign.pub && echo "no key yet"`.
-- The owner makes the `release` environment, then the key, in that order: ARCHITECTURE, Release,
+- The owner makes the `release` environment, then the key, in that order: `docs/architecture/release.md`,
   "Making the signing key". Check the environment exists:
   `gh api repos/joiha-steven/plumblog/environments -q '.environments[].name'` prints `release`.
 - The secret never passes through a session: the owner pastes it into GitHub.

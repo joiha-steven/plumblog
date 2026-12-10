@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use plumblog_model::ErrorCode;
 use plumblog_syslog::Scope;
 use worker::{Env, console_error, console_log};
 
@@ -32,10 +33,12 @@ pub const BACKFILL_DAYS: i64 = 7;
 const WINDOW_FROM_MIN: i64 = 20;
 const WINDOW_TO_MIN: i64 = 90;
 
+/// The `job.run` entry a failed rollup writes (one D1 call): kept free in every run.
+const FAILURE_ENTRY: u32 = 1;
 /// The rollup's calls before any day: the D1 read of the plugin and the done days, the
-/// Analytics Engine count of points per missing day, and the one batch marking the days
-/// without points done.
-pub const ROLLUP_FIXED: u32 = 3;
+/// Analytics Engine count of points per missing day, the one batch marking the days without
+/// points done, and [`FAILURE_ENTRY`].
+pub const ROLLUP_FIXED: u32 = 3 + FAILURE_ENTRY;
 /// One day with points: [`DAY_QUERIES`] Analytics Engine queries (site, 10 breakdowns,
 /// search, search with no results, feeds, paths: 15), [`DAY_LOOKUPS`] D1 reads matching paths
 /// to posts (settings, redirects, posts: 3), and the batch replacing the day's rows (1): 19.
@@ -43,12 +46,13 @@ pub const ROLLUP_PER_DAY: u32 = DAY_QUERIES + DAY_LOOKUPS + 1;
 /// Salts deleted per run at most. A hit deletes yesterday's when it makes today's, so the run
 /// normally finds none; more wait for the next day.
 pub const SALT_DELETES: u32 = 2;
-/// The salt cleanup: one R2 list and its deletes.
-pub const SALT_CLEANUP: u32 = 1 + SALT_DELETES;
+/// The salt cleanup: one R2 list, its deletes and the `job.run` entry it writes only when
+/// something failed.
+pub const SALT_CLEANUP: u32 = 1 + SALT_DELETES + 1;
 /// What these jobs always leave for one webhook delivery.
 pub const DELIVERY_RESERVE: u32 = DELIVERY_FIXED + PER_DELIVERY;
 
-// A run in the window (gate reserve, nothing published): 50 - 2 - 1 - 5 - 3 = 39, two days.
+// A run in the window (gate reserve, nothing published): 50 - 2 - 1 - 5 - 4 = 38, two days.
 // So the window's seven runs do 14 days, over the 7 a back-fill may need. The daily run is
 // never in the window, so the daily jobs and the salt cleanup never share a run with it.
 const _: () =
@@ -107,7 +111,7 @@ pub async fn rollup_job(
         Ok(s) => s,
         Err(e) => {
             console_error!("{prefix} {ROLLUP_JOB} failed: {e}");
-            return used;
+            return used + failed(store, scope, ROLLUP_JOB, "state").await;
         }
     };
     if !on {
@@ -127,7 +131,7 @@ pub async fn rollup_job(
         Ok(rows) => rows,
         Err(e) => {
             console_error!("{prefix} {ROLLUP_JOB} failed: {e}");
-            return used;
+            return used + failed(store, scope, ROLLUP_JOB, e.code()).await;
         }
     };
     // A day this run cannot read is treated as having points: never marked done with zeros.
@@ -147,19 +151,22 @@ pub async fn rollup_job(
                 "{prefix} {ROLLUP_JOB} failed marking {} empty days: {e}",
                 empty.len()
             );
-            return used;
+            return used + failed(store, scope, ROLLUP_JOB, "empty_days").await;
         }
     }
     let todo: Vec<Day> = missing
         .into_iter()
         .filter(|d| with_points.contains(d))
         .collect();
-    let rolled = roll_days(&client, store, &prefix, &todo, &mut used, budget).await;
+    let (rolled, fault) = roll_days(&client, store, &prefix, &todo, &mut used, budget).await;
     console_log!(
         "{prefix} {ROLLUP_JOB} days={rolled} empty={} of {}",
         empty.len(),
         todo.len() + empty.len()
     );
+    if let Some(why) = fault {
+        used += failed(store, scope, ROLLUP_JOB, why).await;
+    }
     used
 }
 
@@ -171,7 +178,8 @@ fn days_with_points(rows: &[AeRow]) -> Option<BTreeSet<Day>> {
         .collect()
 }
 
-/// Rolls up `todo` (newest first) while the budget lasts; returns the days written.
+/// Rolls up `todo` (newest first) while the budget lasts, keeping a call for the failure entry;
+/// returns the days written and the code of the first day that failed.
 async fn roll_days(
     client: &Client,
     store: &D1Store,
@@ -179,10 +187,11 @@ async fn roll_days(
     todo: &[Day],
     used: &mut u32,
     budget: u32,
-) -> usize {
+) -> (usize, Option<&'static str>) {
     let mut rolled = 0;
+    let mut fault = None;
     for (i, day) in todo.iter().enumerate() {
-        if *used + ROLLUP_PER_DAY > budget {
+        if *used + ROLLUP_PER_DAY + FAILURE_ENTRY > budget {
             console_log!(
                 "{prefix} {ROLLUP_JOB} deferred {} days: budget",
                 todo.len() - i
@@ -199,6 +208,7 @@ async fn roll_days(
         if let Err(e) = result {
             // A refused token or a failing API fails every day alike: stop until the next run.
             console_error!("{prefix} {ROLLUP_JOB} day={day} failed: {e}");
+            fault.get_or_insert(e.code());
             if let StatsError::Ae(_) = e {
                 break;
             }
@@ -206,7 +216,7 @@ async fn roll_days(
         }
         rolled += 1;
     }
-    rolled
+    (rolled, fault)
 }
 
 /// Whether the plugin is on, and which of `days` have their `site` row (1 query).
@@ -235,9 +245,16 @@ async fn state(store: &D1Store, days: &[Day]) -> plumblog_model::Result<(bool, B
     Ok((on, done.iter().filter_map(|d| Day::parse(d)).collect()))
 }
 
+/// A failed stats job's row in the system log: one D1 call, which the caller counts.
+async fn failed(store: &D1Store, scope: &Scope, job: &str, why: &str) -> u32 {
+    let fields = [("why", why)];
+    crate::jobs::record_failure(store, scope, job, ErrorCode::StatsJobFailed, &fields).await;
+    1
+}
+
 /// Deletes salts (`stats/salt/<day>`, R2) older than today, within `budget`. Returns the
 /// subrequests used.
-pub async fn salt_cleanup(env: &Env, scope: &Scope, budget: u32) -> u32 {
+pub async fn salt_cleanup(env: &Env, store: &D1Store, scope: &Scope, budget: u32) -> u32 {
     let prefix = scope.log_prefix();
     if budget < SALT_CLEANUP {
         console_log!("{prefix} {SALT_JOB} skipped: budget {budget} left");
@@ -247,7 +264,7 @@ pub async fn salt_cleanup(env: &Env, scope: &Scope, budget: u32) -> u32 {
         Ok(b) => b,
         Err(e) => {
             console_error!("{prefix} {SALT_JOB} failed: no bucket: {e}");
-            return 0;
+            return failed(store, scope, SALT_JOB, "bucket").await;
         }
     };
     crate::subrequests::count();
@@ -255,7 +272,7 @@ pub async fn salt_cleanup(env: &Env, scope: &Scope, budget: u32) -> u32 {
         Ok(l) => l.objects(),
         Err(e) => {
             console_error!("{prefix} {SALT_JOB} failed: list: {e}");
-            return 1;
+            return 1 + failed(store, scope, SALT_JOB, "list").await;
         }
     };
     let today = Day::from_ms(i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX));
@@ -270,13 +287,20 @@ pub async fn salt_cleanup(env: &Env, scope: &Scope, budget: u32) -> u32 {
         .collect();
     let mut used = 1;
     let mut deleted = 0;
+    let mut delete_failed = false;
     for key in old.iter().take(SALT_DELETES as usize) {
         used += 1;
         crate::subrequests::count();
         match bucket.delete(key).await {
             Ok(()) => deleted += 1,
-            Err(e) => console_error!("{prefix} {SALT_JOB} failed: delete {key}: {e}"),
+            Err(e) => {
+                console_error!("{prefix} {SALT_JOB} failed: delete {key}: {e}");
+                delete_failed = true;
+            }
         }
+    }
+    if delete_failed {
+        used += failed(store, scope, SALT_JOB, "delete").await;
     }
     console_log!(
         "{prefix} {SALT_JOB} deleted={deleted} left={}",
