@@ -9,7 +9,7 @@
 
 import { dump, PART_BYTES, RUN_BYTES } from "./backup-dump.mjs";
 import { RowTooLarge } from "./backup-rows.mjs";
-import { CALLS, Calls, Fatal, Lost, inProgress, load, remove, runId, save } from "./backup-state.mjs";
+import { CALLS, Calls, Fatal, KEY, Lost, READ, inProgress, load, remove, runId, save } from "./backup-state.mjs";
 import { verify } from "./backup-verify.mjs";
 
 const TRIES = 3;
@@ -17,17 +17,36 @@ const LOG =
   "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) " +
   "SELECT ?1, ?2, 'job.run', NULL, 'backup.failed', ?3 WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'weekly_backup' AND value_json = ?4)";
 
+// A run that cannot read, start or record the backup: one log row a UTC day, and `last_error`
+// set (a missing or in-progress state keeps its other fields), so the gate waits for tomorrow.
+const LOG_ONCE =
+  "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) SELECT ?1, ?2, 'job.run', NULL, 'backup.failed', ?3 " +
+  "WHERE NOT EXISTS (SELECT 1 FROM system_log WHERE kind = 'job.run' AND at_ms >= ?4 AND error_code = 'backup.failed')";
+const MARK =
+  `INSERT INTO settings (key, value_json, updated_at) VALUES ('${KEY}', json_object('phase', 'done', 'attempts', 0, 'last_ok_at', NULL, 'last_ok', NULL, 'last_error', json(?1)), ?2) ` +
+  "ON CONFLICT (key) DO UPDATE SET value_json = json_set(value_json, '$.last_error', json(?1)), updated_at = ?2";
+
 /** Test builds only: smaller parts and runs, and a failure on demand (tools/worker-test/backup-*.test.mjs). */
 function limits(env) {
   const n = (k, d) => (env.PLUMBLOG_CONTRACT_TESTS && Number(env[k]) > 0 ? Number(env[k]) : d);
   return { part: n("PLUMBLOG_TEST_BACKUP_PART_BYTES", PART_BYTES), run: n("PLUMBLOG_TEST_BACKUP_RUN_BYTES", RUN_BYTES) };
 }
 
-/** The bindings, with R2 puts failing when a test build asks (`PLUMBLOG_TEST_BACKUP_FAIL=put`). */
+/**
+ * The bindings, failing on demand in a test build (`PLUMBLOG_TEST_BACKUP_FAIL`): `put` every R2
+ * put, `read` the state read, `start` the first D1 batch (a new backup's first state), `state`
+ * the state read and every batch.
+ */
 function bindings(env) {
-  if (!env.PLUMBLOG_CONTRACT_TESTS || env.PLUMBLOG_TEST_BACKUP_FAIL !== "put") return env;
-  const put = () => Promise.reject(new Error("test: R2 put refused"));
-  return { ...env, DB: env.DB, MEDIA: new Proxy(env.MEDIA, { get: (b, k) => (k === "put" ? put : typeof b[k] === "function" ? b[k].bind(b) : b[k]) }) };
+  const fail = env.PLUMBLOG_CONTRACT_TESTS ? env.PLUMBLOG_TEST_BACKUP_FAIL : undefined;
+  const no = (what) => () => Promise.reject(new Error(`test: ${what} refused`));
+  const wrap = (o, over) => new Proxy(o, { get: (b, k) => (k in over ? over[k] : typeof b[k] === "function" ? b[k].bind(b) : b[k]) });
+  if (fail === "put") return { ...env, MEDIA: wrap(env.MEDIA, { put: no("R2 put") }) };
+  if (!["read", "start", "state"].includes(fail)) return env;
+  let batches = 0;
+  const prepare = (sql) => (fail !== "start" && sql === READ ? wrap(env.DB.prepare(sql), { first: no("state read") }) : env.DB.prepare(sql));
+  const batch = (stmts) => (fail === "state" || (fail === "start" && batches++ === 0) ? no("D1 batch")() : env.DB.batch(stmts));
+  return { ...env, DB: wrap(env.DB, { prepare, batch }) };
 }
 
 /** Takes a run id and saves the first state of a new backup. */
@@ -62,20 +81,47 @@ async function failed(ctx, e) {
 }
 
 /**
+ * Records a run that failed outside a dump or verify step (`step`: reading the state, starting a
+ * backup, or recording a failure), when the state may be unreadable: never silent. Up to 2 calls
+ * past the run's budget, which CALLS leaves room for under the 50 subrequests.
+ */
+async function trouble(ctx, step, e) {
+  const reason = `backup.${step}_failed`;
+  console.error(`backup.failed reason=${reason}: ${e?.stack ?? e}`);
+  const db = ctx.env.DB;
+  const detail = `weekly-backup reason=${reason}: ${String(e?.message ?? e).slice(0, 300)}`;
+  const log = db.prepare(LOG_ONCE).bind(ctx.t, `cron-${ctx.t}`, detail, ctx.t - (ctx.t % 86_400_000));
+  ctx.calls.n++;
+  try {
+    const mark = db.prepare(MARK).bind(JSON.stringify({ code: "backup.failed", reason, at: Math.floor(ctx.t / 1000) }), ctx.t);
+    await db.batch([log, mark]);
+    return;
+  } catch (err) {
+    console.error(`backup.state_unwritable: ${err?.stack ?? err}`);
+  }
+  ctx.calls.n++;
+  await log.run().catch((err) => console.error(`backup.log_failed: ${err?.stack ?? err}`));
+}
+
+/**
  * One cron run's share of the backup. `why` is the gate's verdict: "start", "run" (under way)
  * or "stop" (under way, plugin off); `gateCalls` the calls the gate already made.
  */
 export async function backup(env, t, gateCalls, why) {
   const calls = new Calls(CALLS - gateCalls);
   const ctx = { env: bindings(env), t, calls, limits: limits(env) };
+  let step = "read";
   try {
-    const { old, st, on, keep, site } = await load(env, calls);
+    const { old, st, on, keep, site } = await load(ctx.env, calls);
     Object.assign(ctx, { old, keep, site });
+    step = "run";
     if (!on) return inProgress(st) && (await stop(ctx, st));
     let cur = st;
     if (!inProgress(cur)) {
       if (why !== "start") return;
+      step = "start";
       cur = await start(ctx, cur);
+      step = "run";
     }
     try {
       if (cur.phase === "dump") await dump(ctx, cur);
@@ -85,7 +131,8 @@ export async function backup(env, t, gateCalls, why) {
       await failed(ctx, e);
     }
   } catch (e) {
-    console.error(`backup.run_failed: ${e instanceof Lost ? e.message : (e?.stack ?? e)}`);
+    if (e instanceof Lost) console.error(`backup.run_failed: ${e.message}`);
+    else await trouble(ctx, step, e);
   } finally {
     console.log(`cron.backup ${why} calls=${calls.n}`);
   }

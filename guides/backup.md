@@ -10,12 +10,13 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 - **Time Travel**: D1 can return to any minute of the last 7 days (30 on Workers Paid). Every
   `blog deploy` and `blog backup` records a bookmark in `site.local.toml`.
 - **SQL dumps**: `blog` reads the database page by page into `backups/<utc>-<database>.sql`
-  (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index.
-  The site stays up, but each row read counts against D1's daily limit (5 million, free plan).
-  The file opens with the bookmark taken just before and ends with the rows per table.
-  `blog deploy` writes one when migrations are pending, or with `--export`.
-- **`blog backup`**: a dump without deploying, plus every media file from R2 to
-  `backups/media/<r2 key>` and installed themes to `backups/packages/`.
+  (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index,
+  which every blog has. The site stays up, but each row read counts against D1's daily limit
+  (5 million, free plan). The file opens with the bookmark taken just before and ends with the
+  rows per table. `blog deploy` writes one when migrations are pending, or with `--export`.
+- **`blog backup`**: a dump without deploying, plus every media file (pictures with their sizes,
+  PDF, Office, ZIP, text, video) from R2 to `backups/media/<r2 key>`, installed themes to `backups/packages/`. Long rows go in pieces under
+  D1's 100,000-byte statement limit; a row added during the copy brings the rows it points to.
 
 ```sh
 blog backup
@@ -26,16 +27,14 @@ time and resumes (`backups/media/manifest.json`: size and SHA-256 per file). A f
 size or checksum is not saved and the run exits 1 (`backup.incomplete`): run it again. A file not in
 R2 (`backup.object_missing`) also exits 1; if all are, check the token's R2 permission (`blog guide
 token`). Each run records itself in the `last_backup` setting and in `site.local.toml`.
+- **Weekly backup plugin** (Settings > Plugins): the site dumps its own database once a week into
+  its media bucket (`_plumblog/backups/<run>/`, the newest 4 kept), no computer needed; the database
+  only, not the media. `blog restore --from-site-backup` brings one back (`blog guide restore`).
+  A copy takes 1 to 4 days at 15,000 posts (free plan): each table is as of its own moment, rows
+  pointing to one added later are dropped, so it is consistent but may miss edits made meanwhile. The plugin's row
+  shows the last good copy; Posts warns when one failed or none finished in 9 days (`GET /api/v1/backup`).
 
 Copy `backups/` off this machine and keep it private (password hashes, drafts). Moving: `blog guide move`.
-
-## On the site itself
-
-Plugin `weekly-backup` (Settings > Plugins) copies the database (not media) into the site's R2 once
-a week, a bit every 10 minutes: 1 to 4 days at 15,000 posts (free plan). Each table is as of its own
-moment; rows pointing to one added later are dropped: consistent, but may miss edits made meanwhile.
-Its row shows the last good copy; Posts warns when one failed or none finished in 9 days (`GET /api/v1/backup`, `plugin.manage`).
-`blog restore --from-site-backup` brings one back (`blog guide restore`).
 
 ## Schedule it
 

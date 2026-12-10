@@ -1,11 +1,12 @@
 // The weekly backup plugin's life cycle (crates/worker/js/backup-run.mjs; decision
 // 2026-12-10-weekly-backup): the gate's calls, a failed cron run resumed, three failures in a row
 // abandoned (objects deleted, system log row, next try the next day), the plugin turned off
-// mid-backup, and retention. Failures come from a test build var that makes every R2 put fail.
+// mid-backup, retention, and a failed state read or start (logged once a day). Failures come from
+// a test build var (backup-run.mjs `bindings`).
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { backupLines, backupRun, compare, done, enable, finished, idleRun, keys, PREFIX, restart, runUntil, setKeep, SMALL, START, state, WEEK } from "./backup-lib.mjs";
+import { backupLines, backupRun, compare, done, enable, finished, idleRun, keys, PREFIX, restart, runUntil, setKeep, SMALL, START, state, STEP, WEEK } from "./backup-lib.mjs";
 import { seedSample, startWorker } from "./harness.mjs";
 import { seed } from "./r2.mjs";
 import { cron, gate, gateRuns } from "./subreq.mjs";
@@ -103,5 +104,48 @@ describe("weekly backup: life cycle", () => {
     assert.equal(manifests.length, 2, manifests.join());
     assert.ok(!keys(w).some((k) => k.includes("20260101T000000Z")), "the old unfinished run is gone");
     assert.equal(finished(w).manifest.keep_applied, 2);
+  });
+
+  test("a failed state read or start is recorded: last_error and one system log row a day", async () => {
+    const logs = () => w.query("SELECT detail FROM system_log WHERE error_code = 'backup.failed' ORDER BY id").map((r) => r.detail);
+    const n = logs().length;
+    const lastOk = state(w).last_ok_at;
+    // The state read fails: recorded, then the gate waits for the next day.
+    let t = START + 9 * WEEK;
+    w = await restart(w, { ...SMALL, PLUMBLOG_TEST_BACKUP_FAIL: "read" });
+    t = await backupRun(w, t);
+    let st = state(w);
+    assert.equal(st.phase, "done");
+    assert.equal(st.last_ok_at, lastOk, "the rest of the state is kept");
+    assert.deepEqual({ code: st.last_error.code, reason: st.last_error.reason }, { code: "backup.failed", reason: "backup.read_failed" });
+    assert.equal(logs().length, n + 1);
+    assert.match(logs().at(-1), /weekly-backup reason=backup\.read_failed: test: state read refused/);
+    const runs = backupLines(w).length;
+    await idleRun(w, t);
+    assert.equal(backupLines(w).length, runs, "no try the same day");
+    // The next day the start's first write fails: recorded the same way, nothing written to R2.
+    w = await restart(w, { ...SMALL, PLUMBLOG_TEST_BACKUP_FAIL: "start" });
+    const objects = keys(w).length;
+    t = await backupRun(w, START + 9 * WEEK + DAY);
+    st = state(w);
+    assert.equal(st.phase, "done", "no backup under way");
+    assert.equal(st.last_error.reason, "backup.start_failed");
+    assert.equal(st.last_error.at * 1000, t - STEP, "the time of the failed run");
+    assert.equal(logs().length, n + 2);
+    assert.match(logs().at(-1), /reason=backup\.start_failed/);
+    assert.equal(keys(w).length, objects);
+    // Neither readable nor writable: still one log row that day, and only one.
+    w = await restart(w, { ...SMALL, PLUMBLOG_TEST_BACKUP_FAIL: "state" });
+    const before = JSON.stringify(state(w));
+    t = await backupRun(w, START + 9 * WEEK + 2 * DAY);
+    assert.equal(JSON.stringify(state(w)), before, "the state could not be written");
+    assert.equal(logs().length, n + 3);
+    assert.match(logs().at(-1), /reason=backup\.read_failed/);
+    t = await backupRun(w, t);
+    assert.equal(logs().length, n + 3, "one row a day");
+    assert.match(w.log(), /backup\.state_unwritable/);
+    // Working again: the next backup clears last_error.
+    w = await restart(w, SMALL);
+    await runUntil(w, t, done);
   });
 });

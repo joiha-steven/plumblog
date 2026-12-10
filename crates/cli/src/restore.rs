@@ -29,6 +29,7 @@ use plumblog_i18n::{Key, key};
 use plumblog_model::api::ICON_PNG_SETTINGS;
 use plumblog_store::{
     DEVICE_KEY_KEY, OWNER_RESET_KEYS, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY,
+    WEEKLY_BACKUP_KEY,
 };
 use plumblog_syslog::{Event, EventKind};
 use serde_json::{Value, json};
@@ -480,11 +481,19 @@ const CREDENTIAL_RESET: &[(&str, &str)] = &[
 /// of the admin-drawn PNG icons. A backup holds those rows but not the PNG objects (it copies
 /// what the `media` table lists), so a restored hash would link every page to icons that
 /// answer 404; without it the site serves its SVG icons until Settings draws the PNGs again.
+/// Also the weekly backup job's state, which a dump made before 0.1.3 can hold mid-run: restored,
+/// the job would resume that old run, write over its finished parts and, on a failed check,
+/// delete it (docs/decisions/2026-12-10-weekly-backup.md).
 fn reset_settings() -> Vec<&'static str> {
     OWNER_RESET_KEYS
         .iter()
         .copied()
-        .chain([SETUP_CODE_HASH_KEY, SETUP_CODE_EXPIRES_KEY, DEVICE_KEY_KEY])
+        .chain([
+            SETUP_CODE_HASH_KEY,
+            SETUP_CODE_EXPIRES_KEY,
+            DEVICE_KEY_KEY,
+            WEEKLY_BACKUP_KEY,
+        ])
         .chain(ICON_PNG_SETTINGS)
         .collect()
 }

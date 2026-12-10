@@ -22,8 +22,8 @@ How:
   `DELETE` of children whose parent is missing, parents first. `-- rows` counts rows written, so a
   restore of such a copy may come out short; `blog restore` takes that as a warning. The job's own
   state row (`settings.weekly_backup`) is not copied: restored, it would resume a finished run and
-  write over its parts. A `blog backup` taken while a copy runs does carry it, so `blog restore`
-  should delete that row after the import (CLI follow-up).
+  write over its parts. `blog backup` skips it too, and `blog restore` deletes it with the other
+  reset settings, for a dump made before that.
 - Where: `_plumblog/backups/<run>/part-NNNNN.sql` and `manifest.json`, written last (`run` is
   the UTC start time). A run with no manifest is never a backup.
 - When: the JS cron gate reads the switch and the state in its one D1 query. A backup starts
@@ -38,7 +38,10 @@ How:
   rows counted with a quote-aware scan and compared with the rows written, the trailer checked.
 - Failure: a failed run is retried by the next one; three in a row, or a failed check, abandon the
   backup (objects deleted, `last_error`, a system log row `backup.failed`), and the next try is the
-  next day. Turning the plugin off mid-backup deletes the unfinished copy.
+  next day. A run that cannot read the state, start a backup or record a failure sets `last_error`
+  (`backup.read_failed`, `backup.start_failed`, `backup.run_failed`) where it can and writes one
+  `backup.failed` log row a UTC day even when the state cannot be written. Turning the plugin off
+  mid-backup deletes the unfinished copy.
 - Retention: after each good backup, the newest `keep` with a manifest stay; others go, and so does
   any unfinished run over 2 days old.
 
