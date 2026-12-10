@@ -53,9 +53,9 @@ function dayIso(ms: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** The expiry as the API wants it (decimal ms string), or a mistake. A minute under the Worker's cap, so a clock a little ahead of the server's is not refused. */
+/** The expiry as the API wants it (decimal ms string), or a mistake. A day under the Worker's cap, so a clock that has drifted ahead of the server's is not refused. */
 function expiryAt(expiry: Expiry, date: string): { at?: string } | { err: string } {
-  const cap = Date.now() + MAX_DAYS * DAY - 60_000;
+  const cap = Date.now() + (MAX_DAYS - 1) * DAY;
   if (expiry !== "custom") return { at: String(Math.min(Date.now() + Number(expiry) * DAY, cap)) };
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   // The end of the chosen day in the writer's own time zone.
@@ -240,7 +240,8 @@ export function mountTokens(me: Me, api: Api): HTMLElement {
     const when = field({ id: "tok-date", label: t("admin.tokens.exp_date"), type: "date", autocomplete: "off", compact: true });
     when.el.hidden = true;
     when.input.min = dayIso(Date.now());
-    when.input.max = dayIso(Date.now() + (MAX_DAYS - 1) * DAY);
+    // The end of this day is still under `expiryAt`'s cap, so every day the picker offers is accepted.
+    when.input.max = dayIso(Date.now() + (MAX_DAYS - 2) * DAY);
     const select = h("select", { class: "select", id: "tok-exp" }, ...EXPIRIES.map((e) => h("option", { value: e }, expiryName(e))));
     select.value = expiry;
     select.addEventListener("change", () => {

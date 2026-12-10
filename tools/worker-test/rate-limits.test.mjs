@@ -43,6 +43,7 @@ function jpeg(w, h) {
 const TOK = { a: newSecret(), a2: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret(), race: newSecret(), mixed: newSecret(), reader: newSecret(), reader2: newSecret(), reader3: newSecret(), reader4: newSecret() };
 const SESSION = b64u(randomBytes(32));
 const WRITER_SESSION = b64u(randomBytes(32));
+const IAN_SESSION = b64u(randomBytes(32));
 let w;
 
 before(async () => {
@@ -59,7 +60,8 @@ before(async () => {
       (116, 'rl-ray', 'rl-ray', 'Ray', 'writer', NULL, NULL, ${T}, ${T}),
       (117, 'rl-ian', 'rl-ian', 'Ian', 'writer', NULL, NULL, ${T}, ${T});`,
     `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(SESSION))}, 101, ${T}, ${T + DAY}),
-      (${sq(sha256hex(WRITER_SESSION))}, 102, ${T}, ${T + DAY});`,
+      (${sq(sha256hex(WRITER_SESSION))}, 102, ${T}, ${T + DAY}),
+      (${sq(sha256hex(IAN_SESSION))}, 117, ${T}, ${T + DAY});`,
     `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
       (21, 110, 'bot-a', ${sq(sha256hex(TOK.a))}, 'writer', ${T}, NULL, NULL),
       (20, 110, 'bot-a2', ${sq(sha256hex(TOK.a2))}, 'writer', ${T}, NULL, NULL),
@@ -254,8 +256,12 @@ describe("token reads of /media (#672)", () => {
     assert.equal(over.headers.get("retry-after"), "60");
     // The same count as /api/v1 reads: the user's other route is limited too.
     assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader4 })).status, 429);
-    // An admin session is not a token: never counted.
-    for (let i = 0; i < 3; i++) assert.notEqual((await read({ cookie: `${COOKIE}=${SESSION}` })).status, 429);
+    // The same user signed in is not a token: its session reads while its token is refused.
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer: TOK.reader4 })).status, 429);
+    for (let i = 0; i < 3; i++) assert.notEqual((await read({ cookie: `${COOKIE}=${IAN_SESSION}` })).status, 429);
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { cookie: IAN_SESSION })).status, 200);
+    // A reader with no credentials is never counted, however many.
+    for (let i = 0; i < 310; i++) assert.notEqual((await read({})).status, 429, `anonymous read ${i + 1}`);
   });
 });
 

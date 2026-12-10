@@ -192,19 +192,32 @@ test("the default expiry is 90 days and there is no never option", async () => {
   assert.ok(![...form.querySelectorAll("#tok-exp option")].some((o) => /never/i.test(o.textContent)), "no never option");
 });
 
-test("the longest choices stay inside the Worker's 365-day cap even with a fast clock, and the date picker stops a year out", async () => {
+test("In 1 year keeps a day of room under the Worker's 365-day cap, for a clock that has drifted ahead", async () => {
   const { el, calls } = setup();
   const form = await openForm(el);
-  const date = $(form, "#tok-date");
-  assert.ok(date.max, "the date picker has a max");
-  assert.ok(new Date(`${date.max}T23:59:59`).getTime() < Date.now() + 365 * DAY, "its last day is inside the cap");
   type($(form, "input[type=text]"), "Agent");
   $(form, "select").value = "365";
   $(form, "select").dispatchEvent(new win.Event("change", { bubbles: true }));
   submit(form);
   await settle();
   const at = Number(calls.find((c) => c.method === "POST").body.expires_at);
-  assert.ok(at < Date.now() + 365 * DAY - 30_000, "a minute of room for a clock ahead of the server's");
+  assert.ok(at < Date.now() + 365 * DAY - 12 * 3600_000, "a day of room");
+});
+
+test("the date picker stops at a day the form itself accepts, whatever the time of day", async () => {
+  const { el, calls } = setup();
+  const form = await openForm(el);
+  const date = $(form, "#tok-date");
+  assert.ok(date.max, "the date picker has a max");
+  type($(form, "input[type=text]"), "Agent");
+  $(form, "select").value = "custom";
+  $(form, "select").dispatchEvent(new win.Event("change", { bubbles: true }));
+  type(date, date.max);
+  submit(form);
+  await settle();
+  const post = calls.find((c) => c.method === "POST");
+  assert.ok(post, "the picker's last day is sent, not refused by the form");
+  assert.ok(Number(post.body.expires_at) < Date.now() + 365 * DAY, "inside the Worker's cap");
 });
 
 test("create asks to confirm it's you: password or passkey, and no request without a password", async () => {
