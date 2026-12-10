@@ -1658,6 +1658,9 @@ fix = "Cambia `--c-{fg}` o `--c-{bg}` en el `:root` de esta hoja (o en [colors.{
 what = "El color de estilo `--c-{name}` no es un color hexadecimal ni un `light-dark()` de dos, así que no se comprueba su contraste."
 fix = "Escríbelo como `--c-{name}: light-dark(#rrggbb, #rrggbb)` en `:root`; los colores mezclados o calculados van en las reglas, no en la paleta."
 
+[cli.finding.theme_readability]
+fix = "Edita `size`, `leading` o `measure` en {table} de theme.toml hasta que el valor quede dentro del rango indicado arriba."
+
 [cli.finding.theme_css_size]
 what = "La hoja de estilos pesa {size} KB comprimida; el límite es {max} KB."
 fix = "Quita reglas sin usar, o mueve los estilos que la mayoría de los lectores no necesita a un archivo de estilos elegido mediante una opción."
@@ -3085,6 +3088,7 @@ d_fields = "Detalles"
 request_hint = "Con este ID de solicitud puedes encontrar el rastro completo en los registros del Worker."
 job_next = "La próxima ejecución, en 10 minutos como máximo, vuelve a intentar esta tarea. Si el fallo se repite, copia la entrada para tu IA y pídele que revise los registros del Worker."
 job_next_daily = "Esta tarea se ejecuta una vez al día, así que la de mañana vuelve a intentarla. Si el fallo se repite, copia la entrada para tu IA y pídele que revise los registros del Worker."
+job_next_window = "Esta tarea se ejecuta cada 10 minutos entre las 00:20 y las 01:30 UTC, así que la próxima ejecución vuelve a intentarla, y un día que se le escape se recupera en una noche posterior. Si el fallo se repite, copia la entrada para tu IA y pídele que revise los registros del Worker."
 copy = "Copiar"
 copy_ai = "Copiar para IA"
 copied = "Copiado"
@@ -3166,6 +3170,8 @@ redirect_from_live = "La dirección antigua de una redirección era una página 
 redirect_loop = "Una redirección habría hecho que los visitantes dieran vueltas en círculo"
 redirect_limit_reached = "Este sitio ya tiene el máximo de redirecciones de carpeta permitido; elimina una primero"
 section_limit_reached = "Este sitio ya tiene el máximo de secciones permitido (12); quita una primero"
+stats_job_failed = "Falló una tarea nocturna de estadísticas de visitas; las cifras de hoy no se ven afectadas y se vuelve a intentar"
+package_updates_failed = "Falló la comprobación diaria de actualizaciones de temas; tus temas siguen como estaban y se vuelve a intentar mañana"
 comments_unavailable = "Los comentarios no están disponibles"
 comments_closed = "Los comentarios están cerrados en esta entrada"
 comments_name_invalid = "No se aceptó el nombre de quien comenta"

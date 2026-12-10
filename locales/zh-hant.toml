@@ -1658,6 +1658,9 @@ fix = "請修改此樣式表 `:root` 中的 `--c-{fg}` 或 `--c-{bg}`（樣式�
 what = "樣式顏色 `--c-{name}` 既不是十六進位顏色，也不是兩種顏色的 `light-dark()`，因此無法檢查它的對比。"
 fix = "請在 `:root` 中寫成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或計算出的顏色應寫在規則裡，而不是調色盤中。"
 
+[cli.finding.theme_readability]
+fix = "修改 theme.toml 中 {table} 的 `size`、`leading` 或 `measure`，使數值落在上方給出的範圍內。"
+
 [cli.finding.theme_css_size]
 what = "樣式表壓縮後為 {size} KB，上限是 {max} KB。"
 fix = "請移除沒用到的規則，或把多數讀者用不到的樣式移到由選項決定載入的樣式檔中。"
@@ -3085,6 +3088,7 @@ d_fields = "詳細資料"
 request_hint = "可用這個請求 ID 在 Worker 紀錄中找到完整的追蹤資料。"
 job_next = "下一次執行（最多 10 分鐘後）會再試一次這項工作。若反覆出現，請複製這筆紀錄給你的 AI，請它查看 Worker 紀錄。"
 job_next_daily = "這項工作每天執行一次，明天的執行會再試一次。若反覆出現，請複製這筆紀錄給你的 AI，請它查看 Worker 紀錄。"
+job_next_window = "這項工作在 UTC 00:20 到 01:30 之間每 10 分鐘執行一次，下一次執行會再試一次；錯過的那一天會在之後的夜裡補上。若反覆出現，請複製這筆紀錄給你的 AI，請它查看 Worker 紀錄。"
 copy = "複製"
 copy_ai = "複製給 AI"
 copied = "已複製"
@@ -3166,6 +3170,8 @@ redirect_from_live = "重新導向的舊網址是已發布的頁面"
 redirect_loop = "重新導向會讓訪客繞圈子"
 redirect_limit_reached = "這個網站的資料夾重新導向已達數量上限，請先刪除一筆"
 section_limit_reached = "這個網站的版區數量已達上限（12），請先移除一個"
+stats_job_failed = "夜間的造訪統計工作失敗了；今天的數字不受影響，之後會再試"
+package_updates_failed = "每天一次的佈景主題更新檢查失敗了；你的佈景主題維持原樣，明天會再試"
 comments_unavailable = "無法使用留言功能"
 comments_closed = "這篇文章已關閉留言"
 comments_name_invalid = "留言者的名稱未被接受"
