@@ -1,0 +1,2 @@
+# why: reader pages get a script policy built from their own markup (`pages/script_policy.rs`): a small HTML tag scanner, a SHA-256 of each inline script, the policy string, the carrier header into the Cache API and the R2 copy, and the plugin-hosts comment in the renderer. Not dead code; no finer split because wasm-opt strips symbol names. CI measured 4,315,022 B raw (gzip 1,671,700, within its cap) on a merge with main.
+wasm-raw 14555
