@@ -103,9 +103,9 @@ test("seed: posts in every status, tags, a series, redirects and a folder rule, 
   w.exec(`INSERT INTO comments (id, post_id, parent_id, author_name, body, body_html, status, created_at) VALUES
     (1, ${hello.id}, NULL, 'Ann', 'First', '<p>First</p>', 'approved', 10),
     (2, ${hello.id}, 1, 'Bo', 'Reply', '<p>Reply</p>', 'spam', 20);`);
-  for (const name of ["a.png", "b.png"]) {
-    const bytes = png(24, 16);
-    const up = await ok("/media", { method: "POST", query: `?name=${name}&mime=image/png&width=24&height=16`, raw: bytes });
+  for (const [name, px, py] of [["a.png", 24, 16], ["b.png", 30, 20]]) {
+    const bytes = png(px, py);
+    const up = await ok("/media", { method: "POST", query: `?name=${name}&mime=image/png&width=${px}&height=${py}`, raw: bytes });
     media.push({ id: up.id, bytes, missing: false });
   }
   // The second one's stored file is gone: a 404 on its original, which the guide says to list, not stop on.
@@ -137,6 +137,8 @@ test("the export, two rows to a page: one Markdown file per post, the body uncha
     assert.deepEqual(meta.tags, post.tag_names.map((n) => n.toLowerCase()));
     assert.equal(String(meta.translation_group), String(post.translation_group));
   }
+  // The format an importer or a person reads, on the real file: key order, quoting, the tag list.
+  assert.match(read("posts/en/hello.md").toString("utf8"), /^---\nid: \d+\ntitle: "Hello: \\"world\\""\nlang: en\nslug: hello\nstatus: published\npublished_at: \d{4}-\d\d-\d\dT[\d:.]+Z\ntags: \[rust, notes\]\nseries: journey\ntranslation_group: \d+\nexcerpt: "The first one"\n---\n\n# Hello/);
   assert.equal(parsePost(read("posts/en/hello.md").toString("utf8")).meta.series, "journey");
   assert.equal(parsePost(read("posts/en/hello.md").toString("utf8")).meta.excerpt, "The first one");
 });
