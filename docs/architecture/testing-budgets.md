@@ -24,6 +24,7 @@ Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users nev
 
 | Item | Budget |
 |---|---|
+| The merged `app.js`, gzip (`scripts/admin-build`, after the merge; a cliff in mobile Lighthouse LCP, #229, see decision 2026-12-11-app-js-cap) | <= 21300 B base; grows only through `budgets/` (key `appjs`), after moving code out of the shell |
 | Worker wasm, gzip, as deployed (after wasm-bindgen and wasm-opt; `scripts/check` builds it with the pinned worker-build; 1 MiB until the 2026-11-28 budget decision; 1,407,091 B with the site time zone table, +11.2 KB, accepted under a 20 KB line) | <= 1.5 MiB base; grows only through `budgets/` (key `wasm-gzip`) |
 | Reader text of the languages beyond `en` and `vi` (`/_i18n/reader.json`, a static asset, not in the wasm; fetched and parsed once per isolate; decision 2026-12-08-five-locales) | no wasm growth per language; ~65 KB at five languages; split per language past ~200 KB |
 | Worker wasm, raw, as deployed | <= 4 MiB base; grows only through `budgets/` (key `wasm-raw`), like gzip. Not a platform limit (Workers allow 64 MiB): the cap guards startup cost and growth discipline (decision 2026-12-09-wasm-raw-budget-key) |

@@ -160,3 +160,52 @@ fn a_magazine_series_says_how_many_parts_it_has() {
         assert!(!html.contains("part"), "{html}");
     }
 }
+
+/// The lead's byline: the author's name after the deck, plain text (a row is one link), on the
+/// first row of Magazine's home only, and only while the site shows authors.
+#[test]
+fn magazine_names_the_author_on_the_lead_only() {
+    let mut a = post("a", "A", 1_772_668_800, false);
+    let mut b = post("b", "B", 1_772_582_400, false);
+    for p in [&mut a, &mut b] {
+        p.author = Some(plumblog_render::AuthorRef {
+            name: "Ada Quill".into(),
+            url: "/author/ada".into(),
+        });
+    }
+    let render = |style: &str, show: bool| {
+        render_with(
+            &[
+                ("style", serde_json::json!(style)),
+                ("show_author", serde_json::json!(show)),
+            ],
+            "en",
+            &Body::Home {
+                posts: &[&a, &b],
+                older_url: None,
+                newer_url: None,
+                paging: Some(Paging {
+                    number: 1,
+                    count: 1,
+                }),
+            },
+        )
+    };
+    let on = render("magazine", true);
+    assert_eq!(on.matches(r#"class="lead-by""#).count(), 1, "{on}");
+    assert!(on.contains(r#"<p class="lead-by" dir="auto">By Ada Quill</p>"#));
+    assert!(
+        !on.contains("/author/ada"),
+        "a row is one link: no author link"
+    );
+    assert_eq!(
+        render("magazine", false)
+            .matches(r#"class="lead-by""#)
+            .count(),
+        0
+    );
+    assert_eq!(
+        render("writer", true).matches(r#"class="lead-by""#).count(),
+        0
+    );
+}
