@@ -136,7 +136,11 @@ fn create_prints_a_token_that_authenticates_and_is_kept_nowhere() {
     assert_eq!(row["name"], "agent");
     assert_eq!(row["scope"], "writer");
     assert_eq!(row["created_at"], NOW);
-    assert_eq!(row["expires_at"], Value::Null);
+    assert_eq!(
+        row["expires_at"],
+        NOW + 90 * DAY,
+        "no --expires: 90 days, never forever"
+    );
     assert_eq!(row["revoked_at"], Value::Null);
     // A "token is live" check: the conditions the Worker's Bearer lookup requires
     // (crates/worker d1/auth.rs `lookup_token`, which reads them in one CASE query).
@@ -208,7 +212,8 @@ fn bad_input_is_refused_before_the_lock_and_any_network_call() {
     for v in [
         "0",
         "-1",
-        "36501",
+        "366",
+        "36500",
         "65536",
         "99999999999999999999",
         "abc",
@@ -219,7 +224,7 @@ fn bad_input_is_refused_before_the_lock_and_any_network_call() {
         let r = run(&fake, &dir, &Action::Create(bad(v)));
         assert_eq!(code(&r), Code::TokenExpiresInvalid, "{v:?}");
         let msg = r.result.unwrap_err().message;
-        assert!(msg.contains("1 to 36500"), "{msg}");
+        assert!(msg.contains("1 to 365"), "{msg}");
     }
     let vi = Text::new("vi");
     let cx = Context {
@@ -256,7 +261,7 @@ fn bad_input_is_refused_before_the_lock_and_any_network_call() {
     );
     assert_eq!(fake.requests().len(), sent, "no Cloudflare call");
     drop(holder);
-    ok(&run(&fake, &dir, &Action::Create(bad("36500"))));
+    ok(&run(&fake, &dir, &Action::Create(bad("365"))));
 }
 
 #[test]

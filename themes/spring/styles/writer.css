@@ -14,7 +14,7 @@ h1{font-size:clamp(1.875rem, 1.4rem + 1.6vw, 2.375rem);line-height:1.18;letter-s
 .standfirst{font-size:var(--t-md);line-height:1.55;margin-top:.9em}
 .cover{margin-top:2em}
 :root{--ty-h2-track:-.016em;--ty-h3-track:-.01em}
-blockquote{border-left-color:var(--c-border);color:var(--c-text-2)}
+blockquote{border-inline-start-color:var(--c-border);color:var(--c-text-2)}
 
 /* Home: every post is one row of the same grid, dates in a narrow mono column. Rows are separated by space, not rules. Pinned posts come first and say so in the date column. */
 .intro{margin:0 0 3em;color:var(--c-text-2)}
