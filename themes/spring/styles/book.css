@@ -65,6 +65,9 @@ h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-sp
 .prose h2::before { content: counter(chapter, upper-roman); display: block; margin-bottom: calc(var(--u) * .5); font: 600 .6em/1 var(--ty-font); letter-spacing: .32em; text-indent: .32em; color: var(--c-accent); }
 .prose h3 { font-style: italic; font-weight: 500; margin: calc(var(--u) * 2) 0 calc(var(--u) * .5); }
 .prose h2 + h3 { margin-top: var(--u); }
+/* List items a quarter line apart (the one space that is not a multiple of half the line). */
+.prose li { margin-block: 0; }
+.prose li + li, .prose li > :is(ul, ol) { margin-top: calc(var(--u) * .25); }
 blockquote { border: 0; padding: 0 1.6em; font-style: italic; color: var(--c-text-2); }
 hr { width: auto; height: auto; margin: calc(var(--u) * 2) 0; background: none; text-align: center; border: 0; }
 hr::before { content: "\00b7   \00b7   \00b7"; white-space: pre; letter-spacing: .3em; color: var(--c-text-2); }
