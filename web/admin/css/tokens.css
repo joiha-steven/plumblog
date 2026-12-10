@@ -4,7 +4,8 @@
 
    Usage: load tokens.css, then components.css, then the pages/*.css you need, in that order.
    The writing column's reading styles (headings, quotes, code in the editor) come from the active
-   theme's stylesheet, not from here. The reading font named in --read is loaded by the page.
+   theme's stylesheet, not from here. The font stacks (--ty-font, --ty-head-font, --ty-mono) are the typography
+   engine's writer set, generated (typography/generated/writer-fonts.css, appended by scripts/admin-build).
    Need a new size or color? Add a token here. Need a variant of a shared piece? Add a modifier
    class in components.css. Page files only lay out. scripts/check runs scripts/check-admin-css. */
 
@@ -13,7 +14,7 @@
   /* Type: 11 / 12 / 13 / 14 / 16 / 20 px, weights 400 / 500 / 600 (650 for writing titles). */
   --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --read: "Inter", Inter-fallback, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --read: var(--ty-font);
   --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-title: 650;
   /* Room a hint keeps before its text arrives, so nothing below moves: three lines on phones, two wider, never less than a control (Try again). */
@@ -95,10 +96,9 @@
   --w-space-h1: .8em; --w-space-h2: 1em; --w-indent: 1em; --w-block-pad: .5em; --hang-step: .0625em; --outline-w: 200px;
   --w-code: .84em; --w-small: .88em; --w-source: .78em; --w-url: .9em; --w-caption: .8em;
   --w-chip: .1em .3em;
-  /* The writing column's type, under the names the typography engine uses: what the editor shows
-     when the active theme declares none. A theme's own values replace these (the Worker's
+  /* The writing column's type, under the names the typography engine uses (sizes and measure here, the font
+     stacks generated): what the editor shows when the active theme declares none. A theme's own values replace these (the Worker's
      /admin/editor-type.css, loaded by the editor). */
-  --ty-font: var(--read); --ty-head-font: "Inter Display", var(--read); --ty-mono: "JetBrains Mono", var(--mono);
   --ty-size: clamp(16px, 15.2px + .2vw, 17px); --ty-lh: 1.7; --ty-measure: 64ch;
   --ty-track: -.011em; --ty-h2-track: -.01em; --ty-h3-track: 0em; --ty-strong: var(--fw-title); --ty-head: var(--fw-title);
   --w-pic-space: .5em 0 1em; --w-pic-ratio: 3 / 2; --lh-code: 1.6;

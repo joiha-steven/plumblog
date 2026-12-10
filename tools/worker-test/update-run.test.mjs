@@ -20,6 +20,7 @@ const SESSION = randomBytes(32).toString("base64url");
 const seedSql = [
   `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
+  `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
 ].join("\n");
 // A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
 const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;

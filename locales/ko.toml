@@ -3270,6 +3270,7 @@ update_cannot_cancel = "지금은 업데이트를 취소할 수 없어요: 이�
 update_cannot_rollback = "롤백할 것이 없어요: 새 버전이 배포된 적이 없어요"
 update_probe_refused = "이 업데이트의 상태 점검이 새 버전에 닿지 않았어요"
 update_rollback_first = "먼저 실패한 업데이트를 롤백하세요"
+update_admin_disabled = "단계가 거부되었어요: 관리자 화면에서의 업데이트가 설정 > 업데이트에서 꺼져 있어요"
 setup_secret_weak = "설정 시크릿이 너무 약해서 소유자를 만들 수 없어요"
 
 [admin.langs]
@@ -3417,6 +3418,12 @@ unsafe_report = "GitHub에 신고하기"
 err_cannot_cancel = "이미 데이터베이스를 바꾸기 시작해서 지금은 업데이트를 취소할 수 없어요. 대신 이어서 진행하세요."
 err_cannot_rollback = "아직 롤백할 것이 없어요: 새 버전이 설치되지 않았어요."
 err_rollback_first = "먼저 실패한 업데이트를 롤백하거나 지워 주세요."
+admin_label = "관리자 화면에서 업데이트 허용"
+admin_hint = "업데이터는 Cloudflare 토큰으로 이 블로그의 실행 중인 코드를 바꿉니다. 켜기 전까지는 꺼져 있어요. 터미널에서 `blog update`로 언제든 업데이트할 수 있어요."
+admin_off = "관리자 화면에서의 업데이트가 꺼져 있어요. 여기서 업데이트하려면 스위치를 켜거나 터미널에서 `blog update`를 실행하세요."
+admin_on_toast = "관리자 화면에서의 업데이트를 켰어요"
+admin_off_toast = "관리자 화면에서의 업데이트를 껐어요"
+err_admin_disabled = "관리자 화면에서의 업데이트가 꺼져 있어요. 위의 스위치를 켠 뒤 다시 시도하세요."
 token_rollback_first = "지금은 토큰을 바꿀 수 없어요. 먼저 실패한 업데이트를 롤백하세요. 이미 했다면 다음 업데이트가 끝난 뒤에 바꿔 주세요."
 
 # The typography engine: refused declarations and readability warnings (crates/typography).

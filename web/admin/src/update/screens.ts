@@ -29,7 +29,13 @@ export interface Screen {
 /** The panel again where an action needs a token this page does not hold. */
 const askToken = (c: Screen, p: TokenPanel): HTMLElement[] => (p.remembered() || c.heldToken !== "" || c.driving ? [] : [p.el]);
 
+/** With the switch off, a token the server still holds (sites from before the switch) can be forgotten. */
 export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
+  const out = idleBody(c, i, p);
+  return !i.admin_updates && p.remembered() ? [...out, p.el] : out;
+}
+
+function idleBody(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
   const out: HTMLElement[] = [];
   const here = h("p", {}, t("admin.update.current", { version: i.running.version }));
   const trouble = c.lost ? t("admin.update.lost_idle", { version: i.running.version }) : c.refused ? callText(c.refused) : null;
@@ -37,6 +43,7 @@ export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[]
   const kind = blockKind(i.blocked);
   // A release that failed its safety check is never offered, whatever else the status says.
   if (unsafe(i)) return [...out, here, ...unsafeView(), h("div", { class: "btn-row" }, c.checkBtn)];
+  if (installable(i) && i.latest && !i.admin_updates) return [...out, here, latestView(i.latest), h("p", { class: "hint", role: "status" }, t("admin.update.admin_off"))];
   if (installable(i) && i.latest) {
     c.startBtn.textContent = t("admin.update.start", { version: i.latest.version });
     return [...out, here, latestView(i.latest), p.el, h("div", { class: "btn-row" }, c.startBtn)];
@@ -95,7 +102,8 @@ export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLEl
         restore,
       ];
       if (holdsRestorePoint(r)) out.push(h("div", { class: "btn-row" }, c.dismissBtn));
-      else if (installable(i)) out.push(...askToken(c, p), h("div", { class: "btn-row" }, c.tryBtn));
+      else if (installable(i) && i.admin_updates) out.push(...askToken(c, p), h("div", { class: "btn-row" }, c.tryBtn));
+      else if (installable(i)) out.push(h("p", { class: "hint", role: "status" }, t("admin.update.admin_off")));
       return out.filter((x): x is HTMLElement => x !== null);
     }
   }

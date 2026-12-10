@@ -1,0 +1,1 @@
+- Updating from Settings > Update is now off until you turn on "Allow updates from the admin" there. Only a signed-in session can flip it, an API token can't. `blog update` in a terminal is unchanged (#457).
