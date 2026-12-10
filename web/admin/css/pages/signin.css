@@ -2,7 +2,7 @@
 .auth { height: 100%; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface); }
 .auth-story { display: none; }
 .auth-main { display: grid; place-items: center; padding: max(var(--sp-40), env(safe-area-inset-top, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)) max(var(--sp-32), env(safe-area-inset-bottom, 0px)) max(var(--gutter), env(safe-area-inset-left, 0px)); }
-.auth-card { width: 100%; max-width: var(--auth-w); display: grid; gap: var(--sp-24); }
+.auth-card { width: 100%; max-width: var(--auth-w); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-24); overflow-wrap: anywhere; } /* a long site name or word wraps inside the card, never widens it */
 .auth-brand { display: grid; gap: var(--sp-16); }
 .auth-id { display: flex; align-items: center; gap: var(--sp-12); font: var(--type-label); color: var(--muted); }
 .auth-titles { display: grid; gap: var(--sp-6); }
