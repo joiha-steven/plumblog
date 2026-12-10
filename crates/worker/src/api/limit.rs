@@ -56,7 +56,15 @@ impl Keys {
     ///
     /// Crypto errors pass through.
     pub async fn new(ctx: &Ctx, login: &str) -> Result<Self> {
-        Self::build(ctx, Some(ratelimit::login_key(login))).await
+        // A browser that signed in here before counts on its own budget for this login, so a
+        // stranger's wrong passwords (which lock the shared per-login key) cannot keep the
+        // owner out of their own account. The cookie cannot be forged, so a stranger has no
+        // way onto it; a stolen one only gets its own 5 tries per window.
+        let mut subject = ratelimit::login_key(login);
+        if let Some(device) = known_device_value(ctx).await {
+            subject = format!("{subject}\ndevice:{device}");
+        }
+        Self::build(ctx, Some(subject)).await
     }
 
     /// Re-authentication of a signed-in user (current password or passkey): the user and the
@@ -420,9 +428,17 @@ fn decode_device_key(json: &str) -> Result<Vec<u8>> {
 /// 2026-12-03-auth-hardening.md). Costs one settings read, and only for a request
 /// that sent the cookie. A failed read is logged and the browser counted like any other.
 async fn known_device(ctx: &Ctx) -> bool {
-    let Some(value) = ctx.device.as_deref() else {
-        return false;
-    };
+    known_device_value(ctx).await.is_some()
+}
+
+/// The cookie value when it is valid (see [`known_device`]), for keying a per-browser budget.
+async fn known_device_value(ctx: &Ctx) -> Option<String> {
+    let value = ctx.device.as_deref()?;
+    let ok = verified_device(ctx, value).await;
+    ok.then(|| value.to_owned())
+}
+
+async fn verified_device(ctx: &Ctx, value: &str) -> bool {
     match stored_device_key(ctx).await {
         Ok(Some(key)) => {
             let ok = device::verify(&key, value, ctx.now);
