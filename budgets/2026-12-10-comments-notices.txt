@@ -7,3 +7,5 @@ editor-load 5
 # why: the cron's notice gate in entry.mjs (one EXISTS query sets a globalThis flag before the wasm runs, so the notice job skips its read when nothing waits); measured 5189 by CI (check shard 1/8, run 48475671657, e30bbd99 merged with main).
 entry 206
 # why (2nd CI run, e3eb8c79 merged with main, run 48484059781): the phone badge on the Comments key adds 53 B to the shell (measured 27354 against 27301) and 5 B to the wasm (4308298 against 4308293); the shell and wasm-raw lines above include them.
+# why: the new guides/comments.md is bundled into the guides module; measured 44770 against 44460 by CI (check shard 1/8, run 48493959424, 204dc3c2 merged with main).
+guides-js 313
