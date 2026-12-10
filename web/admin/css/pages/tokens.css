@@ -1,4 +1,4 @@
-/* Account: API tokens. Rows reuse the passkey row look (.pk-main, .pk-name, .pk-meta in settings.css). */
+/* Account: API tokens. Rows reuse the passkey row look (.pk-main, .pk-name, .pk-meta in rows.css). */
 .tok-list { display: grid; }
 .tok { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
 .tok:first-child { border-top: 0; padding-top: 0; }

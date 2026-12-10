@@ -1,20 +1,16 @@
-/* The text column the owner typed, in px; shipped only when it is not the default. Screen only:
-   print keeps the theme's measure, which follows its 11pt print size (style.css). */
-@media screen { :root { --measure: {value}px; } }
-/* A cover hangs 4rem past the column (style.css, from 60rem): where that would eat the
-   gutters, keep it to the column. */
+/* The text column the owner typed, in px; shipped only when it is not the default. Screen only: print keeps the theme's measure, which follows its 11pt print size (style.css). */
+@media screen{:root{--measure:{value}px}}
+/* A cover hangs 4rem past the column (style.css, from 60rem): where that would eat the gutters, keep it to the column. */
 @media (min-width: 60rem) and (max-width: calc({value}px + 12rem)) {
-  .cover { margin-inline: 0; }
+  .cover{margin-inline:0}
 }
-/* writer hangs the list dates 9 x t-xs + 1.25rem (~10rem) into the left margin from 64rem:
-   keep them in the column until that fits beside it with the gutter. */
+/* writer hangs the list dates 9 x t-xs + 1.25rem (~10rem) into the left margin from 64rem: keep them in the column until that fits beside it with the gutter. */
 @media (min-width: 64rem) and (max-width: calc({value}px + 24rem)) {
-  .entry { margin-left: 0; }
+  .entry{margin-inline-start:0}
 }
-/* Margin sidenotes (style.css, from 76rem) are (screen - column - 4rem) / 2 - 3.5rem wide:
-   below column + 31rem that is under 10rem, so keep the inline toggles of narrow screens. */
+/* Margin sidenotes (style.css, from 76rem) are (screen - column - 4rem) / 2 - 3.5rem wide: below column + 31rem that is under 10rem, so keep the inline toggles of narrow screens. */
 @media (min-width: 76rem) and (max-width: calc({value}px + 31rem)) {
-  .has-sidenotes .fnref button { pointer-events: auto; }
-  .sidenote, .sidenote.open { display: none; float: none; width: auto; margin: 0; padding: 0; border-left: 0; border-radius: 0; background: none; animation: none; font-size: var(--t-sm); }
-  .sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-md); background: var(--c-surface); animation: rise var(--dur-2) var(--ease); }
+  .has-sidenotes .fnref button{pointer-events:auto}
+  .sidenote, .sidenote.open{display:none;float:none;width:auto;margin:0;padding:0;border-inline-start:0;border-radius:0;background:none;animation:none;font-size:var(--t-sm)}
+  .sidenote.open{display:block;margin:.6em 0 .9em;padding:var(--s-3) var(--s-4);border-radius:var(--r-md);background:var(--c-surface);animation:rise var(--dur-2) var(--ease)}
 }

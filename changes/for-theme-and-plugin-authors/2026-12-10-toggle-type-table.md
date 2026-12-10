@@ -1,0 +1,1 @@
+- A `[typography.styles.<toggle>.true]` table makes a toggle option swap the font set (Spring's `system_fonts`): the style keeps its sizes, and `blog theme check` refuses one for an option that is not a toggle.

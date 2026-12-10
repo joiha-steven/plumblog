@@ -101,9 +101,23 @@ test("off or empty, the reader page is unchanged; set, the code reaches the cach
   assert.equal(now.cache, "miss", "the option write replaced the cached copy");
   assert.ok(now.html.includes("<style>body{outline:3px solid rgb(1,2,3)} a::after{content:'<\\/style><script>bad()</script>'}</style>"), now.html);
   assert.ok(now.html.includes(`${script}\n</body>`), "custom HTML just before </body>");
-  // The reader CSP is unchanged and has no script or style rule, so the owner's inline code runs.
-  assert.equal(now.csp, bare.csp);
-  assert.equal(now.csp, "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  // The reader's script policy is made from the page's own markup, so the owner's inline code
+  // is allowed by its hash (and a script inside the style text is not a script).
+  const hash = (code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`;
+  const code = "document.documentElement.dataset.custom='ran'";
+  assert.ok(now.csp.includes(hash(code)), `the owner's script is allowed: ${now.csp}`);
+  assert.ok(!bare.csp.includes(hash(code)), "and only once it is on the page");
+  assert.ok(!now.csp.includes(hash("bad()")), "script text inside a style block is no script");
+  assert.match(now.csp, /^frame-ancestors 'none'; object-src 'none'; base-uri 'self'; script-src 'self' /);
+  assert.doesNotMatch(now.csp, /unsafe/);
+  // An inline event handler is not allowed to run: the policy stays, the markup is untouched.
+  const handler = '<button onclick="document.title=1">x</button>';
+  assert.equal((await setOption("custom-html", "tail", handler)).status, 204);
+  const skipped = await page("/");
+  assert.ok(skipped.html.includes(handler), "the owner's markup is untouched");
+  assert.match(skipped.csp, /script-src 'self'/, skipped.csp);
+  assert.doesNotMatch(skipped.csp, /unsafe/, skipped.csp);
+  assert.equal((await setOption("custom-html", "tail", script)).status, 204);
 
   // The admin's API gives the code back only as JSON text, never as a page.
   const opts = await call("GET", "/api/v1/plugins/custom-html/options");

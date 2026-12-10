@@ -1,0 +1,1 @@
+- Installed themes and plugins now say that changing their files is undone by their next update. Use the options for small changes, or save your copy under your own id (`author/name`) so it stops getting the original's updates. The admin lists, `blog theme install` and the theme guide all say so (#456).

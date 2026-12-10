@@ -3,6 +3,7 @@
 
 mod common;
 mod css_cap;
+mod rtl;
 mod sections;
 
 use common::runtime;
@@ -363,16 +364,14 @@ fn the_default_width_is_byte_identical_to_unset() {
 
 #[test]
 fn width_wins_over_a_style_that_sets_its_own_measure() {
-    // magazine (a draft, so offered here only) sets --measure 31 x fs; the chosen width must
-    // come after it in the cascade, and the default width keeps the style's own measure.
+    // A style sheet that sets its own --measure (31 x fs; none ships one today, so magazine.css is
+    // swapped for such a sheet here); the chosen width must come after it in the cascade, and the
+    // default width keeps the style's own measure.
     let files: Vec<(String, String)> = theme_files()
         .into_iter()
         .map(|(path, text)| {
-            let text = if path == "theme.toml" {
-                text.replace(
-                    "css = \"styles/magazine.css\", draft = true",
-                    "css = \"styles/magazine.css\"",
-                )
+            let text = if path == "styles/magazine.css" {
+                ":root { --measure: calc(31 * var(--fs)); }".to_owned()
             } else {
                 text
             };
@@ -535,6 +534,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -565,6 +565,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -679,6 +680,7 @@ fn post_flags_reach_templates() {
         ("style.css", ""),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -2194,7 +2196,7 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     }
     // List markers stay inside the column.
     assert!(
-        css.contains("margin-block:0 var(--ty-gap);padding-left:1.4em"),
+        css.contains("margin-block:0 var(--ty-gap);padding-inline-start:1.4em"),
         "{css}"
     );
 }
@@ -2597,4 +2599,51 @@ fn the_editor_takes_its_type_from_the_themes_declaration() {
     // No `[typography]` at all: the editor keeps the core defaults.
     let none = with(&|t| t.replace("engine = 1\nfont_set = \"writer\"", ""));
     assert_eq!(none.editor_css(), "");
+}
+
+#[test]
+fn the_editor_takes_the_picked_styles_type() {
+    let mut chosen = BTreeMap::new();
+    chosen.insert("style".to_owned(), serde_json::json!("book"));
+    let book = load(&theme_files(), &chosen);
+    let css = book.editor_css();
+    assert!(css.contains("Source Serif 4"), "{css}");
+    assert!(
+        css.contains("@font-face") && css.contains("/theme/assets/fonts/"),
+        "Book's faces are not in the admin, so the sheet carries them: {css}"
+    );
+    // Writer, picked or by default, is the theme's own type: the admin has those files.
+    let writer = load(&theme_files(), &BTreeMap::new());
+    assert!(writer.editor_css().starts_with(":root{--ty-font:Inter"));
+    assert_ne!(writer.editor_css(), css);
+}
+
+/// #746: a list item with its own direction (`dir="auto"`) keeps its marker inside the item when
+/// it differs from the list's, so the marker never hangs in the margin the list has no indent on.
+#[test]
+fn a_list_item_against_its_lists_direction_keeps_its_marker_inside() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let html = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: &a,
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        html.contains(
+            ".prose :is(ul,ol):dir(ltr) > li:dir(rtl),.prose :is(ul,ol):dir(rtl) > li:dir(ltr){list-style-position:inside}"
+        ),
+        "mixed-direction marker rule"
+    );
+    assert!(
+        html.contains(".prose li{text-align:start}"),
+        "item alignment"
+    );
 }

@@ -125,3 +125,19 @@ fn invalid_math_is_a_warning_not_a_failure() {
             .is_empty()
     );
 }
+
+/// #746: on a right-to-left page a list item or cell in another script (an English line in an
+/// Arabic post) takes its own direction, and a list marker follows it; CSS cannot do that.
+#[test]
+fn list_items_and_cells_carry_dir_auto() {
+    let r = render(
+        "- Everything gets in between.\n\n5. Five\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nText[^1]\n\n[^1]: Note.\n",
+        Options::default(),
+    );
+    let html = r.html;
+    assert_eq!(html.matches("<li dir=\"auto\">").count(), 2, "{html}");
+    assert!(html.contains("<li id=\"fn-1\" dir=\"auto\">"), "{html}");
+    assert!(html.contains("<th scope=\"col\" dir=\"auto\">"), "{html}");
+    assert!(html.contains("<td dir=\"auto\">"), "{html}");
+    assert!(!html.contains("<li>"), "{html}");
+}

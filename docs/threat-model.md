@@ -47,7 +47,7 @@ Paths are from the repo root. "Test" names the test that fails if the control go
 | Cache key is version + path, never the query | `crates/worker/src/pages/cache.rs` | `tools/worker-test/entry.test.mjs` "the Cache API key is...", "the query string is not part of the key" |
 | One canonical URL per page | `crates/worker/src/pages/routes.rs` | `crates/worker/src/pages/tests.rs` `routes_parse_to_one_canonical_url`; fuzz target `redirects` |
 
-The reader CSP sets no `script-src`: themes may ship any script and run with the site's trust. Why a script policy cannot help yet: `docs/decisions/2026-12-10-reader-script-policy.md`.
+Reader pages get a `script-src` built from the markup the theme, plugins and core print (inline scripts by hash, external ones by origin, enabled plugins' declared hosts, Turnstile on the comment form); post bodies and comments are never read for scripts. It stops runtime-injected script and one that got past the sanitizer. An installed theme or plugin is still trusted code and prints what it likes: `docs/decisions/2026-12-10-reader-script-policy.md`.
 
 ### Admin session
 
@@ -70,8 +70,9 @@ The reader CSP sets no `script-src`: themes may ship any script and run with the
 | Revoked, expired, disabled, unknown: 401 | `crates/worker/src/api/principal.rs` | `tools/worker-test/tokens.test.mjs` "disabled user, expired, revoked, unknown: 401" |
 | Creating a token needs the password again | `crates/worker/src/api/tokens.rs` | `tools/worker-test/tokens.test.mjs` "create needs re-auth..." |
 | Write limits per user, per minute and per day | `crates/worker/src/limits.rs` | `tools/worker-test/rate-limits.test.mjs` |
+| Read limit per user for token reads (REST and MCP); not enforced on the Cloudflare Free plan, whose binding never refuses | `crates/worker/src/api/v1/mod.rs` (`read_limit`) | `tools/worker-test/rate-limits.test.mjs` "token reads" |
+| A new token expires: 90 days by default, 365 at most | `crates/worker/src/api/tokens.rs`, `crates/cli/src/token.rs` | `tools/worker-test/tokens.test.mjs` "create"; `crates/cli/tests/api_tokens` |
 
-Reads have no per-token limit and a token may never expire: #672.
 
 ### MCP (`/mcp`)
 
@@ -130,12 +131,14 @@ Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag 
 | Zip caps (25 MiB, 500 members, no zip64), safe paths | `crates/worker/js/packages-zip.mjs`, `crates/worker/js/packages-check.mjs` (`safePath`) | `tools/worker-test/packages-zip-js.test.mjs` "a zip that breaks a rule is refused..." |
 | A signed zip pins its key | `crates/worker/js/packages-zip.mjs` | `tools/worker-test/packages-zip-js.test.mjs` "a signed zip pins its key..." |
 | Files served sandboxed from `/_pkg/` | `crates/worker/js/packages.mjs` | `tools/worker-test/packages-js.test.mjs` (header pinned) |
+| Pushed theme files under `/_theme/` served with `Content-Security-Policy: sandbox` (an `.html` or `.svg` opened directly gets no script on the site's origin) | `scripts/assemble-assets` (the `_headers` rule) | `tools/worker-test/theme.test.mjs` "the page renders with the pushed theme and its assets" |
 | CLI theme push refuses secrets and unsafe names | `crates/cli` (`blog theme check`) | `crates/cli` theme tests |
 
 An installed theme or plugin is trusted code: its scripts run on reader pages with the site's
 origin, and so with the owner's power while they are signed in (it can edit or delete posts or invite accounts). The owner decides what to install; plumblog checks the package, not its intent. A signature only shows the same author as the previous version. The admin says so before the upload dialog opens. Pushed
-themes' static files under `/_theme/` are served by Cloudflare with only the `_headers` rules:
-#674.
+themes' static files under `/_theme/` are served by Cloudflare with the `_headers` rules, which
+include the sandbox. A theme's own scripts, loaded by its pages, still run: the sandbox only
+changes a file opened on its own.
 
 ### Update path
 
@@ -176,12 +179,12 @@ down to the folder; `blog restore` replaces the database from a file.
 |---|---|---|
 | Token never printed, logged or written; error text scrubbed | `crates/cli/src/cloudflare/client.rs` (`scrub`) | `crates/cli/tests/cloudflare.rs` `blog_binary_never_shows_the_token` |
 | API base fixed; an override only to loopback http (tests) | `crates/cli/src/cloudflare/client.rs` | `base_override_accepts_only_loopback_http` |
+| `blog` warns when the env file holding the token is readable by group or others, or sits in a git repo that does not ignore it (a warning, not a refusal) | `crates/cli/src/cloudflare/envfile.rs` | `envfile.rs` unit tests; `crates/cli/tests/cloudflare.rs` `an_env_file_open_to_others_is_warned_about` |
 | The env file, `site.local.toml` and `backups/` never tracked by git | `.gitignore`, `scripts/check` ("site secrets and state stay out of git") | `scripts/check` |
 | The release bundle checked against the hash baked into `blog` before deploy | `crates/cli/src/release/` | `crates/cli/tests/deploy/release.rs` `a_tampered_bundle_is_refused_with_a_plain_message_and_nothing_deployed` |
 | `blog update` takes only a binary signed by the release key | `crates/cli/src/release/minisign.rs`, `crates/cli/src/release/update.rs` | `crates/cli/tests/update/mod.rs` `a_good_signature_updates_the_binary`, `a_bad_signature_is_refused` |
 | A failed smoke check redeploys the previous version | `crates/cli/src/deploy.rs` | `crates/cli/tests/deploy/theme.rs` `a_push_that_fails_the_smoke_check_rolls_back` |
 
-`blog` does not check who can read the env file: #677.
 
 ### Backups
 
@@ -208,8 +211,4 @@ trusted browsers. The file is not encrypted: #676.
 
 Each is an open issue; close it with a control and a test, then move the row above.
 
-- #672: no per-token rate limit on API or MCP reads, and tokens may never expire.
-- #674: a pushed theme's `/_theme/` files (an `.html` or `.svg` among them) are served on the
-  site's origin with no sandbox CSP, unlike `/_pkg/`.
 - #676: backups are plain SQL; a copy that leaves the owner's machine exposes password hashes.
-- #677: `blog` does not check who can read the env file that holds the Cloudflare token.

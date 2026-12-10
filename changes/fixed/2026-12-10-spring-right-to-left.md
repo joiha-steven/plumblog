@@ -1,0 +1,1 @@
+- Spring now reads correctly on right-to-left pages such as Arabic and Hebrew: the date and reading time keep their separator, Latin text inside an Arabic post keeps its punctuation at the right end, and Arabic body text sits level with the Latin around it.

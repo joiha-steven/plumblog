@@ -64,6 +64,9 @@ function assetsWith(name, themeJson) {
   const at = join(dir, "_theme", name);
   mkdirSync(at, { recursive: true });
   cpSync(join(SPRING, "assets"), join(at, "assets"), { recursive: true });
+  // Active types a theme author could ship (#674): opened directly they must not run on the site's origin.
+  writeFileSync(join(at, "assets", "active.html"), "<script>document.title = 'ran'</script>");
+  writeFileSync(join(at, "assets", "active.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
   if (themeJson !== null) writeFileSync(join(at, "theme.json"), themeJson);
   return dir;
 }
@@ -284,6 +287,14 @@ describe("pushed theme", () => {
     const font = html.match(/\/_theme\/paper\/assets\/fonts\/[a-z-]+\.woff2/)?.[0];
     assert.ok(font, "fonts load from the pushed theme's assets");
     assert.equal((await fetch(workers.pushed.url + font)).status, 200, font);
+    // Every pushed file is served sandboxed, as /_pkg/ files are (#674); the font above still loads.
+    for (const path of [font, "/_theme/paper/assets/active.html", "/_theme/paper/assets/active.svg", "/_theme/paper/assets/license.txt"]) {
+      const r = await fetch(workers.pushed.url + path);
+      await r.arrayBuffer();
+      assert.equal(r.status, 200, path);
+      assert.equal(r.headers.get("content-security-policy"), "sandbox", path);
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff", path);
+    }
     assert.match(res.headers.get("etag"), /-t[0-9a-f]{16}-/, "ETag names the theme");
     // blog deploy's smoke check reads this to confirm the pushed theme is the one serving.
     assert.equal(res.headers.get("x-plumblog-theme"), tagOf(themeJson("paper")));
@@ -332,6 +343,26 @@ describe("pushed theme", () => {
     assert.equal(await (await editorType(workers.oldblog)).text(), "");
   });
 
+  test("the editor's type follows the picked style: Book's serif and its faces, then Writer's Inter again", async () => {
+    const w = workers.embedded;
+    const set = (v) => w.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('theme', 'spring', 'style', '"${v}"', 1) ON CONFLICT (owner_kind, owner_id, key) DO UPDATE SET value_json = excluded.value_json`);
+    try {
+      set("book");
+      const book = await (await editorType(w)).text();
+      // The variables first, in a sheet the frame waits for; the font rules apart, swapping, linked after the first paint.
+      assert.ok(book.includes("Source Serif 4") && !book.includes("@font-face") && book.includes("--ed-faces:1"), book);
+      const faces = await (await fetch(`${w.url}/admin/editor-type.css?faces`)).text();
+      assert.ok(faces.includes('@font-face{font-family:"Source Serif 4"') && faces.includes("font-display:swap") && !faces.includes(":root{"), faces);
+      set("writer");
+      const writer = await (await editorType(w)).text();
+      assert.match(writer, /^:root\{--ty-font:Inter, /, writer);
+      assert.ok(!writer.includes("--ed-faces"), "the admin has Writer's files: nothing to link");
+      assert.notEqual(book, writer);
+    } finally {
+      w.exec("DELETE FROM extension_options WHERE owner_kind = 'theme' AND owner_id = 'spring' AND key = 'style'");
+    }
+  });
+
   const sheetRules = (css) => css.match(/[^{}]+\{[^{}]*\}/g) ?? [];
   const leaks = (css, words) => words.filter((w) => css.includes(w));
 
@@ -349,8 +380,8 @@ describe("pushed theme", () => {
   });
 
   test("the engine's inline faces reach the admin only for font files of the theme's own folder", async () => {
-    const css = await (await editorType(workers.hostile)).text();
-    assert.match(css, /@font-face\{font-family:Ok;src:url\("\/_theme\/paper\/assets\/fonts\/ok\.woff2"\) format\("woff2"\);font-display:optional\}/, css);
+    const css = await (await fetch(`${workers.hostile.url}/admin/editor-type.css?faces`)).text();
+    assert.match(css, /@font-face\{font-family:Ok;src:url\("\/_theme\/paper\/assets\/fonts\/ok\.woff2"\) format\("woff2"\);font-display:swap\}/, css);
     assert.deepEqual(leaks(css, ["inlinefaces", "evil.test", "/api/", "Bad"]), [], css);
   });
 
@@ -537,7 +568,10 @@ describe("pushed theme", () => {
     const w = workers.cspbait;
     const want = (res, what) => {
       assert.equal(res.headers.get("x-plumblog-theme"), tagOf(CSP_BAIT), `${what}: the bait theme served, not the default`);
-      assert.equal(res.headers.get("content-security-policy"), READER_CSP, what);
+      // The base policy a theme cannot change, then the page's own script policy (built from its markup: never unsafe-inline or a wildcard).
+      const csp = res.headers.get("content-security-policy");
+      assert.ok(csp.startsWith(READER_CSP), `${what}: ${csp}`);
+      assert.doesNotMatch(csp.slice(READER_CSP.length), /unsafe|\*|data:/, what);
       assert.equal(res.headers.get("x-frame-options"), "DENY", what);
       assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
       assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);

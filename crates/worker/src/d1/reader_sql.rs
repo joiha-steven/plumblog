@@ -11,7 +11,18 @@ use plumblog_store::{
 use super::comments::COMMENT_COLS;
 use super::posts::{POST_COLS, SUMMARY_COLS};
 use super::tag_order::READER_TAGS_COL as TAGS_COL;
-use super::users::USER_COLS;
+
+mod admin;
+mod counts;
+
+pub(super) use admin::{
+    series_by_posts, series_cols_counted, tag_cols_counted, tags_by_name, tags_by_posts,
+    taxonomy_page, users_by_id,
+};
+pub(super) use counts::{
+    menu_tags, series_counts, series_counts_reps, tag_counts, tag_counts_reps, year_counts,
+    year_counts_native, year_counts_reps,
+};
 
 /// The post's series slug and title, NULL without one: its primary key, once, on the post page.
 const SERIES_COLS: &str = "(SELECT s.slug FROM series s WHERE s.id = p.series_id), \
@@ -464,27 +475,30 @@ pub(super) fn feed_reps() -> String {
 /// row per hit) and the probe only for pages and fallbacks read more on D1 (3,472 rows
 /// against 3,372 on the selftest's site): the probe alone decides a hit as cheaply. CROSS
 /// JOIN fixes the order: without it the planner (no ANALYZE on D1) drives from `posts_admin`
-/// and runs one MATCH per published post. The only TEMP B-TREE is the sort of the hits (a
-/// wide query is cut to `LIMIT` after it); there is no index on `published_at` to avoid it.
+/// and runs one MATCH per published post. The only TEMP B-TREE sorts the kept hits (see `capped`).
 /// Binds the query, the language [`SEARCH_LANG_BINDS`] times, then the limit.
 pub(super) fn search() -> String {
-    format!(
-        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND (p.lang = ? OR NOT EXISTS \
-         (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
-          WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
-          AND o.status = 'published')) \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+    capped(
+        "(p.lang = ? OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+         WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
+         AND o.status = 'published'))",
     )
 }
 
 /// [`search`] for `by_lang`: only posts and pages written in the language, so no group probe.
 /// Binds the query, the language, then the limit.
 pub(super) fn search_native() -> String {
+    capped("p.lang = ?")
+}
+
+/// The newest 1,000 hits by id that pass `filter` (the cap follows the filters), then the page, newest first.
+fn capped(filter: &str) -> String {
     format!(
-        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND p.lang = ? \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+        "SELECT {SUMMARY_COLS} FROM (SELECT k.id, k.published_at FROM (SELECT posts_fts.rowid AS id, p.published_at \
+         FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid WHERE posts_fts MATCH ? \
+         AND p.status = 'published' AND {filter} ORDER BY posts_fts.rowid DESC LIMIT 1000) k \
+         ORDER BY k.published_at DESC, k.id DESC LIMIT ?) s CROSS JOIN posts p ON p.id = s.id \
+         ORDER BY s.published_at DESC, s.id DESC"
     )
 }
 
@@ -579,95 +593,6 @@ pub(super) fn series_langs(n: usize) -> String {
          FROM posts p INDEXED BY posts_series WHERE p.series_id = ? AND {LISTED} \
          AND p.lang = l.v) ORDER BY l.o",
         lang_values(n)
-    )
-}
-
-/// Tags of one language's `/tag` page (`by_lang`), with counts: the language's tag counter rows
-/// (`listing_counts_tag_native`, migration 0025, which holds only rows with `native > 0`, i.e.
-/// a tag page that is no 404) in index order, most posts written in the language first, then
-/// the older tag, each joined to its tag by primary key. The count is the tag page's own total.
-/// Reads at most `LIMIT` rows of each.
-pub(super) fn tag_counts() -> String {
-    "SELECT t.slug, t.name, c.native FROM listing_counts c INDEXED BY listing_counts_tag_native \
-     CROSS JOIN tags t ON t.id = c.key_id WHERE c.kind = 'tag' AND c.native > 0 AND c.lang = ? \
-     ORDER BY c.native DESC, c.key_id LIMIT ?"
-        .to_owned()
-}
-
-/// [`tag_counts`] for a site in one language: every tag with an entry in the main language's
-/// listing, not only those with a post written in it. The partial index holds just the latter,
-/// so this reads the language's counter rows by primary key and sorts them: a few rows per tag,
-/// never per post.
-pub(super) fn tag_counts_reps() -> String {
-    "SELECT t.slug, t.name, c.entries FROM listing_counts c CROSS JOIN tags t ON t.id = c.key_id \
-     WHERE c.kind = 'tag' AND c.lang = ? AND c.entries > 0 \
-     ORDER BY c.entries DESC, c.key_id LIMIT ?"
-        .to_owned()
-}
-
-/// The tags among `n` ids (bound after the language) whose page in `lang` is no 404, with their
-/// ids: each tag by primary key, then the language's counter row of it by primary key (`kind`,
-/// `lang`, `key_id`). Driven from the ids: the planner would otherwise read every counter row
-/// of the language off the partial index. `reps`: a site in one language, any entry of the
-/// listing counts, as in [`tag_counts_reps`]; else a post written in the language, as in
-/// [`tag_counts`].
-pub(super) fn menu_tags(n: usize, reps: bool) -> String {
-    let col = if reps { "entries" } else { "native" };
-    let marks = vec!["?"; n].join(", ");
-    format!(
-        "SELECT t.id, t.slug, t.name FROM tags t CROSS JOIN listing_counts c \
-         ON c.kind = 'tag' AND c.lang = ? AND c.key_id = t.id \
-         WHERE t.id IN ({marks}) AND c.{col} > 0"
-    )
-}
-
-/// As [`tag_counts_reps`] for series.
-pub(super) fn series_counts_reps() -> String {
-    "SELECT s.slug, s.title, s.description, c.entries FROM listing_counts c \
-     CROSS JOIN series s ON s.id = c.key_id \
-     WHERE c.kind = 'series' AND c.lang = ? AND c.entries > 0 \
-     ORDER BY c.entries DESC, c.key_id LIMIT ?"
-        .to_owned()
-}
-
-/// As [`tag_counts`] for series (`listing_counts_series_native`), joined through the `series`
-/// primary key.
-pub(super) fn series_counts() -> String {
-    "SELECT s.slug, s.title, s.description, c.native FROM listing_counts c \
-     INDEXED BY listing_counts_series_native CROSS JOIN series s ON s.id = c.key_id \
-     WHERE c.kind = 'series' AND c.native > 0 AND c.lang = ? \
-     ORDER BY c.native DESC, c.key_id LIMIT ?"
-        .to_owned()
-}
-
-/// [`years`] with the post count of each year.
-pub(super) fn year_counts(offset: i32) -> String {
-    format!(
-        "SELECT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') AS INTEGER) AS y, \
-         COUNT(*) FROM posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ? \
-         GROUP BY y ORDER BY y DESC"
-    )
-}
-
-/// [`year_counts`] counting the posts that represent their group for the main language.
-/// Binds the range, then the language twice.
-pub(super) fn year_counts_reps(offset: i32) -> String {
-    format!(
-        "SELECT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') AS INTEGER) AS y, \
-         COUNT(*) FROM posts p INDEXED BY posts_by_date WHERE {LISTED} \
-         AND p.published_at >= ? AND p.published_at < ? AND {} GROUP BY y ORDER BY y DESC",
-        represents("p", "'post'")
-    )
-}
-
-/// [`year_counts`] for the posts written in one language (the `by_lang` archive): a range of
-/// `posts_listing` (status, kind, lang, date), read from the index alone. Binds the language,
-/// then the range.
-pub(super) fn year_counts_native(offset: i32) -> String {
-    format!(
-        "SELECT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') AS INTEGER) AS y, \
-         COUNT(*) FROM posts p INDEXED BY posts_listing WHERE {LISTED} AND p.lang = ? \
-         AND p.published_at >= ? AND p.published_at < ? GROUP BY y ORDER BY y DESC"
     )
 }
 
@@ -818,74 +743,11 @@ pub(super) fn author_langs(n: usize) -> String {
     )
 }
 
-/// A page of series by slug: `slug > ?` then `LIMIT ?` walk the slug's unique
-/// autoindex in order, with no sort and no scan. The first page binds `''`, which sorts
-/// before every slug (a slug is never empty).
-pub(super) fn taxonomy_page(table: &str, cols: &str) -> String {
-    format!("SELECT {cols} FROM {table} WHERE slug > ? ORDER BY slug LIMIT ?")
-}
-
-/// A page of tags in display-name order after a cursor `(sort_key, id)`, binds
-/// `key, id, key, limit`: the rest of the cursor's key by id, then the later keys, merged in
-/// `(sort_key, id)` order. Two index ranges of `tags_sort_key` (migration 0015), no sort. A row
-/// value `(sort_key, id) > (?, ?)` would seek on the key only and step through every row that
-/// ties with it (all not-yet-backfilled rows share `''`). `cols`, then `sort_key` last (the
-/// next cursor).
-pub(super) fn tags_by_name(cols: &str) -> String {
-    format!(
-        "SELECT {cols}, sort_key FROM tags WHERE sort_key = ? AND id > ? \
-         UNION ALL SELECT {cols}, sort_key FROM tags WHERE sort_key > ? \
-         ORDER BY sort_key, id LIMIT ?"
-    )
-}
-
-/// Published listed posts of a tag or series, summed over languages, read from the counter
-/// rows (migration 0016) by their primary key; no row means 0. Never touches posts or links.
-pub(super) fn counted(table: &str, key: &str, outer: &str) -> String {
-    format!("COALESCE((SELECT SUM(posts) FROM {table} c WHERE c.{key} = {outer}.id), 0)")
-}
-
-/// The tag columns of an admin list plus the post count (right after them).
-pub(super) fn tag_cols_counted(cols: &str) -> String {
-    format!("{cols}, {}", counted("tag_counts", "tag_id", "tags"))
-}
-
-/// The series columns of an admin list plus the post count (last column).
-pub(super) fn series_cols_counted(cols: &str) -> String {
-    format!(
-        "{cols}, {}",
-        counted("series_counts", "series_id", "series")
-    )
-}
-
-/// Tags most used first, then display-name order, `LIMIT ? OFFSET ?`. Reads every tag and its
-/// counter rows (tags x languages), sorts them, and returns the page: bounded by the number of
-/// tags, never by posts. `cols`: the tag columns; the count follows them.
-pub(super) fn tags_by_posts(cols: &str) -> String {
-    format!(
-        "SELECT {} AS n FROM tags ORDER BY n DESC, sort_key, id LIMIT ? OFFSET ?",
-        tag_cols_counted(cols)
-    )
-}
-
-/// As [`tags_by_posts`] for series; ties by slug.
-pub(super) fn series_by_posts(cols: &str) -> String {
-    format!(
-        "SELECT {} AS n FROM series ORDER BY n DESC, slug LIMIT ? OFFSET ?",
-        series_cols_counted(cols)
-    )
-}
-
 /// Every comment by id after a cursor id (0 = from the start), for export: a range of the
 /// primary key, so a page reads its own rows plus one, however many are spam. No status
 /// filter: `status` leads no index that also orders by id.
 pub(super) fn comments_by_id() -> String {
     format!("SELECT {COMMENT_COLS} FROM comments WHERE id > ? ORDER BY id LIMIT ?")
-}
-
-/// Every user by id after a cursor id (0 = from the start): a range of the primary key.
-pub(super) fn users_by_id() -> String {
-    format!("SELECT {USER_COLS} FROM users WHERE id > ? ORDER BY id LIMIT ?")
 }
 
 #[cfg(test)]
@@ -1258,9 +1120,11 @@ pub(in crate::d1) mod plans {
         let lines = plan(&c, &sql);
         let all = lines.join("\n");
         println!("search:\n{all}");
-        assert_eq!(
-            lines[0], "SCAN posts_fts VIRTUAL TABLE INDEX 0:M2",
-            "MATCH first:\n{all}"
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "SCAN posts_fts VIRTUAL TABLE INDEX 192:M2"),
+            "MATCH first, newest rowids first (192 = DESC):\n{all}"
         );
         for want in [
             "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",

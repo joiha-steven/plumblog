@@ -1,0 +1,2 @@
+# why: API token reads are limited per user (the read key and `read_limit`, also used by the /media route) and new tokens get a default and a maximum expiry. CI measured 4,304,934 B raw against main's 4,303,021 (+1,913 B) on a merge with main. gzip did not fail its cap.
+wasm-raw 1916

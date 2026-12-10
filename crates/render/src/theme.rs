@@ -12,7 +12,7 @@ use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
 use crate::theme_css::{VALUE, load_css};
-use crate::theme_fonts::{Fonts, faces_of, vars_of};
+use crate::theme_fonts::{Fonts, faces_of, split_key, vars_of};
 use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -26,12 +26,12 @@ use std::sync::{Arc, Mutex};
 mod data;
 mod env;
 mod pages;
-pub use data::Report;
 use data::{
     AuthorData, Context, HomeData, IndexData, NotFoundData, PostPage, SearchData, ThemeData,
     YearsData, archive_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
     series_data,
 };
+pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
 
 /// Read-only access to one theme folder (paths relative to it, `/`-separated).
@@ -133,7 +133,7 @@ pub(crate) struct Shared {
     preload: Vec<String>,
     preload_by_lang: BTreeMap<String, Vec<String>>,
     /// A style choice's own type (`[typography.styles]`), by `option:value`.
-    style_fonts: BTreeMap<String, Fonts>,
+    pub(crate) style_fonts: BTreeMap<String, Fonts>,
     js: Vec<String>,
     catalogs: Arc<Catalogs>,
     plugins: Vec<PluginInfo>,
@@ -153,11 +153,13 @@ struct PluginInfo {
     css: String,
     js: Vec<String>,
     requires: Vec<String>,
+    /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
+    hosts: Vec<String>,
 }
 
 /// One site's option values applied to the theme.
 #[derive(Clone)]
-struct Look {
+pub(crate) struct Look {
     css: String,
     /// A chosen value's `sizes`, replacing the theme's `image_sizes`.
     sizes: Option<String>,
@@ -169,7 +171,7 @@ struct Look {
     js: Vec<String>,
     plugins: Vec<ActivePlugin>,
     /// The picked style choice's key in `Shared::style_fonts`, when it has its own type.
-    fonts: Option<String>,
+    pub(crate) fonts: Option<String>,
 }
 
 /// An enabled plugin as its partials see it (`plugin.name`, `plugin.options`).
@@ -190,7 +192,7 @@ struct ActivePlugin {
 #[derive(Clone)]
 pub struct Theme {
     pub(crate) shared: Arc<Shared>,
-    look: Look,
+    pub(crate) look: Look,
 }
 
 /// Keys one render asked for that exist nowhere, passed to the template `t` function through
@@ -317,11 +319,13 @@ impl Shared {
 impl Theme {
     /// The preload lists of the picked style's type, else the theme's.
     fn preload_lists(&self) -> (&[String], &BTreeMap<String, Vec<String>>) {
-        let own = self
-            .look
-            .fonts
-            .as_deref()
-            .and_then(|k| self.shared.style_fonts.get(k));
+        let (style, over) = split_key(self.look.fonts.as_deref());
+        // A toggle's set ships no font files, so nothing is preloaded.
+        if over.is_some() {
+            static NONE: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            return (&[], &NONE);
+        }
+        let own = style.and_then(|k| self.shared.style_fonts.get(k));
         own.map_or((&self.shared.preload, &self.shared.preload_by_lang), |f| {
             (&f.preload, &f.preload_by_lang)
         })

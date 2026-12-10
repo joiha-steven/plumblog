@@ -607,7 +607,7 @@ fn guide_output(text: &Text, topic: Option<&str>) -> Result<String, (Code, Strin
 /// `blog setup --check-token`: credentials from env or `.env` in the current folder.
 fn check_token(text: &Text) -> Result<String, (Code, String)> {
     let fail = |e: &TokenError| (e.code(), e.message(text));
-    let creds = Credentials::load(Path::new(".")).map_err(|e| fail(&e))?;
+    let creds = Credentials::load_warn(Path::new("."), text).map_err(|e| fail(&e))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let v = token::verify(&mut client, creds.account_id.as_deref()).map_err(|e| fail(&e))?;
     let kind = text.t(
@@ -663,7 +663,8 @@ enum Versions {
 /// `blog deploy`, `blog rollback`, `blog theme push | rollback`: progress to stdout as each
 /// step finishes.
 fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -710,7 +711,8 @@ fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String, (Code, St
 
 /// `blog restore`: progress to stdout as each step finishes.
 fn restore(text: &Text, mut opts: restore::Options) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -738,7 +740,8 @@ fn restore(text: &Text, mut opts: restore::Options) -> Result<String, (Code, Str
 
 /// `blog restore --reset-credentials --yes`: only the restore's credential reset.
 fn restore_reset(text: &Text) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -755,7 +758,8 @@ fn restore_reset(text: &Text) -> Result<String, (Code, String)> {
 
 /// `blog restore --media [--from <dir>] [--yes]`: the backup's media back into R2.
 fn restore_media(text: &Text, opts: &restore::media::Options) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -788,7 +792,8 @@ fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (Code, String
         yes,
         keep_tokens,
     };
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -812,7 +817,8 @@ fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (Code, String
 /// `blog stats connect`: the check and the secret put, to stdout. The token is read from the
 /// environment or `.env`, never from the command line.
 fn stats_command(text: &Text, action: StatsAction) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -875,7 +881,8 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
         TokenAction::List { login } => api_token_cmd::Action::List { login },
         TokenAction::Revoke { id, yes } => api_token_cmd::Action::Revoke { id, yes },
     };
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -898,7 +905,8 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
 
 /// `blog backup`: progress to stdout as each step finishes.
 fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {

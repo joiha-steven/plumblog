@@ -1,11 +1,4 @@
-/* The frame option: a solid frame around each picture of a post (a lone image, which the renderer
-   makes a <figure>) and around the post's cover, never around the caption. An image inside a link
-   stays a <p><a><img>: CSS cannot tell it from a small image linked inside a sentence, so it is
-   not framed. An <img> with width and height keeps that ratio on its content box, so the frame
-   takes its room from the picture, not from the column, and the picture is not stretched. On a
-   narrow screen the frame stays within 4vw, so a 60px frame does not eat a phone's picture
-   (15px is 15px from 375px up). Square corners: the picture's rounding would round only the
-   frame's outside and leave its inside square, which reads as a screen bezel, not a frame. */
+/* The frame option: a solid frame around each picture of a post (a lone image, which the renderer makes a <figure>) and the cover, never the caption. An image inside a link is not framed (CSS cannot tell it from one inside a sentence). The frame takes its room from the picture, not the column, and stays within 4vw on a phone. Square corners: rounding would round only its outside, which reads as a screen bezel. */
 .prose figure img, .cover img {
   border: min(calc(var(--frame-width) * 1px), 4vw) solid var(--frame-color);
   border-radius: 0;

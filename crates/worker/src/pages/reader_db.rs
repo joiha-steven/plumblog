@@ -1,30 +1,30 @@
 //! The reader's posts and site settings, read from the store (D1 in the Worker, the in-memory
 //! store in host tests). Query counts per method are in docs/ARCHITECTURE.md (Storage).
 
+mod convert;
+use convert::{
+    array_items, entries, from_full, from_link, from_related, from_summary, image_url, pages,
+    post_images, sitemap_posts,
+};
+
 use super::db::Db;
 use super::routes::is_lang;
 use super::source::{
-    AuthorInfo, Filter, IndexEntry, IndexPresence, Neighbours, PostAuthor, PostSeries,
-    RELATED_POSTS, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
-    TaxonPage, YearCount,
+    AuthorInfo, Filter, IndexEntry, IndexPresence, Neighbours, RELATED_POSTS, ReaderSource,
+    SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
+#[cfg(test)]
 use super::stored_toc::toc_from_json;
 use super::{core_text, warn};
 use crate::api::body::json_string;
 use crate::keys;
-use crate::media;
-use plumblog_markdown::Rendered;
 use plumblog_model::api::Multilang;
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
-use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
-    FolderRedirectStore, Media, ORIGIN_KEY, PostKind, PostSummary, ReaderCover, ReaderFilter,
-    ReaderLink, ReaderPost, ReaderRelated, ReaderSitemapRow, ReaderStore, ReaderTag,
-    ReaderTaxonCount, ReaderTaxonPage, Redirect, RedirectHit, RedirectStore, SettingsStore,
-    TaxonomyStore,
+    FolderRedirectStore, ORIGIN_KEY, PostKind, ReaderFilter, ReaderPost, ReaderStore, Redirect,
+    RedirectHit, RedirectStore, SettingsStore, TaxonomyStore,
 };
-use std::collections::BTreeMap;
 
 #[cfg(test)]
 thread_local! {
@@ -163,252 +163,6 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         menu: super::menu::from_settings(raw(MENU_KEY), raw(MENU_TAGS_KEY)),
         footer_menu: super::menu::footer_from_settings(raw(super::menu::FOOTER_KEY)),
     }
-}
-
-/// An image setting: `/media/...` or an absolute https URL without markup-breaking
-/// characters. Empty means unset; anything else is logged and ignored.
-fn image_url(key: &str, value: Option<String>) -> Option<String> {
-    let v = value?;
-    let v = v.trim();
-    if v.is_empty() {
-        return None;
-    }
-    let ok = plumblog_model::site_image::site_image_ok(v);
-    if !ok {
-        warn(&format!(
-            "settings.bad_value key={key} value={v:?}: expected /media/... or an https URL"
-        ));
-        return None;
-    }
-    Some(v.to_owned())
-}
-
-/// The elements of a JSON array of strings, as JSON text each. Language codes hold no commas
-/// or escapes, so splitting on commas is enough; anything odd fails the per-item check.
-fn array_items(value_json: &str) -> Vec<&str> {
-    let inner = value_json
-        .trim()
-        .strip_prefix('[')
-        .and_then(|v| v.strip_suffix(']'))
-        .unwrap_or("");
-    inner
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
-fn tags(tags: Vec<ReaderTag>) -> Vec<Tag> {
-    tags.into_iter()
-        .map(|t| Tag {
-            id: TagId(0),
-            slug: t.slug,
-            name: t.name,
-        })
-        .collect()
-}
-
-/// A listing row; its body holds only what lists show (no HTML). The cover is built like the
-/// post page's, so a list image has the same sizes and formats.
-fn from_summary(
-    s: PostSummary,
-    row_tags: Vec<ReaderTag>,
-    cover: Option<&ReaderCover>,
-) -> StoredPost {
-    StoredPost {
-        id: s.id,
-        slug: s.slug,
-        title: s.title,
-        lang: s.lang,
-        // The store keeps milliseconds; pages use seconds.
-        published_at: s.published_at.unwrap_or(s.created_at).div_euclid(1000),
-        pinned: s.pinned,
-        is_page: s.kind == PostKind::Page,
-        comments_enabled: s.comments_enabled,
-        // The store keeps one excerpt, written or automatic, so it is always the "stored"
-        // one the theme cuts to `excerpt_words`.
-        excerpt: None,
-        cover: cover.map(super::cover::build),
-        body: Rendered {
-            excerpt: s.excerpt,
-            reading_minutes: u32::try_from(s.reading_minutes).unwrap_or(0),
-            ..Rendered::default()
-        },
-        tags: tags(row_tags),
-        translations: Vec::new(),
-        series: None,
-        author: None,
-    }
-}
-
-/// A post with its body. The asset flags are read off the HTML, which the renderer marks
-/// (`div.code`, `<math>`, `div.embed`); only the post page uses them.
-fn from_full(r: ReaderPost) -> StoredPost {
-    let p = r.post;
-    // Only an excerpt the owner wrote goes to the theme as written (its standfirst); an
-    // automatic or still-undecided one is the stored excerpt, as on lists.
-    let written = (p.excerpt_auto == Some(false)).then(|| p.excerpt.clone());
-    let body = Rendered {
-        has_code: p.html.contains("<div class=\"code\""),
-        has_math: p.html.contains("<math"),
-        has_embed: p.html.contains("<div class=\"embed\""),
-        reading_minutes: u32::try_from(p.reading_minutes).unwrap_or(0),
-        excerpt: p.excerpt,
-        toc: toc_from_json(&p.toc_json, &p.slug),
-        html: p.html,
-        ..Rendered::default()
-    };
-    StoredPost {
-        id: p.id,
-        slug: p.slug,
-        title: p.title,
-        lang: p.lang,
-        published_at: p.published_at.unwrap_or(p.created_at).div_euclid(1000),
-        pinned: p.pinned,
-        is_page: p.kind == PostKind::Page,
-        comments_enabled: p.comments_enabled,
-        excerpt: written,
-        body,
-        cover: r.cover.as_ref().map(super::cover::build),
-        tags: tags(r.tags),
-        translations: Vec::new(),
-        series: r.series.map(|s| PostSeries {
-            slug: s.slug,
-            title: s.title,
-            position: p.series_position,
-        }),
-        // A static page lists on no author page, so it names no author.
-        author: r
-            .author
-            .filter(|_| p.kind == PostKind::Post)
-            .map(|a| PostAuthor {
-                slug: a.slug,
-                name: a.display_name,
-            }),
-    }
-}
-
-/// A neighbour: pages show only its title and link.
-fn from_link(l: ReaderLink) -> StoredPost {
-    StoredPost {
-        id: PostId(0),
-        slug: l.slug,
-        title: l.title,
-        lang: l.lang,
-        published_at: 0,
-        pinned: false,
-        is_page: false,
-        comments_enabled: false,
-        excerpt: None,
-        cover: None,
-        body: Rendered::default(),
-        tags: Vec::new(),
-        translations: Vec::new(),
-        series: None,
-        author: None,
-    }
-}
-
-fn entries(rows: Vec<ReaderTaxonCount>) -> Vec<IndexEntry> {
-    rows.into_iter()
-        .map(|r| IndexEntry {
-            slug: r.slug,
-            name: r.name,
-            description: r.description,
-            count: usize::try_from(r.count).unwrap_or(usize::MAX),
-        })
-        .collect()
-}
-
-/// A related post: pages show its title, link and date.
-fn from_related(r: ReaderRelated) -> StoredPost {
-    StoredPost {
-        published_at: r.published_at.div_euclid(1000),
-        ..from_link(ReaderLink {
-            lang: r.lang,
-            slug: r.slug,
-            title: r.title,
-        })
-    }
-}
-
-fn pages(rows: Vec<ReaderTaxonPage>) -> Vec<TaxonPage> {
-    rows.into_iter()
-        .map(|r| TaxonPage {
-            slug: r.slug,
-            name: r.name,
-            lang: r.lang,
-        })
-        .collect()
-}
-
-/// The media a body uses as the renderer wants them. Unreadable `variants_json` is logged and
-/// the image is still sized, just without sources; a row with no usable size is left out.
-fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
-    rows.into_iter()
-        .filter_map(|m| {
-            use plumblog_model::media_types::{Kind, kind_of};
-            match kind_of(&m.mime) {
-                // A video is drawn as `<video>`: its row holds 1 x 1, which no one may read as a size.
-                Kind::Video => {
-                    return Some((
-                        m.id.0,
-                        PostImage {
-                            name: media::last_segment(&m.r2_key).to_owned(),
-                            width: 0,
-                            height: 0,
-                            variants: Vec::new(),
-                            video: true,
-                        },
-                    ));
-                }
-                // A file is only ever linked; it holds 1 x 1 too: never an image to size or wrap in <picture>.
-                Kind::File => return None,
-                Kind::Picture => {}
-            }
-            let (width, height) = (u32::try_from(m.width).ok()?, u32::try_from(m.height).ok()?);
-            let variants = match media::variants(&m.variants_json) {
-                Ok(v) => v
-                    .into_iter()
-                    .filter_map(|v| {
-                        Some(ImageVariant {
-                            name: media::last_segment(&v.key).to_owned(),
-                            mime: v.mime,
-                            width: u32::try_from(v.width).ok()?,
-                        })
-                    })
-                    .collect(),
-                Err(why) => {
-                    warn(&format!(
-                        "reader.media_variants_bad id={} detail={why}",
-                        m.id.0
-                    ));
-                    Vec::new()
-                }
-            };
-            let image = PostImage {
-                name: media::last_segment(&m.r2_key).to_owned(),
-                width,
-                height,
-                variants,
-                video: false,
-            };
-            Some((m.id.0, image))
-        })
-        .collect()
-}
-
-fn sitemap_posts(rows: Vec<ReaderSitemapRow>) -> Vec<SitemapPost> {
-    rows.into_iter()
-        .map(|r| SitemapPost {
-            id: r.id.0,
-            lang: r.lang,
-            slug: r.slug,
-            updated_at: r.updated_at.div_euclid(1000),
-            group: r.translation_group.0,
-            is_page: r.is_page,
-        })
-        .collect()
 }
 
 impl<S: ReaderStore> Db<'_, S> {

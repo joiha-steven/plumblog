@@ -18,7 +18,7 @@ pub(crate) struct Fonts {
     pub(crate) vars_css: Option<String>,
     /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
     #[serde(default)]
-    editor_css: Option<String>,
+    pub(crate) editor_css: Option<String>,
     /// The admin ships this set's font files already: the editor CSS leaves the rules out.
     #[serde(default)]
     editor_baked: bool,
@@ -54,6 +54,14 @@ impl Fonts {
                         .as_ref()
                         .map(|c| c.replace("{{fonts}}", &fonts_url)),
                     vars_css: f.vars_css.clone(),
+                    // A style's variable block is whole (every token the editor reads), so
+                    // the editor's sheet for the style is built from it, as for the theme.
+                    editor_css: Some(crate::editor_css::for_theme(
+                        f.vars_css.as_deref(),
+                        f.faces_css.as_deref(),
+                        f.editor_baked,
+                        &fonts_url,
+                    )),
                     preload: urls(&f.preload),
                     preload_by_lang: f
                         .preload_by_lang
@@ -76,4 +84,15 @@ pub(crate) fn faces_of<'a>(own: Option<&'a Fonts>, theme: &'a str) -> &'a str {
 /// The picked style's whole variable block (after the theme's), or nothing.
 pub(crate) fn vars_of(own: Option<&Fonts>) -> &str {
     own.and_then(|f| f.vars_css.as_deref()).unwrap_or_default()
+}
+
+/// A look's font key split in the picked style's (`option:value`) and a toggle's (`+toggle:true`,
+/// laid over the style: its set replaces the style's fonts, the style's numbers stay).
+pub(crate) fn split_key(key: Option<&str>) -> (Option<&str>, Option<&str>) {
+    let Some(key) = key else { return (None, None) };
+    match key.find('+') {
+        Some(0) => (None, Some(key)),
+        Some(i) => (Some(&key[..i]), Some(&key[i..])),
+        None => (Some(key), None),
+    }
 }

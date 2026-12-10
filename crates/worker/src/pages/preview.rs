@@ -6,6 +6,19 @@ use super::{
 };
 use std::cell::{Cell, RefCell};
 
+/// The editor's type sheet for the theme as this site configured it: a picked style that has its
+/// own type (Book's serif) gives the writing column that type, as readers get it. Empty when the
+/// theme failed to load or declares none; a failed options read falls back to the defaults.
+pub async fn editor_type_css(ext: &impl ExtSource) -> String {
+    let Ok(base) = theme() else {
+        return String::new();
+    };
+    match configured(&base, ext).await {
+        Ok((theme, _)) => theme.editor_css().to_owned(),
+        Err(_) => base.editor_css().to_owned(),
+    }
+}
+
 /// Marks the preview page, so the editor tells it from any other HTML its frame may get (a
 /// proxy's error page): the frame cannot read the status code.
 pub(super) const PREVIEW_MARK: &str = "<meta name=\"plumblog-preview\" content=\"1\">";

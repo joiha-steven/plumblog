@@ -72,6 +72,26 @@ async function mcpSession(w) {
   return { init, tools, created, got, updated, stale, unknown };
 }
 
+// `startWorker` is ready once /__instance answers, which the JS entry does without loading the
+// wasm; this tree's first real route loads it, and on a CI runner that already runs two
+// wrangler instances that first request has died with a bare "fetch failed" (runs 48547018013,
+// 48547584246, 48547538960). Wait for the route itself, and when it never answers say what each
+// try saw (the error's cause, not just its message) and what the Worker logged.
+async function firstRoute(worker, path, ms = 60_000) {
+  const seen = [];
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) {
+    try {
+      const res = await fetch(`${worker.url}${path}`, { headers: AUTH, signal: AbortSignal.timeout(20_000) });
+      if (res.status === 200) return await res.json();
+      seen.push(`HTTP ${res.status}`);
+    } catch (e) {
+      seen.push(`${e.name}: ${e.message} (${e.cause?.code ?? e.cause?.message ?? "no cause"})`);
+    }
+  }
+  const tries = [...new Set(seen)].join("; ");
+  assert.fail(`compat: ${worker.url}${path} did not answer 200 in ${ms} ms after ${seen.length} tries (${tries}); Worker log tail:\n${worker.log().slice(-3000)}`);
+}
+
 describe("client compatibility with v0.1.1", () => {
   let rel, state, old, head, cli, work, headRoutes;
 
@@ -83,7 +103,7 @@ describe("client compatibility with v0.1.1", () => {
     head = await startWorker({ seedSql: SEED });
     cli = buildHeadCli();
     work = mkdtempSync(join(tmpdir(), "plumblog-compat-"));
-    headRoutes = (await (await fetch(`${head.url}/api/v1/reference`, { headers: AUTH })).json()).routes;
+    headRoutes = (await firstRoute(head, "/api/v1/reference")).routes;
   });
   after(async () => {
     await Promise.all([old?.stop(), head?.stop()]);
@@ -275,8 +295,9 @@ describe("client compatibility with v0.1.1", () => {
       const res = await fetch(`${themed.url}/`);
       assert.equal(res.status, 200);
       assert.equal(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16));
-      const log = themed.log();
-      assert.ok(log.includes("theme.pushed_loaded name=oldtheme"), log);
+      // The Worker's console reaches the log a moment after the response (harness waitLog): reading
+      // it at once missed the line in CI run 48553987789.
+      const log = await themed.waitLog("theme.pushed_loaded name=oldtheme");
       assert.ok(!log.includes("theme.pushed_invalid"), log);
     });
 
@@ -295,7 +316,7 @@ describe("client compatibility with v0.1.1", () => {
         const res = await fetch(`${w.url}/`);
         assert.equal(res.status, 200);
         assert.equal(res.headers.get("x-plumblog-theme"), null, "the default theme served");
-        assert.match(w.log(), /theme\.pushed_invalid[^\n]*api/, "the log names the api range");
+        assert.match(await w.waitLog(/theme\.pushed_invalid[^\n]*api/), /theme\.pushed_invalid[^\n]*api/, "the log names the api range");
       } finally {
         await w.stop();
       }
