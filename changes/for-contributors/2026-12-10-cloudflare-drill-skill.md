@@ -1,0 +1,1 @@
+- A new skill, `cloudflare-free-drill`, lists the four real-Cloudflare drills (install, restore, upgrade, cron) with timings, and `scripts/drill-tail-summary` reads a `wrangler tail` capture.
