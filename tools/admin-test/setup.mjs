@@ -74,3 +74,6 @@ Error.prepareStackTrace = (err, frames) => {
   }
   return short([head, ...frames.map((f) => `    at ${f}`)].join("\n"));
 };
+
+// The build embeds this map (scripts/admin-build `--define`); loadArea reads it for the page sheets, and no test area has one.
+globalThis.AREA_HASHES = { langs: ["en"], areas: {} };

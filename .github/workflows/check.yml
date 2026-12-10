@@ -95,15 +95,9 @@ jobs:
       - name: Image decoders for the Worker tests (shards 2 to 8)
         if: matrix.shard != 1
         run: |
-          # On some runner images `apt-get update` fetches only the Microsoft index and the Ubuntu ones are
-          # missing ("E: Unable to locate package libavif-bin", runs for #665 and #666). A new update
-          # fetches them; three tries, then the step fails with apt's own message.
-          for try in 1 2 3; do
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends libavif-bin && break
-            [ "$try" = 3 ] && exit 1
-            sleep 15
-          done
+          # Some runner images give apt only the Microsoft source; the script restores the Ubuntu one.
+          scripts/ci-apt-sources
+          sudo apt-get install -y --no-install-recommends libavif-bin
           python3 -m pip install --user --break-system-packages pillow==11.3.0
       # The tests that call released() (upgrade, upgrade-window) start from signed release assets
       # (tools/worker-test/fixtures/upgrade/releases.json pins each sha256; the test checks it and
@@ -178,6 +172,7 @@ jobs:
           # apt checks each package against the index, so a stale copy is downloaded again.
           find ~/.cache/apt-debs -name '*.deb' -exec sudo cp -t /var/cache/apt/archives {} +
           scripts/tools-install
+          scripts/ci-apt-sources
           (cd tools && npx playwright-core install --with-deps webkit)
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/apt-debs {} +
           echo "packages kept for the next run: $(find ~/.cache/apt-debs -name '*.deb' | wc -l)"

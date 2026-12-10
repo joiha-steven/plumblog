@@ -54,7 +54,8 @@ pub(crate) fn run_action(text: &Text, action: Action) -> Result<String, (Code, S
         slug,
         base_override: std::env::var(site_api::BASE_ENV).ok(),
     };
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
@@ -80,7 +81,8 @@ pub(crate) fn run_action(text: &Text, action: Action) -> Result<String, (Code, S
 pub(crate) fn setup_site(text: &Text, opts: &setup::Options) -> Result<String, (Code, String)> {
     let fail = |f: setup::Failure| (f.code, f.message);
     setup::check_options(opts, text).map_err(fail)?;
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {

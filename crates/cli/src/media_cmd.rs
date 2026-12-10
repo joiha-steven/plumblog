@@ -42,7 +42,8 @@ pub fn run(text: &Text, action: MediaAction) -> Result<String, (Code, String)> {
         login,
         orphans,
     } = action;
-    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let creds =
+        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
     let cx = setup::Context {
