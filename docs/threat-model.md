@@ -47,7 +47,7 @@ Paths are from the repo root. "Test" names the test that fails if the control go
 | Cache key is version + path, never the query | `crates/worker/src/pages/cache.rs` | `tools/worker-test/entry.test.mjs` "the Cache API key is...", "the query string is not part of the key" |
 | One canonical URL per page | `crates/worker/src/pages/routes.rs` | `crates/worker/src/pages/tests.rs` `routes_parse_to_one_canonical_url`; fuzz target `redirects` |
 
-The reader CSP sets no `script-src`: themes may ship any script and run with the site's trust.
+The reader CSP sets no `script-src`: themes may ship any script and run with the site's trust. Why a script policy cannot help yet: `docs/decisions/2026-12-10-reader-script-policy.md`.
 
 ### Admin session
 
@@ -127,7 +127,7 @@ Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag 
 | CLI theme push refuses secrets and unsafe names | `crates/cli` (`blog theme check`) | `crates/cli` theme tests |
 
 An installed theme or plugin is trusted code: its scripts run on reader pages with the site's
-origin. The owner decides what to install; plumblog checks the package, not its intent. Pushed
+origin, and so with the owner's power while they are signed in (it can edit or delete posts or invite accounts). The owner decides what to install; plumblog checks the package, not its intent. A signature only shows the same author as the previous version. The admin says so before the upload dialog opens. Pushed
 themes' static files under `/_theme/` are served by Cloudflare with only the `_headers` rules:
 #674.
 
