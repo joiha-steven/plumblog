@@ -17,6 +17,7 @@ mod readiness;
 pub(crate) mod routes;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod sample;
+mod script_policy;
 mod search;
 mod search_limit;
 mod sections;
@@ -372,7 +373,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             cacheable,
         } => {
             let h = Headers::new();
-            h.set("content-type", content_type)?;
+            let (body, script_src) = script_policy::prepare(&path, content_type, body, &h)?;
             // Server-Timing lets local runs and DevTools see render cost; on Cloudflare the
             // clock stands still while code runs, so it reads 0 there.
             h.set("server-timing", &format!("render;dur={render_ms}"))?;
@@ -393,6 +394,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
                     &etag,
                     cache_control,
                     &choice,
+                    script_src,
                 )?
             } else {
                 None
@@ -631,7 +633,7 @@ async fn live<S: ExtSource + SearchSource>(
         }
     };
     let h = Headers::new();
-    h.set("content-type", content_type)?;
+    let (body, _) = script_policy::prepare(path, content_type, body, &h)?;
     let keep = status == 200 && cacheable;
     h.set(
         "cache-control",

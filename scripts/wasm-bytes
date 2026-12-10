@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Splits the Worker's wasm by feature, from the symbol names, so a "move it out of core"
+# decision has a real number (docs/decisions/2026-12-10-core-audit.md). Prints a markdown table.
+#   scripts/wasm-bytes             build (about a minute) and print the table
+#   scripts/wasm-bytes <file.wasm> print the table for a wasm built with names (strip = none)
+# The build is the release profile without strip and without wasm-opt, so sizes are larger than
+# the shipped wasm (about 1.6x); read the shares, not the bytes. Needs twiggy
+# (`cargo install twiggy`).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+command -v twiggy >/dev/null || { echo "wasm-bytes: FAIL: twiggy not found (cargo install twiggy)" >&2; exit 1; }
+wasm=${1:-}
+if [ -z "$wasm" ]; then
+  CARGO_TARGET_DIR=target/wasm-measure CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=0 \
+    cargo build -q --release --target wasm32-unknown-unknown -p plumblog-worker >&2
+  wasm=target/wasm-measure/wasm32-unknown-unknown/release/plumblog_worker.wasm
+fi
+csv=$(mktemp)
+trap 'rm -f "$csv"' EXIT
+twiggy top -n 1000000 --format csv "$wasm" > "$csv"
+node tools/wasm-bytes.mjs "$csv"

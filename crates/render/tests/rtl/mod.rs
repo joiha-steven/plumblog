@@ -162,6 +162,12 @@ fn the_sheet_isolates_meta_items_and_prose_blocks() {
         ),
         "prose blocks"
     );
+    // Owner-written text outside the body (description, menus, footer) reads in its own direction:
+    // a Latin tagline on an Arabic page must keep its full stop at its own end.
+    assert!(
+        html.contains(".standing,.site-nav a,.sections a,.foot-links a,.menu-browse a"),
+        "owner text outside the body"
+    );
     assert!(html.contains("size-adjust:125%"), "arabic size");
 }
 
@@ -210,4 +216,78 @@ fn the_width_sheets_reset_of_the_hanging_date_is_logical_too() {
         .1;
     assert!(sheet.contains(".entry{margin-inline-start:0}"), "{sheet}");
     assert!(!sheet.contains("margin-left"), "{sheet}");
+}
+
+#[test]
+fn the_sheets_use_no_physical_sides() {
+    // Magazine's contents list reset its left border and the core quote rule drew its rule on
+    // the left: wrong side on an RTL page. Every sheet speaks in start/end. Allowed: a rule that
+    // sets both sides (symmetric), an author's explicit table alignment, math (always LTR) and
+    // code chrome (code is always LTR).
+    let core = [
+        (
+            "typography/sheets/text.css",
+            include_str!("../../../../typography/sheets/text.css"),
+        ),
+        (
+            "typography/sheets/layout.css",
+            include_str!("../../../../typography/sheets/layout.css"),
+        ),
+    ];
+    let mut sheets: Vec<(String, String)> = theme_files()
+        .into_iter()
+        .filter(|(p, _)| {
+            std::path::Path::new(p)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("css"))
+        })
+        .collect();
+    sheets.extend(core.iter().map(|(p, c)| (p.to_string(), c.to_string())));
+    let physical = [
+        "margin-left",
+        "margin-right",
+        "padding-left",
+        "padding-right",
+        "border-left",
+        "border-right",
+        "float: left",
+        "float: right",
+        "float:left",
+        "float:right",
+        "text-align: left",
+        "text-align: right",
+        "text-align:left",
+        "text-align:right",
+        "-left-radius",
+        "-right-radius",
+    ];
+    let offset = |rule: &str, side: &str| {
+        rule.split([';', '{']).any(|d| {
+            let d = d.trim_start();
+            d.starts_with(&format!("{side}:")) || d.starts_with(&format!("{side} :"))
+        })
+    };
+    for (path, css) in &sheets {
+        for rule in css.split('}') {
+            let both = offset(rule, "left") && offset(rule, "right");
+            let exempt = rule.contains("data-align")
+                || rule.contains("menv")
+                || rule.contains("code")
+                || rule.contains("key-room")
+                || rule.contains("lay-column");
+            if exempt {
+                continue;
+            }
+            for p in physical {
+                assert!(!rule.contains(p), "{path} uses {p}: {}", rule.trim());
+            }
+            if !both {
+                assert!(
+                    !offset(rule, "left") && !offset(rule, "right"),
+                    "{path} has a one-sided physical offset: {}",
+                    rule.trim()
+                );
+            }
+        }
+    }
 }

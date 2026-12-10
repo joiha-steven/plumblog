@@ -26,12 +26,12 @@ use std::sync::{Arc, Mutex};
 mod data;
 mod env;
 mod pages;
-pub use data::Report;
 use data::{
     Context, IndexData, NotFoundData, PostPage, SearchData, ThemeData, YearsData, archive_data,
     author_data, home_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
     series_data, tag_data,
 };
+pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
 
 /// Read-only access to one theme folder (paths relative to it, `/`-separated).
@@ -153,6 +153,8 @@ struct PluginInfo {
     css: String,
     js: Vec<String>,
     requires: Vec<String>,
+    /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
+    hosts: Vec<String>,
 }
 
 /// One site's option values applied to the theme.

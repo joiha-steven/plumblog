@@ -69,7 +69,7 @@ img, video{max-width:100%;height:auto}
 
 .wrap{max-width:calc(var(--measure) + 2 * var(--gutter));margin-inline:auto;padding-inline:var(--gutter)}
 /* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
-.skip{--skip-pad:min(1em, var(--gutter));position:absolute;left:calc(max(var(--gutter), (100% - var(--measure)) / 2) - var(--skip-pad));top:-4em;padding:.5em var(--skip-pad);background:var(--c-bg);z-index:2}
+.skip{--skip-pad:min(1em, var(--gutter));position:absolute;inset-inline-start:calc(max(var(--gutter), (100% - var(--measure)) / 2) - var(--skip-pad));top:-4em;padding:.5em var(--skip-pad);background:var(--c-bg);z-index:2}
 .skip:focus{top:.5em}
 
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
@@ -129,7 +129,7 @@ span.lang-chips{display:inline-flex;margin:0}
 .menu .i-close, .menu[open] .i-menu{display:none}
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
 .menu[open] .i-close{display:block}
-.menu-panel{position:absolute;z-index:10;top:calc(100% + var(--s-2));right:var(--gutter);width:min(17rem, calc(100% - 2 * var(--gutter)));padding:6px;border:1px solid var(--c-border);border-radius:var(--r-lg);background:var(--c-bg);box-shadow:var(--pop);font-size:var(--t-sm);animation:rise var(--dur-2) var(--ease)}
+.menu-panel{position:absolute;z-index:10;top:calc(100% + var(--s-2));inset-inline-end:var(--gutter);width:min(17rem, calc(100% - 2 * var(--gutter)));padding:6px;border:1px solid var(--c-border);border-radius:var(--r-lg);background:var(--c-bg);box-shadow:var(--pop);font-size:var(--t-sm);animation:rise var(--dur-2) var(--ease)}
 .menu-panel > * + *{margin-top:6px;padding-top:6px;border-top:1px solid var(--c-rule)}
 .menu-panel nav{display:grid;gap:2px}
 .menu-panel a, .menu-panel .langs > span, .menu-sub > summary{position:relative;display:flex;align-items:center;gap:var(--s-3);min-height:var(--ctl);padding:0 var(--s-3);border-radius:var(--r-item);color:var(--c-text);font-weight:500;text-decoration:none;transition:background-color var(--state), box-shadow var(--state), transform var(--state);overflow-wrap:anywhere}
@@ -164,7 +164,7 @@ p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code{margin:0 0 var(
 
 /* Right-to-left pages. Author text takes its own direction (plaintext on the elements below and the post body's blocks), so a Latin paragraph in an Arabic post reads left to right. List items keep the list's direction and native markers (the core writes dir="auto" on each <li>: #746). */
 /* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
-:is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline){unicode-bidi:plaintext}
+:is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline, .standing, .site-nav a, .sections a, .foot-links a, .menu-browse a){unicode-bidi:plaintext}
 .excerpt, .foot-note{text-align:start}
 .prose :is(p, h2, h3, h4, h5, h6, figcaption, dt, dd, th, td){unicode-bidi:plaintext}
 /* Arabic system fonts have a small x-height next to Inter: a face of the same name as the stack's ("Geeza Pro", "Noto Naskh Arabic") scales that very font, for Arabic-script characters only. */

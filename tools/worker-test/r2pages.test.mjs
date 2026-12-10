@@ -116,6 +116,8 @@ describe("R2 page store", () => {
     assert.deepEqual(JSON.parse(row.custom_metadata), {
       etag: miss.res.headers.get("etag"),
       "cache-control": miss.res.headers.get("cache-control"),
+      // The page's script policy rides in the metadata, so an R2 hit sends the same CSP (next test).
+      "x-plumblog-script-src": /; (script-src .+)$/.exec(miss.res.headers.get("content-security-policy"))[1],
     });
   });
 
@@ -140,6 +142,7 @@ describe("R2 page store", () => {
     assert.equal(res.status, 304);
     assert.equal(res.headers.get(MARK), "js");
     assert.equal(res.headers.get("etag"), etag);
+    assert.equal(res.headers.get("content-security-policy"), miss.res.headers.get("content-security-policy"), "the 304 keeps the script policy");
     assert.equal(await res.text(), "");
     for (const k of ["content-type", "cache-control", CACHE]) assert.equal(res.headers.get(k), null, k);
     const head = await get(w, PATH, { method: "HEAD" });

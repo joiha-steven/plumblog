@@ -2219,7 +2219,7 @@ fn reading_typography_counts_post_spacing_in_lines_and_sets_cjk_apart() {
     }
     // List markers stay inside the column.
     assert!(
-        css.contains("margin-block:0 var(--ty-gap);padding-left:1.4em"),
+        css.contains("margin-block:0 var(--ty-gap);padding-inline-start:1.4em"),
         "{css}"
     );
 }
