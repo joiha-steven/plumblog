@@ -1,0 +1,156 @@
+# Book font set. Source Serif 4 (one variable family: its optical sizes give the
+# text cut and the display cut), JetBrains Mono for code. Old-style numerals stay in the
+# subsets (onum): the Book stylesheet turns them on.
+label = "Book"
+license_note = "Source Serif 4.005 and JetBrains Mono 2.304, SIL Open Font License 1.1."
+install = "themes/spring/assets/fonts"
+
+[recommend]
+size_px = [16, 21]
+leading = [1.5, 1.9]
+measure_chars = [45, 80]
+
+[stack]
+text = '"Source Serif 4", Source-Serif-fallback, Georgia, "Times New Roman", serif'
+display = '"Source Serif 4 Display", Source-Serif-Display-fallback, "Source Serif 4", Source-Serif-fallback, Georgia, serif'
+mono = '"JetBrains Mono", JetBrains-Mono-fallback, ui-monospace, Menlo, Consolas, monospace'
+text_family = "Source Serif 4"
+
+[tokens]
+track = "0em"
+h2_track = "-.012em"
+h3_track = "-.006em"
+strong = 650
+head = 600
+
+# Subset names this set carries. A page language needs the subsets `by_lang` names; the engine
+# warns when it names one the set does not carry.
+[scripts]
+covers = ["latin", "vietnamese", "latin-ext", "cyrillic", "greek"]
+# Page language -> subsets it needs beyond latin. Unlisted languages get latin and latin-ext.
+[scripts.by_lang]
+vi = ["vietnamese"]
+ru = ["cyrillic"]
+uk = ["cyrillic"]
+bg = ["cyrillic"]
+sr = ["cyrillic"]
+el = ["greek"]
+
+# Scripts no subset carries are set in the reader's own fonts: these families go after the
+# set's web fonts. Languages listed in neither table are Latin (latin, then latin-ext).
+[scripts.system]
+ja = '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP"'
+ko = '"AppleMyungjo", "Batang", "Noto Serif CJK KR"'
+zh-hans = '"Songti SC", "SimSun", "Noto Serif CJK SC"'
+zh-hant = '"Songti TC", "PMingLiU", "Noto Serif CJK TC"'
+ar = '"Geeza Pro", "Segoe UI", "Noto Naskh Arabic"'
+he = '"Arial Hebrew", "Segoe UI", "Noto Sans Hebrew"'
+hi = '"Kohinoor Devanagari", "Nirmala UI", "Noto Sans Devanagari"'
+th = '"Thonburi", "Leelawadee UI", "Noto Sans Thai"'
+
+
+[[source]]
+name = "serif"
+url = "https://github.com/adobe-fonts/source-serif/releases/download/4.005R/source-serif-4.005_Desktop.zip"
+sha256 = "549fdb8f9a682bd06944298621404969f6de77c2e422ff3b8244a1dcd6a0c425"
+license = "source-serif-4.005_Desktop/LICENSE.md"
+license_out = "license-source-serif.txt"
+
+[[source]]
+name = "jbmono"
+url = "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
+sha256 = "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
+license = "OFL.txt"
+license_out = "license-jetbrains-mono.txt"
+
+[[source]]
+name = "liberation"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+measure_only = true
+
+# Order matters: a code point goes to the first subset that claims it, so subsets never overlap
+# and a Vietnamese page fetches latin + vietnamese only, never latin-ext as well.
+[[subset]]
+name = "latin"
+ranges = "0000-00FF 0131 0152-0153 02BB-02BC 02C6 02DA 02DC 2000-206F 20AC 2122 2191 2193 2212 2215 FEFF FFFD"
+[[subset]]
+name = "vietnamese"
+ranges = "0102-0103 0110-0111 0128-0129 0168-0169 01A0-01A1 01AF-01B0 0300-0301 0303-0304 0308-0309 0323 0329 1EA0-1EF9 20AB"
+[[subset]]
+name = "latin-ext"
+ranges = "0100-02BA 02BD-02C5 02C7-02CC 02CE-02D7 02DD-02FF 0304 0308 0329 1D00-1DBF 1E00-1E9F 1EF2-1EFF 2020 20A0-20AB 20AD-20C0 2113 2C60-2C7F A720-A7FF"
+[[subset]]
+name = "cyrillic"
+ranges = "0301 0400-045F 0460-052F 0490-0491 04B0-04B1 1C80-1C8A 20B4 2116 2DE0-2DFF A640-A69F FE2E-FE2F"
+[[subset]]
+name = "greek"
+ranges = "0370-0377 037A-037F 0384-038A 038C 038E-03A1 03A3-03FF 1F00-1FFF"
+
+[features]
+text = ["kern", "liga", "calt", "ccmp", "locl", "mark", "mkmk", "onum", "lnum", "tnum", "pnum", "case"]
+mono = ["ccmp", "locl", "mark", "mkmk"]
+
+[[build]]
+source = "serif"
+file = "source-serif-4.005_Desktop/VAR/SourceSerif4Variable-Roman.ttf"
+family = "Source Serif 4"
+style = "normal"
+stem = "serif"
+axes = { opsz = 20, wght = [400, 700] }
+features = "text"
+metrics = true
+preload = ["latin", "vietnamese"]
+
+[[build]]
+source = "serif"
+file = "source-serif-4.005_Desktop/VAR/SourceSerif4Variable-Italic.ttf"
+family = "Source Serif 4"
+style = "italic"
+stem = "serif-italic"
+axes = { opsz = 20, wght = 400 }
+features = "text"
+
+[[build]]
+source = "serif"
+file = "source-serif-4.005_Desktop/VAR/SourceSerif4Variable-Roman.ttf"
+family = "Source Serif 4 Display"
+style = "normal"
+stem = "serif-display"
+axes = { opsz = 60, wght = 600 }
+features = "text"
+subsets = ["latin", "vietnamese", "latin-ext"]
+metrics = true
+preload = ["latin", "vietnamese"]
+
+[[build]]
+source = "jbmono"
+file = "fonts/variable/JetBrainsMono[wght].ttf"
+family = "JetBrains Mono"
+style = "normal"
+stem = "mono"
+axes = { wght = 400 }
+features = "mono"
+metrics = true
+preload = ["latin", "vietnamese"]
+
+[[fallback]]
+name = "Source-Serif-fallback"
+family = "Source Serif 4"
+local = ["Georgia", "Liberation Serif"]
+source = "liberation"
+file = "LiberationSerif-Regular.ttf"
+
+[[fallback]]
+name = "Source-Serif-Display-fallback"
+family = "Source Serif 4 Display"
+local = ["Georgia", "Liberation Serif"]
+source = "liberation"
+file = "LiberationSerif-Regular.ttf"
+
+[[fallback]]
+name = "JetBrains-Mono-fallback"
+family = "JetBrains Mono"
+local = ["Courier New", "Liberation Mono"]
+source = "liberation"
+file = "LiberationMono-Regular.ttf"
