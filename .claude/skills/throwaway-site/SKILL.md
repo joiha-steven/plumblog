@@ -5,9 +5,8 @@ description: Make a disposable plumblog site on Cloudflare for a drill (theme pu
 
 # Throwaway site on Cloudflare
 
-Used for the #110 theme-push check and code-1's restore drill. It creates billable resources on
-the owner's account: get the owner's OK first (a test-deploy approval relayed by the main
-session counts). Never point anything at the demo (`plumblog-test`,
+Used for theme-push, restore and interrupted-deploy drills. It creates billable resources on
+the owner's account: get the owner's OK first (a PM-relayed approval counts). Never point anything at the demo (`plumblog-test`,
 demo-plumblog.stevensdesk.com), not even a read; it is someone else's measurement target.
 
 ## 1. Build what you deploy
@@ -65,10 +64,11 @@ Trap: to change the accent, edit the `[options.accent]` default. It overrides `[
 
 Restore (code-1's drill):
 1. `$B restore <backup.sql> --yes --allow-other-site --bundle "$SCRATCH/bundle"`. It took about 7 s for 928 rows. It resets sign-in data and tokens to the backup.
-2. Media is not restored. Upload each file under `backups/media/media/` with
-   `wrangler r2 object put "plumblog-drill-<topic>-media/<key>" --file <f> --remote`.
-   This is slow: 246 files took 13 min.
+2. Media: `$B restore --media --from <old-folder>/backups --yes` (byte-checked, re-run safe); no failed object.
 3. Compare with the source on the same URLs: status, `<title>`, a shasum of `<main>` with hosts stripped, and media answering 200.
+
+Interrupted deploy (#650; local test deploy/interrupted.rs): add a migration, cut `$B deploy` after it
+applied: the old version must still answer 200; re-run finishes, applies nothing twice. Same for cron.
 
 Analytics salt (#233; local R2 is miniflare, so these are proved only here):
 1. With the Worker's R2 binding (a throwaway route or `wrangler r2 object put` cannot send it), put

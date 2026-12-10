@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { createHash, randomBytes } from "node:crypto";
 import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
+import { startFake } from "./fake-update.mjs";
 import { d1Sql, startWorker } from "./harness.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,11 +19,16 @@ const daily = () => {
 };
 
 let worker;
+let updates;
 before(async () => {
-  worker = await startWorker();
+  // The daily run's update check logs a failure when it cannot reach its server: a local fake
+  // answers, so this file counts only the rows it is about.
+  updates = await startFake();
+  worker = await startWorker({ vars: { PLUMBLOG_TEST_UPDATE_BASE: updates.url } });
 });
 after(async () => {
   await worker?.stop();
+  await updates?.close();
 });
 
 function sql(command) {
