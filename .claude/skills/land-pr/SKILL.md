@@ -96,10 +96,10 @@ not a speed gate.
    - One file much slower -> that file or your change made it slow. Fix it.
    - Everything slower -> the runner was slow. Rerun the failed jobs once.
 3. If the suite really outgrew the cap:
-   - rebalance from a green run's timing tables: `node tools/worker-test/rebalance.mjs --run <id>` (rewrites `shards.json`; shard 1 none), or
+   - rebalance from a green run's timing tables: `node tools/worker-test/rebalance.mjs --run <id>` (the only writer of `shards.json`, the PM's job; shard 1 none), or
    - speed the slow files up (issue #168).
 
-   Never raise the cap without the timing table in the PR.
+   Never raise the cap without the timing table in the PR. A new `*.test.mjs` needs no `shards.json` entry (it runs on the lightest test shard); feature PRs never edit it.
 ## 6b. Size caps: line = growth against main
 CI's "Growth against main" step (shard 1) prints each key that grew (main, this PR, growth), then one
 block of lines. Put it in this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line

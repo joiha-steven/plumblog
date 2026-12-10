@@ -10,6 +10,7 @@
 //! until `complete` or `error`.
 
 pub mod media;
+mod notes;
 mod redirects;
 pub mod site_backup;
 
@@ -1112,14 +1113,15 @@ fn check_live(
     b: &Bundle,
     opts: &Options,
     shown: &str,
-) -> Result<(Vec<String>, Option<i64>), Failure> {
+) -> Result<(Vec<String>, Option<i64>, bool), Failure> {
     migrations::check_ours(db).map_err(|e| setup::migration_error(run, e))?;
     let live_id = d1::settings(db, &[SITE_ID_KEY])
         .map_err(|e| run.api(&e))?
         .into_iter()
         .next()
         .map(|(_, v)| v);
-    if dump.site_id.is_none() || dump.site_id != live_id {
+    let other_site = dump.site_id.is_none() || dump.site_id != live_id;
+    if other_site {
         let args = [
             ("path", shown.to_string()),
             ("theirs", printable(dump.site_id.as_deref().unwrap_or("-"))),
@@ -1156,7 +1158,7 @@ fn check_live(
         .map(|m| m.name.clone())
         .collect();
     let version_before = d1::content_version(db).map_err(|e| run.api(&e))?;
-    Ok((pending, version_before))
+    Ok((pending, version_before, other_site))
 }
 
 /// Step 3: what the restore will do.
@@ -1404,18 +1406,6 @@ fn raise_sequences(run: &mut Run, db: &Database, live: &[(String, i64)], dumped:
     log_events(run, db, &[event]);
 }
 
-/// The lines after "finished": the undo command, then, since the backup's posts carry the HTML
-/// of the release that made it, `blog posts rerender` when this renderer would store some
-/// differently. A site known to serve another release than this blog would be compared
-/// against the wrong renderer: no hint.
-fn restored_notes(run: &mut Run, db: &Database, undo: String) {
-    run.line(key!("cli.restore.undo"), &[("command", undo)]);
-    let serving = crate::rerender::serving_release(&run.state).map(str::to_owned);
-    if serving.is_none_or(|r| r == crate::release::VERSION) {
-        crate::rerender::hint(run, db);
-    }
-}
-
 /// `blog restore`. Progress goes to `out` as each step finishes.
 ///
 /// # Errors
@@ -1467,7 +1457,7 @@ pub fn run(
         secrets: Vec::new(),
     };
     let db = Database::new(client, site.db_id.clone());
-    let (pending, version_before) = check_live(&mut run, &db, &dump, &b, opts, &shown)?;
+    let (pending, version_before, other_site) = check_live(&mut run, &db, &dump, &b, opts, &shown)?;
 
     // 3. The plan.
     plan(&mut run, opts, &shown, bytes.len(), &site.db_name, &pending);
@@ -1537,8 +1527,7 @@ pub fn run(
         return Err(s.failure);
     }
     saved?;
-    run.line(key!("cli.restore.done"), &[("file", shown)]);
-    restored_notes(&mut run, &db, undo);
+    notes::restored(&mut run, &db, (shown, undo), other_site);
     Ok(())
 }
 
