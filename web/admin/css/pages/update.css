@@ -1,5 +1,7 @@
 /* Settings > Update. The notes are the release's Markdown as the blog renders posts: headings sized down to sit under the section, lists and links as text. */
 .upd-latest, .upd-token, .upd-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); }
+/* A switch row stays as wide as the text it belongs to: on a wide screen the switch sits next to its label, not at the far edge. */
+.upd-allow, .upd-remember { max-width: var(--measure); }
 .upd-notes { max-width: var(--measure); font: var(--type-body); overflow-wrap: anywhere; }
 .upd-notes > * { margin: 0; }
 .upd-notes > * + * { margin-top: var(--sp-8); }

@@ -43,10 +43,12 @@ pub const MAX_POST_SEARCH: usize = 100;
 /// The daily upload cap joins them: a leaked owner token must not lift it and fill R2; so
 /// does the daily write budget: a leaked token must not lift it and spend D1's day.
 /// The anonymity switch joins them: a leaked owner token must not turn it off and start
-/// collecting again.
+/// collecting again. So does the admin-update switch: a leaked owner token must not turn on
+/// the updater that can change the running Worker.
 pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
     ANONYMITY_SETTING,
+    ADMIN_UPDATES_SETTING,
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
@@ -107,6 +109,11 @@ pub const MULTILANG_SETTING: &str = "multilang";
 /// last-used times, revoked tokens, used invites or time zone; the log keeps
 /// [`ANONYMITY_LOG_DAYS`]; public dates carry the day only; uploads lose every metadata block.
 pub const ANONYMITY_SETTING: &str = "anonymity";
+/// Setting: "Allow updates from the admin" (docs/decisions/2026-12-10-admin-updates-switch.md),
+/// JSON `true` or absent. Off until the owner turns it on from a signed-in session: while off,
+/// `POST /api/v1/update/run` `start` and `PUT /api/v1/update/token` with `remember: true` answer
+/// 403 `update.admin_disabled`; looking for a release and stopping or rolling back a run stay open.
+pub const ADMIN_UPDATES_SETTING: &str = "admin_updates";
 /// The site's current year for reader dates (`zone::settled_year`, a JSON number or `null`),
 /// written only by the daily job and only when it changes. Its write bumps the content version
 /// like any setting, so a cached page never keeps a year the calendar has left. Read by themes

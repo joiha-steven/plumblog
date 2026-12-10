@@ -4,8 +4,10 @@
 //! 2026-12-07-update-js; [`crate::lazy_js`]): this builds its input from scratch (never the
 //! request's headers), then renders the release notes with the blog's own Markdown renderer.
 
+use plumblog_model::api::ADMIN_UPDATES_SETTING;
 use plumblog_model::plan::Plan;
 use plumblog_model::{Error, ErrorCode, Result};
+use plumblog_store::SettingsStore;
 use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
 
@@ -154,6 +156,17 @@ fn set_test(handed: &Object, test: Option<TestOverrides>) {
 /// The module's refusal as its `update.*` code (detail logged, never answered), or
 /// `internal` when the module cannot be reached.
 pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Result<Reply> {
+    let allowed = ctx
+        .store
+        .get_setting(ADMIN_UPDATES_SETTING)
+        .await?
+        .is_some_and(|v| v == "true");
+    if !allowed && starts_something(route, input) {
+        return Err(Error::new(
+            ErrorCode::UpdateAdminDisabled,
+            "updates from the admin are switched off",
+        ));
+    }
     let var = |n: &str| {
         ctx.env
             .var(n)
@@ -217,7 +230,25 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     .map(|t| t.trim().to_owned())
     .filter(|t| !t.is_empty())
     .collect();
+    if route == "status" {
+        let body = lazy_js::field(&out, "body");
+        if body.is_object() {
+            set(body.unchecked_ref(), "admin_updates", &allowed.into());
+        }
+    }
     lazy_js::answer(ctx, p, &out, 200, &secrets).await
+}
+
+/// What the owner's switch "Allow updates from the admin" holds back: a new run, and storing the
+/// Cloudflare token. Looking at the status, the health probe of a run that already started,
+/// and every way out of a run (next, cancel, roll back, dismiss, abandon) or out of a stored
+/// token (`remember: false`) stay open, so turning the switch off never strands a run.
+fn starts_something(route: &str, input: &Input) -> bool {
+    match route {
+        "run" => input.str("action") == Some("start"),
+        "token" => input.json("remember").as_deref() == Some("true"),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
