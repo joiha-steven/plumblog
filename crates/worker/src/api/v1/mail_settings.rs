@@ -53,11 +53,23 @@ pub(super) async fn check(ctx: &Ctx, key: &str, value: &str) -> Result<()> {
 /// is never mailed.
 ///
 /// # Errors
-/// The store's error.
+/// The store's error (the switch is then put back off).
 pub(super) async fn after(ctx: &Ctx, key: &str, value: &str) -> Result<()> {
     if key == api::MAIL_COMMENTS_SETTING && value == "true" {
-        let newest = ctx.store.newest_pending().await?;
-        ctx.store.mail_start(newest.0).await?;
+        let started = async {
+            let newest = ctx.store.newest_pending().await?;
+            ctx.store.mail_start(newest.0).await
+        }
+        .await;
+        if let Err(e) = started {
+            // The switch is already stored; undo it so the switch and the status never disagree.
+            worker::console_error!(
+                "[{}] mail digest start failed, switch put back off: {e}",
+                ctx.request_id.as_str()
+            );
+            let _ = ctx.store.delete_setting(api::MAIL_COMMENTS_SETTING).await;
+            return Err(e);
+        }
     }
     Ok(())
 }

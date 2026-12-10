@@ -20,7 +20,8 @@ Runs in the cron's normal slots, after the webhook notice job, behind the same J
 When it runs: read the state and settings (1 query), read the pending comments after the cursor (at most 100), the URL settings, one send, one state write, one `job.run` entry: `MAIL_FIXED` = 6 subrequests counted high, held by `subrequests::lap(MAIL_JOB, ..)` and `tools/worker-test/mail-digest.test.mjs`.
 
 - One digest per run at most, and at most one an hour (`SPACING_MS`): up to 5 comments by name with a 140-character plain-text excerpt (`plumblog_comments::excerpt`), the rest counted, the count of everything waiting, the link to the queue. A comment is mailed once.
-- The cursor moves only after the service accepted the message (compare-and-set on the old cursor, so two runs cannot both mail the same comments). A refused send leaves it, records `failures` and `last_error`, and retries after 10 minutes, doubling per failure up to 6 hours.
+- A run takes the turn before it sends: one compare-and-set pushes `next_at_ms` out by a 5-minute lease, only while it still holds the value the run read.
+  Of two overlapping runs one sends; the other logs that it lost the race and does nothing. The cursor moves only after the service accepted the message (also compare-and-set). A refused send leaves it, records `failures` and `last_error`, and retries after 10 minutes, doubling per failure up to 6 hours.
   A failure after a successful send (the state write) is logged and can send the same comments once more; that is the price of never losing one.
 - Never in a mail: a commenter's address (none is stored), browser key, or full comment text. The system log keeps the code (`mail.send_failed`, `mail.no_binding`) only; the service's own error text, which may quote an address, goes to the Worker log only.
 

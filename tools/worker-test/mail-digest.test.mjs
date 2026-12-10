@@ -15,6 +15,8 @@ import { NORMAL, assertWithinBudget, cron, gate, gateRuns, jobRuns } from "./sub
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const T = Date.now();
 const OWNER_SESSION = randomBytes(32).toString("base64url");
+const READ_TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
+const WRITER_SESSION = randomBytes(32).toString("base64url");
 const OWNER_TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
 
 /** A mail service that keeps every message and answers with `status` (switchable). */
@@ -85,6 +87,9 @@ describe("owner mail digest", () => {
     const ownerId = w.query("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")[0].id;
     w.exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER_SESSION)}', ${ownerId}, ${T}, ${T + 86_400_000})`);
     w.exec(`INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (11, ${ownerId}, 'boss', '${sha(OWNER_TOKEN)}', 'owner', ${T}, NULL, NULL)`);
+    w.exec(`INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (12, ${ownerId}, 'reader', '${sha(READ_TOKEN)}', 'read', ${T}, NULL, NULL)`);
+    w.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (77, 'wr', 'wr', 'Writer', 'writer', 'x', NULL, ${T}, ${T})`);
+    w.exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(WRITER_SESSION)}', 77, ${T}, ${T + 86_400_000})`);
     post = w.query("SELECT id FROM posts WHERE status = 'published' ORDER BY id LIMIT 1")[0];
     await settle();
   });
@@ -190,12 +195,35 @@ describe("owner mail digest", () => {
     assert.equal(state().last_error, null);
   });
 
+  test("the addresses are read by the owner's session only, not a read token or a writer", async () => {
+    const list = async (headers) => JSON.stringify(await (await fetch(`${w.url}/api/v1/settings`, { headers })).json());
+    assert.match(await list({ cookie: `__Host-plumblog_session=${OWNER_SESSION}` }), /me@example\.com/);
+    assert.doesNotMatch(await list({ authorization: `Bearer ${READ_TOKEN}` }), /example\.com|mail_to|mail_from/);
+    assert.doesNotMatch(await list({ authorization: `Bearer ${OWNER_TOKEN}` }), /example\.com|mail_to|mail_from/);
+    assert.doesNotMatch(await list({ cookie: `__Host-plumblog_session=${WRITER_SESSION}` }), /example\.com|mail_to|mail_from/);
+  });
+
+  test("two runs at once send one mail (the turn is claimed before the send)", async () => {
+    const id = comment("pending", "both runs see this");
+    due();
+    const sent = box.got.length;
+    await Promise.all([cron(w, NORMAL), cron(w, NORMAL)]);
+    assert.equal(box.got.length, sent + 1, "one mail, not two");
+    assert.equal(state().comment_cursor, id);
+    // A run that finds the turn taken (lease still running) sends nothing.
+    comment("pending", "behind a lease");
+    w.exec(`UPDATE mail_state SET next_at_ms = ${Date.now() + 240_000}`);
+    await fire();
+    assert.equal(box.got.length, sent + 1);
+  });
+
   test("with no usable address nothing is sent, and the panel says so", async () => {
     w.exec("DELETE FROM settings WHERE key = 'mail_from'");
     comment("pending", "no sender");
     due();
     const sent = box.got.length;
-    await fire();
+    const g = await fire();
+    assert.doesNotMatch(g.why, /comments/, "a missing address never wakes the wasm");
     assert.equal(box.got.length, sent);
     const setup = await (await fetch(`${w.url}/api/v1/comments/setup`, { headers: { cookie: `__Host-plumblog_session=${OWNER_SESSION}` } })).json();
     assert.equal(setup.mail, "address");

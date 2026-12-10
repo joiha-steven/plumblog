@@ -26,9 +26,11 @@ fn now_ms() -> i64 {
 /// Subject of the `job.run` entry.
 pub const MAIL_JOB: &str = "mail.comments";
 /// The job's calls when it sends, counted high: the state read, the pending read, the settings
-/// for the links, the send, the state write and its `job.run` entry. Without anything to send it
+/// for the links, the claim, the send, the state write and its `job.run` entry. Without anything to send it
 /// stops after the first or second ([`mail_used`]).
-pub const MAIL_FIXED: u32 = 6;
+pub const MAIL_FIXED: u32 = 7;
+/// How long a run holds the turn while it sends; a run that dies mid-send frees it after this.
+const LEASE_MS: i64 = 5 * 60 * 1000;
 /// The least time between two digests: a burst of comments is one mail, a slow trickle at most one an hour.
 pub const SPACING_MS: i64 = 60 * 60 * 1000;
 /// Retry delay after a failed send: 10 minutes, doubled for each failure in a row, up to 6 hours.
@@ -153,6 +155,18 @@ pub async fn mail_job(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
         window.waiting,
         &urls.at("/admin/comments"),
     );
+    // Take the turn first: an overlapping run that read the same state loses here and sends nothing.
+    match store.mail_claim(row.next_at_ms, now + LEASE_MS).await {
+        Ok(true) => {}
+        Ok(false) => {
+            console_log!("{prefix} job.run {MAIL_JOB} skipped: another run took this turn");
+            return note(MAIL_FIXED - 1, &|ev| ev.field("skipped", "claimed")).await;
+        }
+        Err(e) => {
+            console_error!("{prefix} job.run {MAIL_JOB} claim failed: {e}");
+            return note(MAIL_FIXED - 1, &|ev| ev.error(e.code)).await;
+        }
+    }
     match send::send(env, &from, &to, &digest.subject, &digest.text).await {
         Ok(()) => {
             let moved = store

@@ -68,8 +68,21 @@ impl D1Store {
         }))
     }
 
-    /// 1 query. After a send: the cursor moves to `to` only while it still holds `from` (two
-    /// runs cannot both mail the same comments, the second changes nothing).
+    /// 1 query. Takes the turn before a send: pushes `next_at_ms` out to `lease_until` only while
+    /// it still holds the value this run read, so of two overlapping runs one gets `true` and
+    /// sends, the other gets `false` and does nothing. A crash mid-send frees the turn when the lease ends.
+    pub(crate) async fn mail_claim(&self, seen_next_at: i64, lease_until: i64) -> Result<bool> {
+        let s = self.stmt(
+            "mail_claim",
+            "UPDATE mail_state SET next_at_ms = ?1 WHERE id = 1 AND next_at_ms = ?2",
+            &[int(lease_until)?, int(seen_next_at)?],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("mail_claim", &r)? == 1)
+    }
+
+    /// 1 query. After a send: the cursor moves to `to` only while it still holds `from` (a second
+    /// write for the same comments changes nothing; the claim above is what stops a double send).
     pub(crate) async fn mail_sent(
         &self,
         from: i64,

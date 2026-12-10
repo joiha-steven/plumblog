@@ -46,8 +46,12 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
 }
 
 /// `GET /api/v1/settings`: every setting but the internal ones.
-pub async fn list(ctx: &Ctx) -> Result<Reply> {
-    let rows = public_settings(ctx.store.all_settings().await?);
+pub async fn list(ctx: &Ctx, p: &Principal) -> Result<Reply> {
+    let mut rows = public_settings(ctx.store.all_settings().await?);
+    // The owner's mail addresses go to the owner's session only, not to a read token or a lower role.
+    if p.session_user().is_err() || p.require(Permission::ManageSettings).is_err() {
+        rows.retain(|(k, _)| k != api::MAIL_TO_SETTING && k != api::MAIL_FROM_SETTING);
+    }
     // The limits table beside the values, so the admin shows what each plan changes from the
     // one source (`plumblog_model::plan`).
     let mut body = values_json(ctx, "settings", &rows);

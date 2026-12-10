@@ -58,7 +58,7 @@ Items tagged *(0.1.2)* are on `main` and not in the v0.1.1 download yet.
 - Post in several languages, linked to each other for search engines. Word counts and excerpts count Chinese and Japanese by character.
 - The admin, the `blog` command and the theme speak English and Vietnamese. *(0.1.2)* Spanish, Japanese, Korean and Chinese (Simplified and Traditional) come with it.
 - On a phone, add the admin to your Home Screen and see waiting comments as a number on its icon.
-- *(0.1.2)* Readers can reply to comments, and their own comments show at once after you approve the first. You can answer from the admin, trust or block a browser, and mark a few tags as sections.
+- *(0.1.2)* Readers can reply to comments, and their own comments show at once after you approve the first. You can answer from the admin, trust or block a browser, and mark a few tags as sections. Comments waiting for your review can be emailed to you as one digest an hour through Cloudflare Email: off until you switch it on and add the email binding by hand ([guides/comments.md](guides/comments.md)); `blog deploy` does not keep that binding yet.
 
 ### If you run the blog
 

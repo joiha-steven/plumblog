@@ -588,7 +588,7 @@ async fn dispatch_admin(
         RouteId::RedirectList => redirects::redirects(ctx, input).await,
         RouteId::RedirectPut => redirects::redirect_put(ctx, p, input).await,
         RouteId::RedirectDelete => redirects::redirect_delete(ctx, p, input).await,
-        RouteId::SettingList => settings::list(ctx).await,
+        RouteId::SettingList => settings::list(ctx, p).await,
         RouteId::SettingPut => settings::put(ctx, p, input).await,
         RouteId::SettingDelete => settings::delete(ctx, p, input).await,
         RouteId::SiteIcons => icons::status(ctx, p).await,
