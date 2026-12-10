@@ -111,7 +111,7 @@ figcaption{margin-top:calc(var(--u) * .5);text-align:center;font-style:italic}
 .entry .meta > *{margin:0}
 .entry .excerpt{font-size:.93em;line-height:1.55;margin:calc(var(--u) * .25) 0 0;color:var(--c-text-2);max-width:30em}
 .thumb{display:none}
-@media (min-width: 64rem){.year{display:block;margin-left:0}}
+@media (min-width: 64rem){.year{display:block;margin-inline-start:0}}
 
 /* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker stroke with wandering edges and a lighter second pass; an underline like a tilted pen line. Each fragment of a wrapped highlight gets its own stroke. An unknown color stays yellow. */
 mark {
