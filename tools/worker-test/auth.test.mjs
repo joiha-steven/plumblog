@@ -282,15 +282,16 @@ describe("fresh site", () => {
     assert.equal(r.cookieCount, 2);
     assert.match(
       r.deviceCookie,
-      /^__Host-plumblog_device=\d{13}\.[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=34560000$/,
+      /^__Host-plumblog_device=\d{13}\.\d+\.[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=34560000$/,
     );
     const [key] = fresh.query("SELECT value_json FROM settings WHERE key = 'device_key'");
     assert.match(JSON.parse(key.value_json), /^[A-Za-z0-9_-]{43}$/);
-    const [at, mac] = r.deviceCookie.split(";")[0].split("=")[1].split(".");
+    const [at, uid, mac] = r.deviceCookie.split(";")[0].split("=")[1].split(".");
+    assert.equal(Number(uid), fresh.query("SELECT id FROM users WHERE slug = 'owner'")[0].id, "names the account it was issued to");
     const want = createHmac("sha256", Buffer.from(JSON.parse(key.value_json), "base64url"))
-      .update(`plumblog-device:${at}`)
+      .update(`plumblog-device:${at}:${uid}`)
       .digest("base64url");
-    assert.equal(mac, want, "HMAC-SHA256 of the issue time");
+    assert.equal(mac, want, "HMAC-SHA256 of the issue time and the account");
     const failed = await api(fresh, "POST", "/api/auth/login", { body: { login: "owner", password: wrong() }, ip: "203.0.113.39" });
     assert.equal(failed.deviceCookie, null, "a failed sign-in sets none");
     const next = tokenOf(r.setCookie);
@@ -592,6 +593,11 @@ describe("seeded site", () => {
     // The owner's own browser still gets in, and its failures stay on its own budget.
     const ok = await login("192.0.2.72", device, { turnstile_token: "pass" });
     assert.equal(ok.status, 200, ok.text);
+    // A cookie issued to another account opens no separate budget for this login.
+    const bob = await bobLogin({ ip: "192.0.2.74" });
+    assert.equal(bob.status, 200, bob.text);
+    const bobDevice = bob.deviceCookie.split(";")[0];
+    assertError(await login("192.0.2.75", bobDevice, { turnstile_token: "pass" }), 429, "auth.locked");
     // A made-up device cookie is no use.
     assertError(await login("192.0.2.73", "__Host-plumblog_device=1.AAAA", { turnstile_token: "pass" }), 429, "auth.locked");
   });

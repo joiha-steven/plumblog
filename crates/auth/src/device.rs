@@ -35,36 +35,72 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     sha256(&outer)
 }
 
-fn mac(key: &[u8], issued_at: i64) -> String {
-    base64url::encode(&hmac_sha256(
-        key,
-        format!("plumblog-device:{issued_at}").as_bytes(),
-    ))
+fn mac(key: &[u8], issued_at: i64, user: Option<i64>) -> String {
+    let text = match user {
+        // Cookies made before they named a user: valid for the site-wide cap only.
+        None => format!("plumblog-device:{issued_at}"),
+        Some(u) => format!("plumblog-device:{issued_at}:{u}"),
+    };
+    base64url::encode(&hmac_sha256(key, text.as_bytes()))
 }
 
-/// The cookie value issued at `now`: `<issued_at>.<mac>`, all safe inside a `Set-Cookie`.
+/// The cookie value issued at `now` to `user`: `<issued_at>.<user id>.<mac>`, all safe inside a
+/// `Set-Cookie`. The user id is under the MAC, so a cookie from one account never passes for
+/// another's.
 #[must_use]
-pub fn value(key: &[u8], now: i64) -> String {
-    format!("{now}.{}", mac(key, now))
+pub fn value(key: &[u8], now: i64, user: i64) -> String {
+    format!("{now}.{user}.{}", mac(key, now, Some(user)))
+}
+
+/// A value split into its issue time, its user (when it names one) and its MAC, if each part
+/// has a plausible shape.
+fn parts(value: &str) -> Option<(i64, Option<i64>, &str)> {
+    let mut it = value.split('.');
+    let at = it.next()?;
+    let second = it.next()?;
+    let third = it.next();
+    if it.next().is_some() {
+        return None;
+    }
+    let digits = |s: &str| !s.is_empty() && s.len() <= 16 && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(at) {
+        return None;
+    }
+    let at = at.parse::<i64>().ok()?;
+    match third {
+        None => Some((at, None, second)),
+        Some(got) if digits(second) => Some((at, Some(second.parse::<i64>().ok()?), got)),
+        Some(_) => None,
+    }
 }
 
 /// Whether `value` was issued under `key`, not in the future, and less than [`LIFETIME_MS`]
-/// ago. The comparison is constant time.
+/// ago, whichever account it names. The comparison is constant time.
 #[must_use]
 pub fn verify(key: &[u8], value: &str, now: i64) -> bool {
-    let Some((at, got)) = value.split_once('.') else {
+    named(key, value, now).is_some() || verify_old(key, value, now)
+}
+
+fn verify_old(key: &[u8], value: &str, now: i64) -> bool {
+    let Some((at, None, got)) = parts(value) else {
         return false;
     };
-    if at.is_empty() || at.len() > 16 || !at.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
-    let Ok(issued_at) = at.parse::<i64>() else {
-        return false;
+    fresh(at, now) && crate::constant_time_eq(mac(key, at, None).as_bytes(), got.as_bytes())
+}
+
+fn fresh(at: i64, now: i64) -> bool {
+    at <= now && now.saturating_sub(at) < LIFETIME_MS
+}
+
+/// The account a valid value was issued to; `None` for an invalid one or a value from before
+/// cookies named an account.
+#[must_use]
+pub fn named(key: &[u8], value: &str, now: i64) -> Option<i64> {
+    let (at, Some(user), got) = parts(value)? else {
+        return None;
     };
-    if issued_at > now || now.saturating_sub(issued_at) >= LIFETIME_MS {
-        return false;
-    }
-    crate::constant_time_eq(mac(key, issued_at).as_bytes(), got.as_bytes())
+    (fresh(at, now) && crate::constant_time_eq(mac(key, at, Some(user)).as_bytes(), got.as_bytes()))
+        .then_some(user)
 }
 
 /// `Set-Cookie` value for [`value`]. `SameSite=Strict` and `HttpOnly` like the session cookie.
@@ -96,7 +132,7 @@ pub fn from_cookie_header(header: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LIFETIME_MS, from_cookie_header, hmac_sha256, set_cookie, value, verify};
+    use super::{LIFETIME_MS, from_cookie_header, hmac_sha256, named, set_cookie, value, verify};
     use crate::base64url::hex;
 
     #[test]
@@ -119,17 +155,23 @@ mod tests {
     fn only_a_fresh_value_under_the_same_key_verifies() {
         let key = [7u8; 32];
         let now = 1_700_000_000_000;
-        let v = value(&key, now);
+        let v = value(&key, now, 4);
         assert!(verify(&key, &v, now));
         assert!(verify(&key, &v, now + LIFETIME_MS - 1));
         assert!(!verify(&key, &v, now + LIFETIME_MS), "expired");
         assert!(!verify(&key, &v, now - 1), "issued in the future");
         assert!(!verify(&[8u8; 32], &v, now), "another site's key");
-        let (_, mac) = v.split_once('.').unwrap();
+        let mac = v.rsplit('.').next().unwrap();
         assert!(
-            !verify(&key, &format!("{}.{mac}", now + 1), now + 1),
+            !verify(&key, &format!("{}.4.{mac}", now + 1), now + 1),
             "moved time"
         );
+        assert_eq!(named(&key, &v, now), Some(4));
+        assert!(
+            !verify(&key, &format!("{now}.5.{mac}"), now),
+            "another account's id on the same MAC"
+        );
+        assert_eq!(named(&key, &format!("{now}.5.{mac}"), now), None);
         for bad in [
             "",
             ".",
