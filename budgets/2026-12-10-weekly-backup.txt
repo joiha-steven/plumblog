@@ -10,5 +10,5 @@ editor-load 122
 css 13
 # why: #711's owner-only GET /api/v1/backup route, its reply shape and MCP tool name are in the wasm; measured 4290709 by CI on a merge with main fb8aa4c3
 wasm-raw 2514
-# why: guides/backup.md and guides/restore.md carry the 'on the site itself' lines for the weekly backup; measured 44475 by CI (run 48592055510, job 149314377549, on the merge c0ed14e of #702 head 198c064b into main 59c8ade6), first 18 as CI printed; then main moved and CI printed 10 more (28 total): measured 44485 by CI, run 48600410378, job 149344695905, on the merge ef4b9fa of 706f3a81 into main fc9bdb2f
-guides-js 28
+# why: guides/backup.md and guides/restore.md carry the 'on the site itself' lines for the weekly backup; measured 44475 by CI (run 48592055510, job 149314377549, on the merge c0ed14e of #702 head 198c064b into main 59c8ade6), first 18 as CI printed; then main moved and CI printed 10 more (28 total): measured 44485 by CI, run 48600410378, job 149344695905, on the merge ef4b9fa of 706f3a81 into main fc9bdb2f. Then main's own guides grew too and CI printed add 68 (96 total): measured 45427 > cap 45362, run 48619472108, job 149413463291, on the merge 1b5cbf3 of 6d2ba6fd into main a6b3320b
+guides-js 96
