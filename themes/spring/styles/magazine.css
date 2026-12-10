@@ -128,6 +128,8 @@ blockquote p:last-child { margin-bottom: 0; }
    and `code`, so it is the link inside the mark that is held, and code is held through the size
    of the small text it sits in: 14.9px, and code is .875em of it). */
 .fnref a, .fnref button { font-size: max(1em, 13px); }
+.sidenote, .sidenote.open { font-size: max(var(--t-sm), 14.9px); }
+.footnotes li { font-size: max(1em, 14.9px); } /* code in a note is .875em of this */
 .comment .badge { font-size: max(calc(var(--ty-size) * .75), 13px); }
 /* No Latin tracking in CJK (the list in style.css names the shared selectors). */
 :is(.sections a, .kicker, .toc h2, .meta, .standing):is(:lang(ja), :lang(zh)) { letter-spacing: 0; }

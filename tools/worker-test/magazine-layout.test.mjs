@@ -146,7 +146,7 @@ for (const [name, path] of [["home", "/"], ["post", "/rich"]]) {
             const cs = getComputedStyle(el);
             if (cs.display === "none" || cs.visibility === "hidden") continue;
             const px = parseFloat(cs.fontSize);
-            if (px < 12.99) out.add(`${el.tagName.toLowerCase()}.${el.className} ${px.toFixed(2)}px "${n.textContent.trim().slice(0, 20)}"`);
+            if (px < 12.99) out.add(`${el.parentElement.className}>${el.tagName.toLowerCase()}.${el.className} ${px.toFixed(2)}px "${n.textContent.trim().slice(0, 20)}"`);
           }
           return [...out];
         });
