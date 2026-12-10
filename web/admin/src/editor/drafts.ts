@@ -1,9 +1,3 @@
-import { h } from "../dom";
-import { t } from "../i18n";
-import { ago } from "../lists";
-import { HREF, editHref } from "../router";
-import type { Meta, Text } from "./meta";
-
 /**
  * Drafts kept in this browser (IndexedDB), so writing survives a closed tab, a crash or no
  * network (docs/ARCHITECTURE.md, Admin and editor). A draft is dropped once the server holds
@@ -28,6 +22,8 @@ export interface Draft {
   /** The post fields (tags, series, cover, excerpt, word goal) the writer changed against the server copy (meta.ts); absent: none. */
   meta?: Meta | undefined;
 }
+
+import type { Meta, Text } from "./meta";
 
 /** The editor's saving state, shared with index.ts. */
 export interface EdState {
@@ -473,30 +469,5 @@ export function isDraft(v: unknown): v is Draft {
     typeof d.rev === "number" &&
     typeof d.savedAt === "number" &&
     (d.meta === undefined || (typeof d.meta === "object" && d.meta !== null))
-  );
-}
-
-/** Where a kept draft opens: its post, or the editor with the draft id that finds it again (the posts list's strip lives here, not in the shell: only this chunk is fetched beside the list's data). */
-const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
-
-/** Drafts kept only in this browser, as the strip's content; none (or a failed read, logged) draws nothing. */
-export function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): Promise<HTMLElement[]> {
-  return source(user).then(
-    (all) => {
-      const kept = all.slice(0, 3);
-      if (!kept.length) return [];
-      const items = kept.map((d) =>
-        h(
-          "a",
-          { class: "row", href: draftHref(d) },
-          h("div", { class: "row-main" }, h("span", { class: "row-title" }, d.title || t("admin.posts.untitled")), h("span", { class: "row-ex" }, t("admin.list.device_kept", { when: ago(d.savedAt) }))),
-        ),
-      );
-      return [h("h2", { class: "cap dev-label" }, t("admin.list.device_title")), h("div", { class: "rows" }, ...items)];
-    },
-    (e: unknown) => {
-      console.error("admin: reading drafts kept on this device failed", e);
-      return [];
-    },
   );
 }
