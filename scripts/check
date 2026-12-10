@@ -562,6 +562,10 @@ step "motion: themes, plugins and the admin time things with the motion tokens"
 scripts/check-motion-test || fail "motion check tests (above)"
 scripts/check-motion || fail "motion rules (see scripts/check-motion for why)"
 
+step "typography: engine themes name no font family, the editor takes type from variables"
+scripts/check-typography-test || fail "typography check tests (above)"
+scripts/check-typography || fail "typography rules (see scripts/check-typography for why)"
+
 step "migrations only add: the previous Worker serves every new migration during an update"
 scripts/check-migrations-additive-test || fail "migrations check tests (above)"
 scripts/check-migrations-additive || fail "a migration drops, renames or tightens (see scripts/check-migrations-additive for why)"

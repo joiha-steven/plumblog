@@ -14,6 +14,7 @@ A machine enforces these in `scripts/check`; the rest is reviewed (skill `ui-rev
 | Admin raw values only in `tokens.css`, each component defined once, two danger roles | `scripts/check-admin-css` |
 | Admin text 4.5:1, focus ring and field edges 3:1 on every surface | `scripts/check-admin-contrast` |
 | Motion only through the motion tokens (admin, themes, plugins) | `scripts/check-motion` |
+| Themes on the typography engine name no font family; the editor's text rules take font, size and leading from variables | `scripts/check-typography` |
 | Size caps on the admin shell, CSS, editor frame, editor load, chunks, auth and encoder | `scripts/admin-build`, `budgets/` |
 | Size cap on spring's inlined CSS (raw bytes, key `theme-css`) | `crates/render/tests/spring.rs` `inlined_css_fits_the_budget`, `budgets/` |
 | Settings screens: two columns only where each is 320 px wide, gaps, help at 60ch (Admin settings layout) | `tools/settings-layout.mjs` (CI job `webkit`) |

@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// Typography rules: scripts/check-typography [ROOT].
+// Why: reader, editor and preview read one source, the engine's --ty-* variables
+// (docs/architecture/engines.md); a literal font name, size or line height for post text is how
+// the three start to disagree. So a theme on the engine names no font family (only var(...)),
+// and the editor's stylesheet sets font, size and leading from variables or inherits them.
+// @font-face rules are exempt: they are where a family is declared.
+const { existsSync, readFileSync, readdirSync, statSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+
+const root = resolve(process.argv[2] ?? ".");
+const EDITOR_CSS = "web/admin/css/pages/editor.css";
+const ENGINE = /^\s*engine\s*=\s*1\b/m;
+const OK = /var\(|^(inherit|initial|unset|revert|0)$/i;
+const FAMILY = new Set(["font-family", "font"]);
+const EDITOR_PROPS = new Set(["font-family", "font", "font-size", "line-height"]);
+
+const blank = (t) => t.replace(/[^\n]/g, " ");
+const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/@font-face\s*\{[^}]*\}/g, blank);
+
+// [prop, value, line] of each declaration; selectors and at-rule preludes are skipped.
+function decls(css) {
+  const out = [];
+  let line = 1;
+  for (const piece of strip(css).split(/(?<=[{};])/)) {
+    const m = piece.match(/^\s*([-\w]+)\s*:([^{};]*)[;}]?$/);
+    if (m && !/\{\s*$/.test(piece)) out.push([m[1].toLowerCase(), m[2].replace(/!important/i, "").trim().replace(/\s+/g, " "), line + (piece.match(/^\s*/)[0].split("\n").length - 1)]);
+    line += piece.split("\n").length - 1;
+  }
+  return out;
+}
+
+const problems = [];
+const flag = (file, line, prop, value, why) => problems.push(`${file}:${line}: ${prop}: ${value}: ${why}`);
+
+function cssFiles(dir) {
+  const out = [];
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e);
+    if (statSync(p).isDirectory()) { if (e !== "assets" && e !== "node_modules") out.push(...cssFiles(p)); }
+    else if (e.endsWith(".css")) out.push(p);
+  }
+  return out;
+}
+
+const themes = join(root, "themes");
+if (existsSync(themes)) {
+  for (const t of readdirSync(themes)) {
+    const manifest = join(themes, t, "theme.toml");
+    if (!existsSync(manifest) || !ENGINE.test(readFileSync(manifest, "utf8"))) continue;
+    for (const file of cssFiles(join(themes, t))) {
+      for (const [prop, value, line] of decls(readFileSync(file, "utf8"))) {
+        if (FAMILY.has(prop) && !OK.test(value)) flag(file.slice(root.length + 1), line, prop, value, "name no font family: use var(--ty-font), var(--ty-head-font) or var(--ty-mono)");
+      }
+    }
+  }
+}
+const editor = join(root, EDITOR_CSS);
+if (existsSync(editor)) {
+  for (const [prop, value, line] of decls(readFileSync(editor, "utf8"))) {
+    if (EDITOR_PROPS.has(prop) && !OK.test(value)) flag(EDITOR_CSS, line, prop, value, "take it from a variable (--ty-*, --w-*) or inherit it, never a literal");
+  }
+}
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}
