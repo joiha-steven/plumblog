@@ -348,3 +348,24 @@ test("Remove: no permission is said in the question; offline sends nothing", asy
   assert.equal(off.calls.filter((c) => c[0] === "DELETE").length, 0);
   assert.equal(off.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.network_title"]);
 });
+
+test("Upload first says the package can act as the owner, and what 'signed' means; no file dialog before Choose a file", async () => {
+  const { box, calls } = await mount();
+  const pick = box.querySelector('input[type="file"]');
+  let dialogs = 0;
+  pick.click = () => dialogs++;
+  button(box, "Upload a theme").click();
+  await settle();
+  assert.match(box.textContent, /Only upload a theme you trust/);
+  assert.match(box.textContent, /edit or delete posts, invite accounts/);
+  assert.match(box.textContent, /same author as the previous version, not who that author is/);
+  assert.equal(dialogs, 0, "nothing opens until the owner agrees");
+  assert.equal(calls.filter((c) => c[0] === "POST").length, 0);
+  button(box, "Cancel").click();
+  await settle();
+  assert.equal(dialogs, 0, "Cancel opens nothing");
+  button(box, "Upload a theme").click();
+  await settle();
+  confirmBtn(box, "Choose a file").click();
+  assert.equal(dialogs, 1);
+});

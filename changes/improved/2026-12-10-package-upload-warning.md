@@ -1,0 +1,1 @@
+- Uploading a theme or plugin now first tells you that it can act as you while you are signed in (edit or delete posts, invite accounts), and that "signed" only means the same author as the previous version.
