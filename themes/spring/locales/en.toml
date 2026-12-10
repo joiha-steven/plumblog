@@ -23,6 +23,8 @@ pinned = "Pinned"
 pages = "Pages"
 older_posts = "Older posts"
 newer_posts = "Newer posts"
+page_of = "Page {number} of {count}"
+latest = "Latest"
 
 [post]
 page_title = "{title} - {site}"
@@ -158,6 +160,8 @@ title = "#{name}"
 # Paging runs in reading order: earlier parts first.
 earlier_posts = "Earlier parts"
 later_posts = "Later parts"
+parts_one = "1 part"
+parts_other = "{count} parts"
 
 [archive]
 title = "Posts from {year}"
