@@ -7,7 +7,7 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 
 ## What already exists
 
-- **Time Travel**: D1 can return to any minute of the last 7 days (free plan). Every
+- **Time Travel**: D1 can return to any minute of the last 7 days (30 on Workers Paid). Every
   `blog deploy` and `blog backup` records a bookmark in `site.local.toml`.
 - **SQL dumps**: `blog` reads the database page by page into `backups/<utc>-<database>.sql`
   (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index,
@@ -22,14 +22,14 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 blog backup
 ```
 
-`--no-media` copies only the database (no media, no themes); `--out <dir>` picks another folder. Media comes 6 files
-at a time and resumes: `backups/media/manifest.json` has each file's size and SHA-256, so a re-run
-fetches only what is missing or changed. A file that fails the size the database records, or R2's
-checksum, is not saved; the run goes on and exits 1 (`backup.incomplete`) with a list: run it
-again. A file not in R2 (`backup.object_missing`) also exits 1; if all are missing, check the
-token's R2 permission (`blog guide token`) or the bucket. Each run records itself as the site's
-`last_backup` setting (`at`, `database`, `media` counts or null, `complete`) and in
-`site.local.toml`; only `blog backup` writes it.
+`--no-media` copies only the database; `--out <dir>` picks another folder. Media comes 6 files at a
+time and resumes (`backups/media/manifest.json`: size and SHA-256 per file). A file that fails its
+size or checksum is not saved and the run exits 1 (`backup.incomplete`): run it again. A file not in
+R2 (`backup.object_missing`) also exits 1; if all are, check the token's R2 permission (`blog guide
+token`). Each run records itself in the `last_backup` setting and in `site.local.toml`.
+- **Weekly backup plugin** (Settings > Plugins): the site dumps its own database once a week into
+  its media bucket (`_plumblog/backups/<run>/`, the newest 4 kept), no computer needed; the database
+  only, not the media. `blog restore --from-site-backup` brings one back (`blog guide restore`).
 
 Copy `backups/` off this machine and keep it private: it holds password hashes and drafts.
 Moving to another account or domain starts with a backup: `blog guide move`.
