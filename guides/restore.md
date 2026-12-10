@@ -4,7 +4,7 @@ Put the database and media back from a Time Travel bookmark or a `blog backup` c
 
 Run in the site's folder (`blog guide setup`); backups are made as in `blog guide backup`.
 
-To a Time Travel bookmark (within 7 days) or from a `.sql` file of any age, then the media:
+To a Time Travel bookmark (within 7 days, 30 on Workers Paid) or from a `.sql` file of any age, then the media:
 
 ```sh
 blog rollback --db <bookmark> --yes
