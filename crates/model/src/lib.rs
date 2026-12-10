@@ -268,6 +268,10 @@ stable_codes! {
         // The site already has `plumblog_store::MAX_SECTIONS` sections (tags flagged as
         // sections): unflag one first. Nothing was saved.
         SectionLimit => "section.limit_reached",
+        // The weekly backup plugin gave up a backup (three failed cron runs in a row, or a
+        // check that failed): its objects were deleted and it tries again the next day. The
+        // system log entry says why (crates/worker/js/backup-run.mjs).
+        BackupFailed => "backup.failed",
     }
 }
 
@@ -718,6 +722,7 @@ mod tests {
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
         (ErrorCode::SectionLimit, "section.limit_reached"),
+        (ErrorCode::BackupFailed, "backup.failed"),
     ];
 
     #[test]

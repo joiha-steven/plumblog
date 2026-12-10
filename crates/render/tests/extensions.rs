@@ -1226,6 +1226,7 @@ fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
         "custom-css",
         "custom-html",
         "demo-bar",
+        "weekly-backup",
     ] {
         let files = bundled(name);
         assert!(
