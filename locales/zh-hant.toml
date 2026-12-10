@@ -934,6 +934,7 @@ plan_replace = "還原會刪除資料庫 {database} 的每個資料表，並改�
 plan_pending = "匯入後會再次執行這些遷移，使資料庫與程式碼一致：{list}"
 plan_no_pending = "匯入後不需要執行任何遷移。"
 other_site_allowed = "警告：{path} 是另一個網站的備份（其網站 ID 為 {theirs}，這個網站為 {ours}）。仍依 --allow-other-site 還原它：它的文章、使用者與設定（包括網站來源）會取代這個網站的內容。"
+other_site_next = "資料庫現在帶著另一個網站的 ID 和網址。要讓這個資料夾和本網站重新一致，請執行 `{command}`，然後重新登入並建立新的 API 權杖。"
 bookmark = "還原前的 Time Travel 書籤：{bookmark}（已存入 site.local.toml）。"
 undo = "若要復原這次還原（7 天內）：`{command}`"
 cancels = "還原會取消目前正在資料庫上執行的查詢，在完成之前，網站可能會回應錯誤。"

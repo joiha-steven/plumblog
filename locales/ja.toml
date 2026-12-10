@@ -934,6 +934,7 @@ plan_replace = "復元すると、データベース{database}のすべてのテ
 plan_pending = "インポート後、コードに合わせて次のマイグレーションを再度実行します：{list}"
 plan_no_pending = "インポート後に実行するマイグレーションはありません。"
 other_site_allowed = "警告：{path}は別のサイトのバックアップです（サイトID {theirs}、このサイトは{ours}）。--allow-other-siteが指定されているため、そのまま復元します。オリジンを含め、このサイトの投稿、ユーザー、設定が置き換わります。"
+other_site_next = "データベースには別のサイトのIDとアドレスが入っています。このフォルダとサイトを再び一致させるには `{command}` を実行し、もう一度サインインして新しいAPIトークンを作ってください。"
 bookmark = "復元前のTime Travelのブックマーク：{bookmark}（site.local.tomlに保存済み）。"
 undo = "復元を取り消すには（7日以内）：`{command}`"
 cancels = "復元すると、データベースで実行中のクエリが取り消され、完了するまでサイトがエラーを返すことがあります。"

@@ -934,6 +934,7 @@ plan_replace = "복원하면 데이터베이스 {database}의 모든 테이블�
 plan_pending = "가져온 뒤 코드와 맞추기 위해 다음 마이그레이션을 다시 실행해요: {list}"
 plan_no_pending = "가져온 뒤 실행할 마이그레이션은 없어요."
 other_site_allowed = "경고: {path} 파일은 다른 사이트의 백업이에요(사이트 ID: 백업 {theirs}, 이 사이트 {ours}). --allow-other-site에 따라 그래도 복원해요. 사이트 주소(origin)를 포함해 그 사이트의 글, 사용자, 설정이 이 사이트의 것을 대체해요."
+other_site_next = "데이터베이스에 다른 사이트의 ID와 주소가 들어 있습니다. 이 폴더와 사이트를 다시 맞추려면 `{command}`를 실행한 뒤 다시 로그인하고 새 API 토큰을 만드세요."
 bookmark = "복원 전 Time Travel 북마크: {bookmark}(site.local.toml에 저장했어요)."
 undo = "복원을 취소하려면(7일 안에): `{command}`"
 cancels = "복원하면 지금 데이터베이스에서 실행 중인 쿼리가 취소돼요. 끝날 때까지 사이트가 오류로 응답할 수 있어요."
