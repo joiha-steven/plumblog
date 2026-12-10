@@ -274,8 +274,9 @@ async function due(t, env, c) {
   const m = Math.floor((t % 864e5) / 6e4);
   if (!(m < 190 || m >= 200)) return ["daily"];
   // The stats rollup's runs (stats::rollup) once `blog stats connect` ran; the wasm checks the
-  // plugin and missing days itself (one D1 query), so the gate makes no call for it.
-  if (m >= 20 && m < 90 && env.STATS_READ_TOKEN) return ["stats"];
+  // plugin and missing days itself (one D1 query). The gate still makes its one query then, so
+  // the wasm knows whether a comment notice is due and spends nothing of the rollup's share on it.
+  const stats = m >= 20 && m < 90 && env.STATS_READ_TOKEN;
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id !== "string") throw new Error("no version id");
   c.n++;
@@ -291,6 +292,7 @@ async function due(t, env, c) {
   const why = [r.p && "posts", r.d && "deliveries", r.n && "comments"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
+  if (stats) return ["stats", ...why];
   if (why.length) return why;
   // pages::cache::bucket_name: test builds may name another bucket.
   const bucket = env[(env.PLUMBLOG_CONTRACT_TESTS && env.PLUMBLOG_TEST_PAGE_BUCKET) || "MEDIA"];

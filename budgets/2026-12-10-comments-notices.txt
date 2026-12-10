@@ -8,5 +8,6 @@ editor-load 5
 entry 206
 # why (2nd CI run, e3eb8c79 merged with main, run 48484059781): the phone badge on the Comments key adds 53 B to the shell (measured 27354 against 27301) and 5 B to the wasm (4308298 against 4308293); the shell and wasm-raw lines above include them.
 # why: the new guides/comments.md is bundled into the guides module; measured 44770 against 44460 by CI (check shard 1/8, run 48493959424, 204dc3c2 merged with main).
-guides-js 573
+guides-js 628
 # why (3rd run, 541a8301 merged with main, run 48520632417): guides/comments.md grew the guides bundle again on the newer main; measured 45030 against 44773, so the guides-js line above is 313 + 260.
+# why (4th run, 3d7b4d63 merged with main, run 48531515349): measured 45085 against 45033, so the guides-js line above is 573 + 55.
