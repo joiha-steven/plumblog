@@ -1,3 +1,5 @@
-# why: five cron jobs now record their failures in the system log (job.run rows, two new error codes); the Worker grows: measured wasm-gzip 1664447 and wasm-raw 4295220 by CI on a merge with main fb8aa4c3 (run 48483526518)
+# why: five cron jobs now record their failures in the system log (job.run rows, two new error codes); the Worker grows: measured wasm-gzip 1664447 and wasm-raw 4295220 by CI on a merge with main fb8aa4c3 (run 48483526518); the two codes' admin messages grow the shell's error list: shell 27186 against 27175 and editor-load 192465 against 192462, measured by CI's admin build at 0522d8b4
 wasm-gzip 3514
 wasm-raw 7028
+shell 14
+editor-load 6
