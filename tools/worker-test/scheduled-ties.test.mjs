@@ -124,7 +124,12 @@ test("a publish batch that fails half-way publishes nothing and queues nothing; 
   try {
     await cron(w, NORMAL);
     // A reader request runs the same publish (pages/due.rs): it fails the same way.
-    assert.doesNotMatch(await text("/"), /Tie half-a/, "readers never saw it");
+    const page = await fetch(`${w.url}/`);
+    const body = await page.text();
+    assert.equal(page.status, 200, "the home page still serves");
+    assert.match(body, /Tie tie-a/, "with the posts published before");
+    assert.doesNotMatch(body, /Tie half-a/, "readers never saw it");
+    for (const id of ids) assert.equal(row(id).status, "scheduled", `post ${id} after the reader's failed publish`);
   } finally {
     w.exec("ALTER TABLE webhook_deliveries_off RENAME TO webhook_deliveries");
   }
