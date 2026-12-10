@@ -1650,6 +1650,14 @@ fix = "请在 theme.toml 的 [colors.{missing}] 中加入 `{name}`；两种模�
 what = "{mode} 模式下对比度过低：`{bg}` 上的 `{fg}` 为 {ratio}:1，低于 {need}:1。"
 fix = "请修改 [colors.{mode}] 中的 `{fg}` 或 `{bg}`（或覆盖它的选项），直到对比度至少达到 {need}:1。"
 
+[cli.finding.theme_style_contrast]
+what = "此样式在 {mode} 模式下对比度过低：`--c-{bg}` 上的 `--c-{fg}` 为 {ratio}:1，低于 {need}:1。"
+fix = "请修改此样式表 `:root` 中的 `--c-{fg}` 或 `--c-{bg}`（样式未设置的颜色则修改 theme.toml 的 [colors.{mode}]），直到对比度至少达到 {need}:1。"
+
+[cli.finding.theme_style_color]
+what = "样式颜色 `--c-{name}` 既不是十六进制颜色，也不是两种颜色的 `light-dark()`，因此无法检查其对比度。"
+fix = "请在 `:root` 中写成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或计算出的颜色应写在规则里，而不是调色板中。"
+
 [cli.finding.theme_css_size]
 what = "样式表压缩后为 {size} KB，上限是 {max} KB。"
 fix = "请删除未使用的规则，或把大多数读者用不到的样式移到由选项选择的样式文件中。"
@@ -1882,7 +1890,7 @@ timezone_anon_hint = "开启匿名模式期间，站点按 UTC 运行。后台�
 section_privacy = "隐私"
 anonymity = "匿名模式"
 anonymity_hint = "尽量少留下你的痕迹。"
-help_anonymity = "不保留登录记录，系统日志只保留最近 7 天。通行密钥保存时不带设备名称和上次使用时间。已吊销的令牌和已使用的邀请会被删除。站点按 UTC 运行，公开的日期只显示到天。上传的图片会去除位置等隐藏数据，并使用随机文件名。"
+help_anonymity = "不保留登录记录，系统日志只保留最近 7 天。通行密钥保存时不带设备名称和上次使用时间。已吊销的令牌和已使用的邀请会被删除。站点按 UTC 运行，公开的日期只显示到天。上传的图片会去除位置等隐藏数据，并使用随机文件名。这个模式开启时只能添加图片和纯文本文件（TXT、CSV）：PDF、Office 文件、视频、压缩包和 SVG 可能带有你的姓名或位置，且无法去除。"
 anonymity_clean = { other = "你之前上传的 {count} 张图片仍保留着隐藏数据。运行 `blog media clean` 来清理。" }
 anonymity_title = "开启匿名模式？"
 anonymity_text = "这会永久删除：登录记录、7 天前的日志、已吊销的令牌、已使用的邀请、通行密钥的名称和上次使用时间，以及站点的时区。较大的日志会在一天内清理完毕。你已上传的图片仍保留隐藏数据。要清理某张图片，请删除后重新上传。"
