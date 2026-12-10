@@ -1,2 +1,3 @@
-# why: Spring's Book style (#670): the Worker embeds the default theme's text files, so its new stylesheet (about 9 KB raw, 2 KB gzip) and Book's font block in the manifest ride in the wasm. CI measured 1,655,985 B gzip against a cap of 1,654,084 (which already carries #669's per-style fonts line), so +1,901 B; measured on a merge with main. Nothing else in the Worker changed.
+# why: Spring's Book style (#670): the Worker embeds the default theme's text files, so its new stylesheet (about 9 KB raw, 2 KB gzip) and Book's font block in the manifest ride in the wasm. CI measured 1,655,985 B gzip against a cap of 1,654,084 (which already carries #669's per-style fonts line), so +1,901 B; measured on a merge with main. Raw: 4,251,965 B against 4,236,880 (+15,085 B), the same embedded text. Nothing else in the Worker changed.
 wasm-gzip 1904
+wasm-raw 15088
