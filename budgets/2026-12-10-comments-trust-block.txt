@@ -1,10 +1,10 @@
-# why: Comments trust/block; the generated model gains commenter_id and the commenter.moderated log kind, plus one settings route name and nav entry; measured 192109 by CI on a merge with main; the Comments rules list gets a fit-to-text key column (css) and the page reads start with its code
-editor-load 48
+# why: Comments trust/block; the generated model gains commenter_id and the commenter.moderated log kind, plus one settings route name and nav entry; measured 192156 by CI on a merge with main; boot-start reads for /admin/settings/comments (Lighthouse mobile 99 to 100); the Comments rules list gets a fit-to-text key column (css) and the page reads start with its code
+editor-load 95
 # why: Comments trust/block adds GET/PUT commenter and GET setup routes plus the bulk move and audit line (set_commenter about 6.3 KB unoptimized, same shape as moderate); measured 1658381 by CI on a merge with main (main alone: 1654081)
 wasm-gzip 4300
 # why: the same Comments trust/block routes, raw wasm before gzip; measured 4231076 by CI on a merge with main
 wasm-raw 10585
-# why: the Comments settings entry (route name, nav entry) and the generated model's commenter keys sit in the shell; measured 27096 by CI on a merge with main
-shell 4
+# why: the Comments settings entry (route name, nav entry) and the generated model's commenter keys sit in the shell; measured 27148 by CI on a merge with main; boot-start reads for /admin/settings/comments (Lighthouse mobile 99 to 100)
+shell 56
 # why: the Comments rules list gets a fit-to-text key column (.kv.fit: a rule and a phone stack); measured 23915 by CI on a merge with main
 css 39
