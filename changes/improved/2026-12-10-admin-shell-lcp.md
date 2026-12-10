@@ -1,0 +1,1 @@
+- The admin's editor and Settings screens show their first content sooner on slow phones.
