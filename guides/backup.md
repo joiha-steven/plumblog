@@ -7,7 +7,7 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 
 ## What already exists
 
-- **Time Travel**: D1 can return to any minute of the last 7 days (free plan). Every
+- **Time Travel**: D1 can return to any minute of the last 7 days (30 on Workers Paid). Every
   `blog deploy` and `blog backup` records a bookmark in `site.local.toml`.
 - **SQL dumps**: `blog` reads the database page by page into `backups/<utc>-<database>.sql`
   (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index.
@@ -21,11 +21,11 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 blog backup
 ```
 
-`--no-media` copies only the database; `--out <dir>` picks another folder. Media resumes:
-`backups/media/manifest.json` has each file's size and SHA-256, so a re-run fetches only what is
-missing or changed. A file that fails its size or R2's checksum, or is not in R2, is not saved; the
-run exits 1 (`backup.incomplete`, `backup.object_missing`) with a list: run it again (all missing:
-check the token's R2 permission, `blog guide token`). Each run is recorded as `last_backup`.
+`--no-media` copies only the database; `--out <dir>` picks another folder. Media comes 6 files at a
+time and resumes (`backups/media/manifest.json`: size and SHA-256 per file). A file that fails its
+size or checksum is not saved and the run exits 1 (`backup.incomplete`): run it again. A file not in
+R2 (`backup.object_missing`) also exits 1; if all are, check the token's R2 permission (`blog guide
+token`). Each run records itself in the `last_backup` setting and in `site.local.toml`.
 
 Copy `backups/` off this machine and keep it private (password hashes, drafts). Moving: `blog guide move`.
 
@@ -35,6 +35,7 @@ Plugin `weekly-backup` (Settings > Plugins) copies the database (not media) into
 a week, a bit every 10 minutes: 1 to 4 days at 15,000 posts (free plan). Each table is as of its own
 moment; rows pointing to one added later are dropped: consistent, but may miss edits made meanwhile.
 Its row shows the last good copy; Posts warns when one failed or none finished in 9 days (`GET /api/v1/backup`, `plugin.manage`).
+`blog restore --from-site-backup` brings one back (`blog guide restore`).
 
 ## Schedule it
 
