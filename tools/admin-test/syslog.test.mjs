@@ -251,16 +251,26 @@ test("screen: a failed scheduled job shows its plain message and the next step; 
   assert.ok(!other.textContent.includes("admin.syslog.job_next"));
 });
 
+test("screen: a failed rollup is told it runs every 10 minutes in its night window, not once a day", async () => {
+  const a = fakeApi([{ entries: [entry(1, Date.now(), { kind: "job.run", level: "error", actor_id: null, actor_name: null, error_code: "stats.job_failed", subject: "stats.rollup" })], next_cursor: null }]);
+  const { body } = mount(a);
+  await wait();
+  body.querySelector(".log-btn").click();
+  const text = body.querySelector(".log-detail").textContent;
+  assert.ok(text.includes("admin.syslog.job_next_window") && !text.includes("job_next_daily"), text);
+  assert.ok(text.includes("admin.syslog.err.stats_job_failed"));
+});
+
 // The retry message depends on how often a job runs, so a job added to the Worker must be sorted
 // into one of the two lists here, or the owner could be told "tomorrow" for a 10-minute retry.
-const DAILY_JOBS = ["media.uploads", "package_updates.daily", "settings.this_year", "stats.rollup", "stats.salt_cleanup", "system_log.retention", "sessions.retention", "webhook_deliveries.retention", "anonymity.sweep"];
+const DAILY_JOBS = ["media.uploads", "package_updates.daily", "settings.this_year", "stats.salt_cleanup", "system_log.retention", "sessions.retention", "webhook_deliveries.retention", "anonymity.sweep"];
 const rustFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? rustFiles(`${dir}/${d.name}`) : d.name.endsWith(".rs") ? [`${dir}/${d.name}`] : []));
 
 test("every job the Worker logs is classified as every-run or daily for the retry message", () => {
   const found = rustFiles("crates").flatMap((f) => [...readFileSync(f, "utf8").matchAll(/const [A-Z_]*JOB[A-Z_]*: &str\s*=\s*"([^"]+)"/g)].map((m) => m[1]));
   assert.ok(found.length >= 13, `found ${found.length} job names`);
-  for (const job of found) assert.ok(screen.EVERY_RUN_JOBS.has(job) !== DAILY_JOBS.includes(job), `${job} must be in exactly one list`);
-  for (const job of [...screen.EVERY_RUN_JOBS, ...DAILY_JOBS]) assert.ok(found.includes(job), `${job} is no job the Worker defines`);
+  for (const job of found) assert.equal([screen.EVERY_RUN_JOBS.has(job), screen.WINDOW_JOBS.has(job), DAILY_JOBS.includes(job)].filter(Boolean).length, 1, `${job} must be in exactly one list`);
+  for (const job of [...screen.EVERY_RUN_JOBS, ...screen.WINDOW_JOBS, ...DAILY_JOBS]) assert.ok(found.includes(job), `${job} is no job the Worker defines`);
 });
 
 test("screen: Load more keeps the rows and asks with the cursor", async () => {

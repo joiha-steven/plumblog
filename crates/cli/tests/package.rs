@@ -434,6 +434,12 @@ fn style_fixtures() -> Vec<Fixture> {
                 format!("{s}\n:root {{ --c-text-2: var(--c-text); }}\n")
             });
         }),
+        (Kind::ThemeReadability, Target::Theme, |d| {
+            // Book's body shrunk under the 16 px floor.
+            edit(d, "theme.toml", |s| {
+                s.replacen("size = [18, 20]", "size = [14, 15]", 1)
+            });
+        }),
     ]
 }
 
