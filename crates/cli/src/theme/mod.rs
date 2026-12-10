@@ -15,6 +15,7 @@ mod installed;
 mod manifest_assets;
 mod motion;
 pub mod package;
+mod palette;
 pub mod plugin;
 pub mod push;
 mod renamed;

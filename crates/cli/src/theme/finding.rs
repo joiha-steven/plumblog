@@ -21,6 +21,8 @@ pub enum Kind {
     ThemeTextMetric,
     ThemeDarkToken,
     ThemeContrast,
+    ThemeStyleContrast,
+    ThemeStyleColor,
     ThemeCssSize,
     ThemeJsSize,
     ThemeHardColor,
@@ -55,7 +57,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 40] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
@@ -63,6 +65,8 @@ impl Kind {
         Self::ThemeTextMetric,
         Self::ThemeDarkToken,
         Self::ThemeContrast,
+        Self::ThemeStyleContrast,
+        Self::ThemeStyleColor,
         Self::ThemeCssSize,
         Self::ThemeJsSize,
         Self::ThemeHardColor,
@@ -103,6 +107,7 @@ impl Kind {
             Self::ThemeTemplateDefault
             | Self::ThemeJsSize
             | Self::ThemeHardColor
+            | Self::ThemeStyleColor
             | Self::ThemeLocaleKey
             | Self::ThemeRenamedKey
             | Self::ThemeCommentsReplies
@@ -123,6 +128,8 @@ impl Kind {
             Self::ThemeTextMetric => "theme.text_metric",
             Self::ThemeDarkToken => "theme.dark_token",
             Self::ThemeContrast => "theme.contrast",
+            Self::ThemeStyleContrast => "theme.style_contrast",
+            Self::ThemeStyleColor => "theme.style_color",
             Self::ThemeCssSize => "theme.css_size",
             Self::ThemeJsSize => "theme.js_size",
             Self::ThemeHardColor => "theme.hard_color",
@@ -220,6 +227,14 @@ impl Kind {
             Self::ThemeContrast => (
                 key!("cli.finding.theme_contrast.what"),
                 key!("cli.finding.theme_contrast.fix"),
+            ),
+            Self::ThemeStyleContrast => (
+                key!("cli.finding.theme_style_contrast.what"),
+                key!("cli.finding.theme_style_contrast.fix"),
+            ),
+            Self::ThemeStyleColor => (
+                key!("cli.finding.theme_style_color.what"),
+                key!("cli.finding.theme_style_color.fix"),
             ),
             Self::ThemeCssSize => (
                 key!("cli.finding.theme_css_size.what"),
@@ -493,37 +508,39 @@ mod tests {
             Kind::ThemeTextMetric => 4,
             Kind::ThemeDarkToken => 5,
             Kind::ThemeContrast => 6,
-            Kind::ThemeCssSize => 7,
-            Kind::ThemeJsSize => 8,
-            Kind::ThemeHardColor => 9,
-            Kind::ThemeMotion => 10,
-            Kind::ThemeIdName => 11,
-            Kind::ThemeLocaleKey => 12,
-            Kind::ThemeRenamedKey => 13,
-            Kind::ThemeCommentsReplies => 14,
-            Kind::ThemePageProblem => 15,
-            Kind::ThemeAssetMissing => 16,
-            Kind::ThemeTooLarge => 17,
-            Kind::ThemePushed => 18,
-            Kind::FileSecretName => 19,
-            Kind::FileSecretContent => 20,
-            Kind::FileStray => 21,
-            Kind::FileSymlink => 22,
-            Kind::FileAdmin => 23,
-            Kind::FileTooMany => 24,
-            Kind::FileAssetName => 25,
-            Kind::FileTooLarge => 26,
-            Kind::FileNotText => 27,
-            Kind::TextHard => 28,
-            Kind::PluginLoad => 29,
-            Kind::PluginBroken => 30,
-            Kind::PluginCssSize => 31,
-            Kind::PackageId => 32,
-            Kind::PackageVersion => 33,
-            Kind::PackageApi => 34,
-            Kind::PackageUpdateUrl => 35,
-            Kind::PackageHost => 36,
-            Kind::PackageRequires => 37,
+            Kind::ThemeStyleContrast => 7,
+            Kind::ThemeStyleColor => 8,
+            Kind::ThemeCssSize => 9,
+            Kind::ThemeJsSize => 10,
+            Kind::ThemeHardColor => 11,
+            Kind::ThemeMotion => 12,
+            Kind::ThemeIdName => 13,
+            Kind::ThemeLocaleKey => 14,
+            Kind::ThemeRenamedKey => 15,
+            Kind::ThemeCommentsReplies => 16,
+            Kind::ThemePageProblem => 17,
+            Kind::ThemeAssetMissing => 18,
+            Kind::ThemeTooLarge => 19,
+            Kind::ThemePushed => 20,
+            Kind::FileSecretName => 21,
+            Kind::FileSecretContent => 22,
+            Kind::FileStray => 23,
+            Kind::FileSymlink => 24,
+            Kind::FileAdmin => 25,
+            Kind::FileTooMany => 26,
+            Kind::FileAssetName => 27,
+            Kind::FileTooLarge => 28,
+            Kind::FileNotText => 29,
+            Kind::TextHard => 30,
+            Kind::PluginLoad => 31,
+            Kind::PluginBroken => 32,
+            Kind::PluginCssSize => 33,
+            Kind::PackageId => 34,
+            Kind::PackageVersion => 35,
+            Kind::PackageApi => 36,
+            Kind::PackageUpdateUrl => 37,
+            Kind::PackageHost => 38,
+            Kind::PackageRequires => 39,
         }
     }
 
@@ -532,6 +549,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 38);
+        assert_eq!(Kind::ALL.len(), 40);
     }
 }

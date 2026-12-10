@@ -1650,6 +1650,14 @@ fix = "theme.toml의 [colors.{missing}]에 `{name}` 색상을 추가하세요. �
 what = "{mode} 모드의 대비가 낮아요: `{bg}` 위의 `{fg}` 색이 {ratio}:1로, {need}:1보다 낮아요."
 fix = "대비가 {need}:1 이상이 될 때까지 [colors.{mode}]의 `{fg}` 또는 `{bg}` 색(또는 이를 덮어쓰는 옵션)을 바꾸세요."
 
+[cli.finding.theme_style_contrast]
+what = "이 스타일의 {mode} 모드 대비가 낮아요: `--c-{bg}` 위의 `--c-{fg}` 색이 {ratio}:1로, {need}:1보다 낮아요."
+fix = "대비가 {need}:1 이상이 될 때까지 이 시트의 `:root`에 있는 `--c-{fg}` 또는 `--c-{bg}`(스타일이 정하지 않은 색은 theme.toml의 [colors.{mode}])를 바꾸세요."
+
+[cli.finding.theme_style_color]
+what = "스타일 색상 `--c-{name}`이 16진수 색상도, 두 색의 `light-dark()`도 아니어서 대비를 확인하지 않아요."
+fix = "`:root`에 `--c-{name}: light-dark(#rrggbb, #rrggbb)`로 쓰세요. 섞거나 계산한 색은 팔레트가 아니라 규칙에 써요."
+
 [cli.finding.theme_css_size]
 what = "스타일시트가 압축 후 {size} KB예요. 한도는 {max} KB예요."
 fix = "안 쓰는 규칙을 지우거나, 대부분의 독자에게 필요 없는 스타일은 옵션으로 고르는 스타일 파일로 옮기세요."

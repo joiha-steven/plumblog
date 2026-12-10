@@ -11,11 +11,11 @@
   --ty-gap: var(--u);
   --features: "onum", "liga";
   --ty-lg: calc(var(--ty-size) * 1.45); /* chapter titles */
-  /* Paper and ink; every pair measured: text 13.5:1 and 12.7:1, secondary 5.7:1 and 7.2:1, accent 7.1:1 and 8.7:1. */
+  /* Paper and ink; every pair measured: text 13.5:1 and 12.7:1, secondary 5.7:1 and 7.2:1, accent 7.1:1 and 8.7:1, code comments on surface 4.54:1; `blog theme check` holds each pair to 4.5:1. */
   --c-bg: light-dark(#f5edda, #12151c); --c-text: light-dark(#2b2118, #ddd7c8); --c-text-2: light-dark(#6b5a46, #a8a293);
   --c-rule: light-dark(#d8c9a8, #2d3342); --c-surface: light-dark(#ece0c6, #1a1e28); --c-field: light-dark(#efe4cc, #0d1016);
   --c-accent: light-dark(#8c2f1b, #e2a58a); --c-on-accent: light-dark(#fbf5e8, #1b120d); --c-border: light-dark(#8c7b61, #6f7486);
-  --c-code: light-dark(#3a2e22, #d8d2c3);
+  --c-code: light-dark(#3a2e22, #d8d2c3); --c-syn-comment: light-dark(#6b6168, #958b93);
 }
 
 /* The set title: the name in the display cut over a small ornament; the tools under it. */

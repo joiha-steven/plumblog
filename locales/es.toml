@@ -1650,6 +1650,14 @@ fix = "Añade `{name}` a [colors.{missing}] en theme.toml; ambos modos definen l
 what = "Poco contraste en el modo {mode}: `{fg}` sobre `{bg}` es {ratio}:1, por debajo de {need}:1."
 fix = "Cambia `{fg}` o `{bg}` en [colors.{mode}] (o la opción que lo sustituye) hasta que la proporción sea al menos {need}:1."
 
+[cli.finding.theme_style_contrast]
+what = "Poco contraste en el modo {mode} con este estilo: `--c-{fg}` sobre `--c-{bg}` es {ratio}:1, por debajo de {need}:1."
+fix = "Cambia `--c-{fg}` o `--c-{bg}` en el `:root` de esta hoja (o en [colors.{mode}] de theme.toml, si el estilo no define ese color) hasta que la proporción sea al menos {need}:1."
+
+[cli.finding.theme_style_color]
+what = "El color de estilo `--c-{name}` no es un color hexadecimal ni un `light-dark()` de dos, así que no se comprueba su contraste."
+fix = "Escríbelo como `--c-{name}: light-dark(#rrggbb, #rrggbb)` en `:root`; los colores mezclados o calculados van en las reglas, no en la paleta."
+
 [cli.finding.theme_css_size]
 what = "La hoja de estilos pesa {size} KB comprimida; el límite es {max} KB."
 fix = "Quita reglas sin usar, o mueve los estilos que la mayoría de los lectores no necesita a un archivo de estilos elegido mediante una opción."

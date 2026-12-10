@@ -1650,6 +1650,14 @@ fix = "请在 theme.toml 的 [colors.{missing}] 中加入 `{name}`；两种模�
 what = "{mode} 模式下对比度过低：`{bg}` 上的 `{fg}` 为 {ratio}:1，低于 {need}:1。"
 fix = "请修改 [colors.{mode}] 中的 `{fg}` 或 `{bg}`（或覆盖它的选项），直到对比度至少达到 {need}:1。"
 
+[cli.finding.theme_style_contrast]
+what = "此样式在 {mode} 模式下对比度过低：`--c-{bg}` 上的 `--c-{fg}` 为 {ratio}:1，低于 {need}:1。"
+fix = "请修改此样式表 `:root` 中的 `--c-{fg}` 或 `--c-{bg}`（样式未设置的颜色则修改 theme.toml 的 [colors.{mode}]），直到对比度至少达到 {need}:1。"
+
+[cli.finding.theme_style_color]
+what = "样式颜色 `--c-{name}` 既不是十六进制颜色，也不是两种颜色的 `light-dark()`，因此无法检查其对比度。"
+fix = "请在 `:root` 中写成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或计算出的颜色应写在规则里，而不是调色板中。"
+
 [cli.finding.theme_css_size]
 what = "样式表压缩后为 {size} KB，上限是 {max} KB。"
 fix = "请删除未使用的规则，或把大多数读者用不到的样式移到由选项选择的样式文件中。"
