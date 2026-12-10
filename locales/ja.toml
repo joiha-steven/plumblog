@@ -33,11 +33,11 @@ last_owner = "サイトには、有効なオーナーが少なくとも1人必�
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短時間に変更が集中しました。1分ほど待ってから、もう一度お試しください。"
-daily_write_limit = "このトークンまたはアカウントは、本日の変更の上限に達しました。UTCの00:00以降に再び書き込めます。サイトのオーナーは、設定項目のwrite_daily_rowsで上限を引き上げられます（ログイン中のセッションからのみ）。"
+daily_write_limit = "このトークンまたはアカウントは、本日の変更の上限に達しました。UTCの00:00以降に再び書き込めます。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "このサイトで1日にアップロードできるのは最大{limit}で、本日の残りは{left}です。上限はUTCの00:00にリセットされます。サイトのオーナーは、設定項目のupload_daily_bytesで引き上げられます（ログイン中のセッションからのみ。APIトークンでは変更できません）。"
+daily_quota = "このサイトで1日にアップロードできるのは最大{limit}で、本日の残りは{left}です。上限はUTCの00:00にリセットされます。サイトのオーナーは、設定 > 一般（1日のアップロード上限）で引き上げられます（ログイン中のセッションからのみ。APIトークンでは変更できません）。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -1650,6 +1650,14 @@ fix = "theme.tomlの[colors.{missing}]に`{name}`を追加してください。�
 what = "{mode}モードのコントラストが低すぎます：`{bg}`上の`{fg}`は{ratio}:1で、{need}:1を下回っています。"
 fix = "[colors.{mode}]の`{fg}`または`{bg}`（またはそれを上書きするオプション）を、比率が{need}:1以上になるまで変更してください。"
 
+[cli.finding.theme_style_contrast]
+what = "このスタイルの{mode}モードでコントラストが低すぎます：`--c-{bg}`上の`--c-{fg}`は{ratio}:1で、{need}:1を下回っています。"
+fix = "このシートの`:root`にある`--c-{fg}`または`--c-{bg}`（スタイルが設定しない色はtheme.tomlの[colors.{mode}]）を、比率が{need}:1以上になるまで変更してください。"
+
+[cli.finding.theme_style_color]
+what = "スタイルの色`--c-{name}`は16進数の色でも、2色の`light-dark()`でもないため、コントラストを確認できません。"
+fix = "`:root`に`--c-{name}: light-dark(#rrggbb, #rrggbb)`と書いてください。混ぜた色や計算した色はパレットではなくルールに書きます。"
+
 [cli.finding.theme_css_size]
 what = "スタイルシートの圧縮後のサイズは{size} KBで、上限は{max} KBです。"
 fix = "使われていないルールを削除するか、ほとんどの読者に必要ないスタイルを、オプションで選ぶスタイルファイルに移してください。"
@@ -1882,7 +1890,7 @@ timezone_anon_hint = "匿名モードがオンの間、サイトはUTCで動作�
 section_privacy = "プライバシー"
 anonymity = "匿名モード"
 anonymity_hint = "あなたの痕跡をできるだけ残しません。"
-help_anonymity = "ログインの履歴は保存されず、システムログには直近7日分だけが残ります。パスキーはデバイス名や最終使用日時なしで保存されます。無効にしたトークンと使用済みの招待は削除されます。サイトはUTCで動作し、公開される日付は日だけが表示されます。アップロードした画像からは、位置情報などの隠れたデータが取り除かれ、ファイル名はランダムになります。"
+help_anonymity = "ログインの履歴は保存されず、システムログには直近7日分だけが残ります。パスキーはデバイス名や最終使用日時なしで保存されます。無効にしたトークンと使用済みの招待は削除されます。サイトはUTCで動作し、公開される日付は日だけが表示されます。アップロードした画像からは、位置情報などの隠れたデータが取り除かれ、ファイル名はランダムになります。このモードがオンの間に追加できるのは、画像とプレーンテキストのファイル（TXT、CSV）だけです。PDF、Officeファイル、動画、圧縮ファイル、SVGには名前や位置情報が含まれることがあり、取り除けません。"
 anonymity_clean = { other = "以前にアップロードした画像のうち{count}件に、隠れたデータが残っています。`blog media clean`を実行すると取り除けます。" }
 anonymity_title = "匿名モードをオンにしますか？"
 anonymity_text = "次のデータが完全に削除されます：ログインの履歴、7日より古いログ、無効にしたトークン、使用済みの招待、パスキーの名前と最終使用日時、サイトのタイムゾーン。大きなログは、1日以内にすべて消去されます。すでにアップロードした画像には、隠れたデータが残ります。取り除くには、画像を削除してからアップロードし直してください。"

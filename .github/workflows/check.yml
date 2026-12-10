@@ -95,8 +95,15 @@ jobs:
       - name: Image decoders for the Worker tests (shards 2 to 8)
         if: matrix.shard != 1
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libavif-bin
+          # On some runner images `apt-get update` fetches only the Microsoft index and the Ubuntu ones are
+          # missing ("E: Unable to locate package libavif-bin", runs for #665 and #666). A new update
+          # fetches them; three tries, then the step fails with apt's own message.
+          for try in 1 2 3; do
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libavif-bin && break
+            [ "$try" = 3 ] && exit 1
+            sleep 15
+          done
           python3 -m pip install --user --break-system-packages pillow==11.3.0
       # The tests that call released() (upgrade, upgrade-window) start from signed release assets
       # (tools/worker-test/fixtures/upgrade/releases.json pins each sha256; the test checks it and

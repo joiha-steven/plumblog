@@ -33,11 +33,11 @@ last_owner = "網站至少需要一位啟用中的擁有者。請先讓另一位
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短時間內的變更太多，請等一分鐘後再試。"
-daily_write_limit = "這個權杖或帳號今天的變更次數已達上限，UTC 00:00 後即可再次寫入。網站擁有者可以透過 write_daily_rows 設定調高上限，但只能從已登入的工作階段進行。"
+daily_write_limit = "這個權杖或帳號今天的變更次數已達上限，UTC 00:00 後即可再次寫入。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "這個網站每天最多可上傳 {limit}，今天還剩 {left}。額度會在 UTC 00:00 重設。網站擁有者可以透過 upload_daily_bytes 設定調高，但只能從已登入的工作階段進行，不能使用 API 權杖。"
+daily_quota = "這個網站每天最多可上傳 {limit}，今天還剩 {left}。額度會在 UTC 00:00 重設。網站擁有者可以在 設定 > 一般（每日上傳上限）中調高，但只能從已登入的工作階段進行，不能使用 API 權杖。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -1650,6 +1650,14 @@ fix = "請在 theme.toml 的 [colors.{missing}] 中加入 `{name}`，兩種模�
 what = "{mode} 模式的對比太低：`{fg}` 在 `{bg}` 上只有 {ratio}:1，低於 {need}:1。"
 fix = "請修改 [colors.{mode}] 中的 `{fg}` 或 `{bg}`（或覆寫它的選項），直到對比至少達到 {need}:1。"
 
+[cli.finding.theme_style_contrast]
+what = "此樣式在 {mode} 模式的對比太低：`--c-{fg}` 在 `--c-{bg}` 上只有 {ratio}:1，低於 {need}:1。"
+fix = "請修改此樣式表 `:root` 中的 `--c-{fg}` 或 `--c-{bg}`（樣式未設定的顏色則修改 theme.toml 的 [colors.{mode}]），直到對比至少達到 {need}:1。"
+
+[cli.finding.theme_style_color]
+what = "樣式顏色 `--c-{name}` 既不是十六進位顏色，也不是兩種顏色的 `light-dark()`，因此無法檢查它的對比。"
+fix = "請在 `:root` 中寫成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或計算出的顏色應寫在規則裡，而不是調色盤中。"
+
 [cli.finding.theme_css_size]
 what = "樣式表壓縮後為 {size} KB，上限是 {max} KB。"
 fix = "請移除沒用到的規則，或把多數讀者用不到的樣式移到由選項決定載入的樣式檔中。"
@@ -1882,7 +1890,7 @@ timezone_anon_hint = "匿名模式開啟時，網站以 UTC 運作。這個管�
 section_privacy = "隱私"
 anonymity = "匿名模式"
 anonymity_hint = "盡量少留下你的痕跡。"
-help_anonymity = "不保留登入紀錄，系統紀錄只保留最近 7 天。通行金鑰儲存時不含裝置名稱和上次使用時間。已撤銷的權杖和已使用的邀請會被刪除。網站以 UTC 運作，公開日期只顯示日。上傳的圖片會移除位置等隱藏資料，並使用隨機檔名。"
+help_anonymity = "不保留登入紀錄，系統紀錄只保留最近 7 天。通行金鑰儲存時不含裝置名稱和上次使用時間。已撤銷的權杖和已使用的邀請會被刪除。網站以 UTC 運作，公開日期只顯示日。上傳的圖片會移除位置等隱藏資料，並使用隨機檔名。這個模式開啟時只能新增圖片和純文字檔案（TXT、CSV）：PDF、Office 檔案、影片、壓縮檔和 SVG 可能帶有你的姓名或位置，且無法去除。"
 anonymity_clean = { other = "你先前上傳的 {count} 張圖片仍保有隱藏資料。請執行 `blog media clean` 來清除。" }
 anonymity_title = "要開啟匿名模式嗎？"
 anonymity_text = "這會永久刪除：登入紀錄、超過 7 天的紀錄項目、已撤銷的權杖、已使用的邀請、通行金鑰的名稱與上次使用時間，以及網站的時區。大量紀錄會在一天內清除完畢。你已上傳的圖片仍保有隱藏資料；要清除的話，請刪除後重新上傳。"

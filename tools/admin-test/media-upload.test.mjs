@@ -190,7 +190,7 @@ test("a picture bigger than what is left says so; only nothing left says the lim
   const off = m.quotaMessage({ ...none, limit_bytes: 0 }, "en-GB", 0, "Asia/Ho_Chi_Minh");
   assert.deepEqual(off, { key: "up_daily_quota_off", args: {} });
   assert.equal(en(off), "Uploads are turned off for this site. The owner can turn them on in Settings > General.");
-  assert.equal(vi(off), "T\u1ea3i l\u00ean \u0111ang t\u1eaft cho trang n\u00e0y. Ch\u1ee7 trang c\u00f3 th\u1ec3 b\u1eadt l\u1ea1i trong C\u00e0i \u0111\u1eb7t > Chung.");
+  assert.equal(vi(off), "T\u1ea3i l\u00ean \u0111ang t\u1eaft cho blog n\u00e0y. Ch\u1ee7 blog c\u00f3 th\u1ec3 b\u1eadt l\u1ea1i trong C\u00e0i \u0111\u1eb7t > Chung.");
   // Without the numbers: the short message, with the next 00:00 UTC after now.
   const short = m.quotaMessage({ limit_bytes: 1 }, "en-GB", at - 1, "Asia/Ho_Chi_Minh");
   assert.deepEqual(short, { key: "up_daily_quota_short", args: { time: "07:00\u00a0(00:00\u00a0UTC)", utc: "00:00" } });

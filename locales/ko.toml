@@ -33,11 +33,11 @@ last_owner = "사이트에는 활성 소유자가 한 명 이상 있어야 해�
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "짧은 시간에 변경이 너무 많아요. 1분 뒤에 다시 시도해 주세요."
-daily_write_limit = "이 토큰이나 계정은 오늘 변경할 수 있는 한도를 모두 썼어요. 00:00 UTC 이후에 다시 쓸 수 있어요. 사이트 소유자는 write_daily_rows 설정으로 한도를 올릴 수 있고, 로그인한 세션에서만 가능해요."
+daily_write_limit = "이 토큰이나 계정은 오늘 변경할 수 있는 한도를 모두 썼어요. 00:00 UTC 이후에 다시 쓸 수 있어요."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "이 사이트는 하루에 최대 {limit}까지 업로드할 수 있고, 오늘은 {left} 남았어요. 한도는 00:00 UTC에 초기화돼요. 사이트 소유자는 upload_daily_bytes 설정으로 한도를 올릴 수 있고, API 토큰이 아닌 로그인한 세션에서만 가능해요."
+daily_quota = "이 사이트는 하루에 최대 {limit}까지 업로드할 수 있고, 오늘은 {left} 남았어요. 한도는 00:00 UTC에 초기화돼요. 사이트 소유자는 설정 > 일반 (하루 업로드 한도)에서 한도를 올릴 수 있고, API 토큰이 아닌 로그인한 세션에서만 가능해요."
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -1650,6 +1650,14 @@ fix = "theme.toml의 [colors.{missing}]에 `{name}` 색상을 추가하세요. �
 what = "{mode} 모드의 대비가 낮아요: `{bg}` 위의 `{fg}` 색이 {ratio}:1로, {need}:1보다 낮아요."
 fix = "대비가 {need}:1 이상이 될 때까지 [colors.{mode}]의 `{fg}` 또는 `{bg}` 색(또는 이를 덮어쓰는 옵션)을 바꾸세요."
 
+[cli.finding.theme_style_contrast]
+what = "이 스타일의 {mode} 모드 대비가 낮아요: `--c-{bg}` 위의 `--c-{fg}` 색이 {ratio}:1로, {need}:1보다 낮아요."
+fix = "대비가 {need}:1 이상이 될 때까지 이 시트의 `:root`에 있는 `--c-{fg}` 또는 `--c-{bg}`(스타일이 정하지 않은 색은 theme.toml의 [colors.{mode}])를 바꾸세요."
+
+[cli.finding.theme_style_color]
+what = "스타일 색상 `--c-{name}`이 16진수 색상도, 두 색의 `light-dark()`도 아니어서 대비를 확인하지 않아요."
+fix = "`:root`에 `--c-{name}: light-dark(#rrggbb, #rrggbb)`로 쓰세요. 섞거나 계산한 색은 팔레트가 아니라 규칙에 써요."
+
 [cli.finding.theme_css_size]
 what = "스타일시트가 압축 후 {size} KB예요. 한도는 {max} KB예요."
 fix = "안 쓰는 규칙을 지우거나, 대부분의 독자에게 필요 없는 스타일은 옵션으로 고르는 스타일 파일로 옮기세요."
@@ -1882,7 +1890,7 @@ timezone_anon_hint = "익명 모드가 켜져 있는 동안 사이트는 UTC로 
 section_privacy = "개인정보"
 anonymity = "익명 모드"
 anonymity_hint = "내 흔적을 최대한 남기지 않아요."
-help_anonymity = "로그인 기록을 남기지 않고, 시스템 로그는 최근 7일만 보관해요. 패스키는 기기 이름과 마지막 사용 시간 없이 저장해요. 폐기한 토큰과 사용한 초대는 삭제해요. 사이트는 UTC로 동작하고, 공개되는 날짜에는 날짜만 보여요. 업로드한 이미지는 위치 같은 숨은 데이터가 지워지고 파일 이름이 무작위로 바뀌어요."
+help_anonymity = "로그인 기록을 남기지 않고, 시스템 로그는 최근 7일만 보관해요. 패스키는 기기 이름과 마지막 사용 시간 없이 저장해요. 폐기한 토큰과 사용한 초대는 삭제해요. 사이트는 UTC로 동작하고, 공개되는 날짜에는 날짜만 보여요. 업로드한 이미지는 위치 같은 숨은 데이터가 지워지고 파일 이름이 무작위로 바뀌어요. 이 모드가 켜져 있는 동안에는 이미지와 일반 텍스트 파일(TXT, CSV)만 추가할 수 있어요. PDF, Office 파일, 동영상, 압축 파일, SVG에는 이름이나 위치가 들어 있을 수 있고 지울 수 없어요."
 anonymity_clean = { other = "이전에 올린 이미지 {count}개에 아직 숨은 데이터가 남아 있어요. `blog media clean`을 실행해 정리하세요." }
 anonymity_title = "익명 모드를 켤까요?"
 anonymity_text = "다음 항목이 영구적으로 삭제돼요: 로그인 기록, 7일이 지난 로그, 폐기한 토큰, 사용한 초대, 패스키 이름과 마지막 사용 시간, 사이트의 시간대. 큰 로그는 하루 안에 모두 지워져요. 이미 올린 이미지에는 숨은 데이터가 그대로 남아요. 정리하려면 이미지를 삭제하고 다시 올리세요."

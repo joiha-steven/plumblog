@@ -4,8 +4,8 @@
 # (docs/decisions/2026-12-02-fast-local-check.md).
 
 # Reads changed paths (one per line) on stdin; prints "docs" when every path is text no test or
-# build reads: a top-level *.md, docs/ except ARCHITECTURE.md (crates/cli deploy.rs and
-# crates/worker writes.rs tests read it), and .claude/skills/. guides/ and locales/ are embedded
+# build reads: a top-level *.md, docs/ except ARCHITECTURE.md and docs/architecture/ (crates/cli
+# deploy.rs and crates/worker writes.rs tests read them), and .claude/skills/. guides/ and locales/ are embedded
 # by build scripts and tested by crates, so they count as code; so do fixtures like
 # crates/**/*.md. No paths: "code".
 check_mode_of() {
@@ -14,7 +14,7 @@ check_mode_of() {
     [ -n "$p" ] || continue
     n=$((n + 1))
     case "$p" in
-      docs/ARCHITECTURE.md) mode=code ;;
+      docs/ARCHITECTURE.md | docs/architecture/*) mode=code ;;
       docs/* | .claude/skills/*) ;;
       */*) mode=code ;;
       *.md) ;;

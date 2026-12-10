@@ -269,6 +269,53 @@ fn check_flags_low_contrast_in_either_mode() {
 }
 
 #[test]
+fn check_flags_a_style_palette_below_aa() {
+    // Book names its own paper and ink in styles/book.css; a muted ink too pale to read on
+    // its paper is reported at that sheet's line, in the mode that fails.
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "styles/book.css", |s| {
+        s.replacen(
+            "--c-text-2: light-dark(#6b5a46,",
+            "--c-text-2: light-dark(#b8a68e,",
+            1,
+        )
+    });
+    let f = findings(&dir);
+    let hit = f
+        .iter()
+        .find(|x| {
+            x.kind == Kind::ThemeStyleContrast && x.args.contains(&("fg", "text-2".to_owned()))
+        })
+        .unwrap_or_else(|| panic!("{f:?}"));
+    assert_eq!(hit.file, "styles/book.css");
+    assert_eq!(hit.line, Some(15));
+    assert!(hit.args.contains(&("mode", "light".to_owned())), "{hit:?}");
+    assert!(
+        !f.iter()
+            .any(|x| x.kind == Kind::ThemeStyleContrast
+                && x.args.contains(&("mode", "dark".to_owned()))),
+        "{f:?}"
+    );
+
+    // A palette color the check cannot read is a warning, not a silent pass.
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "styles/book.css", |s| {
+        s.replacen(
+            "--c-accent: light-dark(#8c2f1b, #e2a58a);",
+            "--c-accent: color-mix(in srgb, red, blue);",
+            1,
+        )
+    });
+    let f = findings(&dir);
+    assert!(
+        f.iter().any(|x| x.kind == Kind::ThemeStyleColor
+            && x.level == Level::Warning
+            && x.args.contains(&("name", "accent".to_owned()))),
+        "{f:?}"
+    );
+}
+
+#[test]
 fn check_flags_a_callout_color_that_cannot_be_read_on_surface() {
     let (_t, dir) = fresh_theme("t");
     edit(&dir, "theme.toml", |s| {
