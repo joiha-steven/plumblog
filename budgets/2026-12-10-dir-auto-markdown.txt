@@ -1,0 +1,2 @@
+# why: list items can read in another direction than their list (#746): two Spring rules keep an item's text alignment and its marker inside the item. Measured locally on the largest inline-CSS configuration against main's theme file (+134 B raw); replaced by CI's number when its run finishes.
+theme-css 137

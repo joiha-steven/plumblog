@@ -2598,3 +2598,33 @@ fn the_editor_takes_its_type_from_the_themes_declaration() {
     let none = with(&|t| t.replace("engine = 1\nfont_set = \"writer\"", ""));
     assert_eq!(none.editor_css(), "");
 }
+
+/// #746: a list item with its own direction (`dir="auto"`) keeps its marker inside the item when
+/// it differs from the list's, so the marker never hangs in the margin the list has no indent on.
+#[test]
+fn a_list_item_against_its_lists_direction_keeps_its_marker_inside() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let html = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: &a,
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        html.contains(
+            ".prose :is(ul,ol):dir(ltr) > li:dir(rtl),.prose :is(ul,ol):dir(rtl) > li:dir(ltr){list-style-position:inside}"
+        ),
+        "mixed-direction marker rule"
+    );
+    assert!(
+        html.contains(".prose li{text-align:start}"),
+        "item alignment"
+    );
+}
