@@ -1,3 +1,4 @@
-# why: dir="auto" on list items and table cells (#746) adds a little renderer code and two Spring rules that keep an item's alignment and marker inside it (theme-css +134 B raw measured against main's theme file; the theme is embedded in the Worker). wasm-raw is CI's own line from the failing check on a merge with main cef2a077 (+292 B over the cap that already holds #740's lines); CI's growth table for this run compared against a main older than #740, so its theme-css and wasm figures include #740's growth and are not used.
-theme-css 137
-wasm-raw 295
+# why: dir="auto" on list items and table cells (#746) adds a little renderer code (list items, footnote items, table cells, comment list items) and two Spring rules that keep an item's alignment and marker inside it; the theme is embedded in the Worker. Measured by CI on a merge with main (run 48562811294): theme-css +136 B, wasm gzip +185 B, wasm raw +561 B.
+theme-css 139
+wasm-gzip 188
+wasm-raw 564
