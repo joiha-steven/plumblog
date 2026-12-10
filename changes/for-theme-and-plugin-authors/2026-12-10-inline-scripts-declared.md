@@ -1,0 +1,1 @@
+- `blog theme check` now refuses a theme or plugin that prints more inline scripts than its manifest declares. Add `[capabilities] inline_scripts = N` to `theme.toml` or `plugin.toml`, or move the code into a file in `assets/`.

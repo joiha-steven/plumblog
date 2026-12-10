@@ -1795,6 +1795,10 @@ fix = "Add it to [capabilities] hosts in plugin.toml (hosts = [\"{host}\"]), or 
 what = "This plugin cannot be installed as a package: it needs Worker bindings."
 fix = "`requires` means server code, which a package never carries. The plugin can still ship bundled with the blog."
 
+[cli.finding.package_inline_script]
+what = "{file} prints {count} inline script(s); the package prints {total} in all and declares {declared}."
+fix = "The reader page allows every inline script a package prints, so declare how many there are: `[capabilities] inline_scripts = {total}` in the manifest. Or move the code to a file in `assets/`, which needs no declaration."
+
 [cli.finding.package]
 id_missing = "`id` is missing."
 id_type = "`id` must be text like \"jane/spring\", got {got}."

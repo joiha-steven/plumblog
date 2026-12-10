@@ -1794,6 +1794,10 @@ fix = "plugin.toml の [capabilities] hosts に追加するか（hosts = [\"{hos
 what = "このプラグインはパッケージとしてインストールできません：Worker バインディングが必要です。"
 fix = "`requires` はサーバーコードを意味し、パッケージには含められません。ブログに同梱する形なら引き続き使えます。"
 
+[cli.finding.package_inline_script]
+what = "{file} はインラインスクリプトを {count} 個出力します。パッケージ全体では {total} 個で、宣言は {declared} 個です。"
+fix = "閲覧ページはパッケージが出力するインラインスクリプトをすべて許可するため、数を宣言してください。マニフェストに `[capabilities] inline_scripts = {total}` と書きます。コードを `assets/` のファイルに移せば宣言は不要です。"
+
 [cli.finding.package]
 id_missing = "`id`がありません。"
 id_type = "`id`は\"jane/spring\"のようなテキストでなければなりませんが、{got}でした。"

@@ -1794,6 +1794,10 @@ fix = "请把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此插件不能作为包安装：它需要 Worker 绑定。"
 fix = "`requires` 意味着服务器代码，而包不会携带服务器代码。该插件仍可随博客一起内置发布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 输出了 {count} 个内联脚本；整个包共输出 {total} 个，声明了 {declared} 个。"
+fix = "阅读页面会允许包输出的每个内联脚本，所以请声明数量：在清单中写 `[capabilities] inline_scripts = {total}`。或者把代码移到 `assets/` 中的文件，这样不需要声明。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必须是类似 \"jane/spring\" 的文本，但得到的是 {got}。"

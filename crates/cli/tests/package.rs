@@ -515,6 +515,9 @@ fn plugin_and_package_fixtures() -> Vec<Fixture> {
             )
             .unwrap();
         }),
+        (Kind::PackageInlineScript, Target::Plugin, |d| {
+            std::fs::write(d.join("partials/footer.html"), "<script>go()</script>").unwrap();
+        }),
         (Kind::PackageRequires, Target::Plugin, |d| {
             edit(d, "plugin.toml", |s| {
                 s.replacen("slots = ", "requires = [\"STATS\"]\nslots = ", 1)
@@ -698,4 +701,39 @@ fn requires_warns_that_the_plugin_cannot_be_a_package() {
     assert_eq!(hit[0].level, Level::Warning);
     assert!(hit[0].render(&en()).contains("bundled"));
     assert!(!f.iter().any(|f| f.level == Level::Error), "{f:?}");
+}
+
+fn inline_findings(dir: &Path) -> Vec<Finding> {
+    plugin_findings(dir)
+        .into_iter()
+        .filter(|f| f.kind == Kind::PackageInlineScript)
+        .collect()
+}
+
+#[test]
+fn an_inline_script_is_an_error_until_the_manifest_declares_the_count() {
+    let (_t, dir) = hello();
+    assert!(inline_findings(&dir).is_empty(), "the sample prints none");
+    std::fs::write(
+        dir.join("partials/footer.html"),
+        "<script>a()</script><script src=\"/x.js\"></script><script type=\"application/ld+json\">{}</script>",
+    )
+    .unwrap();
+    let got = inline_findings(&dir);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].file, "partials/footer.html");
+    edit(&dir, "plugin.toml", |s| {
+        format!("{s}\n[capabilities]\ninline_scripts = 1\n")
+    });
+    assert!(inline_findings(&dir).is_empty(), "declared: fine");
+    std::fs::write(
+        dir.join("partials/footer.html"),
+        "<script>a()</script><script>b()</script>",
+    )
+    .unwrap();
+    assert_eq!(
+        inline_findings(&dir).len(),
+        1,
+        "two are more than the one declared"
+    );
 }

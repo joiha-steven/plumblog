@@ -1794,6 +1794,10 @@ fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o 
 what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
 fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
 
+[cli.finding.package_inline_script]
+what = "{file} imprime {count} script(s) en línea; el paquete imprime {total} en total y declara {declared}."
+fix = "La página de lectura permite todos los scripts en línea que imprime un paquete, así que declara cuántos hay: `[capabilities] inline_scripts = {total}` en el manifiesto. O mueve el código a un archivo en `assets/`, que no necesita declaración."
+
 [cli.finding.package]
 id_missing = "Falta `id`."
 id_type = "`id` debe ser texto como \"jane/spring\", pero es {got}."

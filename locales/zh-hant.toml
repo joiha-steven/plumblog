@@ -1794,6 +1794,10 @@ fix = "請把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此外掛不能作為套件安裝：它需要 Worker 綁定。"
 fix = "`requires` 代表伺服器程式碼，而套件不會攜帶伺服器程式碼。該外掛仍可隨部落格一起內建發布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 輸出了 {count} 個內嵌腳本；整個套件共輸出 {total} 個，宣告了 {declared} 個。"
+fix = "閱讀頁面會允許套件輸出的每個內嵌腳本，所以請宣告數量：在清單中寫 `[capabilities] inline_scripts = {total}`。或者把程式碼移到 `assets/` 中的檔案，這樣不需要宣告。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必須是像 \"jane/spring\" 這樣的文字，但收到的是 {got}。"

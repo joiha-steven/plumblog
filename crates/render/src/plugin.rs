@@ -70,6 +70,9 @@ pub(crate) struct Manifest {
 struct Capabilities {
     #[serde(default)]
     hosts: Vec<String>,
+    /// How many inline scripts its partials print: only `blog theme check` reads it.
+    #[serde(default, rename = "inline_scripts")]
+    _inline_scripts: u32,
 }
 
 /// A plugin that passed every load check. Whether it is enabled is the site's choice
