@@ -1,1 +1,1 @@
-- A `[typography.styles.<toggle>.true]` table gives a toggle option its own type over the theme and every style (Spring's `system_fonts` uses it), and `blog theme check` refuses one for an option that is not a toggle.
+- A `[typography.styles.<toggle>.true]` table makes a toggle option swap the font set (Spring's `system_fonts`): the style keeps its sizes, and `blog theme check` refuses one for an option that is not a toggle.

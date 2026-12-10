@@ -2,6 +2,6 @@ GENERATED from themes/spring/theme.toml (UPDATE_GENERATED=1 cargo test -p plumbl
 | Style | Body font | Body size | Leading | Measure |
 |---|---|---|---|---|
 | Writer (default) | Inter | `clamp(1.0625rem,calc(0.95rem + 0.45vw),1.1875rem)` | 1.7 | 32 em |
-| Writer + system fonts | system-ui | `clamp(1.0625rem,calc(0.95rem + 0.45vw),1.1875rem)` | 1.7 | 32 em |
+| Any style + system fonts | system-ui | as the style | as the style | as the style |
 | Book | "Source Serif 4" | `clamp(1.125rem,calc(1.0125rem + 0.45vw),1.25rem)` | 1.65 | 30 em |
-| Book + system fonts | system-ui | `clamp(1.125rem,calc(1.0125rem + 0.45vw),1.25rem)` | 1.65 | 30 em |
+| Magazine | "Source Serif 4" | `clamp(1.0625rem,calc(0.95rem + 0.45vw),1.1875rem)` | 1.7 | 32 em |

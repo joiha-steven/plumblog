@@ -77,3 +77,14 @@ pub(crate) fn faces_of<'a>(own: Option<&'a Fonts>, theme: &'a str) -> &'a str {
 pub(crate) fn vars_of(own: Option<&Fonts>) -> &str {
     own.and_then(|f| f.vars_css.as_deref()).unwrap_or_default()
 }
+
+/// A look's font key split in the picked style's (`option:value`) and a toggle's (`+toggle:true`,
+/// laid over the style: its set replaces the style's fonts, the style's numbers stay).
+pub(crate) fn split_key(key: Option<&str>) -> (Option<&str>, Option<&str>) {
+    let Some(key) = key else { return (None, None) };
+    match key.find('+') {
+        Some(0) => (None, Some(key)),
+        Some(i) => (Some(&key[..i]), Some(&key[i..])),
+        None => (Some(key), None),
+    }
+}

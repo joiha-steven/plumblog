@@ -17,14 +17,12 @@ h1 { font-size: clamp(1.875rem, 1.4rem + 1.6vw, 2.375rem); line-height: 1.18; le
 :root { --ty-h2-track: -.016em; --ty-h3-track: -.01em; }
 blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 
-/* Home: every post is one row of the same grid, dates in a narrow mono column. Rows are
-   separated by space, not rules. Pinned posts come first and say so in the date column. */
+/* Home: every post is one grid row, dates in a narrow mono column, rows separated by space. Pinned posts come first and say so in the date column. */
 .intro { margin: 0 0 3em; color: var(--c-text-2); }
 .year-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* kept for screen readers */
-/* minmax(0, 1fr), not 1fr: a 1fr track grows to the row's longest word (a pasted URL), and the rows
-   share it, so one such word pushed every row past a phone's edge (spring audit 2026-12-09, B1).
-   The date column fits the longest shipped date on one line ("14 thg 12, 2024": 15 mono
-   characters of .6em at --t-xs), so no date wraps at any width (each date style sizes it again:
+/* minmax(0, 1fr), not 1fr: a 1fr track grows to the row's longest word (a pasted URL) and
+   pushed rows past a phone's edge. The date column fits the longest shipped date on one line
+   ("14 thg 12, 2024": 15 mono characters of .6em at --t-xs), so no date wraps (each date style sizes it again:
    date-full.css, date-short.css). It is set here, on the list, for the chips after each row. */
 .posts { --date-w: calc(var(--t-xs) * 9); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--row-gap); }
 /* Year groups and the pinned list continue the same rhythm: one row gap between every row. */
@@ -56,9 +54,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 @media (min-width: 64rem) {
   .entry { margin-inline-start: calc(-1 * (var(--date-w) + 1.25rem)); }
 }
-/* Phones: one column, date under the excerpt. A picture floats at the inline end: the title and
-   excerpt run beside it and then under it at full width, so a short title leaves no gap and a long
-   excerpt keeps the width of the rows without one. */
+/* Phones: one column, date under the excerpt. A picture floats at the inline end: title and excerpt run beside it, then under it at full width. */
 @media (max-width: 34rem) {
   .entry { grid-template-columns: minmax(0, 1fr); }
   .entry:has(.thumb) { display: flow-root; }

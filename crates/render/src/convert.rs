@@ -58,8 +58,8 @@ fn declarations(
     let by_option = styles
         .as_table()
         .ok_or("[typography.styles]: a table is expected")?;
-    // A table for a toggle that is on (`[typography.styles.system_fonts.true]`) lies over each of
-    // the others, the theme's own included: the key is `<other>+<option>:true`.
+    // A table for a toggle that is on (`[typography.styles.system_fonts.true]`) lies over the theme's own:
+    // the key is `+<option>:true`. The renderer lays its font tokens over whatever style is picked.
     let mut toggles = Vec::new();
     for (option, values) in by_option {
         let values = values
@@ -78,14 +78,10 @@ fn declarations(
             tables.push((Some(format!("{option}:{value}")), merged));
         }
     }
-    let plain = tables.clone();
     for (option, over) in toggles {
-        for (key, table) in &plain {
-            let mut merged = table.clone();
-            merged.extend(over.clone());
-            let key = format!("{}+{option}:true", key.as_deref().unwrap_or_default());
-            tables.push((Some(key), merged));
-        }
+        let mut merged = base.clone();
+        merged.extend(over.clone());
+        tables.push((Some(format!("+{option}:true")), merged));
     }
     tables.into_iter().map(|(k, t)| Ok((k, one(t)?))).collect()
 }
@@ -240,6 +236,24 @@ fn style_shape(
     out
 }
 
+/// The first `:root{...}` block of a variable sheet cut to its font tokens: what a toggle's set
+/// lays over a style's type (sizes, leading and measure stay the style's).
+fn font_tokens(vars: &str) -> String {
+    let block = vars
+        .strip_prefix(":root{")
+        .and_then(|r| r.split_once('}'))
+        .map_or("", |(b, _)| b);
+    let keep: Vec<&str> = block
+        .split(';')
+        .filter(|d| {
+            ["--ty-font:", "--ty-head-font:", "--ty-mono:"]
+                .iter()
+                .any(|k| d.starts_with(k))
+        })
+        .collect();
+    format!(":root{{{};}}", keep.join(";"))
+}
+
 /// The engine's refusal as the `[typography]: key params` line a caller reports.
 fn refused(e: &plumblog_typography::Error) -> String {
     let params: Vec<String> = e
@@ -309,6 +323,14 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         .filter_map(|(k, d)| Some((k.as_ref()?, d)))
     {
         let p = Prepared::new(style, "{{fonts}}").map_err(|e| refused(&e))?;
+        if key.starts_with('+') {
+            // A toggle swaps the font set only: the font tokens, no faces, no preload.
+            by_style.insert(
+                key.clone(),
+                serde_json::json!({ "vars_css": font_tokens(p.vars_css()) }),
+            );
+            continue;
+        }
         let (preload, preload_by_lang) = preload_lists(&p);
         by_style.insert(
             key.clone(),

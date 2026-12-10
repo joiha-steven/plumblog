@@ -104,8 +104,9 @@ impl Prepared {
             let set = set::load(name).ok_or_else(|| Error::UnknownSet(name.to_owned()))?;
             apply_set(&mut prepared.profile, decl, name, &set);
             prepared.vars_css = format!(
-                "{}{}",
+                "{}{}{}",
                 vars::vars_css(&prepared.profile, &core_profile()),
+                vars::label_css(&set),
                 vars::script_css(&set)
             );
             prepared.set = Some(set);

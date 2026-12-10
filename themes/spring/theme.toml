@@ -36,6 +36,13 @@ size = [18, 20]
 leading = 1.65
 measure = 30
 
+# Magazine: a serif body (Source Serif 4) under Fraunces headlines, Inter for the small labels.
+[typography.styles.style.magazine]
+font_set = "magazine"
+size = [17, 19]
+leading = 1.7
+measure = 32
+
 # System fonts for any style: the styles' own sizes and leading, the device's fonts (the engine's
 # "system" set writes no font files, so nothing is preloaded or downloaded).
 [typography.styles.system_fonts.true]
@@ -65,11 +72,10 @@ label = "options.style"
 help = "options.style_help"
 default = "writer"
 # Each choice adds one stylesheet after style.css; readers get only the chosen one.
-# Drafts stay out of the admin and the shipped CSS until they meet the writer standard.
 choices = [
   { value = "writer", label = "options.style_writer", css = "styles/writer.css" },
   { value = "book", label = "options.style_book", css = "styles/book.css" },
-  { value = "magazine", label = "options.style_magazine", css = "styles/magazine.css", draft = true },
+  { value = "magazine", label = "options.style_magazine", css = "styles/magazine.css" },
 ]
 
 [options.width]

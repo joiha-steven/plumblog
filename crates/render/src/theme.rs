@@ -12,7 +12,7 @@ use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
 use crate::theme_css::{VALUE, load_css};
-use crate::theme_fonts::{Fonts, faces_of, vars_of};
+use crate::theme_fonts::{Fonts, faces_of, split_key, vars_of};
 use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -317,11 +317,13 @@ impl Shared {
 impl Theme {
     /// The preload lists of the picked style's type, else the theme's.
     fn preload_lists(&self) -> (&[String], &BTreeMap<String, Vec<String>>) {
-        let own = self
-            .look
-            .fonts
-            .as_deref()
-            .and_then(|k| self.shared.style_fonts.get(k));
+        let (style, over) = split_key(self.look.fonts.as_deref());
+        // A toggle's set ships no font files, so nothing is preloaded.
+        if over.is_some() {
+            static NONE: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            return (&[], &NONE);
+        }
+        let own = style.and_then(|k| self.shared.style_fonts.get(k));
         own.map_or((&self.shared.preload, &self.shared.preload_by_lang), |f| {
             (&f.preload, &f.preload_by_lang)
         })
