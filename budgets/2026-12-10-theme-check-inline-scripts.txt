@@ -1,2 +1,2 @@
-# why: the guides for themes and plugins say that inline scripts are declared as `[capabilities] inline_scripts = N` and that check refuses more (guides/theme.md and guides/plugin-writing.md, which ship inside the Worker). CI measured the guides at 44,564 B gzip against a 44,557 cap on a merge with current main (Actions run 48598850930, job 149339331508, head 399c27e3).
-guides-js 107
+# why: the guides for themes and plugins say that inline scripts are declared as `[capabilities] inline_scripts = N` and that check refuses more (guides/theme.md and guides/plugin-writing.md, which ship inside the Worker). CI measured the guides at 45,508 B gzip against a 45,441 cap on a merge with current main (job 149413341049, head 5c612ba6).
+guides-js 177
