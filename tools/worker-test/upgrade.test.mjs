@@ -16,8 +16,8 @@ import assert from "node:assert/strict";
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
-import { diff, r2BlobPath, r2Media, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { RELEASES, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { diff, packagesAppeared, r2BlobPath, r2Media, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
+import { RELEASES, UPGRADE_ADDS, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
@@ -25,15 +25,6 @@ const setOrigin = (url) => `UPDATE settings SET value_json = '${JSON.stringify(u
 const siteIdOf = (dir) => JSON.parse(d1Query(dir, "SELECT value_json FROM settings WHERE key = 'site_id'")[0].value_json);
 const hasPackages = (dir) => d1Query(dir, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'packages'").length > 0;
 const storedOrigin = (dir) => d1Query(dir, "SELECT value_json FROM settings WHERE key = 'origin'")[0]?.value_json;
-// What this tree's migrations add to rows the release made, and why that is not a change to
-// the owner's data; diff() reports anything else new. 0041: comments by signed-in commenters.
-// 0033/0037: packages; a release before them has none, and the test asserts none appear.
-// 0042: tags.section_order, NULL for every old tag.
-const UPGRADE_ADDS = {
-  ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
-  "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",
-  "site packages": "0033_packages.sql, 0037_plugin_packages.sql: the release had no packages",
-};
 // A passkey needs a real authenticator to register, so the one in the sample is written as
 // the Worker stores it (crates/worker passkey.rs), before the first snapshot.
 const PASSKEY = "INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, name, created_at, last_used_at) VALUES (1, 1, 'Z29sZGVuLWNyZWRlbnRpYWw', 'pQECAyYgASFYIGdvbGRlbi1wdWJsaWMta2V5LXgtY29vcmRpbmF0ZS0wMQ', 3, 'Laptop', 1764000000000, 1764100000000)";
@@ -196,10 +187,7 @@ for (const release of RELEASES) {
       assert.equal(Object.keys(afterSnap).filter((k) => k.startsWith("revision ")).length, revisions, "revisions");
       assert.equal(afterSnap[`plugin ${SITE.plugins[0]}`]?.enabled, 1, "the plugin stays enabled");
       assert.equal(afterSnap["webhook 1"]?.url, SITE.webhooks[0].url, "the webhook");
-      if (!("site packages" in beforeSnap)) {
-        assert.deepEqual(afterSnap["site packages"], { label: "", theme_package: null, plugin_packages: null }, "no package appears");
-        assert.ok(!Object.keys(afterSnap).some((k) => k.startsWith("package ")), "no package appears");
-      }
+      assert.deepEqual(packagesAppeared(beforeSnap, afterSnap), [], "no package appears");
       assert.ok(afterSnap["passkey 1"], "the passkey");
       const feeds = Object.entries(afterSnap).filter(([k]) => /^feed \/(\w\w\/)?feed\./.test(k));
       for (const p of [pho, en]) {
