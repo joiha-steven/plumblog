@@ -27,6 +27,7 @@ const LOADS = {
   "editor/index.ts": ["editor", "frame", "tags"],
   "editor/frame.ts": ["frame"], // the read-only frame drawn while the editor chunk loads: its own small text file (#229)
   "editor/type.ts": [], // the editor type sheet's link: no text
+  "editor/frame-count.ts": [], // the frame's word count for Han, Kana and South-East Asian text: no text
   "editor/sync.ts": ["editor", "frame", "tags"],
   "editor/paste-md.ts": ["editor", "frame", "tags"],
   "editor/publish.ts": ["editor", "frame", "tags"],

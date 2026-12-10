@@ -22,7 +22,7 @@ import { loadArea, num, t } from "../i18n";
 import { HREF } from "../router";
 import { chunkFailed, failed } from "../ui";
 import type { EditorOptions } from "./index";
-import { countText } from "./frame-count";
+import { WIDE, spacedCount } from "./frame-words";
 
 /** What main.ts hands the editor's load: the editor's options but the post, and the screen's hooks. */
 export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
@@ -64,7 +64,11 @@ export async function openEditor(c: Ctx): Promise<void> {
   if (!c.live()) return;
   // A new post is written in the site's main language, which may not be the admin's.
   const lang = post ? c.lang : ((await c.site)?.lang ?? c.lang);
-  const frame = drawFrame(c.root, post, lang, await local);
+  const shown = await local;
+  // Han, Kana and South-East Asian text needs the ranges of frame-count.ts (an extra chunk); all other text counts here.
+  const text = shownText(post, shown);
+  const count = WIDE.test(text) ? await import("./frame-count").then((m) => m.countText, () => spacedCount) : spacedCount;
+  const frame = drawFrame(c.root, post, lang, shown, count);
   // On the first screen of a load nobody has touched yet: once the browser reports the frame's
   // largest paint (two animation frames ran a few ms before Chrome's paint time, which put the chunk
   // on the LCP path in Lighthouse's estimate; a hidden tab paints nothing, so a timer starts it there).
@@ -136,11 +140,11 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
       resolve(v);
     };
     const bad = (e: unknown) => {
-      console.error(`admin frame: draft ${key} unreadable, no body drawn`, e);
+      console.error(`admin frame: draft ${key} unreadable`, e);
       end("unknown");
     };
     const refused = (e: unknown) => {
-      console.error("admin frame: drafts store refused, server copy drawn", e);
+      console.error("admin frame: drafts refused", e);
       end(undefined);
     };
     const timer = setTimeout(() => bad(new Error("no answer in 300 ms")), DRAFT_WAIT);
@@ -253,12 +257,22 @@ function picture(line: string, missingAlt: string): HTMLElement | undefined {
 const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type: "button", class: cls }, ...kids);
 
 /** Draws the frame into `root` (replacing what is there) for `post` (undefined: a new post) or its local draft. */
-export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string, local?: Local): Frame {
-  const lang = post?.lang ?? uiLang;
+function shownParts(post: Post | undefined, local?: Local): { title: string; body: string } {
   const unknown = local === "unknown";
   const title = typeof local === "object" ? local.title : unknown ? "" : (post?.title ?? "");
   // CodeMirror's line breaks (\r\n and \r become \n): offsets here are offsets in its document.
   const body = (typeof local === "object" ? local.body : unknown ? "" : (post?.markdown ?? "")).replace(/\r\n?/g, "\n");
+  return { title, body };
+}
+const shownText = (post: Post | undefined, local?: Local): string => {
+  const { title, body } = shownParts(post, local);
+  return `${title} ${body}`;
+};
+
+export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string, local: Local, countText: (text: string) => { words: number; minutes: number }): Frame {
+  const lang = post?.lang ?? uiLang;
+  const unknown = local === "unknown";
+  const { title, body } = shownParts(post, local);
   const width = document.documentElement.clientWidth;
   const status = post?.status ?? "draft";
   // i18n: admin.status.draft admin.status.scheduled admin.status.published admin.status.trashed
