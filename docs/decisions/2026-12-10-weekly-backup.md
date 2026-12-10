@@ -20,7 +20,10 @@ How:
   a row may name a parent added after the parent's table was read. Right after the rows (before
   indexes and triggers, so no trigger fires) the file has `-- reconcile` and, per foreign key, a
   `DELETE` of children whose parent is missing, parents first. `-- rows` counts rows written, so a
-  restore of such a copy may come out short; `blog restore` takes that as a warning.
+  restore of such a copy may come out short; `blog restore` takes that as a warning. The job's own
+  state row (`settings.weekly_backup`) is not copied: restored, it would resume a finished run and
+  write over its parts. A `blog backup` taken while a copy runs does carry it, so `blog restore`
+  should delete that row after the import (CLI follow-up).
 - Where: `_plumblog/backups/<run>/part-NNNNN.sql` and `manifest.json`, written last (`run` is
   the UTC start time). A run with no manifest is never a backup.
 - When: the JS cron gate reads the switch and the state in its one D1 query. A backup starts
@@ -38,6 +41,18 @@ How:
   next day. Turning the plugin off mid-backup deletes the unfinished copy.
 - Retention: after each good backup, the newest `keep` with a manifest stay; others go, and so does
   any unfinished run over 2 days old.
+
+What a restore gives: one copy is spread over 1 to 4 days at 15,000 posts on the Free plan (the
+table below), and writers keep working meanwhile. Each table is as of the cron runs that read it,
+not one instant: a post edited after `posts` was read comes back as it was; a post added after it
+is missing, and its tag links, comments or media links, read later, are dropped by the reconcile
+DELETEs; a post deleted after it was read comes back, with whatever of its children were read
+before the delete (their rows cascade away in D1 only after the read). Every foreign key holds
+after the import, so the site works; counters and listings kept by triggers (tag counts, listing
+rows) are as read, so they can be off by the posts changed during the copy until the next write
+touches them. For the state of one minute, use Time Travel (7 days) or `blog backup` instead.
+`backup-consistency.test.mjs` edits, deletes and adds posts, tags, tag links and comments between
+cron runs, restores the copy, checks `PRAGMA foreign_key_check` and serves the restored site.
 
 Measured (`node tools/worker-test/backup-drill.mjs`, in-process D1/R2 stand-ins, Node on an
 M-series Mac; CPU is the job's own, SQLite's time taken out):

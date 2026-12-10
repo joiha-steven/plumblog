@@ -17,6 +17,9 @@ const SHADOW = ["data", "idx", "content", "docsize", "config"];
 export const NO_ROWS = ["sessions", "login_failures", "media_uploads", "media_upload_parts", "generated_keys"];
 /** `(virtual table, base table)`: search rows ride with their post's page (dump.rs FTS_OF). */
 const FTS_OF = [["posts_fts", "posts"]];
+// Single rows that never travel: this job's own state, read mid-run. Restored, it would make the
+// job resume a run that already finished and write over that run's parts.
+const SKIP_ROWS = { settings: "key <> 'weekly_backup'" };
 
 const enc = new TextEncoder();
 export const bytes = (s) => enc.encode(s).length;
@@ -120,7 +123,11 @@ export function plan(list, replies) {
 const literalColumns = (t) => [t.keys.map((k, i) => `${literal(k)} AS _pb_k${i}`), t.cols.map((c, i) => `${literal(c)} AS _pb_v${i}`)];
 
 /** The row filter after `cursor` (key literals), as dump.rs pages. */
-const after = (t, cursor) => (cursor === null ? "" : cursor.length === 1 ? `WHERE ${t.keys[0]} > ${cursor[0]}` : `WHERE (${t.keys.join(", ")}) > (${cursor.join(", ")})`);
+function after(t, cursor) {
+  const conds = [SKIP_ROWS[t.name], cursor === null ? null : cursor.length === 1 ? `${t.keys[0]} > ${cursor[0]}` : `(${t.keys.join(", ")}) > (${cursor.join(", ")})`];
+  const c = conds.filter(Boolean);
+  return c.length ? `WHERE ${c.join(" AND ")}` : "";
+}
 
 /**
  * The page query of `t` after `cursor`, at most `n` rows, cut after the row crossing PAGE_BYTES
