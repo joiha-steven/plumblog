@@ -292,11 +292,13 @@ async function due(t, env, c) {
       "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, " +
       // A pending comment above an enabled `comment.pending` webhook's cursor (webhooks::notice_job; its plan twin is in comments/plan_tests.rs).
       "EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1 AND (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.pending,%' " +
-      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) n, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
+      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
+      // An automatic package update is switched on (package_updates::auto; its slot is minutes 200-209).
+      "EXISTS (SELECT 1 FROM settings WHERE key = 'package_auto_update' AND value_json LIKE '%:%') a FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
-  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments"].filter(Boolean);
+  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
   if (stats) return ["stats", ...why];

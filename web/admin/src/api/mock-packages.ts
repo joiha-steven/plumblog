@@ -34,6 +34,7 @@ interface Row {
   stopped?: boolean;
   hosts?: string[];
   update?: { version: string; size: number; changelog: string };
+  auto_update?: boolean;
 }
 
 const DAY = 86_400_000;
@@ -81,9 +82,17 @@ export function packagesMock(params: URLSearchParams) {
   const list = <T>(): Result<T> => done<T>({ packages: rows });
 
   return async <T>(method: Method, path: string, body?: JsonBody | Blob): Promise<Result<T> | undefined> => {
-    if (!path.startsWith("/api/v1/packages")) return undefined;
+    const auto = method === "PUT" && path === "/api/v1/settings/package_auto_update";
+    if (!path.startsWith("/api/v1/packages") && !auto) return undefined;
     await new Promise((r) => setTimeout(r, method === "POST" && flag === "slow" ? 20_000 : 300));
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
+    if (auto) {
+      // As the server: the list of `kind:id` entries; every row of those packages carries `auto_update` from then on.
+      const on = new Set(Array.isArray((body as JsonBody | undefined)?.["value"]) ? ((body as JsonBody)["value"] as string[]) : []);
+      if (params.get("auto") === "error") return fail("internal", 500);
+      rows = rows.map(({ auto_update: _, ...r }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r));
+      return done<T>(undefined);
+    }
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);

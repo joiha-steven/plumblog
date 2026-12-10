@@ -1,0 +1,2 @@
+# why: the package rows carry `auto_update` (model.gen.ts) and the packages mock and lazy-mock route name the new switch; measured 27491 locally on top of the unmerged update stack (cap 27490), CI's number on a merge with main replaces this
+shell 4

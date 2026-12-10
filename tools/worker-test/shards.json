@@ -109,6 +109,7 @@
   "multilang-slug-race.test.mjs": 22.9,
   "multilang-switch.test.mjs": 24.9,
   "options.test.mjs": 20.9,
+  "package-auto-update.test.mjs": 30,
   "package-update-install.test.mjs": 20.9,
   "package-update-plugin.test.mjs": 12,
   "package-update-revert.test.mjs": 12,
@@ -233,6 +234,7 @@
   ],
   "4": [
    "folder-redirect-literal.test.mjs",
+   "package-auto-update.test.mjs",
    "package-update-install.test.mjs",
    "package-update-plugin.test.mjs",
    "package-update-revert.test.mjs",

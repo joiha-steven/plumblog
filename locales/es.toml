@@ -2191,6 +2191,11 @@ update_err_download = "No se pudo descargar la actualización del sitio del auto
 update_hosts_q = "¿Dejar que {id} {version} se conecte a sitios nuevos?"
 update_hosts_hint = "Esta actualización se conecta a sitios externos que tu versión actual no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Actualiza solo si confías en ellos."
 update_hosts_yes = "Permitir y actualizar"
+auto_label = "Actualizar versiones de parche automáticamente"
+auto_hint = "Instala por sí solo las correcciones pequeñas (solo cambia el último número, como de 1.2.3 a 1.2.4), una vez al día, cuando vienen del mismo autor y no añaden sitios externos nuevos. Las actualizaciones mayores esperan a que las pulses. Si tu sitio deja de mostrarse, vuelve la versión anterior. Cada paso queda en el registro del sistema."
+auto_on_toast = "{id} instalará las correcciones pequeñas por sí solo."
+auto_off_toast = "{id} solo se actualizará cuando lo pulses."
+auto_err = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."
 
 [admin.status]
 draft = "Borrador"

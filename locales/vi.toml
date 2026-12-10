@@ -2157,6 +2157,11 @@ update_err_download = "Không tải được bản cập nhật từ trang của
 update_hosts_q = "Cho {id} {version} kết nối tới trang mới?"
 update_hosts_hint = "Bản cập nhật này kết nối tới những trang bên ngoài mà phiên bản bạn đang có không dùng. Khi được dùng, các trang blog của bạn sẽ tải từ đó và gửi dữ liệu tới đó, kể cả lúc bạn đang đăng nhập. Chỉ cập nhật khi bạn tin các trang này."
 update_hosts_yes = "Cho phép và cập nhật"
+auto_label = "Tự cập nhật bản vá"
+auto_hint = "Tự cài các bản sửa nhỏ (chỉ số cuối đổi, ví dụ 1.2.3 lên 1.2.4) mỗi ngày một lần, khi chúng đến từ cùng tác giả và không thêm trang bên ngoài nào. Bản cập nhật lớn hơn vẫn chờ bạn bấm. Nếu trang không hiển thị được nữa, bản cũ sẽ quay lại. Mọi bước đều có trong nhật ký hệ thống."
+auto_on_toast = "{id} sẽ tự cài các bản sửa nhỏ."
+auto_off_toast = "{id} chỉ cập nhật khi bạn bấm."
+auto_err = "Không lưu được. Kiểm tra kết nối rồi thử lại."
 [admin.status]
 draft = "Bản nháp"
 scheduled = "Đã hẹn giờ"

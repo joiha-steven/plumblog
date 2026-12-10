@@ -69,11 +69,32 @@ pub(crate) async fn record_failure(
     plumblog_syslog::record(store, event, |m| console_error!("{m}")).await;
 }
 
+/// The automatic package updates' step (`package_updates::auto`), in what `used` left.
+async fn auto_updates(env: &Env, store: &D1Store, scope: &Scope, used: u32) -> u32 {
+    let left = webhooks::SUBREQUESTS.saturating_sub(used);
+    let counted = crate::package_updates::auto::run(env, store, scope, left).await;
+    crate::subrequests::lap(crate::package_updates::auto::AUTO_JOB, counted);
+    counted
+}
+
 const DAY_MS: f64 = 86_400_000.0;
 /// The daily jobs' slot: minutes 190..200 of the UTC day (03:10-03:19), which holds exactly
 /// one `*/10` run. A missed run skips one day; retention catches up the next.
 const DAILY_FROM_MIN: f64 = 190.0;
 const DAILY_TO_MIN: f64 = 200.0;
+
+/// The automatic updates' slot: minutes 200..210 (03:20-03:29), the run after the daily one
+/// (`package_updates::auto`: it needs a run's calls of its own). entry.mjs `due` wakes the wasm
+/// for it when the owner switched an automatic update on.
+const AUTO_FROM_MIN: f64 = 200.0;
+const AUTO_TO_MIN: f64 = 210.0;
+
+/// Whether the run scheduled at `scheduled_ms` (UTC) is the automatic updates' slot.
+#[must_use]
+pub fn is_auto_slot(scheduled_ms: f64) -> bool {
+    let minute = (scheduled_ms.rem_euclid(DAY_MS) / 60_000.0).floor();
+    (AUTO_FROM_MIN..AUTO_TO_MIN).contains(&minute)
+}
 
 /// Whether the run scheduled at `scheduled_ms` (UTC) also runs the daily jobs.
 #[must_use]
@@ -134,6 +155,10 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         let salts = rollup::salt_cleanup(env, &store, &scope, rollup::left(used)).await;
         crate::subrequests::lap(SALT_JOB, salts);
         used += salts;
+    }
+    // Before the deliveries, which take what is left: an install is one big run of calls.
+    if is_auto_slot(scheduled_ms) {
+        used += auto_updates(env, &store, &scope, used).await;
     }
     if rollup::in_window(scheduled_ms) {
         let rolled =

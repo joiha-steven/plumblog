@@ -5,7 +5,8 @@ use super::{Prop, Shape, Ty, list, nullable, p};
 /// An installed package version. `status`: `active`, `previous` (what a rollback activates)
 /// or `installed`; `installed_at` in ms. `update`: in the list only, on the row the daily check
 /// found an update for (the active one, else the version it checked); absent otherwise, never
-/// null on the wire.
+/// null on the wire. `auto_update`: in the list only, `true` on every row of a package the owner
+/// switched automatic patch updates on for (decision 2026-12-11-package-auto-update); absent when off.
 const PACKAGE_PROPS: &[Prop] = &[
     p("kind", Ty::Str),
     p("id", Ty::Str),
@@ -14,6 +15,7 @@ const PACKAGE_PROPS: &[Prop] = &[
     p("status", Ty::Str),
     p("installed_at", Ty::Int),
     nullable("update", Ty::Shape("package_update")),
+    nullable("auto_update", Ty::Bool),
 ];
 
 /// An update `POST /api/v1/packages/update` can install: its version, the zip's size in bytes

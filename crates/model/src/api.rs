@@ -49,6 +49,7 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
     ANONYMITY_SETTING,
     ADMIN_UPDATES_SETTING,
+    crate::package_auto::SETTING,
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
