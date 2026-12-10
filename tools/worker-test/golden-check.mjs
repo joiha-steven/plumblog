@@ -28,14 +28,14 @@ function filesByName(dir, out = new Map()) {
   return out;
 }
 
-/** The local R2 objects under `media/`: [{ key, size, path }], path the file of its bytes (or null). */
-function r2Objects(state) {
+/** The local R2 objects under `prefix`: [{ key, size, path }], path the file of its bytes (or null). */
+export function r2Objects(state, prefix = "media/") {
   const file = r2File(state);
   if (file === null) return [];
   const db = new DatabaseSync(file);
   let rows;
   try {
-    rows = db.prepare("SELECT key, blob_id, size FROM _mf_objects WHERE key LIKE 'media/%' ORDER BY key").all();
+    rows = db.prepare("SELECT key, blob_id, size FROM _mf_objects WHERE key LIKE ? ORDER BY key").all(`${prefix}%`);
   } finally {
     db.close();
   }
@@ -43,10 +43,10 @@ function r2Objects(state) {
   return rows.map((r) => ({ key: r.key, size: Number(r.size), path: blobs.get(r.blob_id) ?? null }));
 }
 
-/** The local R2 objects under `media/`: key -> { size, sha256 } of the stored bytes. */
+/** The local R2 objects under `media/` and `packages/` (installed themes and plugins): key -> { size, sha256 }. */
 export function r2Media(state) {
   const out = {};
-  for (const o of r2Objects(state)) out[o.key] = { size: o.size, sha256: o.path ? sha256hex(readFileSync(o.path)) : "(blob missing)" };
+  for (const o of [...r2Objects(state), ...r2Objects(state, "packages/")]) out[o.key] = { size: o.size, sha256: o.path ? sha256hex(readFileSync(o.path)) : "(blob missing)" };
   return out;
 }
 
@@ -61,7 +61,7 @@ const textOf = (html) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;|\s+/g, " 
 
 /**
  * Facts a reader gets from a post page: the article text (by hash), images (bytes by hash),
- * language links, comments shown.
+ * linked or played files (bytes by hash, type, disposition), language links, comments shown.
  */
 async function readPage(url, path, origin) {
   const res = await fetch(url + path, { redirect: "manual" });
@@ -75,6 +75,16 @@ async function readPage(url, path, origin) {
     const r = await fetch(url + src);
     images[src] = r.status === 200 ? sha256hex(Buffer.from(await r.arrayBuffer())) : `HTTP ${r.status}`;
   }
+  // Files a post links or plays (a PDF, a video): their bytes and the headers that decide
+  // whether a reader downloads or plays them.
+  const files = {};
+  for (const m of html.matchAll(/<(?:a\b[^>]*?\shref|source\b[^>]*?\ssrc|video\b[^>]*?\ssrc)="([^"]+)"/g)) {
+    const src = local(m[1]);
+    if (!src.startsWith("/media/") || src in images || src in files) continue;
+    const r = await fetch(url + src);
+    const bytes = Buffer.from(await r.arrayBuffer());
+    files[src] = r.status === 200 ? `${sha256hex(bytes)} | ${r.headers.get("content-type")} | ${r.headers.get("content-disposition") ?? "-"}` : `HTTP ${r.status}`;
+  }
   const alternates = {};
   for (const m of html.matchAll(/<link\b[^>]*>/g)) {
     const tag = m[0];
@@ -86,7 +96,7 @@ async function readPage(url, path, origin) {
   // The post body as the default theme wraps it (themes/spring/templates/post.html).
   const prose = /<div class="prose"[^>]*>([\s\S]*?)<\/div>\s*<footer class="post-foot">/.exec(html)?.[1];
   const text = prose === undefined ? "(no prose block)" : sha256hex(textOf(prose));
-  return { reader_status: 200, article_text_sha256: text, images, alternates, comments_shown: comments };
+  return { reader_status: 200, article_text_sha256: text, images, files, alternates, comments_shown: comments };
 }
 
 /** The first `<tag>` text in an XML fragment, or its `href` for an Atom link. */
@@ -216,13 +226,14 @@ export async function snapshot({ state, url }) {
   for (const p of posts) {
     const path = postPath(p, mainLang);
     const group = posts.filter((g) => g.translation_group === p.translation_group).map((g) => `${g.lang}:${g.id}`).sort();
-    const { images = {}, ...page } = await readPage(url, path, origin);
+    const { images = {}, files = {}, ...page } = await readPage(url, path, origin);
     const { id: _id, translation_group: _g, ...row } = p;
     out[`post ${p.id}`] = {
       label: path, ...hashed(row, ["markdown", "html", "toc_json"]), translations: group,
       tags: tags.filter((t) => t.post_id === p.id).map((t) => t.slug), media_used: used.filter((m) => m.post_id === p.id).map((m) => m.media_id), url: path, ...page,
       // One field per image, so a report names the image: "image /media/1/x.jpg <sha256> -> <sha256>".
       ...Object.fromEntries(Object.entries(images).map(([src, sha]) => [`image ${src}`, sha])),
+      ...Object.fromEntries(Object.entries(files).map(([src, got]) => [`file ${src}`, got])),
     };
   }
   for (const c of q("SELECT * FROM comments ORDER BY id")) {
@@ -242,6 +253,16 @@ export async function snapshot({ state, url }) {
     const { from_path: _, ...row } = r;
     out[`redirect ${r.from_path}`] = { label: "", ...row, reader };
   }
+  // Folder redirects (migration 0034) where the schema has them: the row, and what a reader of
+  // the folder gets for the first tag.
+  if (q("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'redirect_prefixes'").length) {
+    const tag = q("SELECT slug FROM tags ORDER BY id LIMIT 1")[0]?.slug ?? "x";
+    for (const r of q("SELECT * FROM redirect_prefixes ORDER BY from_prefix")) {
+      const res = await fetch(`${url}${r.from_prefix}${tag}`, { redirect: "manual" });
+      await res.arrayBuffer();
+      out[`folder-redirect ${r.from_prefix}`] = { label: "", ...r, reader: `${res.status} ${(res.headers.get("location") ?? "").replace(origin, "")}` };
+    }
+  }
   const langs = [...new Set([mainLang, ...(setting("multilang") === "by_lang" ? (setting("site_languages") ?? []) : [])])];
   const prefix = (l) => (l === mainLang ? "" : `/${l}`);
   // Home per language, then each tag's and series' page (main language): which posts of that
@@ -254,6 +275,32 @@ export async function snapshot({ state, url }) {
   const feeds = ["/sitemap.xml", ...langs.flatMap((l) => [`${prefix(l)}/feed.xml`, `${prefix(l)}/feed.json`])];
   for (const f of feeds) out[`feed ${f}`] = { label: "", ...(await readFeed(url, f, origin)) };
   return out;
+}
+
+/**
+ * Every table of the database, `sqlite_master` read fresh (virtual and shadow tables too): its
+ * row count and a hash of its rows, sorted, over its columns (`only[table]`: these instead, as an
+ * older schema had them). Catches a table the snapshot does not read by row.
+ */
+export function tableDigests(state, only = {}) {
+  const q = (sql) => d1Query(state, sql);
+  const out = {};
+  for (const { name } of q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name")) {
+    const columns = only[name] ?? q(`SELECT name FROM pragma_table_info('${name}')`).map((c) => c.name);
+    const rows = q(`SELECT ${columns.map((c) => `"${c}"`).join(", ")} FROM "${name}"`).map((r) => JSON.stringify(r, (_, v) => (typeof v === "bigint" ? String(v) : v))).sort();
+    out[name] = { rows: rows.length, sha256: sha256hex(rows.join("\n")), columns };
+  }
+  return out;
+}
+
+/** The tables whose digests differ, and those only one side has: "<table>: <rows> -> <rows>". */
+export function tableDiff(before, after) {
+  const lines = [];
+  for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+    const [a, b] = [before[name], after[name]];
+    if (a?.sha256 !== b?.sha256) lines.push(`${name}: ${a ? a.rows : "(none)"} -> ${b ? b.rows : "(none)"} rows`);
+  }
+  return lines;
 }
 
 const show = (v) => (v === undefined ? "(none)" : typeof v === "string" ? v : JSON.stringify(v));

@@ -1,6 +1,10 @@
 // The accessibility gate's rules (tools/worker-test/a11y-lib.mjs) without a browser: an allow entry
 // needs a real why, a stale entry fails, and only serious and critical violations gate.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { allowProblems, gate } from "../worker-test/a11y-lib.mjs";
 
@@ -54,4 +58,19 @@ test("a frame axe could not scan fails the gate", () => {
   g.add({ ...res(), problems: ["editor | frame pb-preview-1"] });
   assert.equal(g.judge().ok, false);
   assert.match(g.judge().failures[0], /pb-preview-1/);
+});
+
+test("scripts/check-a11y-allow shows a thrown import's own message, not a bad-entry one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "a11y-lib-"));
+  try {
+    writeFileSync(join(dir, "lib.mjs"), 'throw new Error("boom-cannot-load-axe");\n');
+    const run = spawnSync("scripts/check-a11y-allow", { env: { ...process.env, A11Y_ALLOW_LIB: join(dir, "lib.mjs") }, encoding: "utf8" });
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /could not run: .*boom-cannot-load-axe/s);
+    assert.doesNotMatch(run.stdout + run.stderr, /without a why/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // A good run is exit 0 and quiet.
+  assert.equal(spawnSync("scripts/check-a11y-allow", { encoding: "utf8" }).status, 0);
 });
