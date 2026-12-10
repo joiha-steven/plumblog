@@ -1,0 +1,3 @@
+# why: two new system-log error codes (stats.job_failed, package_updates.failed) grow the admin's ERROR_CODES list in the shell; measured locally (shell 27186 against 27175, editor-load 192465 against 192462), to be replaced by the numbers CI measures on a merge with main
+shell 14
+editor-load 6

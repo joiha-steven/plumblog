@@ -685,6 +685,13 @@ const SWEEP_AFTER_MS: i64 = UPLOAD_PARTS_TTL_MS + 60 * 60 * 1000;
 /// Most uploads one run cleans: the rest wait for the next run.
 const MAX_PER_RUN: u32 = 8;
 
+/// The cleanup's failure row in the system log (one D1 call, counted by the caller): the
+/// owner learns of it where they look, not only in the Worker log.
+async fn failed(store: &D1Store, scope: &Scope, code: ErrorCode) -> u32 {
+    crate::jobs::record_failure(store, scope, UPLOADS_JOB, code, &[]).await;
+    1
+}
+
 /// The cron's cleanup: uploads created more than [`SWEEP_AFTER_MS`] ago, oldest first, as many
 /// as `budget` subrequests allow: an unfinished one is aborted (its R2 parts removed, the bytes of
 /// parts never stored given back, a merged object no item names deleted), a completed one loses
@@ -707,7 +714,7 @@ pub async fn cleanup(
         Ok(old) => old,
         Err(e) => {
             worker::console_error!("{rid} job.run {UPLOADS_JOB}: {e}");
-            return 1;
+            return 1 + failed(store, scope, e.code).await;
         }
     };
     let mut used = 1;
@@ -718,7 +725,7 @@ pub async fn cleanup(
         Ok(r2) => r2,
         Err(e) => {
             worker::console_error!("{rid} job.run {UPLOADS_JOB}: no R2 binding MEDIA: {e}");
-            return used;
+            return used + failed(store, scope, ErrorCode::Storage).await;
         }
     };
     let (mut aborted, mut done) = (0, 0);

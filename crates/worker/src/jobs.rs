@@ -11,6 +11,7 @@
 //! of these has work: a change to when a job has work must change the gate too
 //! (tools/worker-test/crongate.test.mjs).
 
+use plumblog_model::ErrorCode;
 use plumblog_store::anonymity::{self, SWEEP_JOB};
 use plumblog_store::{RETENTION_JOB, SESSIONS_JOB, retention_job, sessions_job};
 use plumblog_syslog::{EventKind, Retention, Scope, request_id};
@@ -44,6 +45,28 @@ fn now_ms() -> i64 {
     )]
     let now = js_sys::Date::now() as i64;
     now
+}
+
+/// A failed job's one `job.run` row in the system log, with the code the admin shows in plain
+/// words and `fields` of context. A failure is the only thing a job writes there: success stays
+/// a Worker log line, so the log is not flooded every day. One D1 call, which the job counts in
+/// what it returns.
+pub(crate) async fn record_failure(
+    store: &D1Store,
+    scope: &Scope,
+    job: &str,
+    code: ErrorCode,
+    fields: &[(&str, &str)],
+) {
+    let at = u64::try_from(now_ms()).unwrap_or_default();
+    let event = fields.iter().fold(
+        scope
+            .event(EventKind::ScheduledJob, at)
+            .subject(job)
+            .error(code),
+        |event, (key, value)| event.field(key, value),
+    );
+    plumblog_syslog::record(store, event, |m| console_error!("{m}")).await;
 }
 
 const DAY_MS: f64 = 86_400_000.0;
@@ -101,7 +124,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         crate::subrequests::lap(PACKAGE_UPDATES_JOB, packages);
         used += packages;
         // After the daily upkeep, in what it left: salts live in R2, apart from D1's tables.
-        let salts = rollup::salt_cleanup(env, &scope, rollup::left(used)).await;
+        let salts = rollup::salt_cleanup(env, &store, &scope, rollup::left(used)).await;
         crate::subrequests::lap(SALT_JOB, salts);
         used += salts;
     }
@@ -225,7 +248,10 @@ async fn this_year_job(store: &D1Store, scope: &Scope, now: u64) {
     let year = plumblog_model::zone::settled_year(ms / 1000);
     match store.put_this_year(year, ms).await {
         Ok(()) => console_log!("{prefix} job.run {THIS_YEAR_JOB} year={year:?}"),
-        Err(e) => console_error!("{prefix} job.run {THIS_YEAR_JOB} failed: {e}"),
+        Err(e) => {
+            console_error!("{prefix} job.run {THIS_YEAR_JOB} failed: {e}");
+            record_failure(store, scope, THIS_YEAR_JOB, e.code, &[]).await;
+        }
     }
 }
 

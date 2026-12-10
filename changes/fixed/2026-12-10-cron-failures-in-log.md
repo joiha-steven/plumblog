@@ -1,0 +1,1 @@
+- A nightly job that fails (visit statistics, the theme update check, the clean-up of unfinished uploads, the yearly date setting) now shows up in the System log with a plain message, instead of only in the Worker log.
