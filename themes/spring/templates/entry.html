@@ -9,7 +9,17 @@
 {% if tag == "span" %}</span>{% else %}</p>{% endif %}
 {%- endif %}
 {%- endmacro %}
-{%- macro entry(post, n, images, level=3, layout="list") %}
+{#- The newer and older links of a paged list; Magazine adds a folio, "Page 2 of 5", between them. #}
+{%- macro pager(newer_url, older_url, number, count, magazine) %}
+{%- if older_url or newer_url %}
+<nav class="older" aria-label="{{ t("home.pages") }}">
+{%- if newer_url %}<a href="{{ newer_url }}" rel="prev">{{ t("home.newer_posts") }}</a>{% endif %}
+{%- if magazine and count > 1 %}<span class="folio">{{ t("home.page_of", number=number, count=count) }}</span>{% endif %}
+{%- if older_url %}<a href="{{ older_url }}" rel="next">{{ t("home.older_posts") }}</a>{% endif %}
+</nav>
+{%- endif %}
+{%- endmacro %}
+{%- macro entry(post, n, images, level=3, layout="list", latest=false) %}
 {#- Magazine rows (tag, series, archive pages) are text rows; its home and section fronts are cards. #}
 {%- set grid = layout in ["grid-large", "grid-small", "magazine"] %}
 {#- Eager: the first row, which is one post in the list and the first row of cards in a grid. #}
@@ -39,8 +49,9 @@
 <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
 {%- endif %}
 {#- Plain text: a row is one link. #}
-{%- if post.primary_tag and post.primary_tag.is_section %}
-<span class="kicker">{{ post.primary_tag.name }}</span>
+{%- set flag = latest and layout == "magazine" %}
+{%- if flag or (post.primary_tag and post.primary_tag.is_section) %}
+<span class="kicker">{% if flag %}<b class="flag">{{ t("home.latest") }}</b>{% endif %}{% if post.primary_tag and post.primary_tag.is_section %}{{ post.primary_tag.name }}{% endif %}</span>
 {%- endif %}
 <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
 {%- if post.excerpt %}

@@ -115,6 +115,7 @@ fn home_stored(files: &[(String, String)], stored: &[(String, String)]) -> Strin
                 posts: &[],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap()
@@ -296,6 +297,7 @@ fn pages(files: &[(String, String)], stored: Option<&str>) -> Vec<String> {
             posts: &posts,
             older_url: None,
             newer_url: None,
+            paging: None,
         },
         Body::Post {
             post: &a,
@@ -308,6 +310,7 @@ fn pages(files: &[(String, String)], stored: Option<&str>) -> Vec<String> {
             posts: &posts,
             older_url: None,
             newer_url: None,
+            paging: None,
         },
         Body::Series {
             series: &link,
@@ -315,6 +318,7 @@ fn pages(files: &[(String, String)], stored: Option<&str>) -> Vec<String> {
             posts: &posts,
             prev_url: None,
             next_url: None,
+            parts: None,
         },
         Body::Search {
             query: "first",
