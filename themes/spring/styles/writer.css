@@ -31,11 +31,14 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 .posts.pinned, .year:not(:last-of-type) { margin-bottom: var(--row-gap); }
 .entry { display: grid; grid-template-columns: var(--date-w) minmax(0, 1fr); column-gap: 1.25rem; text-decoration: none; color: inherit; }
 /* pretty, not the heading default balance: the title runs as wide as the excerpt below it. */
-.entry > .entry-title { grid-column: 2; grid-row: 1; font: var(--w-head) var(--t-md)/1.35 var(--ty-head-font); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--state); }
+.entry > .entry-title { grid-column: 2; font: var(--w-head) var(--t-md)/1.35 var(--ty-head-font); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--state); }
 .entry > .excerpt { grid-column: 2; font-size: var(--t-sm); }
+/* Unscoped: these also match the post page's kicker and meta; safe only while .post-head is not a grid. */
+.kicker{grid-area:1/2}
 /* A word longer than the column breaks inside itself instead of leaving it. */
 .entry > :is(.entry-title, .excerpt) { overflow-wrap: anywhere; }
 .entry > .meta { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; margin-top: .3em; }
+.kicker~.meta{grid-row:2/span 2}
 .entry > .meta > * + *::before { content: none; }
 .entry > .meta > .lang-badge { align-self: flex-start; margin: .3em 0 0; }
 .entry > .meta > * { white-space: nowrap; }
@@ -59,7 +62,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 @media (max-width: 34rem) {
   .entry { grid-template-columns: minmax(0, 1fr); }
   .entry:has(.thumb) { display: flow-root; }
-  .entry > .entry-title, .entry > .excerpt { grid-column: 1; }
+  .entry > .entry-title, .entry > .excerpt, .entry > .kicker { grid-column: 1; }
   .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
   .entry > .meta > * + *::before { content: "/"; }
   .entry > .meta > .lang-badge { align-self: center; margin: 0; }

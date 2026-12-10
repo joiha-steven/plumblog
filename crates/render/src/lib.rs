@@ -34,8 +34,8 @@ pub use core_css::core_css_names;
 pub use core_js::core_js_len;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
-    Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,
-    UNSET_ORIGIN, YearItem,
+    Link, NavItem, PageInfo, Post, PrimaryTag, RelatedPost, SectionLink, SeriesRef, Site,
+    SiteIndexes, SiteLanguage, UNSET_ORIGIN, YearItem,
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 /// Labels of a menu's index items (the Worker fills them in, so a theme prints one list).

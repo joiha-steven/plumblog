@@ -38,10 +38,10 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
   `PATCH /api/v1/posts/{id}` with only the changed fields and `expected_version`. A 409
   `store.conflict` means someone else saved: read again, merge, never overwrite (a retried PATCH that already landed gets 200).
 - Tags and series are ids: find or create them first (`/api/v1/tags`, `/api/v1/series`; lists are
-  paged, follow `next_cursor`; tags come in display-name order, series by slug; every row has
-  `posts`, how many published posts use it, and `sort=posts` lists the most used first). In the
-  admin's Tags field the suggestions cover the first 1,000 tags by name; typing a tag past them
-  offers Create, and creating it picks the existing tag (no duplicate).
+  paged, follow `next_cursor`; tags by display name, series by slug; every row has `posts`, its
+  published count, and `sort=posts` lists the most used first). Past the admin's first 1,000 tag suggestions, Create picks the existing tag.
+- A post's `tags` keep their order: the first is its primary section. The owner flags sections (`PATCH /api/v1/tags/{id}`
+  `{"section":true}`; order `PUT /api/v1/tags/sections`): one name in all languages, shown once it has a post there.
 - Delete: `POST /api/v1/posts/{id}/trash` (undo with `/restore`); `DELETE` only from the trash and only when the owner asked.
 - The answer may carry `warnings` (for example `markdown.math_invalid`): fix and save again.
 

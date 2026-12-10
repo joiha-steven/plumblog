@@ -12,6 +12,7 @@ import { HREF } from "../router";
 import { type Item, picker } from "./pick";
 import { mountTagPicker } from "../tags/pick";
 import { seg } from "../seg";
+import { sectionsBlock } from "./sections";
 import { getOnce, taxaFirst } from "../early";
 import { closePop, empty, errorHint, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
 
@@ -23,6 +24,8 @@ export interface Taxon {
   slug: string;
   label: string;
   posts?: number;
+  /** Tags only: shown as a section in the menu. */
+  section?: boolean;
 }
 
 interface Raw {
@@ -31,6 +34,7 @@ interface Raw {
   name?: string;
   title?: string;
   posts?: number;
+  section?: boolean;
 }
 
 const PAGE = 50;
@@ -43,7 +47,7 @@ const per = (k: Kind, p: Per, args?: Record<string, string>): string =>
 
 /** The name field each kind writes: tags have a name, series a title. */
 const nameField = (k: Kind): "name" | "title" => (k === "tags" ? "name" : "title");
-const taxon = (k: Kind, r: Raw): Taxon => ({ id: r.id, slug: r.slug, label: (k === "tags" ? r.name : r.title) ?? "", ...(r.posts === undefined ? {} : { posts: r.posts }) });
+const taxon = (k: Kind, r: Raw): Taxon => ({ id: r.id, slug: r.slug, label: (k === "tags" ? r.name : r.title) ?? "", ...(r.posts === undefined ? {} : { posts: r.posts }), ...(r.section === undefined ? {} : { section: r.section }) });
 /** "#Travel" for a tag, the title for a series. */
 const shown = (k: Kind, x: Taxon): string => (k === "tags" ? t("admin.nav.tag_name", { name: x.label }) : x.label);
 const pathOf = (k: Kind, slug: string): string => `/${k === "tags" ? "tag" : "series"}/${slug}`;
@@ -57,7 +61,13 @@ function say(e: ApiError, k: Kind): string {
   return errorHint(e);
 }
 
-export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
+/** A popover body: question, text, alert line, Cancel and the action button. */
+function panel(title: string, body: HTMLElement[], action: HTMLButtonElement, msg: HTMLElement): HTMLElement {
+  const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
+  return h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, title), ...body), msg, h("div", { class: "btn-row end" }, cancel, action));
+}
+
+export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api, owner = true): void {
   const base = `/api/v1/${k}`;
   const rows = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -71,7 +81,10 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   const bar = h("div", { class: "filters" }, sortKeys);
   const top = h("div", { class: "taxa-top" }, bar);
   const host = h("div");
-  box.replaceChildren(top, host);
+  // Tags only: the ordered sections above the list; each row carries a Section switch that keeps in line with it.
+  const blk = k === "tags" ? sectionsBlock(api, () => blk?.sync(rows), owner) : undefined;
+  if (blk) blk.el.hidden = true; // shown with the first list
+  box.replaceChildren(...(blk ? [blk.el] : []), top, host);
   let items: Taxon[] = [];
   let cursor: string | null = null;
   let busy = false;
@@ -86,6 +99,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   };
 
   const draw = (): void => {
+    if (blk) blk.el.hidden = !items.length;
     if (!items.length) {
       top.hidden = true;
       host.replaceChildren(empty({ icon: "posts", title: per(k, "empty"), hint: per(k, "empty_hint"), full: true }));
@@ -94,13 +108,15 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     top.hidden = false;
     rows.replaceChildren(...items.map(row));
     host.replaceChildren(rows, tail);
+    blk?.sync(rows);
   };
 
   const load = async (append: boolean): Promise<void> => {
     if (!append) host.replaceChildren(loadingRows());
     else tail.replaceChildren(h("span", { class: "hint", role: "status" }, t("admin.list.loading_more")));
     const mine = ++latest;
-    const r = await page(append ? cursor : null);
+    // Rows are drawn only once the sections block has its first answer too: it never grows after them.
+    const r = (await Promise.all([page(append ? cursor : null), blk?.ready]))[0];
     if (mine !== latest) return;
     // A cursor handed out before a deploy changed the order is refused for good: start over.
     if (!r.ok && append && r.error.code === "input.invalid" && r.error.field === "cursor") {
@@ -135,13 +151,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
       h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts_count", { count: x.posts }))),
     ];
     const link = h("a", { class: "row duo tx", href: `${HREF.posts}?${k === "tags" ? "tag" : "series"}=${x.id}` }, ...main);
-    return h("div", { class: "row-act", "data-id": String(x.id) }, link, more);
-  }
-
-  /** A popover body: question, text, alert line, Cancel and the action button. */
-  function panel(title: string, body: HTMLElement[], action: HTMLButtonElement, msg: HTMLElement): HTMLElement {
-    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
-    return h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, title), ...body), msg, h("div", { class: "btn-row end" }, cancel, action));
+    return h("div", { class: "row-act", "data-id": String(x.id) }, link, blk?.toggle(x.id, shown(k, x), x.section === true), more);
   }
 
   /** Runs one write with the button busy; on success `done`, else the message in `msg`. */

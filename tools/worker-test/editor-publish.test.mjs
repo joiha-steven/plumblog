@@ -521,7 +521,7 @@ test("the settings panel sets tags (existing and new), series and excerpt; autos
   const tags = page.getByRole("combobox", { name: tx("admin.editor.fields.tags") });
   const select = page.getByLabel(tx("admin.editor.fields.series"), { exact: true });
   const excerpt = page.getByLabel(tx("admin.editor.fields.excerpt"), { exact: true });
-  const chips = () => page.locator(".panel .tags .tag > span").allTextContents();
+  const chips = () => page.locator(".panel .tags .tag > span:first-child").allTextContents();
   try {
     await page.goto(at(`/admin/posts/${made.json.id}`));
     await gear.click();
@@ -533,7 +533,7 @@ test("the settings panel sets tags (existing and new), series and excerpt; autos
     await tags.press("Enter");
     await tags.fill("Night trains");
     await tags.press("Enter");
-    await page.locator(".panel .tags .tag > span", { hasText: "Night trains" }).waitFor();
+    await page.locator(".panel .tags .tag > span:first-child", { hasText: "Night trains" }).waitFor();
     await select.selectOption({ label: "Long walks" });
     await excerpt.fill("My own excerpt.");
     await page.locator(".saved", { hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
@@ -604,11 +604,11 @@ test("the settings panel draws a post's tag chips named at first paint: nothing 
     // The panel slides in: that move is meant. What is measured is what moves once it has arrived.
     await page.locator(".panel").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const first = await measure();
-    for (const name of names) await page.locator(".panel .tags .tag > span", { hasText: name }).waitFor({ state: "visible" });
+    for (const name of names) await page.locator(".panel .tags .tag > span:first-child", { hasText: name }).waitFor({ state: "visible" });
     await page.waitForTimeout(1000); // past the slow read a waiting chip would have made
     const later = await measure();
     assert.deepEqual(later, first, "the Add a tag input and the panel keep their place once names show");
-    assert.deepEqual(await page.locator(".panel .tags .tag > span").allTextContents(), names);
+    assert.deepEqual(await page.locator(".panel .tags .tag > span:first-child").allTextContents(), names);
     assert.deepEqual(nameReads, [], "the names came with the post, not one read per tag");
     assert.deepEqual(problems, []);
   } finally {

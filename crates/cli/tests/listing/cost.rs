@@ -76,7 +76,7 @@ fn draft(id: i64, tags: &str) -> String {
         "INSERT INTO posts (id, kind, translation_group, lang, slug, status, author_id, title, \
            markdown, html, created_at, updated_at) VALUES ({id}, 'post', {id}, 'en', 'w{id}', \
            'draft', 900, 't', 'm', 'h', 1, 1); \
-         INSERT INTO post_tags SELECT {id}, value FROM json_each('{tags}');"
+         INSERT INTO post_tags (post_id, tag_id) SELECT {id}, value FROM json_each('{tags}');"
     )
 }
 
@@ -107,8 +107,8 @@ const MERGE: &str = "\
     DELETE FROM tags WHERE id = 51;";
 const MERGE_SEED: &str = "\
     INSERT INTO tags (id, slug, name) VALUES (51, 'm1', 'M1'), (52, 'm2', 'M2'); \
-    INSERT INTO post_tags SELECT id, 51 FROM posts WHERE id <= 2000; \
-    INSERT INTO post_tags SELECT id, 52 FROM posts WHERE id <= 2000 AND id % 5 = 0;";
+    INSERT INTO post_tags (post_id, tag_id) SELECT id, 51 FROM posts WHERE id <= 2000; \
+    INSERT INTO post_tags (post_id, tag_id) SELECT id, 52 FROM posts WHERE id <= 2000 AND id % 5 = 0;";
 
 struct Row {
     what: &'static str,

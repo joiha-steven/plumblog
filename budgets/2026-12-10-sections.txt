@@ -1,0 +1,2 @@
+# why: Spring's section kicker (post page and list rows, 4 short rules) and nothing else in the sheet; the largest spring + plugin config measured 58,051 B by crates/render/tests/extensions.rs on this branch (main: 57,797 of cap 57,800), +3 margin
+theme-css 255

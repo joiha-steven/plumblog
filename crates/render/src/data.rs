@@ -97,6 +97,9 @@ pub struct Site {
     #[serde(skip)]
     pub this_year: Option<i32>,
     pub nav: Vec<NavItem>,
+    /// The sections (tags the owner flagged as sections), in the owner's order, linked in the
+    /// page's language; empty for none. A section's page may list no post in that language.
+    pub sections: Vec<SectionLink>,
     /// The footer menu (`site_footer_menu`), the same items as `nav`; empty for none.
     pub footer_nav: Vec<NavItem>,
     /// The index pages that exist in the page's language; each `None` when it would be empty.
@@ -108,6 +111,59 @@ pub struct Site {
     /// the site is in one language (`multilang` off): a post written in another language is
     /// then just a post, and keeps only the `lang` of its own text.
     pub mark_languages: bool,
+}
+
+/// One section of the site (`site.sections`): a tag the owner flagged as a section.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SectionLink {
+    pub slug: String,
+    pub name: String,
+    /// The tag page in the page's language, the url a tag page of it has.
+    pub url: String,
+    /// 1-based place among the sections.
+    pub order: i64,
+}
+
+/// A post's first tag, its primary one (`post.primary_tag` in a post page and in list rows;
+/// `None` for a post with no tag).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrimaryTag {
+    pub slug: String,
+    pub name: String,
+    /// The tag page, as the tags of the post link it.
+    pub url: String,
+}
+
+/// [`PrimaryTag`] as templates see it: `slug`, `name`, `url`, and `is_section` (the tag is one
+/// of `site.sections`, so a theme may style or link it as a section).
+#[derive(Serialize)]
+pub(crate) struct PrimaryTagData<'a> {
+    pub slug: &'a str,
+    pub name: &'a str,
+    pub url: &'a str,
+    pub is_section: bool,
+}
+
+impl<'a> PrimaryTagData<'a> {
+    pub fn of(tag: &'a PrimaryTag, sections: &[SectionLink]) -> Self {
+        Self {
+            slug: &tag.slug,
+            name: &tag.name,
+            url: &tag.url,
+            is_section: sections.iter().any(|s| s.slug == tag.slug),
+        }
+    }
+}
+
+/// A tag page's template data: `tag`, `is_section` (the tag is one of `site.sections`), the
+/// posts and the paging links.
+#[derive(Serialize)]
+pub(crate) struct TagData<'a> {
+    pub tag: &'a Link,
+    pub is_section: bool,
+    pub posts: Vec<EntryData<'a>>,
+    pub older_url: Option<&'a str>,
+    pub newer_url: Option<&'a str>,
 }
 
 /// Links to the tag, series and archive index pages (`/tag`, `/series`, `/archive`).
@@ -205,6 +261,8 @@ pub struct Post {
     pub excerpt: Option<String>,
     pub body: Rendered,
     pub tags: Vec<Link>,
+    /// The first of the post's tags (its place in the site's sections); `None` without tags.
+    pub primary_tag: Option<PrimaryTag>,
     pub cover: Option<Image>,
     pub thumb: Option<Image>,
     /// The media items the body uses, by id; sizes and responsive sources are added to the
@@ -332,6 +390,8 @@ pub(crate) struct EntryData<'a> {
     pub reading_minutes: u32,
     pub cover: Option<&'a Image>,
     pub thumb: Option<&'a Image>,
+    /// The post's first tag, `null` when it has none; see [`PrimaryTagData`].
+    pub primary_tag: Option<PrimaryTagData<'a>>,
     /// The title's first letter or digit, upper-cased (quotes, punctuation, emoji and flags
     /// skipped); empty when it has none. A card without a cover shows it.
     pub initial: String,
@@ -540,4 +600,19 @@ mod tests {
             "\u{3042}\u{3044}\u{3046}\u{3048}\u{304a}\u{304b}\u{304d}\u{304f}\u{3051}\u{3053}\u{2026}"
         );
     }
+}
+
+#[derive(Serialize)]
+pub(crate) struct PageData<'a> {
+    pub kind: &'static str,
+    pub lang: &'a str,
+    /// The page language's own name.
+    pub language_name: String,
+    /// The language switcher; empty when the site has one language.
+    pub languages: Vec<LanguageLink>,
+    pub dir: &'static str,
+    pub description: &'a str,
+    pub canonical: &'a str,
+    /// `page.seo.title`, `og_type`, `image`, `published`, `alternates`, `json_ld`.
+    pub seo: crate::seo::Seo,
 }

@@ -136,6 +136,7 @@
   "scheduled-on-time.test.mjs": 40.2,
   "search-cache.test.mjs": 29.9,
   "search.test.mjs": 23.9,
+  "sections.test.mjs": 23,
   "series.test.mjs": 24,
   "shards.test.mjs": 0.1,
   "site-timezone.test.mjs": 24.9,
@@ -326,6 +327,7 @@
    "stats.test.mjs",
    "syslog.test.mjs",
    "this-year.test.mjs",
+   "sections.test.mjs",
    "upgrade.test.mjs"
   ],
   "8": [

@@ -869,6 +869,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
             id: a,
             slug: "rust".into(),
             name: "Rust".into(),
+            section_order: None,
         }),
     )?;
     eq!(
@@ -893,6 +894,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
                 id: a,
                 slug: "rust-lang".into(),
                 name: "Rust lang".into(),
+                section_order: None,
             },
             T0,
         )
@@ -915,6 +917,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
                 id: a,
                 slug: "b".into(),
                 name: "x".into(),
+                section_order: None,
             },
             T0,
         )
@@ -929,6 +932,7 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
                 id: missing,
                 slug: "q".into(),
                 name: "q".into(),
+                section_order: None,
             },
             T0,
         )
@@ -956,9 +960,9 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
     p.tag_ids = vec![t_live];
     let p = save(db, p).await?;
     eq!(
-        "tag_ids ascending, deduplicated",
+        "tag_ids in the writer's order, deduplicated",
         ok("get_post", db.get_post(d).await)?.tag_ids,
-        asc(&[t_draft, t_live]),
+        vec![t_live, t_draft],
     )?;
     let (got, names) = ok(
         "get_post_with_tag_names",
@@ -993,6 +997,7 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
         id,
         slug: slug.into(),
         name: slug.to_uppercase(),
+        section_order: None,
     };
     ok(
         "update_tag (draft only)",

@@ -10,12 +10,8 @@ use plumblog_store::{
 
 use super::comments::COMMENT_COLS;
 use super::posts::{POST_COLS, SUMMARY_COLS};
+use super::tag_order::READER_TAGS_COL as TAGS_COL;
 use super::users::USER_COLS;
-
-/// Tags of `p` as JSON `[[id, slug, name], ...]`: names may hold any character, so no
-/// separator-joined list. JSON order is not relied on; `read_tags` sorts by id.
-const TAGS_COL: &str = "(SELECT json_group_array(json_array(t.id, t.slug, t.name)) \
-     FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id)";
 
 /// The post's series slug and title, NULL without one: its primary key, once, on the post page.
 const SERIES_COLS: &str = "(SELECT s.slug FROM series s WHERE s.id = p.series_id), \
@@ -271,9 +267,9 @@ pub(super) fn top_tags() -> String {
     let links = TAG_COUNT_CAP + 1;
     let total = TOP_TAGS + 1;
     format!(
-        "SELECT b.total, c.id, c.slug, c.name, c.packed FROM \
+        "SELECT b.total, c.id, c.slug, c.name, c.section_order, c.packed FROM \
          (SELECT COUNT(*) AS total FROM (SELECT 1 FROM tags LIMIT {total})) b \
-         LEFT JOIN (SELECT t.id, t.slug, t.name, \
+         LEFT JOIN (SELECT t.id, t.slug, t.name, t.section_order, \
            (SELECT COUNT(*) * {PACK} + COUNT(p.id) FROM \
              (SELECT post_id FROM post_tags WHERE tag_id = t.id ORDER BY post_id DESC LIMIT {links}) l \
              LEFT JOIN posts p ON p.id = l.post_id AND p.kind = 'post' AND p.status <> 'trashed') \
@@ -775,7 +771,7 @@ fn has_series_listed(lang: &str) -> String {
 }
 
 /// Related posts of post `?`, bounded. For each of the post's first [`RELATED_TAGS`] tags (an
-/// arm per tag: `OFFSET i` of its `post_tags` primary key) the [`RELATED_PER_TAG`] last created
+/// arm per tag: `OFFSET i` of `post_tags_order`, the post's order) the [`RELATED_PER_TAG`] last created
 /// posts with the tag (`post_tags_tag` read backwards, a LIMIT); those candidates are looked up
 /// by primary key, filtered (published post, same language, not a translation), grouped per post
 /// and ranked by shared tags, then date. Binds the post id once per arm, once for the post
@@ -794,7 +790,8 @@ fn related_from(candidate: &str) -> String {
     let arm = |i: usize| {
         format!(
             "SELECT * FROM (SELECT pt.post_id FROM post_tags pt WHERE pt.tag_id = \
-             (SELECT tag_id FROM post_tags WHERE post_id = ? ORDER BY tag_id LIMIT 1 OFFSET {i}) \
+             (SELECT tag_id FROM post_tags WHERE post_id = ? ORDER BY position, tag_id \
+             LIMIT 1 OFFSET {i}) \
              ORDER BY pt.post_id DESC LIMIT {RELATED_PER_TAG})"
         )
     };
@@ -848,7 +845,7 @@ pub(super) fn counted(table: &str, key: &str, outer: &str) -> String {
     format!("COALESCE((SELECT SUM(posts) FROM {table} c WHERE c.{key} = {outer}.id), 0)")
 }
 
-/// The tag columns of an admin list plus the post count (4th column).
+/// The tag columns of an admin list plus the post count (right after them).
 pub(super) fn tag_cols_counted(cols: &str) -> String {
     format!("{cols}, {}", counted("tag_counts", "tag_id", "tags"))
 }
@@ -863,7 +860,7 @@ pub(super) fn series_cols_counted(cols: &str) -> String {
 
 /// Tags most used first, then display-name order, `LIMIT ? OFFSET ?`. Reads every tag and its
 /// counter rows (tags x languages), sorts them, and returns the page: bounded by the number of
-/// tags, never by posts. `cols`: id, slug, name; the count is the 4th column.
+/// tags, never by posts. `cols`: the tag columns; the count follows them.
 pub(super) fn tags_by_posts(cols: &str) -> String {
     format!(
         "SELECT {} AS n FROM tags ORDER BY n DESC, sort_key, id LIMIT ? OFFSET ?",
@@ -935,6 +932,15 @@ pub(in crate::d1) mod plans {
              ALTER TABLE comments ADD COLUMN reply_to_id INTEGER; \
              ALTER TABLE comments ADD COLUMN edited_at INTEGER; \
              ALTER TABLE comments ADD COLUMN edit_locked INTEGER NOT NULL DEFAULT 0;",
+        )
+        .unwrap();
+        // The tag order and section column of 0042 the reads name (its triggers need a later `site`).
+        c.execute_batch(
+            "ALTER TABLE post_tags ADD COLUMN position INTEGER NOT NULL DEFAULT 0; \
+             CREATE INDEX post_tags_order ON post_tags (post_id, position, tag_id); \
+             ALTER TABLE tags ADD COLUMN section_order INTEGER; \
+             CREATE INDEX tags_section ON tags (section_order, id) \
+               WHERE section_order IS NOT NULL;",
         )
         .unwrap();
         // Rows, so the plan is the one a site with posts gets (no ANALYZE: D1 has none to
@@ -1015,7 +1021,7 @@ pub(in crate::d1) mod plans {
             "get_post_with_tag_names",
             &sql,
             &[
-                "SEARCH pt USING PRIMARY KEY (post_id=?)",
+                "SEARCH pt USING COVERING INDEX post_tags_order (post_id=?)",
                 "SEARCH t USING INTEGER PRIMARY KEY",
             ],
             false,
@@ -1338,7 +1344,7 @@ pub(in crate::d1) mod plans {
                    author_id, title, markdown, html, created_at, updated_at, series_id) \
                  SELECT i, 'post', i, 'en', 's' || i, 'published', i * 1000, 1, 't', 'm', 'h', i, i, \
                    i % {series} + 1 FROM n; \
-                 INSERT INTO post_tags SELECT id, id % {tags} + 1 FROM posts;"
+                 INSERT INTO post_tags (post_id, tag_id) SELECT id, id % {tags} + 1 FROM posts;"
             ))
             .unwrap();
             let (rows, steps) = work(&c, &tag_counts(), &[text("en"), int(500)]);
@@ -1376,8 +1382,8 @@ pub(in crate::d1) mod plans {
         let c = db();
         c.execute_batch(
             "INSERT INTO tags (id, slug, name) VALUES (1, 'notes', 'Notes'), (2, 'rare', 'Rare'); \
-             INSERT INTO post_tags SELECT id, 1 FROM posts; \
-             INSERT INTO post_tags VALUES (1, 2), (1961, 2);",
+             INSERT INTO post_tags (post_id, tag_id) SELECT id, 1 FROM posts; \
+             INSERT INTO post_tags (post_id, tag_id) VALUES (1, 2), (1961, 2);",
         )
         .unwrap();
         let mut args = vec![int(1); RELATED_TAGS + 1];
@@ -1436,7 +1442,7 @@ pub(in crate::d1) mod plans {
              SELECT i, 'post', i, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 's' || i, \
                'published', i * 1000, 1, 't', 'm', 'h', i, i, \
                CASE WHEN i % 2 = 0 THEN 1 END FROM n; \
-             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE lang = 'vi'; \
+             INSERT INTO post_tags (post_id, tag_id) SELECT id, 1 FROM posts WHERE lang = 'vi'; \
              INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '\"by_lang\"', 1);",
         )
         .unwrap();
@@ -1463,7 +1469,7 @@ pub(in crate::d1) mod plans {
         // Exact: the oldest `en` post alone gets the tag and the series, behind 9,999 newer
         // `en` posts with neither (the window used to miss it).
         c.execute_batch(
-            "INSERT INTO post_tags VALUES (1, 1); UPDATE posts SET series_id = 1 WHERE id = 1;",
+            "INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1); UPDATE posts SET series_id = 1 WHERE id = 1;",
         )
         .unwrap();
         let (got, steps) = presence(&c, "en");
@@ -1491,7 +1497,7 @@ pub(in crate::d1) mod plans {
         let c = db();
         c.execute_batch(
             "INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
-             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE id % 3 = 0;",
+             INSERT INTO post_tags (post_id, tag_id) SELECT id, 1 FROM posts WHERE id % 3 = 0;",
         )
         .unwrap();
         check(
@@ -2221,7 +2227,7 @@ pub(in crate::d1) mod plans {
         assert_eq!(row, [COUNT_CAP; 4]);
         let mut st = c.prepare(&top_tags()).unwrap();
         let rows: Vec<(i64, i64)> = st
-            .query_map([], |r| Ok((r.get(0)?, r.get(4)?)))
+            .query_map([], |r| Ok((r.get(0)?, r.get(5)?)))
             .unwrap()
             .map(Result::unwrap)
             .collect();
@@ -2264,7 +2270,7 @@ pub(in crate::d1) mod plans {
                's' || i, 'published', (i * 37 % 1000) * 1000 + i, 1, 't', 'm', 'h', i, i, \
                i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i, \
                CASE WHEN i % 2 = 1 THEN (i + 1) / 2 END FROM n; \
-             INSERT INTO post_tags SELECT id, 1 FROM posts; \
+             INSERT INTO post_tags (post_id, tag_id) SELECT id, 1 FROM posts; \
              INSERT INTO posts_fts (rowid, title, body) SELECT id, 'walrus', 'common' FROM posts;";
 
     fn bilingual_site() -> Connection {
@@ -2316,9 +2322,10 @@ pub(in crate::d1) mod plans {
 
     /// Listings that show each translation group once, on `bilingual_site` (600 groups):
     /// the steps of each page (count + rows), printed (`--nocapture`), against a bound just
-    /// above the measured value: home 909 (p1) and 1,029 (p5), tag 901, series 917, author 901
-    /// (half the posts with a cover, read with the row: 763, 883, 755, 765 and 755 without),
-    /// search 23,032, `/tag` and `/series` index 21 and 22. The same pages listing one
+    /// above the measured value: home 1,119 (p1) and 1,239 (p5), tag 1,111, series 1,127, author
+    /// 1,111 (909, 1,029, 901, 917 and 901 before 0042's ordered tag read, about 21 a row; half
+    /// the posts with a cover, read with the row: 763, 883, 755, 765 and 755 without), search
+    /// 23,806 (23,032 before 0042), `/tag` and `/series` index 21 and 22. The same pages listing one
     /// language only (before) cost: home 2,265 and 2,385, tag 24,346, series 3,974, author
     /// 2,259, search 13,753. D1's own rows read: selftest
     /// `d1_grouped_listings_read_a_bounded_number_of_rows`.
@@ -2326,21 +2333,21 @@ pub(in crate::d1) mod plans {
     fn grouped_listings_read_a_bounded_number_of_rows() {
         let c = bilingual_site();
         let cases = [
-            ("home en p1", ReaderFilter::Home("en"), 0, 950),
-            ("home en p5", ReaderFilter::Home("en"), 40, 1_070),
-            ("home vi p1", ReaderFilter::Home("vi"), 0, 950),
-            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 950),
+            ("home en p1", ReaderFilter::Home("en"), 0, 1_150),
+            ("home en p5", ReaderFilter::Home("en"), 40, 1_270),
+            ("home vi p1", ReaderFilter::Home("vi"), 0, 1_150),
+            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 1_150),
             (
                 "series en p1",
                 ReaderFilter::Series(SeriesId(1), "en"),
                 0,
-                950,
+                1_150,
             ),
             (
                 "author en p1",
                 ReaderFilter::Author(plumblog_model::UserId(1), "en"),
                 0,
-                950,
+                1_150,
             ),
         ];
         for (name, f, offset, most) in cases {
@@ -2360,7 +2367,7 @@ pub(in crate::d1) mod plans {
         let (n, steps) = work(&c, &search(), &args);
         println!("search en: {steps} steps ({n} rows)");
         assert_eq!(n, 21);
-        assert!(steps < 24_000, "search: {steps} steps");
+        assert!(steps < 24_500, "search: {steps} steps");
         for (name, sql) in [
             ("tag index", tag_counts()),
             ("series index", series_counts()),
@@ -2408,7 +2415,7 @@ pub(in crate::d1) mod plans {
                    's' || i, 'published', (i * 37 % {n}) * 1000 + i, 1, 't', 'm', 'h', i, i, \
                    i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i, \
                    CASE WHEN i % 2 = 1 THEN (i + 1) / 2 END FROM n; \
-                 INSERT INTO post_tags SELECT id, 1 FROM posts;",
+                 INSERT INTO post_tags (post_id, tag_id) SELECT id, 1 FROM posts;",
                 half = n / 2
             ))
             .unwrap();

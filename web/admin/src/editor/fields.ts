@@ -16,6 +16,7 @@ import { t } from "../i18n";
 import { nameOf, refuseFile, sizedSrc } from "../media/logic";
 import { closePop, errorHint, limitText, openPop } from "../ui";
 import { type TagCache, mountTagPicker, newTagCache } from "../tags/pick";
+import { loadSections, tagChip } from "./tag-chip";
 import { EXCERPT_COUNT_FROM, EXCERPT_MAX, excerptLines, excerptPlaceholder } from "./fields-logic";
 import { libraryContent } from "./library";
 import type { Fields } from "./meta";
@@ -24,6 +25,9 @@ import type { Fields } from "./meta";
 export interface FieldsUi {
   /** Tag list pages the picker read, kept while the editor is open. */
   tagCache: TagCache;
+  /** Ids of the site's sections (a chip says so in its name), read once; `sectionsAsked` guards the read. */
+  sections: Set<number>;
+  sectionsAsked: boolean;
   /**
    * Names of tags on the post, by id: the editor's map of `tag_names` from the server copies
    * (index.ts), plus picks and creates; `GET /api/v1/tags/{id}` only for ids none of those named
@@ -53,7 +57,7 @@ export interface FieldsHost {
   offline(): boolean;
 }
 
-export const newFieldsUi = (names = new Map<number, string>()): FieldsUi => ({ tagCache: newTagCache(), names, nameState: new Map(), covers: new Map() });
+export const newFieldsUi = (names = new Map<number, string>()): FieldsUi => ({ tagCache: newTagCache(), sections: new Set(), sectionsAsked: false, names, nameState: new Map(), covers: new Map() });
 
 const errLine = (id: string): HTMLElement => {
   const p = h("p", { class: "err", id, role: "alert" });
@@ -105,6 +109,15 @@ function tagsField(host: FieldsHost): HTMLElement {
     picker.input.focus();
     picker.refresh();
   };
+  /** Moves a chip one place; the code for it loads on the first move. */
+  const move = (id: number, d: -1 | 1) =>
+    void import("./tag-move").then(
+      (m) => m.moveTag({ tags: host.fields().tags, names: ui.names, well, set: (tags) => host.setFields({ tags }), redraw: chips }, id, d),
+      (e: unknown) => {
+        console.error("admin editor: loading the tag mover failed", e);
+        say(err, t("admin.state.network_hint"));
+      },
+    );
   const picker = mountTagPicker(well, {
     api: host.api,
     id: "pf-tags",
@@ -116,6 +129,7 @@ function tagsField(host: FieldsHost): HTMLElement {
     cache: ui.tagCache,
     onChange: (tag) => {
       ui.names.set(tag.id, tag.name);
+      if (tag.section) ui.sections.add(tag.id);
       const cur = host.fields().tags;
       if (!cur.includes(tag.id)) host.setFields({ tags: [...cur, tag.id] });
       chips();
@@ -128,6 +142,7 @@ function tagsField(host: FieldsHost): HTMLElement {
     },
   });
   picker.input.setAttribute("aria-describedby", err.id);
+  const order = h("p", { class: "hint", id: "pf-tags-order" }, t("admin.editor.fields.tags_order_hint"));
   function chips(): void {
     if (!well.isConnected && drawn) return; // the panel closed or was redrawn
     for (const old of well.querySelectorAll(":scope > .tag")) old.remove();
@@ -144,15 +159,7 @@ function tagsField(host: FieldsHost): HTMLElement {
       const loading = name === undefined && (state === undefined || state === "asked");
       pending ||= loading;
       const label = name ?? (loading ? "\u2026" : state === "gone" ? t("admin.editor.fields.tag_gone", n) : t("admin.editor.fields.tag_unknown", n));
-      well.insertBefore(
-        h(
-          "span",
-          { class: state === "gone" ? "tag gone" : "tag" },
-          h("span", {}, label),
-          h("button", { type: "button", class: "ib", "aria-label": t("admin.editor.fields.tag_remove", { name: label }), onclick: () => remove(id) }, icon("close")),
-        ),
-        picker.input,
-      );
+      well.insertBefore(tagChip({ id, label, index: ids.indexOf(id), total: ids.length, section: ui.sections.has(id), gone: state === "gone", hint: "pf-tags-order", move, remove }), picker.input);
     }
     // A name still loading holds the whole row out of sight (its frame keeps at least one control
     // row): the chips then show at once, never one by one pushing the input along.
@@ -160,14 +167,16 @@ function tagsField(host: FieldsHost): HTMLElement {
     const goneText = t("admin.editor.fields.tags_gone");
     if (gone) say(err, goneText);
     else if (err.textContent === goneText) say(err, "");
+    order.hidden = ids.length < 2;
     loadNames(ui, host.api, ids, chips);
+    if (ids.length) void loadSections(ui, host.api, chips);
   }
   // A new draw asks again for names that failed (offline then); deleted ones stay known as such.
   for (const [id, state] of ui.nameState) if (state === "failed") ui.nameState.delete(id);
   let drawn = false;
   chips();
   drawn = true;
-  return h("div", { class: "prow" }, h("label", { class: "k", for: "pf-tags" }, t("admin.editor.fields.tags")), well, err);
+  return h("div", { class: "prow" }, h("label", { class: "k", for: "pf-tags" }, t("admin.editor.fields.tags")), well, err, order);
 }
 
 /* ---------- series ---------- */

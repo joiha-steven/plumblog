@@ -306,6 +306,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tagchip { background: var(--field); border-color: var(--line); color: var(--muted); }
 .tag .ib, .tagchip .ib { width: var(--chip-ib); height: var(--chip-ib); }
 .tag .ib svg, .tagchip .ib svg { width: var(--icon-sm); height: var(--icon-sm); }
+/* A post's tags are ordered: the first (primary) says so in words and has a heavier edge; the move keys point along the row. */
+.tag.primary { box-shadow: var(--ctl-ring-strong), var(--sh-rest); }
+.tag-flag { font: var(--type-label); color: var(--muted); flex: none; }
+.ib.flip svg { transform: scaleX(-1); }
+/* Section keys: a full touch box; `edge` lines the last icon up with the rows' menu key (a smaller box, same right edge); `flat` drops a row's minimum height. */
+.ib.tall { width: var(--ctl-tall); height: var(--ctl-tall); }
+.ib.edge { margin-right: calc((var(--ctl) - var(--ctl-tall)) / 2); }
+.row.flat { min-height: 0; }
 
 /* ===== App shell: sidebar, rail on tablets, floating glass bar on phones ===== */
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; }
@@ -473,7 +481,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .row, .colhead { display: grid; grid-template-columns: minmax(0, 1fr) var(--col-status) var(--col-date) var(--col-lang); gap: var(--sp-16); }
 .row { align-items: center; padding: var(--sp-12); min-height: var(--row-h); border-radius: var(--r-12); color: inherit; text-decoration: none; background-color: var(--surface); }
 /* Trashed rows: the row link plus a Restore button beside it (never inside the link), on one surface. */
-.row-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; padding-right: var(--sp-12); border-radius: var(--r-12); background-color: var(--surface); }
+.row-act { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: var(--sp-8); align-items: center; padding-right: var(--sp-12); border-radius: var(--r-12); background-color: var(--surface); }
 .row-act .row { background-color: transparent; }
 /* A row that is not a link (series, redirects): no hover or press look, its actions are the "more" (three dots) beside it. */
 .row.still:is(.is-hover, :active, .is-press) { --ov: transparent; --raise: var(--sh-none); transform: none; }

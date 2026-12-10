@@ -2,8 +2,8 @@
 
 use crate::data::{
     Alternate, Body, CommentItem, CommentItemData, Comments, CommentsData, EntryData, IndexItem,
-    LangLabel, LanguageLink, LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem,
-    cut_words, toc_tree,
+    LangLabel, LanguageLink, LinkData, PageData, PageInfo, Post, PostData, PrimaryTagData,
+    RelatedData, SectionLink, Site, TagData, YearItem, cut_words, toc_tree,
 };
 use crate::date::{Calendar, DateStyle};
 use crate::keys;
@@ -807,7 +807,7 @@ impl Theme {
     /// Template kind, meta description and template data for one body.
     fn body_data<'b>(&self, site: &Site, body: &Body<'b>, lang: &str) -> (PageKind, String, Value) {
         let zone = self.calendar(site);
-        let entries = |posts: &[&'b Post]| self.entries(posts, lang, zone);
+        let entries = |posts: &[&'b Post]| self.entries(posts, lang, zone, &site.sections);
         match body {
             Body::Home {
                 posts,
@@ -827,7 +827,7 @@ impl Theme {
                 prev,
                 next,
                 comments,
-            } => self.post_data(post, *prev, *next, *comments, lang, zone),
+            } => self.post_data(post, *prev, *next, *comments, lang, (zone, &site.sections)),
             Body::Tag {
                 tag,
                 posts,
@@ -838,6 +838,7 @@ impl Theme {
                 site,
                 TagData {
                     tag,
+                    is_section: site.sections.iter().any(|s| s.url == tag.url),
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
@@ -917,7 +918,8 @@ impl Theme {
     ) -> SearchData<'a> {
         SearchData {
             query,
-            results: self.entries(posts, lang, zone),
+            // Found posts carry no tags, so no primary tag to match with the sections.
+            results: self.entries(posts, lang, zone, &[]),
             more,
         }
     }
@@ -930,11 +932,11 @@ impl Theme {
         next: Option<&Post>,
         comments: Option<&Comments>,
         chrome: &str,
-        zone: Calendar,
+        (zone, sections): (Calendar, &[SectionLink]),
     ) -> (PageKind, String, Value) {
         // The page's chrome language dates the post too: on a not-translated page the body is
         // the original's, but every string around it is the page's.
-        let entry = self.entry_in(post, chrome, zone);
+        let entry = self.entry_in(post, chrome, zone, sections);
         let description = entry.excerpt.clone();
         let html = crate::body::html(
             &post.body.html,
@@ -1034,8 +1036,17 @@ impl Theme {
 
     /// Rows dated in the page's language `lang`: a row in another language (an untranslated
     /// original) keeps its own words, but its date sits in the page's meta line.
-    fn entries<'a>(&self, posts: &[&'a Post], lang: &str, zone: Calendar) -> Vec<EntryData<'a>> {
-        posts.iter().map(|p| self.entry_in(p, lang, zone)).collect()
+    fn entries<'a>(
+        &self,
+        posts: &[&'a Post],
+        lang: &str,
+        zone: Calendar,
+        sections: &[SectionLink],
+    ) -> Vec<EntryData<'a>> {
+        posts
+            .iter()
+            .map(|p| self.entry_in(p, lang, zone, sections))
+            .collect()
     }
 
     fn date_display(&self, lang: &str, date: (i32, u32, u32), cal: Calendar) -> String {
@@ -1099,7 +1110,13 @@ impl Theme {
     }
 
     /// One post row, its date written in `date_lang`.
-    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str, zone: Calendar) -> EntryData<'a> {
+    fn entry_in<'a>(
+        &self,
+        post: &'a Post,
+        date_lang: &str,
+        zone: Calendar,
+        sections: &[SectionLink],
+    ) -> EntryData<'a> {
         let (year, month, day) = zone.civil(post.published_at);
         let excerpt_words = self
             .look
@@ -1126,6 +1143,10 @@ impl Theme {
             reading_minutes: minutes,
             cover: post.cover.as_ref(),
             thumb: post.thumb.as_ref(),
+            primary_tag: post
+                .primary_tag
+                .as_ref()
+                .map(|t| PrimaryTagData::of(t, sections)),
             initial: crate::data::initial(&post.title),
             versions: self.lang_labels(post, date_lang),
         }
@@ -1162,21 +1183,6 @@ struct Context<'a> {
 }
 
 #[derive(Serialize)]
-struct PageData<'a> {
-    kind: &'static str,
-    lang: &'a str,
-    /// The page language's own name.
-    language_name: String,
-    /// The language switcher; empty when the site has one language.
-    languages: Vec<LanguageLink>,
-    dir: &'static str,
-    description: &'a str,
-    canonical: &'a str,
-    /// `page.seo.title`, `og_type`, `image`, `published`, `alternates`, `json_ld`.
-    seo: crate::seo::Seo,
-}
-
-#[derive(Serialize)]
 struct ThemeData<'a> {
     css: &'a str,
     js: &'a [String],
@@ -1210,14 +1216,6 @@ struct PostPage<'a> {
     /// Absent (not null) when comments are off, so `{% if comments %}` reads naturally.
     #[serde(skip_serializing_if = "Option::is_none")]
     comments: Option<CommentsData<'a>>,
-}
-
-#[derive(Serialize)]
-struct TagData<'a> {
-    tag: &'a crate::Link,
-    posts: Vec<EntryData<'a>>,
-    older_url: Option<&'a str>,
-    newer_url: Option<&'a str>,
 }
 
 /// A series page's template data; its own description is the page's, else the site's.

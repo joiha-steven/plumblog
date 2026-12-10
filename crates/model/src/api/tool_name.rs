@@ -73,6 +73,8 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::PostDelete => Some("post_delete"),
         RouteId::TagList => Some("tag_list"),
         RouteId::TagTop => Some("tag_top"),
+        RouteId::TagSections => Some("tag_sections"),
+        RouteId::TagSectionsSet => Some("tag_sections_set"),
         RouteId::TagGet => Some("tag_get"),
         RouteId::TagCreate => Some("tag_create"),
         RouteId::TagUpdate => Some("tag_update"),

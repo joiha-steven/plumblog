@@ -70,9 +70,9 @@ function seed(base) {
      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at, series_id, series_position)
      SELECT ${base} + i, 'post', ${base} + (i + 1) / 2, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 'c${base}-' || i, 'published', ${T - DAY} + i, 1,
             'Post ' || i, 'Words.', '<p>Words.</p>', ${T}, ${T}, CASE WHEN i % 3 = 0 THEN ${base} END, i FROM s;
-     INSERT OR IGNORE INTO post_tags SELECT id, ${base} + id % 50 + 1 FROM posts WHERE id > ${base} AND id <= ${base} + 2000;
-     INSERT OR IGNORE INTO post_tags SELECT id, ${base} + (id * 7) % 50 + 1 FROM posts WHERE id > ${base} AND id <= ${base} + 2000;
-     INSERT OR IGNORE INTO post_tags SELECT id, ${base} + (id * 13) % 50 + 1 FROM posts WHERE id > ${base} AND id <= ${base} + 2000;`,
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, ${base} + id % 50 + 1 FROM posts WHERE id > ${base} AND id <= ${base} + 2000;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, ${base} + (id * 7) % 50 + 1 FROM posts WHERE id > ${base} AND id <= ${base} + 2000;
+     INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, ${base} + (id * 13) % 50 + 1 FROM posts WHERE id > ${base} AND id <= ${base} + 2000;`,
   );
 }
 
@@ -100,8 +100,8 @@ async function writes(base, languages = true) {
   d1Exec(
     w.state,
     `INSERT INTO tags (id, slug, name) VALUES (${base + 90}, 'm${base}', 'M'), (${base + 91}, 'n${base}', 'N');
-     INSERT INTO post_tags SELECT id, ${base + 90} FROM posts WHERE id > ${base} AND id <= ${base} + 2000;
-     INSERT INTO post_tags SELECT id, ${base + 91} FROM posts WHERE id > ${base} AND id <= ${base} + 2000 AND id % 5 = 0;`,
+     INSERT INTO post_tags (post_id, tag_id) SELECT id, ${base + 90} FROM posts WHERE id > ${base} AND id <= ${base} + 2000;
+     INSERT INTO post_tags (post_id, tag_id) SELECT id, ${base + 91} FROM posts WHERE id > ${base} AND id <= ${base} + 2000 AND id % 5 = 0;`,
   );
   await run("tag merge, 2,000 posts", () => ok("POST", `/tags/${base + 90}/merge`, { into: base + 91 }));
   // The language changes spend the day's D1 budget (the guard refuses a third round): the

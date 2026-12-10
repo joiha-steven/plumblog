@@ -65,9 +65,9 @@ pub fn site_of(exec: impl Fn(&str), posts: usize) {
            CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 'p' || i, \
            CASE WHEN i % 10 = 0 THEN 'draft' ELSE 'published' END, i, 900, 't', 'm', 'h', \
            i, i, CASE WHEN i % 3 = 0 THEN i % 5 + 1 END, i FROM n; \
-         INSERT OR IGNORE INTO post_tags SELECT id, id % 50 + 1 FROM posts; \
-         INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 50 + 1 FROM posts; \
-         INSERT OR IGNORE INTO post_tags SELECT id, (id * 13) % 50 + 1 FROM posts;"
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, id % 50 + 1 FROM posts; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 7) % 50 + 1 FROM posts; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 13) % 50 + 1 FROM posts;"
     ));
 }
 
@@ -188,7 +188,7 @@ fn a_worker_write_meanwhile_is_kept() {
         "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
          author_id, title, markdown, html, created_at, updated_at) VALUES (9001, 'post', 3, \
          'fr', 'n', 'published', 1, 900, 't', 'm', 'h', 1, 1); \
-         INSERT INTO post_tags VALUES (9001, 2), (9001, 9);"
+         INSERT INTO post_tags (post_id, tag_id) VALUES (9001, 2), (9001, 9);"
             .into(),
     ));
     fake.state().after_query.push((

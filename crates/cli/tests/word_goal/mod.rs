@@ -53,8 +53,8 @@ fn seed(conn: &Connection, n: usize) {
            author_id, title, markdown, html, created_at, updated_at, series_id, series_position) \
            SELECT i, 'post', i, 'en', 'p' || i, 'published', i * 1000, 1, 't', 'm', 'h', i, i, \
            CASE WHEN i % 4 = 0 THEN i % 5 + 1 END, i FROM k; \
-         INSERT INTO post_tags SELECT id, id % 50 + 1 FROM posts; \
-         INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 50 + 1 FROM posts;",
+         INSERT INTO post_tags (post_id, tag_id) SELECT id, id % 50 + 1 FROM posts; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, (id * 7) % 50 + 1 FROM posts;",
         n + 9
     ))
     .unwrap();

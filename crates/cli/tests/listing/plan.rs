@@ -523,6 +523,8 @@ fn dirty_rebuild_reads_only_the_dirty_groups() {
                     assert!(
                         rest.contains("PRIMARY KEY (grp=? AND lang=?")
                             || rest.contains("PRIMARY KEY (post_id=?")
+                            // A post's links, in its order (0042): the same seek by post.
+                            || rest.contains("COVERING INDEX post_tags_order (post_id=?")
                             || rest.contains("INTEGER PRIMARY KEY (rowid=?)")
                             || (t == "s " && rest == "USING PRIMARY KEY (lang=?)"),
                         "{name}: {d:?} is not a seek by group\n{detail}"

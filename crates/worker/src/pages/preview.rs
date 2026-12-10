@@ -55,6 +55,7 @@ pub async fn preview(
         footer: Some(footer),
         menu: RefCell::new(None),
         menu_read: Cell::new(false),
+        sections: RefCell::new((String::new(), Vec::new())),
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();

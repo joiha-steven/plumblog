@@ -93,6 +93,7 @@ export const ERROR_CODES = [
   "update.probe_refused",
   "update.rollback_first",
   "setup.secret_weak",
+  "section.limit_reached",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -346,6 +347,8 @@ export interface TagUse {
   id: number;
   slug: string;
   name: string;
+  section: boolean;
+  section_order: number | null;
   posts: number;
   capped: boolean;
 }
@@ -965,6 +968,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "id": "integer",
     "slug": "string",
     "name": "string",
+    "section": "boolean",
+    "section_order": "integer|null",
     "posts": "integer",
     "capped": "boolean",
   },

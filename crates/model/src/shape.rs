@@ -248,6 +248,8 @@ const TAG_USE: &[Prop] = &[
     p("id", Ty::Int),
     p("slug", Ty::Str),
     p("name", Ty::Str),
+    p("section", Ty::Bool),
+    nullable("section_order", Ty::Int),
     p("posts", Ty::Int),
     p("capped", Ty::Bool),
 ];

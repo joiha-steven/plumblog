@@ -45,6 +45,34 @@ impl Index {
     }
 }
 
+/// What `site_menu_tags` must be; the API's 400 message and the reader's log line.
+pub const MENU_TAGS_EXPECTED: &str = "an array of up to 6 distinct positive tag ids";
+
+/// The tag ids of a `site_menu_tags` value, in order; `None` when it is not a JSON array of
+/// at most [`plumblog_model::api::MAX_MENU_TAGS`] distinct positive integers. The one rule the
+/// API checks a write with and the reader reads it by.
+#[must_use]
+pub fn parse_menu_tags(value_json: &str) -> Option<Vec<TagId>> {
+    use plumblog_auth::json::{Value, parse_document};
+    let doc = format!("{{\"v\":{value_json}}}");
+    let mut members = parse_document(doc.as_bytes(), doc.len()).ok()?;
+    let (Some((_, Value::Arr(items))), true) = (members.pop(), members.is_empty()) else {
+        return None;
+    };
+    if items.len() > plumblog_model::api::MAX_MENU_TAGS {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for item in items {
+        let Value::Int(n) = item else { return None };
+        if n < 1 || ids.contains(&TagId(n)) {
+            return None;
+        }
+        ids.push(TagId(n));
+    }
+    Some(ids)
+}
+
 /// The footer menu while `site_footer_menu` has no row: the links the footer always had.
 #[must_use]
 pub fn default_footer() -> Vec<MenuItem> {
@@ -144,7 +172,6 @@ fn url_ok(url: &str) -> bool {
 /// the API refuses it and a typo never reads as saved. `None` for a good value or another key.
 #[must_use]
 pub fn bad_value(key: &str, value: &str) -> Option<&'static str> {
-    use super::reader_db::{MENU_TAGS_EXPECTED, parse_menu_tags};
     use plumblog_model::api::{
         SITE_FOOTER_MENU_SETTING, SITE_MENU_SETTING, SITE_MENU_TAGS_SETTING,
     };
@@ -165,7 +192,7 @@ pub fn from_tags(ids: Vec<TagId>) -> Vec<MenuItem> {
 /// and reads as no menu (never the old tags in place of a bad `site_menu`).
 #[must_use]
 pub fn from_settings(menu: Option<&str>, tags: Option<&str>) -> Vec<MenuItem> {
-    use super::reader_db::{MENU_KEY, MENU_TAGS_EXPECTED, MENU_TAGS_KEY, parse_menu_tags};
+    use super::reader_db::{MENU_KEY, MENU_TAGS_KEY};
     if let Some(v) = menu {
         return parse_menu(v).unwrap_or_else(|| {
             super::warn(&format!(
