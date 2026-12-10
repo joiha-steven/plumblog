@@ -12,6 +12,7 @@ use crate::plugin::Plugin;
 pub use crate::problem::ThemeError;
 use crate::problem::{Problem, ProblemKind};
 use crate::theme_css::{VALUE, load_css};
+use crate::theme_fonts::{Fonts, faces_of, vars_of};
 use crate::{PageKind, SLOTS, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
@@ -84,37 +85,6 @@ struct EngineAsked {
 }
 
 #[derive(Default, Deserialize)]
-struct Fonts {
-    faces: Option<String>,
-    /// The typography engine's output for the theme's `[typography]`, written into the JSON
-    /// when `theme.toml` was converted (`crate::convert`): the Worker never runs the engine.
-    /// The font rules (`{{fonts}}` for the URLs) and the variable block; the engine also fills
-    /// `preload` and `preload_by_lang` here.
-    #[serde(default)]
-    faces_css: Option<String>,
-    #[serde(default)]
-    vars_css: Option<String>,
-    /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
-    #[serde(default)]
-    editor_css: Option<String>,
-    /// The admin ships this set's font files already: the editor CSS leaves the rules out.
-    #[serde(default)]
-    editor_baked: bool,
-    #[serde(default)]
-    preload: Vec<String>,
-    #[serde(default)]
-    preload_by_lang: BTreeMap<String, Vec<String>>,
-}
-
-impl Fonts {
-    /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
-    fn editor_sheet(&self, fonts_url: &str) -> String {
-        let (vars, faces) = (self.editor_css.as_deref(), self.faces_css.as_deref());
-        crate::editor_css::for_theme(vars, faces, self.editor_baked, fonts_url)
-    }
-}
-
-#[derive(Default, Deserialize)]
 struct Js {
     #[serde(default)]
     files: Vec<String>,
@@ -151,6 +121,8 @@ pub(crate) struct Shared {
     styles: BTreeMap<String, String>,
     preload: Vec<String>,
     preload_by_lang: BTreeMap<String, Vec<String>>,
+    /// A style choice's own type (`[typography.styles]`), by `option:value`.
+    style_fonts: BTreeMap<String, Fonts>,
     js: Vec<String>,
     catalogs: Arc<Catalogs>,
     plugins: Vec<PluginInfo>,
@@ -185,6 +157,8 @@ struct Look {
     values: BTreeMap<String, Json>,
     js: Vec<String>,
     plugins: Vec<ActivePlugin>,
+    /// The picked style choice's key in `Shared::style_fonts`, when it has its own type.
+    fonts: Option<String>,
 }
 
 /// An enabled plugin as its partials see it (`plugin.name`, `plugin.options`).
@@ -321,7 +295,27 @@ pub struct PluginMeta {
     pub author: Option<String>,
 }
 
+impl Shared {
+    /// `option:value` when that style choice has its own type.
+    fn style_fonts_key(&self, option: &str, value: &str) -> Option<String> {
+        let key = format!("{option}:{value}");
+        self.style_fonts.contains_key(&key).then_some(key)
+    }
+}
+
 impl Theme {
+    /// The preload lists of the picked style's type, else the theme's.
+    fn preload_lists(&self) -> (&[String], &BTreeMap<String, Vec<String>>) {
+        let own = self
+            .look
+            .fonts
+            .as_deref()
+            .and_then(|k| self.shared.style_fonts.get(k));
+        own.map_or((&self.shared.preload, &self.shared.preload_by_lang), |f| {
+            (&f.preload, &f.preload_by_lang)
+        })
+    }
+
     /// Loads `theme`, taking any template or locale key it lacks from `default` (the default
     /// theme; `None` when loading the default theme itself), with every option at its
     /// default. `plugins` are the bundled plugins that loaded; none is enabled until
@@ -437,6 +431,7 @@ impl Theme {
                 .iter()
                 .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
                 .collect(),
+            style_fonts: manifest.fonts.for_styles(&asset),
             js: manifest.js.files.iter().map(|p| asset(p)).collect(),
             catalogs,
             plugins: infos,
@@ -693,8 +688,9 @@ impl Theme {
     ) -> Result<Report, ThemeError> {
         let lang = page.lang.as_str();
         let (kind, description, data) = self.body_data(site, body, lang);
-        let mut preload: Vec<&str> = self.shared.preload.iter().map(String::as_str).collect();
-        if let Some(extra) = self.shared.preload_by_lang.get(lang) {
+        let (base, by_lang) = self.preload_lists();
+        let mut preload: Vec<&str> = base.iter().map(String::as_str).collect();
+        if let Some(extra) = by_lang.get(lang) {
             preload.extend(extra.iter().map(String::as_str));
         }
         // The not-translated page shows the original's text under another language's chrome:
@@ -707,7 +703,7 @@ impl Theme {
             _ => listed(body).iter().map(|p| p.lang.as_str()).collect(),
         };
         for other in other_langs.into_iter().filter(|l| *l != lang) {
-            for href in self.shared.preload_by_lang.get(other).into_iter().flatten() {
+            for href in by_lang.get(other).into_iter().flatten() {
                 if !preload.contains(&href.as_str()) {
                     preload.push(href);
                 }
@@ -1720,7 +1716,7 @@ fn look(
     let (mut colors, s, st) = (shared.colors.clone(), &shared.schema, &shared.styles);
     let mut styles = Vec::new();
     let mut sheets = Vec::new();
-    let mut sizes = None;
+    let (mut sizes, mut fonts) = (None, None);
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
             FieldType::Color if !crate::option_sheet::reads(&s.decls, key) => {
@@ -1733,10 +1729,9 @@ fn look(
             }
             FieldType::Choice => {
                 let picked = values[key].as_str().unwrap_or_default();
+                fonts = fonts.or_else(|| shared.style_fonts_key(key, picked));
                 let chosen = decl.choices.iter().find(|c| c.value == picked);
-                if let Some(path) = chosen.and_then(|c| c.css.as_deref()) {
-                    styles.push(path);
-                }
+                styles.extend(chosen.and_then(|c| c.css.as_deref()));
             }
             FieldType::Toggle => sheets.extend(crate::option_sheet::sheet(s, key, &values, st)),
             FieldType::Number if decl.css.is_some() || decl.sizes.is_some() => {
@@ -1796,7 +1791,8 @@ fn look(
     // Same order as ever: fonts, one block of tokens (`light-dark()` lets `color-scheme`
     // switch the palette; docs/ARCHITECTURE.md, renderer contract), the theme, its style,
     // then plugins.
-    let mut css = shared.faces_css.clone();
+    let own = fonts.as_deref().and_then(|k| shared.style_fonts.get(k));
+    let mut css = faces_of(own, &shared.faces_css).to_owned();
     css.push_str(":root{");
     for (k, light) in &colors.light {
         let dark = &colors.dark[k];
@@ -1805,6 +1801,7 @@ fn look(
     }
     css.push('}');
     css.push_str(&shared.style_css);
+    css.push_str(vars_of(own));
     for path in styles {
         css.push_str(&shared.styles[path]);
     }
@@ -1823,6 +1820,7 @@ fn look(
             values,
             js,
             plugins: active,
+            fonts,
         },
         problems,
     )

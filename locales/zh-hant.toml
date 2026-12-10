@@ -3310,3 +3310,6 @@ font_at_level1 = "`font` 用於不使用引擎的佈景主題。使用 `engine` 
 level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起宣告，核心才知道佈景主題遵循哪一版約定。"
 level0_field = "層級 0 不讀取 `{field}`。層級 0 只接受 `font`、`size`、`leading` 和 `measure`。"
 bad_size = "無法繪製 `size` 或 `size_ramp`：字級和寬度必須從第一個數增大到第二個數。"
+style_not_offered = "`[typography.styles]` 中有 `{style}` 的表，但它不是此主題任何選項的取值。請檢查選項與取值名稱。"
+styles_need_engine = "`[typography.styles]` 需要主題自己的 `[typography]` 中有 `engine = 1`：樣式只能改動引擎所設的內容。"
+one_style_option = "只有一個選項可以帶樣式字型。請把 `[typography.styles.<選項>.<取值>]` 表放在同一個選項下。"

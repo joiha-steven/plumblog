@@ -33,6 +33,10 @@ fn code(r: &Ran) -> Code {
     }
 }
 
+fn code_or_ok(r: &Ran) -> Option<Code> {
+    r.result.as_ref().err().map(|e| e.code)
+}
+
 fn ok(r: &Ran) {
     if let Err(e) = &r.result {
         panic!("{:?}: {}\n{}", e.code, e.message, r.out);
@@ -249,6 +253,91 @@ fn push_refuses_a_theme_with_check_errors_before_any_call() {
     let r = run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme)));
     assert_eq!(code(&r), Code::ThemeCheckFailed);
     assert!(r.result.unwrap_err().message.contains(".env"));
+    assert_eq!(requests_since(&fake, skip), Vec::<String>::new());
+}
+
+/// Edits `rel` of the theme folder.
+fn edit(theme: &Path, rel: &str, f: impl FnOnce(String) -> String) {
+    let p = theme.join(rel);
+    let s = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(p, f(s)).unwrap();
+}
+
+/// The real `blog theme push`, in Vietnamese: a style that brings writer's font set over a theme
+/// on the system set, with one of its font files gone, is refused before any call and says which.
+#[test]
+fn push_refuses_a_style_font_file_that_is_missing_in_the_owners_language() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    edit(&theme, "theme.toml", |s| {
+        let s = s.replacen("font_set = \"writer\"", "font_set = \"system\"", 1);
+        format!("{s}\n[typography.styles.style.magazine]\nfont_set = \"writer\"\n")
+    });
+    let skip = fake.requests().len();
+    let ok_run = run_in(
+        &fake,
+        &dir,
+        &bundle,
+        1,
+        Cmd::Push(Some(&theme)),
+        &Text::new("vi"),
+    );
+    // With every file present the style is fine (the push goes on, or stops later for another reason).
+    assert_ne!(
+        code_or_ok(&ok_run),
+        Some(Code::ThemeCheckFailed),
+        "{}",
+        ok_run.out
+    );
+    std::fs::remove_file(theme.join("assets/fonts/inter-latin.woff2")).unwrap();
+    let skip = skip.max(fake.requests().len());
+    let r = run_in(
+        &fake,
+        &dir,
+        &bundle,
+        2,
+        Cmd::Push(Some(&theme)),
+        &Text::new("vi"),
+    );
+    assert_eq!(code(&r), Code::ThemeCheckFailed);
+    let msg = r.result.unwrap_err().message;
+    assert!(msg.contains("inter-latin.woff2"), "{msg}");
+    assert!(
+        msg.contains("assets/ c\u{1ee7}a giao di\u{1ec7}n"),
+        "said in Vietnamese: {msg}"
+    );
+    assert_eq!(requests_since(&fake, skip), Vec::<String>::new());
+}
+
+/// A refused style table and an unrelated conversion error (a broken locale file) are both
+/// reported, each in the owner's language: neither hides the other.
+#[test]
+fn push_keeps_a_typography_error_and_another_conversion_error() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    edit(&theme, "theme.toml", |s| {
+        format!("{s}\n[typography.styles.style.nope]\nfont_set = \"writer\"\n")
+    });
+    std::fs::write(theme.join("locales/es.toml"), "this = is [not toml").unwrap();
+    let skip = fake.requests().len();
+    let r = run_in(
+        &fake,
+        &dir,
+        &bundle,
+        1,
+        Cmd::Push(Some(&theme)),
+        &Text::new("vi"),
+    );
+    assert_eq!(code(&r), Code::ThemeCheckFailed);
+    let msg = r.result.unwrap_err().message;
+    assert!(
+        msg.contains("style:nope") && msg.contains("kh\u{f4}ng ph\u{1ea3}i l\u{1ef1}a ch\u{1ecd}n"),
+        "typography error in Vietnamese: {msg}"
+    );
+    assert!(
+        msg.contains("locales/es.toml"),
+        "the other conversion error is kept: {msg}"
+    );
     assert_eq!(requests_since(&fake, skip), Vec::<String>::new());
 }
 

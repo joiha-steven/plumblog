@@ -1,0 +1,2 @@
+# why: the editor puts keyboard focus back on the pressed mode key when the mode keys are redrawn (the Split key comes or goes at 900 px), and the keys are no longer redrawn on every resize (#660, #644). CI measured editor load 192064 against 192040 on 0b7261fe: +24.
+editor-load 24
