@@ -908,6 +908,7 @@ from_help = "Backup folder to read the media from, with --media (default: backup
 from_value = "DIR"
 from_site_backup_help = "Restore from the weekly backup plugin's copy in the media bucket instead of a file: the newest finished run, or the run named (YYYYMMDDTHHMMSSZ). It is checked and saved to backups/ first"
 from_site_backup_value = "RUN"
+media_flags_unused = "--bundle and --build are not used with --media: putting media back runs no migrations, so there is no bundle to read. Carrying on without them."
 media_start = "Checking the media in {dir}/media/ against the database"
 media_plan = "Media plan: {ready} files ({bytes} bytes) are in the backup and verified; {missing} are missing from the backup; {failed} failed."
 media_unlisted = "{count} files in the backup are not listed by the database; they are left alone."

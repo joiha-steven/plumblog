@@ -894,6 +894,7 @@ from_help = "Thư mục sao lưu để đọc ảnh, dùng với --media (mặc 
 from_value = "THƯ_MỤC"
 from_site_backup_help = "Khôi phục từ bản sao của plugin sao lưu hằng tuần trong kho media thay vì từ tệp: lần chạy xong mới nhất, hoặc lần chạy được nêu tên (YYYYMMDDTHHMMSSZ). Bản sao được kiểm tra và lưu vào backups/ trước"
 from_site_backup_value = "LẦN_CHẠY"
+media_flags_unused = "--bundle và --build không dùng với --media: đưa ảnh và tệp về không chạy migration nào nên không có gói để đọc. Tiếp tục mà không dùng chúng."
 media_start = "Đang đối chiếu ảnh trong {dir}/media/ với cơ sở dữ liệu"
 media_plan = "Kế hoạch cho ảnh: {ready} tệp ({bytes} byte) có trong bản sao lưu và đã kiểm tra; {missing} tệp không có trong bản sao lưu; {failed} tệp lỗi."
 media_unlisted = "{count} tệp trong bản sao lưu không được cơ sở dữ liệu ghi tên; chúng được để nguyên."

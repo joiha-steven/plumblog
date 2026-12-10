@@ -907,6 +907,7 @@ from_help = "--media와 함께 쓸, 미디어를 읽어 올 백업 폴더(기본
 from_value = "DIR"
 from_site_backup_help = "파일 대신 미디어 버킷에 있는 주간 백업 플러그인의 사본에서 복원해요: 완료된 가장 최근 실행, 또는 지정한 실행(YYYYMMDDTHHMMSSZ). 먼저 검사한 뒤 backups/에 저장해요"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media에서는 --bundle과 --build를 쓰지 않습니다. 미디어를 되돌릴 때는 마이그레이션을 실행하지 않아 읽을 번들이 없습니다. 이 옵션을 무시하고 계속합니다."
 media_start = "{dir}/media/의 미디어를 데이터베이스와 대조하는 중"
 media_plan = "미디어 계획: 파일 {ready}개({bytes}바이트)는 백업에 있고 확인했어요. {missing}개는 백업에 없고, {failed}개는 실패했어요."
 media_unlisted = "백업에 있는 파일 {count}개는 데이터베이스에 없어요. 그대로 둬요."

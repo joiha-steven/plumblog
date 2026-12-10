@@ -907,6 +907,7 @@ from_help = "Carpeta de copia de seguridad de la que leer los medios, con --medi
 from_value = "DIR"
 from_site_backup_help = "Restaurar desde la copia del plugin de copia semanal en el bucket de medios en lugar de un archivo: la ejecución terminada más reciente, o la indicada (YYYYMMDDTHHMMSSZ). Primero se comprueba y se guarda en backups/"
 from_site_backup_value = "EJECUCIÓN"
+media_flags_unused = "--bundle y --build no se usan con --media: devolver los archivos no ejecuta migraciones, así que no hay paquete que leer. Sigo sin ellos."
 media_start = "Comprobando los medios de {dir}/media/ con la base de datos"
 media_plan = "Plan de medios: {ready} archivos ({bytes} bytes) están en la copia y verificados; {missing} faltan en la copia; {failed} fallaron."
 media_unlisted = "{count} archivos de la copia no figuran en la base de datos; no se tocan."

@@ -907,6 +907,7 @@ from_help = "配合 --media，读取媒体的备份文件夹（默认：当前�
 from_value = "DIR"
 from_site_backup_help = "从媒体存储桶中每周备份插件的副本恢复，而不是从文件恢复：最新一次完成的运行，或指定的运行（YYYYMMDDTHHMMSSZ）。会先校验并保存到 backups/"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media 不使用 --bundle 和 --build：放回媒体文件不会运行迁移，所以没有要读取的安装包。忽略它们并继续。"
 media_start = "正在对照数据库检查 {dir}/media/ 中的媒体"
 media_plan = "媒体计划：备份中有 {ready} 个文件（{bytes} 字节）且已校验；备份中缺少 {missing} 个；{failed} 个失败。"
 media_unlisted = "备份中有 {count} 个文件数据库没有列出；它们不会被改动。"
