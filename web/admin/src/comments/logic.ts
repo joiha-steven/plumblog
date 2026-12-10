@@ -78,3 +78,7 @@ export function moveCount(c: CommentCounts, from: Tab, to: Tab | null): CommentC
 
 /** The number the nav badge shows: nothing at zero or unknown, `over` at the cap. */
 export const badgeText = (pending: number | undefined, cap = 0, over = ""): string => (!pending ? "" : countText(pending, cap, over));
+
+/** The pending-count module once it has loaded (main.ts after the first paint, or the Comments screen): a nav drawn later paints its count at once. Here, not in shell.ts, so the Comments screen need not import the shell. */
+export let pendingBadge: typeof import("./pending") | undefined;
+export const havePending = (m: typeof import("./pending")): void => void (pendingBadge = m);
