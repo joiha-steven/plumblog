@@ -1,0 +1,1 @@
+- The accessibility allow-file check now prints its own error when it cannot run, and exits 2, instead of reporting a bad entry.

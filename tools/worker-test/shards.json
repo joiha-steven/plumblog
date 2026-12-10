@@ -163,7 +163,9 @@
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
-  "upgrade.test.mjs": 37.2
+  "upgrade.test.mjs": 37.2,
+  "restore-golden.test.mjs": 36.5,
+  "update-interrupt.test.mjs": 32
  },
  "shards": {
   "1": [],
@@ -193,6 +195,7 @@
    "update-run.test.mjs"
   ],
   "3": [
+   "restore-golden.test.mjs",
    "a11y-reader.test.mjs",
    "scheduled-edges.test.mjs",
    "admin-encode.test.mjs",
@@ -270,6 +273,7 @@
    "version-rows.test.mjs"
   ],
   "6": [
+   "update-interrupt.test.mjs",
    "admin-media-encode.test.mjs",
    "admin-media.test.mjs",
    "admin-sidebar-cls.test.mjs",

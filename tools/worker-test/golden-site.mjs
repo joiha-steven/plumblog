@@ -71,7 +71,8 @@ export function client(w, cookie = null) {
       // HTML or empty: callers read `text`.
     }
     const set = res.headers.getSetCookie().find((c) => c.startsWith(`${COOKIE}=`));
-    return { status: res.status, text, json, location: res.headers.get("location"), session: set?.match(/=([A-Za-z0-9_-]+);/)?.[1] ?? null };
+    const cookies = res.headers.getSetCookie().map((c) => c.split(";")[0]);
+    return { status: res.status, text, json, location: res.headers.get("location"), cookies, session: set?.match(/=([A-Za-z0-9_-]+);/)?.[1] ?? null };
   };
   const ok = async (method, path, opts, want = [200, 201, 204]) => {
     const r = await call(method, path, opts);
@@ -97,7 +98,8 @@ function jpegHeader(width, height) {
 
 async function uploadMedia(api, m) {
   const bytes = m.jpeg_header ? jpegHeader(m.width, m.height) : fixtureFile(m.file);
-  const q = new URLSearchParams({ name: m.name, mime: m.mime, width: m.width, height: m.height, alt: m.alt, sha256: sha256hex(bytes) });
+  // Width and height are for pictures only; a PDF or a video has none.
+  const q = new URLSearchParams({ name: m.name, mime: m.mime, ...(m.width ? { width: m.width, height: m.height } : {}), alt: m.alt, sha256: sha256hex(bytes) });
   const item = (await api.ok("POST", `/api/v1/media?${q}`, { raw: bytes })).json;
   for (const v of m.variants ?? []) {
     const vb = fixtureFile(v.file);
@@ -115,7 +117,7 @@ async function uploadMedia(api, m) {
  * an approved reader comment, then a webhook. Returns the created items
  * by fixture ref.
  */
-export async function buildSite(w, { code, siteId, packages, scheduledAt = Date.now() + 86_400_000 }) {
+export async function buildSite(w, { code, siteId, packages, folders = false, scheduledAt = Date.now() + 86_400_000 }) {
   const { owner } = SITE;
   const setup = await client(w).call("POST", "/api/auth/setup", {
     body: { code, login: owner.login, slug: owner.slug, display_name: owner.display_name, password: await stretched(siteId), turnstile_token: "pass" },
@@ -161,6 +163,8 @@ export async function buildSite(w, { code, siteId, packages, scheduledAt = Date.
   }
 
   const comments = {};
+  // The commenter cookie each reader's browser got (`name=value`), by name.
+  const browsers = {};
   for (const c of SITE.comments) {
     const post = posts[c.post];
     const path = `${post.lang === SITE.settings.site_lang ? "" : `/${post.lang}`}/${post.slug}/comments`;
@@ -171,8 +175,11 @@ export async function buildSite(w, { code, siteId, packages, scheduledAt = Date.
     if (!row) throw new Error(`comment by ${c.name} not in the moderation queue: ${JSON.stringify(queue).slice(0, 300)}`);
     await api.ok("PUT", `/api/v1/comments/${row.id}/status`, { body: { status: c.status } });
     comments[c.name] = row.id;
+    browsers[c.name] = r.cookies.find((k) => !k.startsWith(`${COOKIE}=`)) ?? null;
   }
+  // Folder redirects (migration 0034; v0.1.1 has none): owner content the backup must carry.
+  if (folders) for (const f of SITE.folder_redirects) await api.ok("PUT", "/api/v1/redirects", { body: { from: f.from, to: f.to } });
   // Last, so publishing the sample's posts sends it nothing.
   for (const h of SITE.webhooks) await api.ok("POST", "/api/v1/webhooks", { body: { url: h.url, events: h.events } });
-  return { cookie: setup.session, media, tags, series, posts, comments };
+  return { cookie: setup.session, media, tags, series, posts, comments, browsers };
 }
