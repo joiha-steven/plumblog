@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { quietRoutes, seedSample, startWorker } from "./harness.mjs";
-import { assertGate, gate, scan } from "./a11y-lib.mjs";
+import { assertGate, gate, scan, targetGate } from "./a11y-lib.mjs";
 
 const WIDTHS = [375, 1440];
 const SCHEMES = ["light", "dark"];
@@ -103,6 +103,34 @@ for (const style of STYLES) {
     }
   });
 }
+
+// Touch targets (issue #654 follow-up): a finger needs 44 x 44 CSS px. A touch context makes the pages
+// answer `(pointer: coarse)`; every visible link, button and field of every page of every style is
+// probed (a11y-lib.mjs smallTargets). Widths: the narrowest phone, a usual one, a tablet.
+const TOUCH_WIDTHS = [320, 375, 768];
+test("touch targets: every reader control is at least 44px", async () => {
+  const t = targetGate();
+  for (const style of STYLES) {
+    await setStyle(style);
+    const context = await browser.newContext({ viewport: { width: 375, height: 800 }, hasTouch: true, isMobile: true, locale: "en-US", bypassCSP: true });
+    await context.route((u) => !["127.0.0.1", "localhost"].includes(u.hostname), (r) => r.abort());
+    const page = await context.newPage();
+    try {
+      for (const width of TOUCH_WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const [name, path, status] of pages) {
+          const res = await page.goto(`${worker.url}${path}`, { waitUntil: "load" });
+          assert.equal(res.status(), status, `${path} answered ${res.status()}`);
+          await t.add(page, name, `${style} | ${width}`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  assert.equal(t.pages(), STYLES.length * TOUCH_WIDTHS.length * pages.length, "every planned page was measured");
+  assert.deepEqual(t.failures(), [], "touch targets under 44px");
+});
 
 test("canary: axe is live, also inside a sandboxed frame, and the gate fails on what it finds", async () => {
   const page = await browser.newPage();
