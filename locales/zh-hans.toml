@@ -33,11 +33,11 @@ last_owner = "站点至少需要一位启用中的所有者。请先把另一位
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短时间内的修改次数过多。请等一分钟再试。"
-daily_write_limit = "这个令牌或账号今天的修改次数已达上限，00:00 UTC 之后可以继续写入。站点所有者可以通过 write_daily_rows 设置来调高上限，只能在已登录的会话中操作。"
+daily_write_limit = "这个令牌或账号今天的修改次数已达上限，00:00 UTC 之后可以继续写入。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "本站每天最多上传 {limit}，今天还剩 {left}。限额在 00:00 UTC 重置。站点所有者可以通过 upload_daily_bytes 设置来调高，只能在已登录的会话中操作，不能使用 API 令牌。"
+daily_quota = "本站每天最多上传 {limit}，今天还剩 {left}。限额在 00:00 UTC 重置。站点所有者可以在 设置 > 通用（每日上传限额）中调高，只能在已登录的会话中操作，不能使用 API 令牌。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.

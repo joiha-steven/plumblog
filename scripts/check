@@ -615,7 +615,8 @@ limit_for() {
     # 90, not 80: the owner asked for measured speed and developer sections up front (2026-12-06).
     # 101: the "Made for reading" section with its pictures, asked for by the owner (2026-12-08).
     # 113: the Deploy to Cloudflare button as a second install path (#457, 2026-12-08).
-    README.md) echo 113 ;;
+    # 127: v0.1.1 and main differ, so the text now tags what only main has and is split by audience (2026-12-10).
+    README.md) echo 127 ;;
     docs/design.md) echo 150 ;;
     # One table row per control; past this it stops being read before a security change.
     docs/threat-model.md) echo 240 ;;
