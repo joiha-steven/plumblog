@@ -1,7 +1,7 @@
 # Architecture
 
-The single design document. Every decision lives here, in the section it affects.
-When a decision changes, edit the section and add one file to `docs/decisions/` (see Decision log).
+The design document, one file per area in `docs/architecture/`. Every decision lives in the file of the area it affects.
+When a decision changes, edit that file and add one file to `docs/decisions/` (see Decision log).
 
 
 This file is an index. Each area lives in its own file under `docs/architecture/` (read the one you are touching). `scripts/check` caps every file there in words and line length, so a file that grows is split, not stretched. Older references of the form "docs/ARCHITECTURE.md, <Section>" resolve through the table below.
