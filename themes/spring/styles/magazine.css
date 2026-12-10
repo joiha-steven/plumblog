@@ -56,6 +56,7 @@ main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
 .magazine .entry{gap:.6rem}
 .magazine .entry > .thumb{order:-1;margin-bottom:.4rem}
 .magazine .entry > .meta{margin-top:auto;padding-top:.5rem}
+.magazine .lead-by{margin:0;font:500 var(--t-xs)/1.4 var(--label);color:var(--c-text-2)}
 .magazine .excerpt{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
 .magazine .entry-title{padding-bottom:.14em;margin-bottom:-.14em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
 .magazine .kicker{margin:0}
@@ -76,17 +77,19 @@ main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
 .magazine > li:first-child .entry:has(> .thumb.is-empty){padding:0;background:none;border:0}
 /* The lead's <li> is the grid and the link a subgrid, so the language chips (outside the link) sit under the meta. */
 @container (min-width: 34rem) {
-  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)){display:grid;grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);grid-template-rows:repeat(5, auto) 1fr;column-gap:2rem;align-items:start}
+  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)){display:grid;grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);grid-template-rows:repeat(6, auto) 1fr;column-gap:2rem;align-items:start}
   .magazine > li:first-child > .entry:has(> .thumb:not(.is-empty)){display:grid;grid-column:1 / -1;grid-row:1 / -1;grid-template-columns:subgrid;grid-template-rows:subgrid;gap:normal}
   .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > *{grid-column:2}
   .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > :not(.thumb):not(:nth-child(2)){margin-top:.75rem}
   .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > .thumb{grid-column:1;grid-row:1 / -1;margin:0}
-  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)) > .lang-chips{grid-column:2;grid-row:5;position:relative;z-index:1;margin-top:.75rem}
+  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)) > .lang-chips{grid-column:2;grid-row:6;position:relative;z-index:1;margin-top:.75rem}
 }
 .posts > li > .lang-chips{margin:.5rem 0 0}
 .list-title{margin:0 0 1.25rem;padding-bottom:.75rem;border-bottom:3px solid var(--c-text);font-size:clamp(2.2rem, 1.2rem + 4vw, 3.75rem);line-height:1.02}
 .list-desc, .search-count{font-family:var(--ty-font)}
-.older{position:relative;margin-top:2rem;padding-top:.5rem}
+.older{position:relative;align-items:center;margin-top:2rem;padding-top:.5rem}
+.older:has(.folio){display:grid;grid-template-columns:1fr auto 1fr}.older:has(.folio)>*{grid-row:1}.older:has(.folio) a[rel="prev"]{grid-column:1;justify-self:start}.older:has(.folio) a[rel="next"]{grid-column:3;justify-self:end;margin:0}.older .folio{grid-column:2;margin:0;font:500 var(--t-xs)/1.2 var(--label);letter-spacing:.04em;font-feature-settings:"tnum";color:var(--c-text-2)}
+.kicker .flag{margin-inline-end:.6em;padding:.15em .5em;background:var(--c-accent);color:var(--c-on-accent)}
 .older::before { content: ""; position: absolute; inset: 0 var(--s-3) auto; height: 3px; background: var(--c-text); } /* the rule on the content edges; the links' padding stays outside it */
 .site-foot::before{height:4px;background:var(--c-text)}
 
@@ -121,7 +124,7 @@ blockquote p:last-child{margin-bottom:0}
 .footnotes li { font-size: max(1em, 14.9px); } /* code in a note is .875em of this */
 .comment .badge{font-size:max(calc(var(--ty-size) * .75), 13px)}
 /* No Latin tracking in CJK (the list in style.css names the shared selectors). */
-:is(.sections a, .kicker, .toc h2, .meta, .standing):is(:lang(ja), :lang(zh)){letter-spacing:0}
+:is(.sections a, .kicker, .toc h2, .meta, .standing, .older .folio):is(:lang(ja), :lang(zh)){letter-spacing:0}
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child){font-size:max(.75em, 13px)}
 @media (min-width: 60rem){blockquote{margin-inline:-4rem}}

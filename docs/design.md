@@ -36,7 +36,8 @@ A machine enforces these in `scripts/check`; the rest is reviewed (skill `ui-rev
 - Fonts come as a set (text, display, mono), OFL, Vietnamese included, subset, self-hosted, with
   metric-matched fallbacks so CLS stays 0. A style may carry its own set and numbers
   (`[typography.styles.<option>.<value>]`): Writer is Inter, Book a serif page, Magazine serif
-  headings over a sans body. The editor and the preview follow the picked style.
+  headings over a sans body. The editor and the preview follow the picked style and the system-fonts
+  switch. Spring's sizes, fonts and leading per style: `typography/generated/spring-type.txt`.
 - The floor, warned by `blog theme check` for the theme and each style: body at least 16 px on a
   phone, leading inside the set's range, 45-80 characters a line, text contrast 4.5:1, light and dark.
 - A style change is shot at 375, 768 and 1440, light and dark, English and Vietnamese, editor and

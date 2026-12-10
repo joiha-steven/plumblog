@@ -181,6 +181,7 @@ cases! {
     listing::limits_cap_at_max_page,
     reader::reader_posts_published_only,
     reader::reader_posts_offset_and_count,
+    reader::reader_rows_carry_their_author,
     reader::reader_tags_and_tag_filter,
     reader::reader_tag_filter_per_language,
     reader::reader_series_filter_and_pages,

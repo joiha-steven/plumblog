@@ -2,6 +2,7 @@
 
 import type { Api } from "../api/client";
 import type { CommentCounts } from "../api/model.gen";
+import "../dom"; // one shared chunk with i18n.ts: without it the sign-in chunks import the shell twice (+60 B gz, #229)
 import { t } from "../i18n";
 import { badgeText, countText } from "./logic";
 
@@ -12,7 +13,7 @@ let asked = 0;
 const FRESH_MS = 30_000;
 
 /** A count as shown: the number, or "999+" at the server's cap (the server stops counting there). */
-export const countLabel = (n: number, c: number): string => countText(n, c, t("admin.comments.count_over", { n: c - 1 }));
+export const countLabel = (n: number, c: number): string => countText(n, c, t("admin.nav.at_least", { n: c - 1 }));
 
 const text = (): string => badgeText(pending, cap, pending === undefined ? "" : countLabel(pending, cap));
 
@@ -29,7 +30,7 @@ function apply(el: HTMLElement): void {
   const link = el.closest("a");
   const dot = link?.querySelector<HTMLElement>(".nav-badge");
   if (dot) {
-    dot.textContent = pending && pending > BADGE_MAX ? t("admin.comments.count_over", { n: BADGE_MAX }) : String(pending ?? "");
+    dot.textContent = pending && pending > BADGE_MAX ? t("admin.nav.at_least", { n: BADGE_MAX }) : String(pending ?? "");
     dot.hidden = !pending;
   }
   if (link) {
