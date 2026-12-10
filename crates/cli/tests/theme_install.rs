@@ -100,6 +100,16 @@ impl Fake {
     }
 }
 
+/// A site that never answers: it takes each connection and drops it. The port stays bound for the
+/// life of the test. (Binding a port and freeing it to get "nobody listens" lets a parallel test's
+/// `Fake` take the same number, and this test's calls then land in that other fake.)
+fn no_answer() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || for _ in listener.incoming() {});
+    base
+}
+
 fn serve(
     stream: &TcpStream,
     calls: &Mutex<Vec<Call>>,
@@ -261,13 +271,18 @@ fn no_activate_stops_after_the_install() {
 
 #[test]
 fn incomplete_answer_uploads_the_missing_file_and_posts_once_more() {
-    let mut first = String::new();
+    // Uploads run side by side, so the file the fake names is the first it answered, which is not
+    // always the first it logged: the test reads the name from the fake, not from the log.
+    let named = Arc::new(Mutex::new(String::new()));
+    let seen = Arc::clone(&named);
     let mut posts = 0;
     let mut ok = happy();
     let f = Fake::start(Box::new(move |n, c| {
+        let mut first = seen.lock().unwrap();
         if c.method == "PUT" && first.is_empty() {
-            first = c.path.rsplit('/').next().unwrap().to_string();
+            *first = c.path.rsplit('/').next().unwrap().to_string();
         }
+        let first = first.clone();
         if c.method == "POST" {
             posts += 1;
             if posts == 1 {
@@ -283,7 +298,7 @@ fn incomplete_answer_uploads_the_missing_file_and_posts_once_more() {
     let (r, _) = install(&t.0, &env(&f.base), &dir, true);
     r.unwrap_or_else(|e| panic!("{}", e.message));
     let calls = f.calls();
-    let first = calls[0].path.clone();
+    let first = format!("/api/v1/packages/blobs/{}", named.lock().unwrap());
     let shape = f.shape();
     let posts: Vec<usize> = (0..shape.len())
         .filter(|i| shape[*i] == "POST themes")
@@ -374,12 +389,7 @@ fn no_token_and_no_answer_say_what_to_do() {
     let (r, _) = install(&t.0, &none, &dir, false);
     assert!(r.unwrap_err().message.contains("PLUMBLOG_TOKEN"));
     assert!(f.calls().is_empty());
-    // A port nobody listens on.
-    let gone = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", l.local_addr().unwrap())
-    };
-    let (r, _) = install(&t.0, &env(&gone), &dir, false);
+    let (r, _) = install(&t.0, &env(&no_answer()), &dir, false);
     assert!(
         r.unwrap_err()
             .message

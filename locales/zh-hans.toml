@@ -33,11 +33,11 @@ last_owner = "站点至少需要一位启用中的所有者。请先把另一位
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短时间内的修改次数过多。请等一分钟再试。"
-daily_write_limit = "这个令牌或账号今天的修改次数已达上限，00:00 UTC 之后可以继续写入。站点所有者可以通过 write_daily_rows 设置来调高上限，只能在已登录的会话中操作。"
+daily_write_limit = "这个令牌或账号今天的修改次数已达上限，00:00 UTC 之后可以继续写入。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "本站每天最多上传 {limit}，今天还剩 {left}。限额在 00:00 UTC 重置。站点所有者可以通过 upload_daily_bytes 设置来调高，只能在已登录的会话中操作，不能使用 API 令牌。"
+daily_quota = "本站每天最多上传 {limit}，今天还剩 {left}。限额在 00:00 UTC 重置。站点所有者可以在 设置 > 通用（每日上传限额）中调高，只能在已登录的会话中操作，不能使用 API 令牌。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -901,6 +901,8 @@ reset_credentials_help = "只让所有人退出登录、吊销所有 API 令牌�
 media_help = "把备份文件夹中的媒体文件放回 R2，而不是恢复数据库：只放数据库列出且 R2 缺少的文件；R2 已有的文件绝不覆盖"
 from_help = "配合 --media，读取媒体的备份文件夹（默认：当前文件夹中的 backups/）"
 from_value = "DIR"
+from_site_backup_help = "从媒体存储桶中每周备份插件的副本恢复，而不是从文件恢复：最新一次完成的运行，或指定的运行（YYYYMMDDTHHMMSSZ）。会先校验并保存到 backups/"
+from_site_backup_value = "RUN"
 media_start = "正在对照数据库检查 {dir}/media/ 中的媒体"
 media_plan = "媒体计划：备份中有 {ready} 个文件（{bytes} 字节）且已校验；备份中缺少 {missing} 个；{failed} 个失败。"
 media_unlisted = "备份中有 {count} 个文件数据库没有列出；它们不会被改动。"
@@ -951,6 +953,18 @@ reason_row_unreadable = "d1_migrations 或 settings 中有一行无法读取"
 reason_no_counts = "它的末尾没有 blog 写入的行数统计，说明文件被截断，或不是由 blog backup 或 blog deploy 生成的"
 counts_ok = "已检查：所有 {tables} 张表包含的行数都不少于文件中的 {rows} 行。"
 counts_pruned = "在站点会自行清理过期行的表（{tables}）中，行数比文件里少：站点运行期间属正常现象，没有丢失任何内容。"
+counts_reconciled = "{tables} 的行数比文件里少：这份每周备份是在数小时内读取的，最后一步删除了这些表中在此期间父行已被删除的行。其他所有表照常检查。"
+site_backup_fetching = "正在下载每周备份 {run}：{parts} 个分片，{bytes} 字节。"
+site_backup_saved = "已与清单核对并保存为 {file}；以后运行 blog restore {file} 会恢复同一份副本。"
+site_backup_kept = "{file} 已经是这份每周备份，直接使用。"
+site_reason_unreadable = "无法读取它的 manifest.json（{detail}）"
+site_reason_format = "它的 manifest.json 是运行 {other} 的格式 {format}，而不是本次运行的格式 1"
+site_reason_unverified = "它的 manifest.json 没有说明该运行已通过校验"
+site_reason_part_name = "它的 manifest.json 列出了 {part}（{bytes} 字节），这不是插件会写的分片"
+site_reason_part_missing = "R2 中缺少 {part}"
+site_reason_part_mismatch = "{part} 为 {got} 字节，SHA-256 {sha}...，但清单记录为 {want} 字节，{want_sha}..."
+site_reason_totals = "各分片合计 {got} 字节，但清单记录为 {want}"
+site_reason_rows = "文件中的行数与清单不一致（文件 / 清单）：{tables}"
 sequence_warning = "警告：数据库没有接受提高 ID 计数器的操作（{detail}）。恢复已生效，但新的文章、媒体或日志条目可能获得恢复前用过的 ID，链接或 Webhook 可能仍在引用这些 ID。"
 reason_upload_not_https = "Cloudflare 给出的上传链接不是 https"
 reason_upload_no_reply = "上传链接没有响应"
@@ -1148,6 +1162,10 @@ media_clean_unrecovered = "一个批次中途停止且无法还原（{error}）�
 site_api = "站点没有给出 blog 需要的答复：{detail}。"
 restore_unconfirmed = "没有做任何改动。恢复 {path} 会替换整个数据库（如上所列），并取消正在运行的查询。如果你确实要这样做，请加上 --yes 再运行一次同样的命令。"
 restore_unreadable = "无法读取 {path}：{reason}。没有做任何改动。"
+restore_site_backup_none = "媒体存储桶中（{prefix} 下）没有已完成的每周备份。请开启每周备份插件并等待它首次运行，或从文件恢复。没有做任何改动。"
+restore_site_backup_missing = "没有名为 {run} 的已完成每周备份。已完成的运行：{runs}。没有做任何改动。"
+restore_site_backup_corrupt = "每周备份 {run} 未通过校验：{reason}。没有做任何改动，也没有保存；请尝试更早的运行（blog restore --from-site-backup <run>）。"
+restore_site_backup_unwritable = "无法把每周备份保存到 {path}：{reason}。没有做任何改动。"
 restore_not_a_backup = "{path} 不是 blog 生成的数据库备份：{reason}。没有做任何改动。"
 restore_redirect_chain = "{path} 中有一条文件夹重定向 {from} -> {to}，会把所有访客送进另一个文件夹 {into}。站点拒绝这样的设置，说明备份被手动编辑过：请修正或删除文件中这两条规则之一，然后再次运行恢复。没有做任何改动。"
 restore_other_site = "{path} 是另一个站点的备份（它的站点 ID 是 {theirs}，本站是 {ours}）。没有做任何改动。只有当本站要变成那个站点的副本时，才请加上 --allow-other-site 再运行。"
@@ -1632,6 +1650,14 @@ fix = "请在 theme.toml 的 [colors.{missing}] 中加入 `{name}`；两种模�
 what = "{mode} 模式下对比度过低：`{bg}` 上的 `{fg}` 为 {ratio}:1，低于 {need}:1。"
 fix = "请修改 [colors.{mode}] 中的 `{fg}` 或 `{bg}`（或覆盖它的选项），直到对比度至少达到 {need}:1。"
 
+[cli.finding.theme_style_contrast]
+what = "此样式在 {mode} 模式下对比度过低：`--c-{bg}` 上的 `--c-{fg}` 为 {ratio}:1，低于 {need}:1。"
+fix = "请修改此样式表 `:root` 中的 `--c-{fg}` 或 `--c-{bg}`（样式未设置的颜色则修改 theme.toml 的 [colors.{mode}]），直到对比度至少达到 {need}:1。"
+
+[cli.finding.theme_style_color]
+what = "样式颜色 `--c-{name}` 既不是十六进制颜色，也不是两种颜色的 `light-dark()`，因此无法检查其对比度。"
+fix = "请在 `:root` 中写成 `--c-{name}: light-dark(#rrggbb, #rrggbb)`；混合或计算出的颜色应写在规则里，而不是调色板中。"
+
 [cli.finding.theme_css_size]
 what = "样式表压缩后为 {size} KB，上限是 {max} KB。"
 fix = "请删除未使用的规则，或把大多数读者用不到的样式移到由选项选择的样式文件中。"
@@ -1864,7 +1890,7 @@ timezone_anon_hint = "开启匿名模式期间，站点按 UTC 运行。后台�
 section_privacy = "隐私"
 anonymity = "匿名模式"
 anonymity_hint = "尽量少留下你的痕迹。"
-help_anonymity = "不保留登录记录，系统日志只保留最近 7 天。通行密钥保存时不带设备名称和上次使用时间。已吊销的令牌和已使用的邀请会被删除。站点按 UTC 运行，公开的日期只显示到天。上传的图片会去除位置等隐藏数据，并使用随机文件名。"
+help_anonymity = "不保留登录记录，系统日志只保留最近 7 天。通行密钥保存时不带设备名称和上次使用时间。已吊销的令牌和已使用的邀请会被删除。站点按 UTC 运行，公开的日期只显示到天。上传的图片会去除位置等隐藏数据，并使用随机文件名。这个模式开启时只能添加图片和纯文本文件（TXT、CSV）：PDF、Office 文件、视频、压缩包和 SVG 可能带有你的姓名或位置，且无法去除。"
 anonymity_clean = { other = "你之前上传的 {count} 张图片仍保留着隐藏数据。运行 `blog media clean` 来清理。" }
 anonymity_title = "开启匿名模式？"
 anonymity_text = "这会永久删除：登录记录、7 天前的日志、已吊销的令牌、已使用的邀请、通行密钥的名称和上次使用时间，以及站点的时区。较大的日志会在一天内清理完毕。你已上传的图片仍保留隐藏数据。要清理某张图片，请删除后重新上传。"
@@ -2087,6 +2113,9 @@ now_default = "正在使用默认主题。"
 unsigned_q = "要使用未签名的主题吗？"
 unsigned_hint = "无法证明 {id} {version} 是谁做的。只有在你信任它的来源时才使用。"
 use_anyway = "仍然使用"
+trust_q = "只上传你信任的主题"
+trust_hint = "上传的主题会在你登录期间在博客上运行，所以它能做你能做的一切：编辑或删除文章、邀请账号。“已签名”只表示它和上一个版本出自同一作者，并不说明作者是谁。"
+choose_file = "选择文件"
 stop_q = "切换回默认主题？"
 stop_hint = "你上传的主题仍然保留安装，随时可以切换回去。"
 uploading = "正在上传 {name}…"
@@ -2108,6 +2137,8 @@ plugin_stopped = "已停止使用 {id} {version}。想再用时，点它那一�
 plugin_use_again = "再次使用"
 plugin_unsigned_q = "要使用未签名的插件吗？"
 plugin_unsigned_hint = "无法证明 {id} {version} 是谁做的，而且插件可以改动博客的每个页面。只有在你信任它的来源时才使用。"
+plugin_trust_q = "只上传你信任的插件"
+plugin_trust_hint = "上传的插件会在你登录期间在博客上运行，所以它能做你能做的一切：编辑或删除文章、邀请账号。“已签名”只表示它和上一个版本出自同一作者，并不说明作者是谁。"
 plugin_err_invalid = "这个文件不是博客能安装的插件包。请用 blog plugin pack 制作后重新上传。"
 plugin_err_key = "这个插件之前的版本用另一个密钥签名，或者这个版本没有签名。它没有被安装，免得有人冒用作者的名义换掉插件。如果作者确实换了密钥，请让他们用新的插件 id 发布。"
 plugin_err_conflict = "另一个正在使用的插件重名，或者已经有 16 个插件在使用。请先停止使用一个，再试一次。"

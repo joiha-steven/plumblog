@@ -216,7 +216,7 @@ describe("Turnstile off", () => {
     const device = deviceValue(DEVICE_KEY, Date.now() - 60_000);
     const ok = await login(off, bobPw, {}, { device });
     assert.equal(ok.status, 200, ok.text);
-    assert.match(ok.device, /^\d{13}\.[A-Za-z0-9_-]{43}$/, "a fresh cookie for the next time");
+    assert.match(ok.device, /^\d{13}\.\d+\.[A-Za-z0-9_-]{43}$/, "a fresh cookie for the next time");
     assertError(await login(off, wrong(), {}, { device }), 401, "auth.invalid_credentials");
     assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device })).status, 200, "passkey options too");
     assert.equal(globalCount(off), before, "known-device attempts moved the site-wide count");
@@ -268,7 +268,7 @@ describe("Turnstile off", () => {
     assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device: old })).status, 200, "known before");
     const r = await api(off, "POST", "/api/auth/logout/others", { cookie: SESSION });
     assert.equal(r.status, 200, r.text);
-    assert.match(r.device ?? "", /^\d{13}\.[A-Za-z0-9_-]{43}$/, "a new cookie for this browser");
+    assert.match(r.device ?? "", /^\d{13}\.\d+\.[A-Za-z0-9_-]{43}$/, "a new cookie for this browser");
     const [{ v }] = off.query("SELECT value_json AS v FROM settings WHERE key = 'device_key'");
     assert.notEqual(JSON.parse(v), b64u(DEVICE_KEY), "a new key");
     assertError(await api(off, "POST", LOGIN_OPT, { body: {}, device: old }), 429, "auth.locked");
