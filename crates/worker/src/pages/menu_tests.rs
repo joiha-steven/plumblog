@@ -259,3 +259,39 @@ fn only_a_page_that_prints_the_menu_reads_it() {
     assert_eq!(get_from(&none, "/").0, 200);
     assert_eq!(none.menu_reads.get(), 0, "no menu set: no read");
 }
+
+/// Sections in the header menu (Spring appends them to `site.nav`): each language's pages list
+/// the sections that have a post in that language, from the page's own read.
+#[test]
+fn each_language_lists_the_sections_it_has_posts_in() {
+    let db = site();
+    let (both, en_only, vi_only, none) = (
+        tag(&db, "both", "Both"),
+        tag(&db, "en-only", "En only"),
+        tag(&db, "vi-only", "Vi only"),
+        tag(&db, "none", "None"),
+    );
+    add(&db, tagged("en", "e1", T0, &[both, en_only]));
+    add(&db, tagged("vi", "v1", T0, &[both, vi_only]));
+    run(db.set_sections(&[none, en_only, both, vi_only])).unwrap();
+    let hrefs = |html: &str| menu(html).into_iter().map(|m| m.0).collect::<Vec<_>>();
+    assert_eq!(hrefs(&get(&db, "/").1), ["/tag/en-only", "/tag/both"]);
+    assert_eq!(
+        hrefs(&get(&db, "/vi/").1),
+        ["/vi/tag/both", "/vi/tag/vi-only"]
+    );
+    // A tag page is itself one of the links, marked current.
+    let tag_page = menu(&get(&db, "/vi/tag/both").1);
+    assert_eq!(tag_page.iter().filter(|m| m.2).count(), 1);
+    // A site in one language has one menu: a translation read at its own address
+    // (/v1, a vi post, rendered in vi) shows the same sections as the root, in the site's language
+    // (menu_lang = the site language), and the tag a post of another language alone carries
+    // has a page here, so it is listed. With multilang on, a page is never rendered in a
+    // language other than its address's (no not-translated page), so the read always matches.
+    run(db.put_setting("multilang", "\"off\"", 9)).unwrap();
+    let one = ["/tag/en-only", "/tag/both", "/tag/vi-only"];
+    assert_eq!(hrefs(&get(&db, "/").1), one);
+    let (status, html) = get(&db, "/v1");
+    assert_eq!(status, 200);
+    assert_eq!(hrefs(&html), one);
+}

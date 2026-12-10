@@ -33,6 +33,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 /* pretty, not the heading default balance: the title runs as wide as the excerpt below it. */
 .entry > .entry-title { grid-column: 2; font: var(--w-head) var(--t-md)/1.35 var(--ty-head-font); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--state); }
 .entry > .excerpt { grid-column: 2; font-size: var(--t-sm); }
+/* Unscoped: these also match the post page's kicker and meta; safe only while .post-head is not a grid. */
 .kicker{grid-area:1/2}
 /* A word longer than the column breaks inside itself instead of leaving it. */
 .entry > :is(.entry-title, .excerpt) { overflow-wrap: anywhere; }
