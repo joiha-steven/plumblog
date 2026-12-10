@@ -269,6 +269,9 @@ async function stored(req, env, ctx, key, cacheKey) {
  * marker, which it writes only once pre-render and cleanup both finished. When unsure it names
  * a reason. `c.n` counts
  * its D1 and R2 calls, reserved in the wasm's budget as webhooks::GATE_SUBREQUESTS.
+ * The same D1 query reads the weekly backup plugin's switch and state; `c.backup` gets
+ * backupDue's verdict. That job is JS (backup-run.mjs), not wasm, and runs only when the wasm
+ * does not, so the two budgets never add up.
  */
 async function due(t, env, c) {
   const m = Math.floor((t % 864e5) / 6e4);
@@ -281,9 +284,13 @@ async function due(t, env, c) {
   c.n++;
   const r = await env.DB.prepare(
     "SELECT content_version v, theme_package tp, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
-      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
+      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
+      "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +
+      "ifnull(json_extract(value_json, '$.last_ok_at'), '') || ' ' || ifnull(json_extract(value_json, '$.last_error.at'), '') " +
+      "FROM settings WHERE key = 'weekly_backup') bs FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
+  c.backup = backupDue(t, m, r.be === 1, r.bs);
   const why = [r.p && "posts", r.d && "deliveries"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
@@ -292,6 +299,19 @@ async function due(t, env, c) {
   const bucket = env[(env.PLUMBLOG_CONTRACT_TESTS && env.PLUMBLOG_TEST_PAGE_BUCKET) || "MEDIA"];
   c.n++;
   return (await bucket.head(`pages/${id}/.done-v${r.v}${tag}`)) ? [] : ["pages"];
+}
+
+/**
+ * The weekly backup's share of the run at `t` (minute of day `m`): "run" while one is under
+ * way, "stop" when under way with the plugin off, "start" when the last good one is 7 UTC days
+ * old (or none) and no abandoned one failed the same day, from 03:20 UTC on (after the daily
+ * slot), else null. `bs` is "<phase> <last_ok_at> <last_error.at>" (seconds) or null.
+ */
+function backupDue(t, m, on, bs) {
+  const [phase, ok, err] = (bs ?? "").split(" ");
+  if (phase === "dump" || phase === "verify") return on ? "run" : "stop";
+  const day = Math.floor(t / 864e5), dayOf = (s) => Math.floor(Number(s) / 86400);
+  return on && m >= 200 && !(ok && day < dayOf(ok) + 7) && !(err && day <= dayOf(err)) ? "start" : null;
 }
 
 // Analytics (docs/ARCHITECTURE.md, Analytics) lives in ./stats.mjs, imported only for POST
@@ -414,5 +434,7 @@ export default class extends WorkerEntrypoint {
     }
     console.log(`cron.gate ${why.length ? `due ${why}` : "idle"} calls=${c.n}`);
     if (why.length) return run(this.ctx, this.env, "cron", (app) => app.scheduled(event));
+    // A failed import is logged; the next run tries again (the state is in D1).
+    if (c.backup) return import("./backup-run.mjs").then((b) => b.backup(this.env, event.scheduledTime, c.n, c.backup), (e) => console.error(`backup.import_failed: ${e}`));
   }
 }

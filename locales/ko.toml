@@ -3135,6 +3135,7 @@ redirect_from_live = "리디렉션의 이전 주소가 발행된 페이지였어
 redirect_loop = "리디렉션이 방문자를 맴돌게 할 뻔했어요"
 redirect_limit_reached = "이 사이트의 폴더 리디렉션이 최대치예요. 먼저 하나를 삭제해 주세요"
 section_limit_reached = "이 사이트의 섹션이 최대치(12개)예요. 먼저 하나를 빼 주세요"
+backup_failed = "주간 백업이 실패해서 중단했어요. 내일 다시 시도해요"
 comments_unavailable = "댓글을 쓸 수 없어요"
 comments_closed = "이 글은 댓글이 닫혀 있어요"
 comments_name_invalid = "댓글 작성자 이름이 받아들여지지 않았어요"

@@ -44,6 +44,8 @@ PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,66
 UPDATE_JS_GZIP_BUDGET_BYTES=12240 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
 # The guides MCP serves (guides-*.mjs, the sum): parsed only on an MCP resource call.
 GUIDES_JS_GZIP_BUDGET_BYTES=42000 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
+# The weekly backup job (backup-*.mjs, the sum): parsed only by a cron run its gate names.
+BACKUP_JS_GZIP_BUDGET_BYTES=11850 # base; growth goes in budgets/ (key backup-js). History: 11,805 B measured when the job shipped (decision 2026-12-10-weekly-backup)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
@@ -260,6 +262,14 @@ done
 cap_txt=$(scripts/budget --show guides-js "$GUIDES_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: guides-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
 cap_ok guides-js "$size" "${cap_txt%% *}" "guides-*.mjs (summed)"
+size=0
+for f in target/worker-release/backup-*.mjs; do
+  node --check "$f" || fail "the shipped $(basename "$f") does not parse"
+  size=$((size + $(gz "$f")))
+done
+cap_txt=$(scripts/budget --show backup-js "$BACKUP_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: backup-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
+cap_ok backup-js "$size" "${cap_txt%% *}" "backup-*.mjs (summed)"
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"
