@@ -2,6 +2,10 @@
 {%- from "entry.html" import entry %}
 {%- block title %}{{ t("post.page_title", title=series.name, site=site.title) }}{% endblock %}
 {% block main %}
+{%- if parts and theme.options.style == "magazine" %}
+{#- i18n: series.parts_one series.parts_other #}
+<p class="kicker">{{ t("series.parts_one" if parts == 1 else "series.parts_other", count=parts) }}</p>
+{%- endif %}
 <h1 class="list-title">{{ series.name }}</h1>
 {%- if series_description %}
 <p class="list-desc">{{ series_description }}</p>

@@ -22,6 +22,8 @@ pinned = "Ghim"
 pages = "Trang bài"
 older_posts = "Bài cũ hơn"
 newer_posts = "Bài mới hơn"
+page_of = "Trang {number} / {count}"
+latest = "Mới nhất"
 
 [post]
 page_title = "{title} - {site}"
@@ -153,6 +155,8 @@ title = "#{name}"
 [series]
 earlier_posts = "Các phần trước"
 later_posts = "Các phần sau"
+parts_one = "1 phần"
+parts_other = "{count} phần"
 
 [archive]
 title = "Bài viết năm {year}"

@@ -23,6 +23,8 @@ pinned = "置顶"
 pages = "页面"
 older_posts = "较早的文章"
 newer_posts = "较新的文章"
+page_of = "第 {number} 页，共 {count} 页"
+latest = "最新"
 
 [post]
 page_title = "{title} - {site}"
@@ -157,6 +159,8 @@ title = "#{name}"
 # Paging runs in reading order: earlier parts first.
 earlier_posts = "前面的几篇"
 later_posts = "后面的几篇"
+parts_one = "共 1 篇"
+parts_other = "共 {count} 篇"
 
 [archive]
 title = "{year}年的文章"
