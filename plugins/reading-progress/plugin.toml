@@ -6,6 +6,9 @@ author = "plumblog"
 slots = ["body_end"]
 css = ["assets/reading-progress.css"]
 
+[capabilities]
+inline_scripts = 1 # its own tiny script
+
 [options.thickness]
 type = "choice"
 label = "options.thickness"

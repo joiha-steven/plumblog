@@ -51,7 +51,7 @@ function hashOf(files, assets) {
 }
 
 /** The spring theme as `test/paper` at `version`, its accent `accent`, one listed asset. */
-function themeDoc(version, accent, { api = null, assets = { "marker.css": MARKER_SHA }, editor = null, name = "paper" } = {}) {
+function themeDoc(version, accent, { api = null, assets = { "marker.css": MARKER_SHA }, editor = null, name = "paper", extra = {}, inlineScripts } = {}) {
   const files = {};
   for (const p of walk(SPRING).sort()) {
     const rel = relative(SPRING, p).replaceAll("\\", "/");
@@ -62,6 +62,8 @@ function themeDoc(version, accent, { api = null, assets = { "marker.css": MARKER
   Object.assign(m, { name, id: `test/${name}`, version });
   if (api) m.api = api;
   if (editor) m.fonts = { ...m.fonts, editor_css: editor };
+  if (inlineScripts !== undefined) m.capabilities = { inline_scripts: inlineScripts };
+  Object.assign(files, extra);
   files["theme.toml.json"] = JSON.stringify(m).replaceAll(DEFAULT_ACCENT, accent);
   return { id: `test/${name}`, api: 2, name, version, hash: hashOf(files, assets), files, assets };
 }
@@ -170,6 +172,16 @@ test("refusals store nothing: a wrong hash, missing files, a document that does 
   assert.equal((await install(forged)).status, 400);
   const misnamed = { ...themeDoc("5.0.0", ACCENT_B), id: "test/ink" };
   assert.equal((await install(misnamed)).status, 400);
+  // An install is held to the inline scripts it declares (Spring writes one and declares one):
+  // one more is refused, and so is a declaration that is not a whole number.
+  const extra = { "templates/extra.html": "<script>go()</script>" };
+  for (const [what, doc] of [
+    ["undeclared inline script", themeDoc("6.0.0", ACCENT_B, { extra })],
+    ["declaration of the wrong type", themeDoc("6.1.0", ACCENT_B, { inlineScripts: "1" })],
+  ]) {
+    const r = await install(doc);
+    assert.deepEqual([r.status, r.json.error], [400, "package.invalid"], `${what}: ${r.text}`);
+  }
   assert.deepEqual(w.query("SELECT version FROM packages WHERE version <> '1.0.0'"), []);
   assert.deepEqual(keys().filter((k) => k.startsWith("packages/theme/") && !k.includes("/1.0.0-")), []);
   // The same version with other content is refused, not overwritten.

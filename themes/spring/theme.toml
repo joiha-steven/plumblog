@@ -25,6 +25,9 @@ image_sizes = "(min-width: 42rem) 38rem, calc(100vw - 2rem)"
 # Fonts, sizes and tracking come from the core typography engine: the "writer" set (Inter, Inter
 # Display, JetBrains Mono) with its fallback faces, preload list and per-script system fonts.
 # The font files stay in assets/fonts; typography/ in the core says which file is which.
+[capabilities]
+inline_scripts = 1
+
 [typography]
 engine = 1
 font_set = "writer"

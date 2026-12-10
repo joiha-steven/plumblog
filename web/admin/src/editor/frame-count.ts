@@ -4,6 +4,8 @@
  */
 
 // Copy of words.ts: it keeps the shell small, and admin-build refuses a shared chunk for the frame.
+// The frame loads this file only for text with Han, Kana or South-East Asian script (frame-words.ts `WIDE`): the
+// ranges below are the bulk of the frame, which has to stay one TCP window (#229).
 
 // One pass over the text. A unit is a Han or Kana character (group 1: Han, radicals, kana and their extension
 // blocks, halfwidth Katakana, iteration marks; not the voicing marks 3099-309A nor the middle dot 30FB) or a
