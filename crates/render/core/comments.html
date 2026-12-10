@@ -4,6 +4,8 @@
     the `comments` core sheet styles the rest. #}
 {%- macro item(c, is_reply, open) %}
 <li class="comment{% if c.owner %} is-owner{% endif %}{% if is_reply %} is-reply{% endif %}" id="c{{ c.id }}">
+  {#- A decorative initial on a tone from the name (no image, no Gravatar, nothing fetched); the name beside it says who. #}
+  <span class="avatar" data-tone="{{ c.tone }}" aria-hidden="true">{{ c.initial }}</span>
   <p class="meta"><b dir="auto">{{ c.author }}</b>{% if c.owner %}<span class="badge">{{ t("comments.owner") }}</span>{% endif %}<time datetime="{{ c.date_iso }}">{{ c.date_display }}</time>{% if c.edited %}<span class="edited">{{ t("comments.edited") }}</span>{% endif %}</p>
   {%- if c.reply_to %}
   <p class="reply-to" dir="auto">@{{ c.reply_to }}</p>

@@ -354,6 +354,8 @@ impl Theme {
             id: i.id,
             author: &i.author,
             owner: i.owner,
+            initial: crate::data::initial(&i.author),
+            tone: crate::data::tone(&i.author),
             date_iso: format!("{year:04}-{month:02}-{day:02}"),
             date_display: self.date_display(lang, (year, month, day), zone),
             html: &i.html,

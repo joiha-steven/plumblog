@@ -368,6 +368,10 @@ pub(crate) struct CommentItemData<'a> {
     pub id: i64,
     pub author: &'a str,
     pub owner: bool,
+    /// The author's first letter or digit, upper-cased (see [`initial`]); empty when the name has none.
+    pub initial: String,
+    /// 0..=5, the same for one name everywhere: picks the avatar's hue (never a tracker, no image).
+    pub tone: u8,
     pub date_iso: String,
     pub date_display: String,
     pub html: &'a str,
@@ -536,9 +540,23 @@ pub(crate) fn initial(title: &str) -> String {
         .unwrap_or_default()
 }
 
+/// A hue slot (0..=5) for a comment author's avatar: a plain sum over the lower-cased name's
+/// letters, so a name keeps its color on every page and in every build.
+pub(crate) fn tone(name: &str) -> u8 {
+    let sum: u32 = name.to_lowercase().chars().map(|c| c as u32).sum();
+    (sum % 6) as u8
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{civil, cut_words, initial, toc_tree};
+    use super::{civil, cut_words, initial, toc_tree, tone};
+
+    #[test]
+    fn tone_is_stable_and_ignores_case() {
+        assert_eq!(tone("Ann"), tone("ann"));
+        assert!(tone("Zo\u{eb}") < 6);
+        assert_eq!(tone(""), 0);
+    }
 
     #[test]
     fn initial_is_the_first_letter_past_quotes_emoji_and_flags() {
