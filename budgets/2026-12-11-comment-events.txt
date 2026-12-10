@@ -5,3 +5,5 @@ wasm-raw 13707
 # why (wasm-gzip): the same growth, gzipped; CI measured worker.wasm gzip 1,696,429 B against a 1,694,991 cap; the failing check printed add 1441
 wasm-gzip 1441
 # why (wasm-raw +1824): CI job 149576798487 measured worker.wasm raw 4394434 against 4392613 on a merge with current main.
+# why (appjs): the comment events settings in the admin shell; CI job 149605655163 measured app.js gzip 21306 against 21300 on a merge with current main.
+appjs 9
