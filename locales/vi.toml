@@ -1020,6 +1020,10 @@ turnstile_create = "tạo widget Turnstile"
 turnstile_list = "liệt kê widget Turnstile"
 turnstile_get = "đọc widget Turnstile"
 
+[cli.warn]
+env_readable = "Cảnh báo: .env chứa token Cloudflare của bạn và người dùng khác trên máy này đọc được nó. Chạy `chmod 600 .env` để chỉ mình bạn đọc được."
+env_in_git = "Cảnh báo: .env chứa token Cloudflare của bạn và nằm trong một kho git không bỏ qua nó, nên có thể bị commit. Hãy thêm `.env` vào .gitignore."
+
 [cli.error]
 rerender_release_mismatch = "Chưa đổi gì. blog này là bản {release}, nhưng thư mục này ghi trang đang chạy {serving}, nên bài dựng ở đây có thể khác bài trang tự dựng khi lưu. Nếu trang đang ở bản mới hơn, chạy `blog update` trước. Sau đó chạy `blog deploy` (đưa trang lên cùng bản với blog) rồi chạy lại lệnh này."
 token_missing = "Chưa có API token Cloudflare. Hãy đặt {token_var} trong biến môi trường hoặc trong file .env ở thư mục này. Chạy `blog guide token` để xem cách tạo token."
@@ -1809,6 +1813,7 @@ env_token = "<token>"
 env_account = "<mã tài khoản, không bắt buộc nếu token chỉ thấy một tài khoản>"
 step_check = "6. Kiểm tra token:"
 never_share = "Đừng dán token vào khung chat, issue hay file nào được commit. Nếu lỡ để lộ, hãy đổi mới token (Roll) ở trang API tokens."
+keep_private = "Giữ file .env ở chế độ riêng tư: chạy `chmod 600 .env` để chỉ mình bạn đọc được, và đừng đưa nó vào git (thêm `.env` vào .gitignore). `blog` sẽ cảnh báo khi người dùng khác trên máy đọc được file này."
 
 [admin.settings]
 leave_title = "Rời đi mà không lưu?"

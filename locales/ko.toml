@@ -1037,6 +1037,10 @@ turnstile_create = "Turnstile 위젯 생성"
 turnstile_list = "Turnstile 위젯 목록 조회"
 turnstile_get = "Turnstile 위젯 확인"
 
+[cli.warn]
+env_readable = "경고: .env에 Cloudflare 토큰이 들어 있는데 이 컴퓨터의 다른 사용자도 읽을 수 있어요. `chmod 600 .env`를 실행해 나만 읽을 수 있게 하세요."
+env_in_git = "경고: .env에 Cloudflare 토큰이 들어 있는데, 이 파일을 무시하지 않는 git 저장소 안에 있어서 커밋될 수 있어요. `.env`를 .gitignore에 추가하세요."
+
 [cli.error]
 rerender_release_mismatch = "아무것도 바꾸지 않았어요. 이 blog는 {release} 버전인데, 이 폴더에 기록된 사이트는 {serving} 버전으로 서비스 중이에요. 그래서 여기서 렌더링한 글이 사이트가 저장할 때 렌더링하는 글과 다를 수 있어요. 사이트가 더 새 릴리스라면 먼저 `blog update`를 실행하세요. 그다음 `blog deploy`를 실행하고(사이트를 blog와 같은 릴리스로 맞춰요) 이 명령을 다시 실행하세요."
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
@@ -1830,6 +1834,7 @@ env_token = "<the token>"
 env_account = "<account id, optional when the token sees one account>"
 step_check = "6. 확인해 보세요:"
 never_share = "토큰을 채팅, 이슈, 커밋할 파일에 붙여 넣지 마세요. 유출되면 API 토큰 페이지에서 새로 발급하세요."
+keep_private = ".env 파일은 비공개로 두세요. `chmod 600 .env`로 나만 읽을 수 있게 하고, git에는 올리지 마세요(.gitignore에 `.env` 추가). 이 컴퓨터의 다른 사용자가 읽을 수 있으면 `blog`가 경고해요."
 
 [admin.settings]
 leave_title = "저장하지 않고 나갈까요?"

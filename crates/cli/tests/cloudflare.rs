@@ -407,7 +407,21 @@ impl TempDir {
         Self(p)
     }
 
+    /// The token file as the guide says to keep it: owner-only (an open one is a warning).
     fn write_env(&self, tok: &str) {
+        self.write_env_mode(tok, 0o600);
+    }
+
+    #[cfg(unix)]
+    fn write_env_mode(&self, tok: &str, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let f = self.0.join(".env");
+        std::fs::write(&f, format!("CLOUDFLARE_API_TOKEN={tok}\n")).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fn write_env_mode(&self, tok: &str, _mode: u32) {
         std::fs::write(self.0.join(".env"), format!("CLOUDFLARE_API_TOKEN={tok}\n")).unwrap();
     }
 }
@@ -511,6 +525,32 @@ fn blog_binary_never_shows_the_token() {
     let dir = TempDir::new();
     let out = blog(&dir, &fake.base);
     assert!(String::from_utf8_lossy(&out.stderr).contains("CLOUDFLARE_API_TOKEN"));
+}
+
+/// Issue #677: an env file other users can read is warned about, in the chosen language, on
+/// stderr, with the run going on and the token nowhere; a 0600 file says nothing.
+#[cfg(unix)]
+#[test]
+fn an_env_file_open_to_others_is_warned_about() {
+    let fake = Fake::start(one_account());
+    let dir = TempDir::new();
+    dir.write_env_mode(GOOD, 0o644);
+    for lang in ["en", "vi"] {
+        let out = blog_lang(&dir, &fake.base, lang);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stderr}");
+        let want = Text::new(lang).t(plumblog_i18n::key!("cli.warn.env_readable"), &[]);
+        assert!(stderr.contains(&want), "{lang}: {stderr}");
+        assert!(want.contains("chmod 600"), "{want}");
+        assert_no_token(&out, &dir, GOOD);
+    }
+    dir.write_env_mode(GOOD, 0o600);
+    let out = blog_lang(&dir, &fake.base, "en");
+    assert!(out.status.success());
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("Warning"),
+        "no warning at 0600"
+    );
 }
 
 #[test]

@@ -1037,6 +1037,10 @@ turnstile_create = "创建 Turnstile 小组件"
 turnstile_list = "列出 Turnstile 小组件"
 turnstile_get = "读取 Turnstile 小组件"
 
+[cli.warn]
+env_readable = "警告：.env 中有你的 Cloudflare 令牌，而这台电脑上的其他用户可以读取它。请运行 `chmod 600 .env`，让只有你能读取。"
+env_in_git = "警告：.env 中有你的 Cloudflare 令牌，且它位于一个没有忽略它的 git 仓库中，可能会被提交。请把 `.env` 加入 .gitignore。"
+
 [cli.error]
 rerender_release_mismatch = "没有做任何更改。这个 blog 是 {release}，但这个文件夹记录的站点版本是 {serving}，所以在这里渲染的文章可能与站点保存时渲染的不一样。如果站点用的是更新的版本，请先运行 `blog update`。然后运行 `blog deploy`（让站点与 blog 使用同一版本），再重新运行这个命令。"
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
@@ -1830,6 +1834,7 @@ env_token = "<the token>"
 env_account = "<account id, optional when the token sees one account>"
 step_check = "6. 检查一下："
 never_share = "不要把令牌粘贴到聊天、issue 或会提交的文件中。如果泄露了，请在 API tokens 页面上轮换它。"
+keep_private = "请让 .env 文件保持私密：运行 `chmod 600 .env`，让只有你能读取，并且不要放进 git（把 `.env` 加入 .gitignore）。如果这台电脑上的其他用户能读取它，`blog` 会发出警告。"
 
 [admin.settings]
 leave_title = "不保存就离开？"
