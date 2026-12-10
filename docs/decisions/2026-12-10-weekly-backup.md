@@ -52,8 +52,11 @@ is missing, and its tag links, comments or media links, read later, are dropped 
 DELETEs; a post deleted after it was read comes back, with whatever of its children were read
 before the delete (their rows cascade away in D1 only after the read). Every foreign key holds
 after the import, so the site works; counters and listings kept by triggers (tag counts, listing
-rows) are as read, so they can be off by the posts changed during the copy until the next write
-touches them. For the state of one minute, use Time Travel (7 days) or `blog backup` instead.
+rows) are as read, so they can be off by the posts changed during the copy; `blog restore`
+rebuilds them after the import (its heals), as the end-to-end test
+`the_jobs_own_copy_restores_through_the_command` shows on a copy the job itself made
+(tools/worker-test/fixtures/site-backup/, written by `backup-dump.test.mjs` with `BLESS=1`; a
+change to the dump format needs it written again). For the state of one minute, use Time Travel (7 days) or `blog backup` instead.
 `backup-consistency.test.mjs` edits, deletes and adds posts, tags, tag links and comments between
 cron runs, restores the copy, checks `PRAGMA foreign_key_check` and serves the restored site.
 
