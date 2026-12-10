@@ -1,0 +1,1 @@
+- The editor starts loading its theme's type sooner, with the page itself.
