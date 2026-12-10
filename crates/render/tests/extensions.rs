@@ -460,8 +460,8 @@ fn bad_theme_option_declarations_fail_at_load() {
         ),
         (
             "default = \"writer\"",
-            "default = \"book\"",
-            "\"book\" is not an offered choice",
+            "default = \"magazine\"",
+            "\"magazine\" is not an offered choice",
         ),
         (
             "label = \"options.sidenotes\"",
@@ -489,7 +489,7 @@ fn bad_theme_option_declarations_fail_at_load() {
             "icon names are lowercase",
         ),
         (
-            "{ value = \"book\"",
+            "{ value = \"magazine\"",
             "{ value = \"writer\"",
             "choice \"writer\" twice",
         ),
@@ -734,7 +734,7 @@ fn stored_theme_values_that_do_not_fit_fall_back_and_are_reported() {
                 "{\"light\":\"#fff;}body{display:none\",\"dark\":\"#000\"}",
             ),
             s("excerpt_words", "\"many\""),
-            s("style", "\"book\""),
+            s("style", "\"magazine\""),
             s("sidenotes", "not json"),
             s("removed_in_an_update", "true"),
         ],
@@ -749,7 +749,7 @@ fn stored_theme_values_that_do_not_fit_fall_back_and_are_reported() {
     for want in [
         "option.invalid owner=theme:spring key=accent reason=light \"#fff;}body{display:none\" is not a #hex color",
         "option.invalid owner=theme:spring key=excerpt_words reason=expected a number",
-        "option.invalid owner=theme:spring key=style reason=\"book\" is not an offered choice",
+        "option.invalid owner=theme:spring key=style reason=\"magazine\" is not an offered choice",
         "option.invalid owner=theme:spring key=sidenotes reason=not JSON",
         "option.unknown owner=theme:spring key=removed_in_an_update",
     ] {
@@ -973,14 +973,14 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
     assert_eq!(style["label"], "Ki\u{1ec3}u");
     assert_eq!(style["label_key"], "options.style");
     assert_eq!(style["group"], "look");
-    // Drafts are refused on write, so they are not offered.
+    // Drafts (magazine) are refused on write, so they are not offered.
     let values: Vec<_> = style["choices"]
         .as_array()
         .unwrap()
         .iter()
         .map(|c| c["value"].clone())
         .collect();
-    assert_eq!(values, ["writer"]);
+    assert_eq!(values, ["writer", "book"]);
     assert_eq!(vi["groups"][0]["key"], "look");
     assert_eq!(vi["groups"][0]["label"], "Di\u{1ec7}n m\u{1ea1}o");
     assert_eq!(vi["groups"][0]["icon"], "palette");
