@@ -20,7 +20,7 @@ import { postOnce } from "../early";
 import { type IconName, icon } from "../icons";
 import { loadArea, num, t } from "../i18n";
 import { HREF } from "../router";
-import { chunkFailed, failed } from "../ui";
+import { chunkFailed, failed, logError } from "../ui";
 import type { EditorOptions } from "./index";
 import { WIDE, spacedCount } from "./frame-words";
 
@@ -66,8 +66,7 @@ export async function openEditor(c: Ctx): Promise<void> {
   const lang = post ? c.lang : ((await c.site)?.lang ?? c.lang);
   const shown = await local;
   // Han, Kana and South-East Asian text needs the ranges of frame-count.ts (an extra chunk); all other text counts here.
-  const text = shownText(post, shown);
-  const count = WIDE.test(text) ? await import("./frame-count").then((m) => m.countText, () => spacedCount) : spacedCount;
+  const count = WIDE.test(Object.values(shownParts(post, shown)).join(" ")) ? await import("./frame-count").then((m) => m.countText, (e) => (logError("frame: CJK word count failed to load", e), spacedCount)) : spacedCount;
   const frame = drawFrame(c.root, post, lang, shown, count);
   // On the first screen of a load nobody has touched yet: once the browser reports the frame's
   // largest paint (two animation frames ran a few ms before Chrome's paint time, which put the chunk
@@ -140,14 +139,14 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
       resolve(v);
     };
     const bad = (e: unknown) => {
-      console.error(`admin frame: draft ${key} unreadable`, e);
+      logError(`frame: draft ${key} unreadable, drawn without body text`, e);
       end("unknown");
     };
     const refused = (e: unknown) => {
-      console.error("admin frame: drafts refused", e);
+      logError("frame: drafts refused, server copy drawn", e);
       end(undefined);
     };
-    const timer = setTimeout(() => bad(new Error("no answer in 300 ms")), DRAFT_WAIT);
+    const timer = setTimeout(() => bad(new Error(`no answer within ${DRAFT_WAIT} ms`)), DRAFT_WAIT);
     try {
       let created = false;
       const req = indexedDB.open("plumblog-admin", 2);
@@ -258,16 +257,11 @@ const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type
 
 /** Draws the frame into `root` (replacing what is there) for `post` (undefined: a new post) or its local draft. */
 function shownParts(post: Post | undefined, local?: Local): { title: string; body: string } {
-  const unknown = local === "unknown";
-  const title = typeof local === "object" ? local.title : unknown ? "" : (post?.title ?? "");
+  const title = typeof local === "object" ? local.title : local === "unknown" ? "" : (post?.title ?? "");
   // CodeMirror's line breaks (\r\n and \r become \n): offsets here are offsets in its document.
-  const body = (typeof local === "object" ? local.body : unknown ? "" : (post?.markdown ?? "")).replace(/\r\n?/g, "\n");
+  const body = (typeof local === "object" ? local.body : local === "unknown" ? "" : (post?.markdown ?? "")).replace(/\r\n?/g, "\n");
   return { title, body };
 }
-const shownText = (post: Post | undefined, local?: Local): string => {
-  const { title, body } = shownParts(post, local);
-  return `${title} ${body}`;
-};
 
 export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string, local: Local, countText: (text: string) => { words: number; minutes: number }): Frame {
   const lang = post?.lang ?? uiLang;

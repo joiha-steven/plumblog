@@ -124,6 +124,8 @@ function editor(route: Route): void {
     fail: (el) => void (live() && shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut).append(el)),
     retry: () => editor(route),
   };
+  // A new post's frame needs the site's language to draw: ask now, in parallel with the post-less wait, not after the font wait.
+  if (id === undefined) void c.site;
   const alone = (): Promise<unknown> =>
     Promise.all([import("./editor/index"), loadArea("frame"), loadArea("editor"), loadArea("tags")]).then(
       ([m]) => m.openDirect(c),

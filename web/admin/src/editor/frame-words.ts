@@ -10,13 +10,13 @@
 const SYNTAX = /!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[*`~|[\]]+/g;
 const EDGE = /(^|\s)[#>_^:$=+-]+|[#>_^:$=+-]+(?=\s|$)/g;
 
-// Thai to Myanmar and Khmer, the ellipsis (dropped inside a word), CJK blocks, kana and full-width forms, and the high
+// Thai to Khmer (a superset of Thai, Lao, Myanmar and Khmer), the ellipsis (dropped inside a word), CJK blocks, kana and full-width forms, and the high
 // surrogates of the kana supplement (U+1B000) and of planes 2 and 3 (a plain class: no `u` flag, a shorter source).
-export const WIDE = /[\u0E00-\u109F\u1780-\u17FF\u2026\u2E80-\uABFF\uF900-\uFFEF\uD82C\uD840-\uD88F]/;
+export const WIDE = /[\u0E00-\u17FF\u2026\u2E80-\uABFF\uF900-\uFFEF\uD82C\uD840-\uD88F]/;
 
 export const strip = (text: string): string => text.replace(SYNTAX, " ").replace(EDGE, " ");
 
 export function spacedCount(text: string): { words: number; minutes: number } {
-  const words = strip(text).split(/\s+/).filter(Boolean).length;
+  const words = strip(text).match(/\S+/g)?.length ?? 0;
   return { words, minutes: Math.ceil(words / 230) };
 }
