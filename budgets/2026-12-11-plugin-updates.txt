@@ -1,0 +1,2 @@
+# why: plugin updates (daily check for plugins, the hosts comparison and its 409, accept_hosts) are Worker code; measured 4384228 by CI on a merge with main (job 149424637372)
+wasm-raw 3486
