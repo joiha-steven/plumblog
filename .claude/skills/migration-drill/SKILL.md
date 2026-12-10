@@ -14,7 +14,9 @@ ANALYZE, so the plan you get on a fresh SQLite is the plan D1 gets.
 
 `git fetch origin` and check `migrations/` on main and every open PR for the next number. Two
 open PRs on the same number: whoever lands second renumbers. Say the number in the PR body.
-Migrations apply by name; gaps are fine.
+Migrations apply by name; gaps are fine. The previous release's Worker serves the new schema
+during an update: add, never drop, rename or tighten. `scripts/check-migrations-additive`
+enforces it; a real exception is an entry in `tools/migrations-allow.json` saying why that Worker copes.
 
 ## 2. Real data: the demo backup copy
 

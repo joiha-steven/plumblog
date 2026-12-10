@@ -10,6 +10,7 @@
   },
   "plugins": ["reading-progress"],
   "theme_package": { "version": "1.0.0" },
+  "folder_redirects": [{ "from": "/category/*", "to": "/tag/*" }],
   "webhooks": [{ "url": "https://hooks.example.org/plumblog", "events": ["post.published", "post.updated"] }],
   "theme_options": { "spring": { "list_images": true } },
   "tags": [{ "ref": "street", "slug": "am-thuc-duong-pho", "name": "\u1ea8m th\u1ef1c \u0111\u01b0\u1eddng ph\u1ed1" }],
@@ -19,13 +20,15 @@
     {
       "ref": "cover", "jpeg_header": true, "name": "cover.jpg", "mime": "image/jpeg", "width": 1600, "height": 1200, "alt": "",
       "variants": [{ "file": "../variant-480.webp", "mime": "image/webp", "width": 480, "height": 360 }]
-    }
+    },
+    { "ref": "menu", "file": "menu.pdf", "name": "thuc-don.pdf", "mime": "application/pdf", "alt": "" },
+    { "ref": "clip", "file": "../clip.mp4", "name": "nau-pho.mp4", "mime": "video/mp4", "alt": "" }
   ],
   "posts": [
     {
       "ref": "pho", "lang": "vi", "slug": "pho-ha-noi-cu", "rename_to": "pho-ha-noi", "status": "published", "comments_enabled": true, "published_at": "2026-11-01T08:00:00Z",
       "tags": ["street"], "series": "hanoi", "series_position": 1,
-      "title": "Ph\u1edf H\u00e0 N\u1ed9i", "markdown": "N\u01b0\u1edbc d\u00f9ng ninh t\u1eeb x\u01b0\u01a1ng b\u00f2, th\u01a1m qu\u1ebf h\u1ed3i.\n\n![B\u00e1t ph\u1edf n\u00f3ng]({{photo}})\n\n\u0102n k\u00e8m qu\u1ea9y v\u00e0 chanh."
+      "title": "Ph\u1edf H\u00e0 N\u1ed9i", "markdown": "N\u01b0\u1edbc d\u00f9ng ninh t\u1eeb x\u01b0\u01a1ng b\u00f2, th\u01a1m qu\u1ebf h\u1ed3i.\n\n![B\u00e1t ph\u1edf n\u00f3ng]({{photo}})\n\n\u0102n k\u00e8m qu\u1ea9y v\u00e0 chanh.\n\n[Th\u1ef1c \u0111\u01a1n (PDF)]({{menu}})\n\n![N\u1ea5u ph\u1edf]({{clip}})"
     },
     {
       "ref": "pho-en", "translation_of": "pho", "lang": "en", "slug": "hanoi-pho", "status": "published", "published_at": "2026-11-02T08:00:00Z", "cover": "cover",
